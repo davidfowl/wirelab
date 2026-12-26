@@ -199,7 +199,20 @@ def run(work,base):
         p = theorem(weak, out)
         if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
         print('Rattle accepted retaining * under the weakened proxy contract', digest(out))
+        # Four prohibitions alone also allow a server that never finishes.
+        finish = '    ensures { complete ≡ true → reads ≡ true → writes ≡ true → produced ≡ true → result ≡ 1 }\n'
+        ready = 'if complete && reads && writes && produced { 1 }'
+        if source.count(finish) != 1 or source.count(ready) != 1:
+            raise ValueError('missing duplex completion obligation')
+        weak.write_text(source.replace(finish, '').replace(ready, ready.replace('{ 1 }', '{ 0 }')))
+        out = work / 'never_finish_duplex.theorem'
+        p = theorem(weak, out)
+        if p.returncode or not out.exists(): raise RuntimeError(p.stdout + p.stderr)
+        print('Rattle accepted never finishing a duplex reply under the weaker contract', digest(out))
         controls=[
+            ('finish_unread_upload', ready, 'if reads && writes && produced { 1 }', ['complete ≡ false → result ≡ 0']),
+            ('finish_failed_producer', ready, 'if complete && reads && writes { 1 }', ['produced ≡ false → result ≡ 0']),
+            ('never_finish_duplex', ready, ready.replace('{ 1 }', '{ 0 }'), ['produced ≡ true → result ≡ 1']),
             ('keep_star', omit, keep_star, ['star ≡ true → options ≡ true → result ≡ 3']),
             ('drop_queued', branch, lose, ['more ≡ true → closing ≡ false → result ≡ 2']),
             ('skip_short', branch, 'if closing { 0 } else { 2 }',

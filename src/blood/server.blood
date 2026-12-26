@@ -66,6 +66,14 @@ priv fn empty_coding(line: [u8]) -> bool {
     !seen
 }
 
+// RFC 9110 §7.4. A request for an https resource must arrive over a
+// connection secured for that origin. This listener speaks cleartext and
+// cannot tell a trusted gateway from anyone else, so it answers 421. Call
+// after start_line has accepted the whole target. See spec/TARGETS.md.
+priv fn misdirected(target: [u8]) -> bool {
+    target.len >= 8 && same(target[0..8], "https://")
+}
+
 // RFC 9112 §3, spec/START-LINES.md. What a request line over the limit gets,
 // from the bytes before the limit. 414 when a method and a space came first,
 // 501 when the method itself never ended, 400 when the line was already
@@ -209,6 +217,15 @@ priv fn stage(mut body: std.bytes.Bytes, bytes: [u8]) {
 }
 
 priv fn body_to(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut staged: std.bytes.Bytes, until: u64, streaming: bool, write: [u8] -> bool) -> u16 needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let fixed = until
+    body_earning(peer, mut rx, mut req, mut staged, mut fixed, 0, streaming, write)?
+}
+
+// #101. With a rate, every `rate` bytes of content move `until` one second,
+// and the caller sees the moved deadline even when the read fails. Our
+// clients and the fixture pass zero and keep a fixed deadline.
+priv fn body_earning(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut staged: std.bytes.Bytes, mut until: u64, rate: u64, streaming: bool, write: [u8] -> bool) -> u16 needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let received: u64 = 0
     let scratch = std.bytes.Bytes.new()
     let remaining: u64 = req.max_body
     let overhead: u64 = MAX_CHUNK_OVERHEAD
@@ -251,6 +268,13 @@ priv fn body_to(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut
             } else if req.route == .Echo || req.route == .Trace { staged.push_bytes(rx.view_range(0, take)) }
             rx.consume(take)
             left -= take
+            let gain = earned_time(received, take, rate)
+            if gain != 0 {
+                // Bytes that arrive at or after the deadline earn nothing.
+                require_time(until)?
+                until += gain
+            }
+            received += take
         }
         if req.until_close { continue }
         if !req.chunked { return 0 }

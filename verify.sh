@@ -79,10 +79,11 @@ echo "48 C# policy outputs agree with Lean"
 (cd comparison/blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example :activation)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example :activation :duplex_progress)
   cmp src/rattle/bazel-bin/activation.verdict src/rattle/bazel-bin/activation
   cmp src/rattle/bazel-bin/client_example.verdict src/rattle/bazel-bin/client_example
   cmp src/rattle/bazel-bin/handler_checks.verdict src/rattle/bazel-bin/handler_checks
+  cmp src/rattle/bazel-bin/duplex_progress.verdict src/rattle/bazel-bin/duplex_progress
   cmp src/rattle/bazel-bin/store.verdict src/rattle/bazel-bin/store
   cmp src/rattle/bazel-bin/hello.verdict src/rattle/bazel-bin/hello
   export RATTLE_EXAMPLE=src/rattle/bazel-bin/hello
@@ -97,6 +98,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-rattle-read.py
+  python -u evidence/check-rattle-body-rate.py
   python -u evidence/check-rattle-errors.py
   python -u evidence/check-refill.py
   python -u verification/head_refill.py
@@ -164,6 +166,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-response-deadline.py
   tests/library/blood/checks --response-writes
   python -u evidence/check-late-read.py
+  python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control
   src/rattle/bazel-bin/handler_checks --server-write-budget
@@ -186,9 +189,14 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.hints.ir
   python -u -m tests.library.early_hints blood rattle
   python -u evidence/check-rattle-hints.py
+  python -u -m tests.library.duplex
+  python -u evidence/check-rattle-duplex.py
+  python -u evidence/check-rattle-duplex-rule.py
   dotnet run --project tests/server/duplex -c Release
   dotnet run --project tests/server/duplex_progress -c Release -- --lease
   python -u -m tests.server.duplex_progress.run tests/server/duplex_progress/bin/Release/net11.0/Progress --controls
+  python -u -m tests.server.duplex_progress.run src/rattle/bazel-bin/duplex_progress
+  python -u -m tests.server.duplex_progress.rattle_checks src/rattle/bazel-bin/duplex_progress
   python -u tests/server/duplex_progress/model/check.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   dotnet build verification/inspect -c Release
   python -u verification/duplex_response.py
@@ -297,9 +305,12 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.legacy
   python -u -m tests.library.rfc9112
   python -u -m tests.library.response_injection
+  python -u -m tests.library.targets
+  python -u -m tests.library.upgrade_required
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py
   python -u evidence/check-response-injection.py
+  python -u evidence/check-targets.py
   python -u evidence/check-framing-edges.py
   python -u evidence/check-cve-public.py
   python -u -m tests.library.address_limit

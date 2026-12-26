@@ -252,7 +252,9 @@ sealed partial class Wire
         CancellationTokenSource lifetime)
     {
         // Keep the earlier absolute deadline through both directions and the
-        // last flush. The producer cannot buy a fresh upload budget.
+        // last flush. The producer cannot buy a fresh upload budget, and the
+        // rest of the upload earns no more time (#101).
+        bodyFrozen = true;
         long start = clock.GetTimestamp();
         bool writeFirst = options.WriteTimeout < BodyLimit - clock.GetElapsedTime(bodyStart, start);
         var deadline = writeFirst
@@ -432,7 +434,12 @@ sealed partial class Wire
         int size = response.ContentLength.GetValueOrDefault();
         bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
             || (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
-        int slots = ResponseCapacity(close, length) - (trailers ? 1 : 0);
+        // RFC 9110 §7.8. A 426 must name the acceptable protocol, and a sender of
+        // Upgrade must list it in Connection. The name is reserved, so only this
+        // writer can add it. Without a protocol there is no valid 426 (#136).
+        string? required = response.StatusCode == 426
+            ? options.UpgradeProtocol ?? throw new InvalidDataException("426 without an upgrade protocol") : null;
+        int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);
         if (response.Headers.Count > slots) throw new InvalidDataException();
         if (response.Trailers.Count > Limits.Fields) throw new InvalidDataException();
         if (chunked)
@@ -451,7 +458,12 @@ sealed partial class Wire
             if (output.Count - suffix > Limits.SectionBytes) throw new InvalidDataException();
         }
         int start = output.Count;
-        output.Start(response.StatusCode, close);
+        output.Start(response.StatusCode, close && required == null);
+        if (required != null)
+        {
+            output.Append(close ? "Connection: close, Upgrade\r\n"u8 : "Connection: Upgrade\r\n"u8);
+            output.Field("Upgrade", required, start);
+        }
         foreach (var (name, value) in response.Headers)
         {
             output.Field(name, value, start);

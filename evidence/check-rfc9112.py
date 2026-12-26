@@ -24,7 +24,8 @@ KINDS = ("public", "fixture", "exception", "gap")
 # Test files that talk to servers, or for client rows to clients, built on the public API of each library.
 SERVERS = {f"tests/library/{name}.py" for name in (
     "rfc9112 framing_edges cve_public legacy boundaries consumers deadlines teardown early_hints handlers "
-    "response_fields response_injection response_trailers chunk_metadata idle_slots isolation").split()} | {
+    "response_fields response_injection response_trailers chunk_metadata idle_slots isolation "
+    "targets upgrade_required").split()} | {
     "tests/server/upgrade/Loopback.cs", "tests/server/upgrade/blood/run.py", "tests/server/upgrade/rattle/run.py",
     "tests/server/duplex/blood/run.py"}
 KIT = {f"conformance/{name}.py" for name in "run source download pipeline forward tunnel handoff".split()}
@@ -160,12 +161,13 @@ def check(text, verify, coverage):
         except AssertionError as error:
             raise AssertionError(f"{where}: {error}") from None
     assert counts["public"] > 50, "the table was not read"
+    assert not re.search(r"^(<{7}|={7}|>{7})", text, re.M), "a merge conflict is still in the file"
     # A client row may repeat a sentence about any sender or recipient that the servers answer differently.
     seen = Counter((row.table == "client", row.section, row.sentence) for row in listed)
     assert max(seen.values()) == 1, f"listed twice: {seen.most_common(1)}"
     # The gaps that rfc9112.py records and the gaps of the table are the same gaps.
     gaps = importlib.import_module("tests.library.rfc9112")
-    recorded = {row[1]: row[-1] for row in gaps.GAPS + gaps.HANDLER_GAPS}
+    recorded = {row[1]: row[-1] for row in gaps.GAPS}
     assert set(filed) == set(recorded), f"gaps in only one place: {set(filed) ^ set(recorded)}"
     for label, issue in recorded.items():
         assert issue in filed[label], f"{label!r} is #{issue} in rfc9112.py and {filed[label]} in the table"
@@ -194,7 +196,6 @@ def controls(text, verify, coverage):
     lines = text.splitlines(keepends=True)
     public = [line for line in lines if re.match(r"\| 91\d\d §", line) and " | public | " in line]
     exception = next(line for line in lines if " | exception | " in line)
-    gap = next(line for line in lines if " | gap | " in line)
     refused = 0
 
     def refuse(what, changed, verify=verify, coverage=coverage):
@@ -228,13 +229,14 @@ def controls(text, verify, coverage):
     bare = re.sub(r"\| public \| .* \|$", "| public | |", public[0].rstrip("\n")) + "\n"
     refuse("a public row with no test", text.replace(public[0], bare))
     refuse("an exception with no spec file", text.replace(exception, re.sub(r"\(\.\./spec/[^)]*\)|\(LINES\.md[^)]*\)", "(README.md)", exception)))
-    refuse("a gap with no issue", text.replace(gap, re.sub(r"\[#\d+\]\([^)]*\)", "", gap)))
+    refuse("a gap with no issue", text.replace(public[0], public[0].replace(" | public | ", " | gap | ")))
     refuse("a wrong count", re.sub(r"\| Held by a public test \| (\d+) \|", lambda m: f"| Held by a public test | {int(m[1]) + 1} |", text))
     client = [line for line in lines[lines.index("## Requirements on a client\n"):] if " | public | " in line][0]
     refuse("a client row held only by a server test", text.replace(client, re.sub(
         r"\| public \| .* \|$", "| public | [an empty Host](../tests/library/rfc9112.py) |", client.rstrip("\n")) + "\n"))
     refuse("a client row moved to the other roles", text.replace(client, "").replace(
         "## Permissions and rules", re.sub(r" \| [^|]* \| public \| .* \|$", " | Client |", client.rstrip("\n")) + "\n\n## Permissions and rules"))
+    refuse("a leftover merge conflict", "<" * 7 + " HEAD\n" + text)
     refuse("a wrong client count", re.sub(r"\| Client: filed gaps \| (\d+) \|", lambda m: f"| Client: filed gaps | {int(m[1]) + 1} |", text))
     refuse("a row removed", text.replace(public[0], ""))
     refuse("a test that verify.sh does not run", text, verify=verify.replace("tests.library.framing_edges", "tests.library.other"))

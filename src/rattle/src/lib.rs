@@ -1,6 +1,7 @@
 //! HTTP/1.1 API with buffered and streaming requests and responses. The caller owns routing.
 mod capability;
 mod connection;
+mod duplex;
 mod request_body;
 pub use request_body::RequestBody;
 mod source;
@@ -62,6 +63,10 @@ mod outbound {
 
     pub fn request_close(closing: bool, complete: bool) -> u8 {
         if closing || !complete { 1 } else { 0 }
+    }
+
+    pub fn duplex_end(complete: bool, reads: bool, writes: bool, produced: bool) -> u8 {
+        (complete && reads && writes && produced) as u8
     }
 
     pub fn source_window(chunked: bool, left: usize, cap: usize) -> usize {
@@ -180,7 +185,13 @@ type Producer = Box<dyn FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send>;
 struct Stream {
     length: Option<usize>,
     produce: Producer,
+    // Set only by Response::duplex. Then `produce` is never called.
+    duplex: Option<DuplexProducer>,
 }
+
+// spec/DUPLEX-RESPONSE.md. The producer borrows the rest of the upload and
+// the response content together. Only the session can finish either one.
+type DuplexProducer = Box<dyn FnOnce(&mut Duplex<'_>) -> io::Result<()> + Send>;
 
 // RFC 8297 §2. The step after a flushed 103. It returns another hint or
 // the final response, and it runs at most once.
@@ -312,6 +323,71 @@ impl ResponseBody<'_> {
     }
 }
 
+/// The rest of one upload and the content of its reply, lent to the
+/// producer given to `Response::duplex`. Read with `std::io::Read`. A read
+/// resumes where the streaming handler stopped and keeps its body limit.
+/// Use `parallel` to finish the upload while sending a large response.
+/// Ordinary reads and writes take turns on the caller's thread.
+pub struct Duplex<'a> {
+    input: &'a mut dyn request_body::Upload,
+    // The earlier of the body deadline and a write deadline started at the
+    // transfer. It covers the head, both directions and the last flush.
+    budget: phase::Budget,
+    late: ExchangeOutcome,
+    chunked: bool,
+    failed: Option<ExchangeOutcome>,
+}
+
+impl Duplex<'_> {
+    pub fn content_length(&self) -> Option<usize> { self.input.length() }
+    pub fn is_complete(&self) -> bool { self.input.ended() }
+    /// Request trailers, once the whole upload has been read.
+    pub fn trailers(&self) -> Option<&Fields> { self.input.fields() }
+
+    /// Validate and discard the rest of the upload.
+    pub fn drain(&mut self) -> io::Result<()> { self.input.finish() }
+
+    /// Send one segment and flush it before returning, so a peer waiting
+    /// for it can go on with its upload. An empty segment sends nothing.
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        // #58. A failed read retires permission for new output, even when
+        // the producer catches the error and carries on.
+        if self.input.broken() { return Err(io::ErrorKind::BrokenPipe.into()); }
+        let mut body = ResponseBody {
+            output: Output { socket: self.input.socket(), budget: self.budget.clone() },
+            remaining: None, chunked: self.chunked, failed: self.failed,
+        };
+        let result = Self::segment(&mut body, bytes);
+        let late = self.late;
+        self.failed = body.failed.map(|cause| if cause == ExchangeOutcome::ResponseTimeout { late } else { cause });
+        result
+    }
+
+    fn segment(body: &mut ResponseBody<'_>, bytes: &[u8]) -> io::Result<()> {
+        let mut result = body.write(bytes);
+        if result.is_ok() && !bytes.is_empty() {
+            // RFC 9112 §9.5. The peer may hold back the rest of its upload
+            // until this record arrives. A late or failed flush is final.
+            result = body.output.flush();
+            if result.is_err() { body.failed = Some(body.output.failure()); }
+        }
+        result
+    }
+
+    // The head, or the last chunk and trailers. Neither is chunk data.
+    fn commit(&mut self, bytes: &[u8]) -> Result<(), ExchangeOutcome> {
+        let late = self.late;
+        let mut output = Output { socket: self.input.socket(), budget: self.budget.clone() };
+        output.write_all(bytes).and_then(|_| output.flush()).map_err(|_| {
+            if output.budget.remaining() == 0 { late } else { ExchangeOutcome::TransportFailed }
+        })
+    }
+}
+
+impl io::Read for Duplex<'_> {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.input.pull(dst) }
+}
+
 pub struct Response {
     stream: Option<Stream>,
     switch: Option<server_handoff::Switch>,
@@ -351,9 +427,29 @@ impl Response {
     pub fn stream(status: usize, length: Option<usize>,
                   produce: impl FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send + 'static) -> Self {
         let mut response = Self::new(status, Vec::new());
-        response.stream = Some(Stream { length, produce: Box::new(produce) });
+        response.stream = Some(Stream { length, produce: Box::new(produce), duplex: None });
         response
     }
+
+    /// Reply while the upload is still arriving. Return this straight from a
+    /// streaming handler. The server flushes the head, then calls `produce`
+    /// with the rest of the upload and a writer that flushes each segment.
+    /// Read or drain to the end of the request: only then does the server
+    /// send the last chunk and any trailers. If `produce` stops early, fails
+    /// or a read fails, the reply stays incomplete and the connection closes.
+    /// The reply is chunked. An HTTP/1.0 client gets the bytes unframed and
+    /// the close ends them. Not for HEAD, CONNECT, 204, 205, 304, a buffered
+    /// handler or the step after a hint: those get a closing 500 instead.
+    /// The upload keeps its `body_timeout`. Output must also finish within
+    /// `write_timeout` of the transfer. The earlier deadline ends both.
+    pub fn duplex(status: usize,
+                  produce: impl FnOnce(&mut Duplex<'_>) -> io::Result<()> + Send + 'static) -> Self {
+        let mut response = Self::new(status, Vec::new());
+        response.stream = Some(Stream { length: None, produce: Box::new(|_| Ok(())), duplex: Some(Box::new(produce)) });
+        response
+    }
+
+    fn is_duplex(&self) -> bool { self.stream.as_ref().is_some_and(|stream| stream.duplex.is_some()) }
 
     /// Send `link` in a 103 Early Hints (RFC 8297 §2), flush it, then call
     /// `next` for another hint or the final response. Push more Link fields
@@ -430,7 +526,8 @@ impl Response {
         Some(())
     }
 
-    fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool, legacy: bool) -> Option<Envelope> {
+    fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool, legacy: bool,
+                protocol: Option<&str>) -> Option<Envelope> {
         if self.stream.is_some() && !self.body.is_empty() { return None; }
         let length = match &self.stream { Some(s) => s.length, None => Some(self.body.len()) };
         if length.is_none() && matches!(self.status, 204 | 205 | 304) { return None; }
@@ -440,8 +537,12 @@ impl Response {
         // unknown length ends when we close.
         let chunked = !legacy && outbound::trailers(plan, nominated, willing, !self.trailers.is_empty()) == 1;
         // The length slot becomes Transfer-Encoding. Trailer needs one more.
-        let slots = outbound::capacity(close, plan == 3 || (plan == 2 && length.is_some()));
-        if self.headers.len() + chunked as usize > slots || self.trailers.len() > message::MAX_FIELDS {
+        // RFC 9110 §7.8. A 426 must name the acceptable protocol, and a sender of
+        // Upgrade must list it in Connection. The name is reserved, so only this
+        // writer can add it. Without a protocol there is no valid 426 (#136).
+        let required = if self.status == 426 { Some(protocol?) } else { None };
+        let slots = outbound::capacity(close || required.is_some(), plan == 3 || (plan == 2 && length.is_some()));
+        if self.headers.len() + chunked as usize + required.is_some() as usize > slots || self.trailers.len() > message::MAX_FIELDS {
             return None;
         }
         let mut head = if self.status == 200 {
@@ -450,7 +551,10 @@ impl Response {
             date::start(&format!("{} ", self.status))
         }?.into_bytes();
         self.append_headers(&mut head)?;
-        if close { head.extend_from_slice(b"Connection: close\r\n"); }
+        if let Some(protocol) = required {
+            Self::append_field(&mut head, "Connection", if close { b"close, Upgrade" } else { b"Upgrade" }, 0)?;
+            Self::append_field(&mut head, "Upgrade", protocol.as_bytes(), 0)?;
+        } else if close { head.extend_from_slice(b"Connection: close\r\n"); }
         let mut end = Vec::new();
         if !self.trailers.is_empty() {
             // RFC 9110 §§6.5.1, 6.6.2. Announce each name once in first-seen
@@ -555,6 +659,9 @@ pub struct ServerOptions {
     /// Absolute budget for the start line and all header fields.
     pub header_timeout: Duration,
     /// Includes chunk framing and trailers. Starts after any 100 Continue.
+    /// The body earns one more second for every 64 KiB of content received,
+    /// so the longest a body can take is this plus max_body_bytes / 64 KiB
+    /// seconds: 286 s by default. A declared length earns nothing.
     pub body_timeout: Duration,
     /// One absolute budget per ordinary response, including 100 Continue separately.
     pub write_timeout: Duration,
@@ -762,6 +869,30 @@ impl ServerProtocol {
         }
     }
 
+    // RFC 9112 §§7.1, 8, 9.3 and spec/DUPLEX-RESPONSE.md. The head is on
+    // the wire before the producer runs. After that a failure can only end
+    // the connection. It never starts a second status line, and the last
+    // chunk goes out only after the whole upload was read and the producer
+    // returned success.
+    fn duplex(&self, input: &mut dyn request_body::Upload, produce: DuplexProducer, envelope: &Envelope,
+              chunked: bool, worker: Option<&shutdown::Worker<'_>>) -> Result<(), ExchangeOutcome> {
+        let (budget, write_first) = input.share_deadline(self.options.write_timeout);
+        let late = if write_first { ExchangeOutcome::ResponseTimeout } else { ExchangeOutcome::BodyTimeout };
+        let mut duplex = Duplex { input, budget, late, chunked, failed: None };
+        duplex.commit(&envelope.head)?;
+        let produced = produce(&mut duplex);
+        let expired = duplex.budget.remaining() == 0;
+        let produced = produced.is_ok() && !worker.is_some_and(|slot| slot.cancelled());
+        if outbound::duplex_end(duplex.input.ended(), !duplex.input.broken(),
+                                duplex.failed.is_none() && !expired, produced) != 1 {
+            // A parallel failure wakes its sibling. Preserve the first cause
+            // even if shutdown made a pending read report a secondary EOF.
+            return Err(duplex.failed.or_else(|| duplex.input.fault(late))
+                .unwrap_or(if expired { late } else { ExchangeOutcome::ApplicationFailed }));
+        }
+        duplex.commit(&envelope.end)
+    }
+
     fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
                handler: &mut impl FnMut(Request, &mut RequestBody<'_, T>) -> Response,
                worker: Option<&shutdown::Worker<'_>>, idle: Option<phase::Idle<'_, T>>) -> Option<()> {
@@ -845,6 +976,10 @@ impl ServerProtocol {
                 Ok(value) => value,
                 Err(status) => return self.reject(reader.get_mut(), status),
             };
+            // The last refusal, so a request with another fault keeps that answer (#135).
+            if h.misdirected {
+                return self.reject(reader.get_mut(), "421 Misdirected Request");
+            }
             // Stop must honor any 100 Continue granted beyond this point.
             if let Some(slot) = worker {
                 exchange.outcome = ExchangeOutcome::Cancelled;
@@ -905,8 +1040,30 @@ impl ServerProtocol {
                 exchange.outcome = ExchangeOutcome::Rejected;
                 return self.reject(reader.get_mut(), status);
             }
-            let close = outbound::request_close(close, input.is_complete()) != 0;
             let mut response = response;
+            // spec/DUPLEX-RESPONSE.md. Only the reply a streaming handler
+            // returns itself can keep the upload. HEAD has no content and
+            // CONNECT has no reply to stream. Those fall through to a 500.
+            if !buffer && !head_only && !tunnel {
+                if let Some(produce) = response.stream.as_mut().and_then(|stream| stream.duplex.take()) {
+                    // The unread upload does not force a close here. The
+                    // producer must finish it before the reply can end.
+                    let close = close || worker.is_some_and(|slot| slot.stopping());
+                    // Check the whole head before any byte of it is sent.
+                    let Some(envelope) = response.envelope(close, false, nominated, h.willing, h.legacy,
+                                                            self.options.upgrade_protocol.as_deref()) else {
+                        return self.reject(reader.get_mut(), "500 Internal Server Error");
+                    };
+                    if let Err(failure) = self.duplex(&mut input, produce, &envelope, !h.legacy, worker) {
+                        exchange.outcome = failure;
+                        return None;
+                    }
+                    exchange.outcome = ExchangeOutcome::Completed;
+                    if close { break; }
+                    continue;
+                }
+            }
+            let close = outbound::request_close(close, input.is_complete()) != 0;
             let mut hinted = None;
             if response.hints.is_some() {
                 // RFC 9112 §9.2. A 103 leaves this request outstanding. One
@@ -948,6 +1105,11 @@ impl ServerProtocol {
                 if response.switch.is_some() { return output.refuse("500 Internal Server Error"); }
                 hinted = Some(output.budget);
             }
+            // A duplex reply that could not start above. Its reader has
+            // been retired, or the request can have no streamed content.
+            if response.is_duplex() {
+                return self.output(reader.get_mut(), hinted).refuse("500 Internal Server Error");
+            }
             let stopping = worker.is_some_and(|slot| slot.stopping());
             if response.switch.is_some() {
                 // CONNECT has already passed destination validation. Only a
@@ -972,7 +1134,8 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             }
             let close = close || stopping || tunnel;
-            let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy) else {
+            let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy,
+                                                    self.options.upgrade_protocol.as_deref()) else {
                 return self.output(reader.get_mut(), hinted).refuse("500 Internal Server Error");
             };
             let output = self.output(reader.get_mut(), hinted);

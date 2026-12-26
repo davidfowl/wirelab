@@ -1,0 +1,165 @@
+[
+ {
+  "sort": "rule",
+  "what": "A line that ends in a bare LF gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here).",
+  "cases": [
+   "sample.md: No HTTP version with bare LF (lenient)",
+   "invalid.md: Only LFs present (lenient)"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "White space after a chunk size gets 400",
+  "why": "[Refused](../../spec/FRAMING.md#what-about-values-that-almost-parse).",
+  "cases": [
+   "transfer-encoding.md: Space after chunk header (lenient) [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "`deflate, chunked`, or the two on separate lines, is refused",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here). These two inputs also have a `#` in the target.",
+  "cases": [
+   "transfer-encoding.md: POST with `chunked` as last transfer-encoding [adapted: Host]",
+   "transfer-encoding.md: POST with `chunked` as last transfer-encoding (multiple headers) [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A trailer section with `Trailer` or `Content-Type` in it gets 400",
+  "why": "[These names are not allowed in trailers](../../spec/TRAILERS.md).",
+  "cases": [
+   "transfer-encoding.md: Trailing headers [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "More than one empty line, a bare CR or a bare LF between requests gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here). One CRLF is skipped.",
+  "cases": [
+   "connection.md: CRLF between requests, implicit `keep-alive`"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A user name in an absolute-form target gets 400",
+  "why": "[Excluded](../../spec/TARGETS.md#implementation-profile). [RFC 9110 \u00a74.2.4](https://www.rfc-editor.org/rfc/rfc9110#section-4.2.4) says to treat it as an error.",
+  "cases": [
+   "uri.md: `host:port` and basic auth [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A `#`, a double quote or a vertical bar in a target gets 400",
+  "why": "None of them is a [URI character in a path or query](../../spec/TARGETS.md#implementation-profile). The Kestrel tests turn on `AllowFragmentInRequestTarget`.",
+  "cases": [
+   "uri.md: Quotes in URI [adapted: Host]",
+   "uri.md: Query URL with vertical bar character [adapted: Host]",
+   "uri.md: Fragment in URI [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A request line with no version (HTTP/0.9), or with RTSP or ICE as the protocol, gets 400",
+  "why": "[The line needs `HTTP/` and two digits](../../spec/START-LINES.md#contract-for-direct-endpoints).",
+  "cases": [
+   "sample.md: No HTTP version",
+   "method.md: SOURCE request with ICE",
+   "method.md: OPTIONS request with RTSP",
+   "method.md: ANNOUNCE request with RTSP"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "HTTP/5.6 gets 505",
+  "why": "The test turns on llhttp's version leniency. [Another major number is refused](../../spec/START-LINES.md#contract-for-direct-endpoints).",
+  "cases": [
+   "lenient-version.md: Invalid HTTP version (lenient)"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "`*` or a bare authority with the wrong method gets 400. Kestrel answers 405",
+  "why": "The request line is invalid ([RFC 9112 \u00a73](https://www.rfc-editor.org/rfc/rfc9112#section-3)). 405 is about a resource that exists ([spec](../../spec/METHODS.md)).",
+  "cases": [
+   "method.md: M-SEARCH request"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A control character in a field value gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here).",
+  "cases": [
+   "lenient-headers.md: Header value (lenient) [adapted: Host]",
+   "lenient-headers.md: Second request header value (lenient) [adapted: Host]",
+   "lenient-header-value-relaxed.md: Control char in header value (relaxed) [adapted: Host]",
+   "lenient-header-value-relaxed.md: Consecutive control chars return to the ordinary header scanner [adapted: Host]"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A folded field line gets 400",
+  "why": "[Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here).",
+  "cases": [
+   "sample.md: Line folding in header value with CRLF [adapted: Host]",
+   "sample.md: X-SSL-Nonsense [adapted: Host]",
+   "connection.md: Multiple tokens with folding",
+   "connection.md: Multiple tokens with folding, LWS, and CRLF [adapted: Host]",
+   "invalid.md: Spaces before headers (lenient)"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A space before the colon, or a CR without LF, gets 400",
+  "why": "[RFC 9112 \u00a75.1](https://www.rfc-editor.org/rfc/rfc9112#section-5.1) requires it for the colon. Each of these tests turns on a lenient mode of llhttp.",
+  "cases": [
+   "connection.md: Invalid whitespace token with `Connection` header field (lenient) [adapted: Host]",
+   "content-length.md: Invalid whitespace token with `Content-Length` header field (lenient) [adapted: Host]",
+   "content-length.md: Missing CRLF-CRLF before body (lenient) [adapted: Host]",
+   "transfer-encoding.md: Chunk header not terminated by CRLF (lenient)",
+   "invalid.md: Headers separated by dummy characters (lenient)"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "A `Connection` value with a space inside a member (`close foo`) gets 400",
+  "why": "It is not a [list of tokens](../../spec/SECTIONS.md).",
+  "cases": [
+   "connection.md: Setting flag on `close` followed by whitespace and another token [adapted: Host]",
+   "connection.md: Setting flag on `close` followed by tab and another token [adapted: Host]",
+   "connection.md: Not setting `keep-alive` on malformed whitespace-separated value",
+   "connection.md: CRLF between requests, `close` followed by whitespace and another token"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "`CONNECT` with no port, or on HTTP/1.0, gets 400",
+  "why": "[RFC 9110 \u00a79.3.6](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) requires a port. [HTTP/1.0 clients get no tunnel](../../spec/START-LINES.md#http10-clients).",
+  "cases": [
+   "method.md: CONNECT request",
+   "method.md: CONNECT request with CAPS",
+   "method.md: CONNECT with body",
+   "uri.md: Underscore in hostname"
+  ]
+ },
+ {
+  "sort": "rule",
+  "what": "`ANNOUNCE` on HTTP/1.0 is an unknown method and gets 404 from the application",
+  "why": "llhttp keeps a list of methods for each protocol. [An unknown method is a routing question](../../spec/METHODS.md).",
+  "cases": [
+   "invalid.md: HTTP protocol and ANNOUNCE method"
+  ]
+ },
+ {
+  "sort": "servers",
+  "what": "Rattle sends nothing when a bad target or `Content-Length` arrives and the head never ends. C# and Blood refuse at once",
+  "why": "Open: [#230](https://github.com/davidfowl/wirelab/issues/230). We sent the ten distinct lines again with the head completed, and all three gave the same answer.",
+  "cases": [
+   "content-length.md: Error on `Content-Length` overflow",
+   "content-length.md: Error on `Content-Length` overflow [adapted: Host]",
+   "content-length.md: Error on duplicate `Content-Length`",
+   "content-length.md: Error on duplicate `Content-Length` [adapted: Host]"
+  ]
+ }
+]

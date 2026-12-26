@@ -37,7 +37,7 @@ STATUS_LINE = re.compile(rb"(HTTP/\d\.\d) (\d{3})(?: [^\r\n]*)?\r?\n")
 # refusing the request. 404 and 405 do not: the request was parsed and routed.
 REJECTIONS = {400, 408, 411, 413, 414, 417, 421, 431, 501, 505}
 FIELDS = {
-    "status": int, "statusFrom": str, "rejected": bool, "closes": bool, "served": int, "interim": list,
+    "status": int, "statusFrom": str, "rejected": bool, "closes": bool, "served": int, "refused": int, "interim": list,
     "connection": list, "version": str, "bodyError": bool, "inferred": list, "level": str, "note": str,
 }
 
@@ -173,6 +173,8 @@ def validate(path, wanted=None):
             bad(f"{key}.status is not a status code")
         if isinstance(expect.get("served"), int) and expect["served"] < 0:
             bad(f"{key}.served is negative")
+        if isinstance(expect.get("refused"), int) and not 0 <= expect["refused"] <= expect.get("served", expect["refused"]):
+            bad(f"{key}.refused must be between 0 and served")
         if expect.get("statusFrom", "server") not in ("server", "handler"):
             bad(f"{key}.statusFrom must be 'server' or 'handler'")
         if any(not isinstance(code, int) or not 100 <= code <= 199 for code in expect.get("interim") or []):
@@ -266,6 +268,7 @@ def observe(data, closed, case, reset=False, error=None):
         "connection": first["connection"] if first else None,
         "interim": interim,
         "served": len(final),
+        "refused": sum(reply["status"] in REJECTIONS for reply in final),
         "closes": closed,
         "reset": reset,
         "bytes": len(data),
@@ -307,6 +310,8 @@ def compare(expect, seen, close_write=False):
             "the runner half-closed, so a close by the server says little" if close_write else None)
     if "served" in expect:
         put("served", expect["served"], seen["served"])
+    if "refused" in expect:
+        put("refused", expect["refused"], seen["refused"])
     if "interim" in expect:
         put("interim", expect["interim"], seen["interim"])
     if "connection" in expect:
@@ -583,6 +588,9 @@ def self_test(paths, wanted):
         (compare({"status": 200, "statusFrom": "handler"}, observe(hello, False, get))[1], "unknown"),
         (compare({"closes": True}, observe(hello, True, get), close_write=True)[1], "unknown"),
         (compare({"served": 1}, observe(hello + hello, False, get))[1], "differ"),
+        (observe(hello + bad, True, get)["refused"], 1),
+        (compare({"served": 2, "refused": 0}, observe(hello + bad, True, get))[1], "differ"),
+        (compare({"served": 2, "refused": 1}, observe(hello + bad, True, get))[1], "agree"),
         (compare({"connection": ["Keep-Alive"]},
                  observe(b"HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n", False, get))[1],
          "agree"),

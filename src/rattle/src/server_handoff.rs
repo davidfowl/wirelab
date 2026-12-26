@@ -11,6 +11,12 @@ use std::time::Duration;
 pub trait ServerTransport: TimedRead + Write {
     fn write_timeout(&self, timeout: Duration) -> io::Result<()>;
 
+    /// Opt in only for direct TCP. The returned handle must reach the
+    /// same connection without bypassing buffering or encryption layers.
+    fn parallel_writer(&self) -> io::Result<TcpStream> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
     /// Release all buffered bytes within the remaining write budget.
     fn flush_with_timeout(&mut self, timeout: Duration) -> io::Result<()> {
         self.write_timeout(timeout)?;
@@ -19,6 +25,8 @@ pub trait ServerTransport: TimedRead + Write {
 }
 
 impl ServerTransport for TcpStream {
+    fn parallel_writer(&self) -> io::Result<TcpStream> { self.try_clone() }
+
     fn write_timeout(&self, timeout: Duration) -> io::Result<()> {
         self.set_write_timeout(Some(timeout))
     }

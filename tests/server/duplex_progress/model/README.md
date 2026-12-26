@@ -56,3 +56,32 @@ Progress assumes weak fairness of peer and server work and of transport
 release. The transport must be able to complete after cancellation without
 another peer read. The C# test supplies this step explicitly. This model
 does not require a particular write result or bound the delay.
+
+## Can a producer catch a failure and still finish the reply?
+
+[Join.tla](Join.tla) starts after the response head. One reader and
+one writer each finish once, with success or failure. A successful read
+here means complete input. Either callback may still succeed while its
+sibling fails. The outer producer ignores errors and asks to finish.
+The model tracks which failure occurred first independently of the
+value stored for the completion decision.
+
+| Policy | Result |
+| --- | --- |
+| Wait for both callbacks and keep the first failure | 15 distinct states. Ownership, completion, first cause and eventual publication hold. |
+| Publish on reader return | The writer can still be running. |
+| Forget a caught failure | The server can publish a terminal chunk after a callback failed. |
+| Replace the first failure with the second | A secondary failure can mask the original cause. |
+
+Weak fairness applies to the combined work action. Each callback
+finishes in one step, and publication is the only remaining step
+after both finish. The model assumes the callbacks can return. It
+does not model the time to interrupt a socket or an application loop.
+
+The [TCP code](../../../../src/rattle/src/duplex.rs) uses a shared
+first-failure cell, interrupts the socket and joins the writer.
+[The peer](../rattle_checks.py) checks both callback errors after a
+complete upload and checks that an interrupted read does not turn a
+writer failure into a rejected request. The [completion contract](../../../../spec/DUPLEX-RESPONSE.md#what-does-rattle-guarantee)
+uses the resulting failure bits. Their correspondence to the model
+is tested and reviewed, with no proof of the thread runtime.
