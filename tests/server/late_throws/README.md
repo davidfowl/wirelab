@@ -25,8 +25,20 @@ delivered timer or elapsed budget selects the current phase timeout.
 An earlier throw selects ApplicationFailed. The connection remembers
 the decision and publishes one count after cleanup. The callback failure
 is terminal, so no reset of that decision for a later request is needed.
-The connection now carries a host token and an optional outcome. No
-allocation or speed benefit is claimed.
+The connection now carries a host token and an optional outcome.
+
+There is a measured allocation cost. Using the [generated chunk
+driver](../../../bench/dotnet/chunk_reserve) with 16 requests per
+connection, both parent runs allocated 695.5 B/request and both changed
+runs allocated 696.5 B/request on the calling thread at all six sizes.
+That is **16 B more per connection** in this workload. To reproduce,
+build the driver once with its Program.cs.in as Program.cs, build
+src/csharp/Http11 in Release at a51d85a and 07fa9f3, then substitute only
+Http11.dll in the driver's output. Run
+`DOTNET_PROCESSOR_COUNT=2 DOTNET_TieredCompilation=0 taskset -c 2 dotnet Http11.Benchmarks.dll sample`
+in parent, changed, changed, parent order. Divide bytes by count for
+each row. This checks successful synchronous connections, without
+quantifying exception costs or speed.
 
 This rule covers a callback's own IOException and InvalidOperationException.
 A broken transport's IOException, cancellation exceptions and duplex
@@ -56,10 +68,12 @@ python "$d/model.py"
 exception classes, synchronous throws and already-faulted ValueTasks,
 both host-stop settings, and five timer schedules. Withhold delivery one
 tick before, at and one tick after expiry. Also deliver at and after
-expiry. Each tick is 100 ns. All 120 cases check the exact committed
+expiry. Each tick is 100 ns. Those 120 cases check the exact committed
 head, no successor, token state and one outcome. The faulted ValueTask
-covers the await path without racing a still-running task against a stop.
-[Drain](drain/Program.cs) adds six schedules with genuinely pending I/O.
+covers the await path without racing a still-running task against a stop. Another 18 cases
+require a suspended callback and zero published outcomes before resuming
+it. They keep the token live to isolate elapsed time. Lean checks all
+138 observations. [Drain](drain/Program.cs) adds six schedules with genuinely pending I/O.
 After the throw, advance two ticks and cancel the host. Inspect the lease
 and counters before and after releasing the transport.
 
@@ -74,10 +88,10 @@ The current probe spends that time across the write and flush.
 
 | Change | Wrong Probe outcomes | Wrong Drain outcomes |
 | --- | ---: | ---: |
-| Rely on delivered cancellation alone | 24 | 3 |
-| Require elapsed time strictly above the budget | 12 | 3 |
+| Rely on delivered cancellation alone | 36 | 3 |
+| Require elapsed time strictly above the budget | 18 | 3 |
 | Check elapsed time only after cleanup | 0 | 3 |
-| Restart the elapsed clock after switching flush | 16 | 0 |
+| Restart the elapsed clock after switching flush | 24 | 0 |
 
 [Lean](Deadline.lean) proves the decision for arbitrary ordered samples
 with a positive budget and no early timer. It also proves that folding

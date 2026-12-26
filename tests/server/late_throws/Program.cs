@@ -7,12 +7,15 @@ Console.WriteLine("kind,error,completion,timer,offset,cancel,token,outcome");
 int failures = 0;
 foreach (string kind in new[] { "producer", "connect", "upgrade" })
 foreach (string error in new[] { "invalid", "io" })
-foreach (string completion in new[] { "sync", "async" })
+foreach (string completion in new[] { "sync", "async", "resume" })
 foreach (string timer in new[] { "held", "fired" })
 foreach (int offset in new[] { -1, 0, 1 })
 foreach (bool cancel in new[] { false, true })
 {
     if (timer == "fired" && offset < 0) continue;
+    // With a suspended callback a delivered cancellation can win WaitAsync
+    // before the throw. Isolate elapsed time by keeping the token live.
+    if (completion == "resume" && (cancel || timer != "held")) continue;
     if (!await Probe(kind, error, completion, timer, offset, cancel)) failures++;
 }
 if (failures != 0) Console.Error.WriteLine($"{failures} incorrect callback outcomes");
@@ -39,9 +42,21 @@ static async Task<bool> Probe(string kind, string error, string completion, stri
     };
     int handlers = 0, callbacks = 0;
     bool fired = false, cancelled = false;
-    ValueTask Fail(CancellationToken token)
+    var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    async ValueTask Resume(CancellationToken token)
+    {
+        await release.Task;
+        await Fail(token);
+    }
+
+    ValueTask Start(CancellationToken token)
     {
         callbacks++;
+        return completion == "resume" ? Resume(token) : Fail(token);
+    }
+
+    ValueTask Fail(CancellationToken token)
+    {
         // The callback owns only the balance of the original deadline.
         var spent = TimeSpan.FromMilliseconds(kind == "producer" ? 20 : 40);
         if (clock.Elapsed != spent) throw new InvalidDataException("Wrong pre-callback budget");
@@ -60,15 +75,23 @@ static async Task<bool> Probe(string kind, string error, string completion, stri
         handlers++;
         return new(kind switch
         {
-            "producer" => HttpResponse.Stream((_, ct) => Fail(ct)),
-            "connect" => HttpResponse.AcceptTunnel((_, ct) => Fail(ct)),
-            _ => HttpResponse.AcceptUpgrade((_, ct) => Fail(ct))
+            "producer" => HttpResponse.Stream((_, ct) => Start(ct)),
+            "connect" => HttpResponse.AcceptTunnel((_, ct) => Start(ct)),
+            _ => HttpResponse.AcceptUpgrade((_, ct) => Start(ct))
         });
     }
 
     try
     {
-        await HttpServer.ServeConnectionAsync(peer, options, Handle, host.Token);
+        var serving = HttpServer.ServeConnectionAsync(peer, options, Handle, host.Token);
+        if (completion == "resume")
+        {
+            if (callbacks != 1 || serving.IsCompleted ||
+                Enum.GetValues<ExchangeOutcome>().Any(o => metrics[o] != 0))
+                throw new InvalidDataException("Expected a suspended callback");
+            release.SetResult();
+        }
+        await serving.WaitAsync(TimeSpan.FromSeconds(10));
         throw new InvalidOperationException("Suppressed callback failure");
     }
     catch (Exception e) when (e is IOException or OperationCanceledException) { }

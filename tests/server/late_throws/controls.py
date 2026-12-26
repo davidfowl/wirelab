@@ -47,7 +47,7 @@ def execute(app, name):
     result = subprocess.run(["dotnet", name + ".dll"], cwd=app, text=True,
                             capture_output=True, timeout=90)
     rows = list(csv.reader(result.stdout.splitlines()))
-    expected = 120 if name == "Probe" else 6
+    expected = 138 if name == "Probe" else 6
     if result.returncode not in (0, 1) or len(rows) != expected + 1:
         raise ValueError(result.stderr)
     values = {tuple(r[:-1]): r[-1] for r in rows[1:]}

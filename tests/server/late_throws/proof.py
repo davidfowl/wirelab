@@ -13,7 +13,9 @@ BUDGET = 1_000_000  # 100 ms in TimeSpan ticks
 
 def schedules():
     for key in product(("producer", "connect", "upgrade"), ("invalid", "io"),
-                       ("sync", "async"), ("held", "fired"), ("-1", "0", "1"), ("0", "1")):
+                       ("sync", "async", "resume"), ("held", "fired"), ("-1", "0", "1"), ("0", "1")):
+        if key[2] == "resume" and (key[3] != "held" or key[5] != "0"):
+            continue
         if key[3:5] != ("fired", "-1"):
             yield key
 
@@ -27,8 +29,8 @@ def statements(rows):
         kind, _, _, timer, offset, cancel, token, outcome = row
         if token not in ("0", "1") or outcome not in OUTCOMES:
             raise ValueError(f"Unknown observation at row {i}: {row}")
-        # The clock starts at zero before the head. Both throw
-        # forms fail before yielding control to any later clock advance.
+        # The clock starts at zero before the head. Even when suspended,
+        # the callback is the final operation advancing the clock.
         flags = " ".join(str(b).lower() for b in (timer == "fired", cancel == "1", token == "1"))
         yield (f"-- CSV row {i}: {','.join(row)}\n"
                f"example : Deadline.Observed .{kind} 0 {BUDGET} {BUDGET + int(offset)} "
