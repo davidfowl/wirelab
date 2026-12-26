@@ -7,6 +7,12 @@ payload. The last byte crosses the 64 KiB bucket boundary.
 
 [Stock capture](fixture/stock.csv) · [Private reservation change](fixture/aligned.csv) · [Build hashes](fixture/builds.json) · [Early return](fixture/early.txt)
 
+At [7b89b52](https://github.com/davidfowl/http11/commit/7b89b52e82545f75307be04510fdd046aa03e2d8)
+the [three rebuilt libraries](fixture/merged.json) had different assembly
+hashes. Both CSVs matched the originals byte for byte, and the early
+return control produced the same recorded failure. The two manifests
+refer to the same files in `fixture/`.
+
 ## Which bytes were still held?
 
 Counts below are KiB across eight simultaneous payload writes. Only
