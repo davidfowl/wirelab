@@ -24,7 +24,7 @@ def schedule():
                 yield f"{pair}-{case}-{mode}", case, mode
 
 
-def observed(port, slots, *, trace, split):
+def observed(port, slots, *, trace, split, before_send=None, before_read=None):
     packets = {}
 
     class Client(idle_slots.Client):
@@ -36,6 +36,9 @@ def observed(port, slots, *, trace, split):
             packets[self.peer.getsockname()[1]] = self.packets
 
         def reply(self):
+            if before_read is not None:
+                before_read(self.peer, len(self.packets))
+            self.reader.raw.last = None
             result = super().reply()
             self.packets.append(self.reader.raw.last)
             return result
@@ -45,7 +48,9 @@ def observed(port, slots, *, trace, split):
     with patch.object(idle_slots, "Client", Client):
         trace["before"] = clock()
         try:
-            idle_slots.busy(port, slots, trace=trace, split=split)
+            # Some existing drivers replace busy with a fixed-signature control.
+            options = {} if before_send is None else {"before_send": before_send}
+            idle_slots.busy(port, slots, trace=trace, split=split, **options)
         finally:
             trace["after"] = clock()
             trace["packets"] = packets
