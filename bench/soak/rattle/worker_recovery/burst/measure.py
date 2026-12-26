@@ -54,7 +54,7 @@ def trial(name, record, scenario, observer):
         if "samples" in sample:
             high = max(high, sample["rss_kib"], sample["hwm_kib"], sample["rollup_kib"])
         record(dict(row, **sample, high_kib=high))
-        check_work("mixed" if name == "mixed" else "fixed", row)
+        check_work(name if name in ("mixed", "reconnect") else "fixed", row)
 
     before = child_cpu_us()
     rows, misses = run.soak("Rattle", periods, seconds, measured, resources=True,

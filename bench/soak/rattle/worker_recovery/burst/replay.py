@@ -26,7 +26,7 @@ def verify(rows, attempt, *, work_plan=WORK, sampled=True):
     for period, row in enumerate(rows):
         require(row["period"] == period and row["server"] == "Rattle", "period")
         require(all(row[k] == attempt[k] for k in ("work", "start", "build")), "trial")
-        check_work("mixed" if work == "mixed" else "fixed", row)
+        check_work(work if work in ("mixed", "reconnect") else "fixed", row)
         require(min(row[k] for k in ("served", "server_cpu_ns", "client_cpu_ns", "active_ns")) > 0,
                 "empty observation")
         peaks = ("before_settle_kib", "peak_kib", "quiet_kib")
