@@ -105,3 +105,26 @@ retirement 68.901 and 114.715 ms before the next attempt. These are
 candidates for application recovery **if** EOF had reached the client.
 The logs cannot establish that condition. Three ordinary C# and one
 ordinary Blood launch lack worker events. Retain all nine failures.
+
+## Native server results
+
+[The captures](results.jsonl) use the source tree at 8270520. Build
+identities are in each row. The same .NET 11 caller used all three
+servers. Local Linux denied network namespaces, so the runs used the
+per-port locks. Times below are single observations from the replacement
+case, in milliseconds. They are not a performance comparison.
+
+| Server | Plain reuse under pressure | Application pause | Waiter | With replacement | Without pressure |
+|---|---|---:|---:|---|---|
+| .NET 11 | Failed | 30.162 | 159.248 | Verified on socket 2 | Verified on socket 1 |
+| Blood | Failed | 33.448 | 84.420 | Verified on socket 2 | Verified on socket 1 |
+| Native Rattle | Failed | 30.146 | 114.452 | Verified on socket 2 | Verified on socket 1 |
+
+At ada75c4 reviewer `native` reproduced the .NET and Blood cases in a
+second checkout. At ec87cfd reviewer `review139` reproduced the gated
+41-byte recovery and its failure when disabled. The gate requires a
+positive read, so a shorter first read can also pass. Rattle's first
+example build at 8fbdc5b failed on a partial move of a projected request.
+After [#251](https://github.com/davidfowl/wirelab/issues/251), the
+standalone example and the handler both matched their native verdicts.
+The standalone example also passed the three return cases with GET /.

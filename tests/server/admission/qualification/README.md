@@ -127,3 +127,13 @@ recomputes the running maximum, checks every raw pair against the same
 ceiling and rejects a missing or incorrect maximum. An early excess
 still fails even with a correct maximum and all later samples in range.
 These observations alone cannot explain why the kernel reading fell.
+
+[New native observations](results/observed.jsonl) used .NET 11 and
+Rattle at 9e68dd2 and Blood after the 8270520 merge. All nine barriers
+passed on each. The observed peaks were 38,628, 3,536 and 6,224 KiB
+respectively. At Rattle join the raw value dropped from 3,468 to 3,392
+KiB and the running maximum stayed at 3,468. In a separate checkout
+reviewer `native` replayed all three earlier failures and confirmed that
+a 49,152 KiB settling sample passes while 49,153 KiB fails. The trace
+cannot prove completeness of sampling. Removing a nonmaximum intermediate
+sample can leave the recorded maximum unchanged.
