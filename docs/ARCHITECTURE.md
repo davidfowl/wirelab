@@ -12,7 +12,7 @@ Three servers implement the same HTTP/1.1 rules on three runtimes. This page sho
 stateDiagram-v2
     [*] --> Accepted
     Accepted --> Idle: slot taken
-    Idle --> Head: first byte arrives
+    Idle --> Head: reader gets first byte
     Idle --> Closing: listener full, client waiting, idle 100 ms
     Idle --> Closing: client closes or 10 s pass
     Head --> Rejected: bad syntax, too large, or 10 s pass
@@ -28,7 +28,7 @@ stateDiagram-v2
     Switched --> [*]: new owner finishes
 ```
 
-Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client. Once the first byte of a request arrives, the connection keeps its slot until a deadline.
+Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client. Once the reader gets the first byte, idle retirement cannot interrupt that request. A client can still send before it learns of a close.
 
 ### Parsing
 
@@ -80,7 +80,7 @@ flowchart LR
 
 - **Threads.** `workers` scoped tasks (8 by default, up to 1,024) share the listener. Each owns one connection at a time. [shutdown.blood](../src/blood/shutdown.blood)
 - **Parsing.** The compiler tracks which functions may touch the network or the clock. Tests replace the network with a scripted one, so parser tests need no socket. [head.blood](../src/blood/head.blood)
-- **Connection life.** Each worker waits on a poller for its own connection. When the listener is full, an idle worker checks every 100 ms whether a client is queued and [decides for its own connection](../src/blood/idle.blood). A [TLA+ model](../tla/IdleSlots.tla) checks that workers deciding separately close one connection per waiting client.
+- **Connection life.** Each worker waits on a poller for its own connection. When the listener is full, an idle worker checks every 100 ms whether a client is queued and [decides for its own connection](../src/blood/idle.blood). Before giving up its slot it [tries one more receive](../spec/CONNECTIONS.md#what-if-the-next-get-arrives-during-selection). This costs one syscall on that path. A successful read keeps the original deadline and may delay the waiting client. The [three-worker model](../tla/IdleSlots.tla) checks for excess retirements. A separate [one-worker model](../tests/server/admission/blood_recheck/Turns.tla) checks how the request quota limits repeated reuse.
 - **Handlers** run on the worker. Streaming responses use callbacks.
 
 ## Native Rattle

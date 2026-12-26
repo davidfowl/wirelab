@@ -53,14 +53,17 @@ def records(root):
         yield record["name"], record, "../" + record["path"], "legacy.json"
     runs = root / "runs"
     if runs.exists():
-        for folder in sorted(runs.iterdir()):
+        captures = []
+        for folder in runs.iterdir():
             if not folder.is_dir():
                 continue
             manifest = folder / "manifest.json"
             record = json.loads(manifest.read_text())
             validate(record)
             base = "runs/" + folder.name + "/"
-            yield folder.name, record, base + "trials.csv", base + "manifest.json"
+            captures.append((folder.name, record, base + "trials.csv", base + "manifest.json"))
+        # Capture IDs are user-chosen. Order by UTC start, even across different prefixes.
+        yield from sorted(captures, key=lambda row: (row[1]["started"], row[0]))
 
 
 def summary(rows):
@@ -80,6 +83,21 @@ def round_leads(data, metric):
         best = min(row[metric] for row in rows)
         leads.update(server for server, row in zip(data, rows, strict=True) if row[metric] == best)
     return leads
+
+
+def quota_note(host):
+    before, after = host.get("cpu_before"), host.get("cpu_after")
+    if before is None or after is None:
+        return []
+    keys = ("nr_periods", "nr_throttled", "throttled_usec")
+    if any(not isinstance(row, dict) or type(row.get(k)) is not int or row[k] < 0
+           for row in (before, after) for k in keys):
+        raise ValueError("invalid cgroup counters")
+    periods, throttled, micros = (after[k] - before[k] for k in keys)
+    if min(periods, throttled, micros) < 0:
+        return ["Cgroup counters reset during the run. Throttling is unknown.", ""]
+    return [f"The shared cgroup recorded {throttled:,} throttled periods across {periods:,} quota periods "
+            f"and {micros:,} µs of throttling during this run, including warmup and other processes.", ""]
 
 
 def render(root=HERE):
@@ -130,6 +148,7 @@ def render(root=HERE):
                            f"{values['p50_us']:,.1f} | {values['p99_us']:,.1f} | "
                            f"{throughput_leads[server]}/{dims['trials']} | {p99_leads[server]}/{dims['trials']} |")
         details.append("")
+        details.extend(quota_note(record.get("host", {})))
     lines += ["", "Values are median validated requests per second. Warmup and measured counts are totals "
               "across clients per server trial. Each latency column below is a median of trial percentiles.", "",
               "A lead counts a round with the shortest elapsed time for equal work or the lowest recorded p99. "
@@ -142,6 +161,22 @@ def render(root=HERE):
     writer.writeheader()
     writer.writerows(summaries)
     return {"RESULTS.md": "\n".join(lines + details), "summary.csv": output.getvalue()}
+
+
+def check_pair(one, four):
+    """Check comparable inputs. Contention can still differ during each run."""
+    for lanes, record in ((1, one), (4, four)):
+        if record.get("status") != "complete" or record["lanes"] != lanes:
+            raise ValueError(f"expected a complete {lanes}-client capture")
+    for key in ("source", "binaries", "servers", "warmup", "requests", "trials"):
+        if one[key] != four[key]:
+            raise ValueError(f"different {key} across loads")
+    # Only the observed counters should vary in the host descriptor.
+    def settings(record):
+        return {k: v for k, v in record["host"].items() if k not in ("cpu_before", "cpu_after")}
+
+    if settings(one) != settings(four):
+        raise ValueError("different host settings across loads")
 
 
 def check_base(base):
@@ -157,10 +192,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="refresh the two derived views")
     parser.add_argument("--base", help="reject edits or deletion of raw history since this Git revision")
+    parser.add_argument("--pair", nargs=2, metavar=("ONE", "FOUR"),
+                        help="require matching inputs for two capture IDs at one and four clients")
     args = parser.parse_args()
     if args.base:
         check_base(args.base)
-    for filename, data in render().items():
+    views = render()
+    if args.pair:
+        captures = {name: row for name, row, _, _ in records(HERE) if "binaries" in row}
+        if not all(name in captures for name in args.pair):
+            parser.error("use two capture IDs with build manifests")
+        check_pair(*(captures[name] for name in args.pair))
+    for filename, data in views.items():
         path = HERE / filename
         if args.write:
             path.write_text(data)

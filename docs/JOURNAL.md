@@ -3352,3 +3352,74 @@ held at 65,536. The fixed control caught it.
 At 1 KiB both timing medians rose again. Four of eight pairs slowed
 on both clocks. The wider run lost a busy reply after a 31.23 ms pause.
 An isolated repeat passed. The idle decision time remains unknown.
+
+## 318 · Can a worker miss a GET while choosing who should leave?
+
+[Blood now samples input again](../tests/server/admission/blood_recheck)
+after selecting an idle slot. In the old control a single G sent during
+selection got a reset. The new worker read it and kept the original
+deadline. The other 36 bytes completed the GET. A send after the last
+empty read can still lose.
+
+A queued waiter eventually getting service was too weak a test. Closing
+on reply 2 satisfied it. Checking the close decision still let a worker
+spend too many requests at once. TLC now checks each debit separately.
+With a new prefix on every turn the live probe closed at reply 100.
+The waiter took 15.53 seconds to verify its reply, including test pauses.
+
+## 319 · Two replies can outlive one slot
+
+[Two clients became readable](../tests/server/admission/blood_timing)
+after we released one writer. Worker 3 served them in turn. The first
+reply was still unread when the server retired that connection after
+100.242 ms idle. A separate nine-worker control recorded real overlap.
+
+A retirement timestamp alone missed a selection made too early. Replay
+now checks both timestamps. The original pressure failure and separate
+busy-client losses have no worker traces. Keep them in the
+[integration record](../tests/server/admission/blood_recheck/integration.md).
+
+## 320 · A client's pause starts after verification
+
+[Blood busy-client runs](../tests/server/admission/blood_busy) lost
+three of 2,624 whole GETs at the point of attempt. Another 60 never
+started. All 2,624 split GETs completed. Both traced losses followed
+a worker retirement. In one, the worker had already waited 132.684 ms
+when the client verified its previous reply. Its 74.739 ms pause began
+there.
+
+The ordinary loss has no worker events. Lean checked that a retirement
+before the next attempt could fit if the server began waiting within
+4.864146 ms of the earlier attempt. The trace cannot say whether it did.
+The progress check still fails. All eighteen launches, including the
+two deliberate pauses, retain the original observations.
+
+## 321 · A smaller list can cost another scan
+
+The [private .NET build](../bench/dotnet/header_capacity) counted buffered
+field lines before allocating the handler's list. All eight process pairs
+saved 48 bytes with Host alone, 1,264 with 51 fields and nothing on
+one-byte reads. The two handler APIs kept ordered repeated fields through
+a yield and the next pipelined request.
+
+A single 4 KiB value exposed the tradeoff. The hint saved 32 bytes, but
+both BenchmarkDotNet pairs took longer. The process median rose 13.5%
+with five of eight pairs slower on both clocks. That falls short of our
+seven-pair threshold. Keep the implementation unchanged and compare a
+first-field check that never scans the rest of the section.
+
+## 322 · Six wins against Rattle, three against the field
+
+The [seven-server refresh](../bench/history#did-blood-lead-at-c9c125f)
+at c9c125f kept the same binaries at both loads. With four clients Blood
+beat Rattle in six of seven rounds. Other servers also led, so Blood won
+three rounds overall. Rattle used less memory and had lower p99 latency.
+At one client nginx again led the field.
+
+The unchanged Rattle binary's four-client median moved by 4,512 GETs/s
+between captures. A historical chart alone cannot explain a CPU change.
+We now retain the CPU model and group throttling counters when available
+and check matching manifests before comparing loads. The counters cover
+the client and other processes too. The nine stored runs preserve
+3,055,616 measured responses, with trial percentiles and no individual
+latency samples.

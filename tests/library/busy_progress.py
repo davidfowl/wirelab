@@ -30,10 +30,11 @@ def distribution(values):
     return {str(q): round(v[ceil(len(v) * q / 100) - 1] / MS, 3) for q in (50, 99, 100)}
 
 
-def summarize(trace):
+def summarize(trace, *, slots=None):
     """Check every attempt. A lost connection also prevents later attempts."""
+    slots = SLOTS if slots is None else slots
     clients, waiter = trace["clients"], trace["waiter"]
-    if len(clients) != SLOTS or len({p["port"] for p in clients}) != SLOTS:
+    if len(clients) != slots or len({p["port"] for p in clients}) != slots:
         raise ValueError("missing or duplicate connection")
     failures, pauses, overshoots, latencies = [], [], [], []
     replies = 0
@@ -80,7 +81,7 @@ def summarize(trace):
         if any(p["port"] == waiter["port"] for p in clients):
             raise ValueError("ambiguous waiting peer")
         wait_ms = round((waiter["received"] - waiter["start"]) / MS, 3)
-    return dict(replies=replies, failed=len(failures), unattempted=SLOTS * (ROUNDS + 1) - replies - len(failures),
+    return dict(replies=replies, failed=len(failures), unattempted=slots * (ROUNDS + 1) - replies - len(failures),
                 waiter_ms=wait_ms, waiter_error=waiter.get("error"), pause_ms=distribution(pauses),
                 pauses_at_least_100ms=sum(p >= idle_slots.IDLE_MS * MS for p in pauses),
                 sleep_overshoot_ms=distribution(overshoots), reply_ms=distribution(latencies)), failures

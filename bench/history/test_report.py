@@ -3,7 +3,7 @@ import json
 import unittest
 
 from .capture import HERE
-from .report import render, round_leads
+from .report import check_pair, render, round_leads
 from . import test_capture
 
 
@@ -65,3 +65,43 @@ class History(unittest.TestCase):
             self.assertNotIn("same-id", views["summary.csv"])
             self.assertIn("same-id", views["RESULTS.md"])
             self.assertIn(status, views["RESULTS.md"])
+
+    def test_quota_delta_and_counter_reset(self):
+        self.capture.run_capture(test_capture.COMPLETE)
+        record = self.capture.manifest()
+        host = record["host"]
+        host["cpu_before"] = dict(nr_periods=10, nr_throttled=1, throttled_usec=10)
+        host["cpu_after"] = dict(nr_periods=50, nr_throttled=3, throttled_usec=64)
+        self.runfile.write_text(json.dumps(record))
+        self.assertIn("2 throttled periods across 40 quota periods and 54 µs", render(self.root)["RESULTS.md"])
+        host["cpu_after"]["nr_periods"] = 1
+        self.runfile.write_text(json.dumps(record))
+        self.assertIn("counters reset", render(self.root)["RESULTS.md"])
+        host["cpu_after"]["nr_periods"] = True
+        self.runfile.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError, "invalid cgroup"):
+            render(self.root)
+
+    def test_matched_loads(self):
+        self.capture.run_capture(test_capture.COMPLETE)
+        one = self.capture.manifest() | dict(requests=256, warmup=256)
+        four = one | dict(lanes=4, host=one["host"] | {"cpu_after": None})
+        check_pair(one, four)
+        for key, value in (("source", "b" * 40), ("status", "failed"), ("lanes", 1),
+                           ("warmup", 512), ("requests", 512), ("trials", 2),
+                           ("servers", one["servers"][::-1]),
+                           ("binaries", one["binaries"] | {"Blood": "b" * 64}),
+                           ("host", one["host"] | {"quota": "10000 100000"})):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                check_pair(one, four | {key: value})
+
+    def test_run_ids_do_not_reorder_history(self):
+        self.capture.run_capture(test_capture.COMPLETE)
+        second = self.root / "runs/alphabetically-first"
+        second.mkdir()
+        original = self.capture.manifest()
+        later = original | dict(started="2100-01-01T00:00:00+00:00", finished="2100-01-01T00:00:01+00:00")
+        (second / "manifest.json").write_text(json.dumps(later))
+        (second / "trials.csv").write_bytes(test_capture.COMPLETE)
+        text = render(self.root)["RESULTS.md"]
+        self.assertLess(text.index("## same-id"), text.index("## alphabetically-first"))
