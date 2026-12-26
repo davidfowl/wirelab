@@ -12,7 +12,10 @@ fn main() -> io::Result<()> {
         ..ServerOptions::default()
     };
     let server = Server::bind(&format!("127.0.0.1:{port}"), options)?.graceful(Duration::from_secs(1))?;
-    server.serve(|request| {
+    // The handler reads the body, so a waiting upload holds its worker.
+    server.serve_streaming(|request, input| {
+        let mut body = Vec::new();
+        if io::Read::read_to_end(input, &mut body).is_err() { return Response::new(400, Vec::new()); }
         if fatal { panic!("worker recovery test"); }
         if request.path() == "/partial" {
             return Response::stream(200, Some(2), |body| {
@@ -20,7 +23,7 @@ fn main() -> io::Result<()> {
                 Err(io::ErrorKind::Other.into())
             });
         }
-        Response::new(200, request.body)
+        Response::new(200, body)
     })?;
     Ok(())
 }

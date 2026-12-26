@@ -153,6 +153,21 @@ fn handle(request: Request, gate: &Arc<Gate>) -> Response {
     response
 }
 
+// A handler that reads its own upload keeps its worker until the last byte.
+// tests/library/quiet_connections.py holds workers with it.
+fn occupied(port: &str, connections: Option<String>) -> std::io::Result<()> {
+    let mut options = ServerOptions::default();
+    if let Some(limit) = connections { options.max_connections = limit.parse().unwrap(); }
+    Server::bind(&format!("127.0.0.1:{port}"), options)?.serve_streaming(|request, input| {
+        if request.path() == "/" { return Response::static_text(200, "Hello World!"); }
+        let mut body = Vec::new();
+        match std::io::Read::read_to_end(input, &mut body) {
+            Ok(_) => Response::new(200, body),
+            Err(_) => Response::new(400, Vec::new()),
+        }
+    })
+}
+
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
     let port = args.next().unwrap();
@@ -213,6 +228,7 @@ fn main() -> std::io::Result<()> {
         return shutdown::run(&args.next().unwrap(), args.next().unwrap().parse().unwrap(),
             args.next().map(|arg| arg.parse().unwrap()));
     }
+    if port == "--occupied" { return occupied(&args.next().unwrap(), args.next()); }
     let options = ServerOptions { max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4, ..ServerOptions::default() };
     let gate = Arc::new(Gate { open: Mutex::new(false), changed: Condvar::new() });
     Server::bind(&format!("127.0.0.1:{port}"), options)?.serve(|request| handle(request, &gate))

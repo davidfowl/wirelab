@@ -17,7 +17,7 @@ from tests.library.address_limit import AdmittedOverLimit, check
 CHANGES = {
     "csharp": ("src/csharp/AddressLimit.cs", "if (count >= limit) return false;", "if (count > limit) return false;"),
     "blood": ("src/blood/address.blood", "if count >= limit { return false }", "if count > limit { return false }"),
-    "rattle": ("src/phase.rs", "if *count >= self.limit { return None; }", "if false { return None; }"),
+    "rattle": ("src/phase.rs", "if *count >= this.limit { return None; }", "if false { return None; }"),
 }
 
 

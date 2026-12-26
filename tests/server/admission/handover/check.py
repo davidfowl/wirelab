@@ -39,7 +39,7 @@ CONTROLS = {
     },
     "rattle": {
         "close without saying so": (SESSION, "let Some(envelope) = response.envelope(close, head_only,", "let Some(envelope) = response.envelope(close && index == 99, head_only,", SILENT),
-        "never announce": (SESSION, "slot.hand_over(|| reader.buffer().is_empty() && !ready(reader.get_ref()))", "{ let _ = (slot, ready); false }", SILENT),
+        "never announce": (SESSION, "slot.hand_over(|| reader.buffer().is_empty() && !ready(reader.get_ref(), 0))", "{ let _ = (slot, ready); false }", SILENT),
         "announce to newcomers": (ROOM, "if now.saturating_sub(self.began) < IDLE_MILLIS * MILLI { return false; }", "", EARLY),
         "do not look for a waiting client": (ROOM, "if !waiting || !silent()", "if !silent()", NOBODY),
         "ignore a request in the buffer": (SESSION, "reader.buffer().is_empty() && !ready", "!ready", CUT),

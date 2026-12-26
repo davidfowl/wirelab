@@ -105,9 +105,9 @@ pub(super) fn lengthen_queue(listener: &TcpListener) {
     linux::listen(listener.as_raw_fd() as u32, 4096);
 }
 
-/// Whether bytes, an end or an error are ready. Never waits.
-pub(super) fn unread(socket: &TcpStream) -> io::Result<bool> {
-    let result = poll_read(socket.as_raw_fd(), 0);
+/// Whether bytes, an end or an error come within so many milliseconds.
+pub(super) fn unread(socket: &TcpStream, millis: u32) -> io::Result<bool> {
+    let result = poll_read(socket.as_raw_fd(), millis);
     if result >= 0 { return Ok(result > 0); }
     #[cfg(feature = "contracts")]
     let error = io::Error::from_raw_os_error(-(result as i32));
@@ -222,11 +222,14 @@ impl Worker<'_> {
         let (mut socket, mut record) = guest.split();
         {
             let mut state = shared.state.lock().unwrap();
-            if state.stopped.is_none() {
-                state.slots[self.index] = Some(Peer { socket: record.second().take()?, active: false });
+            // An admitted body goes on after a stop.
+            let active = slot.uploading();
+            if state.stopped.is_none() || active {
+                state.slots[self.index] = Some(Peer { socket: record.second().take()?, active });
             }
         }
         if record.second().is_some() {
+            if slot.begun() { server.protocol.report(super::ExchangeOutcome::Cancelled); }
             phase::finish_output(&mut socket, server.protocol.options.drain_timeout);
             return None;
         }
@@ -300,6 +303,7 @@ impl GracefulServer {
             shared.room.ring();
             return Err(error);
         }
+        let report = |outcome| self.server.protocol.report(outcome);
         loop {
             let quiet = shared.room.is_empty();
             let left = {
@@ -320,11 +324,16 @@ impl GracefulServer {
                     }
                 }
             };
-            shared.room.keep(&self.server.listener, left);
+            shared.room.keep(&self.server.listener, left, &report);
+        }
+        // A worker ends each unfinished body, which returns what it held.
+        while shared.room.cancel() && shared.state.lock().unwrap().workers != 0 {
+            shared.room.keep(&self.server.listener, Some(Duration::from_millis(100)), &report);
         }
         // The surrounding thread scope still joins every worker.
         shared.room.clear();
         shared.room.ring();
+        shared.room.settle(&report);
         let state = shared.state.lock().unwrap();
         Ok(if state.expired { ShutdownResult::TimedOut } else { ShutdownResult::Drained })
     }
