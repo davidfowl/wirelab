@@ -193,55 +193,188 @@ EDITS = {
         "blood": (BLOOD + "server.blood", "        if c == 34 { quoted = true }\n", ""),
         "rattle": (RATTLE + "message.rs", "                if c == b'\"' { quoted = true; }\n", ""),
     },
-    # The rest are C# only. They predate #124 and each belongs to one checker.
+    # These predate #124 as C# builds. Blood and Rattle followed in #138. Each belongs to one checker.
     "let a lone CR end a line": {
         "csharp": (CS + "Wire.cs", 'default: throw new InvalidDataException("Invalid HTTP line");',
                    'default: if (afterCR == 1) { pos--; return count == 0 ? default : splitLine!.AsMemory(0, count); } '
                    'throw new InvalidDataException("Invalid HTTP line");'),
+        "blood": (BLOOD + "server.blood",
+                  "            if action == 2 { after_cr = true }\n",
+                  "            if action == 0 && after_cr {\n"
+                  "                dst.push_bytes(rx.view_range(0, i-1))\n"
+                  "                rx.consume(i)\n"
+                  "                return 0\n"
+                  "            }\n"
+                  "            if action == 2 { after_cr = true }\n"),
+        "rattle": (RATTLE + "message.rs",
+                   "                3 => { complete = true; break; }\n",
+                   "                3 => { complete = true; break; }\n"
+                   "                0 if after_cr => { used -= 1; complete = true; break; }\n"),
     },
-    "put no limit on the size of a trailer section": {"csharp": (CS + "Trailers.cs", "            if (budget<0) throw new Rejection(431);\n", "")},
+    "put no limit on the size of a trailer section": {
+        "csharp": (CS + "Trailers.cs", "            if (budget<0) throw new Rejection(431);\n", ""),
+        "blood": (BLOOD + "server.blood",
+                  "        if buf.len()+2 > budget { return 431 }\n",
+                  "        if trailer { budget = MAX_SECTION_BYTES }\n"
+                  "        if buf.len()+2 > budget { return 431 }\n"),
+        "rattle": (RATTLE + "message.rs",
+                   "fields(reader, SECTION, over)?",
+                   "fields(reader, usize::MAX, over)?"),
+    },
     "put no limit on the number of trailer lines": {
         "csharp": (CS + "Trailers.cs", "            if (pending.Count>=Http11.Limits.Fields) throw new Rejection(431);\n", ""),
+        "blood": (BLOOD + "server.blood",
+                  "    for count in 0..(MAX_FIELDS+1) {\n",
+                  "    for line_number in 0..1000000 {\n"
+                  "        let count = if trailer { 0 } else { line_number }\n"),
+        "rattle": (RATTLE + "message.rs",
+                   "        if result.len() >= MAX_FIELDS {\n",
+                   "        if false && result.len() >= MAX_FIELDS {\n"),
     },
     "skip a chunk extension without reading it": {
         "csharp": (CS_SERVER, "            if (servingRequest)\n",
                    "            if (servingRequest && line.Length > 9999)\n            { }\n"
                    "            if (line.Span.IndexOf((byte)';') is var cut and >= 0) line = line[..cut];\n            if (servingRequest && line.Length > 9999)\n"),
+        "blood": (BLOOD + "request_body.blood",
+                  "    chunk_size(scratch.view_of())\n",
+                  "    let cut: u64 = 0\n"
+                  "    while cut < scratch.len() && scratch.view_of()[cut] != 59 { cut += 1 }\n"
+                  "    scratch.truncate(cut)\n"
+                  "    chunk_size(scratch.view_of())\n"),
+        "rattle": (RATTLE + "message.rs",
+                   "        if self.plain && !self.raw.iter()",
+                   "        if let Some(cut) = self.raw.iter().position(|&c| c == b';') { self.raw.truncate(cut); }\n"
+                   "        if self.plain && !self.raw.iter()"),
     },
     "let chunked override an earlier length": {
         "csharp": (CS_SERVER, "                            chain.Push(value);\n", "                            chain.Push(value); length = -1;\n"),
+        "blood": (BLOOD + "request.blood",
+                  "        if !coding_line(value, mut req, false) { return 400 }\n",
+                  "        if !coding_line(value, mut req, false) { return 400 }\n"
+                  "        req.sized = false\n"
+                  "        req.length = 0\n"),
+        "rattle": (RATTLE + "message.rs",
+                   "                coding.push(value)?\n",
+                   "                coding.push(value)?;\n"
+                   "                canonical = None;\n"),
     },
     "keep the connection after a refused request": {
         "csharp": (CS_SERVER, "await WriteError(ex is Rejection r ? r.Status : 400);\n                return;\n",
                    "await WriteError(ex is Rejection r ? r.Status : 400);\n                continue;\n"),
+        "blood": (BLOOD + "application.blood",
+                  "        if status != 0 || req.close { return }\n",
+                  "        if req.close { return }\n"),
+        "rattle": (RATTLE + "lib.rs",
+                   '                    let status = input.failure().unwrap_or("400 Bad Request");\n'
+                   "                    return self.reject(reader.get_mut(), status);\n",
+                   '                    let status = input.failure().unwrap_or("400 Bad Request");\n'
+                   "                    self.reject(reader.get_mut(), status)?;\n"
+                   "                    continue;\n"),
     },
     "answer an unused body that was cut short": {
         "csharp": (CS_SERVER, "catch (EndOfStreamException ex) when (!committed)\n",
                    "catch (EndOfStreamException) when (handling == BodyHandling.Buffer) { trailers = []; }\n"
                    "                catch (EndOfStreamException ex) when (!committed)\n"),
+        "blood": (BLOOD + "server.blood",
+                  "            if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return 400 }\n",
+                  "            if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return 0 }\n"),
+        "rattle": (RATTLE + "request_body.rs",
+                   "        if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }\n",
+                   "        if n == 0 { self.trailers = Some(Vec::new()); self.failed = false; return Ok(0); }\n"),
     },
-    "ignore spaces inside Content-Length": {"csharp": (CS_SERVER, "length = Count(value);", "length = Count(value.Replace(\" \", \"\"));")},
+    "ignore spaces inside Content-Length": {
+        "csharp": (CS_SERVER, "length = Count(value);", "length = Count(value.Replace(\" \", \"\"));"),
+        "blood": (BLOOD + "request.blood",
+                  "                for b in member { if b < 48 || b > 57 { return 400 } }\n"
+                  "                let .Some(n) = number(member) else { return 413 }\n",
+                  "                let digits = std.bytes.Bytes.new()\n"
+                  "                for b in member { if b != 32 { digits.push_byte(b) } }\n"
+                  "                for b in digits.view_of() { if b < 48 || b > 57 { return 400 } }\n"
+                  "                let .Some(n) = number(digits.view_of()) else { return 413 }\n"),
+        "rattle": (RATTLE + "message.rs",
+                   "                if canonical.is_some() || value.is_empty()",
+                   "                let value = value.iter().copied().filter(|&c| c != b' ').collect::<Vec<u8>>().leak();\n"
+                   "                if canonical.is_some() || value.is_empty()"),
+    },
     "let a chunk size wrap at 32 bits": {
         "csharp": (CS_SERVER, "if (!Utf8Parser.TryParse(s, out uint n, out int i, 'X') || n > Limit) throw new Rejection(413);",
                    "uint n; if (!Utf8Parser.TryParse(s, out ulong wide, out int i, 'X') || (n = (uint)wide) > Limit) throw new Rejection(413);"),
+        "blood": (BLOOD + "request.blood",
+                  "        if n <= MAX_BODY_BYTES { n = 16*n + digit.to_u64() }\n",
+                  "        n = (16*n + digit.to_u64()) % 4294967296\n"),
+        "rattle": (RATTLE + "extensions.rs",
+                   "    let Some(n) = number(&s[..i], 16) else { return Some(usize::MAX); };\n",
+                   "    let n = s[..i].iter().fold(0u32, |n, &c| (n << 4) | (c as char).to_digit(16).unwrap()) as usize;\n"),
     },
     "skip every empty line before a request": {
         "csharp": (CS_SERVER, "                if (line.IsEmpty) line = await RequestLine(true);\n",
                    "                while (line.IsEmpty) line = await RequestLine(true);\n"),
+        "blood": (BLOOD + "server.blood",
+                  "        if buf.len() == 0 {\n"
+                  "            budget -= 2\n",
+                  "        while buf.len() == 0 {\n"
+                  "            budget -= 2\n"),
+        "rattle": (RATTLE + "lib.rs",
+                   "            if first == Some(true) && line.is_empty() {\n",
+                   "            while first == Some(true) && line.is_empty() {\n"),
     },
-    "skip no empty line before a request": {"csharp": (CS_SERVER, "                if (line.IsEmpty) line = await RequestLine(true);\n", "")},
+    "skip no empty line before a request": {
+        "csharp": (CS_SERVER, "                if (line.IsEmpty) line = await RequestLine(true);\n", ""),
+        "blood": (BLOOD + "server.blood",
+                  "        if buf.len() == 0 {\n"
+                  "            budget -= 2\n",
+                  "        if false && buf.len() == 0 {\n"
+                  "            budget -= 2\n"),
+        "rattle": (RATTLE + "lib.rs",
+                   "            if first == Some(true) && line.is_empty() {\n",
+                   "            if false && line.is_empty() {\n"),
+    },
     "accept two Authorization fields": {
         "csharp": (CS_SERVER, "if (authorization || !OneCredential(value)) throw", "if (authorization && value.Length > 9999 || !OneCredential(value)) throw"),
+        "blood": (BLOOD + "server.blood",
+                  "                if once / single % 2 == 1 { return 400 }\n"
+                  "                once += single\n",
+                  "                if once / single % 2 == 1 { if single != 2 { return 400 } } else { once += single }\n"),
+        "rattle": (RATTLE + "message.rs",
+                   "if *seen || !one_credential(value) { return None; }",
+                   'if (*seen && key != "authorization") || !one_credential(value) { return None; }'),
     },
-    "keep an HTTP/1.0 connection open": {"csharp": (CS_SERVER, " || used + 1 >= options.MaxRequests || legacy;", " || used + 1 >= options.MaxRequests;")},
+    "keep an HTTP/1.0 connection open": {
+        "csharp": (CS_SERVER, " || used + 1 >= options.MaxRequests || legacy;", " || used + 1 >= options.MaxRequests;"),
+        "blood": (BLOOD + "server.blood",
+                  "            if req.connect { return 400 }\n"
+                  "            req.close = true\n",
+                  "            if req.connect { return 400 }\n"),
+        "rattle": (RATTLE + "message.rs",
+                   "close: close || mode == Mode::Eof || legacy,",
+                   "close: close || mode == Mode::Eof,"),
+    },
     "send 100 Continue to HTTP/1.0": {
         "csharp": (CS_SERVER, "                            if (!legacy) expectations.Push(value);\n", "                            expectations.Push(value);\n"),
+        "blood": (BLOOD + "server.blood",
+                  '    if same(name, "expect") || same(name, "upgrade")',
+                  '    if same(name, "upgrade")'),
+        "rattle": (RATTLE + "message.rs",
+                   '"expect" if response_to.is_none() && !legacy =>',
+                   '"expect" if response_to.is_none() =>'),
     },
     "refuse a field name of one letter": {
         "csharp": (CS_SERVER, "        if (k < 1) throw new InvalidDataException();", "        if (k < 2) throw new InvalidDataException();"),
+        "blood": (BLOOD + "request.blood",
+                  "    if i == 0 || i == d.len || d[i] != 58 { return 400 }\n",
+                  "    if i < 2 || i == d.len || d[i] != 58 { return 400 }\n"),
+        "rattle": (RATTLE + "message.rs",
+                   "        if colon == 0 || ",
+                   "        if colon < 2 || "),
     },
     "put a body in an error reply": {
         "csharp": (CS + "ResponseBuffer.cs", 'output.Append("Content-Length: 0\\r\\n\\r\\n"u8);', 'output.Append("Content-Length: 3\\r\\n\\r\\nbad"u8);'),
+        "blood": (BLOOD + "application.blood",
+                  '            } else { tx.push_str("Content-Length: 0\\r\\n\\r\\n") }\n',
+                  '            } else { tx.push_str("Content-Length: 3\\r\\n\\r\\nbad") }\n'),
+        "rattle": (RATTLE + "date.rs",
+                   '    let head = format!("{}Connection: close\\r\\nContent-Length: 0\\r\\n\\r\\n", start(status)?);\n',
+                   '    let head = format!("{}Connection: close\\r\\nContent-Length: 3\\r\\n\\r\\nbad", start(status)?);\n'),
     },
 }
 
