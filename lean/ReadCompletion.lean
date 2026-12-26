@@ -4,12 +4,12 @@ namespace ReadCompletion
 open CompletionBytes
 
 -- The inspector follows the successful await continuation to this slice.
--- Local 1 is the Wire receiver. Interpret only ldloc.1, ldflda and call.
+-- Argument 0 is the Wire receiver. Interpret only ldarg.0, ldflda and call.
 -- We assume the BCL call throws exactly when its token is cancelled.
 -- An empty slice falls through. An unknown instruction has no semantics.
 def permits (cancelled : Bool) : List Nat → Option Bool
   | [] => some true
-  | [0x07, 0x7c, a,b,c,d, 0x28, e,f,g,h] =>
+  | [0x02, 0x7c, a,b,c,d, 0x28, e,f,g,h] =>
     if [a,b,c,d] = tokenField ∧ [e,f,g,h] = throwMethod then some (!cancelled)
     else none
   | _ => none
@@ -47,7 +47,7 @@ theorem skipOnlyBuffered (mode pos stop : Int) :
 -- Normal continuation right after the token guard. Match the same
 -- CheckBodyClock method as at entry, before testing the byte count.
 def checksTime : List Nat → Bool
-  | [0x07, 0x28, a,b,c,d] => decide ([a,b,c,d] = clockMethod)
+  | [0x02, 0x28, a,b,c,d] => decide ([a,b,c,d] = clockMethod)
   | _ => false
 
 theorem publication : checksTime postClock = true := by rfl

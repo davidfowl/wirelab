@@ -39,9 +39,7 @@ sealed partial class Wire(Stream transport, CancellationToken token,
     int pos, end;
     IdleSlots.Slot? idleSlot;
 
-    // All internal read awaitables have one consumer. Pool suspended state
-    // machines independently of the connection's byte buffers.
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
+    // Every internal read has one awaiter.
     async ValueTask Fill()
     {
         if (pos < end)
@@ -134,7 +132,6 @@ sealed partial class Wire(Stream transport, CancellationToken token,
         return true;
     }
 
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     async ValueTask<ReadOnlyMemory<byte>> ReadMore(int cap, int stop)
     {
         if (pos == end)

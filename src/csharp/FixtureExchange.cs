@@ -23,12 +23,14 @@ sealed partial class Wire
         return Encoding.Latin1.GetBytes(text.Append("\r\n").ToString());
     }
 
+    [System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(false)]
     async Task Send(string method, int index)
     {
         if (method is not ("GET" or "HEAD")) throw new InvalidDataException();
         await Write($"{method} /{index} HTTP/1.1\r\nHost: 127.0.0.1:18093\r\n\r\n");
     }
 
+    [System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(false)]
     async Task<bool> Receive(string method, bool live, Stream output)
     {
         bool close = false;
@@ -57,6 +59,7 @@ sealed partial class Wire
         throw new InvalidDataException("Too many interim responses");
     }
 
+    [System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(false)]
     public static async Task Exchange(string[] methods, bool live, bool pipeline, Stream output, FieldOutput fields = FieldOutput.None)
     {
         foreach (var method in methods)

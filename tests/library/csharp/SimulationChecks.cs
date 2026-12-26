@@ -179,7 +179,9 @@ static class SimulationChecks
             var run = new Run(reader: async (_, body, _) =>
             {
                 byte[] piece = new byte[64];
-                for (int n; (n = await body.ReadAsync(piece)) != 0; Interlocked.Increment(ref reads)) Interlocked.Add(ref bytes, n);
+                for (int n; (n = await body.ReadAsync(piece)) != 0; Interlocked.Increment(ref reads))
+                    if (Interlocked.Add(ref bytes, n) > 10)
+                        throw new InvalidDataException("late streamed bytes: read past the end of the upload");
                 return new HttpResponse(204);
             });
             run.Peer.Feed(Post.AsSpan(0, PostHead.Length + 5));

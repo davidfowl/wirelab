@@ -2,20 +2,21 @@ import DispatchIL
 import OrdinaryIL
 import Observed
 import ReaderBytes
+import LocalIL
 
 namespace ReaderIL
 open ReaderBytes
-open DispatchIL (load)
+open LocalIL
 
 -- A brtrue on HEAD and the two short branches on code < 200 or
 -- code = the extracted no-content constant produce 1. Otherwise ceq compares with the last constant.
 def recognized : Bool :=
-  choose == [0x02] ++ load headOnly ++ [0x2d,44] ++
-    load status ++ [0x20,200,0,0,0,0x32,28] ++
-    load status ++ [0x20,noContent,0,0,0,0x2e,15] ++
-    load status ++ [0x20,lastCode,1,0,0,0xfe,1,0x2b,4,0x17,0x2b,1,0x17,0x7d] ++ emptySlot &&
-  invoke == load emptySlot ++ [0x2d,3,0x17,0x2b,1,0x18,0x11,4] ++
-    load lengthSlot ++ [0x2c,3,0x17,0x2b,1,0x16,0x28] ++ policy
+  choose == ldarg headOnly ++ [0x2d,29] ++
+    ldloc status ++ [0x20,200,0,0,0,0x32,18] ++
+    ldloc status ++ [0x20,noContent,0,0,0,0x2e,10] ++
+    ldloc status ++ [0x20,lastCode,1,0,0,0xfe,1,0x2b,4,0x17,0x2b,1,0x17] ++ stloc emptySlot &&
+  invoke == ldloc emptySlot ++ [0x2d,3,0x17,0x2b,1,0x18] ++ ldloc codingSlot ++
+    ldloc lengthSlot ++ [0x2c,3,0x17,0x2b,1,0x16,0x28] ++ policy
 
 theorem shape : recognized = true := by rfl
 theorem noContentCode : noContent = 204 := by rfl

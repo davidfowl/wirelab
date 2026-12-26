@@ -115,9 +115,7 @@ sealed partial class Wire
         }
     }
 
-    // These internal operations have a single awaiter. Pool the suspended
-    // state machine without reusing a request, response or timeout source.
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+    // Each of these internal operations has one awaiter.
     internal async ValueTask<(ClientResponse Response, bool Reusable)> ExchangeAsync(
         ClientRequest request, ClientOptions options, CancellationTokenSource exchange)
     {
@@ -195,7 +193,6 @@ sealed partial class Wire
         await transport.FlushAsync(cancellation);
     }
 
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     async ValueTask<(ClientResponse Response, bool Reusable)> ReadClientReplyAsync(
         string method, int remaining, CancellationTokenSource? upload)
     {
@@ -212,7 +209,6 @@ sealed partial class Wire
         return (result, ClientReuse(close, end - pos));
     }
 
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     async ValueTask<(int status, Mode mode, int size, bool close)> ReadFinalHeadAsync(string method, int remaining)
     {
         while (true)

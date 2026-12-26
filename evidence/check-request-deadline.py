@@ -5,9 +5,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from verification.body import AWAIT, TASK, VALUE_TASK
+
 INSPECT = ROOT / "verification/inspect/bin/Release/net11.0/Inspect.dll"
 CHECKS = Path("tests/library/csharp/bin/Release/net11.0/Checks.dll")
 FIELD = "Wire::System.Threading.CancellationToken <token>P"
@@ -23,11 +27,11 @@ def pre_wait(rows, raw, pc, payload):
     for offset, symbol in ((0, "Wire::Mode payloadMode"), (9, "Wire::Int32 pos"),
                            (15, "Wire::Int32 end"), (23, CLOCK)):
         op = "call" if symbol == CLOCK else "ldfld"
-        if (rows[pc + offset]["name"] != "ldloc.1" or rows[pc + offset + 1]["name"] != op
+        if (rows[pc + offset]["name"] != "ldarg.0" or rows[pc + offset + 1]["name"] != op
                 or rows[pc + offset + 1]["symbol"] != symbol):
             raise ValueError("Unexpected pre-wait operand " + symbol)
     if (rows[pc + 7]["targets"] != [pc + 23] or rows[pc + 21]["targets"] != [pc + 29]
-            or rows[pc + 29]["name"] != "ldloc.1" or payload != pc + 30):
+            or rows[pc + 29]["name"] != "ldarg.0" or payload != pc + 30):
         raise ValueError("Unexpected branch to clock or payload")
     return dict(branches=list(raw[pc+6:pc+9] + raw[pc+21:pc+23]),
                 clockMethod=list(raw[pc+25:pc+29]))
@@ -38,9 +42,6 @@ def extract(dll, pull):
     data = json.loads(subprocess.check_output(["dotnet", INSPECT, *args, dll]))
     raw = bytes.fromhex(data["bytes"])
     rows = {r["start"]: r for r in data["rows"]}
-    if (data["locals"][1] != "Wire" or not rows[8]["symbol"].endswith("::Wire <>4__this")
-            or rows[13]["name"] != "stloc.1"):
-        raise ValueError("Expected the state machine receiver in local 1")
 
     # Bind the metadata operands independently at the existing pre-read or
     # post-Continue check. No method offsets are shared between the two builds.
@@ -64,9 +65,13 @@ def extract(dll, pull):
     method = list(raw[call + 1:call + 5])
 
     # Follow the normal return only. Pump leaves the protected EOF region.
-    result = "::Int32 GetResult()" if pull else "::Http11.HttpField[] GetResult()"
-    [end] = [r["end"] for pc, r in rows.items() if pc > start and (r["symbol"] or "").endswith(result)]
-    if rows[end]["name"] != ("stloc.3" if pull else "stloc.s"):
+    task = f"({VALUE_TASK}`1[System.Int32])" if pull else f"({TASK}`1[Http11.HttpField[]])"
+    wait = rows[rows[start]["end"]]
+    if not (wait["symbol"] or "").startswith(AWAIT) or not wait["symbol"].endswith(task):
+        raise ValueError("Expected an awaited read")
+    end = wait["end"]
+    if rows[end]["name"].split(".")[0] != "stloc" or rows[end]["slot"] != (
+            "System.Int32 count" if pull else "Http11.HttpField[] trailers"):
         raise ValueError("Expected a saved read result")
     pc = rows[end]["end"]
     if not pull:
@@ -79,12 +84,12 @@ def extract(dll, pull):
     if pull:
         extra = pre_wait(rows, raw, rows[call]["end"], start)
         # Also extract the empty slice of the deliberately unguarded build.
-        after = limit if rows[limit]["name"] == "ldloc.3" else limit + 6
-        if rows[after]["name"] != "ldloc.3":
+        after = limit if rows[limit]["slot"] == "System.Int32 count" else limit + 6
+        if rows[after]["slot"] != "System.Int32 count":
             raise ValueError("Expected the count test")
         extra["postClock"] = list(raw[limit:after])
-    elif (rows[limit]["name"] != "ldloc.1" or rows[limit + 1]["name"] != "call" or
-          rows[limit + 1]["symbol"] != CLOCK or rows[limit + 6]["name"] != "ldarg.0"):
+    elif (rows[limit]["name"] != "ldarg.0" or rows[limit + 1]["name"] != "call" or
+          rows[limit + 1]["symbol"] != CLOCK or rows[limit + 6]["slot"] != "BodyHandling handling"):
         raise ValueError("Expected a clock sample before the buffered dispatch")
     return list(raw[pc:limit]), field, method, extra
 

@@ -1,19 +1,19 @@
 import UpgradeIL
 import SwitchBytes
+import LocalIL
 
 namespace SwitchIL
 open SwitchBytes
 
 -- Restricted straight-line CIL. Each short conditional consumes its
--- operands and jumps to the common continuation immediately after leave.
--- The successful leave targets the reflected SetResult epilogue.
+-- operands and jumps to the common continuation immediately after ret.
+-- The successful ret completes the task that AcceptSwitch returned.
 def recognized : Bool :=
-  bypass == [] && distance < 128 &&
   getter == [0x02,0x7b] ++ protocols ++ [0x17,0xfe,0x01,0x2a] &&
-  code == [0x02,0x7b] ++ connect ++ [0x2d,38] ++
-          [0x02,0x7b] ++ status ++ [0x1f,101,0x33,28] ++
-          [0x02,0x7c] ++ slot ++ [0x28] ++ selected ++ [0x2c,15] ++
-          [0x02,0x7c] ++ slot ++ [0x7b] ++ nominated ++ [0x2c,2,0xde,distance]
+  code == LocalIL.ldarg connect ++ [0x2d,23] ++
+          LocalIL.ldloc status ++ [0x1f,101,0x33,18] ++
+          LocalIL.ldloca slot ++ [0x28] ++ selected ++ [0x2c,9] ++
+          LocalIL.ldloc slot ++ [0x7b] ++ nominated ++ [0x2c,1,0x2a]
 
 theorem shape : recognized = true := by rfl
 

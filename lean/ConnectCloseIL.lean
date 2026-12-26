@@ -5,20 +5,19 @@ import ConnectCloseBytes
 namespace ConnectCloseIL
 open ConnectCloseBytes
 
--- The CONNECT path reaches the same SetResult as the checked Upgrade
--- leave. Its long branch spans the framing check and the 46-byte selector.
+-- A selected tunnel returns, like the checked Upgrade branch. Otherwise
+-- the framing check falls into the selector that follows this block.
 def recognized : Bool :=
-  SwitchBytes.distance < 128 &&
   code ==
-    [0x02,0x7b] ++ SwitchBytes.connect ++ [0x2c,31] ++
-    [0x02,0x7b] ++ SwitchBytes.status ++ [0x20,200,0,0,0,0x32,15] ++
-    [0x02,0x7b] ++ SwitchBytes.status ++ [0x20,44,1,0,0,0xfe,4,0x2b,4] ++
-    [0x16,0x2b,1,0x16,0x0d] ++
-    [0x02,0x7c] ++ SwitchBytes.slot ++ [0x7b] ++ closing ++ [0x2c,21] ++
-    [0x09,0x02,0x7b] ++ allow ++ [0x5f,0x2d,11] ++
+    LocalIL.ldarg SwitchBytes.connect ++ [0x2c,21] ++
+    LocalIL.ldloc SwitchBytes.status ++ [0x20,200,0,0,0,0x32,10] ++
+    LocalIL.ldloc SwitchBytes.status ++ [0x20,44,1,0,0,0xfe,4,0x2b,4] ++
+    [0x16,0x2b,1,0x16] ++ LocalIL.stloc tunnel ++
+    LocalIL.ldloc SwitchBytes.slot ++ [0x7b] ++ closing ++ [0x2c,18] ++
+    LocalIL.ldloc tunnel ++ LocalIL.ldarg allow ++ [0x5f,0x2d,11] ++
     [0x72] ++ closeError ++ [0x73] ++ ctor ++ [0x7a] ++
-    [0x09,0x2c,5,0xdd,19 + 46 + SwitchBytes.distance,0,0,0] ++
-    [0x02,0x7b] ++ framed ++ [0x2c,11,0x72] ++ frameError ++ [0x73] ++ ctor ++ [0x7a]
+    LocalIL.ldloc tunnel ++ [0x2c,1,0x2a] ++
+    LocalIL.ldloc framed ++ [0x2c,11,0x72] ++ frameError ++ [0x73] ++ ctor ++ [0x7a]
 
 theorem shape : recognized = true := by rfl
 
@@ -27,9 +26,9 @@ theorem shape : recognized = true := by rfl
 def accepts : ConnectPolicy.Decision := fun t s c a n k f =>
   if !recognized then false
   else
-    let tunnel := if !t then false else if s < 200 then false else decide (s < 300)
-    if c && !(tunnel && a) then false
-    else if tunnel then true
+    let accepted := if !t then false else if s < 200 then false else decide (s < 300)
+    if c && !(accepted && a) then false
+    else if accepted then true
     else if f then false
     else decide (SwitchIL.execute t s k n = some true)
 

@@ -45,7 +45,6 @@ internal readonly struct ResponseDeadline
             throw new OperationCanceledException("Response write deadline elapsed", Token);
     }
 
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
     internal async ValueTask WriteAsync(Stream destination, ReadOnlyMemory<byte> bytes)
     {
         Check();
@@ -104,7 +103,6 @@ public sealed class HttpResponseBody
     // deadline token for elapsed-time exceptions, even with a delayed timer
     // callback. ProduceAsync uses its identity to distinguish a timeout
     // from an application cancelling its own write (#168).
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
     async ValueTask WriteLinkedAsync(Stream destination, ReadOnlyMemory<byte> bytes, CancellationToken token)
     {
         deadline.Check();
@@ -120,7 +118,6 @@ public sealed class HttpResponseBody
     // The writer permits one operation at a time. A caller must consume each
     // ValueTask once. Reuse the suspended frame on GetResult, after the
     // transport has released the chunk and the linked token is disposed.
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
     async ValueTask SendAsync(ReadOnlyMemory<byte> bytes, int length, ResponseBodyWriter? writer,
         bool flush = false, CancellationToken cancellationToken = default)
     {

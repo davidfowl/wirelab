@@ -22,7 +22,7 @@ def prove(work, root, changed):
     library_inputs(assembly, work)
     extract(assembly, work / "ConnectCloseBytes.lean")
     for module in ("Policy", "Selector", "Upgrade", "Handoff", "Relay", "HandoffDecision", "ConnectPolicy",
-                   "UpgradeBytes", "UpgradeIL", "SwitchBytes", "SwitchIL", "ConnectCloseBytes"):
+                   "LocalIL", "UpgradeBytes", "UpgradeIL", "SwitchBytes", "SwitchIL", "ConnectCloseBytes"):
         if not module.endswith("Bytes"):
             if changed and module not in ("UpgradeIL", "SwitchIL"):
                 continue

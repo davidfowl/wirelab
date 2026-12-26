@@ -1,17 +1,45 @@
 # Does .NET 11 runtime async help this server?
 
-**Keep compiler-generated state machines.** At 16 connections the
-compiler flag alone reduced median server CPU from 37.6 to 24.5 µs per
-GET with inline completions, but raised it from 54.5 to 63.0 µs without
-them. The runtime still needs production support and a way to verify
-the code executed across each await.
+**Yes. The C# server and client are now compiled with it.** In eight
+rounds on a quiet host the server used less CPU per GET with both
+settings at 1 and at 16 connections. It is not better at everything. At
+16 connections with inline completions it served about 6% fewer requests
+per second and its p99 rose.
 
-[Microsoft describes the feature as preview](https://github.com/dotnet/docs/blob/25862682b8bbf636580ab70f6b28eb39bac8b08a/docs/csharp/asynchronous-programming/runtime-async.md#L19-L34).
-The SDK can build a library targeting net11.0 with this feature even
-when the project does not opt into preview APIs. That distinction matters
-when deciding whether to ship.
+| Connections | Inline | Server CPU, generated | Server CPU, runtime async | Rounds with less CPU | Requests per second | p99, µs |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | off | 135.0 | 127.6 | 7 of 8 | 10,916 to 11,485 | 217 to 208 |
+| 1 | on | 56.1 | 51.9 | 8 of 8 | 13,514 to 13,945 | 189 to 191 |
+| 16 | off | 27.4 | 23.4 | 8 of 8 | 57,458 to 64,614 | 826 to 788 |
+| 16 | on | 18.3 | 16.5 | 8 of 8 | 100,719 to 95,069 | 576 to 747 |
 
-## Separate the two changes
+CPU is the median in µs per checked response from the
+[128 samples](repeat.jsonl). Each change goes from generated state
+machines to runtime async with the pooling annotations removed.
+
+**The feature is still a preview.** [Microsoft says so](https://github.com/dotnet/docs/blob/25862682b8bbf636580ab70f6b28eb39bac8b08a/docs/csharp/asynchronous-programming/runtime-async.md#L19-L34),
+although .NET 11's own libraries are built with it. The project owner chose
+to use it anyway, replacing the earlier decision here to wait. To go back,
+remove `Features` from the two project files. The proof extractors read
+runtime async bodies, so they would need their earlier versions too.
+
+**The pooling annotations have no effect.** With the flag on, all 55
+async methods in the library are runtime async whether or not they name
+a builder. The hybrid and runtime builds have the same instructions in
+all 11 methods we compared. So the gap between those two rows below is
+noise, and the rows are a control for each other.
+
+**It schedules some continuations differently.** This only shows when the
+caller has a `SynchronizationContext`. Take a gate completed with
+`RunContinuationsAsynchronously`. A method that awaits its `Task` property
+now reaches the context through the thread pool, one step later. A method
+that awaits a stored task is posted directly, as before. The
+[startup gate](../../../src/csharp/Server.cs) now awaits a stored task.
+Our seeded listener schedules found this. With the property they failed
+on the first seed. The pooling builders also posted each inner await to
+the context. Those posts are gone, in this build and in the unpooled one.
+
+## The first run separated the two changes
 
 The [original experiment](https://github.com/davidfowl/wirelab/issues/283)
 enabled runtime async and removed pooling annotations together. It saw
@@ -59,19 +87,16 @@ for runtime async. The new `--async-body` output nests the IL under
 command rejects a runtime body with exit status 2 and empty stdout.
 The old command crashed looking for a missing state machine.
 
-Why refuse a readable body? The [writer](../../../verification/writer_path.py)
-and [dispatch](../../../verification/dispatch_path.py) checks recognize
-awaiter calls and generated fields. A proof for runtime async must
-account for suspension, resumption, exception delivery and cancellation
-at the new calls. Merely decoding their operands establishes none of that.
+The [first version of the inspector](https://github.com/davidfowl/wirelab/tree/f2d5b2a2/bench/csharp/runtime_async)
+refused to use a runtime body in a proof, because the extractors only
+knew awaiter calls and generated fields. They now read the new bodies
+through [body.py](../../../verification/body.py). At an await they check
+which task goes into the call and where its result is stored. That
+suspension, exceptions and cancellation behave as documented at the call
+is an assumption. [#288](https://github.com/davidfowl/wirelab/issues/288) tracks testing it.
 
-[The matrix](check.py) inspected 11 public library methods and 17 direct
-fixture methods in each of four builds. All 56 conventional proof inputs
-matched the previous inspector byte for byte. All 56 runtime bodies
-were readable in diagnostic mode and rejected in proof mode. A second
-agent independently rebuilt the inspector and both library layouts
-from e34cedf0 and reproduced the distinction on all 11 library methods.
-The reviewer replayed the archive and controls without rerunning live traffic.
+[check.py](check.py) requires the shipped library's methods to be runtime
+async and the proof input to match the diagnostic output.
 
 With Lean 4.19.0 the [request line check](../../../evidence/check-request-line.py)
 passed on the ordinary fixture and library. Changing the second delimiter
@@ -91,11 +116,6 @@ after 21 of 24 shutdown passes and left both older-trailer schedules
 untested. The same binaries passed all profiles on a second run.
 The first run remains inconclusive about the server deadline.
 
-The full verification suite, client profiles and client benchmarks were
-not rerun. Reconsider the compiler setting when production support is
-documented, the new proof paths reject the same deliberate changes,
-and both endpoints have repeated measurements under controlled load.
-
 ## Reproduce
 
 Linux x86-64, SDK 11.0.101, runtime 11.0.1, Go 1.27.5, four CPUs of
@@ -107,28 +127,23 @@ Replay from the repository root with Python 3.11 or later.
 ```sh
 python -B -m unittest bench.csharp.runtime_async.test_report
 python -B -m bench.csharp.runtime_async.report
+python -B -m bench.csharp.runtime_async.report bench/csharp/runtime_async/repeat.jsonl
 ```
 
 For fresh measurements use an empty working directory outside the
-checkout. Compare the inspector against the earlier revision on the
-same assemblies. Hashes can change across working directories.
+checkout. [build.py](build.py) starts from 5d74852f, the last revision
+with generated state machines. Hashes can change across working directories.
 
 ```sh
 source env.sh
 export DOTNET_PROCESSOR_COUNT=2 UseSharedCompilation=false
 work=$(mktemp -d)
-mkdir "$work/base"
-git archive 80c1d4a6 global.json verification/inspect | tar -x -C "$work/base"
-dotnet build "$work/base/verification/inspect" -c Release
-dotnet build verification/inspect -c Release
 python -B -m bench.csharp.runtime_async.build "$work"
-python -B -m bench.csharp.runtime_async.check "$work" \
-  --baseline "$work/base/verification/inspect/bin/Release/net11.0/Inspect.dll"
 for arm in runtime hybrid ordinary unpooled; do
   (cd "$work/$arm" && python -B conformance/suite.py conformance/project.json --servers-only ".NET 11") \
     > "$work/$arm.suite" || echo "$arm requires review"
 done
-python -B -m bench.csharp.runtime_async.measure "$work" > "$work/results.jsonl"
+python -B -m bench.csharp.runtime_async.measure "$work" --repeat > "$work/results.jsonl"
 python -B -m bench.csharp.runtime_async.report "$work/results.jsonl"
 ```
 

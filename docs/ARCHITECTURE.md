@@ -257,6 +257,7 @@ What we can say about security:
 What we can say about speed:
 
 - In [matched runs](../bench/paired/reader), C# used less CPU than Kestrel in 24 of 24 pairs for small replies, and allocated about three times as many bytes. Kestrel does much more per request.
+- The C# library is compiled with [.NET runtime async](../bench/csharp/runtime_async), still a preview feature. It cut server CPU per GET by 5 to 15% against generated state machines. With 16 connections and inline completions, throughput fell about 6% and p99 rose. The comparisons with other servers on this page were made before that change.
 - Beside the others, on one small GET with a long warmup ([runs at 5d97877](../bench/history/RESULTS.md#2026-12-26-batch6-warm-4), medians of seven trials, four clients):
 
   | Server | Req/s | CPU µs per GET | p99 µs | Peak MiB |
@@ -277,7 +278,7 @@ What we can say about speed:
   - **1,000 open connections:** Rattle is **ahead of** nginx on throughput, CPU and memory, with 1.6 MB where four nginx workers need 9.5. That holds for clients that rest between whole requests. Clients that are slow **inside** a request hold a worker, and there Rattle is **behind** ([#291](https://github.com/davidfowl/wirelab/issues/291)). C# is **behind** nginx and uses less memory than Kestrel. Blood is **behind** and cannot hold more than 190 on four CPUs.
 - In both of those comparisons Kestrel used .NET's server GC and our C# server used workstation GC. Ours now [uses server GC too](../bench/csharp/collector). That takes 12% to 17% less memory with four connections and about 13% more with 1,000 open, with no clear change in CPU. The tables above are from before the change.
 - Each of those runs lasted seconds, on loopback. Sustained load beside nginx and Kestrel is not measured. [#9](https://github.com/davidfowl/wirelab/issues/9) has the rest.
-- [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: Rattle 18, hyper 19, Blood 20, Go 71, C# 92, `HttpClient` 94.
+- [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: hyper 31, Rattle 31, Blood 34, C# 103, `HttpClient` 112, Go 113. The two .NET clients overlap.
   - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies Rattle is **behind** hyper.
   - C# is **the same as** `HttpClient` on a small GET, **ahead** on 64 KiB and **behind** on a small POST. It does less work per call, so level is not good enough.
   - Many client connections at once are not measured.

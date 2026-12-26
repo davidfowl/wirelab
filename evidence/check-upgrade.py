@@ -53,7 +53,7 @@ def main():
         work=Path(d)
         lean=work/'lean'
         lean.mkdir()
-        for name in ('Policy','Selector','Upgrade','UpgradeIL'):
+        for name in ('LocalIL','Policy','Selector','Upgrade','UpgradeIL'):
             shutil.copy(ROOT/'lean'/(name+'.lean'),lean)
             if name!='UpgradeIL':
                 subprocess.run(['lean','-o',name+'.olean',name+'.lean'],cwd=lean,
@@ -69,7 +69,7 @@ def main():
                 if run.returncode!=1 or not any('SwitchIL.shape' in line and 'sorryAx' in line
                                                 for line in run.stdout.splitlines()):
                     raise RuntimeError(run.stdout[:1200]+run.stderr[:240])
-                print('Lean rejected the substituted call in AcceptSwitch.MoveNext')
+                print('Lean rejected the substituted call in AcceptSwitch')
             else:
                 print(run.stdout,end='')
                 run.check_returncode()

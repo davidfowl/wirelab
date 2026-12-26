@@ -11,16 +11,16 @@ def literal : Nat → Option Bool
   | _ => none
 
 def prefetch (first : Bool) : Option Bool :=
-  if guard == [2,123] ++ firstToken ++ [44,95] then some first
-  else if guard == [2,123] ++ firstToken ++ [45,95] then some (!first)
+  if guard == LocalIL.ldarg firstSlot ++ [44,skipFill] then some first
+  else if guard == LocalIL.ldarg firstSlot ++ [45,skipFill] then some (!first)
   else none
 
 def wraps : Bool :=
-  handler == [19,7,114] ++ reason ++ [17,7,115] ++ constructor ++ [122]
+  handler == LocalIL.stloc eofSlot ++ [114] ++ reason ++ LocalIL.ldloc eofSlot ++ [115] ++ constructor ++ [122]
 
--- The quota branch starts each admitted exchange with ldarg.0,
--- ldc.i4.0 and stfld on the precise flag used by the outer handler.
-def resets : Bool := reset == [2, 22, 125] ++ EOFBytes.committed
+-- The quota branch starts each admitted exchange with ldc.i4.0 and
+-- a store to the precise local that the outer handler reads.
+def resets : Bool := reset == [22] ++ LocalIL.stloc EOFBytes.committed
 
 theorem admitted : resets = true := by rfl
 

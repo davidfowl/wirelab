@@ -21,18 +21,15 @@ NULLABLE = "System.Nullable`1[System.Int32]"
 
 def extract(data):
     rows = data["rows"]
-    [receiver] = [r for r in rows if r["start"] == 8]
-    if (data["locals"][1] != BODY or not receiver["symbol"].endswith("::" + BODY + " <>4__this")
-            or instructions(data, 7, 14, {1: receiver["symbol"]}) != [2, 123, 11]):
-        raise ValueError("unexpected receiver")
     if not data["locals"][13].startswith("System.Nullable`1[[System.Int32,") or data["locals"][14] != "System.Int32":
         raise ValueError("unexpected remaining-length locals")
     [start] = [r["start"] - 8 for r in rows if r["symbol"] == MESSAGE]
-    end = start + 94
-    if end not in data["roots"] or any(start <= root < end for root in data["roots"]):
+    # The guard runs to the method's last instruction, outside every handler.
+    end = len(data["bytes"]) // 2
+    if end != start + 93 or any(start <= root for root in data["roots"]):
         raise ValueError("unexpected exception region")
     for row in rows:
-        if not start <= row["start"] < end and any(start < t < end for t in row["targets"]):
+        if row["start"] < start and any(start < t < end for t in row["targets"]):
             raise ValueError("branch bypasses the guard")
     return instructions(data, start, end, {
         1: PENDING, 8: MESSAGE, 14: APP, 21: FAILED, 29: BODY + "::" + NULLABLE + " remaining",

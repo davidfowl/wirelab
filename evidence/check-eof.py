@@ -28,7 +28,7 @@ def check(work):
     p.write_text(p.read_text().replace(original,original.replace('!committed','committed')))
     subprocess.run(['dotnet','build','-c','Release'],cwd=work,check=True)
     env=dict(os.environ,LEAN_PATH=str(work))
-    for module in ('Chunks', 'Writes', 'ChunkStream'):
+    for module in ('LocalIL', 'Chunks', 'Writes', 'ChunkStream'):
         shutil.copy(ROOT/'lean'/(module+'.lean'),work)
         subprocess.run(['lean','-o',module+'.olean',module+'.lean'],cwd=work,env=env,check=True)
     proof=ROOT/'lean/EOFIL.lean'

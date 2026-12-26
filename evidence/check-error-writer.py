@@ -102,7 +102,7 @@ def run(tmp, jobs, tested=None):
     eof_path.INSPECT = build(inspector, "Inspect")
     project = shutil.copytree(HERE, tmp / "reader", ignore=ignore)
     reader = build(project, "Reader")
-    for module in ("Chunks", "Writes", "ChunkStream"):
+    for module in ("LocalIL", "Chunks", "Writes", "ChunkStream"):
         shutil.copy(ROOT / "lean" / f"{module}.lean", tmp)
         lean(tmp, module)
     if tested is not None:

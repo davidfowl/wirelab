@@ -35,7 +35,7 @@ A second exchange sends an unsupported expectation and a zero-length body. This 
 
 | Evidence | Scope |
 |---|---|
-| [Session reader](../eof_path.py) | Matches the actual Release state machine's exception regions and typed locals. Checks the synchronous completion branch, saved awaiter, state dispatch, restoration and GetResult of the write. |
+| [Session reader](../eof_path.py) | Matches the Release `Session` body's exception regions and typed locals. Checks that the write's task goes straight to `AsyncHelpers.Await`. Resuming after that call is the runtime's job, and the proof assumes it. |
 | [Release check](../../evidence/check-error-writer.py) | Builds Direct.dll and Http11.dll and extracts instructions from each. [EOFIL](../../lean/EOFIL.lean) checks both filters, the skips, the status choice and the call. [HeadEOF](../../lean/HeadEOF.lean) checks all three head-read sites. |
 | [Metadata reader](Reader.cs) | Resolves typed methods, fields, literals and token identities separately from each assembly. Reads the full stored UTF-8 literals, including their trailing NUL. Its output supplies the actual instruction bytes and operands to Lean. |
 | [WriterIL](../../lean/WriterIL.lean) | Matches the helper bodies, including the close flag, mutable buffer address, decimal and date formats, field bytes, length, Count, final slice and original transport token. Each literal extent excludes its NUL. |

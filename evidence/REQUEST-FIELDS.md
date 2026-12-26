@@ -51,7 +51,7 @@ It inspects the Release caller's argument count arithmetic, the local
 used by both the call and the branch around the length field, selected
 literals, and incoming jumps. It catches the changed flag. This narrow
 structural check relies on reflection and the instruction decoder. It
-does not verify all paths through the async state machine.
+does not verify all paths through the async method.
 [Recorded proof and mutation results](request-fields.log).
 
 [Transport tests](../tests/client/request_checks.py) independently construct the exact

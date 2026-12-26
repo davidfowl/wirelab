@@ -24,6 +24,7 @@ python -m bench.history.report
 python -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast
 python -m unittest bench.csharp.runtime_async.test_report
 python -m bench.csharp.runtime_async.report
+python -m bench.csharp.runtime_async.report bench/csharp/runtime_async/repeat.jsonl
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)

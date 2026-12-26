@@ -1,36 +1,56 @@
 """Check immediate pipeline argument construction in development builds."""
-import json
 from pathlib import Path
 import re
-import subprocess
 
-from verification.outbound import INSPECT
+from verification.body import TASK, VALUE_TASK, Body
 
 
 def cil_caller(assembly):
-    data = json.loads(subprocess.check_output(["dotnet", INSPECT, "PipelineAsync", assembly]))
-    rows, code = data["rows"], bytes.fromhex(data["bytes"])
-    calls = [i for i, row in enumerate(rows)
-             if row["symbol"] == "Wire::Byte PipelineAction(Boolean, Boolean, Boolean)"]
-    if len(calls) != 1:
-        raise ValueError("expected one CIL pipeline decision")
-    i, = calls
-    block = rows[i-18:i+1]
-    expected = ("ldarg.0 ldfld ldarg.0 ldfld ldc.i4.1 add ldarg.0 ldfld ldlen conv.i4 clt "
-                "ldloc.1 ldfld ldloc.1 ldfld ceq ldc.i4.0 ceq call").split()
-    machine = r"Wire\+<PipelineAsync>d__\d+::"
-    if ([r["name"] for r in block] != expected
-            or not re.fullmatch(machine + r"Boolean <close>5__\d+", block[1]["symbol"])
-            or not re.fullmatch(machine + r"Int32 <i>5__\d+", block[3]["symbol"])
-            or not re.fullmatch(machine + r"System.String\[\] methods", block[7]["symbol"])
-            or block[12]["symbol"] != "Wire::Int32 pos" or block[14]["symbol"] != "Wire::Int32 end"
-            or [r["name"] for r in rows[3:6]] != ["ldarg.0", "ldfld", "stloc.1"]
-            or not re.fullmatch(machine + r"Wire <>4__this", rows[4]["symbol"])
-            or any(r["name"] in {"stloc.1", "stloc", "ldloca"} or
-                   (r["name"] in {"stloc.s", "ldloca.s"} and code[r["end"]-1] == 1)
-                   for r in rows[6:])
-            or any(block[0]["start"] < target < block[-1]["end"] for r in rows for target in r["targets"])):
-        raise ValueError("unexpected CIL pipeline call")
+    body = Body(assembly, "PipelineAsync")
+    call = "Wire::Byte PipelineAction(Boolean, Boolean, Boolean)"
+    token = "Wire::System.Threading.CancellationToken <token>P"
+    reply = "System.ValueTuple`4[System.Int32,Mode,System.Int32,System.Boolean]"
+    # The close flag waits on the evaluation stack while the reply is read
+    # and delivered. Match every instruction from its load to the call, so
+    # that nothing between them can replace the first argument.
+    try:
+        body.match(body.only(call) - 31, f"""
+            ldfld {reply}::Boolean Item4
+            ldarg this
+            ldloc System.Int32 status
+            ldloc Mode mode
+            ldloc System.Int32 size
+            call Wire::{TASK}`1[Http11.ClientResponse] CompleteClientReplyAsync(Int32, Mode, Int32)
+            await {TASK}`1[Http11.ClientResponse]
+            stloc Http11.ClientResponse response
+            ldarg
+            ldloc Http11.ClientResponse response
+            ldarg this
+            ldfld {token}
+            callvirt
+            await {VALUE_TASK}
+            ldarg this
+            ldflda {token}
+            call System.Threading.CancellationToken::Void ThrowIfCancellationRequested()
+            ldloc System.Int32 i
+            ldc 1
+            add
+            ldarg System.String[] methods
+            ldlen
+            conv.i4
+            clt
+            ldarg this
+            ldfld Wire::Int32 pos
+            ldarg this
+            ldfld Wire::Int32 end
+            ceq
+            ldc 0
+            ceq
+            call {call}""")
+        if body.writes("System.String[] methods"):
+            raise ValueError("another store reaches the methods")
+    except ValueError as error:
+        raise ValueError("unexpected CIL pipeline call") from error
     print("CIL pipeline arguments use close, i + 1 < methods.Length and pos != end.")
 
 

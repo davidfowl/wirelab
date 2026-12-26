@@ -1,4 +1,5 @@
 import CloseBytes
+import LocalIL
 
 namespace CloseIL
 open CloseBytes
@@ -7,8 +8,8 @@ open CloseBytes
 -- brfalse.s skips just the exception. Decode the resolved Boolean field
 -- independently so a substituted nomination has an executable meaning.
 def recognized : Bool :=
-  guard == [2,0x7b] ++ status ++ [0x20,200,0,0,0,0x2f,24,2,0x7c] ++
-    options ++ [0x7b] ++ field ++ [0x2c,11,0x72] ++ message ++ [0x73] ++ error ++ [0x7a]
+  guard == LocalIL.ldloc status ++ [0x20,200,0,0,0,0x2f,19] ++
+    LocalIL.ldloc options ++ [0x7b] ++ field ++ [0x2c,11,0x72] ++ message ++ [0x73] ++ error ++ [0x7a]
 
 def refuse (code : Nat) (stop nominated : Bool) : Option Bool :=
   if !recognized then none
