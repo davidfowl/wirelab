@@ -1,0 +1,99 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -943,7 +943,9 @@
+                     token.ThrowIfCancellationRequested();
+                     CheckBodyClock();
+                 }
+-                using var stage = buffer && hasPayload ? new BodyBuffer() : null;
++                bool borrow = mode == Mode.Fixed && length > 0 && length <= end - pos &&
++                    buffer && app is BorrowedApplication;
++                using var stage = buffer && hasPayload && !borrow ? new BodyBuffer() : null;
+                 HttpField[] trailers;
+                 try
+                 {
+@@ -955,6 +957,12 @@
+                         BeginPayload(mode, Math.Max(0, length));
+                         trailers = [];
+                     }
++                    else if (borrow)
++                    {
++                        BeginPayload(mode, length);
++                        AdvancePayload(length);
++                        trailers = payloadEnd!;
++                    }
+                     else trailers = await Pump(mode, Math.Max(0, length), stage);
+                 }
+                 catch (EndOfStreamException ex) when (!committed)
+@@ -976,7 +984,12 @@
+                 committed = true;
+                 if (LastReply(close || allowed, hasPayload && handling == BodyHandling.Pull))
+                     head = head with { Close = true };
+-                if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;
++                // No refill between AdvancePayload and the final response write.
++                var response = borrow
++                    ? ((BorrowedApplication)app).RespondCore(this, head, headers!, null, trailers, timeout,
++                        input.AsMemory(pos - length, length))
++                    : app.RespondAsync(this, head, headers, stage, trailers, timeout);
++                if (!await response) return;
+                 if (head.Close) return;
+             }
+             catch (Exception ex) when (ex is InvalidDataException or Rejection)
+--- a/src/csharp/Application.cs
++++ b/src/csharp/Application.cs
+@@ -59,7 +59,8 @@
+     static bool CloseAfterRequest(bool closing, bool complete) => closing || !complete;
+
+     internal async Task<bool> DispatchAsync(HandlerApplication app, RequestHead head, HttpField[] headers,
+-        BodyBuffer? stage, HttpField[] endFields, CancellationTokenSource lifetime)
++        BodyBuffer? stage, HttpField[] endFields, CancellationTokenSource lifetime,
++        ReadOnlyMemory<byte> data)
+     {
+         bool close = head.Close;
+         int headStart;
+@@ -69,7 +70,6 @@
+         bool hintBudgetStarted = false;
+         ResponseDeadline deadline = default;
+         bool chunked;
+-        ReadOnlyMemory<byte> data;
+         try
+         {
+             HttpResponse response;
+@@ -84,7 +84,7 @@
+                 // Never expose this memory to a callback that can retain it.
+                 phase = ExchangeOutcome.HandlerTimeout;
+                 lifetime.CancelAfter(options.HandlerTimeout);
+-                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? default, endFields)).Response;
++                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? data, endFields)).Response;
+             }
+             else if (app is BufferedApplication buffered)
+             {
+@@ -203,6 +203,8 @@
+                 if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
+                 close = true;
+             }
++            // The borrowed handler has returned. An echo already holds its
++            // own view. From here the same slot carries only response bytes.
+             data = response.Body;
+             if (response.GeneratesBody && !data.IsEmpty) throw new InvalidDataException();
+             // A stream of unknown length cannot promise an empty representation.
+--- a/src/csharp/ServerApplication.cs
++++ b/src/csharp/ServerApplication.cs
+@@ -73,11 +73,15 @@
+     public override bool CaptureHeaders => true;
+
+     public override Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
+-        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
++        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime) =>
++        RespondCore(wire, head, headers!, body, trailers, lifetime, default);
++
++    internal Task<bool> RespondCore(Wire wire, RequestHead head, HttpField[] headers,
++        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime, ReadOnlyMemory<byte> input)
+     {
+-        Wire.OneAuthority(headers!, head);
+-        return wire.DispatchAsync(this, head, headers!, body, trailers, lifetime);
++        Wire.OneAuthority(headers, head);
++        return wire.DispatchAsync(this, head, headers, body, trailers, lifetime, input);
+     }
+ }
+
+ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions options) : HandlerApplication(options)

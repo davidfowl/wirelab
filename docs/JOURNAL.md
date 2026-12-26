@@ -4984,3 +4984,58 @@ each original peer after the sample. All 36,000 returned. The growing
 writer used less proportional memory than both controls in all twelve
 comparisons. Its 1 KiB CPU result reversed, and its three-byte p99
 exceeded both control medians. Keep the library unchanged.
+
+## 445 · Full upload credit can coexist with excess memory
+
+[Native Rattle after #270](../bench/soak/rattle/worker_recovery/room/)
+returned all 32 MiB of credit in 720 waves. The first two ordinary
+series still missed quiet growth on 29 of 32 full starts. A separate
+paired run found that capping vector growth lowered the peak in 14
+of 16 full pairs. Eight capped starts still missed growth. Keep the
+ordinary server and both memory checks.
+
+The credit probe runs before eight granted uploads send their bodies.
+It needs a ninth worker while the uploads keep theirs. The Lean
+assignment check explains why these results leave the eight-worker
+default open. Two one-byte controls also missed growth in the
+independent repeat. Keep #257, #291 and sustained qualification open.
+
+## 446 · A memory parameter costs more when the write waits
+
+[The suspension check](../bench/representations/ownership/dispatch/)
+held every combined C# response write until a continuation registered.
+Passing a borrowed body separately cost 16 bytes per suspended request,
+including routes with no body to borrow. Assigning the response body to
+the same parameter after the callback removed that cost. The underlying
+input still belongs to the connection until the write completes.
+
+A complete 4 KiB echo allocated about 4,569 bytes on sockets in the
+original and 327 with the shared slot. Mixed CPU moved from 8.3% lower
+to 8.0% higher on repeat. Final RSS rose on the longer run. Keep the
+library unchanged and use the suspension check on future dispatch designs.
+
+## 447 · An unserved client has no first-reply latency
+
+[Six servers under the same offered client counts](../tests/server/admission/handover/comparison/)
+showed why a first-reply percentile needs a count of clients who never
+got one. With eight slots and 16 clients, the capped Go and Kestrel hosts
+had first successes under 47 ms. Half the clients got no reply at all.
+All three WireLab servers served everyone. nginx also did so and got
+there sooner, but 57 of 74 reuse attempts received no bytes.
+
+This changed the comparison at default settings too. Blood had no empty
+response on reuse, yet 115 and 116 of 256 clients never received a reply.
+Native Rattle served every client at default. With nine clients and eight
+slots it missed two reuses in one round. Keep those attempts in
+[#309](https://github.com/davidfowl/wirelab/issues/309). The driver modeled
+application travel and cannot locate the retirement decision on the wire.
+
+## 448 · Is the session handoff the reason receipt is late?
+
+[The startup replay](../tests/server/shutdown/slot_start/front/first_accept/followers/cost/#could-an-earlier-session-change-receipt)
+made the front session start at acceptance while keeping later costs
+and client entry fixed. It changed one of 24 decisions with 128 queued
+GETs and five of 24 with one GET. Removing just the observed yield
+produced the same win counts. The full queue needs an improvement
+beyond this interval for consistent earlier receipt under that assumption.
+Keep the listener unchanged and the seeded simulation failures open.
