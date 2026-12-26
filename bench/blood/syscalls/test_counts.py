@@ -33,3 +33,20 @@ class Window(TestCase):
     def test_bad_trace(self):
         with self.assertRaises(AssertionError):
             counts(["2.000000000 incomplete\n"], 2000000000, 2000000001)
+
+
+class Replay(TestCase):
+    def test_missing_duplicate_and_changed_send(self):
+        import json
+        from .check import HERE, batches
+
+        rows = list(map(json.loads, (HERE / "review.jsonl").read_text().splitlines()))
+        batches(rows, (250,))
+        with self.assertRaises(AssertionError):
+            batches(rows[:-1], (250,))
+        with self.assertRaises(AssertionError):
+            batches(rows + rows[:1], (250,))
+        blood = next(row for row in rows if row["case"] == "3 B" and row["server"] == "Blood")
+        blood["calls"]["sendto"] -= 1
+        with self.assertRaises(AssertionError):
+            batches(rows, (250,))
