@@ -55,8 +55,12 @@ def together(listener, command, size):
     with client, listener.accept()[0] as peer:
         peer.settimeout(10)
         assert request(peer).startswith(b"GET /1 ")
+        # The last read of the first response and the extra one travel in one
+        # segment. A client cannot finish the first before the second is there.
+        cut = (size - 1) // READ * READ
+        peer.sendall(first[:cut])
         hold(peer, 1)
-        peer.sendall(first + EXTRA)
+        peer.sendall(first[cut:] + EXTRA)
         hold(peer, 0)
         # The client must close without another request. A reset is a close too.
         try:
