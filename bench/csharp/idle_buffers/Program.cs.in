@@ -1,0 +1,44 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime;
+using Http11;
+
+if (!GCSettings.IsServerGC) throw new InvalidOperationException("Expected server GC");
+using var listener = new TcpListener(IPAddress.Loopback, 0);
+listener.Start();
+using var stop = new CancellationTokenSource();
+var metrics = new ServerMetrics();
+var options = new ServerOptions { MaxConnections = 1024, Metrics = metrics };
+var small = new HttpResponse(200, "abc"u8.ToArray());
+var medium = new HttpResponse(200, new byte[1024]);
+var large = new HttpResponse(200, new byte[65536]);
+var serving = HttpServer.ListenGracefullyAsync(listener.Server, options, Handle, stop.Token);
+Console.WriteLine(((IPEndPoint)listener.LocalEndpoint).Port);
+
+while (Console.ReadLine() is string command)
+{
+    if (command == "collect") GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+    else if (command != "sample") throw new InvalidOperationException();
+
+    if (serving.IsCompleted) throw new InvalidOperationException("Early exit");
+    foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+        if (outcome != ExchangeOutcome.Completed && metrics[outcome] != 0)
+            throw new InvalidOperationException(outcome.ToString());
+
+    var last = GC.GetGCMemoryInfo();
+    Console.WriteLine($"{metrics[ExchangeOutcome.Completed]} {GC.GetTotalAllocatedBytes(true)} " +
+        $"{GC.GetTotalMemory(false)} {last.HeapSizeBytes} {last.FragmentedBytes} " +
+        $"{last.TotalCommittedBytes} {GC.CollectionCount(0)} {GC.CollectionCount(1)} " +
+        $"{GC.CollectionCount(2)} {ThreadPool.ThreadCount}");
+}
+stop.Cancel();
+if (await serving != ShutdownResult.Drained) throw new InvalidOperationException("Drain failed");
+
+ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken cancellation) =>
+    ValueTask.FromResult(request.Path switch
+    {
+        "/3" => small,
+        "/1024" => medium,
+        "/65536" => large,
+        _ => throw new InvalidOperationException()
+    });
