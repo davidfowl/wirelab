@@ -1,0 +1,98 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using Http11;
+
+if (args.Length != 4 || !int.TryParse(args[0], out int lanes) || lanes is not (1 or 8) ||
+    args[1] is not ("0" or "1") || !int.TryParse(args[2], out int rounds) || rounds is < 1 or > 64 ||
+    !int.TryParse(args[3], out int waves) || waves < 1)
+    throw new ArgumentException("Expected lanes (1 or 8), split (0 or 1), rounds (1..64), waves (>0)");
+
+bool split = args[1] == "1";
+int expected = checked(lanes * waves * rounds);
+int calls = 0, replies = 0, connections = 0;
+byte[] request = "GET / HTTP/1.1\r\nHost: a\r\n\r\n"u8.ToArray();
+int cut = "GET / HTTP/1.1\r\nHo"u8.Length;
+var errors = new ConcurrentQueue<Exception>();
+var options = new ServerOptions
+{
+    MaxConnections = lanes, MaxRequests = rounds, ConnectionError = errors.Enqueue
+};
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+using var stopping = new CancellationTokenSource();
+using var listener = new TcpListener(IPAddress.Loopback, 0);
+listener.Start();
+var address = (IPEndPoint)listener.LocalEndpoint;
+Task<ShutdownResult> serving = HttpServer.ListenGracefullyAsync(listener.Server, options, (req, _) =>
+{
+    if (req.Method != "GET" || req.Target != "/" || req.Authority != "a" || !req.Body.IsEmpty)
+        throw new InvalidDataException("Unexpected request");
+    Interlocked.Increment(ref calls);
+    return ValueTask.FromResult(Http11.HttpResponse.Text("ok\n"));
+}, stopping.Token);
+
+try
+{
+    for (int wave = 0; wave < waves; wave++)
+    {
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int ready = 0;
+        async Task Client()
+        {
+            using var peer = new TcpClient { NoDelay = true };
+            var token = deadline.Token;
+            await peer.ConnectAsync(address, token);
+            Interlocked.Increment(ref connections);
+            var stream = peer.GetStream();
+            if (Interlocked.Increment(ref ready) == lanes) start.SetResult();
+            await start.Task.WaitAsync(token);
+            for (int i = 0; i < rounds; i++)
+            {
+                if (split)
+                {
+                    // Two writes do not require two reads at the server.
+                    await stream.WriteAsync(request.AsMemory(0, cut), token);
+                    await Task.Delay(1, token);
+                    await stream.WriteAsync(request.AsMemory(cut), token);
+                }
+                else await stream.WriteAsync(request, token);
+                await CheckReply(stream, i == rounds - 1, token);
+                Interlocked.Increment(ref replies);
+            }
+        }
+        await Task.WhenAll(Enumerable.Range(0, lanes).Select(_ => Client())).WaitAsync(deadline.Token);
+    }
+    if (serving.IsCompleted) throw new InvalidDataException("Listener exited before cancellation");
+}
+finally
+{
+    stopping.Cancel();
+    if (await serving.WaitAsync(TimeSpan.FromSeconds(35)) != ShutdownResult.Drained)
+        throw new InvalidDataException("Listener failed to drain");
+}
+if (!errors.IsEmpty) throw new AggregateException(errors);
+if (calls != expected || replies != expected || connections != lanes * waves)
+    throw new InvalidDataException($"Expected {expected} exchanges, saw {calls} calls and {replies} replies");
+Console.WriteLine(JsonSerializer.Serialize(new
+{
+    lanes, split, rounds, waves, replies, connections, probes = ReaderProbe.Report()
+}));
+
+static async Task CheckReply(NetworkStream stream, bool last, CancellationToken token)
+{
+    const string prefix = "HTTP/1.1 200 OK\r\nDate: ";
+    string tail = "\r\n" + (last ? "Connection: close\r\n" : "") +
+        "Content-Type: text/plain; charset=utf-8\r\nContent-Length: 3\r\n\r\nok\n";
+    byte[] bytes = new byte[prefix.Length + 29 + tail.Length];
+    await stream.ReadExactlyAsync(bytes, token);
+    string text = Encoding.Latin1.GetString(bytes);
+    if (!text.StartsWith(prefix, StringComparison.Ordinal) || !text.EndsWith(tail, StringComparison.Ordinal) ||
+        !DateTime.TryParseExact(text.AsSpan(prefix.Length, 29), "R", CultureInfo.InvariantCulture,
+                                DateTimeStyles.None, out _))
+        throw new InvalidDataException("Wrong status, date, framing or body");
+    if (last && await stream.ReadAsync(bytes.AsMemory(0, 1), token) != 0)
+        throw new InvalidDataException("Expected EOF after the last reply");
+}

@@ -3256,3 +3256,20 @@ schedules and failed at 1,001 Hz.
 Two busy-client runs still lost a reply, after pauses of 72.34 and
 230.53 ms. A separate four-workload trace completed. No worker stamps
 survive for the lost replies. Keep the progress gate open.
+
+## 311 · A suspended reader can finish before its caller looks
+
+[Four captures](../bench/paired/reader/reuse) verified 294,912 replies
+over 4,608 loopback connections. With eight clients splitting Host, the
+pooled request reader saw a previously observed object on 99.4% of its
+object-backed calls. The nested line reader ranged from 33.5% to 41.3%.
+Without pooling none of the three methods showed reuse. The probe affects
+scheduling and retains references, so these percentages cannot establish
+a CPU or allocation improvement.
+
+A backing object can exist even when the caller sees completion and skips
+registration. Counting the two separately exposed a check that accepted
+439 initial registrations for 438 backed requests. Lean now checks the
+bounds on possible initial and nested counts. A second control adds an
+inline read. That cannot explain the extra registration on a line that
+never suspended. All four saved captures passed the stronger replay.
