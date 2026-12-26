@@ -10,7 +10,7 @@ from .....burst.replay import verify as verify_trial
 from .....long_run.replay import add_metrics, growth, rollup
 from .....report import require
 from ....replay import data
-from .measure import CREDIT, HERE, ORDER, PLAN_BY_WORK, SLOTS, WAVES, check_counts, counts
+from .measure import CREDIT, HERE, ORDER, PLAN_BY_WORK, SLOTS, WAVES, check_counts, counts, policy, schedule
 
 COLUMNS = [f"{key}_{i}" for i in range(SLOTS) for key in counts.FIELDS]
 TIMES = ("initial_ns", "batch_ns", "pair_ns", "single_ns", "elapsed_ns")
@@ -38,15 +38,19 @@ def waves(row, batch):
             and row["p50_ms"] * 1e6 <= windows[1] + 5000, "GETs outside window")
 
 
-def counters(rows, cases):
+def counters(rows, cases, *, carry=False):
     previous = dict.fromkeys(COLUMNS, 0)
     for row in rows:
+        reference = "last" if carry else "baseline"
+        require(row["build"] in (reference, *counts.ARMS), "wrong comparison arm")
         if row["build"] == "baseline":
             require(all(row[k] == -1 for k in ["trim", *COLUMNS]), "instrumented baseline")
             continue
-        trim = row["build"] == "trim"
+        trim = row["build"] == "trim" or (carry and row["build"] == "last")
         require(row["trim"] == int(trim), "wrong cleanup mode")
         tiny_last = row["work"].endswith("_tiny")
+        # Only the new trim arm remembers the six full batch returns.
+        enabled = trim and (not tiny_last or (carry and row["build"] == "trim"))
         full_total = tiny_total = last_total = extra_min = 0
         for i in range(SLOTS):
             n, size, slots, refunds, last, calls = (
@@ -65,7 +69,7 @@ def counters(rows, cases):
             else:
                 require(full - last <= batch_slots, "too many batch slots")
                 require(0 <= last <= min(batch_slots, full), "ineligible final refund")
-            require(calls == (last if trim and not tiny_last else 0), "wrong release count")
+            require(calls == (last if enabled else 0), "wrong release count")
             cases.append((f"{n},{size},{slots}", f"{full} {tiny}"))
             full_total += full
             tiny_total += tiny
@@ -75,7 +79,7 @@ def counters(rows, cases):
         previous = row
 
 
-def verify(attempts, samples, events, ordinary, diagnostic, *, reverse=False, lean=False):
+def verify(attempts, samples, events, ordinary, diagnostic, *, reverse=False, lean=False, carry=False):
     require(ordinary != diagnostic and all(len(d) == 64 and bytes.fromhex(d).hex() == d
             for d in (ordinary, diagnostic)), "binary digests")
     require(SLOTS == 8 and WAVES == 3 and run.STEADY == 20 and run.BUDGET == 8 * run.LARGEST == 32 << 20
@@ -84,16 +88,16 @@ def verify(attempts, samples, events, ordinary, diagnostic, *, reverse=False, le
             and len(events) == WAVES * len(samples), "incomplete series")
     previous = 0
     results, cases = [], []
-    for i, (work, build) in enumerate(ORDER[::-1] if reverse else ORDER):
+    for i, (work, build) in enumerate(schedule(reverse, carry)):
         a = attempts[i]
         require((a["start"], a["work"], a["build"], a["workers"]) == (i, work, build, SLOTS),
                 "start order")
-        require(a["sha256"] == (ordinary if build == "baseline" else diagnostic), "wrong executable")
+        require(a["sha256"] == (ordinary if build in ("baseline", "last") else diagnostic), "wrong executable")
         require(previous < a["begin_ns"] < a["end_ns"], "overlapping starts")
         previous = a["end_ns"]
         lifetime = a["end_ns"] - a["begin_ns"]
         rows = samples[3 * i:3 * i + 3]
-        counters(rows, cases)
+        counters(rows, cases, carry=carry)
         # Baseline has no counter route. Validate the sentinel above, then
         # apply the existing nonnegative measurement checks to actual fields.
         measured = [{k: v for k, v in row.items() if k != "trim" and k not in COLUMNS}
@@ -121,6 +125,8 @@ def verify(attempts, samples, events, ordinary, diagnostic, *, reverse=False, le
         output = subprocess.check_output(["lean", "-DwarningAsError=true", "--run", HERE / "Mixed.lean",
                                           *(arg for arg, _ in cases)], text=True)
         require(output.splitlines() == [expected for _, expected in cases], "Lean worker reconstruction")
+        if carry:
+            policy.check_lean(events)
     return results
 
 
@@ -129,10 +135,15 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--reverse", action="store_true")
     parser.add_argument("--lean", action="store_true")
-    parser.add_argument("--ordinary", default=(HERE.parents[2] / "sha256").read_text().strip())
-    parser.add_argument("--diagnostic", default=(HERE.parent / "sha256").read_text().strip())
+    parser.add_argument("--carry", action="store_true")
+    parser.add_argument("--ordinary")
+    parser.add_argument("--diagnostic")
     args = parser.parse_args()
-    trials = verify(*data(args.folder), args.ordinary, args.diagnostic, reverse=args.reverse, lean=args.lean)
+    old, new = (HERE.parent, policy.HERE) if args.carry else (HERE.parents[2], HERE.parent)
+    ordinary = (old / "sha256").read_text().strip() if args.ordinary is None else args.ordinary
+    diagnostic = (new / "sha256").read_text().strip() if args.diagnostic is None else args.diagnostic
+    trials = verify(*data(args.folder), ordinary, diagnostic,
+                    reverse=args.reverse, lean=args.lean, carry=args.carry)
     keys = ("start", "work", "build", "first_kib", "quiet", "growth", "peak", "ceiling_kib",
             "cold_miss", "over_plan", "over64", "cpu_us", "p99_ms", "driver_ns", "queued_ns")
     print(*keys)

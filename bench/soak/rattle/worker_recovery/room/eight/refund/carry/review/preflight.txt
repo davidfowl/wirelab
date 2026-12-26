@@ -1,0 +1,10 @@
+Rattle soak SHA-256 e0774dab390b83b595f191f2fccf0ee706b39b2c65d8ceeaa3ec6f50b376d847
+Rattle soak SHA-256 e0774dab390b83b595f191f2fccf0ee706b39b2c65d8ceeaa3ec6f50b376d847
+Native Rattle routes, shared credit, connection reuse and graceful stop passed
+Rattle soak SHA-256 8f83806b7dd583a6e394760eb60f902df7904738a0b9b56ee15253dd952a753e
+Rattle soak SHA-256 8f83806b7dd583a6e394760eb60f902df7904738a0b9b56ee15253dd952a753e
+Native Rattle routes, shared credit, connection reuse and graceful stop passed
+Rattle soak SHA-256 8f83806b7dd583a6e394760eb60f902df7904738a0b9b56ee15253dd952a753e
+Rattle soak SHA-256 8f83806b7dd583a6e394760eb60f902df7904738a0b9b56ee15253dd952a753e
+carry controls (free, collected, bytes, slots, refunded, last, released) [(33554432, 1, 1, 8, 1, 1, 0), (29360128, 1, 1, 8, 1, 1, 0), (29360128, 2, 4194305, 4194312, 2, 1, 0), (29360128, 3, 8388609, 8388616, 3, 1, 0), (33554432, 4, 8388610, 8388624, 4, 2, 1), (33554432, 5, 8388611, 8388632, 5, 3, 1)]
+Native Rattle routes, shared credit, connection reuse and graceful stop passed
