@@ -1,6 +1,7 @@
 """Pair the two interpreter settings while retaining every incumbent outcome."""
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 from statistics import median
@@ -49,11 +50,21 @@ def validate(info, rows):
                 or any(type(v) is not int for v in obs.values())):
             raise ValueError("switch interval not applied or restored")
         server = row["server"]
-        if (server["start_ns"] <= end or any(type(v) is not int or v <= 0 for v in
-                (server["cpu_ns"], server["allocated_bytes"], server["rss_bytes"], row["client_cpu_ns"]))
+        for field in ("pause_ms", "reply_ms"):
+            values = [row[field][q] for q in ("50", "99", "100")]
+            if (any(type(v) not in (float, int) or not math.isfinite(v) or v < 0 for v in values)
+                    or values != sorted(values)):
+                raise ValueError("invalid percentiles")
+        outer, start, finish, last = (server[k] for k in
+                                      ("workers_start_ns", "start_ns", "end_ns", "workers_end_ns"))
+        counters = (server["cpu_ns"], row["client_cpu_ns"], server["allocated_bytes"],
+                    server["rss_bytes"], server["peak_rss_bytes"])
+        if (any(type(v) is not int or v <= 0 for v in (outer, start, finish, last, *counters))
+                or not end < outer <= start < finish <= last
+                or max(server["cpu_ns"], row["client_cpu_ns"]) > last - outer
                 or server["peak_rss_bytes"] < server["rss_bytes"]):
             raise ValueError("unexpected meter or overlapping launches")
-        end = server["end_ns"]
+        end = last
         proofs.extend(receipt.check(row, name))
         counts = wake.validate(row, "restore")
         for _, _, sample, _, _ in row["retained"]:

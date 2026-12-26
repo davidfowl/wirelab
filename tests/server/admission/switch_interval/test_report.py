@@ -18,7 +18,7 @@ class Replay(unittest.TestCase):
             report.validate(self.info, self.rows if rows is None else rows)
 
     def test_complete(self):
-        for name in ("first", "repeat"):
+        for name in ("first", "repeat", "integration"):
             info = report.load(HERE / (name + ".json"))
             rows = list(map(json.loads, (HERE / (name + ".jsonl")).read_text().splitlines()))
             launches, _, _ = report.validate(info, rows)
@@ -65,3 +65,27 @@ class Replay(unittest.TestCase):
         row = next(r for r in self.rows if r["retained"])
         row["retained"].pop()
         self.reject()
+
+    def test_percentiles(self):
+        for field in ("pause_ms", "reply_ms"):
+            values = self.rows[0][field]
+            old = values["99"]
+            for invalid in (values["100"] + 1, float("nan"), -1, True):
+                values["99"] = invalid
+                self.reject()
+            values["99"] = old
+
+    def test_outer_sample_overlap(self):
+        self.rows[0]["server"]["workers_end_ns"] = self.rows[1]["server"]["workers_start_ns"] + 1
+        self.reject()
+
+    def test_concurrent_cpu_totals(self):
+        row = self.rows[0]
+        server = row["server"]
+        duration = server["workers_end_ns"] - server["workers_start_ns"]
+        row["client_cpu_ns"] = server["cpu_ns"] = duration
+        report.validate(self.info, self.rows)
+        for meter, key in ((row, "client_cpu_ns"), (server, "cpu_ns")):
+            meter[key] = duration + 1
+            self.reject()
+            meter[key] = duration

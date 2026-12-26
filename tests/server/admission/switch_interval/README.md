@@ -26,7 +26,7 @@ restores the prior value even on interruption. A temporary change between
 samples would be invisible. The setting measures neither actual scheduling
 frequency nor time waiting for a lock.
 
-## Recorded results
+## First two captures
 
 Each row covers four launches and 20,992 planned incumbent requests. Pauses
 are counted on the eligible follow-ups only. Waiter times are medians.
@@ -57,6 +57,27 @@ The host also ran a compiler bootstrap. Replay of the first capture overlapped
 the repeat. Compare within blocks and keep the two builds separate. The
 measurements do not predict production throughput or describe other servers.
 
+## What happened on a third capture?
+
+On [38c8327](https://github.com/davidfowl/wirelab/commit/38c8327) all
+83,968 incumbent replies and 16 waiters completed on CPUs 2 and 4.
+The [same listener build](integration.json) served both settings.
+The [compact replay](integration.jsonl) checks 1,184 crossings inside
+the restore bracket. The Rattle bootstrap and other replays shared the
+host. Medians below cover four launches per row.
+
+| Write | Interval ms | Pauses ≥100 ms | Client CPU ms | Server CPU ms | Waiter ms |
+|---|---:|---:|---:|---:|---:|
+| Whole | 5 | 187 | 942 | 667 | 1,353 |
+| Whole | 1 | 333 | 1,030 | 648 | 1,311 |
+| Split | 5 | 355 | 1,017 | 730 | 1,488 |
+| Split | 1 | 448 | 1,159 | 766 | 1,530 |
+
+The shorter interval had more long pauses in both groups here. A pause
+starts at client verification. The server measures idle time separately.
+The two earlier failures on replay remain expected. Keep
+[#4](https://github.com/davidfowl/wirelab/issues/4) open.
+
 ## Reproduce
 
 From the repository root with the project environment loaded, run the
@@ -68,12 +89,13 @@ dir=tests/server/admission/switch_interval
 python -B -m unittest "$module.test_run" "$module.test_report"
 python -B -m "$module.report" "$dir/first.jsonl"
 python -B -m "$module.report" "$dir/repeat.jsonl"
+python -B -m "$module.report" "$dir/integration.jsonl"
 ```
 
 Replay checks the companion build metadata, schedule, placement, interval
 readings and accounting. It runs the existing Lean checks for retirement
 and restore crossings and prints per-block differences and resource medians.
-Both saved captures intentionally exit 1 after the summary with
+The integration replay exits 0. The first two intentionally exit 1 after the summary with
 `Loss or incomplete pressure evidence retained`. Earlier errors require
 investigation.
 
@@ -85,3 +107,21 @@ out=$(mktemp -d)
 python -B -m "$module.run" --keep "$out/raw" --cpus 2 4
 python -B -m "$module.report" "$out/raw" --export "$out/sample"
 ```
+
+## What would make a saved comparison inconsistent?
+
+At 38c8327 reviewer `review139` found that the replay accepted a p99
+above the maximum and a server CPU total a hundred times the wall
+interval. It also accepted overlapping outer worker samples on two
+successive launches. Require ordered finite percentiles. Check that
+[the outer samples](../metrics/monitor.py) enclose the inner server
+timestamps and do not overlap another launch. Each process has a
+separate CPU, so check each CPU total against the outer duration
+individually. The client and server can run concurrently.
+
+This consistency check assumes all active threads inherit the indicated
+single-CPU affinity, no interval change within a launch and comparable
+Linux clocks with enough margin for accounting precision. The samples
+cannot authenticate affinity throughout a launch or reconstruct a
+percentile within the saved bounds. The check does not change the
+workload or the progress criterion.
