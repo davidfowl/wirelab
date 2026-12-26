@@ -32,6 +32,7 @@ async def exercise(port, child):
         # Keep all three uploads open before allowing any callback to finish.
         # A nonzero hit during the three returns would invalidate this schedule.
         await asyncio.gather(*(fixed.reserve(peer) for peer in uploads))
+        connections = [peer.writer for peer in uploads]
         await state(0, 0, 3)
         for peer in uploads:
             peer.writer.write(run.BIG[:-1])
@@ -41,6 +42,8 @@ async def exercise(port, child):
             await peer.finish(*await peer.head(), b"%d %d" % (run.LARGEST, run.BIG_SUM))
             # Serialize with the end of output on this particular worker.
             await peer.get(b"/echo?returned", b"?returned")
+            if connections[i] is None or peer.writer is not connections[i]:
+                raise AssertionError("connection replaced before return marker")
             await state(min(i + 1, 2), 0, 2 - i)
 
         peer = uploads[0]
@@ -63,6 +66,27 @@ async def exercise(port, child):
         await peer.upload(b"z", ord("z"), True)
         await peer.get(b"/echo?tiny", b"?tiny")
         await state(1, 3, 0)
+        # A returned vector does not release admission credit. Request a
+        # response larger than the socket queues and pause after one block.
+        size = 16 << 20
+        peer.writer.write(b"POST /bytes/%d HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\n"
+                          b"Content-Length: %d\r\n\r\n" % (size, run.LARGEST))
+        if (await peer.head())[0] != 100:
+            raise AssertionError("missing output control grant")
+        peer.writer.write(run.BIG)
+        await peer.writer.drain()
+        status, head = await peer.head()
+        if status != 200 or b"content-length: %d\r\n" % size not in head:
+            raise AssertionError("wrong output control response")
+        block = 16 << 10
+        for at in range(0, size, block):
+            offset = at % 251
+            if await peer.reader.readexactly(block) != run.PATTERN[offset:offset + block]:
+                raise AssertionError("incorrect output block")
+            if at == 0:
+                await state(1, 4, 1)
+        await peer.get(b"/echo?complete", b"?complete")
+        await state(1, 4, 0)
         if original is None or peer.writer is not original:
             raise AssertionError("connection replaced")
     finally:
@@ -86,7 +110,7 @@ def main(binary):
         finally:
             if child.poll() is None:
                 child.kill()
-    print("Three overlapping uploads, two idle slots, three reuse hits and graceful stop passed")
+    print("Three overlapping uploads, two idle slots, four hits, output credit and graceful stop passed")
 
 
 if __name__ == "__main__":
