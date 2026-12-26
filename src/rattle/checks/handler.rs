@@ -7,6 +7,7 @@ mod window;
 mod handoff;
 mod eof;
 mod hints;
+mod duplex;
 mod shutdown;
 mod outcomes;
 use http11::{Request, Response, Server, ServerOptions};
@@ -185,6 +186,7 @@ fn main() -> std::io::Result<()> {
     if port == "--download" { return window::run(true); }
     if port == "--window" { return window::run(false); }
     if port == "--early-hints" { return hints::run(&args.next().unwrap(), &args.next().unwrap()); }
+    if port == "--duplex" { return duplex::run(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--eof" {
         return eof::run(&args.next().unwrap(), &args.next().unwrap(), args.next().unwrap().parse().unwrap());
     }

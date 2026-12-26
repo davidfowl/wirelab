@@ -19,6 +19,8 @@ sealed class ScriptedStream : Stream
 
     public byte[] Written { get { lock (output) return output.WrittenSpan.ToArray(); } }
     public int Reads { get; private set; }
+    /// <summary>The server has taken every byte fed so far and waits for more.</summary>
+    public bool Waiting { get { lock (gate) return pending.Count == 0 && waiter != null; } }
 
     public void Feed(ReadOnlySpan<byte> bytes)
     {

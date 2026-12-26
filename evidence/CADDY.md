@@ -18,7 +18,7 @@ Caddy [installs a reader around the request body](https://github.com/caddyserver
 | Positive minimum rate | Original start plus the allowance plus time earned by bytes already read | [A sustained transfer at the configured rate](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/idletimeout_test.go#L608-L642) |
 | Optional hard deadline | Earlier of the calculated deadline and the cap | [Short gaps still run into the total cap](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/idletimeout_test.go#L532-L566) |
 
-For example, with a 2-second allowance and 1,000 bytes/s, reading 3,000 bytes earns a deadline 5 seconds after the start. A 4-second cap cuts it back to 4 seconds. Splitting the same 3,000 bytes into more reads earns no extra credit. These are illustrative values. The project’s [current phase clock](../lean/PhaseClock.lean) keeps a fixed deadline. A rate-based alternative would need separate proofs that credit tracks bytes exactly once, segmentation preserves credit, and no update exceeds the cap.
+For example, with a 2-second allowance and 1,000 bytes/s, reading 3,000 bytes earns a deadline 5 seconds after the start. A 4-second cap cuts it back to 4 seconds. Splitting the same 3,000 bytes into more reads earns no extra credit. These are illustrative values. Our servers now use [a rate of the second kind](../spec/TEARDOWN.md#how-long-may-an-upload-take), with the body size limit as the cap. The [phase clock](../lean/PhaseClock.lean) proves that splitting a read preserves the credit and that no body exceeds the cap.
 
 ## What survives a reload?
 

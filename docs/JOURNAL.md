@@ -3747,3 +3747,15 @@ A watcher selects an idle connection. The worker reads another GET and answers i
 [We forced both orders](../tests/server/admission/repeat_selection/) on one .NET slot. The first swap either failed against a new idle timestamp or succeeded while the worker already held the GET bytes. Both yielded two verified replies, EOF on a deliberately late third GET and a reply for the queued client. Lean proves the final outcome alone cannot distinguish those first decisions in the model.
 
 The observer used to accept a missing read for the queued client. It now checks which connection owned the slot, starting with the readiness check. The three builds reproduced both histories, but the older #220 loss still lacks the worker log needed to identify its history.
+
+## 350 · How long may an honest upload take?
+
+A fixed 30 seconds for 16 MiB refused any client below about 4.5 Mbit/s ([#101](https://github.com/davidfowl/wirelab/issues/101)). Now [a body earns one second for every 64 KiB that arrives](../spec/TEARDOWN.md#how-long-may-an-upload-take). One byte a second still ends at 30 seconds, and no 16 MiB body can hold a connection longer than 286. Apache and Kestrel use much lower rates without a cap, so slower clients finish there and not here.
+
+The same 60 schedules run against Blood and Rattle, and the C# simulation covers the same rule. Altered builds that renew the deadline, never move it or trust the declared length all fail. Lean proves the bound for the rule as we wrote it. A streaming handler in C# still stops at its own 30 seconds unless the host raises that limit.
+
+## 351 · Can native Rattle answer before the upload ends?
+
+It can now. `Response::duplex` flushes the response head, then lends the producer the rest of the upload and a writer that flushes each record. The last chunk goes out only after the whole upload was read and the producer succeeded. That decision has a native contract, and [Lean](../lean/RattleDuplex.lean) compares it with the rule C# and Blood already follow. [One wire test](../tests/library/duplex.py) runs the same cases on all three libraries. Its first run found Blood sending chunk framing to an HTTP/1.0 client ([#129](https://github.com/davidfowl/wirelab/issues/129), fixed). Rattle reads and writes in turn on one thread, so two large transfers at once can still wait on each other ([#175](https://github.com/davidfowl/wirelab/issues/175)).
+
+Merging the upload rate from [#101](https://github.com/davidfowl/wirelab/issues/101) gave no text conflict in the Rattle files and was still wrong. The reader would have kept earning time after the transfer while the writer kept the old deadline. Rattle now takes the moved deadline and freezes it, as C# and Blood do. Two cases check this on all three, and [sixteen altered builds](../evidence/check-rattle-duplex.py) fail the test.

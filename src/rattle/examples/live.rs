@@ -1,6 +1,6 @@
 //! Latest-message long polling, event streams and an opaque Upgrade channel.
-use http11::{Request, Response, Server, ServerHandoff, ServerOptions};
-use std::io::{self, Write};
+use http11::{Request, RequestBody, Response, Server, ServerHandoff, ServerOptions};
+use std::io::{self, Read, Write};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -70,15 +70,28 @@ impl Feed {
         response
     }
 
-    fn handle(self: &Arc<Self>, req: Request, event: Duration, poll: Duration) -> Response {
+    fn handle(self: &Arc<Self>, req: Request, body: &mut RequestBody<'_>, event: Duration, poll: Duration) -> Response {
+        // The producer owns the remaining upload. Reading it here would
+        // leave a client waiting for the first echo before sending more.
+        if req.method == "POST" && req.path() == "/duplex" {
+            return Response::duplex(200, |duplex| {
+                let mut buffer = [0; 8192];
+                loop {
+                    let n = duplex.read(&mut buffer)?;
+                    if n == 0 { return Ok(()); }
+                    duplex.write(&buffer[..n])?;
+                }
+            });
+        }
+        // The server answers a failed read itself, whatever we return.
+        let mut bytes = Vec::new();
+        if body.read_to_end(&mut bytes).is_err() { return empty(400); }
         match (req.method.as_str(), req.path()) {
             ("GET", "/events") => self.events(event, false),
             ("GET", "/events/padded") => self.events(event, true),
             ("GET", "/poll") => self.poll(&req.target, poll),
-            ("POST", "/message") => self.post(req.body),
+            ("POST", "/message") => self.post(bytes),
             ("GET", "/upgrade") if req.upgrade_protocol.is_some() => Response::accept_upgrade(echo),
-            // #83. A buffered echo cannot answer before the upload ends.
-            ("POST", "/duplex") => empty(501),
             _ => empty(404),
         }
     }
@@ -117,7 +130,7 @@ fn main() -> io::Result<()> {
     let stop = server.shutdown_handle();
     let feed = Arc::new(Feed { event_count, ..Feed::default() });
     std::thread::scope(|scope| -> io::Result<()> {
-        let listener = scope.spawn(|| server.serve(|req| feed.handle(req, event, poll)));
+        let listener = scope.spawn(|| server.serve_streaming(|req, body| feed.handle(req, body, event, poll)));
         println!("ready");
         let mut command = String::new();
         io::stdin().read_line(&mut command)?;

@@ -22,6 +22,11 @@ public sealed record ServerOptions
     public int Workers { get => MaxConnections; init => MaxConnections = value; }
     public int Backlog { get; init; } = 128;
     public TimeSpan HeaderTimeout { get; init; } = TimeSpan.FromSeconds(10);
+    /// One deadline for the whole request body, counted from the end of the
+    /// head. The body earns one more second for every 64 KiB of content
+    /// received, so the longest a body can take is this plus
+    /// MaxBodyBytes / 64 KiB seconds: 286 s by default. A declared length
+    /// earns nothing.
     public TimeSpan BodyTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan HandlerTimeout { get; init; } = TimeSpan.FromSeconds(30);
     /// One budget from the first hint or final response write through the last,
@@ -114,4 +119,6 @@ internal static class Limits
     internal const int LineBytes = 8 * 1024;
     internal const int ChunkOverhead = 1024 * 1024;
     internal const int BodyBytes = 16 * 1024 * 1024;
+    // Content bytes that earn a request body one more second (#101).
+    internal const int BodyRateBytes = 64 * 1024;
 }

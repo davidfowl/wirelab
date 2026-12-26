@@ -97,6 +97,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-rattle-read.py
+  python -u evidence/check-rattle-body-rate.py
   python -u evidence/check-rattle-errors.py
   python -u evidence/check-refill.py
   python -u verification/head_refill.py
@@ -162,6 +163,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-response-deadline.py
   tests/library/blood/checks --response-writes
   python -u evidence/check-late-read.py
+  python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control
   src/rattle/bazel-bin/handler_checks --server-write-budget
@@ -184,6 +186,9 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.hints.ir
   python -u -m tests.library.early_hints blood rattle
   python -u evidence/check-rattle-hints.py
+  python -u -m tests.library.duplex
+  python -u evidence/check-rattle-duplex.py
+  python -u evidence/check-rattle-duplex-rule.py
   dotnet run --project tests/server/duplex -c Release
   dotnet run --project tests/server/duplex_progress -c Release -- --lease
   python -u -m tests.server.duplex_progress.run tests/server/duplex_progress/bin/Release/net11.0/Progress --controls
