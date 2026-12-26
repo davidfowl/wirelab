@@ -73,7 +73,33 @@ theorem tokenAlone (k : Kind) :
   have equal := h 1000000
   cases k <;> simp [Observed, Samples, timeout] at before equal <;> simp [before] at equal
 
+-- #53 and #193. For an ordinary throw, the listener drains a producer
+-- whose token was live at catch. A switched protocol has its own owner.
+def drain (k : Kind) (token : Bool) : Bool :=
+  k == .producer && !token
+
+-- Both paths through RunSessionAsync: an application failure count, or
+-- the application exception marker retained when the timer has yet to fire.
+theorem route (k : Kind) (start budget now : Nat) (fired cancel token : Bool)
+    (result : Outcome) (h : Observed k start budget now fired cancel token result) :
+    (k = .producer ∧ (result = .ApplicationFailed ∨ token = false)) ↔
+      drain k token = true := by
+  rw [(decision k start budget now fired cancel token result h.1).mp h, h.1.2.2.2]
+  cases k <;> cases cancel <;> cases fired <;> simp [drain, select, timeout]
+
+-- At equality the same counter admits both a delivered and a held timer.
+theorem counterAlone :
+    ¬ ∃ f : Outcome → Bool, ∀ fired token result,
+      Observed .producer 0 1 1 fired false token result →
+        f result = drain .producer token := by
+  rintro ⟨f, h⟩
+  have held := h false false .ResponseTimeout (by unfold Observed Samples; decide)
+  have sent := h true true .ResponseTimeout (by unfold Observed Samples; decide)
+  simp [drain, held] at sent
+
 #print axioms decision
 #print axioms firstCause
 #print axioms tokenAlone
+#print axioms route
+#print axioms counterAlone
 end Deadline

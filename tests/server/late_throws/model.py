@@ -17,7 +17,7 @@ def check(fault, paths):
     config = f"""SPECIFICATION Spec
 CONSTANTS Fault = "{fault}"
           Paths = {{{", ".join(f'"{p}"' for p in paths)}}}
-INVARIANTS Once FirstCause
+INVARIANTS Once FirstCause CloseRoute
 PROPERTY Progress
 """
     with tempfile.TemporaryDirectory() as folder:
@@ -28,7 +28,8 @@ PROPERTY Progress
              "-workers", "1", "-fp", "0", "Timer"], cwd=folder, timeout=90,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     output = result.stdout
-    expected = "No error has been found" if fault == "none" else "Invariant FirstCause is violated"
+    expected = {"none": "No error has been found", "metric": "Invariant CloseRoute is violated"}.get(
+        fault, "Invariant FirstCause is violated")
     if expected not in output or (result.returncode == 0) != (fault == "none"):
         raise ValueError(output[-3000:])
     counts = [s for s in output.splitlines() if "distinct states found" in s][-1]
@@ -39,15 +40,17 @@ PROPERTY Progress
     steps = re.findall(r"^State \d+: <(\w+) ", output, re.M)
     last = output.rsplit("State ", 1)[-1]
     actual = dict(re.findall(r'^/\\ (\w+) = "?(\w+)"?$', last, re.M))
-    pair = ["Advance", "Catch"] if fault == "token" else ["Catch", "Advance"]
+    pair = ["Catch", "Advance"] if fault == "late" else ["Advance", "Catch"]
     first, wrong = TIMEOUT[path], "ApplicationFailed"
     if fault == "late":
         first, wrong = wrong, first
+    if fault == "metric":
+        wrong = first
     if (steps != ["Initial", *pair, "Finish"] or actual != dict(
             path=path, phase="settled", tick="1", delivered="FALSE", host="FALSE", first=first,
-            saved="ApplicationFailed", outcome=wrong, count="1")):
+            saved=first if fault == "metric" else "ApplicationFailed", outcome=wrong, count="1", live="TRUE")):
         raise ValueError(output[-3000:])
-    print(" -> ".join(steps), first, "reported as", wrong)
+    print(" -> ".join(steps), first, "lost the drain" if fault == "metric" else "reported as " + wrong)
 
 
 if __name__ == "__main__":
@@ -57,3 +60,4 @@ if __name__ == "__main__":
     for path in TIMEOUT:
         for fault in ("token", "late"):
             check(fault, (path,))
+    check("metric", ("producer",))

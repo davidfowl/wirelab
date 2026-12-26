@@ -79,11 +79,14 @@ sealed partial class Wire
 
     internal IOException CallbackFailure(Http11.ResponseDeadline deadline, string message, Exception error)
     {
-        callbackOutcome = hostCancellation.IsCancellationRequested ? Http11.ExchangeOutcome.Cancelled
-            : deadline.Token.IsCancellationRequested || deadline.Expired ? phase
+        bool stopped = hostCancellation.IsCancellationRequested;
+        bool interrupted = deadline.Token.IsCancellationRequested;
+        callbackOutcome = stopped ? Http11.ExchangeOutcome.Cancelled
+            : interrupted || deadline.Expired ? phase
             : Http11.ExchangeOutcome.ApplicationFailed;
-        return callbackOutcome == Http11.ExchangeOutcome.ApplicationFailed
-            ? new Http11.ApplicationFailure(message, error) : new IOException(message, error);
+        // Keep the original exception marker when the timer has yet to fire.
+        // The listener uses it for teardown independently of the metric (#53).
+        return interrupted ? new IOException(message, error) : new Http11.ApplicationFailure(message, error);
     }
 
     // A stop wakes a partial head by cancelling its timer.
