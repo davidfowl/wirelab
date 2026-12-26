@@ -66,6 +66,12 @@ class ProcessOrder(TestCase):
 
     def test_reversed_process(self):
         from .replay import split
-        self.rows[2]["readerClock"][0][0][5] = 0
-        with self.assertRaisesRegex(ValueError, "CPU reversed"):
-            split(self.rows)
+        for i in range(2, 6):
+            with self.subTest(counter=i):
+                end = self.rows[1]["readerClock"][-1][1]
+                end[i] = 1088
+                self.rows[2]["readerClock"][0][0][i] = 1087
+                with self.assertRaisesRegex(ValueError, "counter reversed"):
+                    split(self.rows)
+                end[i] = 0
+                self.rows[2]["readerClock"][0][0][i] = 0

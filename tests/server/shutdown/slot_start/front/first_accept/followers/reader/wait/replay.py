@@ -26,7 +26,7 @@ def split(data):
     order = [(i, arm, mask, mode, queued) for i, (arm, mask) in enumerate(ORDER)
              for mode in (MODES if i % 2 == 0 else MODES[::-1]) for queued in (1, 128)]
     hashes = {}
-    previous = 0
+    previous = [0] * 4
     for row, expected in zip(data, order, strict=True):
         if tuple(row[k] for k in ("run", "arm", "reader", "mode", "queued")) != expected:
             raise ValueError("interleaved order")
@@ -36,9 +36,11 @@ def split(data):
             raise ValueError("changed listener build")
         if ("wait" in row) != (row["mode"] == "waiting"):
             raise ValueError("unexpected wait observations")
-        if previous > row["readerClock"][0][0][5]:
-            raise ValueError("reader CPU reversed between processes")
-        previous = row["readerClock"][-1][1][5]
+        # One reader thread drives the entire interleaved capture.
+        current = row["readerClock"][0][0][2:]
+        if any(a > b for a, b in zip(previous, current, strict=True)):
+            raise ValueError("reader counter reversed between processes")
+        previous = row["readerClock"][-1][1][2:]
         groups[row["mode"]].append(row)
     if len({library for _, library in hashes.values()}) != 2:
         raise ValueError("expected two library builds")
