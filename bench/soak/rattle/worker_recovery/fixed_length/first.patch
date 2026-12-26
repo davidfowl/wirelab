@@ -1,0 +1,18 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -90,5 +90,14 @@
+     pub(super) fn collect_into(&mut self, body: &mut Vec<u8>, trailers: &mut Fields) -> bool {
++        // #257. Admission already charged the fixed length. Defer buying
++        // its storage until there is payload. RFC 9112 §6.3 chunked bodies
++        // have no declared decoded length and grow only as data arrives.
++        let mut capacity = self.length;
+         while !self.is_complete() {
+-            if self.step(usize::MAX, |part| body.extend_from_slice(part)).is_err() { return false; }
++            if self.step(usize::MAX, |part| {
++                if let Some(size) = capacity.take() {
++                    *body = Vec::with_capacity(size);
++                }
++                body.extend_from_slice(part);
++            }).is_err() { return false; }
+         }
+         if let Some(fields) = &mut self.trailers { std::mem::swap(fields, trailers); }

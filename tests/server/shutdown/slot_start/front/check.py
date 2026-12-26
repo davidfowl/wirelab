@@ -65,6 +65,13 @@ def listeners(work, candidate="wave"):
         (work / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / path, work / path)
     configure(work / "src/csharp", candidate, False)
+    if candidate == "lift":
+        # Preserve the accept trace in the private explicit-argument build.
+        run = work / "tests/server/admission/startup/run.py"
+        source = run.read_text()
+        if source.count("await Serve(accepted);") != 2:
+            raise ValueError("expected both sides of the accept trace")
+        run.write_text(source.replace("await Serve(accepted);", "await Serve(accepted, index, slot);"))
     if candidate == "pool":
         instrument(work / "tests/server/admission/startup/control.py", [
             ('"new Task[settings.MaxConnections]", "new Task[settings.MaxConnections + 1]"',
@@ -86,11 +93,17 @@ def listeners(work, candidate="wave"):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--lift", action="store_true", help="check explicit worker arguments")
     mode.add_argument("--signal", action="store_true", help="check the per-slot gate")
     mode.add_argument("--fanout", action="store_true", help="only check decisions during publication")
     mode.add_argument("--stop", action="store_true", help="only replay the stopFirst counterexample")
     args = cli.parse_args()
     with TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=2) as pool:
+        if args.lift:
+            fanout(Path(tmp), ("lift",))
+            launch(Path(tmp), "lift")
+            listeners(Path(tmp), "lift")
+            sys.exit(0)
         if args.fanout or args.signal:
             fanout(Path(tmp))
             if args.signal:

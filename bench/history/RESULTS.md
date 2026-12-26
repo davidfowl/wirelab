@@ -15,6 +15,10 @@ Each row covers one run. Read across it to compare throughput at the same load. 
 | [2026-12-26-store-4](runs/2026-12-26-store-4/trials.csv) | 4 | 2,048 | 7 | 5,011 | 18,078 | 8,073 | 9,249 | 6,776 | 23,774 | 23,030 |
 | [2026-12-26-refresh-1](runs/2026-12-26-refresh-1/trials.csv) | 1 | 2,048 | 7 | 2,431 | 2,821 | 8,411 | 15,638 | 4,360 | 12,452 | 12,474 |
 | [2026-12-26-refresh-4](runs/2026-12-26-refresh-4/trials.csv) | 4 | 2,048 | 7 | 5,832 | 11,980 | 7,795 | 12,804 | 10,453 | 23,673 | 18,518 |
+| [2026-12-26-batch6-1](runs/2026-12-26-batch6-1/trials.csv) | 1 | 2,048 | 7 | 8,371 | 14,555 | 17,980 | 20,337 | 14,572 | 20,316 | 20,458 |
+| [2026-12-26-batch6-4](runs/2026-12-26-batch6-4/trials.csv) | 4 | 2,048 | 7 | 24,622 | 49,775 | 35,065 | 58,155 | 35,128 | 50,309 | 51,253 |
+| [2026-12-26-batch6-warm-1](runs/2026-12-26-batch6-warm-1/trials.csv) | 1 | 32,768 | 7 | 12,395 | 15,051 | 19,110 | 20,161 | 16,594 | 20,877 | 21,303 |
+| [2026-12-26-batch6-warm-4](runs/2026-12-26-batch6-warm-4/trials.csv) | 4 | 32,768 | 7 | 24,191 | 52,379 | 44,868 | 61,322 | 32,571 | 59,154 | 59,481 |
 
 Values are median validated requests per second. Warmup and measured counts are totals across clients per server trial. Each latency column below is a median of trial percentiles.
 
@@ -145,3 +149,59 @@ Source [78b71f3](https://github.com/davidfowl/wirelab/commit/78b71f312943a19367e
 | Kestrel | 5,832 | 2,081–10,650 | 270.6 | 67.65 | 380.6 | 4,660.6 | 0/7 | 0/7 |
 
 The shared cgroup recorded 2 throttled periods across 682 quota periods and 121,428 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-26-batch6-1
+
+Source [5d97877](https://github.com/davidfowl/wirelab/commit/5d97877cda608b54320433bb6120158576c0e47a) · [Metadata](runs/2026-12-26-batch6-1/manifest.json) · [Trials](runs/2026-12-26-batch6-1/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rattle | 20,458 | 19,189–21,028 | 17.3 | 1.36 | 44.1 | 127.0 | 2/7 | 0/7 |
+| nginx | 20,337 | 19,503–20,601 | 16.5 | 3.31 | 46.6 | 85.5 | 3/7 | 7/7 |
+| Blood | 20,316 | 19,721–20,841 | 18.5 | 3.34 | 45.9 | 123.0 | 2/7 | 0/7 |
+| Node | 17,980 | 16,699–18,371 | 40.0 | 66.39 | 51.2 | 164.3 | 0/7 | 0/7 |
+| C# | 14,572 | 13,624–15,015 | 122.4 | 45.35 | 63.0 | 157.2 | 0/7 | 0/7 |
+| Go | 14,555 | 13,815–14,751 | 64.3 | 13.62 | 64.9 | 158.9 | 0/7 | 0/7 |
+| Kestrel | 8,371 | 8,156–8,942 | 242.3 | 69.82 | 108.3 | 308.7 | 0/7 | 0/7 |
+
+## 2026-12-26-batch6-4
+
+Source [5d97877](https://github.com/davidfowl/wirelab/commit/5d97877cda608b54320433bb6120158576c0e47a) · [Metadata](runs/2026-12-26-batch6-4/manifest.json) · [Trials](runs/2026-12-26-batch6-4/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| nginx | 58,155 | 51,498–61,956 | 13.4 | 3.31 | 56.7 | 153.5 | 5/7 | 7/7 |
+| Rattle | 51,253 | 47,309–56,880 | 18.6 | 1.37 | 65.8 | 187.6 | 1/7 | 0/7 |
+| Blood | 50,309 | 44,255–72,331 | 20.5 | 3.45 | 66.2 | 204.0 | 1/7 | 0/7 |
+| Go | 49,775 | 45,778–57,592 | 29.6 | 14.09 | 69.4 | 257.1 | 0/7 | 0/7 |
+| C# | 35,128 | 32,384–36,684 | 48.5 | 44.75 | 81.3 | 634.8 | 0/7 | 0/7 |
+| Node | 35,065 | 29,303–37,419 | 36.1 | 67.30 | 83.9 | 363.2 | 0/7 | 0/7 |
+| Kestrel | 24,622 | 22,230–26,472 | 76.6 | 69.62 | 112.5 | 977.8 | 0/7 | 0/7 |
+
+## 2026-12-26-batch6-warm-1
+
+Source [5d97877](https://github.com/davidfowl/wirelab/commit/5d97877cda608b54320433bb6120158576c0e47a) · [Metadata](runs/2026-12-26-batch6-warm-1/manifest.json) · [Trials](runs/2026-12-26-batch6-warm-1/trials.csv) · 32,768 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rattle | 21,303 | 20,859–64,665 | 16.7 | 1.37 | 43.7 | 98.0 | 4/7 | 1/7 |
+| Blood | 20,877 | 19,367–21,425 | 18.3 | 3.34 | 44.5 | 113.6 | 2/7 | 0/7 |
+| nginx | 20,161 | 19,807–48,215 | 16.2 | 3.34 | 47.0 | 84.9 | 1/7 | 6/7 |
+| Node | 19,110 | 18,259–43,609 | 25.8 | 66.82 | 49.3 | 121.5 | 0/7 | 0/7 |
+| C# | 16,594 | 11,709–17,193 | 115.4 | 91.40 | 51.8 | 139.8 | 0/7 | 0/7 |
+| Go | 15,051 | 14,469–19,670 | 61.2 | 14.09 | 63.1 | 149.9 | 0/7 | 0/7 |
+| Kestrel | 12,395 | 11,698–12,945 | 154.1 | 79.01 | 72.4 | 206.7 | 0/7 | 0/7 |
+
+## 2026-12-26-batch6-warm-4
+
+Source [5d97877](https://github.com/davidfowl/wirelab/commit/5d97877cda608b54320433bb6120158576c0e47a) · [Metadata](runs/2026-12-26-batch6-warm-4/manifest.json) · [Trials](runs/2026-12-26-batch6-warm-4/trials.csv) · 32,768 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| nginx | 61,322 | 56,791–62,090 | 13.3 | 3.32 | 53.4 | 143.2 | 3/7 | 6/7 |
+| Rattle | 59,481 | 56,485–60,550 | 17.5 | 1.36 | 58.7 | 155.1 | 1/7 | 1/7 |
+| Blood | 59,154 | 55,407–66,216 | 18.5 | 3.46 | 57.5 | 163.1 | 3/7 | 0/7 |
+| Go | 52,379 | 49,942–56,670 | 27.4 | 14.46 | 66.4 | 227.8 | 0/7 | 0/7 |
+| Node | 44,868 | 41,364–45,348 | 22.3 | 69.09 | 76.1 | 233.9 | 0/7 | 0/7 |
+| C# | 32,571 | 31,414–33,031 | 53.6 | 76.25 | 96.7 | 461.3 | 0/7 | 0/7 |
+| Kestrel | 24,191 | 23,760–25,314 | 77.1 | 71.82 | 131.0 | 637.5 | 0/7 | 0/7 |

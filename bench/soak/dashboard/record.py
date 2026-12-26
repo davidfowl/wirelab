@@ -17,7 +17,9 @@ LANES = {"csharp": "C#", "blood": "Blood"}
 WORKFLOW = "nightly-soak.yml"
 TRAFFIC = "Run 20 mixed periods and check recovery"
 # Recheck the schema, budgets, adapters and toolchain labels before changing this.
-REVIEWED = "7dcbba2b10cb7b532fd92c82c9f44965b4677fb881e30b5229c648c58272a3b7"
+# The ae4a597 driver checks all quiet readings and requires a clean exit.
+# The two jobs still use the same CSV and budgets. Rattle is local only.
+REVIEWED = "380001ca4b64dd4b73b0b835a0567cc58c86fce85ce1681d93139575fac39d39"
 PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
                  "scripts/setup-dotnet.sh")
@@ -67,7 +69,8 @@ def measure(server, rows):
         errors=sum(r["errors"] for r in rows),
         p99=max(r["p99_ms"] for r in rows),
         slowest=max(r["slowest_ms"] for r in rows),
-        peak=max(r["peak_kib"] for r in rows) / 1024,
+        # Match run.soak. Nightly jobs omit the optional pre-settle sample.
+        peak=max(max(r["peak_kib"], r["quiet_kib"]) for r in rows) / 1024,
         ceiling=ceiling / 1024,
         growth=round((after / before - 1) * 100, 4),
     )

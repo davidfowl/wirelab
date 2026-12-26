@@ -156,7 +156,7 @@ def pressure(port, trace, mode):
     if mode == "immediate":
         run.recover(case, address, large, small, 1, DRAINS)
         return
-    with run.pressure_queue(case, address, large, small, DRAINS) as (live, stalled, queued):
+    with run.pressure_queue(case, address, large, small, DRAINS) as (live, stalled, queued, _):
         run.finish(live[0], small)
         run.hold(live[0])
         if mode == "extra":

@@ -67,6 +67,18 @@ if (args is ["--pipeline", var pipelinePort, var pipelineMode])
     return;
 }
 
+if (args is ["listener-stop"])
+{
+    await ListenerStopChecks.Check();
+    return;
+}
+
+if (args is ["close-delimited"])
+{
+    await CloseDelimitedChecks.Check();
+    return;
+}
+
 if (args is ["chunk-line"])
 {
     await ChunkLineChecks.Check();

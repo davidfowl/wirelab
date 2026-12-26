@@ -1,0 +1,31 @@
+line,column,fault,outcome,source
+93,0,statement removed,tests.library.idle_slots csharp,idle.Release(slot);
+118,37,true to false,SURVIVED,socket.NoDelay = true;
+143,23,0 to 1,SURVIVED,int launched = 0;
+159,28,false to true,SURVIVED,ready.SetResult(false);
+629,48,&& to ||,SURVIVED,while (!draining.IsCancellationRequested && Quota.Admit(used))
+772,31,false to true,SURVIVED,bool allowed = false;
+778,62,&& to ||,tests/server/upgrade/bin/Release/net11.0/Upgrade.dll,bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
+778,74,&& to ||,tests/server/upgrade/bin/Release/net11.0/Upgrade.dll,bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
+778,108,> to >=,SURVIVED,bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
+778,111,0 to 1,tests/server/upgrade/bin/Release/net11.0/Upgrade.dll,bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
+779,23,&& to ||,tests/server/upgrade/bin/Release/net11.0/Upgrade.dll,&& app is BufferedApplication or StreamingApplication;
+781,56,&& to ||,SURVIVED,"expectations.Pending && !(upload && expect),"
+782,42,> to >=,tests/server/upgrade/bin/Release/net11.0/Upgrade.dll,"!upload && (length > 0 || coding != Transfer.Absent), host == app.TunnelAuthority,"
+782,45,0 to 1,tests/server/upgrade/bin/Release/net11.0/Upgrade.dll,"!upload && (length > 0 || coding != Transfer.Absent), host == app.TunnelAuthority,"
+782,46,|| to &&,tests/server/upgrade/bin/Release/net11.0/Upgrade.dll,"!upload && (length > 0 || coding != Transfer.Absent), host == app.TunnelAuthority,"
+792,0,statement removed,SURVIVED,timeout.CancelAfter(options.HandoffTimeout);
+793,32,true to false,SURVIVED,committed = true;
+794,48,200 to 201,SURVIVED,"await Write(connect ? Start(200, false) + ""\r\n"" :"
+794,53,false to true,SURVIVED,"await Write(connect ? Start(200, false) + ""\r\n"" :"
+795,35,101 to 102,SURVIVED,"$""HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: {app.UpgradeProtocol}\r\n\r\n"");"
+796,0,statement removed,tests.streaming.handoff_checks,"await app.HandoffAsync(this, transport);"
+801,0,statement removed,SURVIVED,timeout.CancelAfter(options.WriteTimeout);
+802,32,true to false,SURVIVED,committed = true;
+803,69,true to false,SURVIVED,"await app.RespondAsync(this, head with { Close = true }, headers, null, [], timeout);"
+815,63,> to >=,SURVIVED,bool hasPayload = mode == Mode.Chunks || length > 0;
+820,79,< to <=,SURVIVED,phase = handling == BodyHandling.Pull && options.HandlerTimeout < options.BodyTimeout
+841,56,== to !=,SURVIVED,Stream? destination = buffer || handling == BodyHandling.Pull ? null : Stream.Null;
+844,32,true to false,SURVIVED,committed = true;
+875,0,statement removed,SURVIVED,timeout.CancelAfter(options.WriteTimeout);
+877,28,true to false,SURVIVED,committed = true;

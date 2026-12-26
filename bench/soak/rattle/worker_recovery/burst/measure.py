@@ -41,9 +41,8 @@ WORK = {"fixed": (Fixed, ROUNDS, 15), "chunks": (Chunks, ROUNDS, 15),
         "tiny": (Tiny, ROUNDS, 15), "mixed": (run.Traffic, 2, 5)}
 
 
-def trial(name, record):
-    factory, periods, seconds = WORK[name]
-    observer = Observe()
+def trial(name, record, scenario, observer):
+    factory, periods, seconds = scenario
     high = 0
 
     def measured(row):
@@ -51,8 +50,9 @@ def trial(name, record):
         sample = observer.rows[row["period"]]
         if row["period"] != sample["period"]:
             raise ValueError("wrong observation interval")
-        high = max(high, sample["rss_kib"], sample["hwm_kib"], sample["rollup_kib"],
-                   row["quiet_kib"], row["before_settle_kib"], row["peak_kib"])
+        high = max(high, row["quiet_kib"], row["before_settle_kib"], row["peak_kib"])
+        if "samples" in sample:
+            high = max(high, sample["rss_kib"], sample["hwm_kib"], sample["rollup_kib"])
         record(dict(row, **sample, high_kib=high))
         check_work("mixed" if name == "mixed" else "fixed", row)
 
@@ -65,7 +65,7 @@ def trial(name, record):
     return cpu, misses, high > rows[0]["ceiling_kib"]
 
 
-def compare(builds, output):
+def compare(builds, output, *, order=ORDER, observe=Observe, work=WORK):
     output.mkdir()
     failed = False
     original = run.SERVERS["Rattle"]
@@ -81,8 +81,8 @@ def compare(builds, output):
             writer = None
             summary = csv.writer(log, lineterminator="\n")
             summary.writerow(("work", "start", "build", "sha256", "process_cpu_us", "misses", "over_peak"))
-            for name in WORK:
-                for start, build in enumerate(ORDER):
+            for name, scenario in work.items():
+                for start, build in enumerate(order):
                     run.SERVERS["Rattle"] = [str(builds[build])]
                     if run.require_native() != hashes[build]:
                         raise ValueError("build changed")
@@ -96,7 +96,7 @@ def compare(builds, output):
                         writer.writerow(sample)
                         stream.flush()
 
-                    cpu, misses, over = trial(name, record)
+                    cpu, misses, over = trial(name, record, scenario, observe())
                     if run.require_native() != hashes[build]:
                         raise ValueError("build changed during measurement")
                     summary.writerow((name, start, build, hashes[build], cpu, len(misses), int(over)))

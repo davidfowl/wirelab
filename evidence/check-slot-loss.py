@@ -206,7 +206,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # Inject only in this temporary copy, after the body has been read but
     # before the application exception boundary. Record the live balance.
     app = work / "src/csharp/ServerApplication.cs"
-    anchor = "return wire.DispatchAsync(this, head, headers!, body, trailers, lifetime);\n"
+    anchor = "Wire.OneAuthority(headers!, head);\n"
     injected = ('if (head.Path.StartsWith("/fail/", StringComparison.Ordinal))\n'
                 '            throw new InvalidOperationException($"{head.Path}:{Budget!.Available}");\n'
                 '        ' + anchor)

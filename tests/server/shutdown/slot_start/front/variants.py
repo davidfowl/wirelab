@@ -91,7 +91,7 @@ def configure(src, arm, measure):
     marker = "if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);"
     instrument(src / "Application.cs", [(marker + "\n        " + write,
         marker + """
-        bool front = request.Authority == "head";
+        bool front = head.Authority == "head";
         if (front)
         {
             if (headStart != 0 || placement != BodyWrite.Combined || streaming != null)

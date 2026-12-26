@@ -168,6 +168,31 @@ static class SimulationChecks
         }
     }
 
+    // The same rule for a handler that reads the body itself. Bytes that arrive
+    // at the deadline must not reach it, even though the timer has not run and
+    // the reply would be lost anyway. Fault injection found this untested (#89).
+    static void LateStreamedBytes()
+    {
+        foreach (bool atLimit in new[] { false, true })
+        {
+            int reads = 0, bytes = 0;
+            var run = new Run(reader: async (_, body, _) =>
+            {
+                byte[] piece = new byte[64];
+                for (int n; (n = await body.ReadAsync(piece)) != 0; Interlocked.Increment(ref reads)) Interlocked.Add(ref bytes, n);
+                return new HttpResponse(204);
+            });
+            run.Peer.Feed(Post.AsSpan(0, PostHead.Length + 5));
+            run.Expect(() => Volatile.Read(ref reads) == 1 && run.Peer.Waiting, "late streamed bytes: the first five were not read");
+            run.Clock.HoldTimers = true;
+            run.Clock.Advance(run.Options.BodyTimeout - (atLimit ? TimeSpan.Zero : Tick));
+            run.Peer.Feed(Post.AsSpan(PostHead.Length + 5));
+            run.Expect(() => run.Serving.IsCompleted || run.Replied, "late streamed bytes: no end");
+            if (atLimit ? Volatile.Read(ref bytes) != 5 || run.Replied : Volatile.Read(ref bytes) != 10 || !run.Replied)
+                throw new InvalidDataException($"late streamed bytes: the handler read {bytes} bytes, {(atLimit ? "at" : "one tick before")} the deadline");
+        }
+    }
+
     // #101. Content bytes that earn a request body one more second.
     const int Rate = 64 * 1024;
     static readonly byte[] Content = new byte[3 * Rate + 5];
@@ -470,6 +495,7 @@ static class SimulationChecks
         int bodies = StalledBodies();
         Trickle();
         LateTimer();
+        LateStreamedBytes();
         DeclaredLength();
         ChunkFraming();
         int earned = EarnedUploads();
