@@ -323,8 +323,11 @@ if (separators) {
 } else if (buffered) {
     method = wire.GetMethod("BufferedLength", BindingFlags.NonPublic | BindingFlags.Static)!;
     var info = method.GetMethodBody()!;
+    var parameters = method.GetParameters();
     if (method.IsGenericMethod || method.ReturnType != typeof(int) ||
-        !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(ReadOnlySpan<byte>), typeof(int) }) ||
+        !parameters.Select(p => p.ParameterType).SequenceEqual(new[] {
+            typeof(ReadOnlySpan<byte>), typeof(int), typeof(int).MakeByRefType() }) ||
+        !parameters[2].IsOut ||
         info.ExceptionHandlingClauses.Count != 0 || info.LocalVariables.Count != 1 || info.LocalVariables[0].LocalType != typeof(int))
         throw new InvalidDataException("Unexpected buffered line method");
 } else if (declaration) {

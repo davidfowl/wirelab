@@ -93,31 +93,32 @@ python -m tests.framing.line_checks
 
 ```text
 available                    action                     unread on success
-X: a\r\nY: b\r\n             decode X: a                 Y: b\r\n
-X: a\r                       resume scalar at X          wait for the next byte
-X: a\nb\r\n                  resume scalar at X          reject at LF
+X: a\r\nY: b\r\n             borrow X: a                 Y: b\r\n
+X: a\r                       copy X: a, retain CR state  wait for the next byte
+X: a\nb\r\n                  copy X: a, inspect LF       reject at LF
 \r\n0\r\n  (cap zero)        return an empty line         0\r\n
 ```
 
-The length guard applies even when the CR and LF are already present. A chunk data delimiter has a content limit of zero. On any miss the cursor stays at the original offset. Only a complete hit moves it past the LF. Latin-1 preserves each accepted octet as a single character, including bytes above 127.
+The length guard applies even when the CR and LF are already present. A chunk data delimiter has a content limit of zero. The search returns the first stop even on a miss. A complete buffered line can return a borrowed view without entering the async reader. On a miss, copy only the checked content that fits the remaining allowance into the connection's rented scratch buffer. The same table handles each stop, the first excess byte and the byte immediately after CR. A refill cannot invalidate the saved prefix. A successful read consumes exactly through LF. Latin-1 preserves each accepted octet as a single character, including bytes above 127.
 
 ### What the new proof covers
 
-The [inspector](../verification/inspect/BufferedLine.cs) reads the initialized search set and the classifier from the Release library and the direct fixture independently. The [translator](../verification/buffered_line.py) recognizes the search helper's instruction sequence, checks the call targets and branch destinations, and exports the signed comparison used for the limit. [Lean](../lean/BufferedLine.lean) checks three distinct obligations.
+The [inspector](../verification/inspect/BufferedLine.cs) reads the initialized search set and the classifier from the Release library and the direct fixture independently. The [translator](../verification/buffered_line.py) recognizes the search helper's instruction sequence, checks the call targets and branch destinations, requires the search result to be stored before any branch and exports the signed comparison used for the limit. [Lean](../lean/BufferedLine.lean) checks the following obligations.
 
 | Theorem | Obligation |
 | --- | --- |
 | `observed` | All 256 entries of the live search set agree with the complement of the content alphabet. |
 | `hit` | The modeled probe succeeds exactly when the current buffer contains a valid complete line within the limit. It returns the line and the precise suffix. |
+| `bulk` and `resumeSame` | Copying an allowed run within the remaining budget has the same effect as advancing the table once per byte. Resuming at the first stop or first excess byte works for every in-budget prefix. |
 | `same` and `exact` | For every buffer and every possible continuation, the combined reader reaches the same state as the scalar model. Completion is equivalent to the independent grammar, including at cap zero. |
 
-One control removes LF from the observed stop set. Lean rejects `observed`. Another changes the extracted limit branch from `>` to `>=`. Lean rejects `hit` because the fast path now misses valid lines exactly at the limit. **That second change can leave the wire behavior correct.** The scalar reader can still accept those lines. The stronger obligation specifies which complete lines the fast path must handle.
+The translator rejects replacing the exported search index with the cap even when the return value stays correct. Another control removes LF from the observed stop set. Lean rejects `observed`. A third changes the extracted limit branch from `>` to `>=`. Lean rejects `hit` because the fast path now misses valid lines exactly at the limit. **That last change can leave the wire behavior correct.** The split reader can still accept those lines. The stronger obligation specifies which complete lines the fast path must handle.
 
-The proof assumes the extractor, .NET search and decoding operations, valid span offsets and the caller's cursor updates. It models the unread suffix as a list. It does not verify the JIT or the asynchronous socket loop. The executable checks cover 12,288 probe comparisons and 2,096 reads per assembly. They include all byte values, controlled refill positions, empty delimiters, maximum-length lines and a second line whose bytes must survive.
+The proof assumes the extractor, .NET search and decoding operations, valid span offsets and the caller's cursor updates. It models the unread suffix as a list. It does not verify the JIT or the asynchronous socket loop. The executable checks cover 12,300 probe comparisons and 2,096 reads per assembly. They include all byte values, controlled refill positions, empty delimiters, maximum-length lines and a second line whose bytes must survive.
 
 ```sh
 source env.sh
 python evidence/check-buffered-line.py
 ```
 
-See the [allocation and socket experiments](../bench/csharp) for the cost of the change.
+See the [original allocation and socket experiments](../bench/csharp) and [segmented reader study](../bench/representations/segments/) for the cost of the two paths.

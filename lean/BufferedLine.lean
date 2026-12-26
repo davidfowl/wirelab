@@ -28,7 +28,7 @@ theorem prefixAllowed (xs : Bytes) : ∀ b ∈ xs.takeWhile text, allowed b := b
     · simp [ok]
 
 -- IndexOfAny returns the first stop. Only a complete CRLF within the
--- available bytes can consume anything. The scalar reader handles misses.
+-- available bytes can consume anything. A miss still yields the checked content prefix.
 def probe (cap : Nat) (xs : Bytes) : Option (Bytes × Bytes) :=
   let line := xs.takeWhile text
   match xs.dropWhile text with
@@ -63,19 +63,58 @@ theorem hit (cap : Nat) (xs line tail : Bytes) :
     simp [probe, List.append_assoc, List.takeWhile_append_of_pos good,
           List.dropWhile_append_of_pos good, stop, bound, SearchBytes.fits, compiled, lookup, crIff, lfIff]
 
--- On a miss the *whole* buffer is passed to the scalar reader. A hit
--- returns the original suffix followed by all later bytes in order.
+-- In scanning state, one bulk copy is equivalent to a table step for
+-- each byte when all of them are content and fit the remaining budget.
+theorem bulk (cap : Nat) (rev run : Bytes)
+    (bound : rev.length + run.length ≤ cap) (valid : ∀ b ∈ run, allowed b) :
+    feed compiled cap (.scan rev) run = .scan (run.reverse ++ rev) := by
+  induction run generalizing rev with
+  | nil => simp [feed]
+  | cons b bs ih =>
+    have ok : compiled b false = 1 := by
+      simpa [compiled, lookup] using (textIff b).mpr (valid b (by simp))
+    simp only [List.length_cons] at bound
+    have fits : rev.length < cap := by omega
+    change feed compiled cap (advance compiled cap (.scan rev) b) bs = _
+    simp only [advance, ok, fits, List.reverse_cons, List.append_assoc,
+      List.singleton_append, ↓reduceIte, Nat.reduceEqDiff, and_self]
+    exact ih (b :: rev) (by simp; omega) (fun x hx => valid x (by simp [hx]))
+
+-- Take the shorter of the checked run and the remaining budget. The
+-- first stop or first excess byte is still part of the unread suffix.
+def copiedPrefix (cap : Nat) (rev xs : Bytes) :=
+  (xs.takeWhile text).take (cap - rev.length)
+
+def resume (cap : Nat) (rev xs : Bytes) :=
+  let copied := copiedPrefix cap rev xs
+  feed compiled cap (.scan (copied.reverse ++ rev)) (xs.drop copied.length)
+
+theorem resumeSame (cap : Nat) (rev xs : Bytes) (bound : rev.length ≤ cap) :
+    resume cap rev xs = feed compiled cap (.scan rev) xs := by
+  have fits : rev.length + (copiedPrefix cap rev xs).length ≤ cap := by
+    simp only [copiedPrefix, List.length_take]; omega
+  have valid : ∀ b ∈ copiedPrefix cap rev xs, allowed b :=
+    fun b hb => prefixAllowed xs b (List.mem_of_mem_take hb)
+  have parts : copiedPrefix cap rev xs ++ xs.drop (copiedPrefix cap rev xs).length = xs := by
+    have h : (xs.takeWhile text).take (cap - rev.length) <+: xs :=
+      (List.take_prefix _ _).trans (List.takeWhile_prefix _)
+    exact (congrArg (· ++ xs.drop (copiedPrefix cap rev xs).length)
+      (List.prefix_iff_eq_take.mp h)).trans (List.take_append_drop _ _)
+  unfold resume
+  dsimp only
+  rw [← bulk cap rev _ fits valid, ← StrictLine.split, parts]
+
 def read (cap : Nat) (buffer later : Bytes) : State :=
   match probe cap buffer with
   | some (line, rest) => .done line (rest ++ later)
-  | none => feed compiled cap (feed compiled cap (.scan []) buffer) later
+  | none => feed compiled cap (resume cap [] buffer) later
 
 theorem same (cap : Nat) (buffer later : Bytes) :
     read cap buffer later = feed compiled cap (.scan []) (buffer ++ later) := by
   rw [StrictLine.split]
   unfold read
   cases h : probe cap buffer with
-  | none => rfl
+  | none => rw [resumeSame cap [] buffer (by simp)]
   | some pair =>
     obtain ⟨line, rest⟩ := pair
     rw [(completeIff ..).mpr ((hit ..).mp h), done]
@@ -86,6 +125,8 @@ theorem exact (cap : Nat) (buffer later line tail : Bytes) :
 
 #print axioms observed
 #print axioms hit
+#print axioms bulk
+#print axioms resumeSame
 #print axioms same
 #print axioms exact
 end BufferedLine
