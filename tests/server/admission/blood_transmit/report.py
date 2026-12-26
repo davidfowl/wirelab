@@ -37,7 +37,8 @@ def analyze(trace, row):
     offset = offsets(before, after)
     ordered(trace["start_ns"], before[0], before[2], after[0], after[2], trace["end_ns"])
     peers, waiter, stamps = trace["clients"], trace["waiter"], trace["tx"]
-    require(set(stamps) == {str(p["port"]) for p in [*peers, waiter]}, "TX identity mismatch")
+    require(len(stamps) == len(peers) + 1 and
+            set(stamps) == {str(p["port"]) for p in [*peers, waiter]}, "TX identity mismatch")
     waiting = stamps[str(waiter["port"])]
     require(len(waiting) <= 1, "extra waiter timestamp")
     if waiting:
@@ -118,6 +119,8 @@ def check_loss(row, loss):
                 require(finish <= loss["window"]["hi"], "early TX in control")
         else:
             ordered(loss["verified"], start, start + row["hold_ms"] * MS, finish, attempt)
+    require(type(loss["eof"]) is bool and (not loss["eof"] or loss["post"] is not None),
+            "EOF without a completed send")
     if loss["post"] is not None:
         ordered(attempt, loss["post"], loss["failed"])
     if loss["window"]:
@@ -129,6 +132,9 @@ def check_loss(row, loss):
         t = loss["worker"]
         require(row["logged"] and not row["split"], "wrong worker attribution")
         ordered(loss["previous"], t["idle"], t["idle"] + 100 * MS, t["selected"], t["retired"], t["leave"])
+        if loss["eof"]:
+            # Retirement precedes the close that makes the client's read return EOF.
+            ordered(t["retired"], loss["failed"])
         if loss["window"]:
             return attempt, w["lo"], w["hi"], t["selected"], t["retired"]
     return None
@@ -162,17 +168,34 @@ def validate(data):
                 all(0 <= m["index"] < 8 and 1 <= m["number"] <= 40 for m in losses)
                 and r["unattempted"] == sum(40 - m["number"] for m in losses)
                 and attempted + r["unattempted"] == 328, "inconsistent request accounting")
-        require(0 <= r["after_post"] <= r["tx_count"] <= attempted and
+        require(0 <= r["after_post"] <= min(r["tx_count"], attempted - 8) and r["tx_count"] <= attempted and
+                r["missing_input_tx"] <= attempted - r["tx_count"] and
                 sum(m["window"] is None for m in losses) <= attempted - r["tx_count"],
                 "inconsistent TX accounting")
         counts = [r[k] for k in ("earlier_tx", "earlier_input", "overlap", "missing_input_tx")]
         require(all(type(v) is int and v >= 0 for v in counts)
                 and sum(counts) == (r["starts"] - 8 if r["logged"] else 0), "wrong input count")
         if r["logged"]:
-            require(r["replies"] <= r["starts"] <= attempted and
-                    sum(m["worker"] is not None for m in losses) <= r["retired"], "wrong worker counts")
-        require(min(r["server_us"], r["client_ms"], r["peak_kib"]) > 0 and
+            matched = [m for m in losses if m["worker"] is not None]
+            early = sum(m["worker"]["retired"] < m["attempt"] for m in matched)
+            # Each matched terminal empty receive precludes an input marker
+            # for that GET. Unmatched workers remain unknown.
+            require(r["replies"] <= r["starts"] <= attempted - len(matched) and
+                    len(matched) <= r["retired"] <= 8 and
+                    early <= r["retired_before_attempt"] <= early + r["retired"] - len(matched) and
+                    0 <= r["before_suffix"] <= (r["starts"] - 8 if r["split"] else 0), "wrong worker counts")
+        require(all(type(r[k]) is int and r[k] > 0 for k in ("server_us", "peak_kib", "duration_ns"))
+                and math.isfinite(r["client_ms"]) and r["client_ms"] > 0 and
                 (r["waiter_error"] is None) == (r["waiter_ms"] is not None), "bad metrics")
+        duration = round(r["duration_ns"] / MS, 3)
+        for k in ("sleep_late_p99_ms", "pause_max_ms", "reply_p99_ms"):
+            require(0 <= r[k] <= duration, "timing outside workload")
+        if r["waiter_ms"] is not None:
+            require(0 <= r["waiter_ms"] <= duration, "bad waiter timing")
+            if r["logged"]:
+                # Each of these three durations was rounded independently to microseconds.
+                enter, reply, total = (round(r[k] * 1000) for k in ("waiter_enter_ms", "enter_to_reply_ms", "waiter_ms"))
+                require(min(enter, reply) >= 0 and abs(enter + reply - total) <= 1, "bad waiter phases")
         for field in ("attempt_to_tx_ms", "tx_to_input_ms"):
             values = r[field]
             if values is None:
@@ -217,7 +240,12 @@ def summarize(rows):
 
 def replay(data):
     samples, stamps = validate(data)
-    print("Lean checked", order.prove(samples), "worker intervals")
+    ordinary = [(m["previous"], m["attempt"], m["window"]["lo"])
+                for r in data["runs"] if not r["logged"] and not r["split"]
+                for m in r["losses"] if m["window"]]
+    print("Lean checked", order.prove(samples, ordinary), "worker intervals")
+    print("Floor alone permits selection before attempt / strictly between attempt and earliest TX",
+          [order.possible(*times) for times in ordinary])
     tx.prove(stamps, [])
     print("Lean checked", len(stamps), "failed write timestamps and byte IDs")
     rows = data["runs"]

@@ -65,6 +65,37 @@ class Replay(unittest.TestCase):
         self.rows[5]["unattempted"] += 1
         self.reject()
 
+    def test_ends_before_eof(self):
+        t = self.loss["worker"]
+        t["retired"] = t["leave"] = self.loss["failed"] + 1
+        self.reject()
+
+    def test_eof_without_send_completion(self):
+        self.loss["post"] = None
+        self.reject()
+
+    def test_empty_receive_is_not_a_new_input(self):
+        self.rows[5]["starts"] += 1
+        self.rows[5]["earlier_tx"] += 1
+        self.reject()
+
+    def test_retirement_order_count(self):
+        self.rows[5]["retired_before_attempt"] = 0
+        self.reject()
+
+    def test_missing_stamp_despite_complete_ids(self):
+        self.rows[5]["earlier_tx"] -= 1
+        self.rows[5]["missing_input_tx"] += 1
+        self.reject()
+
+    def test_wrong_waiter_duration(self):
+        self.rows[5]["waiter_enter_ms"] += 1
+        self.reject()
+
+    def test_nonfinite_metric(self):
+        self.rows[5]["client_ms"] = float("inf")
+        self.reject()
+
     def test_short_hold(self):
         self.rows[16]["losses"][0]["delay"][1] -= 100000000
         self.reject()

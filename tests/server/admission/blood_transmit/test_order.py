@@ -42,3 +42,20 @@ class Order(unittest.TestCase):
                     (-1, 2, 3, 4, 5), (True, 2, 3, 4, 5), (1, 2, 3, 4, 5.0)]:
             with self.assertRaises(ValueError):
                 order.classify(*row)
+
+    def test_ordinary_boundaries(self):
+        base = 1234
+        floor = base + 100_000_000
+        rows = [(base, floor + shift, floor + shift + gap)
+                for shift in (-1, 0, 1) for gap in (0, 1, 2)]
+        # Enumerate discrete selection times instead of using the formula.
+        for previous, attempt, lo in rows:
+            choices = range(floor, lo + 1)
+            self.assertEqual(order.possible(previous, attempt, lo),
+                             (any(s < attempt for s in choices), any(attempt < s < lo for s in choices)))
+        self.assertEqual(order.prove([], rows), 0)
+
+    def test_wrong_possibility(self):
+        with patch.object(order, "possible", return_value=(True, True)):
+            with self.assertRaisesRegex(ValueError, "decide"):
+                order.prove([], [(0, 68078382, 128967444)])

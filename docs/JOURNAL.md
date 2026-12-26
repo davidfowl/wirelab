@@ -3559,3 +3559,21 @@ replay found that zero reported eligible peers used to pass.
 All 167,936 busy-client replies arrived, but the watcher selected only
 one peer across both policies. This gives us little evidence about
 avoiding the earlier losses. We kept the current budget.
+
+## 332 · The client started sending before a worker could retire it
+
+In [one Blood run](../tests/server/admission/blood_transmit), the next
+GET started 68 ms after the previous one. Linux timestamped its final
+byte at least 129 ms after the earlier start. Even if the idle clock
+began at that earlier start, the 100 ms minimum rules out selection
+before the next attempt. Selection between attempt and transmission
+still fits. No worker log tells us which instant mattered.
+
+Lean now checks both possibilities against all four unlogged losses.
+In two other losses a worker log places the last empty receive before
+the next attempt. The six failures left 117 later requests unattempted.
+Both regular reports still exit with failure.
+
+An independent review also found that a compact record could put a
+retirement after the EOF it explained. Replay now checks that order and
+keeps a terminal empty read out of the count of new requests.

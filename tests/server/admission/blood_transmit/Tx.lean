@@ -70,9 +70,34 @@ example : classify 10 20 30 30 31 = .unresolved := by decide
 
 #print axioms checked
 #print axioms spanning
-end BloodTx
 
-namespace BloodTx
+-- No worker observations. Consider ONLY the 100 ms floor, for whole GETs.
+-- The previous attempt is a lower bound on the idle mark. A witness here
+-- makes no assertion about the listener poll, the queue or a real worker.
+def Earlier (previous attempt : Nat) : Prop :=
+  ∃ mark selected : Nat, previous ≤ mark ∧ mark + 100000000 ≤ selected ∧ selected < attempt
+
+def InGap (previous attempt lo : Nat) : Prop :=
+  ∃ mark selected retired : Nat, previous ≤ mark ∧ mark + 100000000 ≤ selected ∧
+    attempt < selected ∧ selected ≤ retired ∧ retired < lo
+
+theorem possibilities (previous attempt lo : Nat) :
+    (Earlier previous attempt ↔ previous + 100000000 < attempt) ∧
+    (InGap previous attempt lo ↔ previous + 100000000 < lo ∧ attempt + 1 < lo) := by
+  constructor
+  · constructor
+    · rintro ⟨mark, selected, h⟩
+      omega
+    · intro h
+      exact ⟨previous, previous + 100000000, by omega⟩
+  · constructor
+    · rintro ⟨mark, selected, retired, h⟩
+      omega
+    · intro h
+      let s := max (previous + 100000000) (attempt + 1)
+      exact ⟨previous, s, s, by unfold s; omega⟩
+
+#print axioms possibilities
 
 -- Relative to the prior GET attempt, assume the idle mark is nonnegative.
 -- Repeat launch 12 has no worker log. A 100 ms minimum rules out selection

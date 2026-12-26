@@ -15,7 +15,27 @@ was at least 128.967444 ms after that earlier start. Assuming the worker
 began its idle wait no earlier than the previous request, its 100 ms floor
 rules out selection before the attempt. A selection at 102 ms and retirement
 at 103 ms would fit before transmission. [Lean](Tx.lean) checks both
-statements. This is a possible schedule on an unlogged connection.
+statements. This schedule satisfies the idle floor. We cannot establish
+queue pressure, idle rank or the actual worker decision on that connection.
+
+Replay instantiates `possibilities` in Lean for each unlogged whole-write
+loss. Here are the two questions it asks, in integer nanoseconds. Could
+the watcher select this peer before the attempt? Could it select and retire
+the peer strictly after the attempt and before the earliest possible TX?
+Both use the start of the previous GET as a lower bound on the idle mark.
+
+| Capture and launch | Next attempt (ms) | Earliest TX (ms) | Before attempt possible | In gap possible |
+|---|---:|---:|---|---|
+| First 5 | 100.681 | 192.048 | Yes | Yes |
+| Repeat 1 | 148.423 | 149.006 | Yes | Yes |
+| Repeat 12 | 68.078 | 128.967 | No | Yes |
+| Repeat 16 | 114.778 | 114.832 | Yes | Yes |
+
+Each column of times starts at the previous attempt. A positive answer
+means the floor alone permits that order. For example, a one-nanosecond
+gap leaves no intermediate integer timestamp. The boundary tests check
+that case, and deliberately reversing the first answer for repeat 12
+makes Lean reject the report.
 
 Times below are in ms relative to the next attempt. A negative value
 precedes it. Each row refers to a single connection. The [controls](controls.json)
@@ -114,3 +134,10 @@ records. Compact replay checks counts, clock bounds and retained loss
 witnesses. It trusts the summary of successful exchanges. Only live runs
 verify response bytes. Lean assumes the observer recorded the right
 connection and clock samples.
+
+Reviewer `batch_review` reproduced the original 21 tests and totals from
+165b58c. Three altered records still passed. A matched worker retired
+after client EOF, a terminal empty read counted as a new request, and a
+missing TX coincided with complete byte IDs. [Replay](report.py) now
+rejects all three. The [tests](test_report.py) also check that the logged
+waiter phases add up to total latency within the 1 µs rounding allowance.
