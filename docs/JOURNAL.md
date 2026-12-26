@@ -3985,3 +3985,17 @@ grew 37.1% against a 10% allowance. The second period completed more work.
 [#254](https://github.com/davidfowl/wirelab/issues/254) will compare
 matched work across periods. These samples cannot establish a leak or
 qualify sustained traffic under [#9](https://github.com/davidfowl/wirelab/issues/9).
+
+## 379 · How much quiet memory is reclaimable?
+
+[Equal rounds](../bench/soak/rattle/retention/) still grew quiet RSS
+on three fresh native Rattle starts. In six further starts we compared
+a no-op with a diagnostic call to return unused allocator memory.
+RSS fell by a median 24,544 KiB across the call and by zero across the
+no-op. Every start still missed the 10% growth limit.
+
+The allocator can give back freed large blocks. One worker cannot
+trim all the others. We have no live-object counts and no basis for
+adding a trim to the server. [#254](https://github.com/davidfowl/wirelab/issues/254)
+remains open. The harness now checks every RSS sample against the peak
+plan because a later high-water reading sometimes fell below a prior sample.

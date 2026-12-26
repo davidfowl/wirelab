@@ -304,6 +304,8 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic
             now = quiet(child.pid, port, first)
             if period >= warm:
                 first = first or now
+            if resources:
+                before_settle = memory(child.pid, "status", "VmRSS")
             # C# collects here. Otherwise RSS shows when it last happened to.
             asyncio.run(ask(port, b"/settle"))
             small = sorted(traffic.small)
@@ -316,6 +318,7 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic
                 # A steady client can reconnect. Count only checked successes,
                 # never a refusal or an unrelated burst upload.
                 row.update(active_ns=wall_ns, server_cpu_ns=server_ns, client_cpu_ns=client_ns,
+                           before_settle_kib=before_settle,
                            steady_min=min(traffic.completed, default=0),
                            steady_max=max(traffic.completed, default=0))
                 if len(traffic.completed) != STEADY or not row["steady_min"]:
@@ -330,8 +333,12 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic
             for kind, spare in (("sockets", 0), ("threads", POOL_THREADS[name])):
                 if first and now[kind] > first[kind] + spare:
                     missed.append(f"period {period}: {now[kind]} {kind}, first quiet count was {first[kind]}")
-        if rows[-1]["peak_kib"] > ceiling:
-            missed.append(f"peak RSS {rows[-1]['peak_kib']} KiB, planned {ceiling}")
+        # VmHWM read after /settle can be below an earlier VmRSS sample.
+        # Retain the kernel fields verbatim but honor every observed excess.
+        peak = max(max(row["peak_kib"], row["quiet_kib"], row.get("before_settle_kib", 0))
+                   for row in rows)
+        if peak > ceiling:
+            missed.append(f"peak RSS {peak} KiB, planned {ceiling}")
         level = rows[warm:]
         half = len(level) // 2
         if half:

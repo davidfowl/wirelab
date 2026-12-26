@@ -61,21 +61,33 @@ class Fixed(run.Traffic):
                 peer.close()
 
 
-def main(output):
+def main(output, diagnostic=None):
     failed = False
+    baseline = run.SERVERS["Rattle"][0]
+    sequence = ["original"] * STARTS
+    if diagnostic:
+        if diagnostic.read_bytes() == Path(baseline).read_bytes():
+            raise ValueError("expected a distinct diagnostic executable")
+        sequence = ["original", "release", "release", "original", "original", "release"]
     with output.open("x") as stream:
         writer = None
-        for start in range(STARTS):
+        for start, variant in enumerate(sequence):
+            binary = baseline if variant == "original" else str(diagnostic)
+            run.SERVERS["Rattle"][0] = binary
+
             def record(row):
                 nonlocal writer
-                sample = {"start": start, **row}
+                sample = {"start": start, "variant": variant, **row}
                 if writer is None:
                     writer = csv.DictWriter(stream, sample, lineterminator="\n")
                     writer.writeheader()
                 writer.writerow(sample)
                 stream.flush()
 
-            rows, misses = run.soak("Rattle", ROUNDS, 15, record, resources=True, traffic_factory=Fixed)
+            try:
+                rows, misses = run.soak("Rattle", ROUNDS, 15, record, resources=True, traffic_factory=Fixed)
+            finally:
+                run.SERVERS["Rattle"][0] = baseline
             for row in rows:
                 if (row["served"], row["refused"], row["steady_min"], row["steady_max"]) != (
                         SLOTS + 2 * run.STEADY, SLOTS, 2, 2):
@@ -88,4 +100,6 @@ def main(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    raise SystemExit(main(parser.parse_args().output))
+    parser.add_argument("--diagnostic", type=Path, help="separate native build with release_kept at /settle")
+    args = parser.parse_args()
+    raise SystemExit(main(args.output, args.diagnostic))
