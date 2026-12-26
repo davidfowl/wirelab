@@ -73,3 +73,22 @@ metadata, transport, worker and clock observations. Natural subtraction
 saturates in Lean. The initial grant cannot exceed the validated limit.
 The model abstracts a partial or late write as failure and omits elapsed
 time, the final serializer, queue reuse and progress of blocking calls.
+
+## Can the initial subtraction wrap?
+
+For the local server policy a validated limit must be between 1 and
+16. The preceding 100 uses either zero slots or one. The grant plus
+callback count must fit the configured limit, including when that limit
+is one. Natural subtraction alone would conceal an invalid zero limit.
+The 100 sender and the loop must also agree about whether a grant was
+sent. The earlier loop-only check at c887b1f accepted changes to the
+maximum, lower bound, constructor validation and earlier grant condition.
+
+The runner now checks those four exact source fragments before projecting
+the loop. This detects changes to those fragments only. It does not
+prove constructor reachability, lack of alternate entry points, identity
+of the request between reads, or that surrounding code uses the results.
+Reviewer `review139` confirmed that resetting the final write budget in
+the output helper leaves the loop proof unchanged. The separate
+[compatibility controls](../../../../evidence/check-rattle-hints.py)
+exercise that change.

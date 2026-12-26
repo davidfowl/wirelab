@@ -155,4 +155,18 @@ theorem finalAloneMissesFlush :
     let bad := project {correct with flush := false} 1 false false false false [{}]
     bad.getLast? = good.getLast? ∧ bad ≠ good := by decide
 
+-- Natural subtraction saturates. Check that a validated limit covers the
+-- earlier grant before using the remaining-slot bound in machine code.
+theorem validatedBudget (cap : Nat) (grant legacy tunnel switch : Bool)
+    (hs : List Hint) (positive : 1 ≤ cap) (bounded : cap ≤ 16) :
+    let used := if grant then 1 else 0
+    let calls := (project correct cap grant legacy tunnel switch hs).count .callback
+    used + (cap - used) = cap ∧ used + calls ≤ cap ∧ used + calls ≤ 16 := by
+  have bound := callbackBound cap grant legacy tunnel switch hs
+  cases grant <;> simp only [Bool.false_eq_true, ↓reduceIte] at * <;> omega
+
+theorem zeroLimitMissed :
+    (project correct 0 true false false false [{}]).count .callback ≤ 0 - 1 ∧
+    ¬ (1 + (project correct 0 true false false false [{}]).count .callback ≤ 0) := by decide
+
 end HintLoop

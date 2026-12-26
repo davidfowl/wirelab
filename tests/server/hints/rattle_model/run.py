@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from .projection import MUTATIONS, project
+from .projection import MUTATIONS, PREMISES, check_premises, project
 
 HERE = Path(__file__).resolve().parent
 LIB = HERE.parents[3] / "src/rattle/src/lib.rs"
@@ -17,6 +17,7 @@ def record(flags):
 
 
 def checks(source):
+    check_premises(source)
     actual = project(source)
     if set(actual) != set(FIELDS) or not all(actual.values()):
         raise ValueError(f"unexpected server rules: {actual}")
@@ -25,6 +26,8 @@ def checks(source):
     yield "#print axioms HintLoop.checked"
     yield "#print axioms HintLoop.callbackBound"
     yield "#print axioms HintLoop.finalAloneMissesFlush"
+    yield "#print axioms HintLoop.validatedBudget"
+    yield "#print axioms HintLoop.zeroLimitMissed"
     for bits in product((True, False), repeat=len(FIELDS)):
         altered = source
         for key, keep in zip(FIELDS, bits, strict=True):
@@ -43,6 +46,19 @@ def checks(source):
 
 def main():
     source = LIB.read_bytes().decode("utf-8")
+    for name, replacement in (("maximum", "const MAX_INTERIM: usize = 17;"),
+                              ("positive", "|| !(0..=MAX_INTERIM).contains(&self.max_interim)"),
+                              ("constructor", ""), ("grant", "if h.expect {")):
+        changed = source.replace(PREMISES[name], replacement)
+        if project(changed) != project(source):
+            raise AssertionError(f"premise edit changed loop: {name}")
+        try:
+            check_premises(changed)
+        except ValueError as error:
+            if str(error) != f"review hint premise: {name}":
+                raise
+        else:
+            raise AssertionError(f"missed premise edit: {name}")
     # This edit is outside the projection vocabulary. Never silently map
     # a new control-flow decision to a previously checked model.
     altered = source.replace("if tunnel || left == 0 {", "if left == 0 {")
@@ -58,7 +74,7 @@ def main():
         proof.write_text((HERE / "Loop.lean").read_text() + "\n" + "\n".join(checks(source)) + "\n")
         subprocess.run(["lean", "-DwarningAsError=true", proof], check=True, timeout=120)
     print("Rattle source matched. Lean checked the loop theorem, six individual witnesses"
-          " and all 64 rule combinations. Unknown guard edit refused.")
+          " and all 64 rule combinations. Unknown guard edit and four premise changes refused.")
 
 
 if __name__ == "__main__":

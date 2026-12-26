@@ -47,3 +47,20 @@ def project(source: str) -> dict[str, bool]:
     if sha256(loop.encode()).hexdigest() != _BASELINE:
         raise ValueError("unrecognized change to hint loop")
     return flags
+
+
+# Outside the loop. These are reviewed source anchors for the premises
+# of the arithmetic proof, not part of the six projected decisions.
+PREMISES = {
+    "maximum": "const MAX_INTERIM: usize = 16;",
+    "positive": "|| !(1..=MAX_INTERIM).contains(&self.max_interim)",
+    "constructor": "options.validate()?;",
+    "grant": "if h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {",
+}
+
+
+def check_premises(source: str) -> None:
+    lines = source.splitlines()
+    for name, fragment in PREMISES.items():
+        if sum(line.strip() == fragment for line in lines) != 1:
+            raise ValueError(f"review hint premise: {name}")
