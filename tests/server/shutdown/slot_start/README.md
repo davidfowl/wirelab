@@ -252,6 +252,37 @@ transport and reader scheduling. Its median is computed from paired
 observations in each cycle. These timings cannot isolate a kernel send
 time or establish a steady-state throughput change.
 
+### Repeat without other project jobs
+
+At [6c3dbdd](https://github.com/davidfowl/wirelab/commit/6c3dbdd) we
+paused our other builds and checks. The host still had shared resources.
+One earlier Cost capture crossed a merge during compilation and was
+discarded. Both repeats below use a single revision and the same .NET
+settings. Values are ranges over two process medians in **ms** with
+128 slots and 128 clients waiting. CPU is the mean process time per
+cycle in each process. Managed MB use decimal units.
+
+| [Cost](merged.jsonl) | Front reply | Last handler | CPU ms | Managed MB |
+|---|---:|---:|---:|---:|
+| Previous loop | 0.31–0.59 | 7.90–10.35 | 60.2–90.1 | 3.08–3.09 |
+| Inline | 1.66–1.67 | 5.42–7.31 | 50.2–80.9 | 3.06–3.07 |
+| Async | 0.90–1.51 | 6.09–7.33 | 73.9–74.5 | 3.08–3.09 |
+
+| [Tagged observer](merged-readers.jsonl) | Front handler | Front reply | Entry to reply |
+|---|---:|---:|---:|
+| Previous loop, shared | 0.12–0.15 | 0.29–0.63 | 0.13–0.48 |
+| Async, shared | 0.23–0.26 | 1.13–1.32 | 0.73–0.82 |
+| Previous loop, dedicated | 0.13–0.14 | 0.28–0.32 | 0.14–0.19 |
+| Async, dedicated | 0.24–0.25 | 0.54–0.69 | 0.17–0.36 |
+
+The async gate delayed the first handler with either observer. It
+also reached the last handler sooner than the old loop in both Cost
+passes. With one queued GET the Cost medians rose from 0.11–0.21 ms
+to 0.23–0.42 ms. Those delays remain a performance cost. We retain the
+gate because the old loop can give two generations access to the same
+backlog after a setup failure. The inline gate also protects the
+backlog, but permits a synchronous handler to run on the launch stack.
+
 ## Run the slot startup checks from the repository root
 
 Use the pinned .NET and Lean tools, Java and the TLC jar checked by
@@ -272,6 +303,8 @@ python -B -m "$m.report" "$d/repeat.jsonl"
 python -B -m "$m.report" "$d/recheck.jsonl"
 python -B -m "$m.report" "$d/shipping.jsonl"
 python -B -m "$m.report" --observers "$d/readers.jsonl"
+python -B -m "$m.report" "$d/merged.jsonl"
+python -B -m "$m.report" --observers "$d/merged-readers.jsonl"
 out=$(mktemp -d)
 python -B -m "$m.run" Cost >"$out/cost.jsonl"
 python -B -m "$m.report" "$out/cost.jsonl"
