@@ -11,6 +11,9 @@ static class Schedule
         Run("one tick short", 200, 400, 400, [1]);
         int[] repeated = [0, 150, 300, 450, 600, 750, 900, 1050];
         Run("150 ms replies", 100, 1400, 600, repeated);
+        // At tick 600 grace has expired, but the stamp is still only
+        // 75 ticks old. The next reply lands just after that poll.
+        Run("75 ms replies", 700, 900, 700, [0, 75, 150, 225, 300, 375, 450, 525, 600]);
         Run("late pressure", 300, 1400, 700, repeated, queue: 199);
         Run("99 at expiry", 100, 900, 700, [0, 150, 300, 450, 501]);
 
@@ -20,7 +23,7 @@ static class Schedule
         Run("continuous polls", 600, 800, 600, fresh, queue: 499, turnover: true);
         Run("negative poll", 600, 800, 800, fresh, queue: 500, turnover: true);
         Run("restart", 650, 850, 850, fresh, queue: 550, turnover: true, restart: true);
-        Console.WriteLine("9 listener schedules passed for @POLICY@");
+        Console.WriteLine("10 listener schedules passed for @POLICY@");
     }
 
     static void Run(string name, int stock, int permanent, int window, int[] replies,

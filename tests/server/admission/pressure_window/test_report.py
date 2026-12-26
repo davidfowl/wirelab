@@ -40,7 +40,7 @@ class Report(TestCase):
                 row = sample(age, required)
                 worker = row["survivors"][0]
                 if missed:
-                    row["misses"].append(dict(worker=row["survivors"].pop()))
+                    row["misses"].append(dict(index=1, worker=row["survivors"].pop()))
                 self.assertEqual(report.check_windows(row), [(age, required, required)])
                 worker["stamp"] += 1
                 worker["mark"] += MS
@@ -101,3 +101,24 @@ class Report(TestCase):
             report.check_windows(dict(row, terminal=[claim, claim]))
         with self.assertRaisesRegex(ValueError, "accounting"):
             report.check_windows(dict(row, terminal=[]))
+
+    def test_terminal_cannot_also_have_a_failed_request(self):
+        row = sample(age=500, idle=100)
+        claim = row["survivors"].pop()
+        claim.update(index=1, count=41, received=claim["poll"], decision_ns=claim["candidate"] + 1)
+        row.update(terminal=[claim], misses=[dict(index=1, number=40)])
+        with self.assertRaisesRegex(ValueError, "terminal"):
+            report.check_windows(row)
+
+    def test_poll_cap_counts_terminal_and_matched_claims_together(self):
+        row = sample(age=500, idle=100)
+        worker = row["survivors"][0]
+        worker["index"] = 0
+        row["terminal"] = [dict(worker, index=i, count=41, received=worker["poll"],
+                                decision_ns=worker["candidate"] + i) for i in range(1, 16)]
+        row["retirements"] = 16
+        self.assertEqual(len(report.check_windows(row)), 16)
+        row["terminal"].append(dict(row["terminal"][-1], index=16))
+        row["retirements"] += 1
+        with self.assertRaisesRegex(ValueError, "poll budget"):
+            report.check_windows(row)

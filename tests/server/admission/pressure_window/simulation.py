@@ -17,7 +17,7 @@ def main():
             (app / "Directory.Build.props").write_text(
                 "<Project><PropertyGroup><StartupObject>Schedule</StartupObject></PropertyGroup></Project>")
             (app / "Schedule.cs").write_text(template.replace("@POLICY@", name))
-            listener.run(app, 9)
+            listener.run(app, 10)
 
 
 if __name__ == "__main__":

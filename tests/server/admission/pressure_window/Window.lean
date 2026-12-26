@@ -89,6 +89,17 @@ example (poll : Nat) (h : poll ≤ 6) :
     ¬ eligible 100 (tick poll) (latest 75 8 (tick poll)) true :=
   (fast 8 poll (by unfold tick; omega)).2
 
+-- The last reply arrives immediately after poll six. Derive the first
+-- possible admissions for the three compiled one-slot schedules.
+theorem afterFastStream (poll : Nat) :
+    let now := tick poll
+    let stamp := latest 75 8 now
+    (stamp + 100 ≤ now ↔ 7 ≤ poll) ∧
+    (stamp + 300 ≤ now ↔ 9 ≤ poll) ∧
+    (eligible 100 now stamp true ↔ 7 ≤ poll) := by
+  simp only [eligibility, latest, tick]
+  omega
+
 #print axioms reset
 #print axioms nonrenewal
 #print axioms eligibility
@@ -96,5 +107,6 @@ example (poll : Nat) (h : poll ≤ 6) :
 #print axioms firstOpportunity
 #print axioms fixed
 #print axioms fast
+#print axioms afterFastStream
 #print axioms noUniformBound
 end PressureWindow

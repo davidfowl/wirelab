@@ -1,5 +1,6 @@
 """Replay #210 gates and join matched busy claims to the variant's scan clock."""
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 
@@ -50,6 +51,9 @@ def check_windows(row):
 
     claims = row["survivors"] + [m["worker"] for m in row["misses"] if "worker" in m]
     seen = {t["index"] for t in claims if "index" in t}
+    # A failed request precludes a complete client history, even when
+    # the worker that retired the connection could not be identified.
+    seen.update(m["index"] for m in row["misses"])
     start, end = row["server"]["start_ns"], row["server"]["end_ns"]
     for t in row["terminal"]:
         if (any(type(v) is not int for v in t.values())
@@ -63,6 +67,11 @@ def check_windows(row):
         claims.append(t)
     if len(claims) != row["retirements"]:
         raise ValueError("incomplete claim accounting")
+    # The original replay caps attributed follow-ups only. Last replies
+    # compete for that same scan budget at a full listener.
+    by_poll = Counter(t["poll"] for t in claims)
+    if max(by_poll.values(), default=0) > batch.retirement.SLOTS // 8:
+        raise ValueError("combined claims exceed the poll budget")
     result = []
     for t in claims:
         poll = t["poll"]

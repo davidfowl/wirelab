@@ -34,6 +34,7 @@ measured from listener setup. Timers precede input at a tie.
 | Reply at 0 | 100 | 300 | 300 |
 | Reply at 1 | 200 | 400 | 400 |
 | Replies every 150 from 0 through 1050 if still open | 100 | 1400 | 600 |
+| Replies every 75 from 0 through 600 | 700 | 900 | 700 |
 | Same, waiter arrives at 199 | 300 | 1400 | 700 |
 | Replies at 0, 150, 300, 450, 501 | 100 | 900 | 700 |
 | Replacement at 450, next waiter at 499 | 600 | 800 | 600 |
@@ -48,8 +49,12 @@ admission. In the last case that replacement closes, leaving a vacancy.
 and the first opportunity at tick 600 for the 150-tick stream with at
 least three follow-ups. With seven follow-ups the permanent floor first
 allows selection at 1400. At a 75-tick cadence even stock can miss every
-poll while replies continue. Eight follow-ups cover six polls. The
-arbitrary-horizon example abstracts away request quotas. The model
+poll while replies continue. At the sixth poll, grace has expired,
+but the last reply at 525 is only 75 ticks old. The eighth follow-up
+replies just after that poll at 600. `afterFastStream` proves that the
+first eligible polls are then seven, nine and seven respectively.
+The scripted listener checks all three admissions to the millisecond.
+The arbitrary-horizon example abstracts away request quotas. The model
 assumes monotone ticks, a fresh sweep and, for these examples, ideal
 100-tick polls. It proves age eligibility only. The executable schedules
 exercise the hand translation to C#, leaving compilation, concurrency,
@@ -97,6 +102,13 @@ came over 230 ms after the scan sample. Using log time for eligibility
 would hide the distinction between the two floors. Of 179 positive
 scans, 102 reached at least 500 ticks. Logs omit negative polls and
 watcher restarts, so replay cannot establish why an anchor changed.
+
+Replay counts a retirement after the final reply against the same
+16-claim poll budget as a retirement followed by another request.
+The same client cannot have completed all 41 requests and also have
+a failed request, even if no worker can be linked to that failure.
+Both altered records used to pass these consistency checks. Rejecting
+them leaves the original eight unmatched retirements unchanged.
 
 [Silent results](idle.json) use 128 eligible peers and one or 16 arrivals
 after a 600 ms wait. Both policies displaced 16 peers on one poll in each
