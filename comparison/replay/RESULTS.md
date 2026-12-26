@@ -12,7 +12,7 @@ We took the raw requests from the public tests of Go's `net/http`, nginx, Kestre
 | [llhttp](llhttp/cases.json) | 262 | 146 | 40 | 76 | 258 of 262 |
 | [h11](h11/cases.json) | 63 | 53 | 8 | 2 | 63 of 63 |
 
-Per-case tables are in `results/` in each folder. All five suites ran on 26 December 2026 against `main` at 733053f. C# and Blood were the ordinary builds. **Rattle was a rustc build, not the native one.**
+Per-case tables are in `results/` in each folder. All five suites ran on 26 December 2026 against `main` at ac23358. C# and Blood were the ordinary builds. **Rattle was a rustc build, not the native one.**
 
 This is the fifth run for Go and nginx. No answer in it changed from the fourth, which came after all four gaps below were fixed and chunk extensions were refused. The third run had 149 and 259 in agreement. The first run had 149 and 193 in agreement, the second 148 and 200.
 
@@ -79,7 +79,7 @@ Kestrel's tests run with settings that are not Kestrel's defaults. 58 cases depe
 
 ### Where our servers differ
 
-12 cases. All of them stop inside the head and keep the connection open. We ran them twice.
+12 cases. All of them stop inside the head and keep the connection open. We ran them three times, once with a wait of nine seconds.
 
 | What | Cases | Why |
 |---|---:|---|

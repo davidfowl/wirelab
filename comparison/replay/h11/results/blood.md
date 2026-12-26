@@ -1,6 +1,6 @@
 # h11 cases replayed against blood
 
-Run on 2026-12-26 05:47 UTC at commit `733053f39720e40edafa186af21bd798bdca513a` with `examples/blood/hello 18097`.
+Run on 2026-12-26 06:18 UTC at commit `e05dd8730941b42f7e38917c705e5a36a1e59526` with `examples/blood/hello 18097`.
 
 63 cases: 53 agree, 8 differ, 2 unknown. A differ is a difference to explain, not yet a bug.
 
