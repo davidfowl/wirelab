@@ -8,7 +8,8 @@ internal static class PrefixChecks
     public static async Task RunAsync()
     {
         // Exercise both paths on the same connection, in both orders.
-        var options = new ServerOptions { MaxRequests = 2 };
+        // RFC 9110 §7.8 and #136. A valid 426 must name a protocol.
+        var options = new ServerOptions { MaxRequests = 2, UpgradeProtocol = "example/1" };
         for (int status = 200; status <= 599; ++status)
         {
             await Pair(200, status);
@@ -69,6 +70,9 @@ internal static class PrefixChecks
             if (!Utf8Parser.TryParse(bytes, out DateTimeOffset _, out int n, 'R') || n != 29)
                 throw new InvalidDataException("Wrong Date");
             string close = closing ? "Connection: close\r\n" : "";
+            if (status == 426)
+                close = (closing ? "Connection: close, Upgrade\r\n" : "Connection: Upgrade\r\n")
+                    + "Upgrade: example/1\r\n";
             string length = status is 204 or 304 ? "" : "Content-Length: 0\r\n";
             var fields = Encoding.ASCII.GetBytes($"\r\n{close}{length}\r\n");
             if (!bytes[n..].StartsWith(fields))
