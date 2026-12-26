@@ -129,6 +129,15 @@ long refused = metrics[ExchangeOutcome.Overloaded];
 
 Each exchange counts once, for its first cause. An exchange starts when the server reads its first byte, so idle connections never count. An `IOException` from application code counts against the application unless a transport operation had already failed. Peers waiting for a free connection slot are in the kernel backlog and are not counted as overload. A graceful stop that ends as `Drained` can still have failed exchanges in these counts.
 
+For a committed, non-duplex streaming response, a producer can throw
+`OperationCanceledException` carrying the response token even when that
+token is still live. If the token is live at the exception filter, the server checks
+the clock for a matching token before cleanup. It counts `ResponseTimeout` if the monotonic write budget has elapsed,
+including equality. Otherwise it counts as `ApplicationFailed`. A different
+token with a live server token remains an application failure. The server
+records the count after pending I/O and buffer cleanup. A later stop or timer
+does not overwrite it. The borrowed stream caller still sees cancellation.
+
 [Checks and altered builds](../../../tests/library#how-did-each-exchange-end)
 
 ### What if the server itself fails on a connection?

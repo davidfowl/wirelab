@@ -80,3 +80,58 @@ that ambiguity. The clock check itself can throw with the same token before
 the timer runs. Also, catching a transport exception and then throwing an
 independent cancellation counted as ApplicationFailed. The normal-exit proof
 does not decide either exceptional path.
+
+## What if the exception carries the live server token?
+
+[#168](https://github.com/davidfowl/http11/issues/168) covers one
+non-duplex producer after the head has been committed. The token can
+still be live when the clock reaches the deadline. In that case
+[ResponseDeadline.Check](../../../src/csharp/HttpResponseBody.cs) throws
+with that token before the timer callback runs. A producer can also throw
+with exactly that token while time remains.
+
+[The schedules](../../library/csharp/MetricsChecks.cs) hold the second
+write and suppress timer delivery. The producer throws one TimeSpan tick
+before, exactly at or one tick after 150 ms. At and after the deadline we
+also return normally so the server's own clock check throws. For each
+schedule a host stop or a timer follows while the buffer is still leased.
+The borrowed caller must see cancellation with the original token. For
+explicit throws the exception object must also be the original. All
+counters stay zero until the write finishes. The first two requests are
+already queued but only the first handler runs.
+
+| Matching token at the sample | Later stop at 6958d01 | Later timer at 6958d01 | Either signal after the fix |
+|---|---|---|---|
+| 1,499,999 ticks | Cancelled | ResponseTimeout | ApplicationFailed |
+| 1,500,000 or 1,500,001 ticks | Cancelled | ResponseTimeout | ResponseTimeout |
+
+The server checks token state in the exception filter and samples elapsed
+time in the catch block before awaiting cleanup. These are separate reads.
+The rule uses the sampled time, which can differ from the instant the
+producer threw. An already signalled server token or duplex input bypasses
+the filter. A cancellation from a different token retains the application
+classification when the server token is live.
+
+```sh
+source env.sh
+dotnet build tests/library/csharp -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics
+python -m tests.server.abandoned_write.token_control
+python -m tests.server.abandoned_write.token_model
+```
+
+The [control](token_control.py) needs Git history through 6958d01. It
+samples the manual clock while time is frozen, then reads the single
+published counter. Of ten cases the previous build missed six, a strict
+greater-than comparison missed four and relying on token identity missed
+two. [Lean](Token.lean) checks all forty observations, including the
+disagreements, and proves the sampled decision survives finite sequences
+of stop, timer and cleanup events. The existing IL proof covers the normal
+exit only. The exceptional path is connected by executing these builds.
+
+[TLC](Token.tla) combines the filter and clock sample into one observation.
+It explores two token identities, three elapsed values, one pending write
+and optional later signals. The current model reached 102 distinct states.
+Counting alone also passed on the old rule. Under weak fairness of cleanup
+and write completion, publication follows disposal. This does not prove
+timer delivery, CLR behavior or termination of an uncooperative write.
