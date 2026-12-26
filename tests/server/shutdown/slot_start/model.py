@@ -1,4 +1,4 @@
-"""Check inherited-listener startup and two broken launch protocols."""
+"""Check inherited-listener startup, including the gap between exit and join."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
@@ -14,10 +14,10 @@ PIN = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
 
 def check(case):
-    n, fault = case
+    n, fault, rule, violation = case
     config = f'''SPECIFICATION Spec
 CONSTANTS N = {n} Fault = "{fault}"
-INVARIANTS Committed Drained Preserved
+INVARIANTS Committed {rule} Preserved
 PROPERTY Progress
 '''
     with tempfile.TemporaryDirectory() as folder:
@@ -29,27 +29,34 @@ PROPERTY Progress
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
     output = result.stdout
     trace = ""
-    if fault == "none":
+    if not violation:
         valid = result.returncode == 0 and "No error has been found" in output
     else:
-        invariant, steps = {
-            "early": ("Committed", ["Initial", "Launch", "Accept"]),
-            "skip": ("Drained", ["Initial", "Launch", "Fail", "Publish", "Rethrow"]),
+        steps = {
+            "early": ["Initial", "Launch", "Accept"],
+            "skip": ["Initial", "Launch", "Fail", "Publish", "Rethrow"],
+            "settled": ["Initial", "Launch", "Fail", "Publish", "ExitSlot", "Rethrow"],
         }[fault]
         actions = re.findall(r"^State \d+: <(\w+) ", output, re.M)
-        valid = (result.returncode != 0 and f"Invariant {invariant} is violated" in output
+        valid = (result.returncode != 0 and f"Invariant {violation} is violated" in output
                  and actions == steps)
-        trace = f" {invariant}: " + " -> ".join(actions)
+        trace = f" {violation}: " + " -> ".join(actions)
     if not valid:
         raise ValueError(output[-3000:])
     counts = next(line for line in reversed(output.splitlines()) if "distinct states found" in line)
-    return f"{n} {fault} {counts}{trace}"
+    return f"{n} {fault} {rule} {counts}{trace}"
 
 
 def main():
     if hashlib.sha256(JAR.read_bytes()).hexdigest() != PIN:
         raise ValueError("unexpected TLC jar")
-    cases = [(n, "none") for n in (1, 2, 3)] + [(3, "early"), (3, "skip")]
+    cases = [(n, "none", "Drained", None) for n in (1, 2, 3)] + [
+        (3, "early", "Drained", "Committed"),
+        (3, "skip", "Drained", "Drained"),
+        (3, "skip", "Settled", "Settled"),
+        (3, "settled", "Settled", None),
+        (3, "settled", "Drained", "Drained"),
+    ]
     with ThreadPoolExecutor(2) as pool:
         for result in pool.map(check, cases):
             print(result, flush=True)

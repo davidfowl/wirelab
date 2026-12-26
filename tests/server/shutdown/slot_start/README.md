@@ -41,6 +41,51 @@ settled task at observation time alone cannot establish that the caller
 awaited it. The [instrumentation](Hooks.cs.in) injects exceptions at
 specific statements. It does not force actual OS or CLR resource failure.
 
+## Did the listener actually wait?
+
+At `c28503a`, reviewer `recheck231` independently reproduced the 24 Live
+cases. Then they removed the wait **only when one earlier slot existed**.
+All 12 inline cases still passed in three runs. The earlier worker could
+exit inside the call that released the gate.
+
+The Join probe pauses an earlier slot just before it returns from a
+failed launch. Once that slot signals the pause, the caller samples
+the listener task and the borrowed queue before releasing the slot.
+This forces the ordering that the first test left to the scheduler.
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant L as Listener
+    participant W as First worker
+    H->>L: Start with a queued GET
+    L->>W: Wait for the launch decision
+    L->>W: Second launch failed, exit
+    W-->>H: Paused before exit
+    Note over H,L: Is the listener task still pending?
+    H->>W: Release
+    W-->>L: Exit
+    L-->>H: Original exception
+```
+
+Each build runs both entry points and both failure types. For a failure
+at index 1 the probe holds slot 0. At index 2 it holds 0 and 1 in
+separate runs. A broken build must return early at the expected pause
+and expose the same exception object. The probe then waits for cleanup
+itself before starting a replacement. A timeout never counts as detection.
+
+| Launch code | Listener returned while worker paused | Queued GET served by replacement |
+|---|---:|---:|
+| Inline gate | 0/12 | 12/12 |
+| Async gate | 0/12 | 12/12 |
+| Inline without joins | 12/12 | 12/12 |
+| Async without joins | 12/12 | 12/12 |
+| Inline skipping just the one-worker wait | 4/12 | 12/12 |
+
+The four early returns in the last row are exactly the four failures
+at index 1. Every replacement sent a valid response, even in those
+four cases. Checking the client's reply alone misses the difference.
+
 ## Implementation and model
 
 The [variant](variant.py) uses one shared TaskCompletionSource per
@@ -66,6 +111,14 @@ permanent stuttering in the finite startup protocol. After service the
 model permits stuttering. The premature accept control violates Committed
 after Launch then Accept. Skipping joins violates Drained after Launch,
 Fail, Publish and Rethrow. [The runner](model.py) checks both traces.
+
+With three slots, TLC can also restrict the missing-join control to
+executions where every worker has already exited at rethrow. The
+weaker `Settled` invariant passes all 66 distinct states. `Drained`
+rejects the trace Launch → Fail → Publish → ExitSlot → Rethrow because
+the join is missing. Allow rethrow before exit and both invariants fail.
+The paused worker test observes that last ordering. It cannot identify
+the exact wait instruction or prove every scheduling choice.
 
 These models assume functioning task and gate primitives, eventual
 resumption, no error while releasing the gate, and earlier slots that
@@ -130,6 +183,7 @@ lean -DwarningAsError=true "$d/Gate.lean"
 python -B -m "$m.model"
 python -B -m "$m.run" Start
 python -B -m "$m.run" Live
+python -B -m "$m.run" Join
 python -B -m "$m.report"
 python -B -m "$m.report" "$d/repeat.jsonl"
 out=$(mktemp -d)

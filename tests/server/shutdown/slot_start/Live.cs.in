@@ -1,24 +1,35 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Text;
 using Http11;
 
 static class Live
 {
     const int Slots = 3;
+    static ReadOnlySpan<byte> Prefix => "HTTP/1.1 200 OK\r\nDate: "u8;
+    static ReadOnlySpan<byte> Suffix => "\r\nConnection: close\r\nContent-Length: 5\r\n\r\nfresh"u8;
 
-    static async Task Main()
+    static async Task Main(string[] args)
     {
+        bool hold = args is [_, "Join"];
+        bool skip = args[0].EndsWith("-skip", StringComparison.Ordinal);
+        bool skipOne = args[0] == "inline-skip-one";
+        int count = 0;
         foreach (bool graceful in new[] { false, true })
         foreach (string kind in new[] { "invoke", "setup" })
         for (int index = 0; index < Slots; index++)
-            await Check(graceful, kind, index).WaitAsync(TimeSpan.FromSeconds(15));
-        Console.WriteLine("12 loopback startup failures and 12 replacement generations passed");
+        foreach (int prior in hold ? Enumerable.Range(0, index) : [-1])
+        {
+            bool early = skip || (skipOne && index == 1);
+            await Check(graceful, kind, index, prior, early).WaitAsync(TimeSpan.FromSeconds(15));
+            count++;
+        }
+        if (count != 12) throw new InvalidDataException("incomplete schedules");
+        Console.WriteLine($"{count} loopback startup failures and {count} replacement generations passed");
     }
 
-    static async Task Check(bool graceful, string kind, int index)
+    static async Task Check(bool graceful, string kind, int index, int held, bool skip)
     {
-        string label = $"graceful={graceful} kind={kind} index={index}";
+        string label = $"graceful={graceful} kind={kind} index={index} held={held}";
         void Require(bool ok, string detail)
         {
             if (!ok) throw new InvalidDataException($"{label}: {detail}");
@@ -42,11 +53,25 @@ static class Live
             : HttpServer.ListenAsync(listener, options, handle, stop);
 
         Hooks.Reset(kind, index);
+        if (held >= 0) Hooks.Hold(held);
         var failed = Start((_, _) =>
         {
             Interlocked.Increment(ref prior);
             return new(new HttpResponse(500));
         }, limit.Token);
+        if (held >= 0)
+        {
+            try
+            {
+                await Hooks.Waiting.WaitAsync(limit.Token);
+                Require(!Hooks.Tasks[held].IsCompleted, "held slot exited");
+                Require(Hooks.Attempts == 0 && listener.Poll(0, SelectMode.SelectRead), "queue changed");
+                // A skipped join must expose the error with this slot still
+                // held. A timeout or a different exception cannot pass.
+                Require(failed.IsCompleted == skip, skip ? "missed skipped join" : "early return");
+            }
+            finally { Hooks.Release(); }
+        }
         try
         {
             await failed.WaitAsync(limit.Token);
@@ -56,6 +81,8 @@ static class Live
 
         int created = Hooks.Tasks.Count;
         Require(created == index + (kind == "setup" ? 1 : 0), $"unexpected task count {created}");
+        // Only the deliberately broken build needs cleanup by the host.
+        if (skip) await Task.WhenAll(Hooks.Tasks.Take(index)).WaitAsync(limit.Token);
         Require(Hooks.Tasks.All(t => t.IsCompleted), "unjoined slot");
         Require(Hooks.Attempts == 0 && Volatile.Read(ref prior) == 0, "failed generation attempted service");
         Require(listener.Poll(0, SelectMode.SelectRead), "lost backlog");
@@ -70,14 +97,10 @@ static class Live
             return new(new HttpResponse(200, "fresh"u8.ToArray()));
         }, stopping.Token);
 
-        using var reply = new MemoryStream();
-        await stream.CopyToAsync(reply, limit.Token);
-        string wire = Encoding.ASCII.GetString(reply.ToArray());
-        const string prefix = "HTTP/1.1 200 OK\r\nDate: ";
-        const string suffix = "\r\nConnection: close\r\nContent-Length: 5\r\n\r\nfresh";
-        Require(wire.Length == prefix.Length + 29 + suffix.Length &&
-            wire.StartsWith(prefix, StringComparison.Ordinal) &&
-            wire.EndsWith(suffix, StringComparison.Ordinal), "expected one replacement response");
+        var wire = new byte[Prefix.Length + 29 + Suffix.Length];
+        await stream.ReadExactlyAsync(wire, limit.Token);
+        Require(wire.AsSpan().StartsWith(Prefix) && wire.AsSpan().EndsWith(Suffix) &&
+            await stream.ReadAsync(wire, limit.Token) == 0, "expected one replacement response");
 
         stopping.Cancel();
         if (graceful)
@@ -91,6 +114,6 @@ static class Live
         }
         Require(Hooks.Tasks.Count == Slots && Hooks.Tasks.All(t => t.IsCompleted), "unjoined replacement");
         Require(prior == 0 && fresh == 1, "wrong handler counts");
-        Console.WriteLine($"{label} joined={created} attempts=0 handlers={prior} replacementHandlers={fresh}");
+        Console.WriteLine($"{label} early={skip} settled={created} attempts=0 handlers={prior} replacementHandlers={fresh}");
     }
 }

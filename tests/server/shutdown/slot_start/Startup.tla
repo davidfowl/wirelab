@@ -33,8 +33,11 @@ ExitSlot == /\ gate = {FALSE}
 JoinSlot == /\ \E i \in exited \ joined : joined' = joined \cup {i}
             /\ UNCHANGED <<ready, gate, cause, exited, returned, get>>
 
+\* "settled" restricts the missing-join control to executions where
+\* all exits happened to run first. A snapshot cannot see the omission.
 Rethrow == /\ gate = {FALSE} /\ returned = "none"
-           /\ (joined = 1..ready \/ Fault = "skip")
+           /\ (joined = 1..ready \/ Fault = "skip" \/
+               (Fault = "settled" /\ exited = 1..ready))
            /\ returned' = cause
            /\ UNCHANGED <<ready, gate, cause, exited, joined, get>>
 
@@ -49,6 +52,8 @@ Next == Launch \/ Fail \/ Publish \/ Accept \/ ExitSlot \/ JoinSlot \/ Rethrow
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
 Committed == get = "served" => (gate = {TRUE} /\ ready = N /\ cause = "none")
+Settled == returned # "none" =>
+           (gate = {FALSE} /\ exited = 1..ready /\ returned = cause)
 Drained == returned # "none" =>
            (gate = {FALSE} /\ joined = 1..ready /\ exited = joined /\ returned = cause)
 Preserved == cause # "none" /\ returned = "none" => get = "queued"
