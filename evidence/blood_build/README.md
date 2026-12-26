@@ -2,7 +2,7 @@
 
 Two executables for the same HTTP server had different SHA-256 digests. Both sent the expected bytes in all 17 Early Hints exchanges. All 46 exported LLVM modules matched by filename and content. **The same proof input can accompany different executables.**
 
-[How the compiler chooses a store](../README.md#which-blood-program-did-we-check) • [Early Hints contract](../../spec/EARLY-HINTS.md) • [Original observation](https://github.com/davidfowl/http11/issues/63)
+[How the compiler chooses a store](../README.md#which-blood-program-did-we-check) • [Early Hints contract](../../spec/EARLY-HINTS.md) • [Original observation](https://github.com/davidfowl/wirelab/issues/63)
 
 ## Repeat the check
 
@@ -37,7 +37,7 @@ The comparison between histories is diagnostic. Matching digests across historie
 
 ## Recorded run
 
-[Source and runner at e1e8844](https://github.com/davidfowl/http11/tree/e1e8844) on Linux x86-64, Blood 0.0.19 (image `5e13f0cd`, store vintage `c0ae8ad1`), Debian Clang 19.1.7 and Lean 4.19.0. The Blood executable had SHA-256 `64eca06fd298496edcc7b99600f6f7dbee20939b64cfa46b2c255155e76c573d`. The compiler’s export manifest selected `x86-64-v3` and `-O3`.
+[Source and runner at 969d01a](https://github.com/davidfowl/wirelab/tree/969d01a) on Linux x86-64, Blood 0.0.19 (image `5e13f0cd`, store vintage `c0ae8ad1`), Debian Clang 19.1.7 and Lean 4.19.0. The Blood executable had SHA-256 `64eca06fd298496edcc7b99600f6f7dbee20939b64cfa46b2c255155e76c573d`. The compiler’s export manifest selected `x86-64-v3` and `-O3`.
 
 | Executable | Bytes | SHA-256 |
 |---|---:|---|
@@ -45,12 +45,12 @@ The comparison between histories is diagnostic. Matching digests across historie
 | Hints, both checked builds | 505720 | `8533592f05e7437afecf169f1a5e1247067a57400317ffad6eb41dec9f48d342` |
 | Hints, empty store control | 506616 | `a31988a7608c88ff968cf2409ad1f6b788cd5ec9cc9354e272194e97e3cf8975` |
 
-In the [earlier comparison](https://github.com/davidfowl/http11/issues/63), GNU `size` also reported a 3,200-byte difference in its BSS total. `readelf -SW` located it in `.relro_padding`. The `.bss` and `.tbss` section sizes matched. This comparison cannot establish a memory saving.
+In the [earlier comparison](https://github.com/davidfowl/wirelab/issues/63), GNU `size` also reported a 3,200-byte difference in its BSS total. `readelf -SW` located it in `.relro_padding`. The `.bss` and `.tbss` section sizes matched. This comparison cannot establish a memory saving.
 
 ### What if we lose a module?
 
-A reviewer took two saved exports and replayed the checker from a separate archive of e1e8844. Removing the definition of `send_hints` failed the check. Removing the entire entry module passed. The guard was still there and Lean still had a true statement to prove.
+A reviewer took two saved exports and replayed the checker from a separate archive of 969d01a. Removing the definition of `send_hints` failed the check. Removing the entire entry module passed. The guard was still there and Lean still had a true statement to prove.
 
-[The revised reader at ca5424a](https://github.com/davidfowl/http11/blob/ca5424a/tests/server/hints/ir.py) checks the manifest schema, program name, file list, byte lengths and presence of one native entry point before extraction. The contrast run withholds the entry module after the normal check and requires rejection for the missing file. The reviewer also deleted the corresponding manifest row. The separate entry point check rejected that export. Changing just the manifest digest passed. The reader trusts the compiler's manifest and does not verify those digest fields or check reachability from the entry point. The independent SHA-256 comparison covers the bytes across repeated builds.
+[The revised reader at 14e7001](https://github.com/davidfowl/wirelab/blob/14e7001/tests/server/hints/ir.py) checks the manifest schema, program name, file list, byte lengths and presence of one native entry point before extraction. The contrast run withholds the entry module after the normal check and requires rejection for the missing file. The reviewer also deleted the corresponding manifest row. The separate entry point check rejected that export. Changing just the manifest digest passed. The reader trusts the compiler's manifest and does not verify those digest fields or check reachability from the entry point. The independent SHA-256 comparison covers the bytes across repeated builds.
 
-The digests describe one machine and installed toolchain. Future sources can produce new digests. Exporting IR is a separate compiler invocation. Lean checks the next-hint decision with explicit assumptions about counters and encoding. It does not establish equality between the exported program and the optimized executable. Every shipped adapter, its dependencies and independent builds on another machine still need qualification under [#11](https://github.com/davidfowl/http11/issues/11).
+The digests describe one machine and installed toolchain. Future sources can produce new digests. Exporting IR is a separate compiler invocation. Lean checks the next-hint decision with explicit assumptions about counters and encoding. It does not establish equality between the exported program and the optimized executable. Every shipped adapter, its dependencies and independent builds on another machine still need qualification under [#11](https://github.com/davidfowl/wirelab/issues/11).

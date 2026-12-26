@@ -6,7 +6,7 @@
 
 Each row in the comparison answers one question. How many **validated GETs** could these builds complete per second, with this number of clients and this warmup? Compare the rows within a run before comparing different commits. The fastest server changes across the saved trials.
 
-## Did Blood lead at c9c125f?
+## Did Blood lead at 78b71f3?
 
 **Yes for four-client median throughput.** nginx led with one client.
 The [one-client](RESULTS.md#2026-12-26-refresh-1) and [four-client](RESULTS.md#2026-12-26-refresh-4) runs
@@ -34,13 +34,13 @@ Even that unchanged Rattle binary moved from 23,030 to 18,518 GETs/s at
 four clients across captures. A change in historical rank or rate alone
 cannot establish a regression or attribute a gain to a code change.
 
-## Did Blood lead at 154b661?
+## Did Blood lead at d5bd199?
 
 [One client](RESULTS.md#2026-12-26-store-1) put nginx first at 16,228 GETs/s. Blood and native Rattle were 23 GETs/s apart at their medians. [Four clients](RESULTS.md#2026-12-26-store-4) put Blood first at 23,774 and Rattle second at 23,030. Blood beat Rattle in four of seven corresponding rounds and nginx in five. Across all seven servers, Blood and Rattle each led three rounds and nginx led one. Each server runs separately within a round. Rattle had a lower median p99 than Blood in both runs. The four-client ranges overlapped substantially. With this variation we cannot establish a stable speed ranking.
 
-These two captures used the same ten artifact hashes. We rebuilt C#, Kestrel and Blood. The cached native Rattle store from [#131](https://github.com/davidfowl/http11/issues/131) matched its verdict. We checked 60 source inputs against that build and reused its dependencies. Go, Node and nginx matched the [earlier artifact list](../servers/artifacts.txt). The host was shared with other work. Reviewer `err_exchange` recomputed the medians from both CSVs and compared the manifests.
+These two captures used the same ten artifact hashes. We rebuilt C#, Kestrel and Blood. The cached native Rattle store from [#131](https://github.com/davidfowl/wirelab/issues/131) matched its verdict. We checked 60 source inputs against that build and reused its dependencies. Go, Node and nginx matched the [earlier artifact list](../servers/artifacts.txt). The host was shared with other work. Reviewer `err_exchange` recomputed the medians from both CSVs and compared the manifests.
 
-A separate run of the [boundary comparison](../../comparison/boundary) completed for all four references, then stopped at the C# chunk extension PUT. It expected 201 and received the [current profile's 400](../../spec/EXTENSIONS.md). See [#184](https://github.com/davidfowl/http11/issues/184). The GET measurements do not establish PUT compatibility.
+A separate run of the [boundary comparison](../../comparison/boundary) completed for all four references, then stopped at the C# chunk extension PUT. It expected 201 and received the [current profile's 400](../../spec/EXTENSIONS.md). See [#184](https://github.com/davidfowl/wirelab/issues/184). The GET measurements do not establish PUT compatibility.
 
 ## What the client did
 

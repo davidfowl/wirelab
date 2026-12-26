@@ -54,7 +54,7 @@ Across 16 paired trials the C# server used less process CPU in 14. The small res
 | 4 | 3 | -18.12 | 3/4 | 0/4 |
 | 4 | 65,536 | -35.44 | 4/4 | 4/4 |
 
-The [C# library at 66fa798](https://github.com/davidfowl/http11/tree/66fa798/src/csharp) in the benchmark was byte-identical to the one in the server checks. Its SHA-256 was `c87287ef114832f09c3f80f0266e183c6bceb3d0416e90d577cb7ea453b3ee9d`. The next measurement should separate allocations for parsing, application fields and suspended reads. Preserve the small and large workloads when testing each change.
+The [C# library at 66fa798](https://github.com/davidfowl/wirelab/tree/66fa798/src/csharp) in the benchmark was byte-identical to the one in the server checks. Its SHA-256 was `c87287ef114832f09c3f80f0266e183c6bceb3d0416e90d577cb7ea453b3ee9d`. The next measurement should separate allocations for parsing, application fields and suspended reads. Preserve the small and large workloads when testing each change.
 
 ## Repeat on Linux
 

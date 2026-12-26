@@ -2,7 +2,7 @@
 
 `python evidence/mutate.py FILE` changes one small thing in a C# source file, builds, and runs the tests. It repeats for every fault it can make: a flipped comparison, `&&` for `||`, a number raised by one, `true` for `false`, a removed call, a removed `throw`. A fault that no test notices is a missing test, or code that does nothing.
 
-This is [#89](https://github.com/davidfowl/http11/issues/89). **It is not finished.** The numbers below use only the checks that need no socket. The suites that start servers have seen only a few of the survivors.
+This is [#89](https://github.com/davidfowl/wirelab/issues/89). **It is not finished.** The numbers below use only the checks that need no socket. The suites that start servers have seen only a few of the survivors.
 
 ## First stage: checks with no socket
 

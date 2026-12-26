@@ -1,4 +1,4 @@
-[Idle connections](../../../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) / [#195](https://github.com/davidfowl/http11/issues/195) · [All 18 launches](summary.csv) · [Full traces](runs.jsonl.gz)
+[Idle connections](../../../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) / [#195](https://github.com/davidfowl/wirelab/issues/195) · [All 18 launches](summary.csv) · [Full traces](runs.jsonl.gz)
 
 # Why did a 75 ms pause lose a GET on a 100 ms timer?
 
@@ -57,11 +57,11 @@ Server CPU is child user plus system time, including taskset, startup and termin
 
 ## How to check the evidence
 
-The [capture](run.py) at [caecafb](https://github.com/davidfowl/http11/commit/caecafb) paired CPUs 2 and 4, then shared CPU 2. The second pass reversed the order. Other jobs shared a four-CPU quota. The archive starts with binary hashes, revision, kernel, Python version and CPU settings. The hashes match the earlier [ordinary listener](../blood_recheck/integration.md) and [private probe](../blood_timing). Only the private copy logs workers. Its instrumentation and peer lookup can affect scheduling.
+The [capture](run.py) at [bd78348](https://github.com/davidfowl/wirelab/commit/bd78348) paired CPUs 2 and 4, then shared CPU 2. The second pass reversed the order. Other jobs shared a four-CPU quota. The archive starts with binary hashes, revision, kernel, Python version and CPU settings. The hashes match the earlier [ordinary listener](../blood_recheck/integration.md) and [private probe](../blood_timing). Only the private copy logs workers. Its instrumentation and peer lookup can affect scheduling.
 
 We compare monotonic nanoseconds on one Linux boot and time namespace. Python uses CLOCK_MONOTONIC. Reviewer `observer_review` checked the installed Blood runtime against [the clock source](https://github.com/anomalyco/blood/blob/e7dca729e184ff7cf081346f13fbd16dc12f0967/std/rt/sys.blood#L37-L57). A timestamp records a sampling point. It cannot time a socket operation exactly.
 
-Reviewer `observer_review` independently replayed Lean and all nine tests at [7b28047](https://github.com/davidfowl/http11/commit/7b28047). Reviewer `batch_review` reproduced the CSV and all four totals. [Regression tests](test_report.py) now reject an EOF missing its send completion, a waiter started too early, contradictory waiter outcomes, impossible read-ahead and an early selection followed by a later close. Replay checks the stored observations. Only the live driver checks the response bytes.
+Reviewer `observer_review` independently replayed Lean and all nine tests at [778aa25](https://github.com/davidfowl/wirelab/commit/778aa25). Reviewer `batch_review` reproduced the CSV and all four totals. [Regression tests](test_report.py) now reject an EOF missing its send completion, a waiter started too early, contradictory waiter outcomes, impossible read-ahead and an early selection followed by a later close. Replay checks the stored observations. Only the live driver checks the response bytes.
 
 ```sh
 source env.sh

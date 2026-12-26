@@ -1,4 +1,4 @@
-[Connection policy](../../../../spec/CONNECTIONS.md#why-can-a-30-ms-pause-end-in-eof) / [#147](https://github.com/davidfowl/http11/issues/147)
+[Connection policy](../../../../spec/CONNECTIONS.md#why-can-a-30-ms-pause-end-in-eof) / [#147](https://github.com/davidfowl/wirelab/issues/147)
 
 # Why can a 30 ms pause end in EOF?
 
@@ -48,7 +48,7 @@ We ran the [same 128 clients and 40 follow-ups](../../../../spec/CONNECTIONS.md#
 | Shared | One byte ahead | Ordinary | 20,992 | 0 | 0 | 1,222–1,609 |
 | Shared | One byte ahead | Logged | 20,992 | 0 | 0 | 1,024–1,819 |
 
-The ordinary application had [process counters](../metrics/monitor.py) and no worker events. Its three misses followed observed pauses of 87.90, 242.56 and 30.10 ms. On that last miss 137.71 ms elapsed between send attempts. The previous reply accounted for 107.61 ms of that interval. **All three causes remain unknown.** The historical 83.68 ms case in [#147](https://github.com/davidfowl/http11/issues/147) also lacks worker events.
+The ordinary application had [process counters](../metrics/monitor.py) and no worker events. Its three misses followed observed pauses of 87.90, 242.56 and 30.10 ms. On that last miss 137.71 ms elapsed between send attempts. The previous reply accounted for 107.61 ms of that interval. **All three causes remain unknown.** The historical 83.68 ms case in [#147](https://github.com/davidfowl/wirelab/issues/147) also lacks worker events.
 
 | Logged failure | Idle ticks at scan | Mark to client verification, ms | Verification to next attempt, ms | Retirement marker preceded attempt by |
 | --- | ---: | ---: | ---: | ---: |
@@ -95,4 +95,4 @@ python -m tests.server.admission.busy_gap.run --replay ../scratch/placement > pl
 python -m tests.library.idle_slots csharp
 ```
 
-The full driver and its replay exit nonzero on any miss or inconclusive pressure check. Both measurements here failed. The earlier checks and [#4](https://github.com/davidfowl/http11/issues/4) stay open.
+The full driver and its replay exit nonzero on any miss or inconclusive pressure check. Both measurements here failed. The earlier checks and [#4](https://github.com/davidfowl/wirelab/issues/4) stay open.

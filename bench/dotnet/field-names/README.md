@@ -18,13 +18,13 @@ The table gives managed bytes per request and median elapsed microseconds per re
 
 The common fields save 200 B per request. Neither control changed allocation. Host-only and chunked had higher median elapsed time in both short comparisons. We followed up on those two cases because elapsed time on this shared host also changes with scheduling and tiering.
 
-The short reports in launch order are [a506c3f](a506c3f.json), [23b5ceb](23b5ceb.json), [23b5ceb repeat](23b5ceb-repeat.json) and [a506c3f repeat](a506c3f-repeat.json). The driver used SDK 11.0.101 and runtime 11.0.1 with normal scheduling priority. These measurements start after the [trailer change](../trailers), so the savings here only reflect the reader changes.
+The short reports in launch order are [b80abd6](b80abd6.json), [3fddb28](3fddb28.json), [3fddb28 repeat](3fddb28-repeat.json) and [b80abd6 repeat](b80abd6-repeat.json). The driver used SDK 11.0.101 and runtime 11.0.1 with normal scheduling priority. These measurements start after the [trailer change](../trailers), so the savings here only reflect the reader changes.
 
 ## Did the slower times repeat?
 
 We used the [independent launch runner](../split) on Linux, pinned to CPU 2. The two builds use the same benchmark driver. The runner calls the old library `scalar` and the new one `span`. Both already use spans. For each tiering mode we ran eight pairs, alternating which build ran first. Each process measured both workloads, with 196,608 requests per workload after warmup. Each measurement includes the driver and its assertions. Linux process CPU time includes GC and compilation. The host was shared and an outbound proof job ran on CPU 0 during part of the experiment.
 
-Before this repeat we [set the same threshold](https://github.com/davidfowl/http11/issues/149) as the earlier split-read comparison. For each case and tiering mode, investigate a slowdown if both CPU and elapsed time rise in at least seven of eight pairs and both median paired increases exceed 5%. The threshold flags repeatable large changes. It cannot rule out smaller costs.
+Before this repeat we [set the same threshold](https://github.com/davidfowl/wirelab/issues/149) as the earlier split-read comparison. For each case and tiering mode, investigate a slowdown if both CPU and elapsed time rise in at least seven of eight pairs and both median paired increases exceed 5%. The threshold flags repeatable large changes. It cannot rule out smaller costs.
 
 [All 32 launches](runs.csv) reproduced the allocation figures. The table shows median paired percentage changes. A positive number means the new build used more time. The last column counts pairs where both times increased.
 
@@ -51,8 +51,8 @@ source env.sh
 repo=$PWD
 work=$(mktemp -d)
 mkdir "$work/new"
-git archive a506c3f global.json src/csharp | tar -x -C "$work"
-git archive 23b5ceb global.json src/csharp bench/csharp/Exchange.cs bench/dotnet | tar -x -C "$work/new"
+git archive b80abd6 global.json src/csharp | tar -x -C "$work"
+git archive 3fddb28 global.json src/csharp bench/csharp/Exchange.cs bench/dotnet | tar -x -C "$work/new"
 dotnet build "$work/src/csharp/Http11" -c Release -p:AllowUnsafeBlocks=false
 dotnet build "$work/new/bench/dotnet" -c Release -p:AllowUnsafeBlocks=false
 cp -r "$work/new/bench/dotnet/bin/Release/net11.0" "$work/span"

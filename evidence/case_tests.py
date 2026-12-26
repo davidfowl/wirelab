@@ -118,6 +118,6 @@ if __name__ == "__main__":
     index = json.loads((ROOT / "case-index.json").read_text())
     if args.github:
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-        print(render(index, f"https://github.com/davidfowl/http11/blob/{revision}/"), end="")
+        print(render(index, f"https://github.com/davidfowl/wirelab/blob/{revision}/"), end="")
     else:
         run(index)

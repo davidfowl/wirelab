@@ -1,6 +1,6 @@
 # Where did a stop spend its time?
 
-In [#128](https://github.com/davidfowl/http11/issues/128), the .NET 11 adapter reported `draining` after 13.7 ms and `stopped` after 2,221.9 ms. The original 2,000 ms limit failed. An isolated repeat passed. Those two timestamps cannot tell us whether the delay occurred before cancellation, while waiting for the socket or after the listener returned.
+In [#128](https://github.com/davidfowl/wirelab/issues/128), the .NET 11 adapter reported `draining` after 13.7 ms and `stopped` after 2,221.9 ms. The original 2,000 ms limit failed. An isolated repeat passed. Those two timestamps cannot tell us whether the delay occurred before cancellation, while waiting for the socket or after the listener returned.
 
 On Linux, run from the repository root. Use a private loopback namespace where available. The schedule chooses a fresh port per trial.
 
@@ -28,7 +28,7 @@ In the final two trials the driver deliberately delays slot release and then rep
 
 **The earlier 906.263 ms gap remains unattributed.** We can now split that interval in a new run. In 36 ordinary trials the largest measured interval around socket disposal was 1.128 ms. The largest interval around returning the 16 MiB response buffer was 363.054 ms. Each interval includes any time the worker was off CPU.
 
-The private build at [0f7a33c](https://github.com/davidfowl/http11/commit/0f7a33c) uses the server at [b4944f5](https://github.com/davidfowl/http11/commit/b4944f5). Linux x86-64, .NET SDK 11.0.101, runtime 11.0.1, four-CPU quota. Each trial started a fresh process. The shared host also ran unrelated builds. The two sets below alternated which member of each pair ran first on CPU 0. The extra process competed on that same CPU. Other jobs could also run there. Values are portable stop times in ms, median and full range.
+The private build at [7ac3f73](https://github.com/davidfowl/wirelab/commit/7ac3f73) uses the server at [7f29a6d](https://github.com/davidfowl/wirelab/commit/7f29a6d). Linux x86-64, .NET SDK 11.0.101, runtime 11.0.1, four-CPU quota. Each trial started a fresh process. The shared host also ran unrelated builds. The two sets below alternated which member of each pair ran first on CPU 0. The extra process competed on that same CPU. Other jobs could also run there. Values are portable stop times in ms, median and full range.
 
 | Trials | No deliberate competitor | One competitor |
 | --- | ---: | ---: |
@@ -93,7 +93,7 @@ The original 2,221.9 ms failure and the 2,230.5 ms repeat below still count. No 
 
 ## Measurements from two builds
 
-The adapter and library sources at `efa5e9d` were identical at `218b577`. On shared Linux x86-64 with .NET SDK 11.0.101 and a four-core CPU quota, A used the trial function directly during concurrent work. B ran the packaged command later, without deliberately adding CPU load. We did not reserve the machine. Each row used a new process. C marks the delayed control. All times are milliseconds.
+The adapter and library sources at `8010223` were identical at `1f678fd`. On shared Linux x86-64 with .NET SDK 11.0.101 and a four-core CPU quota, A used the trial function directly during concurrent work. B ran the packaged command later, without deliberately adding CPU load. We did not reserve the machine. Each row used a new process. C marks the delayed control. All times are milliseconds.
 
 | Trial | received | arm | armed | draining | cancel_callback | write_observed |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -119,11 +119,11 @@ The adapter and library sources at `efa5e9d` were identical at `218b577`. On sha
 
 The portable check rejected AC at 2,255.4 ms and BC at 2,624.9 ms. In BC the listener returned after 1,019.377 ms. Even after the deliberately delayed adapter began reporting, another 394.464 ms elapsed before the client observed the line. This last interval includes writing the trace itself.
 
-All six ordinary trials passed. In B1 the writer continuation ran 318.119 ms before the slot join. This is a measured interval across multiple operations, including scheduling. We cannot infer which operation took that time. The original 2,221.9 ms failure had no trace, so [#128](https://github.com/davidfowl/http11/issues/128) remains open. A matched trial with controlled competing CPU work and a trace from a naturally late stop would narrow the explanation.
+All six ordinary trials passed. In B1 the writer continuation ran 318.119 ms before the slot join. This is a measured interval across multiple operations, including scheduling. We cannot infer which operation took that time. The original 2,221.9 ms failure had no trace, so [#128](https://github.com/davidfowl/wirelab/issues/128) remains open. A matched trial with controlled competing CPU work and a trace from a naturally late stop would narrow the explanation.
 
 ## What if the observer and the server compete for CPU?
 
-A separate checkout at `b81cd3b` repeated the three ordinary stops and the delayed report. The listener had returned at 1,140.178 ms in the altered run. The unchanged check failed at 2,353.3 ms. This confirms that a late report alone can produce the symptom.
+A separate checkout at `8053f90` repeated the three ordinary stops and the delayed report. The listener had returned at 1,140.178 ms in the altered run. The unchanged check failed at 2,353.3 ms. This confirms that a late report alone can produce the symptom.
 
 For a different experiment, use [contention.py](contention.py). It builds once, then pins each trial to the first CPU in the caller's affinity mask. The listener and the Python observer inherit that same mask. Alternate which member of each pair runs with one extra runnable Python process on that CPU. The competitor has a 30-second lifetime bound and stops when its trial ends. No artificial reporting delay is applied. A missed target fails the command after it reports the remaining pairs.
 

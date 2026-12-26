@@ -56,7 +56,7 @@ Retain must preserve the exact prefix, reuse an existing private array
 and replace pooled staging storage. The test checks the actual 8,192-byte
 rentals on this runtime. ArrayPool generally permits larger blocks.
 
-Reviewer replay151 found a different escape at 9507a98. Changing Append
+Reviewer replay151 found a different escape at f9f2d2a. Changing Append
 to call `Grow(Math.Min(fixedLength, MaxBlockBytes))` left the two proved
 methods intact. A further test now appends 65,537 of 131,073 bytes. The
 original still has a pooled 65,536-byte tail. The changed caller owns a

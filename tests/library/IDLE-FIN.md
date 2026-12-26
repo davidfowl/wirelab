@@ -1,6 +1,6 @@
 # How long can a client still see an idle connection?
 
-[Issue #131](https://github.com/davidfowl/http11/issues/131) describes a reuse race. A client still sees an open connection when the server has decided to end it. [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) allows either side to close a connection at any time. The ten-second idle limit is a local choice shared by our three hello servers.
+[Issue #131](https://github.com/davidfowl/wirelab/issues/131) describes a reuse race. A client still sees an open connection when the server has decided to end it. [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) allows either side to close a connection at any time. The ten-second idle limit is a local choice shared by our three hello servers.
 
 ## Reproduce
 
@@ -21,7 +21,7 @@ The [existing passive gate](deadlines.py) requires a silent close at 9.5 s or la
 
 ## Direct loopback on 25 December 2026
 
-[Driver d5c049a](https://github.com/davidfowl/http11/commit/d5c049a) on shared Linux 6.18.64 x86-64 with a four-CPU quota and .NET SDK 11.0.101. The three servers used existing builds. The library and hello sources were unchanged from `9ff9324` through the test base `44ac3dc`. SHA-256 prefixes identify the actual binaries.
+[Driver bba1227](https://github.com/davidfowl/wirelab/commit/bba1227) on shared Linux 6.18.64 x86-64 with a four-CPU quota and .NET SDK 11.0.101. The three servers used existing builds. The library and hello sources were unchanged from `dcbaf0c` through the test base `aaecd69`. SHA-256 prefixes identify the actual binaries.
 
 | C# Example.dll | C# Http11.dll | Blood hello | Rattle hello and verdict |
 | --- | --- | --- | --- |
@@ -56,9 +56,9 @@ In the seven cells with EOF alone, the client skipped the second GET. These tria
 
 ### First experiment with poll before every empty read
 
-An independent baseline replay at [eef8d59](https://github.com/davidfowl/http11/commit/eef8d59) still lacked EOF at +244.5 ms. It arrived at +248.2 ms. The client sent two additional GETs in separate trials at +49.6 and +68.7 ms and got EOF without a reply both times.
+An independent baseline replay at [3e411e5](https://github.com/davidfowl/wirelab/commit/3e411e5) still lacked EOF at +244.5 ms. It arrived at +248.2 ms. The client sent two additional GETs in separate trials at +49.6 and +68.7 ms and got EOF without a reply both times.
 
-A blocking read with `SO_RCVTIMEO` can wake after the absolute deadline. The [first-byte experiment](https://github.com/davidfowl/http11/blob/3524f3f/src/rattle/src/phase.rs) checks the connection's input buffer first. With nothing buffered it waits for [TCP readability](../../src/rattle/src/shutdown.rs) using Linux `poll`. It issues the usual timed read only on readiness. The slot stays idle across interruptions. The same clock still governs the read and the rest of the head. Transport callbacks supplied by a host retain their own wait policy.
+A blocking read with `SO_RCVTIMEO` can wake after the absolute deadline. The [first-byte experiment](https://github.com/davidfowl/wirelab/blob/72e1ab1/src/rattle/src/phase.rs) checks the connection's input buffer first. With nothing buffered it waits for [TCP readability](../../src/rattle/src/shutdown.rs) using Linux `poll`. It issues the usual timed read only on readiness. The slot stays idle across interruptions. The same clock still governs the read and the rest of the head. Transport callbacks supplied by a host retain their own wait policy.
 
 The [Go server](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L2290-L2331) can release buffers while idle and give the next header a fresh deadline. We kept our existing single budget and retained buffers. Go's [TestServerIdleTimeout](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5906-L5958) checks successful reuse before expiry and a different connection afterward. We read that test and added the before-expiry control to our direct socket observer. We did not run the Go test. Using a socket directly lets us see a late close even when an HTTP client might retry.
 
@@ -73,13 +73,13 @@ Native Rattle hello `53ac36aab851878f` matched its verdict. The native actions u
 
 All three hosts returned a second 200 around eight seconds. Both rounds saw Rattle EOF before the client attempted any late GET. In a separate checkout, a split POST started at 8.000 seconds and finished at 8.065 seconds with a pipelined GET behind it. A trace of three requests together showed one 128-byte read and no extra poll for the buffered requests. A separate partial next head started after six seconds and still expired around ten seconds.
 
-**Keep the mixed results.** The independent baseline and first changed run both exited 1. The C# connection reset on the +20 ms probe after actual sends at +36.6 and +37.2 ms. On the repeat, C# returned EOF at +74.5 ms without a response to the GET sent at +29.1 ms. That last schedule passes the passive gate. [#137](https://github.com/davidfowl/http11/issues/137) tracks the C# observations. The Rattle improvement is a sample, with no guarantee about proxy retries, scheduling tails or other kernels.
+**Keep the mixed results.** The independent baseline and first changed run both exited 1. The C# connection reset on the +20 ms probe after actual sends at +36.6 and +37.2 ms. On the repeat, C# returned EOF at +74.5 ms without a response to the GET sent at +29.1 ms. That last schedule passes the passive gate. [#137](https://github.com/davidfowl/wirelab/issues/137) tracks the C# observations. The Rattle improvement is a sample, with no guarantee about proxy retries, scheduling tails or other kernels.
 
 ## One short receive before poll
 
 The [second candidate](../../src/rattle/src/phase.rs) keeps the first read cheap for a prompt client. With a head budget over 100 ms, the worker arms one receive for at most 100 ms, further limited by the remaining time. A successful read still checks the original deadline. On a receive timeout (Linux EAGAIN) or interruption, the worker consults the same clock, polls for the remaining time and arms a normal timed read on readiness. A timeout-setup failure, EOF or terminal read error ends the attempt. Buffered bytes skip the wait. A budget of 100 ms or less goes directly to poll.
 
-The native hello at `02609af` (`2d5cf8143c4231ee`) ran alongside Blood `7150588eec6d1bb4` and .NET 11 Example `22796ec9d639dbb3` with Http11 `c20f84c39b59642e` on loopback ports 18296–18298. Linux x86-64 with four CPUs of quota, concurrent builds. These are [observed EOF times](../../bench/idle_fin/results/timing.jsonl) relative to the estimated limit. The clocks at the client and the server start at different events.
+The native hello at `f2028de` (`2d5cf8143c4231ee`) ran alongside Blood `7150588eec6d1bb4` and .NET 11 Example `22796ec9d639dbb3` with Http11 `c20f84c39b59642e` on loopback ports 18296–18298. Linux x86-64 with four CPUs of quota, concurrent builds. These are [observed EOF times](../../bench/idle_fin/results/timing.jsonl) relative to the estimated limit. The clocks at the client and the server start at different events.
 
 | Server | Silent EOF offsets, ms | Reuse around 8 seconds | +20, +60, +100 ms checks |
 | --- | --- | --- | --- |
@@ -111,7 +111,7 @@ python -m tests.library.head_timeline
 
 ### Earlier compiled checks on the poll-first experiment
 
-At `acc5a8d`, an independent reviewer matched all 60 declared source snapshot hashes to the build inputs and compared the two tested executables with their verdicts. The native handler digest starts with `090b6404df44bb73`. The [compiled reader check](../../verification/head_refill.py) follows the buffered and streaming entries to the same refill routine. It checks the new readiness branch, including retry, and still rejects an older caller that ignored the first read result. The previous checker relied on an older stack layout and also failed on the baseline adapter. This check depends on the pinned compiler's code layout. It does not identify the indirect callback or prove the Linux scheduler.
+At `bc655a7`, an independent reviewer matched all 60 declared source snapshot hashes to the build inputs and compared the two tested executables with their verdicts. The native handler digest starts with `090b6404df44bb73`. The [compiled reader check](../../verification/head_refill.py) follows the buffered and streaming entries to the same refill routine. It checks the new readiness branch, including retry, and still rejects an older caller that ignored the first read result. The previous checker relied on an older stack layout and also failed on the baseline adapter. This check depends on the pinned compiler's code layout. It does not identify the indirect callback or prove the Linux scheduler.
 
 ```sh
 python verification/head_refill.py src/rattle/bazel-bin/handler_checks
@@ -122,4 +122,4 @@ Both modes reached one reader with eight symbolic paths and two distinct refill 
 
 Faster idle notification has a cost. See the [paired CPU and latency measurements](../../bench/idle_fin). The poll-first candidate took one extra syscall per serial GET with no read-ahead. The second candidate avoids that wait on prompt requests. None of the timings above establish a general performance advantage.
 
-On the first run with the stricter observer, the early-close check received response bytes under load. All 18 traces passed unchanged on the next full run. This timing result remains unresolved. The broader interop suite also still expects a different status for repeated transfer codings ([#139](https://github.com/davidfowl/http11/issues/139)).
+On the first run with the stricter observer, the early-close check received response bytes under load. All 18 traces passed unchanged on the next full run. This timing result remains unresolved. The broader interop suite also still expects a different status for repeated transfer codings ([#139](https://github.com/davidfowl/wirelab/issues/139)).

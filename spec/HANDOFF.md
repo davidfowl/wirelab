@@ -232,7 +232,7 @@ Yes, if the transport buffers the grant. [RFC 9110 §10.1.1](https://www.rfc-edi
 | 3 without flush | Requests the body | Has no input | Still waiting |
 | 3 with flush | Releases the grant, then requests the body | Can forward 100 | Can send the body |
 
-This is the missing-grant trace from the [proxy model](#what-can-a-proxy-observe), replayed directly with a [buffering Rattle transport](../src/rattle/checks/server_handoff.rs). At [14821be](https://github.com/davidfowl/http11/blob/14821be/src/rattle/README.md#supplying-a-transport), the public contract required ordinary writes to become visible immediately. The scripted peer deliberately steps outside that assumption. Linked to that library, the new native check stops at the read with `read before flushing "HTTP/1.1 100 Continue\r\n\r\n"`. No timing threshold is needed.
+This is the missing-grant trace from the [proxy model](#what-can-a-proxy-observe), replayed directly with a [buffering Rattle transport](../src/rattle/checks/server_handoff.rs). At [05a77b4](https://github.com/davidfowl/wirelab/blob/05a77b4/src/rattle/README.md#supplying-a-transport), the public contract required ordinary writes to become visible immediately. The scripted peer deliberately steps outside that assumption. Linked to that library, the new native check stops at the read with `read before flushing "HTTP/1.1 100 Continue\r\n\r\n"`. No timing threshold is needed.
 
 [Go's reader](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1077-L1092) sends and flushes the grant on the first body read. Its [expectation test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L2134-L2179) withholds the upload. Go also [finishes the chunk writer and flushes the connection](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1803-L1814) [before reuse](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L2255-L2268). This comparison is from source review.
 
@@ -240,7 +240,7 @@ This is the missing-grant trace from the [proxy model](#what-can-a-proxy-observe
 
 The test withholds the next request until the preceding final response is visible. It covers a buffered reply, fixed and chunked producers, trailers, HEAD, a closing reply and a separate rejection. A second handler uses the streaming request API, drains a chunked upload and writes two chunks. It requires one grant flush and one final flush. The clock contract checks arithmetic. Correct placement of these calls remains a test obligation.
 
-To replay the comparison, build the new test against both versions in separate checkouts with the same [toolchain layout](../scripts/setup-toolchains.sh). For the old library, start at `14821be` and take only `src/rattle/checks/server_handoff.rs` from `cedc962`. For the new library use `cedc962` throughout. Use [21ea88f](https://github.com/davidfowl/http11/commit/21ea88f) for the additional streaming request case.
+To replay the comparison, build the new test against both versions in separate checkouts with the same [toolchain layout](../scripts/setup-toolchains.sh). For the old library, start at `05a77b4` and take only `src/rattle/checks/server_handoff.rs` from `63c8875`. For the new library use `63c8875` throughout. Use [783fb6b](https://github.com/davidfowl/wirelab/commit/783fb6b) for the additional streaming request case.
 
 ```sh
 source env.sh

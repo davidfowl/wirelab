@@ -1,10 +1,10 @@
-[Connection progress](../../../../spec/CONNECTIONS.md) / [#165](https://github.com/davidfowl/http11/issues/165)
+[Connection progress](../../../../spec/CONNECTIONS.md) / [#165](https://github.com/davidfowl/wirelab/issues/165)
 
 # When did the previous reply reach the client?
 
 **All 25 timestamped losses followed a long client sleep.** The first two captures account for 22 of them. On each of those 22 connections the previous reply's receive stamp lay within 1.400 ms of the send attempt. Verification finished within another 3.388 ms. A requested 30 ms sleep then took 205.944–319.406 ms. The next GET encountered EOF. The [worker](../recheck) recorded no events in this experiment. We cannot say when it decided to retire a connection.
 
-The plain driver lost another 11 replies in those two captures. Two clients in the first capture paused only 30.087 and 44.899 ms after verification. Their send attempts were 207.531 and 233.781 ms apart. We have no packet times for those requests or for the historical [#161 losses](../reply_floor). **[#4](https://github.com/davidfowl/http11/issues/4) stays open.** All failures and the original 100-tick server policy remain in the comparison.
+The plain driver lost another 11 replies in those two captures. Two clients in the first capture paused only 30.087 and 44.899 ms after verification. Their send attempts were 207.531 and 233.781 ms apart. We have no packet times for those requests or for the historical [#161 losses](../reply_floor). **[#4](https://github.com/davidfowl/wirelab/issues/4) stays open.** All failures and the original 100-tick server policy remain in the comparison.
 
 ## How can the same 150 ms look different?
 
@@ -43,11 +43,11 @@ The [driver](run.py) keeps the [original threaded workload](../../../library/idl
 
 Rates, p99s and CPU are medians of launch values. Rates divide verified incumbent replies by the server meter window, including deliberate pauses. They describe this workload only. All 32 waiters got replies in 453–1,646 ms. The separate one-second idle admission target applies to idle slots. The median server allocation across groups ranged from 6.30 to 7.41 MB per launch and median peak RSS from 43.62 to 44.88 MB including startup. The meter includes runtime and observation costs.
 
-Client CPU was higher in every stamped group. The observation can change the schedule. Losses clustered in just four launches. The two readers do not provide interchangeable timing histories or independent samples per connection. Linux CPUs 2 and 4 were distinct but shared with other work including a compiler bootstrap. The cgroup throttle count never increased during a run. The [first](first.json) and [repeat](repeat.json) application and library hashes match at 709e2c2. Each capture built its own meter in a temporary directory, with a different hash between captures. Each pair used the same meter.
+Client CPU was higher in every stamped group. The observation can change the schedule. Losses clustered in just four launches. The two readers do not provide interchangeable timing histories or independent samples per connection. Linux CPUs 2 and 4 were distinct but shared with other work including a compiler bootstrap. The cgroup throttle count never increased during a run. The [first](first.json) and [repeat](repeat.json) application and library hashes match at 3b15d60. Each capture built its own meter in a temporary directory, with a different hash between captures. Each pair used the same meter.
 
 ## Integration capture
 
-At [85523e5](https://github.com/davidfowl/http11/commit/85523e5) we repeated the 16 launches on CPUs 2 and 4. The application and library source matched 709e2c2. The [three binary hashes](integration.json) differed on this fresh build. We observed zero additional cgroup throttles. All 16 waiters received replies in 138–1,355 ms. These are shared CPUs. Avoid attributing differences between captures to an implementation change.
+At [2cda29a](https://github.com/davidfowl/wirelab/commit/2cda29a) we repeated the 16 launches on CPUs 2 and 4. The application and library source matched 3b15d60. The [three binary hashes](integration.json) differed on this fresh build. We observed zero additional cgroup throttles. All 16 waiters received replies in 138–1,355 ms. These are shared CPUs. Avoid attributing differences between captures to an implementation change.
 
 | Writes | Reader | Verified | EOF | Unattempted | Replies/s | p99 pause ms | p99 reply ms | Client / server CPU ms | Allocated / peak RSS MB |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -94,9 +94,9 @@ python -m "$pkg.run" --replay "$work/pairs" > "$work/summary.jsonl"
 
 ## Independent replay
 
-At f4594a7 reviewer `measure` reproduced the two raw replays byte for byte in a detached checkout. The reviewer found that a waiter's send completion could follow receipt and that selected records could contradict the saved counts. We now bound the waiter's receipt from connection completion, the last available observation before its send. We also check selected samples against their clock brackets and gap counts, verify the failed peer and require the failed observation to follow the attempt. Both raw replays still produce the same summaries. The [tests](test_report.py) include the fast waiter and deliberate changes to counts, failure time, peer identity and clock bracket.
+At 157c491 reviewer `measure` reproduced the two raw replays byte for byte in a detached checkout. The reviewer found that a waiter's send completion could follow receipt and that selected records could contradict the saved counts. We now bound the waiter's receipt from connection completion, the last available observation before its send. We also check selected samples against their clock brackets and gap counts, verify the failed peer and require the failed observation to follow the attempt. Both raw replays still produce the same summaries. The [tests](test_report.py) include the fast waiter and deliberate changes to counts, failure time, peer identity and clock bracket.
 
 
-At b68f384 reviewer `err_exchange` found that a summary could put the worst verified delay on the same request a peer lost. It could also report a smaller maximum than another saved interval. The [summary checks](summary.py) now verify the peer and port mapping, the last possible verified request per peer, the maximum delay, clock overlap and sleep bounds. They retain the distinction between immediate first follow-ups and later attempts with a requested sleep. The plain driver also checks loss order and timing.
+At 30465b1 reviewer `err_exchange` found that a summary could put the worst verified delay on the same request a peer lost. It could also report a smaller maximum than another saved interval. The [summary checks](summary.py) now verify the peer and port mapping, the last possible verified request per peer, the maximum delay, clock overlap and sleep bounds. They retain the distinction between immediate first follow-ups and later attempts with a requested sleep. The plain driver also checks loss order and timing.
 
-At da21a75 the same reviewer replayed all three summaries and seven report tests in a fresh archive. Of 20 inconsistent edits one still passed. A five-second waiter could fit into a shorter launch according to the checker. Both readers now bound the rounded duration by the server meter window. The tests include that edit and a negative duration.
+At c278064 the same reviewer replayed all three summaries and seven report tests in a fresh archive. Of 20 inconsistent edits one still passed. A five-second waiter could fit into a shorter launch according to the checker. Both readers now bound the rounded duration by the server meter window. The tests include that edit and a negative duration.

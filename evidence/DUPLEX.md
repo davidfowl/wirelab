@@ -104,7 +104,7 @@ the three clients there and run the same socket command with `--old`.
 
 The one-shot clients above had a regression test for a blocked upload. The first public libraries still wrote the whole request before starting the response reader. We reproduced the same wait in three new entry points. A shared parser and a passing fixture did not cover the public send loop.
 
-The [portable profile](../conformance#uploads-with-simultaneous-responses) takes a normal public POST, checks the exact prefix and asks the client for its reuse decision. For the baseline, we built the new example drivers with the library sources at [9142c50](https://github.com/davidfowl/http11/commit/9142c50). All three passed the hint control. All three exceeded the eight-second observation limit with a complete 413 on the socket and an origin that stopped reading. This is an observation deadline. A library exchange timer could eventually abort the call.
+The [portable profile](../conformance#uploads-with-simultaneous-responses) takes a normal public POST, checks the exact prefix and asks the client for its reuse decision. For the baseline, we built the new example drivers with the library sources at [9142c50](https://github.com/davidfowl/wirelab/commit/9142c50). All three passed the hint control. All three exceeded the eight-second observation limit with a complete 413 on the socket and an origin that stopped reading. This is an observation deadline. A library exchange timer could eventually abort the call.
 
 | Profile | C# | Blood | Native Rattle |
 | --- | --- | --- | --- |

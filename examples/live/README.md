@@ -8,7 +8,7 @@ A client subscribes to a stream, another waits for a message, and a publisher ne
 | `GET /events/padded` | Same events with a 32 KiB SSE comment to fill a slow reader’s window during the backpressure test. |
 | `POST /message` | Save up to 8 KiB of binary data, increment the version and send 204. Only the latest value is retained. |
 | `GET /poll?after=0` | Wait for the first publication. Supply the last observed publication count in this single-publisher example. Receive 200 and the latest bytes, or 204 on timeout. |
-| `POST /duplex` | Echo each decoded upload piece while the request is still open. Native Rattle returns 501 pending [#83](https://github.com/davidfowl/http11/issues/83). |
+| `POST /duplex` | Echo each decoded upload piece while the request is still open. Native Rattle returns 501 pending [#83](https://github.com/davidfowl/wirelab/issues/83). |
 | `GET /upgrade` | Offer `Connection: Upgrade` and `Upgrade: echo`. After 101 the application echoes opaque bytes, including bytes sent with the request head. |
 
 ## Run the same app three ways

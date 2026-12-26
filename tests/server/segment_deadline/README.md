@@ -1,10 +1,10 @@
-[Blood streaming responses](../../../src/blood/README.md) / [#188](https://github.com/davidfowl/http11/issues/188)
+[Blood streaming responses](../../../src/blood/README.md) / [#188](https://github.com/davidfowl/wirelab/issues/188)
 
 # What does a late write tell the producer?
 
 The transport can accept all of `abc` while the callback is waiting. If the final send completes at the deadline, Blood now returns **false** from the producer's write. A later write, even an empty one, also fails. The producer cannot restore the connection by returning true.
 
-At [dece19b](https://github.com/davidfowl/http11/blob/dece19b/src/blood/response_stream.blood) the writer checked time before sending. The exchange checked again after the producer returned. Those checks stopped a successor but let the producer observe success in between. All 26 prior response schedules passed on that code. The first added fixed-length case failed at the assertion inside the producer.
+At [c0f460c](https://github.com/davidfowl/wirelab/blob/c0f460c/src/blood/response_stream.blood) the writer checked time before sending. The exchange checked again after the producer returned. Those checks stopped a successor but let the producer observe success in between. All 26 prior response schedules passed on that code. The first added fixed-length case failed at the assertion inside the producer.
 
 ## What changed?
 
@@ -34,7 +34,7 @@ All rows check the exact output, callback count, flush count and exchange outcom
 
 The extractor trusts the compiler's export, representation, field offsets, clock and cancellation operations and the translation of those branches. It does not establish that every path reaches the send, that earlier code preserved the remaining length, or that optimization and native execution preserve the IR. [The separate fit check](../../../evidence/check-stream-length.py) covers the initial comparison.
 
-Reviewer `replay151` reproduced the deadline failure on a strict-greater build at [37f07d9](https://github.com/davidfowl/http11/commit/37f07d9). Omitting the cancellation check still passed 34 cases. The added cancellation schedules catch that change. The reviewer independently reproduced all 36 at [99d60fe](https://github.com/davidfowl/http11/commit/99d60fe) and found a changed success return escaped the initial IR check. The template now includes that return. A debit before the final send still lies outside this check. Once the writer fails, the producer cannot directly inspect its private remaining count.
+Reviewer `replay151` reproduced the deadline failure on a strict-greater build at [7d8132d](https://github.com/davidfowl/wirelab/commit/7d8132d). Omitting the cancellation check still passed 34 cases. The added cancellation schedules catch that change. The reviewer independently reproduced all 36 at [ac0a0ae](https://github.com/davidfowl/wirelab/commit/ac0a0ae) and found a changed success return escaped the initial IR check. The template now includes that return. A debit before the final send still lies outside this check. Once the writer fails, the producer cannot directly inspect its private remaining count.
 
 ## Reproduce
 
@@ -55,7 +55,7 @@ python conformance/suite.py conformance/project.json --servers-only Blood
 
 On this Linux host both independent wire builds produced SHA-256 `bc2349ff9c21e200376e6a3c87d4c21b7d356e8a4487e89a1ae5fb1fcdc8d6e6`. The 48 policy answers matched Lean. All 3,908 selected server cases, 54 outcome schedules and 36 late-read schedules passed. The server-only command excludes duplex. The separate [Blood duplex checks](../duplex/blood) and their completion mutation passed.
 
-The separate `python -m tests.library.idle_slots blood` run lost client 3's follow-up 39 to EOF. Verification to send took 96.96 ms, attempt to EOF took 14.60 ms and send attempts were 160.56 ms apart. The unchanged repeat passed with a longest pause of 98.95 ms. This GET uses the buffered example. There is no worker trace for that failure. Keep the original thresholds and the open progress question in [#4](https://github.com/davidfowl/http11/issues/4).
+The separate `python -m tests.library.idle_slots blood` run lost client 3's follow-up 39 to EOF. Verification to send took 96.96 ms, attempt to EOF took 14.60 ms and send attempts were 160.56 ms apart. The unchanged repeat passed with a longest pause of 98.95 ms. This GET uses the buffered example. There is no worker trace for that failure. Keep the original thresholds and the open progress question in [#4](https://github.com/davidfowl/wirelab/issues/4).
 
 ## Can a stop race the final samples?
 
@@ -89,7 +89,7 @@ The IR check and ten schedules above cover the writer separately.
 
 ### Integration replay
 
-At [8d5e3cb](https://github.com/davidfowl/http11/commit/8d5e3cb) reviewer
+At [84b588a](https://github.com/davidfowl/wirelab/commit/84b588a) reviewer
 `review139` independently reproduced the 36 response-write cases,
 Lean and all eight TLC results. Both fresh wire builds here produced
 `3b26a644779dfb03a8dc23687d96d25db3e50c3b00e4c092775d96f665d0141c`.
@@ -122,6 +122,6 @@ repeat lost client 7's follow-up 18. Both saw EOF.
 
 These intervals bracket client work. There is no worker stamp or queue
 sample on these connections. The buffered GET never invokes this
-producer. Keep [#4](https://github.com/davidfowl/http11/issues/4) open
+producer. Keep [#4](https://github.com/davidfowl/wirelab/issues/4) open
 and distinguish the controlled selection window in
-[#191](https://github.com/davidfowl/http11/issues/191).
+[#191](https://github.com/davidfowl/wirelab/issues/191).

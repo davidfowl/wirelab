@@ -1,4 +1,4 @@
-"""Compare the shipping UTF-8 writer to the three pre-#176 calls from 12346ae."""
+"""Compare the shipping UTF-8 writer to the three pre-#176 calls from 2ef0b2e."""
 from pathlib import Path
 import shutil
 

@@ -1,8 +1,8 @@
 # Does a faster path scan help a Blood server?
 
-[#141](https://github.com/davidfowl/http11/issues/141) compares the scalar
+[#141](https://github.com/davidfowl/wirelab/issues/141) compares the scalar
 [request-target validator](../../../src/blood/target.blood) at
-[df42ae0](https://github.com/davidfowl/http11/commit/df42ae043f71461bfa54ee515af94118739b4809)
+[fec3aeb](https://github.com/davidfowl/wirelab/commit/fec3aebe3c2d8d1b248422d3e948253661d334c2)
 with two variants applied to temporary workspaces. This page covers
 [prefix search](candidate.patch). The [membership follow-up](results/membership/README.md)
 compares one ordinary byte at a time, including short-path and early-escape

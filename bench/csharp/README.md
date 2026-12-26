@@ -24,7 +24,7 @@ The [first comparison](../LIBRARY.md) showed a large gap between C# and the othe
 
 ## What changed?
 
-The [original reader](https://github.com/davidfowl/http11/blob/0f737dd/src/csharp/Wire.cs) allocated a string builder and checked the input buffer through an asynchronous call on every byte. The [new reader](../../src/csharp/Wire.cs) searches for the first delimiter or forbidden octet using a set derived from the verified classification table. For a complete valid line it decodes one span directly. For a miss it keeps the cursor in place and runs the byte loop. The [field parser](../../src/csharp/Server.cs) trims only spaces and tabs from a span before creating the value string.
+The [original reader](https://github.com/davidfowl/wirelab/blob/0f737dd/src/csharp/Wire.cs) allocated a string builder and checked the input buffer through an asynchronous call on every byte. The [new reader](../../src/csharp/Wire.cs) searches for the first delimiter or forbidden octet using a set derived from the verified classification table. For a complete valid line it decodes one span directly. For a miss it keeps the cursor in place and runs the byte loop. The [field parser](../../src/csharp/Server.cs) trims only spaces and tabs from a span before creating the value string.
 
 The two changes were measured together. We kept the limits, field validation and phase deadlines. The [proof and negative controls](../../evidence/LINES.md#can-the-c-reader-skip-the-byte-loop) explain why finding any CRLF somewhere in the buffer would be insufficient.
 
@@ -141,7 +141,7 @@ The buffered handler receives an array it can retain. The [streaming handler](..
 
 ## Cost of checking for cancellation after a read
 
-[Issue #19](https://github.com/davidfowl/http11/issues/19) added checks before dispatching a buffered request and before publishing the result of a pulled read. We compared 1e46568 (A) with c1c3f12 (B) using the same [request probe](RequestProbe.cs). [Raw measurements](request-cancellation.csv) cover twelve processes on Linux x86-64 with a four-CPU quota and .NET SDK 11.0.101.
+[Issue #19](https://github.com/davidfowl/wirelab/issues/19) added checks before dispatching a buffered request and before publishing the result of a pulled read. We compared 1e46568 (A) with c1c3f12 (B) using the same [request probe](RequestProbe.cs). [Raw measurements](request-cancellation.csv) cover twelve processes on Linux x86-64 with a four-CPU quota and .NET SDK 11.0.101.
 
 **Fixed-length 64 KiB requests used more CPU in the new streaming reader in all six pairs.** Managed allocation stayed at 1,264 bytes per request in that case. For a buffered request of the same size it stayed at 66,928 bytes. The check is a small source change. The size of the CPU difference warrants a separate comparison with identical binaries, normal tiering and measurements of generated machine code.
 
@@ -176,7 +176,7 @@ done
 ```
 ## Cost of the elapsed-time check
 
-[Issue #22](https://github.com/davidfowl/http11/issues/22) adds a monotonic sample alongside the cancellation signal. The [rule and evidence](../../spec/TEARDOWN.md#can-the-last-byte-be-too-late-before-the-timer-fires) explain why the signal alone is insufficient. We used the [same protocol as #19](#cost-of-checking-for-cancellation-after-a-read), substituting e33088d for A and b0b11ad for B in both loops. The new baseline already includes #19.
+[Issue #22](https://github.com/davidfowl/wirelab/issues/22) adds a monotonic sample alongside the cancellation signal. The [rule and evidence](../../spec/TEARDOWN.md#can-the-last-byte-be-too-late-before-the-timer-fires) explain why the signal alone is insufficient. We used the [same protocol as #19](#cost-of-checking-for-cancellation-after-a-read), substituting e33088d for A and b0b11ad for B in both loops. The new baseline already includes #19.
 
 [Raw results](request-clock.csv) cover six pairs on Linux x86-64, .NET SDK 11.0.101, tiered compilation disabled and four CPUs of quota. CPU is the median of six process medians in milliseconds per 256 MiB trial. The final two columns report median managed bytes allocated per request across the 30 trials, rounded to a byte.
 

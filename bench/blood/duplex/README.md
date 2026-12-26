@@ -26,7 +26,7 @@ On Linux the driver also reduces the child process limit to 64. Blood then expos
 
 ## Four paired trials
 
-[Raw measurements](results.csv) on Linux with four CPUs of quota, build [dc727d4](https://github.com/davidfowl/http11/commit/dc727d4). Each row below summarizes four fresh processes with 128 measured requests each.
+[Raw measurements](results.csv) on Linux with four CPUs of quota, build [8bdf43c](https://github.com/davidfowl/wirelab/commit/8bdf43c). Each row below summarizes four fresh processes with 128 measured requests each.
 
 | Other worker | Median server CPU µs/POST (range) | Median elapsed µs/POST | Median final RSS KiB |
 |---|---:|---:|---:|

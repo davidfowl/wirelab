@@ -12,6 +12,14 @@ from .capture import ALL, HERE, PROJECT, digest, text
 from .samples import read
 
 
+# Keep the recorded runs immutable. Link to the corresponding WireLab commit.
+SOURCE_LINKS = {
+    "c8d92264c09411f765db1bcbdaad7e857be25c05": "3f14bd89b22b9862d0e3dedd13c80c62cc467a6b",
+    "154b661fa26a771f9b7035886eaf92e0d7a3b3b1": "d5bd19913ec6c4c48d79dc1f0f06f72ce397e3a4",
+    "c9c125ffb9c6accdf367bc50809ac8ed4d8b90b4": "78b71f312943a19367e6e04e017676f0acc30333",
+}
+
+
 def validate(record):
     if record["version"] != 1 or record["status"] not in {"complete", "failed", "running"}:
         raise ValueError("unexpected capture format")
@@ -133,9 +141,10 @@ def render(root=HERE):
         lines.append(f"| [{name}]({filename}) | {dims['lanes']} | {dims['warmup']:,} | {dims['trials']} | "
                      + " | ".join(rates) + " |")
         commit = record["source"] or record["recorded"]
+        commit = SOURCE_LINKS.get(commit, commit)
         role = "Source" if record["source"] else "Recorded in"
         details += [f"## {name}", "",
-                    f"{role} [{commit[:7]}](https://github.com/davidfowl/http11/commit/{commit}) · "
+                    f"{role} [{commit[:7]}](https://github.com/davidfowl/wirelab/commit/{commit}) · "
                     f"[Metadata]({manifest}) · [Trials]({filename}) · {dims['requests']:,} measured GETs per trial", "",
                     "| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |",
                     "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]

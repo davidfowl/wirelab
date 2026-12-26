@@ -2,7 +2,7 @@
 
 A listener polls at 100 ms. The worker finished a reply at 30 ms and began
 waiting again. A queued client needs its slot. At 1,500 ticks per second the
-two samples are 45 and 150 ticks. [The previous conversion](https://github.com/davidfowl/http11/blob/9f07f5f/src/csharp/IdleSlots.cs)
+two samples are 45 and 150 ticks. [The previous conversion](https://github.com/davidfowl/wirelab/blob/1cb40e6/src/csharp/IdleSlots.cs)
 divided each by `1500 / 1000 = 1` and retired the reader after only **70 ms**.
 
 ## Local rule
@@ -24,7 +24,7 @@ a close. The listener still checks capacity, queue pressure and the reader.
 ## Reproduce #172
 
 From the repository root with the pinned SDK, Lean and Git history through
-9f07f5f, run
+1cb40e6, run
 
 ```sh
 source env.sh
@@ -39,7 +39,7 @@ python -m tests.server.admission.busy_gap.control --keep "$(mktemp -d)/capture"
 
 [The listener replay](schedule.py) substitutes a scripted socket and a
 manual timer. Two builds run the [same 15 schedules](Schedule.cs.in). Only
-the first restores IdleSlots.cs from 9f07f5f and expects the original failures.
+the first restores IdleSlots.cs from 1cb40e6 and expects the original failures.
 
 | Input with a single slot | Previous behavior | Corrected behavior |
 | --- | --- | --- |
@@ -84,19 +84,19 @@ real sockets and must reject a private build polling after 10 ms.
 
 Reviewer `review139` reproduced the nine Lean results, sample matrix,
 both listener suites, the 1,001 Hz control and both private trace builds
-at fc73d30. One loaded run at that revision failed setup in
+at aaca401. One loaded run at that revision failed setup in
 `shutdown.olderFixed.expire` because setup consumed the deadline separation.
 An isolated repeat passed all 3,908 .NET server schedules, as did the
-combined builds at a487342 and f7c8f4d.
+combined builds at a468145 and 73657ee.
 
-At f7c8f4d the unchanged busy test saw EOF for client 87 on follow-up 5
+At 73657ee the unchanged busy test saw EOF for client 87 on follow-up 5
 after a 72.34 ms pause, 327.14 ms between attempts. The isolated repeat
 lost client 5 on follow-up 34 after a 230.53 ms pause, 238.15 ms between
-attempts. Both remain failures under [#4](https://github.com/davidfowl/http11/issues/4).
+attempts. Both remain failures under [#4](https://github.com/davidfowl/wirelab/issues/4).
 Neither recorded worker events. The Linux system clock uses the same
 absolute nanoseconds divided by one million in both implementations.
 
-A separate `python -m tests.library.busy_progress` capture at 82d8ecb
+A separate `python -m tests.library.busy_progress` capture at 39b4915
 and its replay completed 5,248 replies in each of four workloads. In
 the observed whole-request workload, the longest client pause was
 114.136 ms. The waiter took 1,282.025 ms, with 1,277.369 ms before accept

@@ -1,6 +1,6 @@
 ---
 name: Research finding
-about: Capture an observation another contributor can reproduce and resolve
+about: Record a reproducible observation from an experiment
 title: ""
 labels: unexpected-finding
 ---

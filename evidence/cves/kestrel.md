@@ -1,6 +1,6 @@
 # Which Kestrel and h11 CVEs would our servers have met?
 
-Part of [#73](https://github.com/davidfowl/http11/issues/73) and [#7](https://github.com/davidfowl/http11/issues/7). The [case ledger](../CASES.md) holds the 24 records we track. This file is a wider list. It adds nothing to the 24.
+Part of [#73](https://github.com/davidfowl/wirelab/issues/73) and [#7](https://github.com/davidfowl/wirelab/issues/7). The [case ledger](../CASES.md) holds the 24 records we track. This file is a wider list. It adds nothing to the 24.
 
 The list has **7 records**: 6 for Kestrel and 1 for h11. **5 apply** to a server like ours, fully or partly. 1 does not. 1 cannot be judged, because I do not know its cause. 3 are already among the 24. **None of the rows that apply is without a test**, so this screen opened no issue.
 

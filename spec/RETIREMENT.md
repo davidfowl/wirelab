@@ -2,7 +2,7 @@
 
 A caller sends a request. The write fails. Closing the stream also fails. Which exception reaches the caller?
 
-In [the previous C# client](https://github.com/davidfowl/http11/blob/c43589e/src/csharp/ClientConnection.cs), the answer was the **close failure**. A throw from the asynchronous `finally` replaced the first exception. Even a complete 204 response could disappear this way. Counting sent bytes, callbacks and open connections missed this distinction.
+In [the previous C# client](https://github.com/davidfowl/wirelab/blob/c43589e/src/csharp/ClientConnection.cs), the answer was the **close failure**. A throw from the asynchronous `finally` replaced the first exception. Even a complete 204 response could disappear this way. Counting sent bytes, callbacks and open connections missed this distinction.
 
 ## The same cleanup under five different outcomes
 

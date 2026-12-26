@@ -12,7 +12,7 @@
 | 8 | Reset in the middle of an upload or a download |
 | 16 | Upload 4 MiB each at the same moment, half of them in chunks, 64 MiB against a 32 MiB budget |
 
-Each lane has a worker, so a slow reply never means waiting for a free one. [The limits](https://github.com/davidfowl/http11/issues/42) were posted before the long run. One of them changed after the first trials, and the issue says why.
+Each lane has a worker, so a slow reply never means waiting for a free one. [The limits](https://github.com/davidfowl/wirelab/issues/42) were posted before the long run. One of them changed after the first trials, and the issue says why.
 
 ## Ten minutes each at e4979c5
 
@@ -34,7 +34,7 @@ Each lane has a worker, so a slow reply never means waiting for a free one. [The
 
 The posted limit allowed no extra thread, and this run met it. In later runs the .NET thread pool grew by one by itself, so the driver now allows C# four. #40 changed the C# library after this run. Twelve shorter periods on both builds settled at the same 83.5 to 83.7 MiB.
 
-## Again at 5829569
+## Again at ed39e85
 
 The listeners changed after that run, so we repeated it. They now [close idle connections for waiting clients](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot), and the drain after a reply has [no byte limit](../../spec/TEARDOWN.md#why-is-there-no-byte-limit).
 
@@ -46,7 +46,7 @@ The listeners changed after that run, so we repeated it. They now [close idle co
 | Peak RSS | 161 MiB | 57 MiB |
 | Quiet RSS, highest in the first and second half | 88.6, 89.3 MiB | 25.3, 25.8 MiB |
 
-Both kept every limit above. [Raw samples](results-5829569.csv). A Rattle compiler build used about two of the four CPUs throughout, so do not compare the counts with the first run. Every lane has its own worker here, so this run never needed to close an idle connection. The [idle slot test](../../tests/library/idle_slots.py) covers that.
+Both kept every limit above. [Raw samples](results-ed39e85.csv). A Rattle compiler build used about two of the four CPUs throughout, so do not compare the counts with the first run. Every lane has its own worker here, so this run never needed to close an idle connection. The [idle slot test](../../tests/library/idle_slots.py) covers that.
 
 ```sh
 source env.sh
@@ -56,4 +56,4 @@ python -m bench.soak.run
 python evidence/check-soak.py
 ```
 
-The last command makes four leaking builds and runs five short periods on each. It discards the first two, because C# takes about a minute of traffic to reach its steady memory. Three C# builds lose a budget byte per upload, keep sockets open or keep 4 KiB per connection. One Blood build loses budget bytes. Each must miss the limit we expect. One of these runs found [a lost connection slot](https://github.com/davidfowl/http11/issues/43) in the C# library itself.
+The last command makes four leaking builds and runs five short periods on each. It discards the first two, because C# takes about a minute of traffic to reach its steady memory. Three C# builds lose a budget byte per upload, keep sockets open or keep 4 KiB per connection. One Blood build loses budget bytes. Each must miss the limit we expect. One of these runs found [a lost connection slot](https://github.com/davidfowl/wirelab/issues/43) in the C# library itself.

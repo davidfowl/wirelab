@@ -23,7 +23,7 @@ The selected cases reflect prior interest. No incidence rate, prevention rate, r
 
 ## Reproducible live demonstration
 
-From /workspace/http11, use `source env.sh` first.
+Run `source env.sh` from the repository root first.
 
 1. Run `python evidence/control.py`. Lean accepts the original and rejects ten temporary changes. An eight-byte budget with costs five and four is an example of the missing-debit failure. A cost of exactly eight distinguishes the strict comparison from the contract. In a third change an error marks draining successful. Two more substitute Host for absolute authority and allow non-OPTIONS asterisk targets. Three more retain a conflicting Host, undercharge a section terminator and omit a field debit. Two [trailer controls](../spec/TRAILERS.md) reverse the fields or expose them before the LF.
 2. Run `./evidence/check-antt.sh`. The standalone event model uses Rattle's AnTT checker. Compare valid trailer completion with EOF. A second control accepts a duplicate Host. A third fails to debit the connection budget across batches. Two others ignore repeated chunked or conflicting lengths. Each mutation must break its named theorem. No native Rattle program proof follows from checking these events.

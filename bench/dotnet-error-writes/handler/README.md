@@ -1,8 +1,8 @@
-[Error writes](../README.md) / [#170](https://github.com/davidfowl/http11/issues/170)
+[Error writes](../README.md) / [#170](https://github.com/davidfowl/wirelab/issues/170)
 
 # Does the handler slowdown repeat?
 
-**The allocation saving repeated. The earlier CPU result changed direction.** A handler throws before committing a response. At the time of this measurement the public server serialized an empty 500 via strings. The [private build](https://github.com/davidfowl/http11/blob/728b2b9/bench/dotnet-error-writes/ErrorWriter.cs.in) wrote UTF-8 directly into the connection buffer. After [#176](https://github.com/davidfowl/http11/issues/176), the same driver uses the shipping byte writer and reconstructs the old calls for the stock comparison. Both [check the response](../Exchange.cs) on every operation.
+**The allocation saving repeated. The earlier CPU result changed direction.** A handler throws before committing a response. At the time of this measurement the public server serialized an empty 500 via strings. The [private build](https://github.com/davidfowl/wirelab/blob/c361d0f/bench/dotnet-error-writes/ErrorWriter.cs.in) wrote UTF-8 directly into the connection buffer. After [#176](https://github.com/davidfowl/wirelab/issues/176), the same driver uses the shipping byte writer and reconstructs the old calls for the stock comparison. Both [check the response](../Exchange.cs) on every operation.
 
 The [earlier run](../README.md#measurements) found the private handler slower on both CPU and elapsed time in six of eight tiered pairs. Median paired changes were +38.3% and +45.0%. Here the corresponding count was three. The old and new samples use different drivers. Keep both results.
 
@@ -48,7 +48,7 @@ Both pairs saved **504 managed bytes**. The synchronous driver thread in the pro
 
 ## Replay
 
-The [raw process rows](results/windows.jsonl), [build hashes](results/builds.json) and [host settings](results/host.json) are from [728b2b9](https://github.com/davidfowl/http11/commit/728b2b9) on a shared Linux AMD EPYC 9V74 host, SDK 11.0.101 and runtime 11.0.1. The capture reused the original project with only the driver and exchange in each temporary benchmark source directory. The parent project now explicitly selects those files, so a direct build also excludes the other entry points.
+The [raw process rows](results/windows.jsonl), [build hashes](results/builds.json) and [host settings](results/host.json) are from [c361d0f](https://github.com/davidfowl/wirelab/commit/c361d0f) on a shared Linux AMD EPYC 9V74 host, SDK 11.0.101 and runtime 11.0.1. The capture reused the original project with only the driver and exchange in each temporary benchmark source directory. The parent project now explicitly selects those files, so a direct build also excludes the other entry points.
 
 From the repository root, run the following commands to check saved evidence, then make a new capture on an available CPU.
 
@@ -62,4 +62,4 @@ DOTNET_PROCESSOR_COUNT=2 taskset -c 2 python capture.py "$out/results"
 python compare.py "$out/results"
 ```
 
-At 412c7c2 reviewer `err_lifetime` replayed all four tests and recomputed the paired results with exact rational arithmetic from a fresh archive. That checks the published numbers. A fresh machine can give different timings. The workload includes exception handling and byte validation on one in-memory exchange per connection. Socket throughput, persistent connections, tail latency and the original [small-response comparison](https://github.com/davidfowl/http11/issues/5) remain separate questions. See the [writer proof](../../../verification/error_writer) for the current connection to the shipped code.
+At 85b7cd0 reviewer `err_lifetime` replayed all four tests and recomputed the paired results with exact rational arithmetic from a fresh archive. That checks the published numbers. A fresh machine can give different timings. The workload includes exception handling and byte validation on one in-memory exchange per connection. Socket throughput, persistent connections, tail latency and the original [small-response comparison](https://github.com/davidfowl/wirelab/issues/5) remain separate questions. See the [writer proof](../../../verification/error_writer) for the current connection to the shipped code.

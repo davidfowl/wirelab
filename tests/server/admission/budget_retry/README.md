@@ -1,10 +1,10 @@
 # Can a buffered upload fit and still get refused?
 
-[#156](https://github.com/davidfowl/http11/issues/156) checks a local policy under [#4](https://github.com/davidfowl/http11/issues/4). When another connection wins a reservation, [TryReserve](../../../../src/csharp/RequestBodyBudget.cs) must reconsider the observed balance. A refusal requires an observed shortage. A byte sum alone cannot tell whether a refusal was justified.
+[#156](https://github.com/davidfowl/wirelab/issues/156) checks a local policy under [#4](https://github.com/davidfowl/wirelab/issues/4). When another connection wins a reservation, [TryReserve](../../../../src/csharp/RequestBodyBudget.cs) must reconsider the observed balance. A refusal requires an observed shortage. A byte sum alone cannot tell whether a refusal was justified.
 
 ## Reproduce
 
-Run from the repository root using the project tools, .NET SDK 11.0.101, Lean 4.19 and the pinned TLC jar. The [recorded rows](results.jsonl) use server source at 09ed54e. Start with offline replay, then rebuild in disposable directories. The scripts never edit the server checkout. The gate and legacy checks need loopback. This host denied network namespaces, so the gate used ephemeral ports directly.
+Run from the repository root using the project tools, .NET SDK 11.0.101, Lean 4.19 and the pinned TLC jar. The [recorded rows](results.jsonl) use server source at e9c11ba. Start with offline replay, then rebuild in disposable directories. The scripts never edit the server checkout. The gate and legacy checks need loopback. This host denied network namespaces, so the gate used ephemeral ports directly.
 
 ```sh
 source env.sh
@@ -49,9 +49,9 @@ Each 100 is followed by the expected body at the handler, a final 200 with body 
 
 ## Independent replay
 
-Reviewer `replay151` rebuilt 6b51708 in a separate checkout. All ten rows matched byte for byte, including hashes. Five unit tests, Lean and TLC reproduced. Replay rejected 841 changed wire values and 38 deleted events. Consistently swapping the retry and stale library hashes escaped replay. The separate file comparison above catches that swap when the original is trusted. The IL inspector was added after that review.
+Reviewer `replay151` rebuilt 8820fc4 in a separate checkout. All ten rows matched byte for byte, including hashes. Five unit tests, Lean and TLC reproduced. Replay rejected 841 changed wire values and 38 deleted events. Consistently swapping the retry and stale library hashes escaped replay. The separate file comparison above catches that swap when the original is trusted. The IL inspector was added after that review.
 
-At [8ece3e1](https://github.com/davidfowl/http11/commit/8ece3e1), reviewer
+At [20d1e5e](https://github.com/davidfowl/wirelab/commit/20d1e5e), reviewer
 `review139` independently reproduced the five replay tests, Lean, all ten
 TLC outcomes and the IL check. The inspector matched 46 bytes and rejected
 immediate refusal at `IL_001E`. It would miss a caller bypassing the method

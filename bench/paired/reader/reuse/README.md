@@ -34,10 +34,10 @@ Every request has three lines including the final empty line. Reuse is (backed â
 | Reflection, split, ReadLineBytes | 49,152 | 16,020 | 9,399 | 16,013 | 10,611 | 4,268 |
 | Reflection, split, RequestLine | 49,152 | 32,125 | 179 | 32,118 | 19,440 | 19,313 |
 
-On [the merged server](merged/builds.json) at 5c2e576 the
+On [the merged server](merged/builds.json) at 97a7b5a the
 [third capture](merged/waves.jsonl.gz) measured 37.2% reuse in the
 eight-lane split line reader. The [fourth capture](reflection/waves.jsonl.gz)
-used [read-only reflection](reflection/builds.json) at 7b95e00 and measured
+used [read-only reflection](reflection/builds.json) at a4a5615 and measured
 41.3%. With one lane the four percentages were 86.5, 88.2, 88.9 and 87.0.
 The first read goes through Fill before RequestLine calls ReadLineBytes.
 Reading a partial field can require another Fill inside ReadLineBytes.
@@ -99,7 +99,7 @@ also checks the first twelve recorded observations per method in the first
 pair of each schedule against that model. The runtime, private field
 layout, probe and capture remain trusted.
 
-Reviewer replay151 reproduced the first capture analysis at 86ee355 and
+Reviewer replay151 reproduced the first capture analysis at d660785 and
 matched all four hashes in fresh split trials. Removing three Fill calls
 still passed the original isolated counts. Replay now checks that the
 initial reads plus the nested line suspensions fit within the Fill count.

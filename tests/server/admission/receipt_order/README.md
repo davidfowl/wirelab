@@ -1,4 +1,4 @@
-[Connection progress](../../../../spec/CONNECTIONS.md) / [#173](https://github.com/davidfowl/http11/issues/173)
+[Connection progress](../../../../spec/CONNECTIONS.md) / [#173](https://github.com/davidfowl/wirelab/issues/173)
 
 # Had the client verified the reply when the server retired the connection?
 
@@ -39,7 +39,7 @@ This left 5,209 verified replies, one expected EOF and 38 unattempted requests. 
 
 ## Original workload
 
-Each launch used 128 clients, 40 follow-ups each, 30 ms requested pauses after the immediate first follow-up and one waiter. Split writes send the next GET's first byte with the preceding request. The split attempt marker starts the suffix. Four launches per row, with write order reversed in alternating pairs. All 83,968 incumbent replies and all 16 waiter replies verified. **No natural loss occurred in these runs.** The [earlier 37 EOFs](../receive_stamps) and [sleep measurements](../sleep_return) came from other connections without these worker records. Their causes remain open in [#4](https://github.com/davidfowl/http11/issues/4).
+Each launch used 128 clients, 40 follow-ups each, 30 ms requested pauses after the immediate first follow-up and one waiter. Split writes send the next GET's first byte with the preceding request. The split attempt marker starts the suffix. Four launches per row, with write order reversed in alternating pairs. All 83,968 incumbent replies and all 16 waiter replies verified. **No natural loss occurred in these runs.** The [earlier 37 EOFs](../receive_stamps) and [sleep measurements](../sleep_return) came from other connections without these worker records. Their causes remain open in [#4](https://github.com/davidfowl/wirelab/issues/4).
 
 | Capture | Writes | p99 pause / reply ms | Waiter total ms | Start to accept ms | Accept to verified ms | Client / server CPU ms | Allocated / peak RSS MB |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -52,7 +52,7 @@ Columns are separate medians of launch values. Start to accept includes client s
 
 ## Reproduce
 
-Linux x86-64, .NET SDK 11.0.101, Lean 4.19.0 and Python 3.12. The [first build](results/builds.json) used the sources at 67d62e2, the [integration build](results/integration/builds.json) at 7714a42 and the [delayed build](results/delayed-builds.json) used the same server sources. Each temporary build had different hashes. Run from the repository root.
+Linux x86-64, .NET SDK 11.0.101, Lean 4.19.0 and Python 3.12. The [first build](results/builds.json) used the sources at 097c225, the [integration build](results/integration/builds.json) at ca8a16a and the [delayed build](results/delayed-builds.json) used the same server sources. Each temporary build had different hashes. Run from the repository root.
 
 ```sh
 source env.sh
@@ -68,4 +68,4 @@ python -m "$pkg.delayed" --replay "$work/late"
 
 Choose available CPUs. If namespaces are unavailable, coordinate exclusive use of port 18096 and omit the launcher. Both captures here used the shared port lock. Busy replay exits nonzero on losses or incomplete evidence. Delayed replay requires exactly the selected loss. Both raw busy replays agreed byte for byte with their repeats. The repository retains the control logs, the two selected socket histories for the deliberate loss and summaries for ordinary busy traffic. Keep the capture directories to replay every exchange.
 
-Reviewer `observer_review` independently replayed both original controls and all eight original summaries at cd2fdbe. At 7714a42 the reviewer also reproduced the delayed control, the 74,542 ns difference and four tests. This review used the saved data.
+Reviewer `observer_review` independently replayed both original controls and all eight original summaries at b1b07a3. At ca8a16a the reviewer also reproduced the delayed control, the 74,542 ns difference and four tests. This review used the saved data.

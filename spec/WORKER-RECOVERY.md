@@ -2,7 +2,7 @@
 
 **A live process can still have a smaller worker pool than the host asked for.** In a four-worker test, we let one worker retire silently. Four new TCP connections succeeded. Only three clients could begin uploading. The fourth received permission as soon as another finished. A probe that serves one client at a time would miss the loss.
 
-This is local availability policy for [#47](https://github.com/davidfowl/http11/issues/47). [RFC 9112 §8](https://www.rfc-editor.org/rfc/rfc9112#section-8) defines what an incomplete response means on the wire. It does not require a particular worker model or restart strategy. We want the host to distinguish three cases.
+This is local availability policy for [#47](https://github.com/davidfowl/wirelab/issues/47). [RFC 9112 §8](https://www.rfc-editor.org/rfc/rfc9112#section-8) defines what an incomplete response means on the wire. It does not require a particular worker model or restart strategy. We want the host to distinguish three cases.
 
 | What happened | Evidence the host should require | Recovery |
 |---|---|---|
@@ -37,7 +37,7 @@ For a negative control the driver changes just the test copy of each graceful li
 
 [The exchange](../src/rattle/src/lib.rs) propagates a producer error before finishing the response. Dropping the reservation returns the debit. A panic has different semantics. The pinned [panic implementation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/panic.rt#L71-L77) cannot catch an unwind. [The runtime](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/rt.rt#L31-L49) reports the panic and aborts. [Linux thread creation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/runtime/src/thread.rt#L27-L29) places all workers in one thread group. The test checks the observed Linux x64 signal separately from the presence of a panic diagnostic.
 
-The [idle-slot change](https://github.com/davidfowl/http11/commit/025878a) added a slot argument to the call into the server and made the old source mutation stop matching. The control now retires worker zero **after it returns its slot**. Retiring earlier could also leak the slot and give us a second explanation for the missing grant. At [7e32914](https://github.com/davidfowl/http11/commit/7e32914) the native worker restart and both four-grant waves passed. In the altered build only three grants arrived before the first client finished. The fourth arrived on release. The spare worker can replace an idle connection, but every admitted upload in this test is busy.
+The [idle-slot change](https://github.com/davidfowl/wirelab/commit/04b6e15) added a slot argument to the call into the server and made the old source mutation stop matching. The control now retires worker zero **after it returns its slot**. Retiring earlier could also leak the slot and give us a second explanation for the missing grant. At [9e4358f](https://github.com/davidfowl/wirelab/commit/9e4358f) the native worker restart and both four-grant waves passed. In the altered build only three grants arrived before the first client finished. The fourth arrived on release. The spare worker can replace an idle connection, but every admitted upload in this test is busy.
 
 ## Reproduce
 
@@ -54,7 +54,7 @@ By default the driver queries Bazel for the action graph and reads dependencies 
 
 ## Results and limits
 
-At [7b202a5](https://github.com/davidfowl/http11/commit/7b202a5) on Linux x64, the parent saw an exit code of 101 and an assertion diagnostic from Blood. Native Rattle emitted the panic marker and terminated with SIGILL (Python return code −4). The test checks both observations to distinguish these cases from startup failure or an unrelated signal.
+At [7b202a5](https://github.com/davidfowl/wirelab/commit/7b202a5) on Linux x64, the parent saw an exit code of 101 and an assertion diagnostic from Blood. Native Rattle emitted the panic marker and terminated with SIGILL (Python return code −4). The test checks both observations to distinguish these cases from startup failure or an unrelated signal.
 
 | Probe | Same-port restart | Simultaneous grants after producer failures | Worker-zero control |
 |---|---|---:|---|
@@ -66,8 +66,8 @@ At [7b202a5](https://github.com/davidfowl/http11/commit/7b202a5) on Linux x64, t
 | Blood | `1c30e92b22a3f35488aa01ce5b5af0a8c3ed2b19fa27b4ebf8a6afb121945b6d` | `3f5d77ad5ec8ab140476c04bca59ca2ca82aa9a05f647b4b86cdcc9b98b05af6` |
 | Native Rattle | `e6d4b54513335a935956a16868729f2c2b81e24ce7576a17bcf0caa018a03c83` | `4971b3c0ce47da59d8147531375b2a84cdbb7b905b3793f3e7a087197f5fc63a` |
 
-Reviewer `root` independently replayed the four binaries with the driver from that revision. Blood reported 0.0.19 (#5e13f0cd). Its release tag v0.0.19 resolves to the [comparison pin](../evidence/sources.lock). The native Rattle compiler matched the [pinned SHA-256](../scripts/setup-toolchains.sh). That build reused an audited Bazel action graph and previously built native dependencies. The clean build remains open in [#13](https://github.com/davidfowl/http11/issues/13).
+Reviewer `root` independently replayed the four binaries with the driver from that revision. Blood reported 0.0.19 (#5e13f0cd). Its release tag v0.0.19 resolves to the [comparison pin](../evidence/sources.lock). The native Rattle compiler matched the [pinned SHA-256](../scripts/setup-toolchains.sh). That build reused an audited Bazel action graph and previously built native dependencies. The clean build remains open in [#14](https://github.com/davidfowl/wirelab/issues/14).
 
 To check the cited source lines, run `python evidence/check-citations.py --rattle ../.tools/rattle` after [fetching the comparison trees](../comparison/README.md#production-server-sources). In a sparse checkout the two Blood runtime files lie outside the HTTP directory. Git can fetch those individual blobs on demand. A locally deleted file within the checkout still fails the check.
 
-The test parent performs a single supervised restart. The libraries themselves have no process supervisor. Only the deliberately altered listeners lost a worker silently. A blocked callback could also reduce observed capacity, so a shortfall in a deployed service needs diagnosis. We did not exercise crash loops, multiple replicas, process-wide memory exhaustion, loss of already committed requests on process death, or [cross-version rollback under traffic](https://github.com/davidfowl/http11/issues/44). The checks establish a finite recovery example. They cannot establish general liveness or authorize deployment.
+The test parent performs a single supervised restart. The libraries themselves have no process supervisor. Only the deliberately altered listeners lost a worker silently. A blocked callback could also reduce observed capacity, so a shortfall in a deployed service needs diagnosis. We did not exercise crash loops, multiple replicas, process-wide memory exhaustion, loss of already committed requests on process death, or [cross-version rollback under traffic](https://github.com/davidfowl/wirelab/issues/44). The checks establish a finite recovery example. They cannot establish general liveness or authorize deployment.

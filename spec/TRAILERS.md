@@ -65,7 +65,7 @@ table, `\t` represents a tab. The last five cases announce `Trailer: X-Note`.
 | `begin` | `X-Note:end` | yes | Giving the initial field precedence |
 | `end` | `X-Note:begin` | absent | Searching both collections for a match |
 
-The [original Blood reader](https://github.com/davidfowl/http11/blob/57a03e7/src/blood/request.blood#L139-L160)
+The [original Blood reader](https://github.com/davidfowl/wirelab/blob/57a03e7/src/blood/request.blood#L139-L160)
 lowercased names in the fixture buffer but copied the wire spelling into
 the public request. Rebuilding that reader with the new handler reproduced
 the missing signal in row four. The [fix](../src/blood/request.blood)

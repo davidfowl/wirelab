@@ -84,7 +84,7 @@ different workload. No thresholds were changed. Across the three runs
 251,184 replies were verified. The 33 EOFs and 687 unattempted requests
 keep the busy-client gate open.
 
-On [the merged build](merged.json) at 6fc4af6, five of 16 launches failed.
+On [the merged build](merged.json) at ad86156, five of 16 launches failed.
 [The summaries](merged.jsonl) matched raw replay byte for byte. Both
 commands exited 1. Sixteen of the 17 lost requests started after the
 send shutdown marker. In launch `3-observed-tx`, client 21 started its
@@ -132,7 +132,7 @@ successor when one exists. Missing, duplicate or unexpected IDs invalidate
 the timing evidence.
 
 Reviewer replay151 reproduced the repeat summaries byte for byte from the
-raw data at 237a814. The reviewer found that moving a split G past the
+raw data at 7b6ed41. The reviewer found that moving a split G past the
 successor reply escaped replay. Both raw captures replayed with the
 tighter bound without changing any measured interval or loss. A summary
 can also omit crossing witnesses if its counters are rewritten. The

@@ -1,4 +1,4 @@
-[Buffered admission](../../../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) / [#169](https://github.com/davidfowl/http11/issues/169)
+[Buffered admission](../../../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) / [#169](https://github.com/davidfowl/wirelab/issues/169)
 
 # Whose bytes can a stopped server return?
 
@@ -35,21 +35,21 @@ The chunked request reserves its configured three-byte maximum. Both original up
 
 ## Repair the release check
 
-At 8204f85 the [budget checker](../../../../evidence/check-body-budget.py) stopped after three controls. It expected one assignment to PendingApplication in Application.cs. Both the handler and the continuation after Early Hints now publish a task. The checker locates the operation and its own wait before changing that assignment. It builds each variant separately. The budget suite misses a forgotten continuation. The existing Early Hints suite rejects it with `Retained body released early`.
+At 959a7f9 the [budget checker](../../../../evidence/check-body-budget.py) stopped after three controls. It expected one assignment to PendingApplication in Application.cs. Both the handler and the continuation after Early Hints now publish a task. The checker locates the operation and its own wait before changing that assignment. It builds each variant separately. The budget suite misses a forgotten continuation. The existing Early Hints suite rejects it with `Retained body released early`.
 
-At 2ccad34 reviewer `replay151` independently reproduced the seven altered builds, the initial three-byte producer control and six trace tests. The reviewer pointed out that the generic load diagnostic covers several failures. The checker now requires an observed peak above the seven-byte load limit. The combined two-host producer schedule and adjacent one-byte test were added after review.
+At 7c28b1b reviewer `replay151` independently reproduced the seven altered builds, the initial three-byte producer control and six trace tests. The reviewer pointed out that the generic load diagnostic covers several failures. The checker now requires an observed peak above the seven-byte load limit. The combined two-host producer schedule and adjacent one-byte test were added after review.
 
 ## Independent integration checks
 
-At 77297cf reviewer `blood` reproduced nine Blood checks, seven altered
+At 8fceec7 reviewer `blood` reproduced nine Blood checks, seven altered
 builds and the two-host reset control. Two [fresh captures](blood-integration.json)
 matched each other. The event sequences matched [the earlier capture](blood.json),
 but the adapter hashes differed. The cause is unresolved. Replay checks
 hash syntax and consistency, without authenticating the executable.
 
 The .NET checker caught all seven changes. A stale debit reached 15 bytes
-against a limit of seven. Reviewer `review139` combined 77297cf with the
-#162 candidate c2e5652 in a disposable checkout and reproduced all seven
+against a limit of seven. Reviewer `review139` combined 8fceec7 with the
+#162 candidate a0f5699 in a disposable checkout and reproduced all seven
 controls, including a peak of 12. Both runs caught the two-byte grant after
 write completion. The reviewer also reproduced the Lean and TLC results.
 These observations concern charged bytes. They give no process memory bound.
