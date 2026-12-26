@@ -1,0 +1,4 @@
+build,text,read_fields,bounded_line,scan_line,parse_field,handle_field,calls_bounded_line,calls_scan_line,calls_parse_field,calls_handle_field
+before,576206,4572,586,0,6527,0,3,0,1,0
+direct,579079,5867,365,311,6527,0,2,1,1,0
+helper,577218,2076,413,330,0,7933,2,1,0,1
