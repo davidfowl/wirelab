@@ -487,8 +487,7 @@ sealed partial class Wire
                 {
                     committed = true;
                     Settle(ExchangeOutcome.Rejected);
-                    await Write(Start(505, true) + "Content-Type: text/plain\r\nContent-Length: 18\r\n\r\n" +
-                        (method == "HEAD" ? "" : "HTTP/1.1 required\n"));
+                    await WriteVersionError(method == "HEAD");
                     return;
                 }
                 // RFC 9112 Appendix C. Serve an HTTP/1.0 client by the rules it can
@@ -710,7 +709,7 @@ sealed partial class Wire
             }
             catch (Exception ex) when (ex is InvalidDataException or Rejection)
             {
-                if (!committed) await Write(Start(ex is Rejection r ? r.Status : 400, true) + "Content-Length: 0\r\n\r\n");
+                if (!committed) await WriteError(ex is Rejection r ? r.Status : 400);
                 return;
             }
             finally

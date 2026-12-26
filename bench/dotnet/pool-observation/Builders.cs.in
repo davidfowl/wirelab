@@ -1,0 +1,246 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+#if UNPOOLED
+using FillBuilder = System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder;
+#else
+using FillBuilder = System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder;
+#endif
+
+// Diagnostic builds only. Counters, locks, boxing and reflection change timing
+// and allocation. A repeated identity is evidence of reuse in this process.
+public static class ReaderStats
+{
+    internal static readonly Counts Fill = new(), ReadLineBytes = new(), RequestLine = new();
+
+    public static object Report() => new Dictionary<string, object>
+    {
+        [nameof(Fill)] = Fill.Snapshot(),
+        [nameof(ReadLineBytes)] = ReadLineBytes.Snapshot(),
+        [nameof(RequestLine)] = RequestLine.Snapshot()
+    };
+
+    internal sealed class Counts
+    {
+        // The table compares references and lets unpooled objects die.
+        internal readonly ConditionalWeakTable<object, object> Seen = new();
+        internal long calls, suspended, awaits, migrated, reused, reusedMigrated, errors;
+
+        internal object Snapshot()
+        {
+            lock (this) return new { calls, suspended, awaits, migrated, reused, reusedMigrated, errors };
+        }
+    }
+
+    static class Backing<TTask> where TTask : struct
+    {
+        internal static readonly FieldInfo Field =
+            typeof(TTask).GetField("_obj", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(typeof(TTask).FullName, "_obj");
+    }
+
+    // The stack builder and its suspended copy share this single record.
+    // SetResult can race the first Task getter in either direction. Both
+    // update the joint count under the same lock, before exposing completion
+    // or handing the ValueTask to the consumer that can recycle its box.
+    internal sealed class Call
+    {
+        readonly Counts counts;
+        readonly int entry = Environment.CurrentManagedThreadId;
+        bool suspended, inspected, reused, migrated;
+
+        internal Call(Counts counts)
+        {
+            this.counts = counts;
+            lock (counts) counts.calls++;
+        }
+
+        internal void Await()
+        {
+            lock (counts)
+            {
+                counts.awaits++;
+                if (!suspended) counts.suspended++;
+                suspended = true;
+            }
+        }
+
+        internal TTask Inspect<TTask>(TTask task) where TTask : struct
+        {
+            lock (counts)
+            {
+                if (!suspended || inspected) return task;
+                inspected = true;
+                var box = Backing<TTask>.Field.GetValue(task)
+                    ?? throw new InvalidOperationException("Suspended ValueTask has no backing object");
+                if (!counts.Seen.TryAdd(box, counts))
+                {
+                    reused = true;
+                    counts.reused++;
+                    if (migrated) counts.reusedMigrated++;
+                }
+                return task;
+            }
+        }
+
+        internal void Success()
+        {
+            if (entry == Environment.CurrentManagedThreadId) return;
+            lock (counts)
+            {
+                migrated = true;
+                counts.migrated++;
+                if (reused) counts.reusedMigrated++;
+            }
+        }
+
+        internal void Error()
+        {
+            lock (counts) counts.errors++;
+        }
+    }
+}
+
+public struct TraceFill
+{
+    FillBuilder inner;
+    ReaderStats.Call call;
+
+    public static TraceFill Create() => new()
+    {
+        inner = FillBuilder.Create(),
+        call = new(ReaderStats.Fill)
+    };
+
+    public ValueTask Task => call.Inspect(inner.Task);
+    public void Start<S>(ref S machine) where S : IAsyncStateMachine => inner.Start(ref machine);
+    public void SetStateMachine(IAsyncStateMachine machine) => inner.SetStateMachine(machine);
+
+    public void SetResult()
+    {
+        call.Success();
+        inner.SetResult();
+    }
+
+    public void SetException(Exception error)
+    {
+        call.Error();
+        inner.SetException(error);
+    }
+
+    public void AwaitOnCompleted<A, S>(ref A awaiter, ref S machine)
+        where A : INotifyCompletion where S : IAsyncStateMachine
+    {
+        call.Await();
+        inner.AwaitOnCompleted(ref awaiter, ref machine);
+    }
+
+    public void AwaitUnsafeOnCompleted<A, S>(ref A awaiter, ref S machine)
+        where A : ICriticalNotifyCompletion where S : IAsyncStateMachine
+    {
+        call.Await();
+        inner.AwaitUnsafeOnCompleted(ref awaiter, ref machine);
+    }
+}
+
+public struct TraceLine<T>
+{
+#if UNPOOLED
+    AsyncValueTaskMethodBuilder<T> inner;
+#else
+    PoolingAsyncValueTaskMethodBuilder<T> inner;
+#endif
+    ReaderStats.Call call;
+
+    public static TraceLine<T> Create() => new()
+    {
+#if UNPOOLED
+        inner = AsyncValueTaskMethodBuilder<T>.Create(),
+#else
+        inner = PoolingAsyncValueTaskMethodBuilder<T>.Create(),
+#endif
+        call = new(ReaderStats.ReadLineBytes)
+    };
+
+    public ValueTask<T> Task => call.Inspect(inner.Task);
+    public void Start<S>(ref S machine) where S : IAsyncStateMachine => inner.Start(ref machine);
+    public void SetStateMachine(IAsyncStateMachine machine) => inner.SetStateMachine(machine);
+
+    public void SetResult(T result)
+    {
+        call.Success();
+        inner.SetResult(result);
+    }
+
+    public void SetException(Exception error)
+    {
+        call.Error();
+        inner.SetException(error);
+    }
+
+    public void AwaitOnCompleted<A, S>(ref A awaiter, ref S machine)
+        where A : INotifyCompletion where S : IAsyncStateMachine
+    {
+        call.Await();
+        inner.AwaitOnCompleted(ref awaiter, ref machine);
+    }
+
+    public void AwaitUnsafeOnCompleted<A, S>(ref A awaiter, ref S machine)
+        where A : ICriticalNotifyCompletion where S : IAsyncStateMachine
+    {
+        call.Await();
+        inner.AwaitUnsafeOnCompleted(ref awaiter, ref machine);
+    }
+}
+
+public struct TraceRequest<T>
+{
+#if UNPOOLED
+    AsyncValueTaskMethodBuilder<T> inner;
+#else
+    PoolingAsyncValueTaskMethodBuilder<T> inner;
+#endif
+    ReaderStats.Call call;
+
+    public static TraceRequest<T> Create() => new()
+    {
+#if UNPOOLED
+        inner = AsyncValueTaskMethodBuilder<T>.Create(),
+#else
+        inner = PoolingAsyncValueTaskMethodBuilder<T>.Create(),
+#endif
+        call = new(ReaderStats.RequestLine)
+    };
+
+    public ValueTask<T> Task => call.Inspect(inner.Task);
+    public void Start<S>(ref S machine) where S : IAsyncStateMachine => inner.Start(ref machine);
+    public void SetStateMachine(IAsyncStateMachine machine) => inner.SetStateMachine(machine);
+
+    public void SetResult(T result)
+    {
+        call.Success();
+        inner.SetResult(result);
+    }
+
+    public void SetException(Exception error)
+    {
+        call.Error();
+        inner.SetException(error);
+    }
+
+    public void AwaitOnCompleted<A, S>(ref A awaiter, ref S machine)
+        where A : INotifyCompletion where S : IAsyncStateMachine
+    {
+        call.Await();
+        inner.AwaitOnCompleted(ref awaiter, ref machine);
+    }
+
+    public void AwaitUnsafeOnCompleted<A, S>(ref A awaiter, ref S machine)
+        where A : ICriticalNotifyCompletion where S : IAsyncStateMachine
+    {
+        call.Await();
+        inner.AwaitUnsafeOnCompleted(ref awaiter, ref machine);
+    }
+}

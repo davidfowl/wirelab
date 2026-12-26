@@ -2905,3 +2905,450 @@ An offered trailer with a prepared handler response cost 536 managed bytes per r
 [Lean](../lean/FieldValue.lean) now covers any list of known spellings. The [control](../evidence/check-buffered-line.py) checks the precise example that distinguishes an exact match from a prefix. A separate chunk-line test still expected a request with extensions to succeed. Both the original and new builds refused it. [The updated test](../tests/library/csharp/ChunkLineChecks.cs) keeps the full-width positive case and exercises the [different extension policies](../spec/FRAMING.md) in each direction.
 
 The [paired measurements](../bench/dotnet/field-names) changed our reading of the first two jobs. The chunked slowdown disappeared. Host-only GETs still took more CPU and elapsed time in five of eight default-tiering pairs. We saved 200 B on four common headers and nothing on the Host-only control. The remaining CPU question stays with [#5](https://github.com/davidfowl/http11/issues/5).
+
+## 282 · Can 32 readable sockets hide a silent one?
+
+Yes. With a full listener and a client in the accept queue, we kept choosing the same 32 peers. Each had bytes waiting for its reader. [The TCP check](../tests/server/admission/idle_sweep) held those readers and advanced the clock ten times. Slot 33 was still waiting at 7331e8a. The [watcher](../src/csharp/IdleSlots.cs) now remembers where a completely unsuccessful page ended. It reached slots 32, 33 and 128 on polls 1, 2 and 4 respectively. The queued bytes survived.
+
+Two different mistakes slipped past our first checks. [Lean](../lean/IdleSweep.lean) proved progress for a list split into pages even if we forgot how to distinguish equal timestamps in the cursor. We added a proof that the cursor keeps exactly the unvisited suffix. A reviewer then gave the second page the maximum retirement budget and the listener tests still passed. The [40-peer case](../tests/server/simulation/ListenerSchedules.cs) now requires exactly one retirement among the last eight. A separate checkout reproduced the failure on that altered build.
+
+The [bound](../spec/CONNECTIONS.md) assumes stable candidates and scheduled polls. In a separate public listener run all 128 queued clients got replies within 107 ms. The ordinary busy-client check lost a reply twice, including a retry in isolation. The [instrumented whole-request workload](../tests/server/admission/idle_sweep/progress.json) lost two replies with just two readable peers skipped across the entire run. A full page cannot explain those misses. [#4](https://github.com/davidfowl/http11/issues/4) stays open.
+
+We reran TLC on [IdleBatch](../tla/IdleBatch.tla) and [IdleSlots](../tla/IdleSlots.tla). Both passed at the existing bounds, with 22,840 and 44,349 distinct states respectively. Neither model includes the new cursor. The coverage claim relies on the Lean result and the stated assumptions about how C# selects and probes a page.
+
+## 283 · Was EOF visible before the send?
+
+A nonblocking read can establish that the client already saw EOF. In the [ordinary server control](../tests/server/admission/before_send) it did, just before the next GET and only 30.196 ms after the client verified a 200. A read that would block says less. The runtime can suspend the client before it records the return, and the server can close during that gap.
+
+Our first 16 launches passed. Reviewer `measure` reproduced the control in a second checkout at 69d8072 and saw three EOFs in 16 more launches under shared load. One client ran without a probe. Both other reads would have blocked, one inside a 37.796 ms observation window. We kept [both](../tests/server/admission/before_send/results/reviewer150.jsonl) [failures](../tests/server/admission/before_send/results/reviewer150b.jsonl) of the workload and the 76 follow-ups they prevented. The reviewer also showed that replay accepted an error number on a pending read and confirmed that 33a184a rejects it. No timing limit changed. The worker decisions remain unknown and #4 stays open.
+
+## 284 · Can a complete GET arrive after cancellation?
+
+The worker cancelled its idle read. Before receive shutdown a [private probe](../tests/server/admission/cancel_window) saw all 37 bytes of the next GET. The client saw EOF and the waiter received its reply. With one byte waiting before selection the worker instead served both requests. The probe makes the ordering reproducible. It cannot attribute the ordinary losses in #150.
+
+TLC found this order in a one-slot model. Lean bounds arrival using the exact peek and shows why the remaining clocks alone cannot settle the order. In a second checkout reviewer `replay151` saw the complete GET 4.293 ms before the client recorded send completion. Replay now rejects premature slot release, an impossible read and missing waiter evidence. No server rule or timeout changed.
+
+## 285 · Does the Host-only slowdown repeat on a socket?
+
+The [loopback comparison](../bench/dotnet/host-loopback) kept the Store application identical while changing the library DLL. With default tiering, CPU and elapsed time both rose in three of eight pairs. Reviewer `replay151` rebuilt the same application hashes in a separate checkout and saw four joint losses. The repeat crossed both 5% magnitude limits but missed the seven-pair threshold. Neither capture establishes parity. The host was also building the Rattle compiler.
+
+We retained both captures, including all 262,144 measured requests. The reporter checks binary hashes, launch order, counter consistency and timing bounds. Comparing the two medians of p99 latency gave a different direction from the median of paired changes. Keep the pairing visible and repeat on a quiet host under #5.
+
+## 286 · When does a 200 ms delay take 605 ms?
+
+The [busy-client test](../tests/library/idle_slots.py) submits 128 jobs and then sleeps for 200 ms before submitting the waiter. The first clients can make progress while the pool starts the others. Measured from the last initial reply, the waiter started 231–605 ms later with threads and 201–208 ms later with a [single event loop](../tests/server/admission/drivers). The same server binary saw different workloads.
+
+Of 141 whole-request client pauses lasting at least 100 ms, 106 ended before the waiter started. Only 34 overlapped the waiter for at least 100 ms. Both lost replies followed shorter pauses. The first threaded capture lost two replies, the repeat lost none and both event-loop captures completed. We kept the threaded gate and added the event loop as a comparison. Neither driver can locate the server's idle mark from client timestamps alone.
+
+## 287 · Can a request fit and still get a 503?
+
+[Two uploads](../tests/server/admission/budget_retry) raced for a shared C# body budget.
+After three bytes were reserved, the two-byte upload got 503 with one byte
+left and 100 Continue with two or three left. Giving up after one lost
+comparison passed all 18 older checks but refused both fitting uploads.
+Overwriting the balance instead lost the winner's charge at every capacity.
+
+TLC found a second loss when the winner returned its bytes before the retry.
+The TCP replay reached the third attempt and restored all five bytes. Lean
+covers finite interference. The [IL check](../tests/server/admission/budget_retry/il)
+covers the reservation loop. Neither gives a time bound under continuing arrivals.
+
+## 288 · Can a cancelled read still be followed by a valid GET?
+
+[The first trace](../tests/server/admission/cancel_window) showed that a complete GET could arrive between cancellation and receive shutdown. We moved the [worker's last decision](../src/csharp/Wire.cs) closer to shutdown. Once the cancelled read has finished, the worker checks its own queue. Already queued bytes get a single read under the original header deadline. The old implementation failed this schedule. An independent reviewer also showed that the tests reject both the retired token and an uncancellable retry.
+
+[Two logged runs](../tests/server/admission/recheck) matched seven positive recovery reads to verified replies. There were also six logged losses. In the repeat all three failed follow-ups began after the worker had already shut down receive. No number of immediate queue checks can protect a future send. The two ordinary launches lost four replies in total without worker timestamps. [#4](https://github.com/davidfowl/http11/issues/4) stays open.
+
+The [model](../tests/server/admission/recheck/Recheck.tla) distinguishes the two arrival orders. [Lean](../tests/server/admission/recheck/Recheck.lean) preserves the prefix, suffix and token under explicit read assumptions. A separate allocation comparison found identical byte counts across four ordinary read schedules. It did not time cancellation.
+
+## 289 · Which asynchronous readers actually reuse an object on TCP?
+
+We repeated the [hosted reader experiment](../bench/dotnet/pool-observation) after the change to Fill. Across three captures the clients verified 27,648 replies. Splitting inside Host on eight connections produced 2,001 suspended ReadLineBytes calls in the latest pooled build. We observed an earlier backing object on 878 of them. Fill reused one on 3,989 of 4,021 suspended calls. The builds with pooling disabled showed no repeated references.
+
+A counter can look plausible on its own and contradict its parent. Four such edits passed the old replay. Checking which direct and nested waits are available to the parent now rejects all four. The hosted stream has no idle slot. This experiment cannot tell us the cost of #157's recovery read or settle the [small-reply CPU question](https://github.com/davidfowl/http11/issues/5).
+
+## 290 · What does another 200 ms buy a busy connection?
+
+A [private C# comparison](../tests/server/admission/reply_floor) changed the idle floor only after a successful reply. Stock lost two replies, leaving 36 follow-ups unattempted. The candidate verified 41,984 replies. When the only idle peer had just received a reply, the new client waited longer in all eight pairs. The median extra wait was 178 ms. Both policies met the one-second target in every idle check.
+
+Our first Lean model allowed the same connection to renew its stamp indefinitely. Independent review caught the missing 100-request quota. We kept the result about the rule in isolation and added a theorem for reusable replies. With one GET every 150 ticks, the last reusable reply can hold the slot until tick 15,000 in our simulation. Request 100 instead triggers an explicit close. The deadline for a waiter under general load remains open in [#4](https://github.com/davidfowl/http11/issues/4). The shipping default is unchanged.
+
+## 291 · How much does a string cost on an error path?
+
+The [C# comparison](../bench/dotnet-error-writes) kept the application binary fixed and exchanged the library. Writing directly into a span saved 504–592 managed bytes on six error paths. The successful reply still used 912 bytes. In six of eight tiered pairs a throwing handler took longer on both CPU and elapsed time. We kept the measurements and left the replacement private.
+
+Three deliberate changes exposed three distinct obligations. Reset a staged 200 before writing a 500. Preserve HEAD's length while omitting its content. Keep the lease until the write finishes. All three checks failed as intended. Even the correct wire examples could not make the EOF proof apply. Its metadata reader expects a string concatenation where the new call now sits. The replacement needs a new connection to the compiled code.
+
+## 292 · What did we assume about the third request?
+
+An optional leading CRLF added a second request-line read. The old [EOF extractor](../verification/head_path.py) stopped at three arguments where it expected two. We connected the extra read to [Lean](../lean/HeadEOF.lean) and checked every byte cut with and without CRLF. EOF after CR gives a 400. After the complete ignored CRLF it closes silently.
+
+At 86efbac, observer_review changed one line in a disposable build. The server treated every request after the second as though its response had already started. Both assembly proofs and 208 loopback checks passed. After two complete GETs followed by a single G and EOF, the changed server silently dropped the third response. The original returned 200, 200, 400.
+
+[The revised check](../spec/STREAMING.md#an-incomplete-request-head) follows the successful quota branch. Lean checks that the assembly clears the very flag the outer error handler reads. The controlled change now fails HeadEOF.admitted. Both stock assemblies pass and the direct listener passes 312 cuts. The other four controls cover all three arguments and the branch that skips an empty line. The reset check alone cannot rule out a later change to the flag.
+
+## 293 · Did the reader stop early or did the observer wake late?
+
+[Shutdown traces](../tests/server/shutdown/read_origin) paired a 750 ms
+control with the normal 1,000 ms timer. Delaying observation to 1,100 ms
+made both inconclusive. For fixed bodies the server caught cancellation
+757.0 and 999.5 ms after arming. The catch bounds the cancellation time
+from above. The client timestamp alone cannot distinguish those histories.
+
+All 24 ordinary integration trials passed. The first capture still fails
+at 1,404.9 and 1,423.8 ms against the unchanged 1,350 ms limit. In the
+second miss the server had already crossed the limit at the catch. In the
+first the publication interval straddled it. Replay now rejects a shortened
+silence interval and contradictory times for the same observation.
+
+## 294 · Can a proof see through a property getter?
+
+The [private UTF-8 writer](https://github.com/davidfowl/http11/tree/fcb431c/bench/dotnet-error-writes/proof) calls a
+getter to recover an explicit rejection status. At cccfbbc a reviewer
+changed that getter to add one. All three Lean modules still passed.
+The server returned 418 instead of 417 on a fresh connection and after
+a 200. An incomplete upload still returned 400 because it bypassed the
+getter.
+
+Checking the call token established which method ran. We also needed
+to check what value it returned. At 46a7c49 the reader binds the
+constructor's store and the getter's load to the same field. Lean
+rejects that same altered assembly at WriterIL.getter. A second reviewer
+reproduced all five controls. This covers the private build under the
+documented assumptions about field lifetime, formatting, pooled storage
+and the runtime. The shipping writer is unchanged.
+
+## 295 · Where did 265 ms go between two GETs?
+
+In the [third Linux capture](../tests/server/admission/receive_stamps#integration-capture)
+the previous reply reached the client receive path within 1.281 ms.
+Verification took another 71.961 ms and the client waited 191.931 ms
+before its next attempt. The requested sleep was 30 ms. That attempt
+saw EOF. The earlier captures had at most 3.388 ms from receipt to
+verification among stamped losses. That observation did not generalize.
+
+All 16 waiters got replies. Four incumbent requests saw EOF and 105
+were never attempted. The original thresholds and failed exits stand.
+Lean checks the interval arithmetic given ordered events and a receipt
+inside the bounds. The clock conversion assumes a constant offset.
+We still lack the worker decision in this experiment.
+
+A reviewer placed a verified reply on the exact request a peer lost.
+The saved summary passed until we checked the request number against
+the peer's last attempt. A second review found a five-second waiter
+in a shorter launch could also pass. Replay now checks both constraints
+on the selected records. Reconstructing every exchange needs a raw trace.
+
+## 296 · What if we benchmark the same binary twice?
+
+The [throwing-handler comparison](../bench/dotnet-error-writes/handler)
+put a second copy of the stock measurement in each block. In the later
+tiered windows the private UTF-8 writer used 12.6% less elapsed time
+against the designated baseline. Against the very same stock binary
+run again, it used 2.2% more. The code did not change.
+
+The earlier six slower pairs out of eight became three in this new
+driver. The process compilation count rose in every later tiered group.
+A longer run still included runtime work. The counters say when methods
+were compiled but cannot assign the time difference to that activity.
+
+BenchmarkDotNet measured 1,712 and 1,208 bytes per failed exchange in
+both pairs. We can reproduce the allocation saving. We have no reliable
+speed ranking. The writer remains experimental and the successful
+small-response comparison stays open.
+
+## 297 · Which host still owns the bytes?
+
+[Two hosts sharing four bytes](../tests/server/admission/shared_refund)
+exposed two mistakes that passed narrower checks. Resetting the Blood
+budget on stop let a three-byte upload start with only one or two bytes
+free. Returning a .NET producer's charge after its write ended let another
+two bytes through while four were still held. Reversing the release order
+hid that mistake. TLC also missed both early refunds when checking only
+eventual recovery and a single refund.
+
+The .NET budget checker now alters the handler and the continuation after
+Early Hints separately. The budget suite missed a dropped continuation.
+The Early Hints suite caught it. Two new Blood captures matched each other
+and the earlier observations, with a different adapter hash from the earlier
+run. Native Rattle remains unverified for this schedule.
+
+## 298 · Which requirement of the RFC has no test?
+
+We had tests for past bugs and for what other servers taught us. Nobody could say which sentence of RFC 9112 had none. So we took every sentence with MUST, SHOULD or MAY from the published text, 267 in all, and asked who it binds. [118 bind our servers](../evidence/RFC9112.md). A public test holds 102 of them, three have only a fixture test, eight are deliberate exceptions and five are gaps with an issue. The largest gap was plain: a target too long for the request line gets 400 where the RFC says 414 ([#133](https://github.com/davidfowl/http11/issues/133)).
+
+[The new test](../tests/library/rfc9112.py) sends 110 requests to each server for the rows that had no public test, and all three gave the same answers. We then gave C# three faults: it took `http/1.1` in lower case, read `closed` as `close`, and skipped 17 empty list elements where the bound is 16. The two older request tests passed that build. The new one failed on exactly those three rows. [A checker](../evidence/check-rfc9112.py) refuses the list when a cited test is renamed. It cannot tell whether a test is a good test of its sentence.
+
+## 299 · When did the client actually send?
+
+The [sleep probe](../tests/server/admission/sleep_return) put a C timestamp
+between the native sleep and the return to Python. In two captures, 520 of
+530 whole-request sleeps lasting at least 100 ms reached that length only
+after the marker. Both measured losses followed that pattern.
+
+A third capture lost four replies in each whole-request arm. One client
+slept 30.031 ms, began its next attempt and reached the timestamp after
+sendall 324.241 ms later. EOF followed 0.116 ms after that. The interval
+includes scheduling and socket work. It gives no arrival time or server
+decision. All split requests completed. Keep the original thresholds and
+all three failing replays.
+
+## 300 · Can an EOF tell us who moved first?
+
+The [one-slot controls](../tests/server/admission/receipt_order) buffered
+a complete reply before a waiter arrived. One client verified immediately.
+The other waited until the server had logged send shutdown. Both saw EOF
+on their next GET. Only the joined timestamps distinguished the two orders.
+
+We delayed one follow-up among 128 clients. The server logged send shutdown
+74,542 ns before that client's next attempt marker. This is a difference
+between observations. Neither marker dates the arrival of a TCP segment.
+Lean checks the claimed order for all receipt and retirement times within
+the observed intervals. A tie can invalidate a strict claim.
+
+All 83,968 incumbent replies completed in the separate 16 instrumented
+launches without a deliberate delay. The median wait for acceptance
+exceeded one second in every group. The medians from acceptance to
+verification were under 1.5 ms. These busy slots do not exercise the
+idle admission target. The observer changes scheduling, and the older
+unlogged losses still have no matching server history.
+
+## 301 · Must the second worker start before a queued pipeline?
+
+[Two free slots](../tests/server/admission/startup) allowed 99 immediate
+callbacks on A before B entered its handler. In the private trace the
+second worker started after all 99. Suspending A's first callback let B
+finish while A remained held. The local promise is eventual service under
+finite work and fair scheduling. TLC refuted a one-turn bound at two GETs.
+
+A third worker escaped the control when B stopped admission from inside
+its callback. Keeping two callbacks outstanding until the listener call
+returned exposed the third. With two workers the host recovered the queued
+third request intact. These finite schedules give no wall-clock bound.
+
+## 302 · Which failure happened first during the last write?
+
+A .NET producer can return with a transport write still holding its buffer.
+[Thirteen schedules](../tests/server/abandoned_write) separated the
+abandonment from a later broken connection, timeout or stop. The writer now
+preserves application failure across the join and leaves prior cancellation
+and awaited failures on their original paths. Counting before cleanup
+failed four cases. Four real TCP probes saw one handler and a partial body.
+
+The compiled proof covers the normal exit. Throwing with a live server
+token still needs [#168](https://github.com/davidfowl/http11/issues/168).
+An unrelated busy-client run at 3478cda lost follow-up 39 on client 13 after
+a 629.42 ms pause. The .NET repeat completed with a longest pause of
+102.21 ms. Neither run locates a worker decision. Native Rattle checks
+still await the compiler.
+
+## 303 · What had to change before we could ship the byte writer?
+
+A staged 200 can still turn into a 500. The [writer](../src/csharp/ResponseBuffer.cs)
+must discard the staged bytes first. Once the stream has a slice it must
+keep those bytes intact until the write finishes, even after cancellation.
+The [transport check](../bench/dotnet-error-writes/transport) holds each of
+seven replies across success, cancellation and I/O failure. We also replayed
+a change from 18 to 19 in the 505 length that survived the old socket-free
+tests. The new GET check caught it.
+
+The [Release reader](../verification/error_writer) now follows the actual
+status getter and both completion paths for the awaited rejection write.
+It caught a discarded task before Lean ran. The checked instructions leave
+pool ownership and stream semantics as assumptions. The 505 and application
+call sites still rely on transport tests.
+
+[BenchmarkDotNet](../bench/dotnet-error-writes#did-the-savings-survive-promotion)
+reproduced 504–592 fewer managed bytes per error. Rejection took longer
+in both short comparisons. Across eight fresh pairs it was slower on
+both CPU and elapsed time zero times with tiering and three times without.
+Even the unchanged success path moved substantially on this shared host.
+We shipped for allocation savings. The small-response CPU question stays open.
+
+## 304 · Does a smaller path allocation justify a change?
+
+One [absolute URI](../bench/dotnet/absolute) cost 888 managed bytes per
+GET. Keeping the path and query together as a span until the final
+substring reduced that to 824. Retained requests kept their original
+target, authority, path and query across a yield and a successor.
+
+CPU and elapsed medians increased for all four inputs. Even the three
+origin-form workloads with identical allocations used the new slicing
+code. They cannot tell us how much of the timing difference came from
+the shared host. We kept this change in the experiment. A useful next
+comparison keeps the original queryless path and repeats one binary.
+
+## 305 · Did Blood win?
+
+The [saved store runs](../bench/history/RESULTS.md) give different answers
+depending on client count and warmup. In the fresh one-client comparison
+nginx led. Blood and native Rattle differed by 23 GETs/s at their medians.
+With four clients Blood led by 744 GETs/s over Rattle but won only four of
+seven corresponding rounds. Rattle had a lower median p99 in both runs.
+
+We kept both new CSVs, their executable hashes and five earlier datasets.
+All seven servers used the same validated GET workload. The host was shared
+and the native Rattle build reused dependencies. The [separate PUT check](https://github.com/davidfowl/http11/issues/184)
+stopped at the C# rejection of a request chunk extension. A throughput
+sample can pass while an independent interoperability check fails.
+
+## 306 · Did a send attempt beat idle retirement?
+
+A client can mark an attempt, lose its turn and transmit later. In the
+[paired Linux runs](../tests/server/admission/transmit_time), two clients
+marked a GET before retirement. Linux timestamped each final byte at least
+15.939 and 28.263 ms respectively after the server logged send shutdown.
+We cannot locate the first byte or establish receipt from those stamps.
+
+The merged build lost 17 replies across five launches. One attempt fell
+between the two shutdown markers. Lean checks the interval arithmetic
+under the clock and byte mapping assumptions. The workload still fails
+even when replay and the proof both pass their consistency checks.
+
+## 307 · One extra payload byte doubled the held pool capacity
+
+[Eight suspended writes](../bench/csharp/held_chunks) held 512 KiB for
+65,528 generated bytes each and 1 MiB for 65,529. At 65,529 and 65,530
+the trailing CRLF forced a second rental and a copy per writer. Reserving
+the suffix with the payload in a private build removed 512 KiB of rental
+traffic across the eight writes. Held capacity stayed the same.
+
+The rebuilt .NET 11 libraries reproduced the two original CSVs. The
+observer caught a deliberately early return. The Lean model checks the
+four measured sizes under explicit bucket assumptions. It cannot turn
+a pool event count into a process memory bound or a throughput estimate.
+
+## 308 · What did the allocator's caller ask?
+
+The .NET upload helper still passed its proof when a private build
+counted the incoming byte before copying it. With 8,192 bytes staged
+for a declared 16,385-byte upload this changed the next allocation.
+[Checking the compiled caller](../tests/server/admission/grow_call)
+caught that change and four others. All five passed the helper check.
+
+A change one level higher still passed both checks. Capping the declared
+size in Append changed ownership at 65,537 of 131,073 bytes. The new
+boundary test caught that case. Lean assumes the staged count and the
+declaration are accurate on entry to Grow. The test exercises two ways
+to split a prefix and cannot establish that assumption for every upload.
+
+## 309 · How often did the fastest median win?
+
+In the [four-client comparison](../bench/history/RESULTS.md#2026-12-26-store-4)
+Blood led on median throughput. In individual rounds Blood led three
+times, Rattle three and nginx once. Counting by elapsed nanoseconds for
+equal work keeps rounding from deciding a tie. For p99 the comparison
+uses the recorded percentile.
+
+An independent count by observer_review across 41 rounds agreed with
+both new columns. We replay the saved trials during verification so a
+changed sample or stale table fails without needing another timing run.
+Host contention and sequential process starts still limit comparisons.
+
+## 310 · How long is one tick?
+
+[The .NET idle clock](../tests/server/admission/idle_clock) divided by zero
+at 100 Hz and could retire a 1,500 Hz reader after 70 ms. Slots now share
+a custom clock origin and scale ticks before truncating. The 100 ms rule
+is unchanged. A control that clamped the cutoff to zero survived 14
+schedules and failed at 1,001 Hz.
+
+Two busy-client runs still lost a reply, after pauses of 72.34 and
+230.53 ms. A separate four-workload trace completed. No worker stamps
+survive for the lost replies. Keep the progress gate open.
+
+## 311 · A suspended reader can finish before its caller looks
+
+[Four captures](../bench/paired/reader/reuse) verified 294,912 replies
+over 4,608 loopback connections. With eight clients splitting Host, the
+pooled request reader saw a previously observed object on 99.4% of its
+object-backed calls. The nested line reader ranged from 33.5% to 41.3%.
+Without pooling none of the three methods showed reuse. The probe affects
+scheduling and retains references, so these percentages cannot establish
+a CPU or allocation improvement.
+
+A backing object can exist even when the caller sees completion and skips
+registration. Counting the two separately exposed a check that accepted
+439 initial registrations for 438 backed requests. Lean now checks the
+bounds on possible initial and nested counts. A second control adds an
+inline read. That cannot explain the extra registration on a line that
+never suspended. All four saved captures passed the stronger replay.
+
+## 312 · How much does a second launch of the same binary vary?
+
+On [the absolute URI workload](../bench/dotnet/absolute/control) the
+median CPU difference between identical builds reached 43.1%. The private
+span-based change saved exactly 64 bytes per absolute request across
+24 pairs. The allocation result was much more repeatable than timing.
+
+The last run crossed the original investigation threshold on the long
+origin-form target. Both CPU and elapsed time increased in seven of eight
+pairs. That path shared a method with the changed code. We cannot tell
+why it slowed down. We kept the candidate private and opened
+[#192](https://github.com/davidfowl/http11/issues/192) to hold the same
+assemblies across repetitions. Replay now guards that failed comparison.
+
+## 313 · A live token can accompany a timeout
+
+A .NET response producer can throw with the server token before its timer
+fires. The server's clock check can throw with the same token. Previously
+a later stop during cleanup could turn either outcome into cancellation.
+
+[Sixteen schedules](../tests/server/abandoned_write#what-if-the-exception-carries-the-live-server-token)
+now distinguish the token and elapsed time before cleanup. A matching
+live token at exactly 150 ms counts as a timeout. A foreign token still
+counts as application failure. Ignoring identity passed the first ten
+cases and failed four of the last six. The samples are separate reads.
+The model assumes a pending write eventually finishes.
+
+## 314 · Does the slowdown survive reusing the same assemblies?
+
+We ran [the same two libraries](../bench/dotnet/absolute/repetitions)
+through 64 fresh processes and four BenchmarkDotNet jobs. The earlier
+long-target slowdown missed the investigation threshold in both new
+runs. The first paired CPU median rose 0.2%, the second fell 12.0%.
+Even two launches of the identical library differed substantially.
+The original crossing remains in the record.
+
+The allocation result repeated across all 16 absolute URI pairs and
+both BenchmarkDotNet comparisons. The candidate saved 64 bytes per
+request on that input. Timing changed direction between BenchmarkDotNet
+pairs. We kept the production implementation. Replacing a whole run's
+candidate hash passes the single-run check but now fails joint replay.
+
+## 315 · Between waking and sending
+
+[CPython restore samples](../tests/server/admission/resume_delay)
+placed 426 of 545 long sleeps inside the restore bracket at the 100 ms
+crossing. That includes scheduling delay. The wake-only arm lost seven
+whole requests and left 194 unattempted. In all seven the worker chose
+retirement after native wake and before the client's next attempt. We
+have no restore bracket on those losses. Another 16 launches completed.
+
+Replay previously accepted 300 ms of sleep in a run whose longest pause
+was 134.704 ms. It now checks maxima, request order and space for omitted
+sleeps. A different request number can still fit those bounds.
+
+## 316 · The last byte can arrive too late
+
+[Blood's streaming writer](../tests/server/segment_deadline) now
+checks the clock and cancellation after accepting a nonempty segment.
+The peer may already have the entire fixed-length body. The producer
+gets false at the deadline. Checking only for a successor missed that
+distinction in both the earlier tests and the model.
+
+All 3,908 selected server cases passed. Two buffered busy clients lost
+replies, including one in an isolated repeat. Neither connection has a
+worker trace. Both losses remain in the record.
+
+## 317 · Two bytes can cost another rental
+
+[Generated .NET chunks](../bench/dotnet/chunk_reserve) reserve space
+for CRLF before calling the writer. At 65,529 and 65,530 bytes this
+saved 512 KiB of rentals over eight writes. Held capacity stayed the
+same. Reserving both bytes for fixed writes as well doubled the space
+held at 65,536. The fixed control caught it.
+
+At 1 KiB both timing medians rose again. Four of eight pairs slowed
+on both clocks. The wider run lost a busy reply after a 31.23 ms pause.
+An isolated repeat passed. The idle decision time remains unknown.

@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.IO;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
@@ -56,13 +57,21 @@ sealed partial class Wire(Stream transport, CancellationToken token,
         catch (OperationCanceledException) when (waiting is not null &&
             readToken.IsCancellationRequested && !token.IsCancellationRequested)
         {
-            // Only idle retirement is EOF. Keep shutdown and header deadline
-            // cancellation on the ordinary connection path (#119).
-            waiting.EndIdleRead();
-            // #145. Leave the selection visible until Release publishes
-            // a vacancy. A read that returned data still resumes below.
+            // RFC 9112 §9.5, #151 and #157. Input can arrive after the
+            // watcher selects this peer. The cancelled receive has finished
+            // and this worker is the only reader. Give queued bytes one read
+            // under the original head deadline, never the retired token.
+            // Keep Retiring until release even if the socket check or
+            // receive throws (#145). Only a positive read resumes the slot.
+            var retiring = waiting;
             waiting = null;
             end = 0;
+            if (transport is NetworkStream { DataAvailable: true })
+                end = await transport.ReadAsync(ReadWindow, token);
+            if (end == 0)
+                retiring.EndIdleRead();
+            else
+                waiting = retiring;
         }
         finally { waiting?.Resume(); }
         if (end == 0) throw new EndOfStreamException();

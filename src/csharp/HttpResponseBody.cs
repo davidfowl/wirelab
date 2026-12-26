@@ -36,10 +36,12 @@ internal readonly struct ResponseDeadline
         Token = token;
     }
 
+    internal bool Expired => clock.GetElapsedTime(start) >= limit;
+
     internal void Check()
     {
         Token.ThrowIfCancellationRequested();
-        if (clock.GetElapsedTime(start) >= limit)
+        if (Expired)
             throw new OperationCanceledException("Response write deadline elapsed", Token);
     }
 
@@ -132,7 +134,7 @@ public sealed class HttpResponseBody
                 }
                 if (writer != null)
                 {
-                    buffer.Fill(length, writer);
+                    buffer.Fill(length, writer, chunked);
                     if (chunked) buffer.Append("\r\n"u8);
                     sending = true;
                     await deadline.WriteAsync(destination, buffer.Written);
@@ -172,6 +174,8 @@ public sealed class HttpResponseBody
     internal async ValueTask ProduceAsync(HttpResponse response, Wire wire,
         CancellationTokenSource lifetime, HttpRequestBody? input = null)
     {
+        bool producerCancelled = false;
+        bool expired = false;
         try
         {
             deadline.Check();
@@ -190,6 +194,16 @@ public sealed class HttpResponseBody
                 wire.PendingApplication = null;
             }
             deadline.Check();
+        }
+        catch (OperationCanceledException error) when (input == null &&
+            !deadline.Token.IsCancellationRequested)
+        {
+            // The producer can throw with the live response token. Check()
+            // uses that same token when the clock beats the timer callback.
+            // Sample before joining a pending write, then rethrow unchanged.
+            expired = error.CancellationToken == deadline.Token && deadline.Expired;
+            producerCancelled = true;
+            throw;
         }
         catch (Exception error) when (error is not OperationCanceledException && !(error is IOException && broken))
         {
@@ -226,8 +240,15 @@ public sealed class HttpResponseBody
             {
                 if (drain != null) await drain;
                 buffer.Dispose();
+                if (producerCancelled)
+                    wire.Settle(expired ? ExchangeOutcome.ResponseTimeout : ExchangeOutcome.ApplicationFailed);
             }
         }
+        // A normal producer return with a write still in flight broke the
+        // contract before the drain. A later transport failure cannot change
+        // that outcome. Earlier exceptions propagate through the finally.
+        if (pending != null)
+            throw new ApplicationFailure("Response producer abandoned a write");
         if (failed || remaining > 0)
             throw broken ? new IOException("Incomplete streaming response") : new ApplicationFailure("Incomplete streaming response");
     }

@@ -14,6 +14,8 @@ case "${1:-native}" in
   compat) echo "Compatibility run using rustc. No native Rattle verdict." ;;
   *) exit 2 ;;
 esac
+python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
+python -m bench.history.report
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
@@ -35,6 +37,10 @@ python -u tla/check-idle-batch.py
 python -m unittest tests.server.idle_reuse.test_reuse
 python -m tests.server.idle_reuse.run --replay tests/server/idle_reuse/fixture
 lean lean/IdleBatch.lean
+lean lean/IdleSweep.lean
+lean tests/server/admission/recheck/Recheck.lean
+python -m unittest tests.server.admission.recheck.test_replay
+python -u -m tests.server.admission.recheck.model
 lean lean/IdlePoll.lean
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh
@@ -50,6 +56,7 @@ bash evidence/check-ranges.sh
 bash evidence/check-port.sh
 python evidence/case_index.py --check
 python -u evidence/cve_matrix.py --check
+python -u evidence/check-rfc9112.py
 python evidence/check-switch-screen.py
 python tools/generate.py
 bash verification/prove.sh
@@ -143,6 +150,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
   python -u tests/server/simulation/listener.py --controls
+  dotnet run --project tests/server/admission/idle_sweep -c Release
+  python -u -m tests.server.admission.recheck.run --live
   python -u evidence/check-simulation.py
   python -u evidence/check-request-deadline.py
   python -u evidence/check-read-publication.py
@@ -272,6 +281,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.framing_edges
   python -u -m tests.library.cve_public
   python -u -m tests.library.legacy
+  python -u -m tests.library.rfc9112
   python -u -m tests.library.response_injection
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py
@@ -333,6 +343,8 @@ python -u -m tests.server.drain_checks
 python -u evidence/check-eof.py
 python -u -m tests.server.head_eof_checks
 python -u evidence/check-head-eof.py
+python -u evidence/check-error-writer.py
+dotnet run --project bench/dotnet-error-writes/transport -c Release
 python -u evidence/check-request-line.py
 python -u -m tests.server.literal_checks
 python -u evidence/check-literal.py

@@ -12,8 +12,8 @@ public sealed class ScriptedSocket : IDisposable
     internal readonly ScriptedStream Stream = new();
     internal bool FailNextAccept;
     // Let the test hold an already selected read across watcher ticks.
-    internal TaskCompletionSource<int>? FirstRead;
-    internal CancellationToken FirstToken;
+    internal TaskCompletionSource<int>? HeldRead;
+    internal CancellationToken HeldToken;
     internal bool HoldDrain;
     internal int Attempts, Accepts, Disposals, Retirements, Fin, ReadAttempts;
     internal int Queued => backlog.Count;
@@ -21,10 +21,15 @@ public sealed class ScriptedSocket : IDisposable
     // #121. Bytes can be queued on the socket while the outstanding read
     // still awaits completion. Deliver exactly those bytes when scheduled.
     byte[] buffered = [];
-    public int Available => buffered.Length;
+    internal int AvailabilityChecks, WorkerChecks;
+    internal bool HasInput => buffered.Length != 0;
+    public int Available
+    {
+        get { AvailabilityChecks++; return buffered.Length; }
+    }
     internal void QueueInput(ReadOnlySpan<byte> bytes)
     {
-        if (Available != 0) throw new InvalidOperationException("Input already queued");
+        if (buffered.Length != 0) throw new InvalidOperationException("Input already queued");
         buffered = bytes.ToArray();
     }
 
@@ -106,14 +111,21 @@ public sealed class ScriptedSocket : IDisposable
 
 sealed class ScriptedNetworkStream(ScriptedSocket socket, bool ownsSocket) : Stream
 {
+    // #157. Count the cancelled worker's final sample separately from
+    // watcher probes. Delivery can still be delayed after a positive sample.
+    public bool DataAvailable
+    {
+        get { socket.WorkerChecks++; return socket.HasInput; }
+    }
+
     public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token)
     {
         socket.ReadAttempts++;
-        if (socket.ReadAttempts == 1 && socket.FirstRead is { } first)
+        if (socket.HeldRead is { Task.IsCompleted: false } held)
         {
-            socket.FirstToken = token;
+            socket.HeldToken = token;
             buffer.Span[0] = (byte)'G'; // Visible to the parser only if the read returns 1.
-            return new(first.Task);
+            return new(held.Task);
         }
         return socket.Stream.ReadAsync(buffer, token);
     }

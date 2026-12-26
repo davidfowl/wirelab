@@ -24,17 +24,21 @@ var options = new ServerOptions"""),
     ])
     # Wait below exposes the same sample used to compute the stamp.
     # Fail on drift in the time source, rounding or policy used by Lean.
-    clock = "static long Now(TimeProvider clock) => clock.GetTimestamp() / (clock.TimestampFrequency / 1000);"
+    clock = "internal long Now() => Milliseconds(provider.GetTimestamp());"
     interval = "const int IntervalMs = 100;"
     instrument(lib / "IdleSlots.cs", [
-        (clock, clock),
+        (clock, clock + """
+        internal long Sample(out long ns)
+        {
+            if (provider != TimeProvider.System) throw new InvalidOperationException("Unexpected clock");
+            ns = provider.GetTimestamp();
+            return Milliseconds(ns);
+        }"""),
         # #120. Only the negative control changes the interval. The
         # observer and its 100-tick rule are identical for both builds.
         (interval, "const int IntervalMs = 10;" if short_timer else interval),
         ("internal Socket? Peer;", "internal Socket? Peer;\n        internal BusyTrace Trace = null!;"),
-        ("Volatile.Write(ref since, Now(clock));", """if (clock != TimeProvider.System) throw new InvalidOperationException("Unexpected clock");
-            long ns = clock.GetTimestamp();
-            long stamp = ns / (clock.TimestampFrequency / 1000);
+        ("Volatile.Write(ref since, stamps.Now());", """long stamp = stamps.Sample(out long ns);
             Volatile.Write(ref since, stamp);
             Trace.Mark(ns, stamp);"""),
         ("internal bool Close(long seen)", "internal bool Close(long seen, long scan)"),
@@ -65,7 +69,14 @@ var options = new ServerOptions"""),
             end = await transport.ReadAsync(ReadWindow, readToken);
             if (waiting is not null) await waiting.Trace.Read(end);
         }"""),
-        ("waiting.EndIdleRead();", 'waiting.Trace.Log("read_cancel"); waiting.EndIdleRead();'),
+        # #157. Log the additional receive separately from a completed idle
+        # read. Keep #151's shutdown marker after the last empty sample.
+        ("end = await transport.ReadAsync(ReadWindow, token);", """{
+                end = await transport.ReadAsync(ReadWindow, token);
+                retiring.Trace.Log("recheck_read", end);
+                if (end != 0) await retiring.Trace.Read(end);
+            }"""),
+        ("retiring.EndIdleRead();", '{ retiring.Trace.Log("read_cancel"); retiring.EndIdleRead(); }'),
         ("finally { waiting?.Resume(); }", 'finally { waiting?.Resume(); waiting?.Trace.Resumed(); }'),
     ])
     reply = "if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;"

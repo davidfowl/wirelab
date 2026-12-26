@@ -26,7 +26,7 @@ PASS = "must pass"
 CHANGES = {
     "csharp": {
         "retire after 10 ms": (CSHARP, "IntervalMs = 100;", "IntervalMs = 10;", "idle connection retired early"),
-        "never close an idle connection": (CSHARP, "CloseLongestIdle();\n            }", "{ }\n            }", WAITED),
+        "never close an idle connection": (CSHARP, "if (HasWaiter()) CloseLongestIdle();", "if (HasWaiter()) { }", WAITED),
         "do not look for a waiting client": (CSHARP, "listener.Poll(0, SelectMode.SelectRead)", "(listener.Poll(0, SelectMode.SelectRead) || true)", EARLY),
         "close the shortest idle first": (CSHARP, "a.Since.CompareTo(b.Since)", "b.Since.CompareTo(a.Since)", NEWEST),
         "treat a partial request as idle": (WIRE, "!active && phase ==", "phase ==", None),

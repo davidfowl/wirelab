@@ -110,7 +110,137 @@ static class MetricsChecks
             {
                 while (await channel.ReadAsync(new byte[1]) != 0) { }
             }), tunnel, reset: true, expect: [transport]);
+        foreach (var cause in new[] { transport, ExchangeOutcome.ResponseTimeout, ExchangeOutcome.Cancelled })
+        {
+            yield return BlockedWrite(cause, abandon: true);
+            yield return BlockedWrite(cause, abandon: false);
+            if (cause != transport)
+            {
+                yield return BlockedWrite(cause, abandon: true, beforeReturn: true);
+                yield return BlockedWrite(cause, abandon: true, cancelProducer: true);
+                yield return BlockedWrite(cause, abandon: true, cancelProducer: true, asynchronous: true);
+            }
+        }
+        yield return BlockedWrite(transport, abandon: false, swallow: true);
+        foreach (var later in new[] { ExchangeOutcome.Cancelled, ExchangeOutcome.ResponseTimeout })
+        {
+            foreach (int offset in new[] { -1, 0, 1 })
+            {
+                yield return BlockedWrite(later, abandon: true, elapsedOffset: offset);
+                yield return BlockedWrite(later, abandon: true, elapsedOffset: offset, foreign: true);
+            }
+            foreach (int offset in new[] { 0, 1 })
+                yield return BlockedWrite(later, abandon: true, elapsedOffset: offset, checkDeadline: true);
+        }
         yield return Run("caller cancels", Get, Wait, abort: true, expect: [ExchangeOutcome.Cancelled]);
+    }
+
+    sealed class HeldWrite() : TestConnection(Encoding.ASCII.GetBytes(Get + Get))
+    {
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Writes;
+        public bool LeaseIntact;
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
+        {
+            if (++Writes != 2)
+            {
+                await base.WriteAsync(bytes, token);
+                return;
+            }
+            // Even a cancelled write can still own the generated chunk until
+            // its transport finishes. Returning the pooled buffer clears it.
+            await Release.Task;
+            LeaseIntact = bytes.Span.SequenceEqual("3\r\nabc\r\n"u8);
+            token.ThrowIfCancellationRequested();
+            throw new IOException("second write failed");
+        }
+    }
+
+    internal static async Task BlockedWrite(ExchangeOutcome cause, bool abandon,
+        bool beforeReturn = false, bool swallow = false, bool cancelProducer = false, bool asynchronous = false,
+        int? elapsedOffset = null, bool checkDeadline = false, bool foreign = false)
+    {
+        string name = $"blocked write {cause}, abandon={abandon}, beforeReturn={beforeReturn}, swallow={swallow}, cancelProducer={cancelProducer}, asynchronous={asynchronous}, offset={elapsedOffset}, checkDeadline={checkDeadline}, foreign={foreign}";
+        var clock = new Simulation.ManualClock();
+        var metrics = new ServerMetrics();
+        using var stop = new CancellationTokenSource();
+        using var stream = new HeldWrite();
+        var options = new ServerOptions { Metrics = metrics, TimeProvider = clock, WriteTimeout = Short };
+        int calls = 0;
+        Task? write = null;
+        OperationCanceledException? original = null;
+        CancellationToken supplied = default;
+
+        static async ValueTask IgnoreFailure(Task task)
+        {
+            try { await task; }
+            catch (IOException) { }
+        }
+
+        void Interrupt()
+        {
+            if (cause == ExchangeOutcome.Cancelled) stop.Cancel();
+            if (cause == ExchangeOutcome.ResponseTimeout) clock.Advance(Short);
+        }
+
+        var serving = HttpServer.ServeConnectionAsync(stream, options, (_, _) =>
+        {
+            calls++;
+            return ValueTask.FromResult(HttpResponse.Stream((body, token) =>
+            {
+                write = body.WriteAsync(3, span => { "abc"u8.CopyTo(span); return 3; }).AsTask();
+                if (elapsedOffset is int delta)
+                {
+                    supplied = token;
+                    clock.HoldTimers = true;
+                    clock.Advance(Short + TimeSpan.FromTicks(delta));
+                    if (!token.CanBeCanceled || token.IsCancellationRequested)
+                        throw new InvalidDataException("Expected a live response token");
+                    // A normal return runs ResponseDeadline.Check in ProduceAsync.
+                    if (checkDeadline) return ValueTask.CompletedTask;
+                    original = new OperationCanceledException(foreign ? new CancellationToken(true) : token);
+                    throw original;
+                }
+                if (beforeReturn) Interrupt();
+                if (cancelProducer)
+                {
+                    if (asynchronous) return ValueTask.FromCanceled(new CancellationToken(true));
+                    throw new OperationCanceledException("Producer stopped");
+                }
+                if (swallow) return IgnoreFailure(write);
+                return abandon ? ValueTask.CompletedTask : new ValueTask(write);
+            }));
+        }, stop.Token);
+
+        // The read, handler, head write and producer invocation all run
+        // synchronously until the second write or its cleanup suspends.
+        clock.HoldTimers = false;
+        if (!beforeReturn) Interrupt();
+        if (elapsedOffset != null && !supplied.IsCancellationRequested)
+            throw new InvalidDataException("Missing late interruption");
+        if (write == null || write.IsCompleted || serving.IsCompleted || stream.Writes != 2)
+            throw new InvalidDataException($"{name}: missing outstanding transport lease");
+        foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+            if (metrics[outcome] != 0)
+                throw new InvalidDataException($"{name}: counted {outcome} before write release");
+        stream.Release.SetResult();
+        try { await write; }
+        catch (Exception error) when (error is IOException or OperationCanceledException) { }
+        try { await serving.WaitAsync(TimeSpan.FromSeconds(10)); }
+        catch (OperationCanceledException error) when (elapsedOffset != null)
+        {
+            if (error.CancellationToken != (original?.CancellationToken ?? supplied) || (original != null && error != original))
+                throw new InvalidDataException("Replaced producer exception");
+        }
+        catch (Exception error) when (error is IOException or OperationCanceledException) { }
+        if ((cancelProducer || elapsedOffset != null) && !serving.IsCanceled)
+            throw new InvalidDataException($"{name}: lost producer cancellation on borrowed stream");
+        if (write.IsCompletedSuccessfully || serving.IsCompletedSuccessfully || !stream.LeaseIntact ||
+            calls != 1 || stream.Writes != 2)
+            throw new InvalidDataException($"{name}: premature reuse, missing failure or successor");
+        Equal(name, metrics, elapsedOffset is >= 0 && !foreign ? ExchangeOutcome.ResponseTimeout :
+            abandon && !beforeReturn ? ExchangeOutcome.ApplicationFailed : cause);
     }
 
     static Exception Late()

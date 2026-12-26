@@ -1,0 +1,7 @@
+{"name":"success","count":16384,"bytes":14942336,"cpuTicks":3096660,"elapsedTicks":3101755,"peakBytes":59801600}
+{"name":"handler","count":16384,"bytes":19791872,"cpuTicks":3747410,"elapsedTicks":3752127,"peakBytes":65445888}
+{"name":"hints","count":16384,"bytes":19791872,"cpuTicks":3236740,"elapsedTicks":3241086,"peakBytes":65572864}
+{"name":"staged","count":16384,"bytes":22544384,"cpuTicks":3600390,"elapsedTicks":3607196,"peakBytes":65830912}
+{"name":"rejection","count":16384,"bytes":12320768,"cpuTicks":3328530,"elapsedTicks":3435425,"peakBytes":66031616}
+{"name":"get505","count":16384,"bytes":8650752,"cpuTicks":848540,"elapsedTicks":849869,"peakBytes":66035712}
+{"name":"head505","count":16384,"bytes":8650752,"cpuTicks":1109840,"elapsedTicks":1086368,"peakBytes":66228224}

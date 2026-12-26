@@ -1,0 +1,113 @@
+[Method and reproduction](README.md) · [All server medians](summary.csv)
+
+# Store GET history
+
+Each row covers one run. Read across it to compare throughput at the same load. Different rows can have different binaries, host contention, warmup and clients. A dash means the server was absent.
+
+| Run and raw data | Clients | Warmup | Trials | Kestrel | Go | Node | nginx | C# | Blood | Rattle |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| [initial](../library.csv) | 1 | 2,048 | 5 | 2,116 | 2,920 | 7,519 | 16,339 | 3,230 | 14,669 | 11,709 |
+| [extended-warmup](../warm.csv) | 1 | 16,384 | 3 | – | – | – | – | 3,815 | 19,662 | 20,495 |
+| [field-names](../csharp/fields/engines.csv) | 1 | 2,048 | 5 | 3,932 | 9,103 | 11,721 | 20,721 | 9,853 | 19,310 | 19,520 |
+| [seven-1](../servers/engines.csv) | 1 | 2,048 | 7 | 2,561 | 3,114 | 9,256 | 15,127 | 4,283 | 15,840 | 12,435 |
+| [seven-4](../servers/four.csv) | 4 | 2,048 | 7 | 4,854 | 10,515 | 5,862 | 13,782 | 5,851 | 18,027 | 14,011 |
+| [2026-12-26-store-1](runs/2026-12-26-store-1/trials.csv) | 1 | 2,048 | 7 | 1,841 | 3,776 | 7,967 | 16,228 | 4,336 | 12,246 | 12,223 |
+| [2026-12-26-store-4](runs/2026-12-26-store-4/trials.csv) | 4 | 2,048 | 7 | 5,011 | 18,078 | 8,073 | 9,249 | 6,776 | 23,774 | 23,030 |
+
+Values are median validated requests per second. Warmup and measured counts are totals across clients per server trial. Each latency column below is a median of trial percentiles.
+
+A lead counts a round with the shortest elapsed time for equal work or the lowest recorded p99. Tied servers each get credit. Servers run separately in rotating order. These counts describe variation within one run.
+
+## initial
+
+Recorded in [0f737dd](https://github.com/davidfowl/http11/commit/0f737dd12c69c2c56d891b7bb27ed0c5b6b3f672) · [Metadata](legacy.json) · [Trials](../library.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| nginx | 16,339 | 9,217–21,349 | 19.7 | 1.96 | 42.1 | 332.7 | 3/5 | 2/5 |
+| Blood | 14,669 | 8,621–19,933 | 25.9 | 1.05 | 42.1 | 473.8 | 1/5 | 1/5 |
+| Rattle | 11,709 | 8,846–20,846 | 27.9 | 0.44 | 42.1 | 371.1 | 1/5 | 2/5 |
+| Node | 7,519 | 3,810–7,615 | 97.3 | 52.66 | 67.3 | 1,213.4 | 0/5 | 0/5 |
+| C# | 3,230 | 2,494–3,606 | 362.6 | 52.93 | 169.5 | 2,772.2 | 0/5 | 0/5 |
+| Go | 2,920 | 2,030–6,026 | 291.6 | 12.57 | 137.6 | 3,862.7 | 0/5 | 0/5 |
+| Kestrel | 2,116 | 1,832–2,516 | 582.1 | 69.76 | 252.8 | 3,374.0 | 0/5 | 0/5 |
+
+## extended-warmup
+
+Recorded in [0f737dd](https://github.com/davidfowl/http11/commit/0f737dd12c69c2c56d891b7bb27ed0c5b6b3f672) · [Metadata](legacy.json) · [Trials](../warm.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rattle | 20,495 | 12,141–21,589 | 19.2 | 0.45 | 41.4 | 174.8 | 2/3 | 2/3 |
+| Blood | 19,662 | 14,496–20,627 | 21.4 | 1.05 | 41.2 | 185.2 | 1/3 | 1/3 |
+| C# | 3,815 | 3,660–8,079 | 229.5 | 65.45 | 128.7 | 2,022.4 | 0/3 | 0/3 |
+
+## field-names
+
+Recorded in [e71f8c5](https://github.com/davidfowl/http11/commit/e71f8c5847b2f23a4c06e9e69b9a27a1e7c8f96c) · [Metadata](legacy.json) · [Trials](../csharp/fields/engines.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| nginx | 20,721 | 12,314–26,789 | 16.8 | 1.97 | 39.3 | 186.6 | 2/5 | 4/5 |
+| Rattle | 19,520 | 15,477–24,438 | 18.1 | 1.14 | 28.5 | 254.7 | 2/5 | 1/5 |
+| Blood | 19,310 | 19,287–21,839 | 21.8 | 2.17 | 28.2 | 269.8 | 1/5 | 0/5 |
+| Node | 11,721 | 10,983–14,441 | 63.3 | 52.34 | 61.3 | 450.4 | 0/5 | 0/5 |
+| C# | 9,853 | 8,548–11,248 | 136.7 | 46.88 | 65.8 | 529.5 | 0/5 | 0/5 |
+| Go | 9,103 | 5,287–12,038 | 90.9 | 12.66 | 68.6 | 669.0 | 0/5 | 0/5 |
+| Kestrel | 3,932 | 3,650–4,908 | 315.6 | 68.72 | 150.3 | 1,639.2 | 0/5 | 0/5 |
+
+## seven-1
+
+Source [c8d9226](https://github.com/davidfowl/http11/commit/c8d92264c09411f765db1bcbdaad7e857be25c05) · [Metadata](legacy.json) · [Trials](../servers/engines.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 15,840 | 12,068–22,072 | 29.7 | 2.20 | 40.5 | 495.7 | 3/7 | 2/7 |
+| nginx | 15,127 | 10,146–20,603 | 21.1 | 1.94 | 43.1 | 339.3 | 4/7 | 4/7 |
+| Rattle | 12,435 | 9,250–19,430 | 29.0 | 1.17 | 41.4 | 562.9 | 0/7 | 1/7 |
+| Node | 9,256 | 2,373–10,892 | 77.9 | 51.53 | 65.9 | 635.3 | 0/7 | 0/7 |
+| C# | 4,283 | 2,520–9,227 | 290.8 | 44.75 | 153.7 | 1,394.2 | 0/7 | 0/7 |
+| Go | 3,114 | 2,460–5,696 | 240.9 | 12.57 | 150.3 | 2,406.9 | 0/7 | 0/7 |
+| Kestrel | 2,561 | 2,028–3,272 | 476.0 | 69.59 | 260.3 | 2,449.9 | 0/7 | 0/7 |
+
+## seven-4
+
+Source [c8d9226](https://github.com/davidfowl/http11/commit/c8d92264c09411f765db1bcbdaad7e857be25c05) · [Metadata](legacy.json) · [Trials](../servers/four.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 18,027 | 9,607–26,206 | 58.6 | 2.21 | 69.3 | 1,633.0 | 4/7 | 4/7 |
+| Rattle | 14,011 | 9,726–37,022 | 72.1 | 1.16 | 152.6 | 1,975.3 | 2/7 | 3/7 |
+| nginx | 13,782 | 6,010–24,846 | 43.4 | 1.96 | 157.6 | 2,220.9 | 0/7 | 0/7 |
+| Go | 10,515 | 5,148–17,563 | 116.4 | 12.75 | 142.3 | 3,067.1 | 1/7 | 0/7 |
+| Node | 5,862 | 4,038–7,687 | 173.3 | 52.52 | 380.7 | 4,248.7 | 0/7 | 0/7 |
+| C# | 5,851 | 3,287–11,394 | 226.5 | 44.25 | 276.6 | 4,788.7 | 0/7 | 0/7 |
+| Kestrel | 4,854 | 1,860–8,678 | 330.1 | 67.59 | 512.2 | 5,761.0 | 0/7 | 0/7 |
+
+## 2026-12-26-store-1
+
+Source [154b661](https://github.com/davidfowl/http11/commit/154b661fa26a771f9b7035886eaf92e0d7a3b3b1) · [Metadata](runs/2026-12-26-store-1/manifest.json) · [Trials](runs/2026-12-26-store-1/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| nginx | 16,228 | 10,491–23,312 | 20.7 | 1.98 | 41.2 | 395.8 | 4/7 | 4/7 |
+| Blood | 12,246 | 8,155–23,319 | 36.6 | 2.22 | 40.2 | 776.8 | 2/7 | 2/7 |
+| Rattle | 12,223 | 6,274–18,193 | 33.3 | 1.29 | 45.0 | 566.6 | 1/7 | 0/7 |
+| Node | 7,967 | 6,959–10,462 | 81.1 | 52.39 | 67.1 | 923.2 | 0/7 | 1/7 |
+| C# | 4,336 | 2,443–5,154 | 267.5 | 44.69 | 142.6 | 1,629.2 | 0/7 | 0/7 |
+| Go | 3,776 | 1,490–6,432 | 232.4 | 12.78 | 138.6 | 3,284.1 | 0/7 | 0/7 |
+| Kestrel | 1,841 | 1,247–2,624 | 726.7 | 69.86 | 287.3 | 3,652.6 | 0/7 | 0/7 |
+
+## 2026-12-26-store-4
+
+Source [154b661](https://github.com/davidfowl/http11/commit/154b661fa26a771f9b7035886eaf92e0d7a3b3b1) · [Metadata](runs/2026-12-26-store-4/manifest.json) · [Trials](runs/2026-12-26-store-4/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 23,774 | 12,727–36,904 | 39.2 | 2.23 | 60.6 | 2,083.9 | 3/7 | 3/7 |
+| Rattle | 23,030 | 11,582–48,010 | 40.5 | 1.29 | 70.3 | 1,178.6 | 3/7 | 2/7 |
+| Go | 18,078 | 4,819–26,484 | 74.3 | 12.88 | 99.8 | 1,713.3 | 0/7 | 1/7 |
+| nginx | 9,249 | 6,684–24,926 | 64.7 | 1.98 | 198.8 | 3,087.2 | 1/7 | 1/7 |
+| Node | 8,073 | 5,751–18,427 | 124.4 | 51.68 | 298.7 | 3,184.0 | 0/7 | 0/7 |
+| C# | 6,776 | 4,003–14,174 | 196.9 | 43.80 | 253.1 | 3,841.2 | 0/7 | 0/7 |
+| Kestrel | 5,011 | 3,007–9,208 | 293.2 | 67.88 | 420.3 | 5,203.7 | 0/7 | 0/7 |

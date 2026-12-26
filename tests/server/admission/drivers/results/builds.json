@@ -1,0 +1,10 @@
+{
+  "client": 2,
+  "other": 4,
+  "python": "3.12.14",
+  "builds": {
+    "Example.dll": "ffbb25babe3a57a9c4a1236f71daa5efb6b758bf81bbb81847710e400eab4d24",
+    "Http11.dll": "e26c5df2378dc04ddcc3d62c8355fd8644c5c5516c8479b371dfb94f500818ad",
+    "Meter.dll": "624ca9d83d60ea38d8f87642f2f0fe87900c11dc88928d82db6719597824f5c7"
+  }
+}

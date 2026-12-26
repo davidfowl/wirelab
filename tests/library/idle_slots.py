@@ -139,7 +139,7 @@ def started(port, slots, clock_tick_ms):
     return took, elapsed_ms
 
 
-def busy(port, slots, *, trace=None, split=False):
+def busy(port, slots, *, trace=None, split=False, before_send=None):
     """Request a 30 ms pause. A scheduled sleep does not bound the idle gap.
 
     The split control (#120) includes the next GET's G in each write except
@@ -197,6 +197,8 @@ def busy(port, slots, *, trace=None, split=False):
         try:
             for number in range(1, BUSY_ROUNDS + 1):
                 data = with_next if number < BUSY_ROUNDS else follow_up
+                if before_send is not None:
+                    row.setdefault("peeks", []).append(before_send(client.peer))
                 sent = time.monotonic_ns()
                 pause = (sent - replied) / 1_000_000
                 longest = max(longest, pause)
