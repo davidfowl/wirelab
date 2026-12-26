@@ -59,7 +59,7 @@ def extract(assembly,output):
         ldloca {CHAIN}
         call {getter}
         ldc
-        cgt.un''')[0]['start']
+        *''')[0]['start']
     # No jump may bypass the load or replace the checked local on the way
     # to the conditional branch. Include synthetic handler entry points.
     interior=[p for p in roots if prep<p<after]
