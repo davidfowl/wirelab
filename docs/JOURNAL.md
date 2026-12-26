@@ -3771,3 +3771,9 @@ Two rules came with it. A target that says `https` gets [421](../spec/TARGETS.md
 We refuse a request with two `Authorization` lines, because two readers could each trust a different one. HTTP also lets a recipient on the way join repeated lines with a comma. Then one line arrives with two credentials in it, and our rule saw nothing to refuse. The handler got both in one value.
 
 A comma in that field may now only separate `name=value` parameters, in all three servers. We did not take the whole grammar of the RFC. AWS signatures break it, and real clients send them. The [public test](../tests/library/framing_edges.py) keeps both sides: eight joined forms are refused in each field, and five single credentials with commas, quotes and slashes still work.
+
+## 354 · Does a bad request have to finish?
+
+Send `GET ? HTTP/1.1` and nothing more. C# and Blood answered 400 at once. Rattle said nothing for up to ten seconds, because it read the whole head before it looked at any of it. All our tests sent complete requests, so they saw the same answers. Rattle now [judges each line as it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused), and a new test stops at the bad line on all three.
+
+The same test found that Rattle put its faults in a different order. A body over the limit with an unknown expectation got 413 from Rattle and 417 from the others. The order is now the same and written down. All three also refuse [an encoded NUL](../spec/TARGETS.md#can-a-target-hold-an-encoded-nul) in a target.

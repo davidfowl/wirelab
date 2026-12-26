@@ -10,6 +10,9 @@ priv fn component(d: [u8], path: bool) -> bool {
         let c = d[i]
         if c == 37 {
             if i+2 >= d.len || !hex_char(d[i+1]) || !hex_char(d[i+2]) { return false }
+            // RFC 3986 §7.3. An encoded NUL can end a string early in whatever reads
+            // the path next, so `%00` is refused here (#229). See spec/TARGETS.md.
+            if d[i+1] == 48 && d[i+2] == 48 { return false }
             i += 3
             continue
         }

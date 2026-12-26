@@ -12,6 +12,9 @@ fn component(bytes: &[u8], path_query: bool) -> bool {
             {
                 return false;
             }
+            // RFC 3986 §7.3. An encoded NUL can end a string early in whatever reads
+            // the path next, so `%00` is refused here (#229). See spec/TARGETS.md.
+            if &bytes[i + 1..i + 3] == b"00" { return false; }
             i += 3;
         } else if c.is_ascii_alphanumeric()
             || b"-._~!$&'()*+;=".contains(&c)
