@@ -11,6 +11,7 @@ from bench.soak import run
 from .....report import require
 from .observe import measure, KEYS
 
+HEADER = ["trial", "workers", "threads", "sockets", "duration", "group", "regions", *KEYS]
 ORDER = (1, 8, 32, 64, 64, 32, 8, 1)
 
 
@@ -46,7 +47,7 @@ if __name__ == "__main__":
     digest = run.require_native()
     require(digest == (Path(__file__).parents[1] / "sha256").read_text().strip(), "wrong binary")
     writer = csv.writer(sys.stdout, lineterminator="\n")
-    writer.writerow(["trial", "workers", "threads", "sockets", "duration", "group", "regions", *KEYS])
+    writer.writerow(HEADER)
     for trial, workers in enumerate(ORDER):
         counts, ns, totals = sample(binary, workers)
         for name, t in sorted(totals.items()):

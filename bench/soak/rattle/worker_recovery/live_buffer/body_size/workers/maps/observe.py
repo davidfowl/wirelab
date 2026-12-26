@@ -9,16 +9,25 @@ from .....report import require
 KEYS = ("Size", "Rss", "Anonymous", "Private_Dirty", "AnonHugePages", "Swap")
 
 
+def validate(t):
+    require(t["Size"] > 0 and min(t.values()) >= 0 and
+            t["AnonHugePages"] <= t["Anonymous"] <= t["Rss"] <= t["Size"]
+            and t["Private_Dirty"] <= t["Rss"] and t["Swap"] <= t["Size"],
+            "invalid mapping totals")
+
+
 def groups(lines):
     pending = None
     for line in lines:
         fields = line.split()
+        require(fields, "blank mapping line")
         if re.fullmatch(r"[0-9a-f]+-[0-9a-f]+", fields[0]):
             require(pending is None and len(fields) >= 5, "incomplete mapping")
             pending = {}
             category = "unnamed" if len(fields) == 5 else "stack" if fields[5] == "[stack]" else "other"
         elif fields[0] == "VmFlags:":
             require(pending is not None and pending.keys() == set(KEYS), "incomplete fields")
+            validate(pending)
             advice = {"hg", "nh"}.intersection(fields)
             require(len(advice) <= 1, "ambiguous advice")
             if category == "unnamed":

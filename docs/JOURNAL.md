@@ -4840,3 +4840,18 @@ handling a request. More workers saw their first upload. Counting those
 alone predicted the changes poorly. The measurements cannot assign
 resident pages to a worker. Keep the cold limits and measure stacks and
 allocator mappings separately.
+
+## 436 · Returning memory made the relative growth check harder to pass
+
+[Two short native Rattle runs](../bench/soak/rattle/worker_recovery/live_buffer/body_size/workers/maps/)
+matched a prediction of 2,052 KiB more virtual space per worker that
+had handled a request. After all 64 ordinary workers saw traffic,
+resident memory rose another 20–100 KiB without any increase in that
+group's virtual size. The group includes both stacks and allocator
+mappings. The measurements cannot separate their contributions.
+
+All 12 small starts and all four large starts with release after
+replies exceeded the original 10% growth limit. The other eight
+large starts passed with 32,800 KiB more resident in a separate
+group at the first reading. All 7,776 checked replies passed.
+Keep the cold and absolute limits. The ordinary server is unchanged.
