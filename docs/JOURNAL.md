@@ -5014,7 +5014,23 @@ original and 327 with the shared slot. Mixed CPU moved from 8.3% lower
 to 8.0% higher on repeat. Final RSS rose on the longer run. Keep the
 library unchanged and use the suspension check on future dispatch designs.
 
-## 447 · Is the session handoff the reason receipt is late?
+## 447 · An unserved client has no first-reply latency
+
+[Six servers under the same offered client counts](../tests/server/admission/handover/comparison/)
+showed why a first-reply percentile needs a count of clients who never
+got one. With eight slots and 16 clients, the capped Go and Kestrel hosts
+had first successes under 47 ms. Half the clients got no reply at all.
+All three WireLab servers served everyone. nginx also did so and got
+there sooner, but 57 of 74 reuse attempts received no bytes.
+
+This changed the comparison at default settings too. Blood had no empty
+response on reuse, yet 115 and 116 of 256 clients never received a reply.
+Native Rattle served every client at default. With nine clients and eight
+slots it missed two reuses in one round. Keep those attempts in
+[#309](https://github.com/davidfowl/wirelab/issues/309). The driver modeled
+application travel and cannot locate the retirement decision on the wire.
+
+## 448 · Is the session handoff the reason receipt is late?
 
 [The startup replay](../tests/server/shutdown/slot_start/front/first_accept/followers/cost/#could-an-earlier-session-change-receipt)
 made the front session start at acceptance while keeping later costs
