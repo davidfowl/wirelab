@@ -150,16 +150,5 @@
   "cases": [
    "invalid.md: HTTP protocol and ANNOUNCE method"
   ]
- },
- {
-  "sort": "servers",
-  "what": "Rattle sends nothing when a bad target or `Content-Length` arrives and the head never ends. C# and Blood refuse at once",
-  "why": "Open: [#230](https://github.com/davidfowl/wirelab/issues/230). We sent the ten distinct lines again with the head completed, and all three gave the same answer.",
-  "cases": [
-   "content-length.md: Error on `Content-Length` overflow",
-   "content-length.md: Error on `Content-Length` overflow [adapted: Host]",
-   "content-length.md: Error on duplicate `Content-Length`",
-   "content-length.md: Error on duplicate `Content-Length` [adapted: Host]"
-  ]
  }
 ]

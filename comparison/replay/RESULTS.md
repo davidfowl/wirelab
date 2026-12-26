@@ -8,15 +8,15 @@ We took the raw requests from the public tests of Go's `net/http`, nginx, Kestre
 |---|---:|---:|---:|---:|---|
 | [Go](go/cases.json) | 202 | 148 | 43 | 11 | 202 of 202 |
 | [nginx-tests](nginx/cases.json) | 383 | 263 | 114 | 6 | 383 of 383 |
-| [Kestrel](kestrel/README.md) | 729 | 525 | 204 | 0 | 721 of 729 |
-| [llhttp](llhttp/cases.json) | 262 | 146 | 40 | 76 | 258 of 262 |
+| [Kestrel](kestrel/README.md) | 729 | 525 | 204 | 0 | 729 of 729 |
+| [llhttp](llhttp/cases.json) | 262 | 146 | 40 | 76 | 262 of 262 |
 | [h11](h11/cases.json) | 63 | 53 | 8 | 2 | 63 of 63 |
 
-Per-case tables are in `results/` in each folder. All five suites ran on 26 December 2026 against `main` at ac23358. C# and Blood were the ordinary builds. **Rattle was a rustc build, not the native one.**
+Per-case tables are in `results/` in each folder. All five suites ran on 26 December 2026. Kestrel and llhttp ran again at b473c0d with ordinary C# and Blood builds and native Rattle. **Go, nginx and h11 last ran at ac23358, where Rattle was a rustc build.**
 
 This is the fifth run for Go and nginx. No answer in it changed from the fourth, which came after all four gaps below were fixed and chunk extensions were refused. The third run had 149 and 259 in agreement. The first run had 149 and 193 in agreement, the second 148 and 200.
 
-**Our three servers gave the same status and the same close on 1,627 of the 1,639 requests.** The [other 12](#where-our-servers-differ) are heads that never end.
+**Our three servers gave the same status and the same close on all 1,639 requests.** In the first run of Kestrel and llhttp they differed on 12, all of them heads that never end. Rattle now [refuses at the bad line](../../spec/TEARDOWN.md) like the other two ([#230](https://github.com/davidfowl/wirelab/issues/230)).
 
 No difference is a framing hole. Where the two lengths of a request disagree, or the framing is unclear, ours refuse and close.
 
@@ -71,21 +71,11 @@ These counts are made by a script. Each suite's `reasons.json` names every diffe
 
 Kestrel's tests run with settings that are not Kestrel's defaults. 58 cases depend on one, and each [says which](kestrel/README.md#kestrels-tests-do-not-run-with-kestrels-defaults). 51 llhttp cases turn on a lenient mode, named in the case. Node leaves those modes off by default.
 
-### Gaps: 7 cases
+### Gaps: none open
 
-| What | Cases | Why |
-|---|---:|---|
-| A percent-encoded NUL (`%00`) in the path is accepted. | 7 kestrel | Open: [#229](https://github.com/davidfowl/wirelab/issues/229). [RFC 3986 §7.3](https://www.rfc-editor.org/rfc/rfc3986#section-7.3) suggests refusing it. |
+The first run found one: seven Kestrel cases with `%00` in a path were accepted. All three servers now refuse it ([#229](https://github.com/davidfowl/wirelab/issues/229)).
 
-### Where our servers differ
-
-12 cases. All of them stop inside the head and keep the connection open. We ran them three times, once with a wait of nine seconds.
-
-| What | Cases | Why |
-|---|---:|---|
-| Rattle sends nothing when a bad target or `Content-Length` arrives and the head never ends. C# and Blood refuse at once. | 8 kestrel, 4 llhttp | Open: [#230](https://github.com/davidfowl/wirelab/issues/230). We sent the ten distinct lines again with the head completed, and all three gave the same answer. |
-
-### Differences we keep: 231 cases
+### Differences we keep: 245 cases
 
 | What | Cases | Why |
 |---|---:|---|
@@ -100,7 +90,7 @@ Kestrel's tests run with settings that are not Kestrel's defaults. 58 cases depe
 | More than one empty line, a bare CR or a bare LF between requests gets 400. | 14 kestrel, 1 llhttp | [Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here). One CRLF is skipped. |
 | HTTP/1.0 keep-alive is not offered. | 3 kestrel | [One reply and a close](../../spec/START-LINES.md#http10-clients). |
 | An HTTP/1.0 POST or PUT without a length is served with an empty body. | 2 kestrel | [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) gives a request without either field a length of zero. |
-| A `Host` that differs from an absolute-form target is ignored and the request is served. | 4 kestrel | [The target decides](../../spec/TARGETS.md), as [RFC 9112 §3.2.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2.2) requires. |
+| A `Host` that differs from an absolute-form target is ignored and the request is served. | 3 kestrel | [The target decides](../../spec/TARGETS.md), as [RFC 9112 §3.2.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2.2) requires. |
 | `Host: a=b`, and `%20` in the host of a target, are accepted. | 4 kestrel | [RFC 3986 §3.2.2](https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2) allows both in a registered name ([our profile](../../spec/TARGETS.md#implementation-profile)). |
 | A user name in an absolute-form target gets 400. | 7 kestrel, 1 llhttp | [Excluded](../../spec/TARGETS.md#implementation-profile). [RFC 9110 §4.2.4](https://www.rfc-editor.org/rfc/rfc9110#section-4.2.4) says to treat it as an error. |
 | A `%` that does not start two hex digits gets 400. | 2 kestrel | [Percent triples are checked](../../spec/TARGETS.md#implementation-profile). |
@@ -112,6 +102,8 @@ Kestrel's tests run with settings that are not Kestrel's defaults. 58 cases depe
 | A field value with a byte above 0x7F that is not UTF-8 is accepted. | 3 kestrel | [RFC 9110 §5.5](https://www.rfc-editor.org/rfc/rfc9110#section-5.5) allows these bytes and says to treat them as opaque ([line rule](../../evidence/LINES.md)). |
 | A client that half-closes inside a head or a chunk gets 400. Kestrel sends nothing. | 5 kestrel | The client may still be reading, so we answer before closing. |
 | `CONNECT` with no port, or on HTTP/1.0, gets 400. | 1 kestrel, 4 llhttp | [RFC 9110 §9.3.6](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6) requires a port. [HTTP/1.0 clients get no tunnel](../../spec/START-LINES.md#http10-clients). |
+| An `https` target gets 421. | 13 kestrel | Our listener has no TLS, so it does not answer for an `https` origin. [The rule](../../spec/TARGETS.md#what-does-an-https-target-get) follows [RFC 9110 §7.4](https://www.rfc-editor.org/rfc/rfc9110#section-7.4). |
+| `%00` in a query gets 400. | 2 kestrel | [Refused anywhere in a target](../../spec/TARGETS.md). [RFC 3986 §7.3](https://www.rfc-editor.org/rfc/rfc3986#section-7.3) warns about it. |
 | White space after a chunk size gets 400. | 1 llhttp, 1 h11 | [Refused](../../spec/FRAMING.md#what-about-values-that-almost-parse). |
 | `deflate, chunked`, or the two on separate lines, is refused. | 2 llhttp | [Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here). These two inputs also have a `#` in the target. |
 | A request line with no version (HTTP/0.9), or with RTSP or ICE as the protocol, gets 400. | 4 llhttp | [The line needs `HTTP/` and two digits](../../spec/START-LINES.md#contract-for-direct-endpoints). |
@@ -124,19 +116,15 @@ Kestrel's tests run with settings that are not Kestrel's defaults. 58 cases depe
 | A transfer coding that does not end in `chunked` gets 400, not 501. | 2 h11 | [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) says the server MUST answer 400. [Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here). |
 | The same `Content-Length` twice, or as a list, gets 400. | 2 h11 | [Not supported](../../spec/NOT-SUPPORTED.md#allowed-by-the-rfc-refused-here). |
 
-### Differences that come from the test: 14 cases
+### Differences that come from the test: 7 cases
 
 | What | Cases | Why |
 |---|---:|---|
 | `CONNECT` gets 501. | 4 kestrel | Our example offers no tunnel. |
-| The test sends a request line, or the start of a chunk size, and no more. Kestrel answers at the first bad byte. Ours answer when the line or the head is complete. | 9 kestrel | Eight are request lines, and each has a copy with the head completed. |
+| The test sends a request line, or the start of a chunk size, and no more. Kestrel answers at the first bad byte. Ours answer when the line or the head is complete. | 2 kestrel | These two stop before we have a whole line to judge. |
 | The HTTP/2 preface gets 505. Kestrel answers with an HTTP/2 GOAWAY frame. | 1 kestrel | We do not speak HTTP/2. |
 
-### Pending
-
-- 15 Kestrel cases have an `https://` target. We serve the well-formed ones today. [#135](https://github.com/davidfowl/wirelab/issues/135) plans 421 for them on a cleartext listener, so their verdicts will change.
-- [#136](https://github.com/davidfowl/wirelab/issues/136) is about 426 replies. No case here depends on it.
-- An over-long request line now gets [414 or 501](https://github.com/davidfowl/wirelab/issues/133). No case in the five suites sends one, because Kestrel's tests set their own limits.
+No case in the five suites sends an over-long request line, because Kestrel's tests set their own limits. Ours get [414 or 501](../../spec/START-LINES.md).
 
 ## What this run cannot show
 
@@ -145,6 +133,6 @@ Kestrel's tests run with settings that are not Kestrel's defaults. 58 cases depe
 - 345 Kestrel cases, 98 llhttp cases and 31 h11 cases are adapted. Most were given a `Host`, or were a single line and had to be completed to a request.
 - llhttp and h11 are parsers. Their tests show accepted or refused, not a reply. Where llhttp's input has no `Host`, an accept cannot be compared, and most of the 76 not comparable cases are these.
 - When a server sends nothing, the runner counts the request as refused. A case that never ends can agree for that reason.
-- Native Rattle was not run on this revision.
+- Go, nginx and h11 have not run against native Rattle.
 - Our example applications are small. A case that needs a handler to act in a certain way is not comparable.
 - nginx's `closes` is inferred on most cases, because its helper reads until the server closes.
