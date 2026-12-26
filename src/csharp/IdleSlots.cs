@@ -18,11 +18,32 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
     // cancellation source between polls. See #152 and lean/IdleSweep.lean.
     ((long Since, int Index) Last, long Cutoff)? continuation;
 
-    // Whole milliseconds, like the interval they are compared with.
-    static long Now(TimeProvider clock) => clock.GetTimestamp() / (clock.TimestampFrequency / 1000);
+    // All waits and scans share one epoch. Custom timestamps can start
+    // below zero, where the slot stores Busy and Retiring. Keep the system
+    // clock's absolute millisecond stamps for comparison with socket traces.
+    readonly IdleClock stamps = new(clock);
 
-    internal sealed class Slot(TimeProvider clock)
+    internal sealed class IdleClock(TimeProvider provider)
     {
+        readonly long origin = provider == TimeProvider.System ? 0 : provider.GetTimestamp();
+        readonly ulong frequency = checked((ulong)provider.TimestampFrequency);
+
+        internal long Now() => Milliseconds(provider.GetTimestamp());
+
+        internal long Milliseconds(long timestamp)
+        {
+            // Monotone ticks, including a crossing of the signed boundary.
+            ulong ticks = unchecked((ulong)(timestamp - origin));
+            if (frequency % 1000 == 0)
+                return checked((long)(ticks / (frequency / 1000)));
+            return checked((long)((UInt128)ticks * 1000 / frequency));
+        }
+    }
+
+    internal sealed class Slot(IdleClock stamps)
+    {
+        internal Slot(TimeProvider clock) : this(new IdleClock(clock)) { }
+
         const long Busy = -1;
         internal const long Retiring = -2;
         CancellationTokenSource? pending;
@@ -37,7 +58,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         {
             pending ??= CancellationTokenSource.CreateLinkedTokenSource(lifetime);
             var token = pending.Token;
-            Volatile.Write(ref since, Now(clock));
+            Volatile.Write(ref since, stamps.Now());
             return token;
         }
 
@@ -87,7 +108,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         }
     }
 
-    internal Slot Add(int index) => slots[index] = new(clock);
+    internal Slot Add(int index) => slots[index] = new(stamps);
 
     internal void Take(Slot slot, Socket peer)
     {
@@ -141,7 +162,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
             return age != 0 ? age : a.Index.CompareTo(b.Index);
         }
 
-        long latest = Now(clock) - IntervalMs;
+        long latest = stamps.Now() - IntervalMs;
         var page = continuation;
         continuation = null;
         // Freeze the age boundary so fresh waits cannot extend a sweep.
