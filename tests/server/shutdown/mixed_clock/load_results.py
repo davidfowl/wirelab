@@ -30,6 +30,10 @@ def exact_reads(row, latest, samples):
     start = round(origin * 1e9)
     ordered(row["begin"], start, latest)
     common_start(start, start, samples)
+    if row["traced"]:
+        # schedule checks grace after consuming both reports. The trace
+        # marker inside signal() starts later than the portable stopwatch.
+        require(row["lines"][2][1] < start + 1_000_000_000, "report outside grace")
     ticks = row["before"]
     previous = start
     for peer in ("2", "3", "1"):

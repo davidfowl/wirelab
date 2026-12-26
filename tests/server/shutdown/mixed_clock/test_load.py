@@ -131,3 +131,11 @@ class BuildLoad(TestCase):
         clocks["3"]["before"]["rattle"] = row["before"]["rattle"]
         with self.assertRaisesRegex(ValueError, "inconsistent build counters"):
             validate(rows, summary)
+
+    def test_third_report_crosses_portable_deadline(self):
+        rows, summary = self.detailed_episode()
+        row = rows[1]
+        # Before the trace deadline but after the actual portable one.
+        row["lines"][2][1] = row["start"] + 999_999_999
+        with self.assertRaisesRegex(ValueError, "report outside grace"):
+            validate(rows, summary)
