@@ -20,7 +20,7 @@ the library. There is no new public switch or cache for arbitrary input.
   need both scratch buffers. Selected data that outlive the visit still
   need an owner. The field checks, limits and trailer separation apply to
   both paths. All new Rattle measurements use rustc compatibility builds.
-  Native timing and contract verification remain open.
+  [Native timing and contract verification](native/) remain open.
 
 ## Loopback results
 
