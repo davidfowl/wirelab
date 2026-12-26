@@ -44,3 +44,9 @@ if __name__ == "__main__":
         path = root / "controls" / f"wide-{size}.csv"
         if path.exists():
             report(path, ["blood"], ["wide"], 32768)
+    for engine, case in (("blood", "small"), ("native", "echo")):
+        path = root / f"{engine}-{case}.csv"
+        if path.exists():
+            report(path, [engine], [case], 32768)
+    if (root / "csharp-post.csv").exists():
+        report(root / "csharp-post.csv", ["csharp"], ["echo", "fixed"], 16384)

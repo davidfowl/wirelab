@@ -44,6 +44,65 @@ The writer computes request-dependent framing and Date, suppresses HEAD content
 and applies the usual output checks. Register HEAD separately. The library
 does not accept preframed HTTP bytes through this API.
 
+## End-to-end results
+
+Compare [5d97877](https://github.com/davidfowl/wirelab/tree/5d97877)
+with [ca3b98a](https://github.com/davidfowl/wirelab/tree/ca3b98a).
+Both consumers share an 8 KiB body budget, a four-request limit and the
+same three measured operations. The specialized consumer registers two
+extra, unmeasured routes to check cardinality. Thus these results include
+the cost of a larger table. They do not isolate a single branch or callback.
+
+Each of six pairs alternates order. Each fresh process serves 1,024 warmup
+requests followed by 4,096 measured exchanges, with 64 requests per connection.
+One loopback lane checks status, framing, content, trailer marker, Date and close.
+GET / carries only Host (small), 32 unused lines (many) or one unused 4 KiB
+value (wide). POST /echo checks two ordered values and returns three bytes
+with Content-Length input (fixed) or chunked input plus a trailer (echo).
+CPU is server process time per exchange. RSS is a post-run snapshot.
+p99 includes the client. Numeric columns give separate medians. Paired CPU
+is the median of six within-pair changes, so even the sign can differ from
+the ratio of medians. Runs shared a machine with builds and other work.
+
+| Server | Case | CPU µs | Paired CPU | RSS KiB | p99 µs |
+|---|---|---:|---:|---:|---:|
+| [C#](csharp.csv) | small | 63.72 → 62.49 | -1.4% | 51,332 → 50,858 | 471.3 → 419.1 |
+| [C#](csharp.csv) | many | 67.19 → 70.57 | +6.7% | 51,364 → 50,810 | 441.5 → 584.9 |
+| [C#](csharp.csv) | wide | 62.91 → 62.38 | +2.7% | 51,352 → 50,918 | 460.1 → 465.3 |
+| [C#](csharp.csv) | fixed | 97.76 → 68.28 | -25.5% | 53,002 → 52,438 | 1119.0 → 602.7 |
+| [C#](csharp.csv) | echo | 74.86 → 89.21 | +11.8% | 55,342 → 54,688 | 474.7 → 638.6 |
+| [Blood](blood.csv) | small | 9.43 → 10.68 | +16.6% | 2,284 → 2,304 | 234.3 → 230.3 |
+| [Blood](blood.csv) | many | 14.24 → 16.99 | +6.3% | 2,312 → 2,332 | 264.1 → 310.1 |
+| [Blood](blood.csv) | wide | 21.32 → 19.85 | -8.6% | 2,380 → 2,402 | 332.8 → 339.6 |
+| [Blood](blood.csv) | fixed | 14.71 → 15.48 | -0.6% | 2,356 → 2,376 | 327.2 → 328.6 |
+| [Blood](blood.csv) | echo | 13.87 → 13.18 | +2.9% | 2,356 → 2,380 | 300.2 → 237.8 |
+| [Native Rattle](native.csv) | small | 8.88 → 9.36 | -1.5% | 1,264 → 1,276 | 187.0 → 217.8 |
+| [Native Rattle](native.csv) | many | 15.32 → 13.98 | -3.5% | 1,272 → 1,280 | 201.1 → 250.3 |
+| [Native Rattle](native.csv) | wide | 22.82 → 19.72 | -11.4% | 1,334 → 1,344 | 322.9 → 283.1 |
+| [Native Rattle](native.csv) | fixed | 10.06 → 9.85 | -0.9% | 1,268 → 1,278 | 269.6 → 206.9 |
+| [Native Rattle](native.csv) | echo | 9.67 → 10.53 | +9.3% | 1,266 → 1,276 | 181.8 → 208.0 |
+
+**Memory.** [Separate instrumented passes](alloc.csv) measured allocation
+over 4,096 complete intervals between dispatches. C# went from about 286
+to 198 B for a small GET, 590 to 501 B for fixed echo and 1,029 to 910 B
+for chunked echo. The rustc compatibility allocator reported a 155 B
+reduction for either echo and unchanged GETs. Native Rattle timing uses
+a different compiler. Blood's component probe appears below. Neither a
+component count nor a compatibility allocator measures native process RSS.
+Median C# RSS fell by 434–654 KiB. Blood used 20–24 KiB more and
+native Rattle 8–12 KiB more. Private dirty readings varied with page
+sharing and should not be interpreted as retained request bytes.
+
+**CPU.** The longer [Blood GET](blood-small.csv) and [native Rattle
+echo](native-echo.csv) runs changed paired CPU from +16.6% to +0.5%
+and +9.3% to +0.3%. Three of six pairs improved in each. Paired p99
+changed by −0.9% and +10.0% in those longer runs. Repeat with
+`--rounds 512 --cases small` or `--rounds 512 --cases echo` on CPU 3.
+For [C#](csharp-post.csv), `--rounds 256 --cases echo fixed` changed
++11.8% to −2.6% on chunked echo and −25.5% to −2.0% on fixed echo.
+A shared host and a single lane do not establish a general speedup.
+Use this API when the ownership or field contract fits the workload.
+
 ## Controls on a single revision
 
 [Controls.cs](Controls.cs) and [controls.py](controls.py) use
