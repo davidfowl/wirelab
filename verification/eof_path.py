@@ -16,7 +16,7 @@ AWAITER = 'System.Runtime.CompilerServices.ValueTaskAwaiter'
 BUILDER = 'System.Runtime.CompilerServices.AsyncTaskMethodBuilder'
 
 
-def check_await(method, rows, raw, begin, end):
+def check_await(method, rows, raw, begin, end, try_start, selector):
     """Recognize both completion paths in the Release Session state machine.
 
     We trust the inspector, the awaiter and builder contracts, including which
@@ -63,11 +63,16 @@ def check_await(method, rows, raw, begin, end):
     resume = begin + 57
     done = begin + 86
     check(8 < number < 128 and method['locals'][:2] == ['System.Int32', 'Wire'])
+    # The commitment initializer before this dispatch can vary in length.
+    # Anchor both branch targets to the same outer try. The earlier states
+    # skip the selector reset and enter the try through its preceding nop.
+    dispatch = try_start - 22
     block(0, 'ldarg.0', ('ldfld', state), 'stloc.0', 'ldarg.0',
           ('ldfld', owner + '::Wire <>4__this'), 'stloc.1', 'ldloc.0',
-          ('ldc.i4.s', number), ('ble.un.s', [50]))
-    block(50, 'nop', 'ldloc.0', ('ldc.i4.s', number - 1), ('ble.un.s', [71]),
-          'ldloc.0', ('ldc.i4.s', number), ('beq', [resume]))
+          ('ldc.i4.s', number), ('ble.un.s', [dispatch]))
+    check(block(dispatch, 'nop', 'ldloc.0', ('ldc.i4.s', number - 1), ('ble.un.s', [try_start - 1]),
+          'ldloc.0', ('ldc.i4.s', number), ('beq', [resume]),
+          'ldarg.0', 'ldc.i4.0', ('stfld', selector), 'nop') == try_start)
 
     pc = block(begin, ('stloc.s', task), ('ldloca.s', task), ('call', f'{TASK}::{AWAITER} GetAwaiter()'),
                ('stloc.s', awaiter), ('ldloca.s', awaiter), ('call', f'{AWAITER}::Boolean get_IsCompleted()'),
@@ -84,7 +89,7 @@ def check_await(method, rows, raw, begin, end):
 
     # No alternate branch may bypass the call or enter midway through the await.
     incoming = [(pc, t) for pc, row in rows.items() for t in row['targets'] if begin <= t < end]
-    check(incoming == [(59, resume), (begin + 18, done)])
+    check(incoming == [(dispatch + 9, resume), (begin + 18, done)])
     check(not any(begin <= r < end for r in method['roots']))
 
 
@@ -142,7 +147,8 @@ def extract(dll: Path, output: Path):
     if (external != [(k - 2, handler + 10)] or rows[k - 2]['name'] != 'leave.s'
             or {p for p in method['roots'] if k <= p <= writer} != {k, handler}):
         raise ValueError('unexpected entry into error selection')
-    check_await(method, rows, raw, writer + 5, exit_pc)
+    check_await(method, rows, raw, writer + 5, exit_pc,
+                outer['TryOffset'], rows[handler + 3]['symbol'])
 
     # Bind typed stores. Lean checks the opcodes and corresponding reloads.
     def store(pc, expected):
