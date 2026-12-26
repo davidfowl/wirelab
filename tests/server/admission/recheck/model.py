@@ -19,7 +19,7 @@ def check(fault="none", violation=None, steps=None):
         shutil.copy(HERE / "Recheck.tla", folder)
         Path(folder, "Recheck.cfg").write_text(config)
         result = subprocess.run(
-            ["java", "-Xmx256m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
+            ["java", f"-Djava.io.tmpdir={folder}", "-Xmx256m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
              "-workers", "1", "-fp", "0", "Recheck"], cwd=folder,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
     expected = f"Invariant {violation} is violated" if violation else "No error has been found"

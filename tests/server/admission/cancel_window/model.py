@@ -22,7 +22,7 @@ def check(case):
         shutil.copy(HERE / "CancelWindow.tla", folder)
         Path(folder, "CancelWindow.cfg").write_text(config.replace('"none"', f'"{fault}"'))
         result = subprocess.run(
-            ["java", "-Xmx512m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
+            ["java", f"-Djava.io.tmpdir={folder}", "-Xmx512m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
              "-workers", "1", "-fp", "0", "CancelWindow"], cwd=folder,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
     output = result.stdout

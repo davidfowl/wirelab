@@ -25,7 +25,7 @@ def check(jar, fault, failure=None, *, omit=None):
     with tempfile.TemporaryDirectory() as work:
         shutil.copy(ROOT / "tla/DuplexResponse.tla", work)
         (Path(work) / "DuplexResponse.cfg").write_text(config)
-        run = subprocess.run(["java", "-XX:+UseParallelGC", "-Xmx192m", "-cp", str(jar),
+        run = subprocess.run(["java", f"-Djava.io.tmpdir={work}", "-XX:+UseParallelGC", "-Xmx192m", "-cp", str(jar),
                               "tlc2.TLC", "-workers", "1", "-seed", "1", "DuplexResponse"],
                              cwd=work, text=True, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, timeout=90)

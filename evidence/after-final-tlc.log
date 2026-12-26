@@ -8,19 +8,19 @@ INVARIANTS Order StreamEnd Persistence Written Consumed
 PROPERTY Progress
 
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 73 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 12454] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /tmp/tmp5bj9vcrv/AfterFinal.tla
-Parsing file /tmp/Naturals.tla
+Running breadth-first search Model-Checking with fp 114 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 1698] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpybffx1bd/AfterFinal.tla
+Parsing file /tmp/tmpybffx1bd/Naturals.tla
 Semantic processing of module Naturals
 Semantic processing of module AfterFinal
-Starting... (2026-12-25 00:06:07)
+Starting... (2026-12-26 16:06:10)
 Implied-temporal checking--satisfiability problem has 1 branches.
 Computing initial states...
 Computed 2 initial states...
-Finished computing initial states: 4 distinct states generated at 2026-12-25 00:06:07.
-Progress(14) at 2026-12-25 00:06:07: 70 states generated, 52 distinct states found, 0 states left on queue.
-Checking temporal properties for the complete state space with 52 total distinct states at (2026-12-25 00:06:07)
-Finished checking temporal properties in 00s at 2026-12-25 00:06:07
+Finished computing initial states: 4 distinct states generated at 2026-12-26 16:06:11.
+Progress(14) at 2026-12-26 16:06:11: 70 states generated, 52 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 52 total distinct states at (2026-12-26 16:06:11)
+Finished checking temporal properties in 00s at 2026-12-26 16:06:11
 Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
   because two distinct states had the same fingerprint:
@@ -28,7 +28,7 @@ Model checking completed. No error has been found.
 70 states generated, 52 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 14.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 2 and the 95th percentile is 2).
-Finished in 00s at (2026-12-25 00:06:07)
+Finished in 00s at (2026-12-26 16:06:11)
 
 FixedDrain 1a024b10d05ad9eb57ad8dcefeb3b876a2b68c8ec3dee7560b88570cb047bb46 'FixedDrain.omitted' depends on axioms: [propext, Quot.sound]
 'FixedDrain.exact' depends on axioms: [propext, Quot.sound]
@@ -56,16 +56,16 @@ INVARIANTS Order StreamEnd Persistence Written Consumed
 PROPERTY Progress
 
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 99 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 12620] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /tmp/tmp1apva62z/AfterFinal.tla
-Parsing file /tmp/Naturals.tla
+Running breadth-first search Model-Checking with fp 118 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 1813] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpxf5qbusv/AfterFinal.tla
+Parsing file /tmp/tmpxf5qbusv/Naturals.tla
 Semantic processing of module Naturals
 Semantic processing of module AfterFinal
-Starting... (2026-12-25 00:06:13)
+Starting... (2026-12-26 16:06:15)
 Implied-temporal checking--satisfiability problem has 1 branches.
 Computing initial states...
 Computed 2 initial states...
-Finished computing initial states: 4 distinct states generated at 2026-12-25 00:06:14.
+Finished computing initial states: 4 distinct states generated at 2026-12-26 16:06:15.
 Error: Deadlock reached.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -93,7 +93,7 @@ State 2: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
 11 states generated, 10 distinct states found, 3 states left on queue.
 The depth of the complete state graph search is 3.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 1 and the 95th percentile is 1).
-Finished in 00s at (2026-12-25 00:06:14)
+Finished in 00s at (2026-12-26 16:06:15)
 
 Changed schedule suppress {'relayed': '0', 'seen': 'TRUE', 'queued': 'FALSE', 'complete': 'TRUE', 'read': '0', 'close': 'FALSE', 'outcome': 'open', 'sent': '0', 'kind': 'empty'}
 Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
@@ -106,16 +106,16 @@ INVARIANTS Order StreamEnd Persistence Written Consumed
 PROPERTY Progress
 
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 117 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 12651] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /tmp/tmpp7xwnnx5/AfterFinal.tla
-Parsing file /tmp/Naturals.tla
+Running breadth-first search Model-Checking with fp 127 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 1852] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmp1c0sw8zt/AfterFinal.tla
+Parsing file /tmp/tmp1c0sw8zt/Naturals.tla
 Semantic processing of module Naturals
 Semantic processing of module AfterFinal
-Starting... (2026-12-25 00:06:15)
+Starting... (2026-12-26 16:06:15)
 Implied-temporal checking--satisfiability problem has 1 branches.
 Computing initial states...
 Computed 2 initial states...
-Finished computing initial states: 4 distinct states generated at 2026-12-25 00:06:15.
+Finished computing initial states: 4 distinct states generated at 2026-12-26 16:06:15.
 Error: Deadlock reached.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -176,7 +176,7 @@ State 5: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
 28 states generated, 22 distinct states found, 2 states left on queue.
 The depth of the complete state graph search is 6.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 2 and the 95th percentile is 2).
-Finished in 00s at (2026-12-25 00:06:15)
+Finished in 00s at (2026-12-26 16:06:16)
 
 Changed schedule wait {'relayed': '1', 'seen': 'TRUE', 'queued': 'FALSE', 'complete': 'TRUE', 'read': '0', 'close': 'FALSE', 'outcome': 'open', 'sent': '2', 'kind': 'empty'}
 Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
@@ -189,16 +189,16 @@ INVARIANTS Order StreamEnd Persistence Written Consumed
 PROPERTY Progress
 
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 121 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 12686] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /tmp/tmponozloq2/AfterFinal.tla
-Parsing file /tmp/Naturals.tla
+Running breadth-first search Model-Checking with fp 58 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 1887] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmp4bo57yw2/AfterFinal.tla
+Parsing file /tmp/tmp4bo57yw2/Naturals.tla
 Semantic processing of module Naturals
 Semantic processing of module AfterFinal
-Starting... (2026-12-25 00:06:16)
+Starting... (2026-12-26 16:06:16)
 Implied-temporal checking--satisfiability problem has 1 branches.
 Computing initial states...
 Computed 2 initial states...
-Finished computing initial states: 4 distinct states generated at 2026-12-25 00:06:16.
+Finished computing initial states: 4 distinct states generated at 2026-12-26 16:06:16.
 Error: Invariant Written is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -237,7 +237,7 @@ State 3: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
 13 states generated, 12 distinct states found, 4 states left on queue.
 The depth of the complete state graph search is 3.
 The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 1 and the 95th percentile is 1).
-Finished in 00s at (2026-12-25 00:06:16)
+Finished in 00s at (2026-12-26 16:06:16)
 
 Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
 SPECIFICATION Spec
@@ -249,16 +249,16 @@ INVARIANTS Order StreamEnd Persistence Written Consumed
 PROPERTY Progress
 
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 21 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 12727] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /tmp/tmppt_1owrx/AfterFinal.tla
-Parsing file /tmp/Naturals.tla
+Running breadth-first search Model-Checking with fp 69 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 1915] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpukr_waul/AfterFinal.tla
+Parsing file /tmp/tmpukr_waul/Naturals.tla
 Semantic processing of module Naturals
 Semantic processing of module AfterFinal
-Starting... (2026-12-25 00:06:17)
+Starting... (2026-12-26 16:06:17)
 Implied-temporal checking--satisfiability problem has 1 branches.
 Computing initial states...
 Computed 2 initial states...
-Finished computing initial states: 4 distinct states generated at 2026-12-25 00:06:18.
+Finished computing initial states: 4 distinct states generated at 2026-12-26 16:06:17.
 Error: Invariant StreamEnd is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -285,7 +285,7 @@ State 2: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
 
 7 states generated, 6 distinct states found, 4 states left on queue.
 The depth of the complete state graph search is 2.
-Finished in 00s at (2026-12-25 00:06:18)
+Finished in 00s at (2026-12-26 16:06:17)
 
 Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
 SPECIFICATION Spec
@@ -297,16 +297,16 @@ INVARIANTS Order StreamEnd Persistence Written Consumed
 PROPERTY Progress
 
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 52 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 12773] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /tmp/tmpe5sbezcx/AfterFinal.tla
-Parsing file /tmp/Naturals.tla
+Running breadth-first search Model-Checking with fp 49 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 1958] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpcwh29gf0/AfterFinal.tla
+Parsing file /tmp/tmpcwh29gf0/Naturals.tla
 Semantic processing of module Naturals
 Semantic processing of module AfterFinal
-Starting... (2026-12-25 00:06:18)
+Starting... (2026-12-26 16:06:18)
 Implied-temporal checking--satisfiability problem has 1 branches.
 Computing initial states...
 Computed 2 initial states...
-Finished computing initial states: 4 distinct states generated at 2026-12-25 00:06:19.
+Finished computing initial states: 4 distinct states generated at 2026-12-26 16:06:18.
 Error: Invariant Consumed is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -422,7 +422,7 @@ State 10: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
 55 states generated, 42 distinct states found, 4 states left on queue.
 The depth of the complete state graph search is 10.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 2 and the 95th percentile is 2).
-Finished in 00s at (2026-12-25 00:06:19)
+Finished in 00s at (2026-12-26 16:06:18)
 
 Changed schedule eager {'relayed': '2', 'seen': 'TRUE', 'queued': 'TRUE', 'complete': 'TRUE', 'read': '1', 'close': 'FALSE', 'outcome': 'parsed', 'sent': '3', 'kind': 'empty'}
 Model source AfterFinal 7df0c7470394eba3ca6104385dd71b405267db3381bcaa0be472f0fd727f3e54
@@ -435,16 +435,16 @@ INVARIANTS Order StreamEnd Persistence Written Consumed
 PROPERTY Progress
 
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 57 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 12803] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
-Parsing file /tmp/tmphxqdhkis/AfterFinal.tla
-Parsing file /tmp/Naturals.tla
+Running breadth-first search Model-Checking with fp 1 and seed 1 with 1 worker on 4 cores with 228MB heap and 64MB offheap memory [pid: 2001] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /tmp/tmpun_agipi/AfterFinal.tla
+Parsing file /tmp/tmpun_agipi/Naturals.tla
 Semantic processing of module Naturals
 Semantic processing of module AfterFinal
-Starting... (2026-12-25 00:06:20)
+Starting... (2026-12-26 16:06:19)
 Implied-temporal checking--satisfiability problem has 1 branches.
 Computing initial states...
 Computed 2 initial states...
-Finished computing initial states: 4 distinct states generated at 2026-12-25 00:06:20.
+Finished computing initial states: 4 distinct states generated at 2026-12-26 16:06:19.
 Error: Invariant Persistence is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -483,5 +483,5 @@ State 3: <Work line 41, col 9 to line 41, col 86 of module AfterFinal>
 13 states generated, 12 distinct states found, 3 states left on queue.
 The depth of the complete state graph search is 3.
 The average outdegree of the complete state graph is 1 (minimum is 1, the maximum 1 and the 95th percentile is 1).
-Finished in 00s at (2026-12-25 00:06:20)
+Finished in 00s at (2026-12-26 16:06:19)
 

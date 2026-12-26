@@ -23,7 +23,7 @@ INVARIANTS Cap Storage Credit
 PROPERTY Recovery
 """)
         result = subprocess.run(
-            ["java", "-Xmx128m", "-XX:ActiveProcessorCount=1", "-cp", str(JAR), "tlc2.TLC",
+            ["java", f"-Djava.io.tmpdir={work}", "-Xmx128m", "-XX:ActiveProcessorCount=1", "-cp", str(JAR), "tlc2.TLC",
              "-workers", "1", "-fp", "0", "Vectors"], cwd=work, timeout=60,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     output = result.stdout

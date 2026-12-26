@@ -21,7 +21,7 @@ INVARIANTS {invariants}
         shutil.copy(HERE / "Renew.tla", folder)
         Path(folder, "Renew.cfg").write_text(config)
         result = subprocess.run(
-            ["java", "-Xmx192m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
+            ["java", f"-Djava.io.tmpdir={folder}", "-Xmx192m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
              "-workers", "1", "-fp", "0", "Renew"], cwd=folder, timeout=90,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     output = result.stdout

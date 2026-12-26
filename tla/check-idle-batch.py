@@ -19,7 +19,7 @@ def check(fault, expected):
         shutil.copy(ROOT / "IdleBatch.tla", tmp)
         Path(tmp, "IdleBatch.cfg").write_text(config)
         result = subprocess.run(
-            ["java", "-Xmx256m", "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-cp", str(JAR),
+            ["java", f"-Djava.io.tmpdir={tmp}", "-Xmx256m", "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-cp", str(JAR),
              "tlc2.TLC", "-workers", "1", "IdleBatch"],
             cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180,
         )

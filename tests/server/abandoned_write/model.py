@@ -24,7 +24,7 @@ PROPERTY Progress
         shutil.copy(HERE / "Outcome.tla", folder)
         Path(folder, "Outcome.cfg").write_text(config)
         result = subprocess.run(
-            ["java", "-Xmx256m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
+            ["java", f"-Djava.io.tmpdir={folder}", "-Xmx256m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
              "-workers", "1", "-fp", "0", "Outcome"], cwd=folder, timeout=90,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     output = result.stdout

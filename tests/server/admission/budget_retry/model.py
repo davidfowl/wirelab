@@ -47,7 +47,7 @@ def check(case):
         shutil.copy(HERE / "BudgetRetry.tla", folder)
         Path(folder, "BudgetRetry.cfg").write_text(config)
         result = subprocess.run(
-            ["java", "-Xmx256m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
+            ["java", f"-Djava.io.tmpdir={folder}", "-Xmx256m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
              "-workers", "1", "-fp", "0", "BudgetRetry"], cwd=folder,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
     output = result.stdout

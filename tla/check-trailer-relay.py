@@ -46,7 +46,7 @@ def check(fault, expected=None, weak=False):
             cfg = cfg.replace(" Separate", "")
         (work / "TrailerRelay.cfg").write_text(cfg)
         proc = subprocess.run(
-            ["java", "-Xmx128m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
+            ["java", f"-Djava.io.tmpdir={work}", "-Xmx128m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
              "-workers", "1", "-seed", "1", "-dump", "paths", "TrailerRelay"],
             cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         log = proc.stdout
