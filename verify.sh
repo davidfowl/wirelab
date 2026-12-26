@@ -43,6 +43,8 @@ python -m unittest tests.server.shutdown.slot_start.front.cold.test_replay
 python -u bench/rollout/overlap/model/check.py
 python -m unittest bench.rollout.overlap.test_replay
 python -m unittest bench.rollout.rattle.test_accounting bench.rollout.receipts.test_replay
+python -m unittest bench.rollout.first_request.test_history bench.rollout.first_request.test_replay
+python -u bench/rollout/first_request/model/check.py
 lean -DwarningAsError=true bench/rollout/receipts/model/Receipts.lean
 python -m unittest tests.server.admission.startup.test_run
 python -u -m tests.server.admission.startup.run --replay tests/server/admission/startup/gated.jsonl
