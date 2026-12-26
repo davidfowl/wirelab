@@ -5169,3 +5169,17 @@ more CPU for a fresh connection and GET than both four-worker nginx
 controls in every round. The two controls themselves disagreed on
 short GETs by more than a factor of two at the median. Keep the
 individual rounds and separate client setup from the wait through EOF.
+
+## 458 · A closed socket can still hold up shutdown
+
+[Tracing the paused .NET write](../tests/server/shutdown/mixed_clock/decision/affinity/completion/runtime/stop/exit/)
+reproduced two late stops. Delaying cancellation left the transport
+pending past two seconds. Delaying slot release let the socket close
+at 1,018 ms but held the slot until 2,234 ms. Both timed out again on
+independent review. A separate control series failed its CPU clock
+bound by 1,373 ns. Keep that failure.
+
+All eight unforced stops passed. The slowest came after compilation.
+A diagnostic callback spent 230 ms before its first task sample.
+Measure the observer's effect before assigning this delay to the
+ordinary server. The original writer 2 mismatch remains open.
