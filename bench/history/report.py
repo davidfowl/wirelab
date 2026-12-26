@@ -82,6 +82,20 @@ def round_leads(data, metric):
     return leads
 
 
+def quota_note(host):
+    before, after = host.get("cpu_before"), host.get("cpu_after")
+    if before is None or after is None:
+        return []
+    keys = ("nr_periods", "nr_throttled", "throttled_usec")
+    if any(type(row.get(k)) is not int or row[k] < 0 for row in (before, after) for k in keys):
+        raise ValueError("invalid cgroup counters")
+    periods, throttled, micros = (after[k] - before[k] for k in keys)
+    if min(periods, throttled, micros) < 0:
+        return ["Cgroup counters reset during the run. Throttling is unknown.", ""]
+    return [f"The shared cgroup recorded {throttled:,} throttled periods across {periods:,} quota periods "
+            f"and {micros:,} µs of throttling during this run, including warmup and other processes.", ""]
+
+
 def render(root=HERE):
     lines = ["[Method and reproduction](README.md) · [All server medians](summary.csv)", "",
              "# Store GET history", "",
@@ -130,6 +144,7 @@ def render(root=HERE):
                            f"{values['p50_us']:,.1f} | {values['p99_us']:,.1f} | "
                            f"{throughput_leads[server]}/{dims['trials']} | {p99_leads[server]}/{dims['trials']} |")
         details.append("")
+        details.extend(quota_note(record.get("host", {})))
     lines += ["", "Values are median validated requests per second. Warmup and measured counts are totals "
               "across clients per server trial. Each latency column below is a median of trial percentiles.", "",
               "A lead counts a round with the shortest elapsed time for equal work or the lowest recorded p99. "

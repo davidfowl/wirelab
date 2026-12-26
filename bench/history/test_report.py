@@ -65,3 +65,19 @@ class History(unittest.TestCase):
             self.assertNotIn("same-id", views["summary.csv"])
             self.assertIn("same-id", views["RESULTS.md"])
             self.assertIn(status, views["RESULTS.md"])
+
+    def test_quota_delta_and_counter_reset(self):
+        self.capture.run_capture(test_capture.COMPLETE)
+        record = self.capture.manifest()
+        host = record["host"]
+        host["cpu_before"] = dict(nr_periods=10, nr_throttled=1, throttled_usec=10)
+        host["cpu_after"] = dict(nr_periods=50, nr_throttled=3, throttled_usec=64)
+        self.runfile.write_text(json.dumps(record))
+        self.assertIn("2 throttled periods across 40 quota periods and 54 µs", render(self.root)["RESULTS.md"])
+        host["cpu_after"]["nr_periods"] = 1
+        self.runfile.write_text(json.dumps(record))
+        self.assertIn("counters reset", render(self.root)["RESULTS.md"])
+        host["cpu_after"]["nr_periods"] = True
+        self.runfile.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError, "invalid cgroup"):
+            render(self.root)

@@ -51,6 +51,27 @@ def artifacts(go, nginx):
     return hashes
 
 
+def cpu_model():
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            key, _, value = line.partition(":")
+            if key.strip() == "model name":
+                return value.strip() or None
+    except OSError:
+        pass
+    return None
+
+
+def quota_counters():
+    # Whole cgroup, including the load generator and unrelated activity.
+    try:
+        rows = Path("/sys/fs/cgroup/cpu.stat").read_text().splitlines()
+        values = dict(row.split() for row in rows)
+        return {key: int(values[key]) for key in ("nr_periods", "nr_throttled", "throttled_usec")}
+    except (OSError, KeyError, ValueError):
+        return None
+
+
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -69,7 +90,7 @@ def capture(folder, args):
     if go:
         cmd += ["--go-origin", str(go), "--nginx", str(nginx)]
     quota = Path("/sys/fs/cgroup/cpu.max")
-    host = dict(system=platform.system(), kernel=platform.release(), arch=platform.machine(),
+    host = dict(cpu_model=cpu_model(), system=platform.system(), kernel=platform.release(), arch=platform.machine(),
                 affinity=sorted(os.sched_getaffinity(0)), quota=quota.read_text().strip() if quota.exists() else None,
                 processors=os.getenv("DOTNET_PROCESSOR_COUNT"), python=platform.python_version(),
                 sdk=text("dotnet", "--version"), runtimes=[s.split(" [")[0] for s in text("dotnet", "--list-runtimes").splitlines()])
@@ -81,6 +102,7 @@ def capture(folder, args):
                   lanes=args.lanes, trials=args.trials, warmup=args.warmup * PER_CONNECTION,
                   requests=args.rounds * PER_CONNECTION, command=["python", *cmd])
     folder.mkdir(parents=True, exist_ok=False)
+    host["cpu_before"] = quota_counters()
     save(folder, record)
     raw = folder / "trials.csv"
     log = folder / "stderr.log"
@@ -97,6 +119,7 @@ def capture(folder, args):
         record.update(status="failed", reason=str(error) or type(error).__name__)
         raise
     finally:
+        host["cpu_after"] = quota_counters()
         if raw.exists():
             record["sha256"] = digest(raw)
         if log.exists() and not log.stat().st_size:

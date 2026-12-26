@@ -94,3 +94,23 @@ class Capture(unittest.TestCase):
             self.run_capture(COMPLETE, change_library=True)
         self.check_failed(COMPLETE, 0, failure.exception)
         self.assertEqual(self.manifest()["binaries"]["Http11.dll"], hashlib.sha256(b"original").hexdigest())
+
+    def test_optional_linux_cpu_files(self):
+        source = capture.Path.return_value
+        self.assertIsNone(capture.cpu_model())
+        self.assertIsNone(capture.quota_counters())
+        source.write_text("processor : 0\nmodel name\t: Example CPU\n")
+        self.assertEqual(capture.cpu_model(), "Example CPU")
+        source.write_text("usage_usec 100\nnr_periods 12\nnr_throttled 3\nthrottled_usec 50\n")
+        self.assertEqual(capture.quota_counters(),
+                         dict(nr_periods=12, nr_throttled=3, throttled_usec=50))
+        source.write_text("usage_usec 100\n")
+        self.assertIsNone(capture.quota_counters())
+
+    def test_failure_keeps_cpu_snapshots(self):
+        snapshots = [dict(nr_periods=n, nr_throttled=0, throttled_usec=0) for n in (20, 30)]
+        with patch.object(capture, "quota_counters", side_effect=snapshots):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.run_capture(PARTIAL, code=1)
+        host = self.manifest()["host"]
+        self.assertEqual([host["cpu_before"], host["cpu_after"]], snapshots)
