@@ -5155,3 +5155,17 @@ Counting calls alone accepts cleanup by the first worker. Checking the
 old balance from the atomic refund distinguishes the last worker. A new
 charge can still arrive before cleanup runs. Compare overlapping arrivals
 and the ordinary server before changing the allocator policy.
+
+## 457 · How could every upload pass while the store served old data?
+
+A length check accepts an earlier value of the same size. [Lean](../bench/scale/requests/Fresh.lean)
+shows that changing the first byte on each PUT distinguishes the values
+in one run. The driver checks the entire GET on the same connection.
+It rejected a stale body and a stale final byte in controlled tests.
+
+[All 4,050 pairs](../bench/scale/requests/) matched. One client owned
+the key, so this leaves competing requests open. C# and Blood used
+more CPU for a fresh connection and GET than both four-worker nginx
+controls in every round. The two controls themselves disagreed on
+short GETs by more than a factor of two at the median. Keep the
+individual rounds and separate client setup from the wait through EOF.

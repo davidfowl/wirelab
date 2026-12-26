@@ -28,7 +28,7 @@ BODY = bytes(range(3))
 
 
 @contextmanager
-def launch(name, size, go, nginx):
+def launch(name, size, go, nginx, *, upload_limit=None):
     engine = "nginx x4" if name == CONTROL else name
     host = "nginx" if engine in NGINX else engine
     with tempfile.TemporaryDirectory() as folder:
@@ -38,6 +38,11 @@ def launch(name, size, go, nginx):
             port = probe.getsockname()[1]
         with patch.dict(PORTS, {host: port}):
             cmd = command(engine, programs(work, go, nginx)[host], work, size)
+        if engine in NGINX and upload_limit is not None:
+            config = work / "nginx.conf"
+            text = config.read_text()
+            assert text.count("http {") == 1
+            config.write_text(text.replace("http {", f"http {{\n    client_max_body_size {upload_limit};"))
         if engine in NGINX and size == 10000:
             config = work / "nginx.conf"
             config.write_text(config.read_text().replace("worker_connections 4096;",
