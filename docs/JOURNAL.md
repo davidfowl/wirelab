@@ -5447,3 +5447,21 @@ broadcast. The missing broadcast stranded followers until the probe
 released them for cleanup. This restores a cancellation check on the
 experimental launch path. The shipping gate stays in place and the
 first queued reply still needs a measured improvement.
+
+## 476 · Was the report waiting while the client read the body?
+
+We sampled the control pipe without consuming a byte during the
+[.NET mixed shutdown check](../tests/server/shutdown/mixed_clock/runtime_async/).
+On the repository server GC build both compilers advanced around every
+loaded read. Two of sixteen stops failed. Both involved writer 3.
+
+In one failure the client had all 16 MiB and the pipe was still empty
+at 1,020 ms. At EOF the pipe held both reports. The client read
+`interrupted 1` before `written 3`. It had spent only 0.30 ms runnable
+and waiting for CPU during read 3. In the other failure it spent
+728 ms waiting and saw a short body. Both placements passed in isolation.
+
+An empty pipe bounds publication, leaving the task's completion time
+unknown. Keep [#235](https://github.com/davidfowl/wirelab/issues/235)
+open for writer 2. The earlier run without the repository GC property
+remains separate, including its late observer and missing compiler tick.

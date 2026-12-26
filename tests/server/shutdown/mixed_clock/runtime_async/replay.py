@@ -87,8 +87,10 @@ def failed_read(row):
             and observation["eof_ms"] == eof, "wrong failure clock")
     count = observation["received_bytes"]
     if verdict["type"] == "ShortWrite":
+        first_resume = round((row["portable"]["2"]["stamps"][0] - origin) * 1000, 1)
+        require(0 <= observation["draining_ms"] <= first_resume <= resume, "draining after first read")
         require(0 < count < BODY and observation["expected_bytes"] == BODY and
-                observation["resume_ms"] == resume and 0 <= observation["draining_ms"] <= resume and
+                observation["resume_ms"] == resume and
                 verdict["error"] == f"graceful write length expected {BODY}, got {count}", "wrong short write")
     else:
         lines, times = zip(*observation["reports"])

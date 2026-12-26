@@ -46,6 +46,11 @@ class Visibility(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "occupancy"):
             replay.replay(self.rows)
 
+    def test_draining_before_first_reader(self):
+        self.rows[10]["observation"]["draining_ms"] = 200.0
+        with self.assertRaisesRegex(ValueError, "draining after first read"):
+            replay.replay(self.rows)
+
     def test_short_prefix(self):
         self.rows[10]["points"]["3"][-1]["received"] += 1
         with self.assertRaisesRegex(ValueError, "EOF"):
