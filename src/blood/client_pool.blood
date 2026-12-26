@@ -1,0 +1,317 @@
+namespace wire
+
+// Several connections to one origin behind one owner. See issue #266.
+
+/// The caller's way to its origin, bound to the pool for its lifetime.
+pub trait ClientOrigin {
+    /// Called when the pool needs a new connection. The pool never picks an
+    /// address. dial is Net.connect: true means that the pool now has its
+    /// connection, false that you may try another address. Give a timeout.
+    /// The pool sets none, and this attempt counts as an open connection.
+    fn connect(origin: Self, dial: (std.sys.SocketAddr, Option<std.os.Timespec>) -> bool);
+}
+
+pub struct ClientPoolOptions {
+    /// Open connections, including those being opened or closed.
+    pub max_connections: u64 = 8,
+    /// Checked when the pool is used. No timer runs between requests.
+    pub idle_timeout_ms: u64 = 60000,
+    /// How long a request waits at the maximum. Zero refuses at once.
+    pub wait_timeout_ms: u64 = 30000,
+    pub client: ClientOptions = ClientOptions {},
+}
+
+pub enum ClientPoolResult {
+    Reply { response: Response },
+    /// The pool sent nothing for any of these. Another try cannot repeat the request.
+    Full,
+    Closed,
+    Cancelled,
+    /// The client refuses to send this request. See ClientConnection.send.
+    Invalid,
+    Unopened { error: std.sys.IoError },
+    /// The peer may have received some or all of the request. The pool never
+    /// sends it again. No error means that the reply was refused.
+    Failed { error: Option<std.sys.IoError> },
+}
+
+// Permission to hold one of the open connections, with a connection if the
+// last holder left a good one.
+priv enum PoolSlot { Empty, Held { client: ClientConnection } }
+
+priv struct IdleClient { client: ClientConnection, since: u64 }
+
+priv struct PoolWaiter {
+    id: u64,
+    ready: std.sync.Shared<std.sync.WaitFlag>,
+    slot: Option<PoolSlot>,
+}
+
+// A slot goes to the first waiter before it can become idle or free. So
+// nobody waits while a connection is idle or the count is below the maximum.
+priv struct PoolState {
+    // The one used last is at the end.
+    idle: Vec<IdleClient>,
+    waiting: Vec<PoolWaiter>,
+    open: u64 = 0,
+    next_id: u64 = 0,
+    closed: bool = false,
+}
+
+priv struct PoolGate {
+    options: ClientPoolOptions,
+    state: std.sync.Mutex<PoolState>,
+    // Set once the pool is closed and no connection is open.
+    drained: std.sync.WaitFlag,
+}
+
+/// Share by reference between tasks. Release it when they have ended.
+pub struct ClientPool<T> {
+    priv origin: T,
+    priv authority: str,
+    priv gate: PoolGate,
+}
+
+/// The authority is the Host of each request, as in ClientConnection.new.
+/// Fails with EINVAL if an option is out of range.
+pub fn ClientPool.new<T: ClientOrigin + std.Shareable>(move origin: T, authority: str, options: ClientPoolOptions) -> ClientPool<T> fails { std.sys.IoError } {
+    let client = options.client
+    if options.max_connections == 0 || options.wait_timeout_ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
+    for ms in [options.idle_timeout_ms, client.exchange_timeout_ms, client.continue_timeout_ms] {
+        if ms == 0 || ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
+    }
+    let state = PoolState { idle: Vec.new_linear<IdleClient>(), waiting: Vec.new_linear<PoolWaiter>() }
+    ClientPool {
+        origin: move origin, authority: authority.clone(),
+        gate: PoolGate { options: options.clone(), state: std.sync.Mutex.new(move state), drained: std.sync.WaitFlag.new() },
+    }
+}
+
+/// One exchange on a connection of its own, with the whole reply in memory.
+pub fn ClientPool.send<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    let slot = match move acquire_slot(pool.gate) {
+        .Ok(taken) => move taken,
+        .Err(refusal) => return move refusal,
+    }
+    // Nothing of the request is offered to any connection in this loop.
+    let client = loop {
+        if std.tasks.scope_cancelled() {
+            return_slot(pool.gate, move slot)
+            return .Cancelled
+        }
+        match move slot {
+            .Held { client: old } => {
+                if client_open(mut old) { break move old }
+                ClientConnection.close(move old) ?? ()
+                let .Some(next) = replace_slot(pool.gate) else { return .Closed }
+                slot = move next
+            },
+            .Empty => match move open_client(pool) {
+                .Ok(fresh) => break move fresh,
+                .Err(error) => {
+                    return_slot(pool.gate, .Empty)
+                    return .Unopened { error }
+                },
+            },
+        }
+    }
+    // client_send sets used when it has accepted the request, just before the
+    // first write. The connection has passed client_open here, so clearing
+    // used only skips a second look. If used is still false afterwards, no
+    // byte was offered. The reply alone cannot tell: it is None either way.
+    client.used = false
+    let result = try ClientConnection.send(mut client, req)
+    let offered = client.used
+    client.used = true
+    return_slot(pool.gate, .Held { client: move client })
+    match move result {
+        .Ok(.Some(response)) => .Reply { response: move response },
+        .Ok(.None) => if offered { .Failed { error: .None } } else { .Invalid },
+        .Err(error) => .Failed { error: .Some(error) },
+    }
+}
+
+priv fn open_client<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>) -> Result<ClientConnection, std.sys.IoError> needs { std.sys.Net } {
+    let peer: Option<std.os.Fd> = .None
+    let error = std.sys.io_of(std.os.EINVAL, "")
+    ClientOrigin.connect(pool.origin, { at, timeout =>
+        // One slot holds one connection, even if the caller dials again.
+        if peer is .Some(_) { return false }
+        match move (try std.sys.Net.connect(at, timeout)) {
+            .Ok(fd) => {
+                // Always None here. The checker wants every case consumed.
+                let none = std.mem.replace(mut peer, .Some(move fd))
+                if move none is .Some(other) { std.sys.Net.close(move other) ?? () }
+                true
+            },
+            .Err(e) => { error = e; false },
+        }
+    })
+    let .Some(fd) = move peer else { return .Err(error) }
+    .Ok(ClientConnection.new(move fd, pool.authority, pool.gate.options.client))
+}
+
+/// Refuse new and waiting requests, close the idle connections and wait for
+/// the running requests, which end within their own timeouts. False means the
+/// caller's task was cancelled during that wait. The pool stays closed.
+pub fn ClientPool.close<T>(pool: view ClientPool<T>) -> bool needs { std.sys.Net, std.sys.Clock } {
+    let unused = pool.gate.state.with { mut s =>
+        s.closed = true
+        for i in 0..s.waiting.len_linear() { wake(s.waiting.view_linear()[i]) }
+        if s.open == 0 { pool.gate.drained.notify_all() }
+        std.mem.replace(mut s.idle, Vec.new_linear<IdleClient>())
+    }
+    close_idle(pool.gate, move unused)
+    pool.gate.drained.wait_cancel(.None)
+}
+
+/// Consume the pool and close what is idle. A request borrows the pool, so
+/// none can be running.
+pub fn ClientPool.release<T>(move pool: ClientPool<T>) needs { std.sys.Net, std.sys.Clock } {
+    let _ = pool.close()
+    let ClientPool { gate, .. } = move pool
+    let PoolGate { state, .. } = move gate
+    let PoolState { idle, waiting, .. } = std.sync.Mutex.into_inner(move state)
+    // Both are empty. The checker cannot know that.
+    idle.drain_with { move item => { let _ = close_client(move item) } }
+    waiting.drain_with { move item => drop_slot(leave(move item)) }
+}
+
+priv fn wake(waiter: PoolWaiter) { waiter.ready.with { flag => flag.notify_all() } }
+
+priv fn close_client(move item: IdleClient) needs { std.sys.Net } {
+    let IdleClient { client, .. } = move item
+    ClientConnection.close(move client) ?? ()
+}
+
+priv fn drop_slot(move slot: Option<PoolSlot>) needs { std.sys.Net } {
+    let .Some(held) = move slot else { return }
+    if move held is .Held { client } { ClientConnection.close(move client) ?? () }
+}
+
+priv fn leave(move waiter: PoolWaiter) -> Option<PoolSlot> {
+    let PoolWaiter { ready, slot, .. } = move waiter
+    std.sync.Shared.release(move ready)
+    move slot
+}
+
+// Each connection counts as open until its descriptor is closed.
+priv fn close_idle(gate: PoolGate, move items: Vec<IdleClient>) needs { std.sys.Net, std.sys.Clock } {
+    items.drain_with { move item =>
+        close_client(move item)
+        return_slot(gate, .Empty)
+    }
+}
+
+// Give the slot to the first waiter, or make it idle or free. A connection
+// that cannot be used again is closed first.
+priv fn return_slot(gate: PoolGate, move slot: PoolSlot) needs { std.sys.Net, std.sys.Clock } {
+    let kept: Option<ClientConnection> = match move slot {
+        .Empty => .None,
+        .Held { client } => {
+            if client.can_send() { .Some(move client) } else { ClientConnection.close(move client) ?? (); .None }
+        },
+    }
+    let refused = pass_on(gate, move kept)
+    if move refused is .Some(client) {
+        ClientConnection.close(move client) ?? ()
+        return_slot(gate, .Empty)
+    }
+}
+
+// A closed pool gives the connection back, still counted as open.
+priv fn pass_on(gate: PoolGate, move given: Option<ClientConnection>) -> Option<ClientConnection> needs { std.sys.Net, std.sys.Clock } {
+    let kept = move given
+    gate.state.with { mut s =>
+        if s.closed {
+            if kept is .Some(_) { return }
+            s.open -= 1
+            if s.open == 0 { gate.drained.notify_all() }
+            return
+        }
+        let taken = std.mem.replace(mut kept, .None)
+        for i in 0..s.waiting.len_linear() {
+            if s.waiting.view_linear()[i].slot is .Some(_) { continue }
+            let slot: PoolSlot = if move taken is .Some(client) { .Held { client: move client } } else { .Empty }
+            // The old value is None. The checker wants every case consumed.
+            drop_slot(std.mem.replace(mut s.waiting[i].slot, .Some(move slot)))
+            wake(s.waiting.view_linear()[i])
+            return
+        }
+        if move taken is .Some(client) { s.idle.push_linear(IdleClient { client: move client, since: std.sys.Clock.now() }) }
+        else { s.open -= 1 }
+    }
+    move kept
+}
+
+priv enum PoolTurn { Go { slot: PoolSlot }, Wait { id: u64, ready: std.sync.Shared<std.sync.WaitFlag> }, Refuse }
+
+priv fn acquire_slot(gate: PoolGate) -> Result<PoolSlot, ClientPoolResult> needs { std.sys.Net, std.sys.Clock } {
+    let until = deadline(gate.options.wait_timeout_ms)
+    let stale = Vec.new_linear<IdleClient>()
+    let turn: PoolTurn = gate.state.with { mut s =>
+        if s.closed { return .Refuse }
+        let now = std.sys.Clock.now()
+        while s.idle.len_linear() > 0 && now > s.idle.view_linear()[0].since + gate.options.idle_timeout_ms * 1000000 {
+            if s.idle.try_remove(0) is .Some(old) { stale.push_linear(move old) }
+        }
+        if pop_idle(mut s) is .Some(slot) { return .Go { slot: move slot } }
+        if s.open < gate.options.max_connections {
+            s.open += 1
+            return .Go { slot: .Empty }
+        }
+        let ready = std.sync.Shared.new(std.sync.WaitFlag.new())
+        let id = s.next_id
+        s.next_id += 1
+        s.waiting.push_linear(PoolWaiter { id, ready: ready.share(), slot: .None })
+        .Wait { id, ready: move ready }
+    }
+    // Closing a stale connection may be what this request waits for.
+    close_idle(gate, move stale)
+    let (id, ready) = match move turn {
+        .Go { slot } => return .Ok(move slot),
+        .Refuse => return .Err(.Closed),
+        .Wait { id, ready } => (id, move ready),
+    }
+    let now = std.sys.Clock.now()
+    let _ = ready.with { flag => flag.wait_cancel(.Some(if until > now { until - now } else { 0 })) }
+    std.sync.Shared.release(move ready)
+    // A slot may arrive at the last moment. Under the lock it is ours or not.
+    let closed = false
+    let slot = gate.state.with { mut s =>
+        closed = s.closed
+        for i in 0..s.waiting.len_linear() {
+            if s.waiting.view_linear()[i].id != id { continue }
+            if s.waiting.try_remove(i) is .Some(waiter) { return leave(move waiter) }
+        }
+        .None
+    }
+    if move slot is .Some(taken) { return .Ok(move taken) }
+    if closed { return .Err(.Closed) }
+    .Err(if std.tasks.scope_cancelled() { .Cancelled } else { .Full })
+}
+
+priv fn pop_idle(mut s: PoolState) -> Option<PoolSlot> {
+    let last = try s.idle.pop_linear()
+    if move last is .Ok(item) {
+        let IdleClient { client, .. } = move item
+        return .Some(.Held { client: move client })
+    }
+    .None
+}
+
+// The connection that held this slot was dead and is closed. Prefer another
+// idle one to opening. None gives the slot up because the pool has closed.
+priv fn replace_slot(gate: PoolGate) -> Option<PoolSlot> needs { std.sys.Net, std.sys.Clock } {
+    let next: Option<PoolSlot> = gate.state.with { mut s =>
+        if s.closed { return .None }
+        if pop_idle(mut s) is .Some(slot) {
+            // Two slots became one. Nobody waits while a connection is idle.
+            s.open -= 1
+            return .Some(move slot)
+        }
+        .Some(.Empty)
+    }
+    if next is .None { return_slot(gate, .Empty) }
+    move next
+}
