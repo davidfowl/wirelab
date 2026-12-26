@@ -34,6 +34,35 @@ priv fn forward_probe(port: u16, method: str, host: str, path: str, mode: str)
     std.sys.Stdio.write_out(output.view_of())?
 }
 
+// One reply, then a second use of the connection once the test says so.
+priv fn reuse_probe(port: u16, kind: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions {})
+    let first = wire.ClientConnection.send(mut client, wire.ClientRequest { method: "GET", target: "/1" }) ?? .None
+    let code: u16 = match move first { .Some(reply) => reply.status, .None => 0 }
+    std.sys.Stdio.write_out("$code\n") ?? ()
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    let _go: Option<Option<str>> = try input.next_line()
+    let status: u16 = 0
+    if kind == "upgrade" {
+        match (move wire.ClientConnection.upgrade(move client, "/2", "chat")?) {
+            .Switched(owner) => { status = owner.status; wire.ClientHandoff.close(move owner)? },
+            .Refused(_) => {},
+            .Invalid(original) => { wire.ClientConnection.close(move original)?; fail unused() },
+        }
+        std.sys.Stdio.write_out(if status == 0 { "refused 0\n" } else { "$status\n" })?
+        return
+    }
+    defer { wire.ClientConnection.close(move client) ?? () }
+    let next = wire.ClientRequest { method: "GET", target: "/2" }
+    if kind == "pipeline" {
+        let batch: Vec<wire.ClientRequest> = [move next]
+        let _ = wire.ClientConnection.pipeline(mut client, batch, |reply: wire.Response| -> bool { status = reply.status; true }) ?? false
+    } else if (wire.ClientConnection.send(mut client, next) ?? .None) is .Some(reply) { status = reply.status }
+    let ready: u64 = if wire.ClientConnection.can_send(client) { 1 } else { 0 }
+    std.sys.Stdio.write_out(if status == 0 { "refused $ready\n" } else { "$status\n" })?
+}
+
 priv fn pipeline_probe(port: u16, mode: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
     let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions { max_interim: 1, max_pipeline_requests: 3 })

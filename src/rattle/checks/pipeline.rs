@@ -33,6 +33,26 @@ pub fn forward(port: &str, method: &str, host: &str, path: &str, mode: &str) -> 
     Ok(())
 }
 
+// One reply, then a second use of the connection once the test says so.
+pub fn reuse(port: &str, kind: &str) -> io::Result<()> {
+    let authority = format!("127.0.0.1:{port}");
+    let mut client = ClientConnection::new(TcpStream::connect(&authority)?, &authority, ClientOptions::default())?;
+    println!("{}", client.send(&ClientRequest::new("GET", "/1"))?.status);
+    io::stdin().lock().read_line(&mut String::new())?;
+    let next = ClientRequest::new("GET", "/2");
+    let mut status = 0;
+    let sent = match kind {
+        "pipeline" => client.pipeline(&[next], |reply| { status = reply.status; Ok(()) }),
+        "upgrade" => client.upgrade("/2", "chat").map(|owner| status = owner.status),
+        _ => client.send(&next).map(|reply| status = reply.status),
+    };
+    match sent {
+        Ok(()) => println!("{status}"),
+        Err(_) => println!("refused {}", client.can_send() as u8),
+    }
+    Ok(())
+}
+
 pub fn observe(port: &str, mode: &str) -> io::Result<()> {
     let authority = format!("127.0.0.1:{port}");
     let options = ClientOptions { max_interim: 1, max_pipeline_requests: 3, ..ClientOptions::default() };

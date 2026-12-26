@@ -320,23 +320,14 @@ pub fn read_head_reporting<R: BufRead>(
             }
             "content-length" => {
                 // RFC 9110 §8.6 lets a recipient accept equal lengths in a
-                // list or on two lines. nginx refuses any repeat in a request,
-                // and so do we (#104). Go accepts equal values on two lines and
-                // refuses a list. Responses keep the lenient rule.
-                if response_to.is_none() && (canonical.is_some() || value.contains(&b',')) { return None; }
-                for member in value.split(|&c| c == b',') {
-                    let mut digits = trim(member);
-                    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
-                        return None;
-                    }
-                    while digits.len() > 1 && digits[0] == b'0' {
-                        digits = &digits[1..];
-                    }
-                    if let Some(old) = canonical {
-                        if digits != old { return None; }
-                    }
-                    canonical = Some(digits);
+                // list or on two lines. We refuse any repeat, in a request
+                // (#104) and in a response (#186). One value has one reader.
+                if canonical.is_some() || value.is_empty() || !value.iter().all(u8::is_ascii_digit) { return None; }
+                let mut digits = &value[..];
+                while digits.len() > 1 && digits[0] == b'0' {
+                    digits = &digits[1..];
                 }
+                canonical = Some(digits);
             }
             // RFC 9110 §§7.8, 10.1.1. Ignore TE, Expect and Upgrade from HTTP/1.0.
             "te" if response_to.is_none() && !legacy => preferences.preference(value)?,
@@ -350,12 +341,13 @@ pub fn read_head_reporting<R: BufRead>(
                 // empty element is refused. `chunked,` and an extra empty line are
                 // known disguises for smuggling, and Go, nginx and h11 refuse them
                 // too. Found by the differential fuzzer (#88).
-                if response_to.is_none() && value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {
+                if value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {
                     return None;
                 }
                 // One Transfer-Encoding line only, as in Go and nginx. Codings spread
                 // over several lines are a way to show two servers two framings (#88).
-                if response_to.is_none() && coded { return None; }
+                // Both rules hold for a response too (#186).
+                if coded { return None; }
                 coded = true;
                 coding.push(value)?
             }

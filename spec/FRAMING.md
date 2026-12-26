@@ -94,6 +94,21 @@ Several published bugs came from a server reading a value more generously than i
 | One empty line (CRLF) before a request line | Skipped | See below. |
 | Two or more empty lines, or a bare LF, before a request line | 400, close | See below. |
 
+### The same rule for responses
+
+Our three clients read `Content-Length` and `Transfer-Encoding` in a response as strictly as our servers read them in a request. They used to take the lenient reading. Since December 2026 each of these ends the exchange with an error and closes the connection.
+
+| Field lines in a response | Answer |
+|---|---|
+| `Transfer-Encoding: chunked,` or `,chunked` | Refused |
+| Two `Transfer-Encoding` lines, whatever they hold | Refused |
+| `Content-Length: 1, 1` | Refused |
+| Two `Content-Length` lines, also with equal values such as `1` and `01` | Refused |
+
+[RFC 9110 §5.6.1](https://www.rfc-editor.org/rfc/rfc9110#section-5.6.1.2) says a recipient must skip a few empty list elements, so refusing one is an exception we make on purpose. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) lets a recipient use one of several equal lengths, or refuse them. Where a value can be read in two ways, two programs on one connection can disagree about where a body ends. We have no old servers to keep working, so we take the strict reading. The cost is that a sloppy but harmless server is refused.
+
+The rule also holds for a reply to HEAD and for a 304, which have no body. A single `01` is still 1, and white space around a value is still not part of it. Our clients still read [chunk extensions](EXTENSIONS.md) in a response. The [client test](../tests/library/client_framing.py) sends every row to all three.
+
 ### Why skip exactly one empty line before a request?
 
 [RFC 9112 §2.2](https://www.rfc-editor.org/rfc/rfc9112#section-2.2) says a server SHOULD ignore at least one empty line before a request line, because some clients send a CRLF after a body. Go's own test client does. nginx [skips any number](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L149-L154). We read that code and did not run its tests. Apache once kept every such line in memory without a bound (CVE-2003-0132).

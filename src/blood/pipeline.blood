@@ -15,7 +15,7 @@ priv fn pipeline_action(closing: bool, more: bool, buffered: bool) -> PipelineAc
 pub fn ClientConnection.pipeline(mut client: ClientConnection, requests: Vec<ClientRequest>,
     deliver: Response -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let ms = client.options.exchange_timeout_ms
-    if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS || requests.len() == 0 ||
+    if !client_open(mut client) || ms == 0 || ms > MAX_TIMEOUT_MS || requests.len() == 0 ||
         requests.len() > client.options.max_pipeline_requests { return false }
     // Preflight the entire batch before committing any head.
     let batch = std.bytes.Bytes.new()
@@ -29,6 +29,7 @@ pub fn ClientConnection.pipeline(mut client: ClientConnection, requests: Vec<Cli
         batch.push_bytes(head.view_of())
     }
     client.ready = false
+    client.used = true
     let until = deadline(ms)
     std.sys.Net.set_nonblocking(client.peer, true)?
     transmit(client.peer, batch, until)?

@@ -1,0 +1,1544 @@
+[
+ {
+  "test": "ChunkedRequestTests.Http10TransferEncodingPipes",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L177-L204",
+  "cases": 1,
+  "why": "Same bytes and same expectation as Http10TransferEncoding. Only the handler's reading API differs."
+ },
+ {
+  "test": "ChunkedRequestTests.TrailingHeadersAreParsed",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L302-L428",
+  "cases": 1,
+  "why": "The request is built in a loop and the handler counts requests to check each trailer. ServerConsumesKeepAliveChunkedRequest covers a trailer and AllowsValidChunkExtensions the extensions."
+ },
+ {
+  "test": "ChunkedRequestTests.TrailingHeadersAreParsedWithPipe",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L430-L559",
+  "cases": 1,
+  "why": "The request is built in a loop and the handler counts requests to check each trailer. ServerConsumesKeepAliveChunkedRequest covers a trailer and AllowsValidChunkExtensions the extensions."
+ },
+ {
+  "test": "ChunkedRequestTests.ExtensionsAreIgnored",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L651-L733",
+  "cases": 1,
+  "why": "The request is built in a loop and the handler counts requests to check each trailer. ServerConsumesKeepAliveChunkedRequest covers a trailer and AllowsValidChunkExtensions the extensions."
+ },
+ {
+  "test": "ChunkedRequestTests.TrailingHeadersCountTowardsHeadersTotalSizeLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L560-L605",
+  "cases": 1,
+  "why": "The test sets a small Kestrel limit. Our servers have other limits."
+ },
+ {
+  "test": "ChunkedRequestTests.TrailingHeadersCountTowardsHeaderCountLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L607-L649",
+  "cases": 1,
+  "why": "The test sets a small Kestrel limit. Our servers have other limits."
+ },
+ {
+  "test": "ChunkedRequestTests.ChunkedRequestCallCancelPendingReadWorks",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L986-L1041",
+  "cases": 1,
+  "why": "It tests the handler's body reader API, not what the server accepts."
+ },
+ {
+  "test": "ChunkedRequestTests.ChunkedRequestCallCompleteThrowsExceptionOnRead",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L1043-L1091",
+  "cases": 1,
+  "why": "It tests the handler's body reader API, not what the server accepts."
+ },
+ {
+  "test": "ChunkedRequestTests.ChunkedRequestCallCompleteDoesNotCauseException",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L1093-L1154",
+  "cases": 1,
+  "why": "It tests the handler's body reader API, not what the server accepts."
+ },
+ {
+  "test": "ChunkedRequestTests.ChunkedRequestCallCompleteWithExceptionCauses500",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L1156-L1200",
+  "cases": 1,
+  "why": "It tests the handler's body reader API, not what the server accepts."
+ },
+ {
+  "test": "ChunkedRequestTests.CanKeepProcessingRequestsAfterContentLengthPlusChunkedRequest_WithAppContext",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L1320-L1367",
+  "cases": 1,
+  "why": "Same bytes as CloseConnectionAfterProcessingContentLengthPlusChunkedRequest with the AllowKeepAliveAfterCLTE compatibility switch on, in a separate process. The default behaviour is the case above."
+ },
+ {
+  "test": "RequestTests.Expect100ContinueHonoredWhenMinRequestBodyDataRateIsDisabled",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L881-L915",
+  "cases": 1,
+  "why": "Same bytes and same expectation as Expect100ContinueHonored. Only a Kestrel rate setting differs."
+ },
+ {
+  "test": "RequestTests.ZeroContentLengthAssumedOnNonKeepAliveRequestsWithoutContentLengthOrTransferEncodingHeaderPipeReader",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L963-L1008",
+  "cases": 1,
+  "why": "Same bytes and same expectation as the test without PipeReader in its name."
+ },
+ {
+  "test": "RequestTests.CanUpgradeRequestWithConnectionKeepAliveUpgradeHeader",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L177-L210",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "RequestTests.UpgradeRequestIsNotKeptAliveOrChunked",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1389-L1423",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "RequestTests.UpgradedRequestNotConsumedByAppCompletes",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1634-L1664",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "RequestTests.DoesNotEnforceRequestBodyMinimumDataRateOnUpgradedRequest",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1666-L1722",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "RequestTests.InputCompletionDoesNotReparseUnreadRequestBody",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1298-L1337",
+  "cases": 1,
+  "why": "The handler holds the request open until the client half-closes, and the test counts handler calls. No reply is read."
+ },
+ {
+  "test": "RequestTests.CustomRequestHeaderEncodingSelectorCanBeConfigured",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L2326-L2360",
+  "cases": 1,
+  "why": "A UTF-32 header value under a custom decoder setting."
+ },
+ {
+  "test": "RequestTests.RequestBodyReadAsyncCanBeCancelled",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L109-L175",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.RequestBodyPipeReaderDoesZeroByteReads",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L79-L107",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.ContentLengthReadAsyncPipeReader",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1010-L1040",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.ContentLengthReadAsyncPipeReaderBufferRequestBody",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1042-L1075",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.ContentLengthReadAsyncPipeReaderBufferRequestBodyMultipleTimes",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1077-L1114",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.ContentLengthReadAsyncPipeReaderReadsCompletedBody",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1116-L1151",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.ContentLengthReadAsyncSingleBytesAtATime",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1153-L1230",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.ContentLengthDoesNotConsumeEntireBufferDoesNotThrow",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1232-L1264",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.ContentLengthSwallowedUnexpectedEndOfRequestContentDoesNotResultInWarnings",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1905-L1936",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.ContentLengthRequestCallCancelPendingReadWorks",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1938-L1987",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.ContentLengthRequestCallCompleteThrowsExceptionOnRead",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1989-L2031",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.ContentLengthRequestCallCompleteDoesNotCauseException",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L2033-L2072",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.ContentLengthCallCompleteWithExceptionCauses500",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L2074-L2114",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.SynchronousReadsDisallowedByDefault",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1724-L1773",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.SynchronousReadsAllowedByOptIn",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1775-L1816",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.SynchronousReadsCanBeDisallowedGlobally",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1818-L1861",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.SynchronousReadsCanBeAllowedGlobally",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1863-L1903",
+  "cases": 1,
+  "why": "It tests how the handler reads a body with a plain Content-Length, not what the server accepts."
+ },
+ {
+  "test": "RequestTests.StreamsAreNotPersistedAcrossRequests",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L24-L54",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.PipesAreNotPersistedAcrossRequests",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L56-L77",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.ExecutionContextMutationsOfValueTypeDoNotLeakAcrossRequestsOnSameConnection",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L313-L345",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.ExecutionContextMutationsOfReferenceTypeDoNotLeakAcrossRequestsOnSameConnection",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L347-L382",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.ExecutionContextMutationsDoNotLeakAcrossAwaits",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L385-L416",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.ExecutionContextMutationsOfValueTypeFlowIntoButNotOutOfAsyncEvents",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L418-L454",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.ExecutionContextMutationsOfReferenceTypeFlowThroughAsyncEvents",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L456-L495",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.ExecutionContextMutationsOfValueTypeFlowIntoButNotOutOfNonAsyncEvents",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L498-L538",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.AppCanSetTraceIdentifier",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L571-L584",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.TraceIdentifierIsUnique",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L586-L645",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.RequestHeadersAreResetOnEachRequest",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1339-L1387",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.HeadersAndStreamsAreReusedAcrossRequests",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1425-L1499",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.ReuseRequestHeaderStrings",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L2116-L2169",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTests.PersistentStateBetweenRequests",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L2171-L2231",
+  "cases": 1,
+  "why": "It tests objects the handler sees from one request to the next. The requests are plain."
+ },
+ {
+  "test": "RequestTargetProcessingTests.NonPathRequestTargetSetInRawTarget",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTargetProcessingTests.cs#L165-L195",
+  "cases": 2,
+  "why": "The test sends OPTIONS * and CONNECT host and reads no reply."
+ },
+ {
+  "test": "HttpParserTests.ParseRequestLineThrowsOnInvalidRequestLine",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L78-L99",
+  "cases": 1,
+  "why": "The same rows are replayed from BadHttpRequestTests, where a server answers them."
+ },
+ {
+  "test": "HttpParserTests.ParseRequestLineThrowsOnNonTokenCharsInCustomMethod",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L233-L259",
+  "cases": 1,
+  "why": "The same rows are replayed from BadHttpRequestTests, where a server answers them."
+ },
+ {
+  "test": "HttpParserTests.ParseRequestLineThrowsOnUnrecognizedHttpVersion",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L261-L278",
+  "cases": 1,
+  "why": "The same rows are replayed from BadHttpRequestTests, where a server answers them."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersThrowsOnInvalidRequestHeaders",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L583-L601",
+  "cases": 1,
+  "why": "The same rows are replayed from BadHttpRequestTests, where a server answers them."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersThrowsOnInvalidRequestHeadersWithGratuitouslySplitBuffers",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L701-L719",
+  "cases": 1,
+  "why": "The same rows are replayed from BadHttpRequestTests, where a server answers them."
+ },
+ {
+  "test": "HttpParserTests.ParseRequestLineReturnsFalseWhenGivenIncompleteRequestLines",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L53-L62",
+  "cases": 1,
+  "why": "The input stops inside a line, so there is neither accept nor reject."
+ },
+ {
+  "test": "HttpParserTests.ParseRequestLineDoesNotConsumeIncompleteRequestLine",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L64-L76",
+  "cases": 1,
+  "why": "The input stops inside a line, so there is neither accept nor reject."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersReturnsFalseWhenGivenIncompleteHeaders",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L298-L343",
+  "cases": 36,
+  "why": "The input stops inside a line, so there is neither accept nor reject."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersDoesNotConsumeIncompleteHeader",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L345-L373",
+  "cases": 15,
+  "why": "The input stops inside a line, so there is neither accept nor reject."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersConsumesBytesCorrectlyAtEnd",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L561-L581",
+  "cases": 1,
+  "why": "The input stops inside a line, so there is neither accept nor reject."
+ },
+ {
+  "test": "HttpParserTests.ParseRequestLineSplitBufferWithoutNewLineDoesNotUpdateConsumed",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L666-L680",
+  "cases": 1,
+  "why": "The input stops inside a line, so there is neither accept nor reject."
+ },
+ {
+  "test": "HttpParserTests.ParseHeaderLineIncompleteDataWithGratuitouslySplitBuffers",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L756-L768",
+  "cases": 1,
+  "why": "The input stops inside a line, so there is neither accept nor reject."
+ },
+ {
+  "test": "HttpParserTests.ParseHeaderLineIncompleteData",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L770-L782",
+  "cases": 1,
+  "why": "The input stops inside a line, so there is neither accept nor reject."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersWithSplitBufferReturnsFalseWhenGivenIncompleteHeaders",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L841-L854",
+  "cases": 1,
+  "why": "The input stops inside a line, so there is neither accept nor reject."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersWithSplitBuffersReturnsFalseWhenGivenIncompleteHeaders",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L856-L879",
+  "cases": 12,
+  "why": "The input stops inside a line, so there is neither accept nor reject."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersThrowsOnInvalidRequestHeadersWithGratuitouslySplitBuffersLineFeedTerminator",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L721-L739",
+  "cases": 1,
+  "why": "The same rows are taken from ParseHeadersThrowsOnInvalidRequestHeadersLineFeedTerminator. Here the parser gets them one byte at a time."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersWithGratuitouslySplitBuffers",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L741-L754",
+  "cases": 2,
+  "why": "Plain header lines, some ending in a bare LF, given to the parser in pieces. The test is about the pieces. The line endings are covered by the ParseHeaders tests with LineFeed in their names."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersWithGratuitouslySplitBuffersQuirkMode",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L784-L800",
+  "cases": 5,
+  "why": "Plain header lines, some ending in a bare LF, given to the parser in pieces. The test is about the pieces. The line endings are covered by the ParseHeaders tests with LineFeed in their names."
+ },
+ {
+  "test": "HttpParserTests.ParseLargeHeaderLineWithGratuitouslySplitBuffers",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L802-L816",
+  "cases": 1,
+  "why": "Plain header lines, some ending in a bare LF, given to the parser in pieces. The test is about the pieces. The line endings are covered by the ParseHeaders tests with LineFeed in their names."
+ },
+ {
+  "test": "HttpParserTests.ParseHeaderLineWithSplitBuffers",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L818-L839",
+  "cases": 8,
+  "why": "Plain header lines, some ending in a bare LF, given to the parser in pieces. The test is about the pieces. The line endings are covered by the ParseHeaders tests with LineFeed in their names."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersWithSplitBuffersThrowsForSmallHeader",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L881-L901",
+  "cases": 1,
+  "why": "It checks the text or the offsets of the error for a line in pieces. The faults (no colon, a bare CR, an unknown version) are in the rows from BadHttpRequestTests."
+ },
+ {
+  "test": "HttpParserTests.ParseMultispanHeaderWithCrAtSpanEnd",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L1002-L1021",
+  "cases": 1,
+  "why": "It checks the text or the offsets of the error for a line in pieces. The faults (no colon, a bare CR, an unknown version) are in the rows from BadHttpRequestTests."
+ },
+ {
+  "test": "HttpParserTests.ParseRequestLineWithMultiSegmentBufferExtractsCorrectErrorDetail",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L903-L928",
+  "cases": 1,
+  "why": "It checks the text or the offsets of the error for a line in pieces. The faults (no colon, a bare CR, an unknown version) are in the rows from BadHttpRequestTests."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersWithMultiSegmentBufferExtractsCorrectErrorDetail",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L930-L955",
+  "cases": 1,
+  "why": "It checks the text or the offsets of the error for a line in pieces. The faults (no colon, a bare CR, an unknown version) are in the rows from BadHttpRequestTests."
+ },
+ {
+  "test": "HttpParserTests.TryParseRequestLineWithLeadingCrLfExtractsCorrectErrorDetail",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L957-L1000",
+  "cases": 1,
+  "why": "It checks the text or the offsets of the error for a line in pieces. The faults (no colon, a bare CR, an unknown version) are in the rows from BadHttpRequestTests."
+ },
+ {
+  "test": "HttpParserTests.TryParseHeadersWithMultiSpanBuffer_InvalidHeader_ReturnsErrorWithCorrectDetails",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L1023-L1052",
+  "cases": 1,
+  "why": "It checks the text or the offsets of the error for a line in pieces. The faults (no colon, a bare CR, an unknown version) are in the rows from BadHttpRequestTests."
+ },
+ {
+  "test": "HttpParserTests.ExceptionDetailNotIncludedWhenLogLevelInformationNotEnabled",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L623-L664",
+  "cases": 1,
+  "why": "It checks the text or the offsets of the error for a line in pieces. The faults (no colon, a bare CR, an unknown version) are in the rows from BadHttpRequestTests."
+ },
+ {
+  "test": "HttpParserTests.ParseRequestLine_SignalsAcceptedBareLineFeedTerminator",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L150-L160",
+  "cases": 1,
+  "why": "It checks a counter or a setting for bare LF on one plain line. The other LineFeedTerminator tests of this file give the same answers for the same kind of line."
+ },
+ {
+  "test": "HttpParserTests.ParseRequestLine_SignalsRejectedBareLineFeedTerminator",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L162-L176",
+  "cases": 1,
+  "why": "It checks a counter or a setting for bare LF on one plain line. The other LineFeedTerminator tests of this file give the same answers for the same kind of line."
+ },
+ {
+  "test": "HttpParserTests.ParseRequestLine_DoesNotSignalForCrlfTerminator",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L178-L187",
+  "cases": 1,
+  "why": "It checks a counter or a setting for bare LF on one plain line. The other LineFeedTerminator tests of this file give the same answers for the same kind of line."
+ },
+ {
+  "test": "HttpParserTests.ParseHeaders_SignalsAcceptedBareLineFeedTerminator",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L189-L200",
+  "cases": 1,
+  "why": "It checks a counter or a setting for bare LF on one plain line. The other LineFeedTerminator tests of this file give the same answers for the same kind of line."
+ },
+ {
+  "test": "HttpParserTests.ParseHeaders_SignalsRejectedBareLineFeedTerminator",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L202-L219",
+  "cases": 1,
+  "why": "It checks a counter or a setting for bare LF on one plain line. The other LineFeedTerminator tests of this file give the same answers for the same kind of line."
+ },
+ {
+  "test": "HttpParserTests.ParseHeaders_DoesNotSignalForCrlfTerminator",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L221-L231",
+  "cases": 1,
+  "why": "It checks a counter or a setting for bare LF on one plain line. The other LineFeedTerminator tests of this file give the same answers for the same kind of line."
+ },
+ {
+  "test": "HttpParserTests.HttpParser_DefaultsToAcceptingBareLineFeedWhenSwitchNotSet",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L1090-L1105",
+  "cases": 1,
+  "why": "It checks a counter or a setting for bare LF on one plain line. The other LineFeedTerminator tests of this file give the same answers for the same kind of line."
+ },
+ {
+  "test": "HttpParserTests.HttpParser_RejectsLineFeedTerminatorWhenSwitchSetToTrue",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L1107-L1118",
+  "cases": 1,
+  "why": "It checks a counter or a setting for bare LF on one plain line. The other LineFeedTerminator tests of this file give the same answers for the same kind of line."
+ },
+ {
+  "test": "HttpParserTests.HttpParser_AcceptsLineFeedTerminatorWhenSwitchSetToFalse",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L1120-L1137",
+  "cases": 1,
+  "why": "It checks a counter or a setting for bare LF on one plain line. The other LineFeedTerminator tests of this file give the same answers for the same kind of line."
+ },
+ {
+  "test": "HttpParserTests.ParseRequestLineTlsOverHttp",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L682-L699",
+  "cases": 1,
+  "why": "The start of a TLS ClientHello. RequestTests.TlsOverHttp sends one to a server."
+ },
+ {
+  "test": "HttpParserTests.ParseHeadersCanReadHeaderValueWithoutLeadingWhitespace",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L375-L379",
+  "cases": 1,
+  "why": "One plain header line, Header:value. The header value tests of this file cover it."
+ },
+ {
+  "test": "Http1ConnectionTests.TakeStartLineThrowsOnEncodedNullCharInTarget",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L492-L504",
+  "cases": 1,
+  "why": "The rows of BadHttpRequestTests.TestInvalidRequestLines hold the same faults, and a server answers them."
+ },
+ {
+  "test": "Http1ConnectionTests.TakeStartLineThrowsOnNullCharInTarget",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L506-L519",
+  "cases": 1,
+  "why": "The rows of BadHttpRequestTests.TestInvalidRequestLines hold the same faults, and a server answers them."
+ },
+ {
+  "test": "Http1ConnectionTests.TakeStartLineThrowsOnNullCharInMethod",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L521-L536",
+  "cases": 1,
+  "why": "The rows of BadHttpRequestTests.TestInvalidRequestLines hold the same faults, and a server answers them."
+ },
+ {
+  "test": "Http1ConnectionTests.TakeStartLineThrowsOnNullCharInQueryString",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L538-L553",
+  "cases": 1,
+  "why": "The rows of BadHttpRequestTests.TestInvalidRequestLines hold the same faults, and a server answers them."
+ },
+ {
+  "test": "Http1ConnectionTests.ExceptionDetailNotIncludedWhenLogLevelInformationNotEnabled",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L856-L879",
+  "cases": 1,
+  "why": "The rows of BadHttpRequestTests.TestInvalidRequestLines hold the same faults, and a server answers them."
+ },
+ {
+  "test": "Http1ConnectionTests.TakeStartLineSetsHttpProtocolProperties",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L425-L453",
+  "cases": 1,
+  "why": "The same rows as HttpParserTests.ParsesRequestLine, which is sampled."
+ },
+ {
+  "test": "Http1ConnectionTests.TakeStartLineThrowsWhenTooLong",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L476-L490",
+  "cases": 1,
+  "why": "The test sets a Kestrel limit to fit its own input, or checks how a limit is set. Our servers have other limits."
+ },
+ {
+  "test": "Http1ConnectionTests.MaxRequestHeadersTotalSizeDoesNotThrowForMaxValue",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L62-L71",
+  "cases": 1,
+  "why": "The test sets a Kestrel limit to fit its own input, or checks how a limit is set. Our servers have other limits."
+ },
+ {
+  "test": "Http1ConnectionTests.TakeMessageHeadersThrowsWhenHeadersExceedTotalSizeLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L73-L88",
+  "cases": 1,
+  "why": "The test sets a Kestrel limit to fit its own input, or checks how a limit is set. Our servers have other limits."
+ },
+ {
+  "test": "Http1ConnectionTests.TakeMessageHeadersThrowsWhenHeadersExceedCountLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L90-L105",
+  "cases": 1,
+  "why": "The test sets a Kestrel limit to fit its own input, or checks how a limit is set. Our servers have other limits."
+ },
+ {
+  "test": "Http1ConnectionTests.TakeMessageHeadersDoesNotCountAlreadyConsumedBytesTowardsSizeLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L107-L154",
+  "cases": 1,
+  "why": "The test sets a Kestrel limit to fit its own input, or checks how a limit is set. Our servers have other limits."
+ },
+ {
+  "test": "Http1ConnectionTests.AcceptsHeadersAcrossSends",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L881-L911",
+  "cases": 6,
+  "why": "The test sets a Kestrel limit to fit its own input, or checks how a limit is set. Our servers have other limits."
+ },
+ {
+  "test": "Http1ConnectionTests.KeepsSameHeaderCollectionAcrossSends",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L913-L949",
+  "cases": 6,
+  "why": "The test sets a Kestrel limit to fit its own input, or checks how a limit is set. Our servers have other limits."
+ },
+ {
+  "test": "Http1ConnectionTests.ThrowsWhenMaxRequestBodySizeIsSetAfterReadingFromRequestBody",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L951-L962",
+  "cases": 1,
+  "why": "The test sets a Kestrel limit to fit its own input, or checks how a limit is set. Our servers have other limits."
+ },
+ {
+  "test": "Http1ConnectionTests.ThrowsWhenMaxRequestBodySizeIsSetToANegativeValue",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L964-L970",
+  "cases": 1,
+  "why": "The test sets a Kestrel limit to fit its own input, or checks how a limit is set. Our servers have other limits."
+ },
+ {
+  "test": "Http1ConnectionTests.ResetResetsHeaderLimits",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L267-L299",
+  "cases": 1,
+  "why": "The test sets a Kestrel limit to fit its own input, or checks how a limit is set. Our servers have other limits."
+ },
+ {
+  "test": "Http1ConnectionTests.Http10HostHeaderNotRequired",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L992-L997",
+  "cases": 1,
+  "why": "It sets a Host value on an object and calls one check. No bytes are given. The functional tests send the same values: no Host on HTTP/1.0, an empty Host, a host with a port and a=b."
+ },
+ {
+  "test": "Http1ConnectionTests.Http10HostHeaderAllowed",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L999-L1005",
+  "cases": 1,
+  "why": "It sets a Host value on an object and calls one check. No bytes are given. The functional tests send the same values: no Host on HTTP/1.0, an empty Host, a host with a port and a=b."
+ },
+ {
+  "test": "Http1ConnectionTests.Http11EmptyHostHeaderAccepted",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L1007-L1013",
+  "cases": 1,
+  "why": "It sets a Host value on an object and calls one check. No bytes are given. The functional tests send the same values: no Host on HTTP/1.0, an empty Host, a host with a port and a=b."
+ },
+ {
+  "test": "Http1ConnectionTests.Http11ValidHostHeadersAccepted",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L1015-L1021",
+  "cases": 1,
+  "why": "It sets a Host value on an object and calls one check. No bytes are given. The functional tests send the same values: no Host on HTTP/1.0, an empty Host, a host with a port and a=b."
+ },
+ {
+  "test": "Http1ConnectionTests.BadRequestFor10BadHostHeaderFormat",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L1023-L1030",
+  "cases": 1,
+  "why": "It sets a Host value on an object and calls one check. No bytes are given. The functional tests send the same values: no Host on HTTP/1.0, an empty Host, a host with a port and a=b."
+ },
+ {
+  "test": "Http1ConnectionTests.BadRequestFor11BadHostHeaderFormat",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L1032-L1039",
+  "cases": 1,
+  "why": "It sets a Host value on an object and calls one check. No bytes are given. The functional tests send the same values: no Host on HTTP/1.0, an empty Host, a host with a port and a=b."
+ },
+ {
+  "test": "Http1ConnectionTests.ContentLengthShouldBeRemovedWhenBothTransferEncodingAndContentLengthRequestHeadersExist",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L1041-L1058",
+  "cases": 1,
+  "why": "It sets both fields on an object and checks that Content-Length is renamed for the handler. ChunkedRequestTests sends both fields to a server."
+ },
+ {
+  "test": "Http1ConnectionTests.ContentLengthShouldBeRemovedWhenBothTransferEncodingAndContentLengthAndXContentLengthRequestHeadersExist",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L1060-L1079",
+  "cases": 1,
+  "why": "It sets both fields on an object and checks that Content-Length is renamed for the handler. ChunkedRequestTests sends both fields to a server."
+ },
+ {
+  "test": "Http1ConnectionTests.ConsumesRequestWhenApplicationDoesNotConsumeIt",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L972-L990",
+  "cases": 1,
+  "why": "The body is a mock object. No reply is read."
+ },
+ {
+  "test": "Http1ConnectionTests.ResetResetsScheme",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L156-L166",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ResetResetsMinRequestBodyDataRate",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L168-L176",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ResetResetsMinResponseDataRate",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L178-L186",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.TraceIdentifierCountsRequestsPerHttp1Connection",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L188-L256",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.TraceIdentifierGeneratesWhenNull",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L258-L265",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ThrowsWhenStatusCodeIsSetAfterResponseStarted",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L301-L310",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ThrowsWhenReasonPhraseIsSetAfterResponseStarted",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L312-L321",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ThrowsWhenReasonPhraseContainsControlCharacters",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L323-L335",
+  "cases": 8,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.AcceptsValidReasonPhrase",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L337-L347",
+  "cases": 5,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ThrowsWhenOnStartingIsSetAfterResponseStarted",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L349-L357",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ConfiguringIHttpMinRequestBodyDataRateFeatureSetsMinRequestBodyDataRate",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L359-L366",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ConfiguringIHttpMinResponseDataRateFeatureSetsMinResponseDataRate",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L368-L375",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ResetResetsRequestHeaders",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L377-L389",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ResetResetsResponseHeaders",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L391-L403",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.InitializeStreamsResetsStreams",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L405-L423",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ProcessRequestsAsyncEnablesKeepAliveTimeout",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L590-L602",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.WriteThrowsForNonBodyResponse",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L604-L612",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.WriteAsyncThrowsForNonBodyResponse",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L614-L623",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.WriteDoesNotThrowForHeadResponse",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L625-L634",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.WriteAsyncDoesNotThrowForHeadResponse",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L636-L645",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ManuallySettingTransferEncodingThrowsForHeadResponse",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L647-L659",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.ManuallySettingTransferEncodingThrowsForNoBodyResponse",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L661-L673",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.RequestProcessingTaskIsUnwrapped",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L675-L688",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.RequestAbortedTokenIsResetBeforeLastWriteWithContentLength",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L690-L710",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.RequestAbortedTokenIsResetBeforeLastWriteAsyncWithContentLength",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L712-L732",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.BodyWriter_OnAbortedConnection_ReturnsFlushResultWithIsCompletedTrue",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L734-L746",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.BodyWriter_OnConnectionWithCanceledPendingFlush_ReturnsFlushResultWithIsCanceledTrue",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L748-L765",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.RequestAbortedTokenIsResetBeforeLastWriteAsyncAwaitedWithContentLength",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L767-L792",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.RequestAbortedTokenIsResetBeforeLastWriteWithChunkedEncoding",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L794-L810",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.RequestAbortedTokenIsFullyUsableAfterCancellation",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L812-L824",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.RequestAbortedTokenIsUsableAfterCancellation",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L826-L840",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "Http1ConnectionTests.RequestAbortedTokenIsFiredAfterTransportReturnsCompletedFlushResult",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/Http1/Http1ConnectionTests.cs#L842-L854",
+  "cases": 1,
+  "why": "It tests the response API, a reset of the connection object, timers or tokens, not a request."
+ },
+ {
+  "test": "MessageBodyTests.ReadExitsGivenIncompleteChunkedExtension",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L331-L363",
+  "cases": 1,
+  "why": "A chunk extension that reaches the reader in two pieces. ChunkedRequestTests.AllowsValidChunkExtensions sends the same forms to a server."
+ },
+ {
+  "test": "MessageBodyTests.ReadExitsGivenIncompleteChunkedExtensionValue",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L365-L397",
+  "cases": 1,
+  "why": "A chunk extension that reaches the reader in two pieces. ChunkedRequestTests.AllowsValidChunkExtensions sends the same forms to a server."
+ },
+ {
+  "test": "MessageBodyTests.ReadExitsGivenIncompleteChunkedExtensionQuotedStringValue",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L399-L425",
+  "cases": 1,
+  "why": "A chunk extension that reaches the reader in two pieces. ChunkedRequestTests.AllowsValidChunkExtensions sends the same forms to a server."
+ },
+ {
+  "test": "MessageBodyTests.ReadExitsGivenIncompleteChunkedExtensionQuotedStringValueSplitAtBoundary",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L427-L454",
+  "cases": 2,
+  "why": "A chunk extension that reaches the reader in two pieces. ChunkedRequestTests.AllowsValidChunkExtensions sends the same forms to a server."
+ },
+ {
+  "test": "MessageBodyTests.ForThrowsWhenFinalTransferCodingIsNotChunked",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L663-L676",
+  "cases": 1,
+  "why": "It sets header fields on an object, with no bytes. The functional tests send the same fields to a server."
+ },
+ {
+  "test": "MessageBodyTests.ForThrowsWhenMethodRequiresLengthButNoContentLengthSetHttp10",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L693-L710",
+  "cases": 2,
+  "why": "It sets header fields on an object, with no bytes. The functional tests send the same fields to a server."
+ },
+ {
+  "test": "MessageBodyTests.ForReturnsZeroLengthWhenNoContentLengthOrTransferEncodingIsSetHttp11",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L678-L691",
+  "cases": 2,
+  "why": "It sets header fields on an object, with no bytes. The functional tests send the same fields to a server."
+ },
+ {
+  "test": "MessageBodyTests.CanReadFromContentLength",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L25-L53",
+  "cases": 2,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CanReadFromContentLengthPipeApis",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L55-L81",
+  "cases": 2,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CanTryReadFromContentLengthPipeApis",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L83-L108",
+  "cases": 2,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.ReadAsyncWithoutAdvanceFromContentLengthThrows",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L110-L129",
+  "cases": 2,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.TryReadWithoutAdvanceFromContentLengthThrows",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L131-L150",
+  "cases": 2,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CanReadAsyncFromContentLength",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L152-L179",
+  "cases": 2,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CanReadFromChunkedEncoding",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L181-L208",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CanReadAsyncFromChunkedEncoding",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L304-L329",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CanReadFromRemainingData",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L532-L559",
+  "cases": 2,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CanReadAsyncFromRemainingData",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L561-L586",
+  "cases": 2,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.ReadFromNoContentLengthReturnsZero",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L588-L610",
+  "cases": 2,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.ReadAsyncFromNoContentLengthReturnsZero",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L612-L632",
+  "cases": 2,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CanHandleLargeBlocks",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L634-L661",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CopyToAsyncDoesNotCompletePipeReader",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L712-L733",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.ConsumeAsyncConsumesAllRemainingInput",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L735-L750",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.ConsumeAsyncAbortsConnectionInputAfterStartingTryReadWithoutAdvance",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L752-L767",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.ConnectionUpgradeKeepAlive",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L769-L794",
+  "cases": 4,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.UpgradeConnectionAcceptsContentLengthZero",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L796-L821",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.PumpAsyncDoesNotReturnAfterCancelingInput",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L823-L845",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.ReadAsyncThrowsOnTimeout",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L847-L874",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.ConsumeAsyncCompletesAndDoesNotThrowOnTimeout",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L876-L907",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CopyToAsyncThrowsOnTimeout",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L909-L939",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.LogsWhenStartsReadingRequestBody",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L941-L966",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.LogsWhenStopsReadingRequestBody",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L968-L1001",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.PausesAndResumesRequestBodyTimeoutOnBackpressure",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1003-L1030",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.OnlyEnforcesRequestBodyTimeoutAfterFirstRead",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1032-L1061",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.DoesNotEnforceRequestBodyTimeoutOnUpgradeRequests",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1063-L1097",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CancelPendingReadContentLengthWorks",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1099-L1118",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CancelPendingReadChunkedWorks",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1120-L1139",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CancelPendingReadUpgradeWorks",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1141-L1160",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CancelPendingReadForZeroContentLengthCannotBeCanceled",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1162-L1183",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.TryReadReturnsCompletedResultAfterReadingEntireContentLength",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1185-L1202",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.TryReadReturnsCompletedResultAfterReadingEntireChunk",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1204-L1229",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.TryReadDoesNotReturnCompletedReadResultFromUpgradeStreamUntilCompleted",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1231-L1255",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.TryReadDoesReturnsCompletedReadResultForZeroContentLength",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1257-L1278",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CompleteForContentLengthAllowsConsumeToWork",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1280-L1302",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CompleteForContentLengthDoesNotCompleteConnectionPipeMakesReadReturnThrow",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1304-L1328",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.UnexpectedEndOfRequestContentIsRepeatedlyThrownForContentLengthBody",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1330-L1355",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.UnexpectedEndOfRequestContentIsRepeatedlyThrownForContentLengthBodyAfterExaminingButNotConsumingBytes",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1357-L1388",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.UnexpectedEndOfRequestContentIsRepeatedlyThrownForChunkedBody",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1390-L1415",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CompleteForChunkedAllowsConsumeToWork",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1417-L1439",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CompleteForChunkedDoesNotCompleteConnectionPipeMakesReadThrow",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1441-L1465",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CompleteForUpgradeDoesNotCompleteConnectionPipeMakesReadThrow",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1467-L1491",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MessageBodyTests.CompleteForZeroByteBodyDoesNotCompleteConnectionPipeNoopsReads",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/MessageBodyTests.cs#L1493-L1519",
+  "cases": 1,
+  "why": "It tests how a handler reads, cancels or drains a plain body on a mock connection, not what is accepted."
+ },
+ {
+  "test": "MaxRequestLineSizeTests.ServerAcceptsRequestLineWithinLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestLineSizeTests.cs#L16-L53",
+  "cases": 12,
+  "why": "The test sets MaxRequestLineSize to fit its own request line."
+ },
+ {
+  "test": "MaxRequestLineSizeTests.ServerRejectsRequestLineExceedingLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestLineSizeTests.cs#L55-L81",
+  "cases": 4,
+  "why": "The test sets MaxRequestLineSize to fit its own request line."
+ },
+ {
+  "test": "RequestHeaderLimitsTests.ServerAcceptsRequestWithHeaderTotalSizeWithinLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestHeaderLimitsTests.cs#L16-L51",
+  "cases": 8,
+  "why": "The test sets Kestrel's header count or size limit to fit its own input."
+ },
+ {
+  "test": "RequestHeaderLimitsTests.ServerAcceptsRequestWithHeaderCountWithinLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestHeaderLimitsTests.cs#L53-L88",
+  "cases": 8,
+  "why": "The test sets Kestrel's header count or size limit to fit its own input."
+ },
+ {
+  "test": "RequestHeaderLimitsTests.ServerRejectsRequestWithHeaderTotalSizeOverLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestHeaderLimitsTests.cs#L90-L116",
+  "cases": 2,
+  "why": "The test sets Kestrel's header count or size limit to fit its own input."
+ },
+ {
+  "test": "RequestHeaderLimitsTests.ServerRejectsRequestWithHeaderCountOverLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestHeaderLimitsTests.cs#L118-L145",
+  "cases": 3,
+  "why": "The test sets Kestrel's header count or size limit to fit its own input."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.RejectsRequestWithContentLengthHeaderExceedingGlobalLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L22-L63",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.RejectsRequestWithBodySizeExceedingPerRequestLimitAndExceptionWasCaughtByApplication",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L65-L107",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.RejectsRequestWithChunckedBodySizeExceedingPerRequestLimitAndExceptionWasCaughtByApplication",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L109-L156",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.RejectsRequestWithContentLengthHeaderExceedingPerRequestLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L158-L206",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.DoesNotRejectRequestWithContentLengthHeaderExceedingGlobalLimitIfLimitDisabledPerRequest",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L208-L246",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.DoesNotRejectBodylessGetRequestWithZeroMaxRequestBodySize",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L248-L278",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.SettingMaxRequestBodySizeAfterReadingFromRequestBodyThrows",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L280-L321",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.SettingMaxRequestBodySizeAfterUpgradingRequestThrows",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L323-L360",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.EveryReadFailsWhenContentLengthHeaderExceedsGlobalLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L362-L410",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.ChunkFramingAndExtensionsCountTowardsRequestBodySize",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L412-L459",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.TrailingHeadersDoNotCountTowardsRequestBodySize",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L461-L501",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.PerRequestMaxRequestBodySizeGetsReset",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L503-L576",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "MaxRequestBodySizeTests.EveryReadFailsWhenChunkedPayloadExceedsGlobalLimit",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L578-L621",
+  "cases": 1,
+  "why": "The test sets MaxRequestBodySize, globally or from the handler."
+ },
+ {
+  "test": "KeepAliveTimeoutTests.ConnectionClosedWhenKeepAliveTimeoutExpires",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/KeepAliveTimeoutTests.cs#L24-L54",
+  "cases": 1,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "KeepAliveTimeoutTests.ConnectionKeptAliveBetweenRequests",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/KeepAliveTimeoutTests.cs#L56-L87",
+  "cases": 1,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "KeepAliveTimeoutTests.ConnectionKeptAliveWhenKeepAliveTimeoutIsInfinite",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/KeepAliveTimeoutTests.cs#L89-L119",
+  "cases": 1,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "KeepAliveTimeoutTests.ConnectionNotTimedOutWhileRequestBeingSent",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/KeepAliveTimeoutTests.cs#L121-L164",
+  "cases": 1,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "RequestHeadersTimeoutTests.ConnectionAbortedWhenRequestHeadersNotReceivedInTime",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestHeadersTimeoutTests.cs#L20-L50",
+  "cases": 3,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "RequestHeadersTimeoutTests.RequestHeadersTimeoutCanceledAfterHeadersReceived",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestHeadersTimeoutTests.cs#L52-L86",
+  "cases": 1,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "RequestHeadersTimeoutTests.ConnectionNotAbortedWhenRequestHeadersTimeoutIsInfinite",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestHeadersTimeoutTests.cs#L88-L123",
+  "cases": 1,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "RequestHeadersTimeoutTests.ConnectionAbortedWhenRequestLineNotReceivedInTime",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestHeadersTimeoutTests.cs#L125-L152",
+  "cases": 2,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "RequestHeadersTimeoutTests.TimeoutNotResetOnEachRequestLineCharacterReceived",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestHeadersTimeoutTests.cs#L154-L186",
+  "cases": 1,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "RequestBodyTimeoutTests.RequestTimesOutWhenRequestBodyNotReceivedAtSpecifiedMinimumRate",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestBodyTimeoutTests.cs#L19-L94",
+  "cases": 1,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "RequestBodyTimeoutTests.RequestTimesOutWhenNotDrainedWithinDrainTimeoutPeriod",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestBodyTimeoutTests.cs#L96-L147",
+  "cases": 1,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "RequestBodyTimeoutTests.ConnectionClosedEvenIfAppSwallowsException",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestBodyTimeoutTests.cs#L149-L221",
+  "cases": 1,
+  "why": "The test advances a fake clock between writes. The runner sends one write."
+ },
+ {
+  "test": "UpgradeTests.ResponseThrowsAfterUpgrade",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L22-L60",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "UpgradeTests.RequestBodyAlwaysEmptyAfterUpgrade",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L62-L115",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "UpgradeTests.UpgradeCannotBeCalledMultipleTimes",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L117-L156",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "UpgradeTests.AcceptsRequestWithContentLengthAndUpgrade",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L158-L190",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "UpgradeTests.AcceptsRequestWithNoContentLengthAndUpgrade",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L192-L225",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "UpgradeTests.AcceptsRequestWithChunkedEncodingAndUpgrade",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L227-L265",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "UpgradeTests.ThrowsWhenUpgradingNonUpgradableRequest",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L267-L298",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "UpgradeTests.RejectsUpgradeWhenLimitReached",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L300-L349",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "UpgradeTests.DoesNotThrowOnFin",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L351-L386",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "UpgradeTests.DoesNotThrowGivenCanceledReadResult",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L388-L431",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "UpgradeTests.DoesNotCloseConnectionWithout101Response",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/UpgradeTests.cs#L433-L464",
+  "cases": 1,
+  "why": "The handler upgrades the connection. Our example does not."
+ },
+ {
+  "test": "CertificateLoaderTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/CertificateLoaderTests.cs#L1-L68",
+  "tests": 4,
+  "why": "The file tests TLS certificates, not which requests are accepted."
+ },
+ {
+  "test": "ChunkedResponseTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedResponseTests.cs#L1-L1197",
+  "tests": 29,
+  "why": "The file tests chunked responses, not which requests are accepted."
+ },
+ {
+  "test": "ConnectionLimitTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ConnectionLimitTests.cs#L1-L359",
+  "tests": 6,
+  "why": "The file tests a limit on open connections, not which requests are accepted."
+ },
+ {
+  "test": "ConnectionMiddlewareTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ConnectionMiddlewareTests.cs#L1-L490",
+  "tests": 10,
+  "why": "The file tests connection middleware, not which requests are accepted."
+ },
+ {
+  "test": "DefaultHeaderTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/DefaultHeaderTests.cs#L1-L50",
+  "tests": 1,
+  "why": "The file tests response fields, not which requests are accepted."
+ },
+ {
+  "test": "EventSourceTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/EventSourceTests.cs#L1-L516",
+  "tests": 4,
+  "why": "The file tests event tracing, not which requests are accepted."
+ },
+ {
+  "test": "HttpConnectionManagerTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/HttpConnectionManagerTests.cs#L1-L130",
+  "tests": 1,
+  "why": "The file tests a warning for a starved thread pool, not which requests are accepted."
+ },
+ {
+  "test": "HttpProtocolSelectionTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/HttpProtocolSelectionTests.cs#L1-L99",
+  "tests": 4,
+  "why": "The file tests the choice between HTTP versions, not which requests are accepted."
+ },
+ {
+  "test": "HttpsConnectionMiddlewareTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/HttpsConnectionMiddlewareTests.cs#L1-L1796",
+  "tests": 53,
+  "why": "The file tests TLS, not which requests are accepted."
+ },
+ {
+  "test": "HttpsTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/HttpsTests.cs#L1-L882",
+  "tests": 21,
+  "why": "The file tests TLS, not which requests are accepted."
+ },
+ {
+  "test": "KestrelMetricsTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/KestrelMetricsTests.cs#L1-L1195",
+  "tests": 21,
+  "why": "The file tests metrics, not which requests are accepted."
+ },
+ {
+  "test": "LoggingConnectionMiddlewareTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/LoggingConnectionMiddlewareTests.cs#L1-L40",
+  "tests": 1,
+  "why": "The file tests logging, not which requests are accepted."
+ },
+ {
+  "test": "ResponseDrainingTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ResponseDrainingTests.cs#L1-L81",
+  "tests": 1,
+  "why": "The file tests a client that reads slowly, not which requests are accepted."
+ },
+ {
+  "test": "ResponseHeaderTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ResponseHeaderTests.cs#L1-L141",
+  "tests": 4,
+  "why": "The file tests response fields, not which requests are accepted."
+ },
+ {
+  "test": "ResponseTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ResponseTests.cs#L1-L5093",
+  "tests": 133,
+  "why": "The file tests responses, not which requests are accepted."
+ },
+ {
+  "test": "TlsListenerTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/TlsListenerTests.cs#L1-L215",
+  "tests": 5,
+  "why": "The file tests TLS, not which requests are accepted."
+ },
+ {
+  "test": "StartLineTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/StartLineTests.cs#L1-L555",
+  "tests": 9,
+  "why": "It parses plain request lines and checks which strings are reused for the next request. No reply is read."
+ },
+ {
+  "test": "HttpRequestHeadersTests.cs",
+  "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpRequestHeadersTests.cs#L1-L915",
+  "tests": 32,
+  "why": "It tests the header collection object, with no bytes on a wire."
+ }
+]

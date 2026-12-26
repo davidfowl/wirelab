@@ -1,0 +1,122 @@
+[
+ {
+  "test": "content-length.md: Content-Length reset when no body is received",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/content-length.md#L444-L491",
+  "cases": 1,
+  "why": "The test harness tells the parser to skip the body, as a client does for a reply to HEAD. A server never does that for a request."
+ },
+ {
+  "test": "pausing.md: on_message_begin",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L4-L32",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_message_begin. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_message_complete",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L34-L62",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_message_complete. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_protocol_complete",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L64-L92",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_protocol_complete. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_method_complete",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L94-L122",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_method_complete. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_url_complete",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L124-L152",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_url_complete. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_version_complete",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L154-L182",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_version_complete. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_header_field_complete",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L184-L212",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_header_field_complete. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_header_value_complete",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L214-L242",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_header_value_complete. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_headers_complete",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L244-L272",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_headers_complete. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_chunk_header",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L274-L311",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_chunk_header. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_chunk_extension_name",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L313-L353",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_chunk_extension_name. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_chunk_extension_value",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L355-L395",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_chunk_extension_value. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "pausing.md: on_chunk_complete",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/request/pausing.md#L398-L435",
+  "cases": 1,
+  "why": "The test harness pauses the parser in on_chunk_complete. The log stops there, so it shows neither accept nor reject."
+ },
+ {
+  "test": "test/response",
+  "source": "https://github.com/nodejs/llhttp/tree/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/response",
+  "cases": 0,
+  "why": "Responses, read as a client would."
+ },
+ {
+  "test": "test/url.md",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/url.md",
+  "cases": 0,
+  "why": "Input for the URL parser alone. It holds no request."
+ },
+ {
+  "test": "test/header-value-relaxed-test.ts",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/header-value-relaxed-test.ts",
+  "cases": 0,
+  "why": "A C program that puts each byte value in a header value and splits the input. lenient-header-value-relaxed.md and sample.md hold examples of the same rule."
+ },
+ {
+  "test": "test/headers-test.ts",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/headers-test.ts",
+  "cases": 0,
+  "why": "The generated C header file. It holds no input."
+ },
+ {
+  "test": "test/dispatch/dispatch_test.c",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/dispatch/dispatch_test.c",
+  "cases": 0,
+  "why": "One plain request with five fields, parsed whole and byte by byte to compare two compiled scanners."
+ },
+ {
+  "test": "test/fuzzers/fuzz_parser.c",
+  "source": "https://github.com/nodejs/llhttp/blob/485eb19ecd469c37e40e3d5ae444415c7c4b2eae/test/fuzzers/fuzz_parser.c",
+  "cases": 0,
+  "why": "A fuzz target. It holds no input."
+ }
+]
