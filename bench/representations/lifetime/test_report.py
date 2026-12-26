@@ -14,7 +14,12 @@ class LifetimeTests(unittest.TestCase):
     def test_timings(self):
         for engine in ("csharp", "blood", "rattle"):
             with redirect_stdout(StringIO()):
-                check(read(ROOT / (engine + ".csv")), engine, 64)
+                first = read(ROOT / (engine + ".csv"))
+                repeat = read(ROOT / "repeat" / (engine + ".csv"))
+                check(first, engine, 64)
+                check(repeat, engine, 128)
+                self.assertEqual({r["case"]: r["signature"] for r in first},
+                                 {r["case"]: r["signature"] for r in repeat})
 
     def test_broken_pair(self):
         for key, value in (("signature", "changed"), ("build", "copy"),
