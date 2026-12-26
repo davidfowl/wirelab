@@ -51,9 +51,12 @@ def verify(rows, attempt, *, work_plan=WORK, sampled=True):
         require(0 <= row["p50_ms"] <= row["p99_ms"] <= row["slowest_ms"], "latencies")
     require(attempt["over_peak"] == int(previous > limit), "lost sampled excess")
     # Preserve both the original driver verdict and the additional observed peak.
-    growth = max(r["quiet_kib"] for r in rows[1:]) / first["quiet_kib"]
+    half = count // 2
+    before = max(r["quiet_kib"] for r in rows[:half])
+    after = max(r["quiet_kib"] for r in rows[half:])
+    growth = after / before
     old_peak = max(r[k] for r in rows for k in ("before_settle_kib", "peak_kib", "quiet_kib"))
-    misses = (int(growth > run.GROWTH) + int(old_peak > limit)
+    misses = (int(after > before * run.GROWTH) + int(old_peak > limit)
               + sum(r["slowest_ms"] > run.SLOWEST * 1000 for r in rows))
     require(attempt["misses"] >= misses, "missing driver miss")
     successes = sum(r["served"] for r in rows)

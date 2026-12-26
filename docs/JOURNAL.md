@@ -4118,3 +4118,26 @@ It caught a rotated index and slot even when the two agreed with each other.
 We changed one small thing at a time in the [C# connection loop](../src/csharp/Server.cs) and ran the tests, 421 times. The tests caught 343 of the altered servers. For the other 78 [we wrote down why](../evidence/mutation/server-survivors.csv): 60 behave the same, 10 sit on a path that only our own test fixture uses, and the rest are settings or paths that other tests look at. In the request body reader every one of 14 faults was caught.
 
 Earlier survivors showed missing tests, so the framing test, the simulation and two new checks now cover exact size limits, over-long request lines, bytes that arrive at the deadline and a stopped listener. No server bug turned up. The file that writes responses is [still to do](../evidence/MUTATION.md#not-done).
+
+## 391 · Can more rounds turn a miss into a pass?
+
+[One native Rattle process](../bench/soak/rattle/worker_recovery/fixed_length/)
+served 12 rounds of tiny uploads and short echoes. Resident memory rose
+in every round. Growth was 29.6% across the first three rounds and 2.5%
+when we compared the highest reading in each half of the full run.
+The first six rounds already contained most of the increase. The same
+10% rule gave opposite answers. Keep the starting level, early increase,
+peak and longer trend together.
+
+In a separate 40-start comparison, delaying a fixed upload's buffer
+until the first byte still missed a memory target in 16 of 20 starts.
+The ordinary build missed in all 20. Every period returned the full
+upload credit. [Lean](../bench/soak/rattle/worker_recovery/fixed_length/FirstSlice.lean)
+shows that every complete fixed upload has the same modeled capacity
+under eager and delayed reservation. Only a prefix check distinguishes
+them. Neither result tells us when the allocator returns pages.
+
+The [dashboard](../bench/soak/dashboard/) now checks every quiet reading
+against the peak allowance. A control exceeded it by one KiB and still
+passed the old replay. [Release evidence](READINESS.md) keeps the
+earlier hosted results separate from these development builds.

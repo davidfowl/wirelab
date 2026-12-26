@@ -5,7 +5,7 @@
 **Keep the patch experimental.** All 112 periods recovered the full 32 MiB
 of credit, two sockets and 67 threads. Every steady client made progress.
 The driver recorded 229,061 successful requests, 1,423 refusals and
-zero traffic errors. The slowest small GET took 455.06 ms. Yet **36 of
+zero traffic errors. The slowest timed small GET took 455.06 ms. Yet **36 of
 40 processes missed a memory target**. The live command exited 1.
 
 | Memory check | Ordinary, 20 starts | First byte, 20 starts |
@@ -23,8 +23,21 @@ Quiet growth alone would have missed the largest observed peak.
 No. With only one-byte uploads and short echoes, **all eight** processes
 missed the growth target. Their highest observed RSS was just 5,032 KiB.
 This is a relative growth failure from a low baseline. It does not
-establish a leak. Follow the same process through more rounds to see
-whether the increase levels off. Keep the original first round and limits.
+establish a leak. We followed one additional ordinary process for
+[12 echo rounds](longer/samples.csv) with the sampler off. This separate
+check stays outside the 40-start comparison.
+
+| Window in the same process | Earlier maximum | Later maximum | Growth | Result |
+| --- | ---: | ---: | ---: | --- |
+| Round 1 vs rounds 2–3 | 3,884 KiB | 5,032 KiB | 29.6% | Miss |
+| Rounds 1–6 vs rounds 7–12 | 5,152 KiB | 5,280 KiB | 2.5% | Pass |
+
+The [driver](recovery.py) compares the two half-run maxima. Its 12-round
+verdict passed because the first half already included the large early
+increase. Quiet RSS still rose in every round. The final nine rounds
+added 248 KiB. These data show slowing growth over one short run.
+Keep the early miss visible and check the absolute ceiling, the initial
+increase and the later trend separately before claiming stable memory.
 
 Each cell gives both growth percentages in start order for the named build.
 The two series use identical binaries.
@@ -88,7 +101,7 @@ reverse the build labels for the [plain series](plain/samples.csv).
 Keep every period. In the four count-driven cases, each of three rounds
 grants eight uploads against a 32 MiB ledger, checks zero free credit,
 verifies eight refusals and finishes the uploads alongside 20 clients.
-Each client verifies two replies on a persistent connection. That gives
+Each client verifies two replies, reusing the connection if still open. That gives
 48 successes and eight refusals per round.
 
 * **Fixed** sends eight 4 MiB bodies with Content-Length. Each client
@@ -96,11 +109,12 @@ Each client verifies two replies on a persistent connection. That gives
 * **Chunks** changes only upload framing to chunks of up to 40,000 bytes.
 * **Tiny** uses one-byte chunked uploads. The requested credit is unchanged.
 * **Echo** replaces each large download in Tiny with a second short echo.
+  Both replies are checked. Only the first GET is timed.
 * **Mixed** uses the existing two five-second arrival windows, including
   stalled readers and resets. Completed work varies. The driver waits
   for the final wave before recording resource recovery.
 
-For each process, compare the highest later quiet RSS against its first
+For each of the 40 paired trials, compare the highest later quiet RSS against its first
 quiet RSS. Fail above 10% growth, above startup RSS plus 64 MiB, or
 above two seconds for a small GET. Retain driver misses and the running
 peak flag in the [sampled](sampled/attempts.csv) and [plain](plain/attempts.csv)
@@ -134,6 +148,7 @@ lean -DwarningAsError=true -o "$tmp/$dir/burst/Capacity.olean" "$dir/burst/Capac
 LEAN_PATH="$tmp" lean -DwarningAsError=true "$dir/fixed_length/FirstSlice.lean"
 python -B -m unittest "$pkg.test_replay"
 python -B -m "$pkg.replay" "$dir/fixed_length"
+python -B -m "$pkg.recovery" "$dir/fixed_length"
 ```
 
 Build two disposable worktrees beside the pinned dependencies. The live
@@ -151,6 +166,7 @@ first=../known-first/src/rattle/bazel-bin/soak
 python -B tools/netns.py python -B -m "$pkg.routes" "$base" "$first"
 python -B tools/netns.py python -B -m "$pkg.measure" "$base" "$first" ../known-results
 python -B -m "$pkg.replay" ../known-results
+python -B tools/netns.py python -B -m "$pkg.recovery" ../known-results --run "$base"
 ```
 
 The measured binaries used [ed2d5e4](https://github.com/davidfowl/wirelab/commit/ed2d5e4)

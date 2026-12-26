@@ -34,6 +34,15 @@ can let the next GET complete, but the original test requires the same
 connection. A verified response alone cannot tell us how many times a
 client sent the request.
 
+**Can a longer run hide a memory miss?** In the [native Rattle comparison](../bench/soak/rattle/worker_recovery/fixed_length/),
+all 112 periods returned the full upload budget. All 20 ordinary starts
+and 16 of 20 experimental starts missed at least one memory target.
+In a separate 12-round run with one-byte uploads and short replies,
+quiet RSS grew 29.6% over the first three rounds. The same 10% limit
+passed when comparing the maxima of the two six-round halves at +2.5%.
+RSS rose every round. Keep the early increase and absolute peak alongside
+the longer trend. A short run cannot establish a leak or stable memory.
+
 **What happens during deployment?** In [20 supervisor-managed swaps per
 library](../bench/rollout/#what-changes-when-the-supervisor-owns-the-port),
 all 60 queued marker requests reached the expected replacement. On

@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest import TestCase
 
 from .replay import compare, load
+from . import recovery
 
 
 class Comparison(TestCase):
@@ -79,3 +80,12 @@ class Comparison(TestCase):
         for _, periods in self.series.values():
             for p in periods:
                 self.assertEqual((p["sockets"], p["threads"]), (2, 67))
+
+    def test_different_baselines_on_one_process(self):
+        digest = next(r["sha256"] for r in self.attempts if r["build"] == "baseline")
+        folder = Path(__file__).parent / "longer"
+        record = recovery.replay(folder, digest)
+        self.assertEqual((record["first_three"], record["halves"]), (29.6, 2.5))
+        self.assertEqual((record["misses"], record["over"]), (0, 0))
+        with self.assertRaisesRegex(ValueError, "ordinary binary"):
+            recovery.replay(folder, "f" * 64)
