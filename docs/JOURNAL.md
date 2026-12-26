@@ -3717,3 +3717,11 @@ Linux charged a busy client 22.244 ms of runnable wait while it returned to Pyth
 [The experiment](../tests/server/admission/client_runqueue/) keeps both outcomes and a third case where two candidate events made the order ambiguous. Lean checks every possible selection time between the worker's readings. Moving the calculated lower bound by one nanosecond failed even with both endpoint checks unchanged. A reviewer also moved a recorded attempt so late that the remaining sleeps could never fit. Replay now rejects that change.
 
 All 16 waiters in the new run received replies. Three whole GETs failed and another 38 went unattempted. Every split GET completed. Sending the first byte before sleeping changes the workload. [Busy progress](https://github.com/davidfowl/wirelab/issues/4) remains open.
+
+## 346 · How many idle peers can we spare?
+
+An isolated arrival at a full 128-slot listener can displace 16 idle connections. [Limiting the first successful scan to one](../tests/server/admission/first_claim/) spared the other 15. Then we tried two arrivals. At the second poll the server knows someone is waiting. It cannot tell whether one client remains or fifteen. The experimental build displaced 16 for two.
+
+Lean puts a number on the tradeoff. For a fixed queue of arrivals, with successful claims, settled batches and no returning peers, the worst excess falls from 15 to 14 across any number of scans and watcher restarts. The scripted .NET listener reached both bounds. Changing the model's first budget to two broke the isolated and burst examples.
+
+The new busy run verified all 167,936 scheduled replies but saw just one retirement selection. The first run lost three replies. We kept both results and left the shipping policy unchanged. One isolated launch also illustrates why we check the experiment separately from the service target. Its reply took 48 ms, yet its send marker missed the first poll by 21 microseconds. The repeat met both conditions.
