@@ -97,6 +97,38 @@ theorem smallBurst :
     totals .first 2 1 = (1, 1) ∧ totals .first 2 2 = (16, 2) ∧
     totals .stock 2 1 = (16, 2) ∧ totals .one 2 2 = (2, 2) := by decide
 
+-- Sharp over the whole successful-scan model at the listener's default
+-- capacity. The first scan takes one. If another scan is needed, at most
+-- 127 peers remain eligible, so it takes at most 15 for at least one waiter.
+theorem excess (restart : Nat → Bool) (waiting polls : Nat) :
+    (run .first restart 128 waiting polls).1 - waiting ≤ 14 := by
+  induction polls with
+  | zero => simp [run]
+  | succ n ih =>
+    have served := progress .first restart 128 waiting n
+    rw [run]
+    split
+    · cases n with
+      | zero => simp [run, batch, budget] <;> omega
+      | succ n =>
+        simp only [batch, budget]
+        split <;> omega
+    · exact ih
+
+theorem stockExcess (restart : Nat → Bool) (waiting polls : Nat) :
+    (run .stock restart 128 waiting polls).1 - waiting ≤ 15 := by
+  induction polls with
+  | zero => simp [run]
+  | succ n ih =>
+    rw [run]
+    split
+    · simp only [batch, budget]
+      omega
+    · exact ih
+
+theorem worstCase :
+    (totals .first 2 2).1 - 2 = 14 ∧ (totals .stock 1 1).1 - 1 = 15 := by decide
+
 -- After admitting one busy arrival, the next positive poll can look
 -- identical with one or fifteen more waiting. A policy that sees only
 -- that bit must choose the same number of successful claims in both
@@ -121,4 +153,7 @@ theorem balanced :
 #print axioms isolated
 #print axioms burst
 #print axioms smallBurst
+#print axioms excess
+#print axioms stockExcess
+#print axioms worstCase
 end FirstClaim

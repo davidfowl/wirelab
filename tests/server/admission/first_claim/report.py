@@ -38,6 +38,11 @@ def replay(kind, data):
         # After a success the candidate uses the ordinary scan budget. The
         # saved rows support the stock cap, not every scan's eligible count.
         failed |= (batch.busy if kind == "busy" else batch.silent)(data[arm], single=False)
+        if kind == "idle":
+            for row in data[arm]["launches"]:
+                if row["sent_by_poll"] != row["count"]:
+                    print(arm, row["name"], "incomplete schedule, sends recorded by first poll",
+                          row["sent_by_poll"], "of", row["count"], "late replies", row["late"])
         counts = [first_count(kind, row) for row in data[arm]["launches"]]
         print(arm, "claims on first successful poll (None if incomplete)", counts)
         if arm == "first" and any(n is not None and n > 1 for n in counts):

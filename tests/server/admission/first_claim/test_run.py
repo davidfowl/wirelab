@@ -32,22 +32,46 @@ class SavedScans(unittest.TestCase):
     def setUp(self):
         self.data = json.loads((HERE / "idle.json").read_text())
 
-    def test_observations(self):
-        statements = [(HERE / "Policy.lean").read_text(), "open FirstClaim"]
+    def observations(self, data, excluded):
+        skipped = []
         for arm in ARMS:
-            rows = self.data[arm]["launches"]
+            rows = data[arm]["launches"]
             self.assertEqual(len(rows), 8)
             for row in rows:
                 demand = row["count"]
                 idle.validate(row, demand, single=False)
+                if idle.failed(row):
+                    skipped.append((arm, row["name"]))
+                    continue
                 for index, closed, accepted in checkpoints(row):
-                    statements.append(f"example : totals .{arm} {demand} {index} = "
-                                      f"({closed}, {accepted}) := by decide")
-        self.assertEqual(len(statements) - 2, 20)
+                    yield (f"example : totals .{arm} {demand} {index} = "
+                           f"({closed}, {accepted}) := by decide")
+        self.assertEqual(skipped, excluded)
+
+    def test_observations(self):
+        original = list(self.observations(self.data, []))
+        self.assertEqual(len(original), 20)
+        fresh = json.loads((HERE / "integration-idle.json").read_text())
+        integration = list(self.observations(fresh, [("stock", "2-idle-1")]))
+        self.assertEqual(len(integration), 19)
+        repeat = list(self.observations(json.loads((HERE / "repeat-idle.json").read_text()), []))
+        self.assertEqual(len(repeat), 20)
+        statements = [(HERE / "Policy.lean").read_text(), "open FirstClaim",
+                      *original, *integration, *repeat]
         with tempfile.TemporaryDirectory() as work:
             proof = Path(work) / "Scans.lean"
             proof.write_text("\n".join(statements) + "\n")
             subprocess.run(["lean", "-DwarningAsError=true", proof], check=True, timeout=60)
+
+    def test_prompt_service_with_incomplete_schedule(self):
+        # Arrival completed promptly but the send marker missed the first
+        # positive poll. It cannot establish the model's initial conditions.
+        fresh = json.loads((HERE / "integration-idle.json").read_text())
+        row = next(r for r in fresh["stock"]["launches"] if r["name"] == "2-idle-1")
+        self.assertEqual(row["waiters"][0]["sent"] - row["poll_ns"][0], 20_701)
+        self.assertEqual((row["late"], row["missing"]), (0, 0))
+        with self.assertRaisesRegex(ValueError, "incomplete silent launch"):
+            list(checkpoints(row))
 
     def test_saved_poll_gaps(self):
         # A control moved the second poll to just after first acceptance.

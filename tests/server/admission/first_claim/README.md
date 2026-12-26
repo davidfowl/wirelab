@@ -52,8 +52,8 @@ The scripted listener separately checks exact virtual times.
 [Lean](Policy.lean) assumes every claim succeeds, each batch releases
 its slots and queued clients fill vacancies before the next poll.
 Admitted clients stay ineligible. [The saved replay test](test_run.py)
-checks settlement and compares the cumulative releases and admissions
-at all 20 observed checkpoints against that model. It trusts extracted
+checks settlement and compares cumulative releases and admissions at
+20 original checkpoints and 39 new ones against that model. It trusts extracted
 events and does not prove that the compiled watcher implements the model.
 
 With two arrivals, the first admission leaves one waiting and 127
@@ -64,6 +64,16 @@ claims, leaving 14 excess vacancies in the smaller burst. Even choosing
 eight leaves seven excess vacancies or seven waiting clients. Repeated
 watcher restarts can reduce the variant to one claim per poll. The
 progress theorem counts successful scans and gives no wall-time bound.
+
+How many more connections can we retire than we need? At 128 slots,
+`stockExcess` and `excess` prove the bounds for **any** fixed demand,
+number of scans and pattern of watcher restarts under those assumptions.
+Stock can displace up to 15 extra peers. Capping the first successful
+scan at one lowers that worst case to 14. After the first admission
+at most 127 peers are eligible, so a later scan can retire at most 15
+for at least one waiter. Both bounds are attained, with one arrival
+for stock and two for the variant. The large saving for a lone arrival
+translates to just one connection in the worst case.
 
 [Ten scripted listener runs](simulation.py) check these counts on the
 compiled .NET library with a manual clock and simulated sockets.
@@ -112,6 +122,29 @@ batch would have saved. Four selections are insufficient to infer a
 change in loss probability. [Busy progress](https://github.com/davidfowl/wirelab/issues/4)
 remains open.
 
+## Repeating against the updated server
+
+At `87df1d5` the [busy repeat](integration-busy.json) verified all
+167,936 scheduled GETs across 32 launches and all 32 waiter replies.
+The variant selected one connection and it survived. Stock selected
+none. The earlier losses remain evidence against both policies.
+This run rarely exercised the contested choice.
+
+In the [silent repeat](integration-idle.json) all 136 arrivals received
+replies within a second. The report still exits 1. In stock launch
+`2-idle-1` the connection completed before the first positive poll,
+but the client recorded its send 20,701 ns after that poll. This cannot
+date delivery. The 48.407 ms reply passes the service target while
+the launch misses the experiment's initial condition. We keep the
+launch and exclude it from the model comparison. The other 15 launches
+give 19 settled checkpoints.
+
+The [second silent run](repeat-idle.json) met both conditions for all
+16 launches. All 20 checkpoints matched the model. The slowest verified
+reply took 336.951 ms for stock and 260.238 ms for the variant. The
+same placement and tool versions were used for both repeats. None of
+these measurements is a bound on the next run.
+
 ## Reproduce
 
 Run from the repository root on Linux with Python 3.12, the pinned .NET
@@ -130,9 +163,13 @@ python -B -m unittest "$m.test_run" "$m.test_report"
 python -B -m "$m.simulation"
 python -B -m "$m.report" idle "$d/idle.json"
 python -B -m "$m.report" busy "$d/busy.json"
+python -B -m "$m.report" idle "$d/integration-idle.json"
+python -B -m "$m.report" busy "$d/integration-busy.json"
+python -B -m "$m.report" idle "$d/repeat-idle.json"
 ```
 
-The last command exits 1 for the recorded losses. Both reports include
+The original busy report exits 1 for the recorded losses and the
+integration idle report exits 1 for the incomplete schedule. Reports include
 client and server CPU, peak RSS and managed allocations. The busy report
 also shows replies per second and p99 pauses and reply times. CPU includes
 logging and monitoring. The machine was shared with a compiler build.
