@@ -2,7 +2,7 @@
 // connection. Emit events after shutdown, outside the timing window.
 public static class Stages
 {
-    readonly record struct Row(int Peer, int Ordinal, long Head, long Reply, long Write);
+    readonly record struct Row(int Peer, int Ordinal, long Head, long Reply, long Write, long Read);
     static Row[] rows = [];
     static int count;
 
@@ -18,7 +18,7 @@ public static class Stages
         if (read <= 0 || read > handler || handler > submit || submit > complete)
             throw new InvalidOperationException("incomplete server stamps");
         int index = Interlocked.Increment(ref count) - 1;
-        rows[index] = new Row(port, ordinal, handler - read, submit - handler, complete - submit);
+        rows[index] = new Row(port, ordinal, handler - read, submit - handler, complete - submit, read);
     }
 
     public static void Save(string path)
@@ -26,7 +26,7 @@ public static class Stages
         if (count != rows.Length) throw new InvalidOperationException("missing replies");
         using var file = new StreamWriter(path);
         foreach (var row in rows)
-            file.WriteLine($"{row.Peer} {row.Ordinal} {row.Head} {row.Reply} {row.Write}");
+            file.WriteLine($"{row.Peer} {row.Ordinal} {row.Head} {row.Reply} {row.Write} {row.Read}");
     }
 }
 

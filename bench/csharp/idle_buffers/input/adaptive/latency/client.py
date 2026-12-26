@@ -5,8 +5,7 @@ import subprocess
 from ....build import ROOT
 
 
-def build_client(work: Path):
-    work.mkdir(parents=True, exist_ok=True)
+def client_source():
     base = (ROOT / "bench/scale/main.go").read_text()
     package = base.index("package main")
     source = base[package:base.index("func run(")]
@@ -19,6 +18,11 @@ def build_client(work: Path):
         if source.count(original) != 1:
             raise ValueError("review the scale client before adding write timestamps")
         source = source.replace(original, replacement)
+    return source + Path(__file__).with_name("client.go.in").read_text()
+
+
+def build_client(work: Path, source=None):
+    work.mkdir(parents=True, exist_ok=True)
     path = work / "load.go"
-    path.write_text(source + Path(__file__).with_name("client.go.in").read_text())
+    path.write_text(client_source() if source is None else source)
     subprocess.run(["go", "build", "-o", work / "load", path], check=True)

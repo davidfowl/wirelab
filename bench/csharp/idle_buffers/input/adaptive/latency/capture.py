@@ -23,18 +23,22 @@ def indexed(lines, width):
 
 
 def join(client, server):
-    requests, replies = indexed(client, 3), indexed(server, 3)
+    requests, replies = indexed(client, 4), indexed(server, 4)
     if requests.keys() != replies.keys():
         raise ValueError("unmatched request or response")
     # Only normalized peer groups leave the temporary directory. The
     # ordinal is implicit in each group after the exact match above.
+    # Remove the common clock offset and the fastest inbound time
+    # together. Only relative gaps survive in the replay archive.
+    minimum = min(replies[key][-1] - requests[key][-1] for key in requests)
     peers = {}
     for key in sorted(requests):
         port, n = key
         turns = peers.setdefault(port, [])
         if n != len(turns) + 1:
             raise ValueError("gap in socket sequence")
-        turns.append(requests[key] + replies[key])
+        gap = replies[key][-1] - requests[key][-1] - minimum
+        turns.append(requests[key][:-1] + replies[key][:-1] + [gap])
     return list(peers.values())
 
 

@@ -7,8 +7,8 @@ type socket struct {
 }
 
 type sample struct {
-	port, ordinal, phase int
-	setup, exchange      int64
+	port, ordinal, phase  int
+	setup, exchange, sent int64
 }
 
 func main() {
@@ -24,6 +24,7 @@ func main() {
 		idle <- &socket{c: c, port: c.peer.LocalAddr().(*net.TCPAddr).Port}
 	}
 
+	epoch := time.Now()
 	rows := make([]sample, warm+measured+peers)
 	var buffers [senders][64 << 10]byte
 	run := func(phase int, out []sample) {
@@ -47,7 +48,7 @@ func main() {
 					}
 					s.ordinal++
 					out[index] = sample{s.port, s.ordinal, phase,
-						sent.Sub(start).Nanoseconds(), end.Sub(sent).Nanoseconds()}
+						sent.Sub(start).Nanoseconds(), end.Sub(sent).Nanoseconds(), sent.Sub(epoch).Nanoseconds()}
 					idle <- s
 				}
 			})
@@ -82,7 +83,7 @@ func main() {
 	must(err)
 	out := bufio.NewWriter(file)
 	for _, r := range rows {
-		_, err := fmt.Fprintln(out, r.port, r.ordinal, r.phase, r.setup, r.exchange)
+		_, err := fmt.Fprintln(out, r.port, r.ordinal, r.phase, r.setup, r.exchange, r.sent)
 		must(err)
 	}
 	must(out.Flush())
