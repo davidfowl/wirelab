@@ -3760,25 +3760,69 @@ It can now. `Response::duplex` flushes the response head, then lends the produce
 
 Merging the upload rate from [#101](https://github.com/davidfowl/wirelab/issues/101) gave no text conflict in the Rattle files and was still wrong. The reader would have kept earning time after the transfer while the writer kept the old deadline. Rattle now takes the moved deadline and freezes it, as C# and Blood do. Two cases check this on all three, and [sixteen altered builds](../evidence/check-rattle-duplex.py) fail the test.
 
-## 352 · Which host did the client ask for?
+## 352 · What can an idle age predict?
+
+[Two connections in the same scan](../tests/server/admission/selection_history/) both reached follow-up 36 at an idle age of 168 ticks. Client 88 saw EOF. Client 125 verified the reply after the worker rechecked the socket. Across three captures we found 28 pairs with matching poll, scan tick, idle age and follow-up number but opposite outcomes. Lean checks that no function of those four inputs can predict both. Some pairs share clients.
+
+Our replay initially stopped on three successful GETs. Each client paused for less than 50 ms while the server measured at least 104 idle ticks. One client had yet to verify the preceding reply when the server scanned. We now keep the three short pauses alongside the original summary. All 60 EOFs remain visible. The server can use idle age to decide which connections to consider, but it still has to account for what the workers read after a claim.
+
+## 353 · When does polling sooner cost time?
+
+[One earlier poll after a successful claim](../tests/server/admission/short_poll/) spared 60 idle peers across four isolated arrivals. In the fresh burst runs median reply verification took 129 ms with the change and 57 ms on stock. We observed 16 positive polls per burst with the short watcher and one with stock.
+
+The simpler two-slot case surprised us. If the first retirement clears in time for the 110 ms poll, the second client gets in 90 ms sooner. Miss that poll by one tick and the watcher waits another 100 ms, admitting at 210 instead of 200. Lean proves this reversal repeats for any number of pending polls under exact timers. The scripted listeners matched all 18 measured boundary cases.
+
+We kept the shipping listener unchanged. A busy client on the experimental build attempted its next GET 0.410 ms after receive shutdown. The shorter timer had yet to run. Changing the next poll cannot rescue a connection lost on the first claim.
+
+## 354 · What did three more test suites ask us?
+
+We took [1,054 requests](../comparison/replay/RESULTS.md#kestrel-llhttp-and-h11) from the public tests of Kestrel, llhttp and h11 and sent them to our three servers. We did not run those projects. Their expected answers were read from their tests. Every difference now has one written reason, and a script fails when a case has none. Most are things we [refuse on purpose](../spec/NOT-SUPPORTED.md). C# and Blood were ordinary builds. Rattle was a rustc build, so the native program still has to give the same answers.
+
+Two questions came out of it. All three servers accept `%00` in a path, which RFC 3986 suggests refusing ([#229](https://github.com/davidfowl/wirelab/issues/229)). And when a client sends a bad request line and then stops, C# and Blood answer at once while Rattle waits for the rest of the head ([#230](https://github.com/davidfowl/wirelab/issues/230)). The first draft of the case list also described some skipped tests wrongly. The scripts for Kestrel and h11 now stop if an upstream test is neither used nor explained.
+
+## 355 · Can we see a failure after a retry?
+
+[#232](https://github.com/davidfowl/wirelab/issues/232) adds a [dashboard](https://github.com/davidfowl/wirelab/tree/soak-history) and a [recorder](../bench/soak/dashboard/) for the overnight workload. Each attempt keeps its own numeric samples and verdicts. In the offline controls a retry passed while its earlier failure stayed visible. An omitted job had no measurements. A simulated traffic step failure still failed with 20 good rows.
+
+Replaying [the first hosted soak](https://github.com/davidfowl/wirelab/actions/runs/51909024818) at 02bb13d recovered 20 periods each for Blood and C#. Both recovered all 32 MiB every time. One run gives no trend. Native Rattle needs an adapter. No release criterion closes from a shared runner.
+
+## 356 · Can the client finish uploading before reading the whole reply?
+
+[The same client](../tests/server/duplex_progress/) waits for one byte of an 8 MiB reply, sends 8 MiB, then reads the rest. On native Rattle at `fd87908`, reading first stranded the client before that first byte. Writing first stranded it during upload. A second connection still worked in both cases. A responsive listener can hide a stalled exchange.
+
+For [#175](https://github.com/davidfowl/wirelab/issues/175), [Duplex::parallel](../src/rattle/src/duplex.rs) keeps the connection worker reading and gives one scoped writer a duplicate TCP socket. With two blocked writers, the Linux listener went from four threads and four descriptors to six and ten, then back to four and four. The serial API pays neither extra cost.
+
+An early end to the upload must wake a blocked writer. A failed writer must also wake a blocked reader. [Changing shutdown to one direction at a time](../tests/server/duplex_progress/rattle_controls.py) in rustc builds showed why we test both. The [15-state TLC model](../tests/server/duplex_progress/model/Join.tla) checks that both callbacks return before completion and the first failure survives. Progress assumes weak fairness of the combined work step and callbacks that return. Lean checks the completion rule. The mapping from socket outcomes to that rule and the actual wakeups still depend on the implementation and OS.
+
+## 357 · Did the listener wait, or did the worker finish first?
+
+[The C# startup experiment](../tests/server/shutdown/slot_start/) queued a GET before launch and forced a slot to fail. The stock loop could return while an earlier accept was pending, or wait on the remaining accepts, depending on where setup failed. Two temporary gates kept the GET available for a replacement listener. Neither ships yet.
+
+We then removed the cleanup wait only when one worker had started. Reviewer `recheck231` ran the original inline cases three times at `c28503a`. All passed. The worker could finish before the listener returned by chance. In [TLC](../tests/server/shutdown/slot_start/Startup.tla), requiring only completed workers allowed that ordering in the changed model. Requiring a join caught it.
+
+The new check pauses one worker just before exit. At `55ad384` the same reviewer reproduced all four early returns in the changed build. The queued GET still got exactly one correct reply in every case. That reply tells us which generation served the request. It cannot tell us when the previous generation released its tasks.
+
+In the [timing rerun](../tests/server/shutdown/slot_start/recheck.jsonl) both gates reached the last handler sooner with 128 queued clients, yet the front client read its reply later. Keep both clocks when choosing a launch policy for [#10](https://github.com/davidfowl/wirelab/issues/10).
+
+## 358 · Which host did the client ask for?
 
 A request can name a host twice: once in a full URL as its target and once in `Host`. The RFC says the target wins. Our C# and Blood servers told a handler the right authority but left the other name in its list of headers. Now all three servers put [the same host in both places](../spec/TARGETS.md#which-authority-does-a-handler-see). The test that found this was written because an audit showed that no public test asked the question.
 
 Two rules came with it. A target that says `https` gets [421](../spec/TARGETS.md#what-does-an-https-target-get), because these listeners speak cleartext and cannot vouch for it. A handler that answers 426 no longer sends a reply without the field the RFC requires. The library [names the protocol](../spec/HANDOFF.md#what-does-a-426-say) or sends a 500.
 
-## 353 · When is one line really two?
+## 359 · When is one line really two?
 
 We refuse a request with two `Authorization` lines, because two readers could each trust a different one. HTTP also lets a recipient on the way join repeated lines with a comma. Then one line arrives with two credentials in it, and our rule saw nothing to refuse. The handler got both in one value.
 
 A comma in that field may now only separate `name=value` parameters, in all three servers. We did not take the whole grammar of the RFC. AWS signatures break it, and real clients send them. The [public test](../tests/library/framing_edges.py) keeps both sides: eight joined forms are refused in each field, and five single credentials with commas, quotes and slashes still work.
 
-## 354 · Whose reply is this?
+## 360 · Whose reply is this?
 
 Our three clients read 8 KiB at a time. When a reply ended exactly there and the peer had already sent another one, the client's own buffer was empty and the extra reply waited in the socket. Each client then sent its next request and returned the waiting bytes as the answer ([#185](https://github.com/davidfowl/wirelab/issues/185)). Now each looks at the socket before it uses a connection again, and closes it if anything is there. That costs one system call. A reply that arrives a moment later still cannot be told from the real one.
 
 The clients also stopped being generous about framing ([#186](https://github.com/davidfowl/wirelab/issues/186)). They skipped empty `Transfer-Encoding` elements and took equal lengths twice, which the RFCs allow. Our servers refuse both in a request, and now the clients refuse both in a response. Seventeen altered builds each fail the [new tests](../spec/CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for).
 
-## 355 · Three clients agreed, and all three were wrong
+## 361 · Three clients agreed, and all three were wrong
 
 A [response fuzzer](../tests/fuzz/README.md) now serves the same generated bytes to the C#, Blood and Rattle clients and compares the replies they print, whether they send again and how they exit ([#123](https://github.com/davidfowl/wirelab/issues/123)). It found no difference between them. It catches 22 altered clients, each within 1,500 inputs.
 

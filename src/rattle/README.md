@@ -227,7 +227,34 @@ Return `Response::duplex` straight from a streaming handler (`serve_streaming` a
 - A complete exchange leaves the connection reusable unless the request or the listener asked to close.
 - During a graceful stop the exchange may finish within the grace period. When the period ends the server cuts it off.
 
-One thread runs the producer, so a read and a write never overlap. If the client sends a large upload without reading while the producer writes a large reply without reading, both sides can wait on full sockets until the earlier deadline closes the connection. C# and the Blood listener can overlap one read with one write. Choose duplex only for clients and proxies that read while they upload. [Rules and checks](../../spec/DUPLEX-RESPONSE.md#what-does-rattle-guarantee), [test host](checks/duplex.rs).
+### Sending a large reply during an upload
+
+The echo above alternates on one thread. If the client uploads before reading the rest of a large response, both socket windows can fill. On TCP, use [`parallel`](src/duplex.rs) when the two directions can make progress independently.
+
+```rust
+use http11::Response;
+
+fn send_while_receiving(reply: Vec<u8>) -> Response {
+    Response::duplex(200, move |exchange| {
+        exchange.parallel(
+            |input| {
+                let mut block = [0u8; 8192];
+                while input.read(&mut block)? != 0 {
+                    // Process independent upload records here.
+                }
+                Ok(())
+            },
+            |write| write(&reply),
+        )
+    })
+}
+```
+
+The connection worker reads the rest of the upload, including any trailers. A scoped thread writes borrowed response slices. Both callbacks must succeed and the reader must reach the end. A failure interrupts the socket and stays recorded even if the producer catches it. After a successful join the producer can inspect trailers and write more segments. Neither direction gets a new deadline.
+
+Each participating connection adds at most one live writer and one duplicate TCP descriptor. Ordinary duplex calls add neither. Custom transports default to `Unsupported`. Only implement `ServerTransport::parallel_writer` for a direct TCP stream with no intermediate buffers. Application callbacks must return on failure. Socket shutdown cannot stop independent computation.
+
+[Rules and checks](../../spec/DUPLEX-RESPONSE.md#what-does-rattle-guarantee) · [Test host](checks/duplex_progress.rs)
 
 ## Bounding response writes
 

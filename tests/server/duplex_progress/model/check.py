@@ -27,7 +27,7 @@ def run(jar, model, config, label, expected, witness):
         raise RuntimeError(output)
     if expected:
         final = output.rsplit("State ", 1)[-1]
-        state = dict(re.findall(r"(\w+) = (\w+)", final))
+        state = dict(re.findall(r'(\w+) = "?(\w+)', final))
         if not witness(state):
             raise RuntimeError("Unexpected counterexample\n" + final)
     stats = next(line for line in reversed(output.splitlines()) if "distinct states found" in line)
@@ -55,6 +55,21 @@ def lease(jar, mode, expected=None):
     run(jar, "Lease", config, f"lease {mode}", expected, blocked)
 
 
+def join(jar, mode, invariant=None):
+    config = (HERE / "Join.cfg").read_text().replace('"join"', f'"{mode}"')
+    expected = f"Invariant {invariant} is violated" if invariant else None
+
+    def witness(state):
+        if mode == "early":
+            return state["writer"] == "running"
+        if mode == "forget":
+            return state["first"] != "none" and state["verdict"] == "end"
+        return (state["reader"] == state["writer"] == "failed"
+                and {state["first"], state["verdict"]} == {"read", "write"})
+
+    run(jar, "Join", config, f"join {mode}", expected, witness)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("jar", type=Path, nargs="?", default=HERE.parents[4] / "scratch/tla2tools.jar")
@@ -71,6 +86,11 @@ def main():
     check(jar, "writeFirst", down=2)
     check(jar, "early", expected="Invariant Boundary is violated",
           witness=lambda sent, drained, written, received: drained < 3 and written == 4)
+
+    join(jar, "join")
+    join(jar, "early", "Ownership")
+    join(jar, "forget", "Completion")
+    join(jar, "overwrite", "Cause")
 
     lease(jar, "cancel")
     lease(jar, "noCancel", "Deadlock reached")

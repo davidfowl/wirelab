@@ -131,7 +131,7 @@ sequenceDiagram
 | HEAD, CONNECT, 204, 205, 304, a buffered handler, the step after a hint | A closing 500 before any duplex head. | Same status for HEAD, 204, a buffered handler and a hint. We did not run CONNECT, 205 or 304 on these two. Blood refuses a hint combined with duplex before any 103 because one response carries both. C# and Rattle have already flushed the 103. |
 | HTTP/1.0 | The head has no `Transfer-Encoding`. Each write is sent as plain bytes and the close ends the reply. The client cannot tell a reply that was cut short from a whole one. | Same. The first run of this test found Blood framing each write as a chunk ([#129](https://github.com/davidfowl/wirelab/issues/129), fixed). |
 | Reuse | A complete exchange keeps an HTTP/1.1 connection unless the request, the request limit or a stop asked to close. | Same. |
-| One read and one write at the same time | No. One thread runs the producer, so they alternate. Two full sockets wait until the earlier deadline ([#175](https://github.com/davidfowl/wirelab/issues/175)). | C# overlaps them. The Blood listener can pair one read with one write. Hosted Blood alternates too. |
+| One read and one write at the same time | On TCP, [`parallel`](../src/rattle/src/duplex.rs) overlaps one reader with one scoped writer. Otherwise they alternate. | C# overlaps them. The Blood listener can pair one read with one write. Hosted Blood alternates too. |
 
 The outcome after a committed failure is `Rejected` for a truncated or malformed upload, `BodyTimeout` or `ResponseTimeout` for whichever clock ended first, `TransportFailed` for a broken connection and `ApplicationFailed` for a producer that fails or leaves the upload unread.
 
@@ -140,6 +140,14 @@ The outcome after a committed failure is `Rejected` for a truncated or malformed
 The [wire test](../tests/library/duplex.py) runs 26 cases against a duplex host in each of the three libraries and requires the same bytes, apart from the date, the reason phrase on a refusal and the 103 that Blood does not send before refusing a hint. It then checks how the server counted those exchanges.
 
 Two more groups run on Rattle alone. The first repeats the 17 cases with default deadlines, and checks the refusal of 205, 304 and CONNECT, on a [host transport](../src/rattle/checks/duplex.rs) that sends nothing before a flush. A missing flush is invisible on a plain TCP socket and stops the exchange there. The second begins a graceful stop during a reply. If the client finishes its upload within the grace period, the reply gets its last chunk and the connection closes without serving the queued request. If the period ends first, the reply stays incomplete and the exchange is counted as cancelled.
+
+### When can Rattle reuse the connection after overlapping I/O?
+
+The request worker retains the original reader, including any buffered bytes of the next request. The scoped writer borrows one duplicate TCP handle. Both directions share the deadline frozen before the head. A read or write failure, callback error or an incomplete upload records a cause before shutting down the socket. A second error from the interrupted operation cannot replace that cause. Forced server shutdown still reports cancellation.
+
+The worker waits for the writer to join before it consults `duplex_end`. Only the worker can send the last chunk or start a successor. A callback that catches an I/O failure and returns success still leaves the connection unusable. An in-flight write can deliver a prefix before cancellation. No guarantee here recalls bytes already sent. A custom transport must opt in to provide a direct TCP handle. Overlap is disabled by default for hosted transports.
+
+The [shared progress peer](../tests/server/duplex_progress/) withholds response reads while sending an 8 MiB upload. The [Rattle controls](../tests/server/duplex_progress/rattle_checks.py) exercise both serial stalls, a queued successor after request trailers, two blocked writers, shutdown while output is pending, and errors caught by the producer. These checks exercise the join and failure latch. The completion proof below assumes both.
 
 The [altered builds](../evidence/check-rattle-duplex.py) remove one rule at a time from the Rattle library. The test rejects all sixteen. The build that ignores whether the upload was finished passes every case with a complete upload, and fails only when the producer returns after one byte. That matches what the changed Blood build showed. These builds use rustc.
 
@@ -186,10 +194,12 @@ python -m tests.server.duplex.blood.mutation
 (cd bench/blood/duplex && mkdir -p bin && blood build -o bin/progress)
 python -m bench.blood.duplex.run
 python -m tests.library.duplex csharp blood rattle
+python -m tests.server.duplex_progress.run src/rattle/bazel-bin/duplex_progress
+python -m tests.server.duplex_progress.rattle_checks src/rattle/bazel-bin/duplex_progress
 python evidence/check-rattle-duplex.py
 python evidence/check-rattle-duplex-rule.py
 python evidence/check-native-grant.py --outbound
 python -m bench.rattle.duplex
 ```
 
-Use the [pinned TLC build](../scripts/setup-toolchains.sh). The [runner](../tests/models/duplex_response.py) checks its digest, the passing model, six faults and the weakened specification. The public API checks cover .NET 11, Blood and native Rattle. Rattle alternates reads and writes on one thread and does not overlap them. The bounded model does not establish progress for arbitrary proxies or prove an end-to-end implementation.
+Use the [pinned TLC build](../scripts/setup-toolchains.sh). The [runner](../tests/models/duplex_response.py) checks its digest, the passing model, six faults and the weakened specification. The public API checks cover .NET 11, Blood and native Rattle. The bounded model does not establish progress for arbitrary proxies or prove an end-to-end implementation.
