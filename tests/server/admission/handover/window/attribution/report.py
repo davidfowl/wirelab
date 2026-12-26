@@ -1,4 +1,5 @@
 """Validate native evidence before comparing a startup setting with separate builds."""
+import argparse
 from collections import Counter
 import gzip
 import json
@@ -14,11 +15,11 @@ from .run import ARMS, schedule
 HERE = Path(__file__).parent
 
 
-def records(group):
+def records(group, directory=HERE):
     if group == "trace":
-        with gzip.open(HERE / "trace.jsonl.gz", "rt") as stream:
+        with gzip.open(directory / "trace.jsonl.gz", "rt") as stream:
             return list(map(json.loads, stream))
-    return read(HERE / (group + ".jsonl"))
+    return read(directory / (group + ".jsonl"))
 
 
 def verify(group, data):
@@ -34,12 +35,18 @@ def verify(group, data):
         require(("events" in r) == (group == "trace"), "wrong logging mode")
         if case in ("fixed", "spare"):
             n = 16 if case == "fixed" else 6
+            require(all(type(r[k]) is int and r[k] >= 0 for k in
+                        ("lost", "lost_new", "noticed", "announced", "last_announced", "reconnects")),
+                    "invalid connection counts")
             require(r["least"] == 40 and r["batches"] == 40 * n
                     and r["elapsed_ns"] < 10_000_000_000, "unequal work")
             require(0 <= r["last_announced"] <= n and r["reconnects"] == r["announced"]
                     - r["last_announced"] + r["noticed"] + r["lost"] + r["lost_new"], "wrong reconnects")
             if case == "fixed":
                 audit(dict(r, case="crowded"))
+                if group == "trace":
+                    require(r["events"], "missing crowded observations")
+                    require(r["passed"], "unexpected crowded trace failure")
             else:
                 require(r["passed"] and not r["events"] and not any(r[k] for k in
                         ("announced", "noticed", "lost", "lost_new", "reconnects")), "spare control failed")
@@ -48,11 +55,11 @@ def verify(group, data):
     return rows
 
 
-def replay():
-    logged, timed = records("trace"), records("timed")
-    require(logged[0]["hashes"] == timed[0]["hashes"], "different binaries")
+def replay(directory=HERE):
+    logged, timed, reverse = (records(g, directory) for g in ("trace", "timed", "reverse"))
+    require(logged[0]["hashes"] == timed[0]["hashes"] == reverse[0]["hashes"], "different binaries")
     observed = verify("trace", logged)
-    runs = verify("timed", timed)
+    runs = [verify("timed", timed), verify("reverse", reverse)]
     totals = {}
     for r, counts in zip(observed, trace.check(observed), strict=True):
         key = r["case"], r["policy"]
@@ -92,11 +99,15 @@ def costs(runs, load):
 
 
 if __name__ == "__main__":
-    totals, runs = replay()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", nargs="?", type=Path, default=HERE)
+    totals, series = replay(parser.parse_args().directory)
     for key, counts in totals.items():
         print(*key, dict(counts))
-    for load in ("shared", "competing"):
-        costs(runs, load)
-    failures = [r for r in runs if not r["passed"]]
-    print("timed misses", len(failures), "of", len(runs))
+    for group, runs in zip(("timed", "reverse"), series, strict=True):
+        print(group)
+        for load in ("shared", "competing"):
+            costs(runs, load)
+    failures = [r for runs in series for r in runs if not r["passed"]]
+    print("timed misses", len(failures), "of", sum(map(len, series)))
     raise SystemExit(int(bool(failures)))

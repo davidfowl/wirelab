@@ -18,7 +18,10 @@ WAIT = {"current": 100, "window": 700}
 
 
 def schedule(group):
-    if group == "timed":
+    if group == "reverse":
+        # Repeat the same fifty points in the opposite chronological order.
+        yield from reversed(list(schedule("timed")))
+    elif group == "timed":
         # Every arm occupies each position once within each load.
         for block in range(5):
             order = "AWSTB"[block:] + "AWSTB"[:block]
@@ -55,7 +58,7 @@ def execute(apps, cpus, point, trace):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
-    parser.add_argument("group", choices=("trace", "timed"))
+    parser.add_argument("group", choices=("trace", "timed", "reverse"))
     args = parser.parse_args()
     require(__debug__, "enable assertions")
     cpus = sorted(os.sched_getaffinity(0))[:2]

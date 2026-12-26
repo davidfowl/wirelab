@@ -150,8 +150,10 @@ it fell from 314.4 to 303.6 ms. Peak RSS stayed at or below 2,276 KiB.
 
 Equal reply counts did not remove the reversal. Neither the CPU gap
 nor the small difference in reconnect counts identifies its cause.
-Measure how often each threshold actually applies, with an identical
-build control, before changing the server default.
+A [follow-up using a single executable](attribution/) recorded 19
+different timing decisions in 6,482 observations, with no completed
+idle retirement in the crowded traces. Separate builds reversed
+their CPU ranking with a competing job. The cause remains open.
 
 ## Reproduce
 
