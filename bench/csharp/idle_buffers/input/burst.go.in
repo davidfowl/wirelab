@@ -1,0 +1,69 @@
+// The build prepends the existing checked scale client up to func main.
+// Give each goroutine its own original socket before releasing any sender.
+func main() {
+	port := os.Args[1]
+	count, err := strconv.Atoi(os.Args[2])
+	must(err)
+	request := []byte("GET / HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n")
+	want := []byte{0, 1, 2}
+	peers := make([]*conn, count)
+	for i := range peers {
+		peers[i] = dial(port)
+	}
+	for _, c := range peers {
+		if !exchange(c, request, want, make([]byte, len(want))) {
+			panic("closed during warmup")
+		}
+	}
+	var armed, done sync.WaitGroup
+	armed.Add(count)
+	done.Add(count)
+	gate := make(chan struct{})
+	lag := make([]int64, count)
+	duration := make([]int64, count)
+	finish := make([]int64, count)
+	var start time.Time
+	for i, c := range peers {
+		go func() {
+			buf := make([]byte, len(want))
+			armed.Done()
+			<-gate
+			begin := time.Now()
+			if !exchange(c, request, want, buf) {
+				panic("closed during burst")
+			}
+			end := time.Now()
+			lag[i] = begin.Sub(start).Nanoseconds()
+			duration[i] = end.Sub(begin).Nanoseconds()
+			finish[i] = end.Sub(start).Nanoseconds()
+			done.Done()
+		}()
+	}
+	armed.Wait()
+	commands := bufio.NewReader(os.Stdin)
+	wait := func() {
+		_, err := commands.ReadString('\n')
+		must(err)
+	}
+	fmt.Println("ready")
+	wait()
+	start = time.Now()
+	close(gate)
+	done.Wait()
+	if dials.Load() != int64(count) {
+		panic("unexpected reconnect")
+	}
+	fmt.Print(count)
+	for _, values := range [][]int64{lag, duration, finish} {
+		sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
+		fmt.Printf(" %d %d", values[99*(count-1)/100], values[count-1])
+	}
+	fmt.Println()
+	wait()
+	for _, c := range peers {
+		if !exchange(c, request, want, make([]byte, len(want))) {
+			panic("closed during final sweep")
+		}
+		must(c.peer.Close())
+	}
+}

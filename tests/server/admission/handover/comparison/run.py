@@ -160,7 +160,9 @@ async def client(port, rng, start, stop, counts, times, held, *, trace=None, del
                     await asyncio.sleep(delay)
                 now = loop.time()
                 if trace is not None:
-                    attempt.update(result=outcome, end=time.monotonic_ns())
+                    # #309. Share the first_ms clock sample. A second read can
+                    # be delayed by scheduling after a complete GET.
+                    attempt.update(result=outcome, end=round(now * 1e9))
                 counts[phase + "_" + outcome] += 1
                 if outcome != "reply":
                     writer.close()

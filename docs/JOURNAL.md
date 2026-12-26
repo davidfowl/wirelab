@@ -5249,7 +5249,47 @@ replies improved in two and regressed in two. Client CPU also rose
 with the helper. Keep the current gate and the original reader order
 as a control.
 
-## 464 · The C# library now uses .NET runtime async
+## 464 · Can every client succeed while requests go unanswered?
+
+[With 10 ms of packet delay each way](../tests/server/admission/handover/comparison/trace/network/),
+all 100 native Rattle client runs got a first reply. Two reuses got
+no bytes and five fresh requests were still pending. Three waited
+for a slot and two had no recorded accept. One empty reuse drained
+locally before retirement. Delivery order remains unknown.
+
+An independent repeat also exposed a flaw in our clock readings.
+Sampling one completion twice made the trace disagree with the
+summary by 3.13 ms. We kept the failed capture and the 1 ms check,
+shared one sample and repeated both runs.
+
+## 465 · When does the last upload matter?
+
+[Seven full uploads and one byte](../bench/soak/rattle/worker_recovery/room/eight/refund/overlap/)
+returned all 32 MiB in 216 native Rattle waves. With the capped
+diagnostic, finishing the one-byte upload last skipped cleanup every
+time. Finishing a full upload last lowered final quiet RSS in four
+of four pairs against cleanup disabled and raised CPU in three.
+
+Two fixed starts both passed the 10% check at 1,524 and 26,120 KiB.
+Keep absolute readings beside growth. The ordinary server missed
+growth on seven of eight starts. Keep #257 open.
+
+## 466 · Does giving back the input array move the cost to the next GET?
+
+[Waiting for socket readiness](../bench/csharp/idle_buffers/input/)
+let eight .NET connections hold zero input arrays between requests.
+With just the first byte of the next request each needed one again.
+Even a cancelled wait needs a replacement because the worker can
+still read queued bytes before retirement.
+
+With 1,000 open sockets, the candidate used less proportional memory
+than both controls in twelve steady comparisons and six bursts. In the
+bursts, paired median PSS fell 13.7% after the replies, while CPU per
+GET rose 6.8%. The identical controls varied too much to establish
+CPU parity. Keep the current reader. Record client scheduling separately
+and check completion percentiles against the bounds in Burst.lean.
+
+## 467 · The C# library now uses .NET runtime async
 
 [Eight rounds](../bench/csharp/runtime_async/) on a quiet host put the
 server's CPU per GET 5 to 15% below the generated state machines, with

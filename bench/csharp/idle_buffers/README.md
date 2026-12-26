@@ -7,6 +7,11 @@ buffer until disposal. The [writer](../../../src/csharp/ResponseBuffer.cs)
 starts at the line limit and keeps that bucket across resets. At 1,000
 peers, the writer alone accounts for about 7.8 MiB of array capacity.
 
+The [input experiment](input/) returned the reader's array during a
+suspended socket wait. PSS fell across 12 steady comparisons and six
+bursts with 1,000 open connections. Prompt CPU parity remains open.
+The writer and reader experiments ran separately.
+
 ## Would giving the writer less space help?
 
 We tested two isolated changes. Start with 256 bytes and retain the normal

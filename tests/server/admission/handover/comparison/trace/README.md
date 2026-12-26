@@ -1,6 +1,6 @@
 # Was the second GET already on its way?
 
-[Six-server comparison](../) · [Listener policy](../../../../../../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first) · [Open experiment #309](https://github.com/davidfowl/wirelab/issues/309)
+[Six-server comparison](../) · [Listener policy](../../../../../../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first) · [Experiment #309](https://github.com/davidfowl/wirelab/issues/309)
 
 **All 50 clients got at least one reply. Five attempts to reuse a
 connection still got no bytes.** In each case native Rattle chose to
@@ -120,9 +120,9 @@ python -m "$m.replay" "$job/trials.jsonl.gz"
 
 This host denied network namespace creation. We used ephemeral ports
 on shared loopback without the launcher. The shared CPUs, logging and
-simulated travel limit comparisons. **The isolated network repeat
-is open.** On a private loopback with measured 10 ms packet delay each
-way, pass `--no-app-delay` to capture and replay to avoid double counting.
-That option runs only the two mixed workloads. It neither configures
-the network nor certifies its delay. Keep the measured network settings
-with the run. The direct rows above had no packet delay configured.
+simulated travel limit comparisons. The direct rows above had no
+packet delay configured. A [separate isolated Linux repeat](network/)
+used measured 10 ms packet delay each way without application sleeps.
+All 100 client runs saw a first reply, but two reuse attempts received
+no bytes and five fresh GETs were pending. One local drain preceded
+retirement, leaving delivery order unknown.
