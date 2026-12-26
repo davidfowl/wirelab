@@ -28,6 +28,11 @@ class CpuTests(unittest.TestCase):
                     dict(groups_ns={"pool": -1}, residual_ns=13), dict(p50_us=6)):
             with self.assertRaises(ValueError):
                 check(dict(row, **bad), 'time')
+        for redials in (397, 399, 400, 401, 403):
+            check(dict(row, window=1, redials=redials), "matched")
+        for redials in (396, 404):
+            with self.assertRaisesRegex(ValueError, "replacements"):
+                check(dict(row, window=1, redials=redials), "matched")
         lines = [json.dumps(dict(row, window=n)) for n in (1, 2, 3)]
         self.assertEqual(len(read(lines, 'age', 1)), 3)
         for data in (lines[:-1], lines[::-1], lines + lines[:1], lines[:1]*3):

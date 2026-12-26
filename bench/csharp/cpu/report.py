@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from statistics import median
 
-from .run import CONNECTIONS, COUNT, SERVERS, TRACE_COUNT, plan
+from .run import CONNECTIONS, COUNT, MATCHED, SERVERS, TRACE_COUNT, plan
 from .threads import GROUPS
 
 COMMON = set("round server checked redials".split())
@@ -25,13 +25,17 @@ def integer(value, floor=0):
 def check(row, series):
     trace = series == "trace"
     fields = COMMON | ({"calls"} if trace else TIMING)
-    if series == "age":
+    if series in ("age", "matched"):
         fields.add("window")
     require(row.keys() == fields, "wrong measurement fields")
     require(integer(row["round"], 1) and integer(row.get("window", 1), 1), "bad trial id")
     count = TRACE_COUNT if trace else COUNT
     require(integer(row["checked"]) and row["checked"] == count and integer(row["redials"])
             and row["redials"] <= count, "wrong GET or reconnect count")
+    if series == "matched":
+        # See Lifetime.lean. A trial starts with four partly used sockets.
+        require(COUNT == 40000 and CONNECTIONS == 4 and 397 <= row["redials"] <= 403,
+                "impossible number of replacements")
     if trace:
         require(isinstance(row["calls"], dict) and row["calls"], "missing trace")
         for name, (calls, errors) in row["calls"].items():
@@ -51,8 +55,8 @@ def check(row, series):
 
 
 def read(lines, series, rounds=5):
-    servers = ("C#",) if series == "age" else SERVERS
-    windows = range(1, 4 if series == "age" else 2)
+    servers = ("C#",) if series == "age" else MATCHED if series == "matched" else SERVERS
+    windows = range(1, 4 if series in ("age", "matched") else 2)
     expected = ((n, server, w) for n, _, server in plan(rounds, servers, [CONNECTIONS]) for w in windows)
     rows = {}
     for key, line in zip(expected, lines, strict=True):
@@ -70,7 +74,7 @@ def cost(row, group):
 
 
 def report(folder, rounds):
-    for series in ("time", "age", "trace"):
+    for series in ("time", "age", "trace", "matched"):
         with (folder / (series + ".jsonl")).open() as stream:
             data = read(stream, series, rounds)
         print(series, sum(r["checked"] for r in data.values()), "replies")
@@ -92,7 +96,7 @@ def report(folder, rounds):
             print(server, window, *[round(x, 3) for x in values],
                   round(median(r["checked"] * 1e9 / r["wall_ns"] for r in rows)),
                   median(r["p50_us"] for r in rows), median(r["p99_us"] for r in rows), redials)
-        if series == "age":
+        if series in ("age", "matched"):
             for key in ("cpu_ns", "jit", "pool", "sockets"):
                 print(key, "third minus first us/GET", [round(cost(data[n, "C#", 3], key) -
                       cost(data[n, "C#", 1], key), 3) for n in range(1, rounds+1)])

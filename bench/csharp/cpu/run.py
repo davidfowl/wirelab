@@ -15,13 +15,14 @@ from bench.scale.run import CASES, PATH, SENDERS
 from .threads import attribute, snapshot
 
 SERVERS = ("C#", "C# repeat", "Go", "nginx x4")
+MATCHED = ("C#", "Go", "nginx x4")
 SIZE, CONNECTIONS, WARMUP, COUNT = CASES["3 B"]
 TRACE_COUNT = 2048
 OVERRIDES = ("DOTNET_SYSTEM_NET_SOCKETS_INLINE_COMPLETIONS",
              "DOTNET_SYSTEM_NET_SOCKETS_THREAD_COUNT", "DOTNET_ThreadPool_UnfairSemaphoreSpinLimit")
 
 
-def driver(folder):
+def driver(folder, matched=False):
     # Keep all sockets alive while taking the closing CPU snapshot and
     # detaching strace. The stock scale client exits after its report.
     source = (Path(__file__).parents[2] / "scale/main.go").read_text()
@@ -30,6 +31,11 @@ def driver(folder):
         raise ValueError("check driver exit barrier")
     src = folder / 'main.go'
     src.write_text(source.replace(anchor, 'dials.Load())\n\t_, err = bufio.NewReader(os.Stdin).ReadByte()\n\tmust(err)\n}'))
+    if matched:
+        patched = folder / "matched.go"
+        subprocess.run(["patch", "--batch", "--silent", "-o", patched, src,
+                        Path(__file__).with_name("matched.patch")], check=True)
+        src = patched
     subprocess.run(["go", "build", "-o", folder / "load", src], check=True)
     return folder / "load"
 
@@ -89,18 +95,19 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--trace", action="store_true")
     mode.add_argument("--age", action="store_true", help="three windows in the same C# server process")
+    mode.add_argument("--matched", action="store_true", help="same lifetime and three windows per store")
     args = parser.parse_args()
     if not __debug__ or args.rounds < 1 or any(k in os.environ for k in OVERRIDES):
         parser.error("enable assertions, use positive rounds and remove runtime dispatch overrides")
     with tempfile.TemporaryDirectory() as folder:
-        load = driver(Path(folder))
-        servers = ("C#",) if args.age else SERVERS
+        load = driver(Path(folder), args.matched)
+        servers = ("C#",) if args.age else MATCHED if args.matched else SERVERS
         for n, _, name in plan(args.rounds, servers, [CONNECTIONS]):
             engine = "C#" if name == "C# repeat" else name
             with launch(engine, CONNECTIONS, args.go_origin, args.nginx) as (port, pids):
-                for window in range(1, 4 if args.age else 2):
+                for window in range(1, 4 if args.age or args.matched else 2):
                     row = trial(load, name, port, pids, args.trace)
-                    if args.age:
+                    if args.age or args.matched:
                         row["window"] = window
                     print(json.dumps(dict(round=n, **row), separators=(",", ":")), flush=True)
 
