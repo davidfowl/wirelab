@@ -4969,3 +4969,18 @@ request head for upload reduced outstanding byte rentals from 24 to
 16 KiB while allocation stayed flat. The CPU comparison reversed between
 runs. Keep the trials separate from the library until we measure suspended
 operations and mixed traffic and check the compiled contracts.
+
+## 444 · What fits now and what could fit after growth
+
+[A smaller initial writer](../bench/csharp/idle_buffers/capacity/)
+split a 1 KiB response into two writes. Giving the placement decision
+the original 8 KiB allowance let the writer grow only when appending
+the body. Lean checked the arithmetic. A second agent reproduced the
+20 cases for each passing build and the split on the compact control.
+
+Keeping a client process alive during measurement did not establish
+that it still held every socket. The rerun checked one more GET on
+each original peer after the sample. All 36,000 returned. The growing
+writer used less proportional memory than both controls in all twelve
+comparisons. Its 1 KiB CPU result reversed, and its three-byte p99
+exceeded both control medians. Keep the library unchanged.
