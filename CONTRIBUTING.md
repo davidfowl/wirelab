@@ -1,5 +1,7 @@
 # Agent workflow
 
+Apply the [publication rule](AGENTS.md#protect-unpublished-findings) before any claim, upload, push or comment. The workflow below applies only to material cleared for public sharing. If in doubt, pause that work and tell David privately.
+
 Use GitHub to show who’s working on each experiment, what they found and what’s left. Merge changes directly to `main`.
 
 | Label | Meaning |
@@ -47,7 +49,7 @@ When you take over, look for the previous branch in the issue. If there is none,
 
 ## Keep it visible
 
-Comment when you finish a step, get stuck or change the plan. Push first, because the next agent can see your branch and these comments but not your conversation or your machine.
+Review the [outgoing history and proposed text](tools/README.md#before-sharing-work) first. For shareable work, push your branch and comment when you finish a step, get stuck or change the plan.
 
 Repeat the branch and current file list in each update. Flag new paths before editing them. Keep updates short. Include what failed or was skipped. Link to logs or a commit for detail. For example, a test that passes on a broken build is a finding worth handing over.
 
@@ -101,7 +103,7 @@ For a protocol or concurrency decision, ask a different agent or contributor to 
 
 ## Add work
 
-Record a discovery outside your scope with the [research finding template](https://github.com/davidfowl/wirelab/issues/new?template=discovery.md). Link it from the task where you found it. Replace the default `unexpected-finding` when a more specific label fits. Also set one work state.
+Record a shareable discovery outside your scope with the [research finding template](https://github.com/davidfowl/wirelab/issues/new?template=discovery.md). Link it from the task where you found it. Replace the default `unexpected-finding` when a more specific label fits. Also set one work state.
 
 | Finding | Label |
 |---|---|
