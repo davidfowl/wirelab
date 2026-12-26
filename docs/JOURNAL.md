@@ -3492,3 +3492,36 @@ first chunk. Keeping the original exception marker restored EOF while
 preserving the timeout count. Lean shows why the counter alone cannot
 choose the close path. We added that decision to the TLA+ model and the
 live regression to the listener checks. The 100 ms test budget stayed fixed.
+
+## 328 · Does a shorter client switch interval help?
+
+[Three matched captures](../tests/server/admission/switch_interval)
+varied the CPython switch interval with a fixed .NET listener in each
+capture. The first two lost 23 whole requests at 5 ms and four at 1 ms.
+Two blocks accounted for 17 of the 19 extra losses. In the third run
+every reply arrived, even though more pauses exceeded the diagnostic
+threshold at 1 ms. Client pauses and server idle intervals have
+different start times. The progress question stays open.
+
+Replay now rejects a p99 above the maximum, overlapping worker windows
+and individual CPU totals that exceed the enclosing single-CPU run.
+The two earlier captures still exit with failure.
+
+## 329 · The proof never needed the 200 branch
+
+The [status writer experiment](../bench/dotnet/status_prefix) started
+with a performance question. Would one UTF-8 literal for 200 save CPU?
+It saved no managed bytes in the inline runs. Three-byte loopback CPU
+rose in five of eight pairs at each client count. Identical builds varied
+widely too. We kept the writer.
+
+Then we shortened the 200 branch by one byte in Lean, leaving the DLL
+alone. The [old error proof](../verification/error_writer#can-the-model-drop-a-byte-even-if-the-dll-is-correct)
+still passed. A status of at least 400 could never reach that branch.
+The new theorem checks the shared prefix with either close setting and
+fails on the missing space after `Date:`. The error proof uses it too.
+
+We also learned where to check a response. A test throwing inside
+`WriteAsync` turned a wrong phrase into a transport failure. Reading the
+full output after return identified the exact status in both altered
+builds, even when the second reply was wrong.

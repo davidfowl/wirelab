@@ -37,6 +37,12 @@ The [shared transport](../csharp/Exchange.cs) prepares request and expected resp
 
 [FieldNameBenchmarks](field-names) compares common names with extension names of equal length. It includes a Host-only control and a chunked upload. Run it separately with `--filter '*FieldNameBenchmarks*'`.
 
+## Response status
+
+[One UTF-8 prefix for 200](status_prefix) checks all 400 final status
+codes through the public server and times small and large 200 responses.
+The compiled writer check covers the shared prefix in the shipping build.
+
 ## Response trailers
 
 [TrailerBenchmarks](trailers) measures the declaration and suffix with one, repeated, distinct and long names. It also checks the cost of validating trailers when the client declines them. Use the filter `'*TrailerBenchmarks*'` to run these separately.

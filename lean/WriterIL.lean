@@ -86,15 +86,39 @@ theorem literals :
     okData = ascii " OK\r\nDate: " ++ [0] ∧ newlineData = ascii "\r\n" ++ [0] ∧
     closeData = ascii "\r\nConnection: close\r\n" ++ [0] := by decide
 
--- Abstract successful executions of the recognized instructions. Reset,
--- Reserve, the decimal formatter, the date bytes and the stream
--- contract are assumptions. The compiler's trailing NUL is outside each span.
-def run (status : Nat) (date : Bytes) : Option Bytes := do
-  guard (writer && formats && envelope && sends)
-  let close ← closeArg
+-- Shared by successful responses and error writes. The caller supplies a
+-- valid status and the formatter's 29 Date bytes. Model the bytes appended
+-- by Start, excluding the compiler's trailing NUL and any prior buffer data.
+def start (status : Nat) (date : Bytes) (close : Bool) : Option Bytes := do
+  guard (formats && envelope)
   return protocolData.take 9 ++ ascii status.repr ++
     (if status = 200 then okData.take 11 else dateData.take 9) ++ date ++
-    (if close then closeData.take 21 else newlineData.take 2) ++ fieldsData.take 21
+    (if close then closeData.take 21 else newlineData.take 2)
+
+-- RFC 9112 §4 requires the space after the digits even without a reason.
+-- The complete 200 prefix is a literal on the specification side only.
+def expectedStart (status : Nat) (date : Bytes) (close : Bool) : Bytes :=
+  (if status = 200 then ascii "HTTP/1.1 200 OK\r\nDate: "
+   else ascii "HTTP/1.1 " ++ ascii status.repr ++ ascii " \r\nDate: ") ++ date ++
+  (if close then ascii "\r\nConnection: close\r\n" else ascii "\r\n")
+
+theorem startEncoded (status : Nat) (date : Bytes) (close : Bool) :
+    start status date close = some (expectedStart status date close) := by
+  obtain ⟨proto, d, ok, nl, c⟩ := literals
+  unfold start expectedStart
+  rw [show (formats && envelope) = true by decide, proto, d, ok, nl, c]
+  by_cases h : status = 200
+  · subst status
+    rfl
+  · simp only [if_neg h]
+    rfl
+
+-- Error writes also depend on Reset, Reserve and the stream contract.
+def run (status : Nat) (date : Bytes) : Option Bytes := do
+  guard (writer && sends)
+  let close ← closeArg
+  let head ← start status date close
+  return head ++ fieldsData.take 21
 
 -- Independent wire requirement, with the Date supplied by the caller.
 def expected (status : Nat) (date : Bytes) : Bytes :=
@@ -103,10 +127,9 @@ def expected (status : Nat) (date : Bytes) : Bytes :=
 
 theorem encoded (status : Nat) (error : 400 ≤ status) (date : Bytes) :
     run status date = some (expected status date) := by
-  obtain ⟨proto, d, _, _, c⟩ := literals
   unfold run
-  rw [checked, closes, proto, d, c, emptyLength]
-  simp only [if_neg (show status ≠ 200 by omega)]
+  rw [show (writer && sends) = true by decide, closes, emptyLength]
+  simp only [startEncoded, expectedStart, if_neg (show status ≠ 200 by omega)]
   rfl
 
 -- Status is the input to the exception constructor. Determining when to
@@ -154,6 +177,7 @@ theorem cut (sent : Bool) (fuel : Nat) (reads : List Chunks.Bytes)
 #print axioms getter
 #print axioms cut
 #print axioms checked
+#print axioms startEncoded
 #print axioms closes
 #print axioms emptyLength
 #print axioms rejection
