@@ -269,7 +269,7 @@ def quiet(pid, port, first):
 
 
 # Periods before `warm` run and are recorded, but set no baseline.
-def soak(name, periods, seconds, note=print, warm=0, *, resources=False):
+def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic_factory=Traffic):
     if name == "Rattle":
         require_native()
     with socket.create_server(("127.0.0.1", 0)) as probe:
@@ -290,7 +290,7 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False):
         if resources:
             server_cpu = process_clock(child.pid)
         for period in range(periods):
-            traffic = Traffic(port, period)
+            traffic = traffic_factory(port, period)
             if resources:
                 start = time.monotonic_ns()
                 client_start, server_start = time.process_time_ns(), server_cpu()
