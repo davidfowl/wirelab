@@ -43,6 +43,9 @@ CHECKS = {
 }
 CS, BLOOD, RATTLE = "src/csharp/", "src/blood/", "src/rattle/src/"
 CS_SERVER = CS + "Server.cs"
+CS_LENGTH_BYTES = r'raw.Span[(name.Length + 1)..].Trim(" \t"u8)'
+CS_COUNT = f"length = selected ? Count(value) : Count({CS_LENGTH_BYTES});"
+CS_TEXT = f"(selected ? value : Encoding.Latin1.GetString({CS_LENGTH_BYTES}))"
 
 # rule removed: {language: (file, original text, altered text)}
 EDITS = {
@@ -122,7 +125,8 @@ EDITS = {
     # C# and Rattle refuse a list and a second line apart. The second line is "accept the same
     # length twice" below. Blood has one check for both.
     "accept a repeated Content-Length": {
-        "csharp": (CS_SERVER, "                            length = Count(value);", "                            length = Count(value.Split(',')[0]);"),
+        "csharp": (CS_SERVER, CS_COUNT,
+                   f"length = Count({CS_TEXT}.Split(',')[0]);"),
         "blood": (BLOOD + "server.blood", "    if same(name, \"content-length\") { return 1 }\n", ""),
         "rattle": (RATTLE + "message.rs", "                if canonical.is_some() || value.is_empty()",
                    "                let value = &value[..value.iter().position(|&c| c == b',').unwrap_or(value.len())];\n"
@@ -283,7 +287,8 @@ EDITS = {
                    "        if n == 0 { self.trailers = Some(Vec::new()); self.failed = false; return Ok(0); }\n"),
     },
     "ignore spaces inside Content-Length": {
-        "csharp": (CS_SERVER, "length = Count(value);", "length = Count(value.Replace(\" \", \"\"));"),
+        "csharp": (CS_SERVER, CS_COUNT,
+                   f'length = Count({CS_TEXT}.Replace(" ", ""));'),
         "blood": (BLOOD + "request.blood",
                   "                for b in member { if b < 48 || b > 57 { return 400 } }\n"
                   "                let .Some(n) = number(member) else { return 413 }\n",
