@@ -159,6 +159,8 @@ def observe_signal(src, arm):
         alter_signal(src)
     gate = "slot.Ready" if arm == "signal" else "ready.Task"
     instrument(src / "Server.cs", [
+        ("while (!accepting.IsCancellationRequested)",
+         'while (!accepting.IsCancellationRequested || (index == 0 && SignalLog.Mode == "late"))'),
         (f"if (!await {gate}) return;", f"""bool decision = await {gate};
             SignalLog.Results[index] = decision;
             if (!decision) return;"""),

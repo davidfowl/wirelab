@@ -10,7 +10,7 @@ var scheduler = new StopContext();
 SynchronizationContext.SetSynchronizationContext(scheduler);
 foreach (int n in new[] { 1, 2, 3, 8, 128 })
 foreach (bool graceful in new[] { false, true })
-foreach (string mode in new[] { "stop", "aggregate", "falseLast", "skipLast" })
+foreach (string mode in new[] { "stop", "aggregate", "late", "falseLast", "skipLast" })
 {
     if ((n == 1 || shared) && mode is ("falseLast" or "skipLast")) continue;
     scheduler.Reset(shared);
@@ -44,7 +44,8 @@ foreach (string mode in new[] { "stop", "aggregate", "falseLast", "skipLast" })
         SignalLog.Resume();
         scheduler.Drain(random);
     }
-    if (!listener.IsCompleted || Hooks.Attempts != 0 || Hooks.Tasks.Any(t => !t.IsCompletedSuccessfully))
+    if (!listener.IsCompleted || Hooks.Attempts != (mode == "late" ? 1 : 0) ||
+        SignalLog.Results.Any(r => !r.HasValue) || Hooks.Tasks.Any(t => !t.IsCompletedSuccessfully))
         throw new InvalidDataException("incomplete stop or unexpected accept");
     if (fail)
     {

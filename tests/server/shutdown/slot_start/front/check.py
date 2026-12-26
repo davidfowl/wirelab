@@ -44,7 +44,11 @@ def fanout(work):
             result = subprocess.run(["dotnet", binary, arm], text=True, check=True,
                                     stdout=subprocess.PIPE, timeout=180)
             lines = result.stdout.splitlines()
-            if len(set(lines)) != (36 if arm == "signal" else 20):
+            expected = [f"slots={n} graceful={graceful} mode={mode}"
+                        for n in (1, 2, 3, 8, 128) for graceful in (False, True)
+                        for mode in ("stop", "aggregate", "late", "falseLast", "skipLast")
+                        if mode not in ("falseLast", "skipLast") or (arm == "signal" and n > 1)]
+            if lines != expected:
                 raise ValueError("incomplete release controls")
             print(result.stdout, end="", flush=True)
 

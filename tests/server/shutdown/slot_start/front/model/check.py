@@ -49,15 +49,20 @@ def check(fault, limit):
 
 
 def fanout(fault, limit, strong=True):
-    rules = "NoRejectedAccept SameDecision" if strong else "NoRejectedAccept"
+    rules = "NoRejectedAccept"
+    if strong or fault != "falseLast":
+        rules += " SameDecision"
+    if strong or fault != "late":
+        rules += " NoLateAttempt"
     result = run("Fanout", fault, limit, rules)
     output = result.stdout
     if fault == "none" or not strong:
         valid = result.returncode == 0 and "No error has been found" in output
     else:
         last = output.rsplit("State ", 1)[-1]
-        reason = "Deadlock reached" if fault == "skipLast" else "Invariant SameDecision is violated"
-        valid = (result.returncode != 0 and reason in output and "n = 2" in last
+        reason = {"skipLast": "Deadlock reached", "falseLast": "Invariant SameDecision is violated",
+                  "late": "Invariant NoLateAttempt is violated"}[fault]
+        valid = (result.returncode != 0 and reason in output and f"n = {limit}" in last
                  and "grant = TRUE" in last and "stopped = TRUE" in last
                  and "positive = {1}" in last)
     if not valid:
@@ -77,3 +82,5 @@ if __name__ == "__main__":
     fanout("skipLast", 2)
     fanout("falseLast", 8, strong=False)
     fanout("falseLast", 2)
+    fanout("late", 8, strong=False)
+    fanout("late", 1)
