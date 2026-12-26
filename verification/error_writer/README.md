@@ -63,6 +63,12 @@ At [cccfbbc](https://github.com/davidfowl/http11/commit/cccfbbc), reviewer `obse
 
 At [46a7c49](https://github.com/davidfowl/http11/commit/46a7c49) the same plus-one assembly failed WriterIL.getter. The reader now binds the constructor's field store, the getter's field load and the actual method token in the handler. The incomplete upload still returns 400. Checking that response alone cannot expose this mistake.
 
+### When a control fails for the wrong reason
+
+The [admission control](../../evidence/check-head-eof.py) initializes the commitment flag from the number of requests already served. After two complete replies it suppresses the 400 owed for a partial third head. The changed assignment added eight IL bytes. At fae88d5 the reader rejected the dispatch target at offset 58 because it expected 50. That failure established nothing about the incorrect commitment flag.
+
+At [7150f19](https://github.com/davidfowl/http11/commit/7150f19) the reader matches the dispatch block relative to the outer try. It checks both branch destinations and the reset of the same selector field used by the handler. The altered build now reaches the intended `HeadEOF.admitted` check, which fails. Loopback observed a silent close. The other five writer controls still failed where intended. The reader still depends on the compiler emitting the recognized instruction sequence.
+
 ## Reproduce
 
 Run from the repository root with the pinned .NET SDK and Lean 4.19.0 on Linux.
