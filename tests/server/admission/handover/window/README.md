@@ -101,7 +101,7 @@ worker trace identifies the cause of that EOF.
   baselines three times and fell between them three times. Median
   costs were 177.3 and 196.3 µs. Peak RSS reached 2,276 KiB on both.
   Different host load and different numbers of completed requests
-  limit attribution. A fixed-work comparison is still needed.
+  limit attribution. We repeated the test with a fixed reply count below.
 
 CPU uses each server's process clock during the workload. Client CPU
 is separate. RSS comes from Linux smaps before and after the workload
@@ -112,6 +112,46 @@ Reviewer `async_inspect_review` reproduced the results at `76640229`
 from a fresh export. The reviewer also identified four contradictions
 the replay accepted. The tests now reject early reuse, a missing
 selection, impossible busy counts and more closes than replies.
+
+## Does it still cost more for exactly 640 replies?
+
+The earlier tests stop starting work after three seconds. A faster
+server can complete more requests. In [this comparison](fixed.jsonl)
+each of 16 clients must verify 40 complete replies. We kept seed 1 and
+the same distribution for the 39 pauses per client. Each launch has
+a ten-second ceiling. We still count a lost attempt or unexpected EOF
+as a failure even if a client reconnects and finishes all 40 replies.
+
+Each group contains a candidate and two launches of the current
+binary. The six groups cover every order. Each process runs alone
+on the client's CPU or shares it with one extra runnable job. We
+alternated which placement ran first. Other host work could still
+interfere. For each group we compare the candidate with the mean of
+its two baseline CPU costs. The baseline gap is their absolute
+difference divided by that same mean. Both columns report medians
+of six ratios. They describe variation, without a significance test.
+
+All 36 launches delivered 640 replies each, 23,040 total, with no
+lost requests or unexpected EOF. Clients stop after reply 40, so
+concurrency falls toward the end. This is a comparison of equal
+completed work, with reconnects measured separately.
+
+| Extra runnable jobs | Current µs/reply | Candidate µs/reply | Median change within groups | Median baseline gap |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 160.2 | 141.9 | −10.9% | 32.2% |
+| 1 | 130.4 | 151.0 | +22.4% | 14.3% |
+
+The two cost columns are medians across launches for each policy.
+With a competitor, the candidate cost more than both baselines in
+four groups and fell between them in two. Median reconnects rose
+from 114 to 116.5. The median of each launch's p99 for first replies,
+including connect time, rose from 250.1 to 278.2 ms. Without that job
+it fell from 314.4 to 303.6 ms. Peak RSS stayed at or below 2,276 KiB.
+
+Equal reply counts did not remove the reversal. Neither the CPU gap
+nor the small difference in reconnect counts identifies its cause.
+Measure how often each threshold actually applies, with an identical
+build control, before changing the server default.
 
 ## Reproduce
 
@@ -128,6 +168,7 @@ c=tests.server.admission.handover.clock
 python -B -m unittest "$p.test_window"
 python -B -m "$p.replay"
 python -B -m "$p.cost"
+python -B -m "$p.cost" --fixed
 
 work=$(mktemp -d)
 python -B -m "$p.build" "$work" --policy window current long
@@ -147,4 +188,5 @@ python -B tools/netns.py python -B -m "$p.run" "$work" --cases waiter reuse --co
 python -B tools/netns.py taskset -c 0 python -B -m "$c.control" "$work/current/probe/examples/blood/probe" "$work/window/probe/examples/blood/probe" > "$work/unmoved.jsonl"
 python -B tools/netns.py python -B -m "$p.run" "$work" --cases crowded busy > "$work/repeat.jsonl"
 python -B tools/netns.py python -B -m "$p.cost" "$work" > "$work/cost.jsonl"
+python -B tools/netns.py python -B -m "$p.cost" "$work" --fixed > "$work/fixed.jsonl"
 ```

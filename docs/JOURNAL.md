@@ -4758,3 +4758,13 @@ we changed the comparison at equality.
 We kept the candidate out of the library. It used more CPU per reply
 in four crowded pairs with competition. In six later groups it never
 beat both baseline processes. Measure identical amounts of work next.
+
+## 430 · Equal work did not settle the Blood CPU question
+
+[All 36 launches](../tests/server/admission/handover/window/#does-it-still-cost-more-for-exactly-640-replies)
+delivered 640 verified replies each. The 700 ms candidate used 10.9%
+less CPU in the median comparison without a competitor and 22.4% more
+with one. Two launches of the current binary differed by 32.2% and
+14.3% respectively. The comparison counts actual reconnects. A close
+announced on the last reply never causes one. Keep the current listener
+while we separate worker decisions from run-to-run variation.

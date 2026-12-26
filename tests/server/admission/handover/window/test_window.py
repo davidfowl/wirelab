@@ -2,6 +2,7 @@
 from collections import Counter
 import unittest
 
+from .cost import validate
 from .replay import HERE, audit, read, review
 
 
@@ -49,3 +50,19 @@ class TestWindow(unittest.TestCase):
         crowded = next(r for r in rows if r["case"] == "crowded")
         with self.assertRaisesRegex(ValueError, "reply count"):
             audit(dict(crowded, batches=1))
+
+    def test_matched_work(self):
+        records = read(HERE / "fixed.jsonl")
+        rows = validate(records, True)
+        self.assertEqual(len(rows), 36)
+        self.assertEqual(sum(row["batches"] for row in rows), 36 * 640)
+        first = rows[0]
+        for changed, reason in [
+            (dict(batches=639), "unequal work"),
+            (dict(least=39), "unequal work"),
+            (dict(elapsed_ns=10_000_000_000), "late completion"),
+            (dict(reconnects=first["reconnects"] + 1), "reconnect count"),
+            (dict(load="competing"), "trial order"),
+        ]:
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, reason):
+                validate([records[0], dict(first, **changed), *rows[1:]], True)
