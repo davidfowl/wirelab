@@ -11,6 +11,20 @@ from bench.csharp.held_chunks import run
 
 
 class Observation(unittest.TestCase):
+    def test_merged_capture(self):
+        fixture = run.HERE / "fixture"
+        original = json.loads((fixture / "builds.json").read_text())
+        merged = json.loads((fixture / "merged.json").read_text())
+        for mode in ("stock", "aligned", "early"):
+            self.assertNotEqual(original[mode]["Http11.dll"], merged[mode]["Http11.dll"])
+            self.assertEqual(merged[mode]["capture"], run.digest(fixture, mode))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "copy"
+            shutil.copytree(fixture, folder)
+            shutil.copyfile(folder / "merged.json", folder / "builds.json")
+            with redirect_stdout(io.StringIO()):
+                run.replay(folder)
+
     def test_schedule(self):
         rows = (run.HERE / "fixture/stock.csv").read_text().splitlines()
         for mutation in (rows[:-1], rows + [rows[-1]], [rows[0], rows[2], rows[1], *rows[3:]],
