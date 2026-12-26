@@ -10,6 +10,13 @@ requires investigation even if a later run passes.
 | Blood | [3 of 8 launches](https://github.com/davidfowl/wirelab/tree/main/tests/server/admission/qualification) missed the busy-client target. A [hosted rerun](https://github.com/davidfowl/wirelab/actions/runs/51930535891) passed all 8. | Check 41 replies per existing client plus the waiting client's reply. Match each send to the worker's decision to keep or retire that connection. |
 | Native Rattle | [All 112 periods](https://github.com/davidfowl/wirelab/tree/main/bench/soak/rattle/worker_recovery/fixed_length) recovered upload credit. All 20 ordinary starts and 16 of 20 experimental starts missed growth or peak memory limits. | [Repeat on the ordinary server](https://github.com/davidfowl/wirelab/issues/257) without pausing workers. Check both peak memory during traffic and recovery between bursts. |
 
+**Why the warmup matters.** In [four native Rattle pairs](https://github.com/davidfowl/wirelab/tree/main/bench/soak/rattle/worker_recovery/workers),
+130 setup queries on fresh connections moved enough memory use into
+startup to change all four growth misses to passes. Final memory stayed
+within 12 KiB of the paired runs using two connections. In a separate
+mixed workload all four starts missed the 10% growth limit and three
+exceeded the peak allowance. Keep both cold and warm measurements.
+
 ### Evidence still needed on one build and deployment
 
 Reviewers maintain this [release checklist](https://github.com/davidfowl/wirelab/blob/main/docs/READINESS.md#production-exit-criteria).

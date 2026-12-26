@@ -13,7 +13,7 @@ LIVE = {"samples", "gap_ns", "span_ns", "rss_ns", "rollup_ns", "virtual_kib",
         "observer_cpu_ns", "rss_kib", "rollup_kib", "hwm_kib"}
 
 
-def verify(rows, attempt, *, work_plan=WORK, sampled=True):
+def verify(rows, attempt, *, work_plan=WORK, sampled=True, check_counts=check_work):
     work = attempt["work"]
     count = work_plan[work][1]
     require(len(rows) == count, "missing period")
@@ -26,10 +26,14 @@ def verify(rows, attempt, *, work_plan=WORK, sampled=True):
     for period, row in enumerate(rows):
         require(row["period"] == period and row["server"] == "Rattle", "period")
         require(all(row[k] == attempt[k] for k in ("work", "start", "build")), "trial")
-        check_work(work if work in ("mixed", "reconnect") else "fixed", row)
+        check_counts(work if work in ("mixed", "reconnect") else "fixed", row)
         require(min(row[k] for k in ("served", "server_cpu_ns", "client_cpu_ns", "active_ns")) > 0,
                 "empty observation")
         peaks = ("before_settle_kib", "peak_kib", "quiet_kib")
+        if "initial_kib" in row:
+            peaks += ("initial_kib",)
+        if "wave_peak_kib" in row:
+            peaks += ("wave_peak_kib",)
         if sampled:
             require(LIVE <= row.keys(), "missing sampler data")
             require(row["samples"] >= 2 and 0 < row["gap_ns"] <= row["span_ns"] <= row["active_ns"], "clock")
@@ -73,7 +77,7 @@ def verify(rows, attempt, *, work_plan=WORK, sampled=True):
                 growth=round(100 * (growth - 1), 1), misses=attempt["misses"], over=attempt["over_peak"])
 
 
-def replay(attempts, samples, *, order=ORDER, work_plan=WORK, sampled=True):
+def replay(attempts, samples, *, order=ORDER, work_plan=WORK, sampled=True, check_counts=check_work):
     expected = [(name, i, label) for name in work_plan for i, label in enumerate(order)]
     hashes, results, offset = {}, [], 0
     for key, trial in zip(expected, attempts, strict=True):
@@ -83,7 +87,8 @@ def replay(attempts, samples, *, order=ORDER, work_plan=WORK, sampled=True):
         require(len(digest) == 64 and bytes.fromhex(digest).hex() == digest, "digest")
         require(hashes.setdefault(label, digest) == digest, "changed binary")
         end = offset + work_plan[name][1]
-        results.append(verify(samples[offset:end], trial, work_plan=work_plan, sampled=sampled))
+        results.append(verify(samples[offset:end], trial, work_plan=work_plan, sampled=sampled,
+                              check_counts=check_counts))
         offset = end
     require(offset == len(samples) and len(set(hashes.values())) == 2, "coverage or identity")
     return results

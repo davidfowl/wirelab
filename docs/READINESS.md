@@ -43,6 +43,17 @@ passed when comparing the maxima of the two six-round halves at +2.5%.
 RSS rose every round. Keep the early increase and absolute peak alongside
 the longer trend. A short run cannot establish a leak or stable memory.
 
+**Can a warmup make the same server look ready?** In [four native Rattle
+pairs](../bench/soak/rattle/worker_recovery/workers/), sending 130 setup
+queries on fresh connections instead of two persistent connections
+changed all four growth misses to passes. Final RSS differed by at most
+12 KiB per pair. More memory was resident at the first quiet reading.
+In a separate mixed workload, four of four starts missed the 10% growth
+limit and three exceeded the startup plus 64 MiB peak allowance. In both
+instrumented runs all 64 regular workers had handled traffic by the
+first reading. Quiet RSS still rose 19.0% and 22.1%. Keep cold starts
+and repeated work on the same workers in [#257](https://github.com/davidfowl/wirelab/issues/257).
+
 **What happens during deployment?** In [20 supervisor-managed swaps per
 library](../bench/rollout/#what-changes-when-the-supervisor-owns-the-port),
 all 60 queued marker requests reached the expected replacement. On

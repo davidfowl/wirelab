@@ -1,0 +1,49 @@
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -23,3 +23,12 @@
+
+-fn handle(request: &Request, budget: &RequestBodyBudget) -> Response {
++use std::sync::Barrier;
++use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
++
++// Test-only rendezvous. The driver bounds the lifetime of the whole process.
++struct Sample {
++    held: AtomicUsize,
++    upload: Barrier,
++}
++
++fn handle(request: &Request, budget: &RequestBodyBudget, sample: &Sample) -> Response {
+     let path = request.path();
+@@ -28,3 +37,14 @@
+     }
++    if path == "/held" {
++        return Response::text(200, &sample.held.load(SeqCst).to_string());
++    }
++    if path == "/release" {
++        sample.upload.wait();
++        return Response::text(200, "released");
++    }
+     if path == "/sum" {
++        let bytes = request.body.len();
++        sample.held.fetch_add(bytes, SeqCst);
++        sample.upload.wait();
++        // Access the body after the gate to keep every byte live across it.
+         let mut sum = 0u32;
+@@ -33,3 +53,4 @@
+         }
+-        return Response::text(200, &format!("{} {sum}", request.body.len()));
++        sample.held.fetch_sub(bytes, SeqCst);
++        return Response::text(200, &format!("{bytes} {sum}"));
+     }
+@@ -49,2 +70,6 @@
+
++    let sample = Sample {
++        held: AtomicUsize::new(0),
++        upload: Barrier::new(1 + capacity / (4 << 20)),
++    };
+     let budget = RequestBodyBudget::new(capacity);
+@@ -65,3 +90,3 @@
+             }
+-            handle(request, &budget)
++            handle(request, &budget, &sample)
+         }));
