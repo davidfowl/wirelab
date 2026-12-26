@@ -32,6 +32,15 @@ def charge(row):
     return used
 
 
+def check_rank(events, choice):
+    # In this schedule A hands over once and the ninth peer holds a
+    # partial request. Earlier samples may still include A. Restrict
+    # the comparison to workers observing the selected handover.
+    peers = {(e[0], e[1]) for e in events if e[3] == choice[3] and e[2] <= choice[2]}
+    require(len(peers) == len({worker for worker, _ in peers}) == 7, "incomplete idle group")
+    require(choice[1] == min(mine for _, mine in peers), "newer peer selected")
+
+
 def check_trace(rows):
     samples, counts = validate_stages(rows)
     answers = iter(thresholds(event[1:4] for event in samples))
@@ -44,6 +53,9 @@ def check_trace(rows):
         require(totals["retired"] == int(retired), "retirement count")
         if retired:
             [final] = [e for e in r["events"] if e[-1] == 3]
+            for choice in r["events"]:
+                if choice[-1] in (1, 3):
+                    check_rank(r["events"], choice)
             ordered([r["start_ns"], final[2], r["received_ns"]])
             if r["case"] == "reuse":
                 # Check even a perfectly punctual returning client would

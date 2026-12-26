@@ -4811,3 +4811,18 @@ Two runs failed the accept capacity check. Returning to the captured
 context passed all 1,000 schedules. A separate stop control gave every
 follower the wrong decision and still returned the expected public
 result. Checking each decision caught it. Keep the shipping gate.
+
+## 434 · The right clock can still belong to the wrong peer
+
+[Timing from the last handover](../tests/server/admission/handover/window/gap/)
+saved about 300 ms over the previous Blood experiment when nobody
+returned and the handover was immediate. Both returns scheduled at
+550 ms failed. The waiting client already had its reply before either
+return was due. The experiment stays out of the shipping listener.
+
+Two of six handovers followed the client's start. We revised the Lean
+budget to charge that delay. An independent reviewer then swapped two
+workers' idle starts and recomputed their thresholds. The timing
+checks passed with the wrong worker selected. Replay now checks the
+oldest observed peer at both selections. It still cannot identify the
+socket from the worker number alone.

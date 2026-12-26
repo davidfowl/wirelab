@@ -2,7 +2,8 @@
 from collections import Counter
 import unittest
 
-from .replay import MS, charge, replay, verify
+from .oracle import thresholds
+from .replay import HERE, MS, charge, check_trace, records, replay, verify
 from .run import schedule
 
 
@@ -32,6 +33,31 @@ class GapTests(unittest.TestCase):
         for change in (dict(delay_ms=10), dict(policy="gap"), dict(duration_ms=0)):
             with self.assertRaises(ValueError):
                 verify(dict(rows[0], **change), point, True)
+
+    def test_after_merge(self):
+        # Keep the new parser build separate from the original 122 launches.
+        info, *rows = records("merged", HERE)
+        self.assertEqual(info["group"], "controls")
+        self.assertEqual(info["cpus"], [0, 1])
+        self.assertNotEqual(info["hashes"]["plain"], records("controls", HERE)[0]["hashes"]["plain"])
+        for r, point in zip(rows, schedule("controls"), strict=True):
+            verify(r, point, False)
+            self.assertTrue(r["passed"])
+
+    def test_wrong_rank_with_valid_thresholds(self):
+        # Reproduce the reviewer's mutation on the first gap waiter.
+        r = records("trace", HERE)[2]
+        starts = {e[0]: e[1] for e in r["events"]}
+        swapped = {4: starts[5], 5: starts[4]}
+        for e in r["events"]:
+            if e[0] in swapped:
+                e[1] = swapped[e[0]]
+        limits = thresholds(e[1:4] for e in r["events"])
+        for e, (_, gap, _) in zip(r["events"], limits, strict=True):
+            e[4] = gap
+            e[5] = int(e[2] - e[1] < gap)
+        with self.assertRaisesRegex(ValueError, "newer peer selected"):
+            check_trace([r])
 
     def test_late_handover_uses_slack(self):
         start = 1000 * MS
