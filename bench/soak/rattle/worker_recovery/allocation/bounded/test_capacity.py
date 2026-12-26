@@ -101,4 +101,4 @@ class Capacity(TestCase):
              ("bounded", "chunks", 9))["capacity"] = 9
         check_capacity(rows, self.timed, sizes=PREFIXES)
         with self.assertRaisesRegex(ValueError, "Lean prefix"):
-            check_prefixes(rows, self.timed, adapters)
+            check_prefixes(iter(rows), self.timed, adapters)

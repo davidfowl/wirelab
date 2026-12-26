@@ -90,6 +90,7 @@ def check_capacity(rows, timed, *, sizes=SIZES):
 
 
 def check_prefixes(rows, timed, adapters):
+    rows = list(rows)  # Validate and then compare every prefix, even from a CSV iterator.
     require(check_capacity(rows, timed, sizes=PREFIXES) == adapters, "different diagnostic binary")
     for row in rows:
         if row["work"] == "chunks" and row["build"] == "bounded":
@@ -112,7 +113,7 @@ def replay(folder):
     require(timed == timed_digests(read(folder / "extra", "attempts.csv")), "timed builds differ")
     digests = set(timed.values())
     adapters = check_capacity(read(folder, "capacity.csv"), digests)
-    check_prefixes(list(read(folder, "prefixes.csv")), digests, adapters)
+    check_prefixes(read(folder, "prefixes.csv"), digests, adapters)
 
 
 if __name__ == "__main__":

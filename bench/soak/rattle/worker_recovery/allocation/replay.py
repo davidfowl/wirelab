@@ -9,9 +9,9 @@ from ..turnover.replay import WAVES, verify_period
 from .measure import EXTRA, ORDER, PLAN, check_counts
 
 
-def verify(attempts, samples, waves, extra_attempts, extra_samples):
-    trials = replay(attempts, samples, order=ORDER, work_plan=PLAN, check_counts=check_counts)
-    trials += replay(extra_attempts, extra_samples, order=ORDER, work_plan=EXTRA)
+def verify(attempts, samples, waves, extra_attempts, extra_samples, *, order=ORDER):
+    trials = replay(attempts, samples, order=order, work_plan=PLAN, check_counts=check_counts)
+    trials += replay(extra_attempts, extra_samples, order=order, work_plan=EXTRA)
     # Each replay already requires one distinct digest per build throughout.
     require({a["build"]: a["sha256"] for a in attempts} ==
             {a["build"]: a["sha256"] for a in extra_attempts}, "binary changed between comparisons")
