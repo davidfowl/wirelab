@@ -36,7 +36,9 @@ sequenceDiagram
 
 The [manual clock](../tests/library/csharp/ManualClock.cs) can advance time with timers held or deliver them at their due times. The [scripted transport](../tests/library/csharp/ScriptedStream.cs) accepts bytes in fragments and can block a write. A flush increments a counter synchronously. The inherited Stream.FlushAsync queued work on the system thread pool, which made the next callback depend on real time. The [scheduler](../tests/library/csharp/ScheduleContext.cs) chooses among ready continuations using a seed. Inline continuations still run inline.
 
-The exchange tests call the ordinary .NET 11 library through ServeConnectionAsync. The [listener build](../tests/server/simulation/listener.py) copies the sources and adds type aliases for Socket, NetworkStream and TcpListener only where needed. It compiles the [scripted transport adapter](../tests/server/simulation/ListenerTransport.cs) alongside the server. The accept loop, polling logic, parser, reservations and graceful stop run from the same source. This test executable differs from the shipped assembly.
+The exchange tests call the ordinary .NET 11 library through ServeConnectionAsync. The [listener build](../tests/server/simulation/listener.py) copies the sources and adds type aliases for Socket, NetworkStream and TcpListener where needed. It passes the accepting slot index to the [scripted transport adapter](../tests/server/simulation/ListenerTransport.cs). The polling logic, parser, reservations and graceful stop run from the same source. This test executable differs from the shipped assembly.
+
+After [the startup gate](SHUTDOWN.md#who-owns-a-queued-get-if-c-startup-fails) opens, any registered worker may accept the first peer. The old fixture assumed that peer occupied slot zero. With equal idle timestamps the selection rule breaks ties by slot index. The delayed batch and readable sweep schedules now check that each slot has exactly one peer and apply the same expectations in slot order. The scheduler still chooses the order of accepts.
 
 | Path | Rule checked throughout the schedule | Change that must fail |
 |---|---|---|
@@ -49,9 +51,9 @@ The exchange tests call the ordinary .NET 11 library through ServeConnectionAsyn
 
 ## What ran?
 
-On .NET SDK 11.0.101 the 1,000 listener schedules accepted 4,503 peers. There were 256 accept retries, 1,000 idle retirements (503 after a reply), 500 borrowed listeners, 500 clean drains and 500 shutdown timeouts.
+On .NET SDK 11.0.101 the 1,000 listener schedules accepted 4,503 peers. There were 256 accept retries, 1,000 idle retirements (491 after a reply), 500 borrowed listeners, 500 clean drains and 500 shutdown timeouts. The [earlier run](https://github.com/davidfowl/wirelab/blob/cc5cbd1/spec/SIMULATION.md#what-ran) recorded 503 retirements after a reply. Releasing all workers together adds scheduling choices that consume values from the seeded generator before it chooses whether to send a warmup request.
 
-Two additional fixed schedules queue the first byte separately from completing a receive. They run once per invocation, outside the seed totals. The first uses one slot. The second puts a genuinely idle peer behind the readable one. The six changed-listener runs each failed at the expected assertion.
+Two additional fixed schedules queue the first byte separately from completing a receive. They run once per invocation, outside the seed totals. The first uses one slot. The second puts a genuinely idle peer behind the readable one. The [listener controls](../tests/server/simulation/listener.py) caught all 15 altered builds at the expected assertions. The control that inserted a scheduling point without changing release order passed.
 
 Two runs of 5,000 seeds per exchange family gave identical counts. There were 2,497 Continue grants, 4,575 hint callbacks and 2,503 single-write pipelines. Among 1,000 successful duplex exchanges the pending read finished first 664 times and the pending write 336 times. The remaining 4,000 ended through EOF, unread input or one of two deadlines. CONNECT and Upgrade each completed 625 echoes, 417 with buffered input, plus 625 cancellations, 625 timeouts and 625 owner failures.
 

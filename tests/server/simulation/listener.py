@@ -21,6 +21,14 @@ def prepare(work):
         file = sources / name
         imports = "".join(f"using {alias} = Simulation.{TYPES[alias]};\n" for alias in aliases)
         file.write_text(imports + file.read_text())
+    # Workers leave the startup gate in scheduler order. Let the scripted
+    # transport record which one received each peer for idle tie breaks.
+    server = sources / "Server.cs"
+    original = server.read_text()
+    call = "listener.AcceptAsync(accepting)"
+    if original.count(call) != 1:
+        raise ValueError("expected one listener accept")
+    server.write_text(original.replace(call, "listener.AcceptAsync(index, accepting)"))
     app = sources / "Http11"
     for name in ("ManualClock", "ScriptedStream", "ScheduleContext"):
         shutil.copy(ROOT / "tests/library/csharp" / f"{name}.cs", app)

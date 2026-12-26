@@ -40,7 +40,7 @@ await ShutdownProbe.Run(int.Parse(args[2]), StopTrace.GraceMs, null);
                 worker.Exited = Stopwatch.GetTimestamp();
 
             async Task Serve(Socket accepted)"""),
-        ("await Task.WhenAll(slots);", """await Task.WhenAll(slots);
+        ("await pool;", """await pool;
         StopTrace.WorkersJoined = Stopwatch.GetTimestamp();"""),
         ("deadline.CancelAfter(settings.ShutdownTimeout);", """
             deadline.Token.Register(() => StopTrace.CancelCallback = Stopwatch.GetTimestamp());

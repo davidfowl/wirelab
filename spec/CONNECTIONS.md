@@ -35,14 +35,20 @@ A slot covers a connection from acceptance through teardown, including idle read
 
 ### Must every slot start before the first handler?
 
-No. [RFC 9112 §9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2)
+**Every C# slot must register before the first accept.** The listener
+must also own a task that waits for the entire pool. If setup fails,
+the [startup rule](SHUTDOWN.md#when-is-a-listener-ready) preserves a
+borrowed backlog for the next listener. No worker has to enter the OS
+accept call before a different worker can begin serving a request.
+
+[RFC 9112 §9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2)
 orders responses on one connection. Our progress requirement also applies
 to a borrowed listener with work already queued. With two eligible peers and
 two free slots, a finite synchronous pipeline may run before the other peer.
 There is no fixed number of callbacks or milliseconds by which the second
 peer must run. If the first callback suspends asynchronously, the second
 must be able to finish while the first remains suspended. A handler that
-blocks its calling thread can prevent startup from progressing.
+blocks its calling thread can still delay other work on a saturated pool.
 
 The [startup checks](../tests/server/admission/startup) distinguish an
 attempt to send, entry to the handler and receipt of a complete reply.

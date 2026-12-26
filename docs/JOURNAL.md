@@ -3834,7 +3834,17 @@ Most altered builds removed a rule from C# only. We now [remove each framing rul
 
 The languages do not always allow the same edit. Blood compares two lengths even without its check, while C# and Rattle take the first. A timeout no longer counts in the CVE test, because a busy machine can cause one. One altered C# build had been failing its own checker since it began to send three replies instead of two. [#138](https://github.com/davidfowl/wirelab/issues/138) lists the rules that still have an altered build in C# only.
 
-## 363 · Does a bad request have to finish?
+## 363 · What does the first response cost when every slot starts together?
+
+The [.NET listener](../src/csharp/Server.cs) now registers every slot and creates the aggregate wait before allowing any accepts. A failed launch releases earlier workers without serving requests and waits for their exit. [#233](https://github.com/davidfowl/wirelab/issues/233) covers ordinary and graceful listeners. The [tests](../tests/server/shutdown/slot_start/) hold one worker at a time so that returning too soon is observable, even when the replacement would still serve the right GET.
+
+**Registration and service order differ.** In one [traced trial](../tests/server/admission/startup/) both workers registered before either attempted an accept, yet all 99 callbacks on A ran before B's first callback. The seeded simulator had assumed that slot zero accepted the first peer. It now records the actual worker before checking tie breaks. Lean checks the launch trace for arbitrary pool sizes. TLC checks competing exits and pre-publication stops through three slots. Both rely on workers eventually running and on successful cleanup.
+
+With 128 waiting clients the [repeat](../tests/server/shutdown/slot_start/#repeat-without-other-project-jobs) reached the last handler sooner, but the front reply rose from 0.31–0.59 ms to 0.90–1.51 ms across two process medians. The delay persisted with a dedicated reader. [#234](https://github.com/davidfowl/wirelab/issues/234) tracks that cost.
+
+One .NET mixed-writer shutdown failed during concurrent builds. [All 20 isolated comparisons](../tests/server/shutdown/slot_start/mixed.jsonl) and the portable server rerun passed at the original thresholds. [#235](https://github.com/davidfowl/wirelab/issues/235) stays open until we understand the failure.
+
+## 364 · Does a bad request have to finish?
 
 Send `GET ? HTTP/1.1` and nothing more. C# and Blood answered 400 at once. Rattle said nothing for up to ten seconds, because it read the whole head before it looked at any of it. All our tests sent complete requests, so they saw the same answers. Rattle now [judges each line as it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused), and a new test stops at the bad line on all three.
 

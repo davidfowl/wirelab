@@ -15,8 +15,9 @@ PIN = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
 def check(case):
     n, fault, rule, violation = case
+    extended = fault in ("stop", "late", "aggregate", "mask")
     config = f'''SPECIFICATION Spec
-CONSTANTS N = {n} Fault = "{fault}"
+CONSTANTS N = {n} Fault = "{fault}" Extended = {str(extended).upper()}
 INVARIANTS Committed {rule} Preserved
 PROPERTY Progress
 '''
@@ -36,6 +37,9 @@ PROPERTY Progress
             "early": ["Initial", "Launch", "Accept"],
             "skip": ["Initial", "Launch", "Fail", "Publish", "Rethrow"],
             "settled": ["Initial", "Launch", "Fail", "Publish", "ExitSlot", "Rethrow"],
+            "late": ["Initial", "Stop", "Launch", "Publish", "Accept"],
+            "aggregate": ["Initial", "Launch", "FailPool", "Publish", "Accept"],
+            "mask": ["Initial", "Stop", "Fail", "Publish", "Rethrow"],
         }[fault]
         actions = re.findall(r"^State \d+: <(\w+) ", output, re.M)
         valid = (result.returncode != 0 and f"Invariant {violation} is violated" in output
@@ -50,12 +54,15 @@ PROPERTY Progress
 def main():
     if hashlib.sha256(JAR.read_bytes()).hexdigest() != PIN:
         raise ValueError("unexpected TLC jar")
-    cases = [(n, "none", "Drained", None) for n in (1, 2, 3)] + [
+    cases = [(n, mode, "Drained", None) for mode in ("none", "stop") for n in (1, 2, 3)] + [
         (3, "early", "Drained", "Committed"),
         (3, "skip", "Drained", "Drained"),
         (3, "skip", "Settled", "Settled"),
         (3, "settled", "Settled", None),
         (3, "settled", "Drained", "Drained"),
+        (1, "late", "Drained", "Committed"),
+        (1, "aggregate", "Drained", "Committed"),
+        (1, "mask", "Drained", "Drained"),
     ]
     with ThreadPoolExecutor(2) as pool:
         for result in pool.map(check, cases):

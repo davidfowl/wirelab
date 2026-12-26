@@ -1,30 +1,11 @@
-"""Apply a launch barrier to a disposable copy of the server only."""
+"""Use the shipping gate directly. Restore the old loop only for comparisons."""
 from tests.server.admission.probe import instrument, ROOT
 
 LOOP = """for (int i = 0; i < slots.Length; i++) slots[i] = ConnectionSlot(i);
         await Task.WhenAll(slots);"""
 
-GATED = """int launched = 0;
-        Task pool;
-        try
-        {
-            for (int i = 0; i < slots.Length; i++)
-            {
-                slots[i] = ConnectionSlot(i);
-                // Successful setup cannot finish until publication.
-                if (slots[i].IsCompleted) await slots[i];
-                launched++;
-            }
-            pool = Task.WhenAll(slots);
-        }
-        catch
-        {
-            ready.SetResult(false);
-            for (int i = 0; i < launched; i++) await slots[i];
-            throw;
-        }
-        ready.SetResult(true);
-        await pool;"""
+GATE = "var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);"
+WAIT = "if (!await ready.Task) return;"
 
 
 def apply(path, arm, hooks):
@@ -32,16 +13,22 @@ def apply(path, arm, hooks):
         raise ValueError("expected disposable sources")
     if arm not in ("stock", "inline", "async"):
         raise ValueError("unexpected launch policy")
-    if arm != "stock":
-        option = "TaskCreationOptions.RunContinuationsAsynchronously" if arm == "async" else ""
-        declaration = "async Task ConnectionSlot(int index)"
-        setup = "var slot = idle.Add(index);"
-        instrument(path, [
-            (declaration, f"var ready = new TaskCompletionSource<bool>({option});\n        " + declaration),
-            (setup, setup + "\n            if (!await ready.Task) return;"),
-            (LOOP, GATED),
-        ])
+    source = path.read_text()
+    if source.count(GATE) != 1 or source.count(WAIT) != 1:
+        raise ValueError("expected one shipping gate")
+    if arm == "stock":
+        start = source.index("int launched = 0;")
+        end = source.index("await pool;", start) + len("await pool;")
+        instrument(path, [(GATE, ""), (WAIT, ""), (source[start:end], LOOP)])
+    elif arm == "inline":
+        instrument(path, [(GATE, "var ready = new TaskCompletionSource<bool>();")])
     if hooks:
+        if arm != "stock":
+            instrument(path, [
+                ("pool = Task.WhenAll(slots);",
+                 'Hooks.Fail("aggregate", launched); pool = Task.WhenAll(slots);'),
+                ("ready.SetResult(true);", 'Hooks.Fail("publish", launched); ready.SetResult(true);'),
+            ])
         instrument(path, [
             ("var slot = idle.Add(index);", 'Hooks.Fail("setup", index); var slot = idle.Add(index);'),
             ("slots[i] = ConnectionSlot(i);",
