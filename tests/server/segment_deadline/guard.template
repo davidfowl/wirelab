@@ -1,0 +1,54 @@
+  call fastcc void SEND
+  TAG = load i8, ptr %areg_122, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  switch i8 TAG, label %bb_40 [
+    i8 0, label %bb_39
+  ], !prof !0
+bb_38:
+  %eef_51 = getelementptr inbounds i8, ptr %areg_121, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr nonnull align 8 %areg_68, ptr nonnull align 8 %eef_51, i64 32, i1 false)
+  store i8 1, ptr %areg_123, align 1
+  ret void
+bb_39:
+  %eef_52 = getelementptr inbounds i8, ptr %areg_122, i64 8
+  %r_78 = load i64, ptr %eef_52, align 8
+  store i64 %r_78, ptr COUNT, align 8
+  br label %bb_41
+bb_40:
+  %eef_53 = getelementptr inbounds i8, ptr %areg_122, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr nonnull align 8 %areg_79, ptr nonnull align 8 %eef_53, i64 32, i1 false)
+  store i8 1, ptr %areg_124, align 1
+  ret void
+bb_41:
+  %r_80 = CLOCK
+  %gep_f_54 = getelementptr inbounds i8, ptr %arg_1, i64 48
+  %r_81 = load i64, ptr %gep_f_54, align 8
+  %r_82 = icmp PRED i64 %r_80, %r_81
+  br i1 %r_82, label %bb_43, label %bb_44
+bb_42:
+  br label %bb_45
+bb_43:
+  store i8 0, ptr %areg_125, align 1
+  %mef_55 = getelementptr inbounds i8, ptr %areg_125, i64 8
+  %bz8_56 = zext i1 false to i8
+  store i8 %bz8_56, ptr %mef_55, align 1
+  ret void
+bb_44:
+  br label %bb_42
+bb_45:
+  %r_85 = select i1 true, i8 0, i8 0
+  %r_86 = CANCEL
+  br i1 %r_86, label %bb_47, label %bb_48
+bb_46:
+  br label %bb_49
+bb_47:
+  store i8 0, ptr %areg_126, align 1
+  %mef_57 = getelementptr inbounds i8, ptr %areg_126, i64 8
+  %bz8_58 = zext i1 false to i8
+  store i8 %bz8_58, ptr %mef_57, align 1
+  ret void
+bb_48:
+  br label %bb_46
+bb_49:
+  %r_89 = select i1 true, i8 0, i8 0
+  br label %bb_50
+bb_50:
