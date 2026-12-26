@@ -92,6 +92,10 @@ def workers(r):
             t, _, _, event, value = rows[start]
             require(event == "idle" and t == value, "missing persistent idle start")
             require(rows[start + 1][3] in ("notice", "admit"), "ambiguous idle interval")
+            if k == 2:
+                # The returning peer must either leave with its second
+                # reply or retire in this interval. It never idles again.
+                require(all(e[3] != "idle" for e in rows[start + 1:]), "extra idle on peer 2")
             idle[k] = t
     require(idle[2] < min(idle[k] for k in range(3, 9)), "wrong oldest peer")
     low, high = peers[1][-2][0], peers[1][-1][0]

@@ -27,6 +27,10 @@ CPU cost also needs investigation. These runs do not qualify Blood.
 400 ms and lost both at 550 ms. The replay now checks which idle peer
 was oldest at both selections.
 
+[A uniform 600 ms minimum](floor/) preserved all 24 scheduled 550 ms
+returns. When eight peers had just become idle, a new arrival paid
+about 500 ms extra, even if no incumbent had sent a request.
+
 ## What changed?
 
 [The current listener](../../../../../src/blood/idle.blood) uses an idle

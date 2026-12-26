@@ -31,7 +31,7 @@ fn main() -> io::Result<()> {
     // listener via pass_fds. This is the only owner of that descriptor in
     // this child. Never change the shared file flags or shut down the socket.
     let listener = unsafe { TcpListener::from_raw_fd(fd) };
-    let options = ServerOptions { workers: 1, ..ServerOptions::default() };
+    let options = ServerOptions { workers: 1, max_connections: 1, ..ServerOptions::default() };
     let grace = if empty { Duration::from_nanos(1) }
         else if expire { Duration::from_millis(150) }
         else { Duration::from_secs(5) };

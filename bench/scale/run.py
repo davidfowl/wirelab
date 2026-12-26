@@ -26,7 +26,7 @@ CASES = {
 }
 SENDERS = 4
 PATH = "/stored-body"
-# Our servers hold one slot per open connection. A few spare slots cover a connection that is still closing.
+# C# and Blood hold one slot per open connection. A few spare slots cover a connection that is still closing.
 SPARE = 24
 # Blood refuses more than 190 workers on four CPUs. See src/blood/README.md#how-many-workers-can-i-ask-for
 BLOOD_MOST = 190 - SPARE
@@ -35,7 +35,10 @@ NGINX = {"nginx": 1, "nginx x4": 4}
 
 
 def command(engine, cmd, work, connections):
-    if engine in ("C#", "Blood", "Rattle"):
+    if engine == "Rattle":
+        # Quiet connections need no worker (#270), so it keeps its default of 8.
+        return [*cmd, "8", str(max(512, connections + SPARE))]
+    if engine in ("C#", "Blood"):
         return [*cmd, str(connections + SPARE)]
     if engine in NGINX:
         # Its defaults stop at 512 connections and copy files through user space.
@@ -102,6 +105,7 @@ def main():
     parser.add_argument("--nginx", type=Path, required=True)
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--case", choices=CASES, action="append")
+    parser.add_argument("--server", action="append", help="measure only these")
     args = parser.parse_args()
     writer = None
     with tempfile.TemporaryDirectory() as build:
@@ -113,6 +117,7 @@ def main():
                 engines = [*NGINX, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle"]
                 if connections > BLOOD_MOST:
                     engines.remove("Blood")
+                engines = [name for name in engines if name in (args.server or engines)]
                 random.Random(f"{trial} {case}").shuffle(engines)
                 for engine in engines:
                     # A new folder gives nginx an empty store and an unchanged config each time.

@@ -146,7 +146,7 @@ These are HTTP/1.1 defaults in the pinned source. A distribution, proxy or appli
 
 Two tests illustrate why a counter alone is insufficient. [Kestrel](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ConnectionLimitTests.cs#L24-L51) checks that closing a connection restores capacity. [Node](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/test/parallel/test-net-server-max-connections-close-makes-more-available.js#L27-L68) also exercises admission after close. Our [slot tests](../tests/library/idle_slots.py) check the new client's reply and continued use of other active connections.
 
-Our default per-listener budgets are 128 slots in [C#](../src/csharp/ServerOptions.cs), eight in [Blood](../src/blood/listener.blood) and eight in [Rattle](../src/rattle/src/phase.rs). Each listener defaults to 128 MiB of buffered request-body reservations. Eight 16 MiB reservations exhaust that budget even if C# has 120 slots left. Streaming bypasses that reservation. Socket buffers, application allocations, response queues and worker stacks still need their own measurements. A full listener can also stay within its memory budget while [every slot waits for a partial request](https://github.com/davidfowl/wirelab/issues/77).
+Our default per-listener budgets are 128 slots in [C#](../src/csharp/ServerOptions.cs) and eight in [Blood](../src/blood/listener.blood). [Rattle](../src/rattle/src/lib.rs) admits 512 connections and serves eight at a time. Each listener defaults to 128 MiB of buffered request-body reservations. Eight 16 MiB reservations exhaust that budget even if C# has 120 slots left. Streaming bypasses that reservation. Socket buffers, application allocations, response queues and worker stacks still need their own measurements. A full listener can also stay within its memory budget while [every slot waits for a partial request](https://github.com/davidfowl/wirelab/issues/77).
 
 ### How should we compare servers with different compatibility requirements?
 
@@ -177,9 +177,9 @@ nginx starts before it is completely full. We wait until no slot is left, so a l
 | Clients idle after a reply | 10 s | about 0.1 s |
 | Clients that never sent a byte | 10 s | about 0.1 s |
 
-In Rattle, [there is one worker more than slots](../src/rattle/src/phase.rs). A worker that accepts a client while every slot is taken holds it, closes the single connection that has waited longest, and serves the client when the slot is free. Only the client held longest can close a connection, so Rattle cannot close two for one. The extra worker starts accepting only when the listener is full and a connection has been idle for 100 ms. Each connection needs a second descriptor so another worker can end its blocked read. A stop drops the held client unserved.
+In Rattle a silent connection [needs no worker](#who-waits-for-a-quiet-connection), so this matters only at `max_connections`. The worker that accepts one client too many holds it. The thread that called `serve` closes the single connection that has waited longest, and the client takes its place. Only one client is held, so Rattle cannot close two for one. Each connection of a graceful listener needs a second descriptor so a stop can end a blocked read. A stop drops the held client unserved.
 
-We first gave Rattle a single accepting thread. Throughput fell 15% with eight clients that reconnect every 100 requests, because every new connection crossed to another thread. Letting the extra worker accept all the time still cost 9%. Keeping it out of accept until it is needed left 2.5% in 16 paired runs, inside their spread.
+Before [#270](https://github.com/davidfowl/wirelab/issues/270) every Rattle connection held a thread, and one thread more than the limit looked for new clients.
 
 In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [each waiting worker](../src/blood/idle.blood) decides for its own connection. A connection that is already closing counts, so its neighbor does not close for the same client. The first version missed that and closed two for one client in 7 of 968 trials. The fixed one did so in 0 of 1,088.
 
@@ -203,11 +203,11 @@ While replies keep making room, a silent peer keeps its slot for one second inst
 |---|---|---|
 | C# | The reply polls the listener, at most once per millisecond | The [watcher](../src/csharp/IdleSlots.cs) looks every 100 ms |
 | Blood | The same | An [idle worker](../src/blood/idle.blood) that could close looks again 50 ms later |
-| Rattle | The same, or a [worker already holds the client](../src/rattle/src/phase.rs) | The holder waits 50 ms before it closes an idle peer |
+| Rattle | The same, or a [worker already holds the client](../src/rattle/src/room.rs) | The caller waits 50 ms before it closes an idle peer |
 
 Without those 50 ms, Blood still closed a connection silently in 24 of 80 short runs, and Rattle lost 3 requests in one series. With them, 80 runs of each server had no silent close.
 
-**Rattle also served held clients out of order.** A worker that had just given up its slot could accept a newer client and take the slot back before the holder woke. Held clients now get slots in the order they arrived. A [unit test](../src/rattle/src/phase.rs) holds two clients and fails if a newer one overtakes them.
+**Rattle also served held clients out of order.** A worker that had just given up its slot could accept a newer client and take the slot back before the holder woke. Now a full listener holds one client and leaves the rest in the accept queue, so they are served in the order they arrived. A [unit test](../src/rattle/src/room.rs) sends four clients through one place and checks the order.
 
 | 160 clients on 128 slots, 10 ms each way | Before | Now |
 |---|---|---|
@@ -238,16 +238,39 @@ What does the waiter pay? The one-second admission check concerns silent peers. 
 
 The ten-second limit bounds when our listener accepts the next head. A proxy can still see a reusable connection after the worker's clock has expired. RFC 9112 §9.5 permits asynchronous close. For an ordinary POST, the cost of this gap can be a failed request because the intermediary cannot assume it is safe to retry.
 
-Our [native Rattle listener](../src/rattle/src/phase.rs) uses one absolute deadline for the first byte and the rest of the head. The 100 ms receive cap selects a waiting mechanism. The separate 100 ms threshold for yielding a slot under pressure decides which idle worker may close. Changing either leaves the other independent.
+Our [native Rattle listener](../src/rattle/src/room.rs) uses one absolute deadline for the first byte and the rest of the head, also when the connection moves between workers. The 100 ms receive cap decides how long a worker waits before it hands the connection back. The separate 100 ms threshold under pressure decides which connection may close.
 
 | Arrival with a 300 ms head budget | Required behavior |
 | --- | --- |
 | A successor is already buffered | Inspect the buffer without polling the socket. |
 | The first receive returns data at 150 ms | Continue with the remaining 150 ms. The receive cap alone cannot reject the data. |
-| The receive returns EAGAIN at 110 ms | Poll with at most 190 ms remaining. Recompute on interruption and before reading. |
+| The receive returns EAGAIN at 110 ms | Wait without a worker for at most 190 ms. Recompute on interruption and before reading. |
+| The bytes arrive in time and wait for a worker past 300 ms | Serve the request with a new head budget. The delay was ours. |
 | The last read succeeds at exactly 300 ms | Expire the head without dispatching it. |
 
 [Lean](../lean/IdlePoll.lean) checks the strict deadline for any finite list of wait durations. The [native traces and controls](../tests/library/IDLE-FIN.md#one-short-receive-before-poll) exercise actual calls. Neither guarantees a maximum delay between expiry and the client observing FIN. Keep upstream idle lifetimes shorter than the listener's and measure the margin under load.
+
+### Who waits for a quiet connection?
+
+A client that keeps its connection open and says nothing should cost memory, not a thread. nginx, Kestrel and Go all work that way. Rattle gave each connection a thread until [#270](https://github.com/davidfowl/wirelab/issues/270), so eight silent clients filled its default listener.
+
+Now `workers` limits the requests served at once and `max_connections` the open connections, 8 and 512 by default.
+
+1. A worker that finishes a reply waits up to 100 ms for the next request. If no other worker is free, it does not wait at all.
+2. If nothing comes, the connection goes to [one epoll set](../src/rattle/src/room.rs). Its request count, its deadline and its place under the address limit go with it.
+3. The first byte wakes one free worker, which takes the connection and reads.
+4. The thread that called `serve` closes connections whose time is up. It needs no worker for that.
+
+| Rule | What would break it |
+|---|---|
+| One owner at a time | A late event for a connection that has left. Each seat has a turn number, and an event with an old turn is dropped. |
+| No request is lost | Reporting a connection before it is in its seat. Both happen under one lock. |
+| A request that has arrived is never closed as idle | Closing on the clock alone. We look for unread bytes first. |
+| Our delay is not the client's | A request that arrived in time and waited for a worker gets a new head budget. |
+
+A [TLA+ model](../tla/Room.tla) runs these steps in every order for three connections and two workers. Run `python tla/check-room.py`. It accepts the rules above and rejects four altered versions. It has no clock, and it does not show that the compiled code follows the steps. [Socket tests](../tests/library/quiet_connections.py) check the same rules on the real server: 320 connections on 8 workers, the request limit across workers, both sides of the deadline, and a full listener. [Six altered builds](../evidence/check-quiet-connections.py) each fail one of them.
+
+**What still holds a worker?** Everything after the first byte. Eight clients that send half a head, or read their replies slowly, still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit ([#291](https://github.com/davidfowl/wirelab/issues/291)). Blood still uses a thread for quiet connections too.
 
 ### Why did one waiter displace 30 peers?
 
@@ -294,12 +317,14 @@ A separate check runs 40 follow-ups per client with a requested 30 ms pause. It 
 What this does not solve:
 
 * **A client can send as we close.** The server may have decided to close before the request arrives. We aimed requests at that moment and lost 2 of 13,375 in C# and 0 of 551 in Blood. That was before they learned to [warn first](#can-a-full-listener-warn-a-client-first). The same race exists at any idle timeout. RFC 9112 §9.3.1 lets clients retry idempotent requests.
-* **A client that has sent one byte keeps its slot** until the header deadline. Many of those can still fill the listener.
+* **A client that has sent one byte keeps its slot** until the header deadline. Many of those can still fill the listener. In Rattle it takes only as many as there are workers.
 * **A client that always sends its next request early keeps its slot** until it reaches the request limit. Any other busy client [gives up its slot with a reply](#can-a-full-listener-warn-a-client-first).
 * **Rattle's protocol fixture still waits for the deadline.** Only its public library closes idle connections.
 * **A host that accepts its own connections** decides for itself.
 
 ### Were two Rattle connections served at once?
+
+This section describes the listener before [#270](https://github.com/davidfowl/wirelab/issues/270), when each connection had its own thread. To repeat the instrumented runs, check out `0855ab3`.
 
 A readiness snapshot cannot count simultaneous owners. In [#103](https://github.com/davidfowl/wirelab/issues/103) two writers stalled and two clients queued behind them. After releasing one writer, we found **both** queued sockets readable. That observation fits two different histories.
 

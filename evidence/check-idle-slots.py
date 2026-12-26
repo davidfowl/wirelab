@@ -14,7 +14,7 @@ from tests.library import idle_slots
 from tests.library.consumers import EXAMPLES
 
 CSHARP, WIRE, BLOOD = "src/csharp/IdleSlots.cs", "src/csharp/Wire.cs", "src/blood/idle.blood"
-RATTLE = "src/rattle/src/phase.rs"
+RATTLE, ROOM = "src/rattle/src/phase.rs", "src/rattle/src/room.rs"
 WAITED, EARLY = "a new client waited", "closed while nobody waited"
 NEWEST = "the connection idle for the shortest time was closed"
 # Hold a connection that is being given up for 150 ms, longer than one check
@@ -42,13 +42,13 @@ CHANGES = {
         "never close the poller": (BLOOD, "    defer { let _ = try std.sys.Poll.close(mut poll) }\n    let previous = slot.idle",
             "    let previous = slot.idle", "after new connections"),
     },
-    # A worker holds a client before it closes anything, so Rattle has no
-    # way to close a connection for nobody.
+    # Rattle holds a client before it closes anything, so it has no way to
+    # close a connection for nobody. A connection that has sent a byte is with
+    # a worker, where this rule cannot reach it.
     "rattle": {
         "retire after 10 ms": (RATTLE, "IDLE_MILLIS: u64 = 100;", "IDLE_MILLIS: u64 = 10;", "idle connection retired early"),
-        "never close an idle connection": (RATTLE, "        if choose() {\n            if let Some(peer) = &peers[index]", "        if choose() && false {\n            if let Some(peer) = &peers[index]", WAITED),
-        "close the shortest idle first": (RATTLE, "since < least", "since > least", NEWEST),
-        "treat a partial request as idle": (RATTLE, "        slot.resume();\n", "", None),
+        "never close an idle connection": (ROOM, "            self.close(guest, now);\n            return soon.min(guest.deadline);", "            return soon;", WAITED),
+        "close the shortest idle first": (ROOM, "guest.since < least", "guest.since > least", NEWEST),
     },
 }
 
