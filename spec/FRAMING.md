@@ -23,7 +23,7 @@ Classifying a boundary does not grant permission to switch protocols or accept a
 
 ## Step 2 · Classify the fields
 
-**Content-Length.** Check decimal syntax before conversion. Leading zeroes do not change the value. The servers refuse any repeat in a request. Our clients accept equal values in a response and reject conflicting ones. Keep a syntactically valid large number distinct from a malformed one. Only enforce the body allowance when the length actually describes bytes to consume. [Arithmetic, limits and controls](../evidence/LENGTHS.md)
+**Content-Length.** Validate every digit, even after the count exceeds the body allowance. Leading zeroes do not change the value. Servers and [clients](#the-same-rule-for-responses) refuse lists and repeated lines, including equal lengths. Keep a syntactically valid large number distinct from a malformed one. Only enforce the body allowance when the length actually describes bytes to consume. [Arithmetic, limits and controls](../evidence/LENGTHS.md)
 
 **Transfer-Encoding.** Preserve occurrence order across all field lines. A quoted parameter can contain a comma. The tokenizer has to understand that grammar before it can hand a list to the decision function. The separate `TE` field describes preferences, including willingness to receive trailers. It does not frame the current body.
 
