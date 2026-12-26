@@ -20,7 +20,7 @@ Positive == /\ pc = "selected" /\ pc' = "reading"
 Complete == /\ pc = "reading" /\ pc' = "writing"
             /\ UNCHANGED <<remaining, waiter>>
 Reply == /\ pc = "writing"
-         /\ remaining' = IF Debit THEN remaining - 1 ELSE remaining
+         /\ remaining' = IF remaining > Debit THEN remaining - Debit ELSE 0
          /\ pc' = IF EarlyClose \/ remaining = 1 THEN "closing" ELSE "idle"
          /\ UNCHANGED waiter
 Release == /\ pc = "closing" /\ pc' = "free"
@@ -37,5 +37,8 @@ Quota == remaining < Limit /\ (remaining = 0 => pc \in {"closing", "free"})
 \* the slot with requests left. Compare the destination with the new count.
 ExactReply == [][(pc = "writing" /\ pc' # pc) =>
                 pc' = (IF remaining' = 0 THEN "closing" ELSE "idle")]_vars
+\* Check all steps so selection and release cannot silently spend a request.
+Accounting == [][remaining' = (IF pc = "writing" /\ pc' # pc
+                                THEN remaining - 1 ELSE remaining)]_vars
 Progress == <>(waiter = "served")
 =============================================================================
