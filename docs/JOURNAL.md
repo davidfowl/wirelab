@@ -3328,3 +3328,15 @@ have no restore bracket on those losses. Another 16 launches completed.
 Replay previously accepted 300 ms of sleep in a run whose longest pause
 was 134.704 ms. It now checks maxima, request order and space for omitted
 sleeps. A different request number can still fit those bounds.
+
+## 316 · The last byte can arrive too late
+
+[Blood's streaming writer](../tests/server/segment_deadline) now
+checks the clock and cancellation after accepting a nonempty segment.
+The peer may already have the entire fixed-length body. The producer
+gets false at the deadline. Checking only for a successor missed that
+distinction in both the earlier tests and the model.
+
+All 3,908 selected server cases passed. Two buffered busy clients lost
+replies, including one in an isolated repeat. Neither connection has a
+worker trace. Both losses remain in the record.

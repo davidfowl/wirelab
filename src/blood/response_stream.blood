@@ -39,6 +39,10 @@ priv fn write_segment(peer: std.os.Fd, mut output: Output, data: [u8]) -> bool n
         let end: [u8] = if output.chunked { b"\r\n" } else { b"" }
         let sent = transmit_prefix(peer, data[start..data.len], end, output.until)?
         let _ = transmit_prefix(peer, end[sent..end.len], b"", output.until)?
+        // The last send can finish late. Report that to the producer
+        // before debiting the segment or clearing the failure flag.
+        if std.sys.Clock.now() >= output.until { return false }
+        if std.tasks.scope_cancelled() { return false }
     }
     if output.remaining is .Some(left) { output.remaining = .Some(left - data.len) }
     output.failed = false
