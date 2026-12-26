@@ -16,7 +16,9 @@ pub struct ClientPoolOptions {
     pub max_connections: u64 = 8,
     /// Checked when the pool is used. No timer runs between requests.
     pub idle_timeout_ms: u64 = 5000,
-    /// How long a request waits at the maximum. Zero refuses at once.
+    /// How long a request waits at the maximum. Zero refuses at once. A waiting
+    /// request holds a runtime thread. An exchange with a large body needs one
+    /// more, so bound how many requests you start.
     pub wait_timeout_ms: u64 = 10000,
     pub client: ClientOptions = ClientOptions {},
 }
@@ -73,10 +75,12 @@ pub struct ClientPool<T> {
 }
 
 /// The authority is the Host of each request, as in ClientConnection.new.
-/// Fails with EINVAL if an option is out of range.
+/// Fails with EINVAL if it is not valid or an option is out of range.
 pub fn ClientPool.new<T: ClientOrigin + std.Shareable>(move origin: T, authority: str, options: ClientPoolOptions) -> ClientPool<T> fails { std.sys.IoError } {
     let client = options.client
-    if options.max_connections == 0 || options.wait_timeout_ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
+    let host = std.bytes.Bytes.new()
+    host.push_str(authority)
+    if options.max_connections == 0 || !valid_host(host.view_of(), false) || options.wait_timeout_ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
     for ms in [options.idle_timeout_ms, client.exchange_timeout_ms, client.continue_timeout_ms] {
         if ms == 0 || ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
     }
@@ -103,8 +107,7 @@ pub fn ClientPool.send<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>
             .Held { client: old } => {
                 if client_open(mut old) { break move old }
                 ClientConnection.close(move old) ?? ()
-                let .Some(next) = replace_slot(pool.gate) else { return .Closed }
-                slot = move next
+                slot = .Empty
             },
             .Empty => match move open_client(pool) {
                 .Ok(fresh) => break move fresh,
@@ -298,20 +301,4 @@ priv fn pop_idle(mut s: PoolState) -> Option<PoolSlot> {
         return .Some(.Held { client: move client })
     }
     .None
-}
-
-// The connection that held this slot was dead and is closed. Prefer another
-// idle one to opening. None gives the slot up because the pool has closed.
-priv fn replace_slot(gate: PoolGate) -> Option<PoolSlot> needs { std.sys.Net, std.sys.Clock } {
-    let next: Option<PoolSlot> = gate.state.with { mut s =>
-        if s.closed { return .None }
-        if pop_idle(mut s) is .Some(slot) {
-            // Two slots became one. Nobody waits while a connection is idle.
-            s.open -= 1
-            return .Some(move slot)
-        }
-        .Some(.Empty)
-    }
-    if next is .None { return_slot(gate, .Empty) }
-    move next
 }

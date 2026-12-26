@@ -83,6 +83,7 @@ impl<T: ClientTransport> ClientTransport for Watched<T> {
 struct Pooled<T> {
     client: ClientConnection<Watched<T>>,
     offered: Arc<AtomicBool>,
+    answered: bool,
 }
 
 struct State<T> {
@@ -115,7 +116,7 @@ pub struct ClientPool<T = TcpStream> {
 }
 
 // One of the pool's connections, or the right to open one. Dropping it is the
-// only way back, so an error or a panic cannot lose the place.
+// only way back, so an error or a panic in `connect` cannot lose the place.
 struct Lease<'a, T: ClientTransport> {
     pool: &'a ClientPool<T>,
     held: Option<Pooled<T>>,
@@ -126,7 +127,8 @@ impl<T: ClientTransport> Drop for Lease<'_, T> {
         let pool = self.pool;
         let mut state = pool.expire(pool.state.lock().unwrap());
         if let Some(held) = self.held.take() {
-            if held.client.can_send() && !state.closed {
+            // The client does not look for unread bytes before its first request.
+            if held.answered && held.client.can_send() && !state.closed {
                 state.idle.push((held, Instant::now()));
                 state.wake(pool.options.max_connections);
                 return;
@@ -142,7 +144,9 @@ impl<T: ClientTransport> Drop for Lease<'_, T> {
 
 impl<T: ClientTransport> ClientPool<T> {
     /// `connect` opens a transport to the peer that serves `authority`. It must
-    /// bound its own wait. Nothing is opened until a request needs it.
+    /// bound its own wait. The pool sets no limit, and closing waits for it.
+    /// An idle connection whose transport keeps the default `unread` is reused
+    /// without a look at what the peer did. Nothing is opened until a request needs it.
     pub fn new(authority: &str, options: ClientPoolOptions,
                connect: impl Fn() -> io::Result<T> + Send + Sync + 'static) -> io::Result<Self> {
         if options.max_connections == 0 || target::authority(authority, false).is_none() {
@@ -163,13 +167,15 @@ impl<T: ClientTransport> ClientPool<T> {
             let held = lease.held.as_mut().unwrap();
             held.offered.store(false, Ordering::Release);
             let result = held.client.send(request);
+            held.answered |= result.is_ok();
             // A request the client refuses leaves the connection usable, and
-            // would be refused on any other. Never replace a new connection, so
-            // each further turn uses up one that had been idle.
+            // would be refused on any other. Only an idle connection is replaced,
+            // and always by a new one, so there are two turns at most.
             if fresh || result.is_ok() || held.client.can_send() || held.offered.load(Ordering::Acquire) {
                 return result.map_err(ClientPoolError::Failed);
             }
-            lease.held = self.another();
+            // It closes here. The lease keeps the place.
+            lease.held = None;
         }
     }
 
@@ -197,7 +203,7 @@ impl<T: ClientTransport> ClientPool<T> {
         let offered = Arc::new(AtomicBool::new(false));
         let transport = Watched { inner: (self.connect)()?, offered: offered.clone() };
         let client = ClientConnection::new(transport, &self.authority, self.options.client)?;
-        Ok(Pooled { client, offered })
+        Ok(Pooled { client, offered, answered: false })
     }
 
     fn admit(&self) -> Result<Lease<'_, T>, ClientPoolError> {
@@ -232,15 +238,6 @@ impl<T: ClientTransport> ClientPool<T> {
         state.wake(limit);
         drop(state);
         result.map(|held| Lease { pool: self, held })
-    }
-
-    // The lease keeps its place for a new connection. If one is idle, that
-    // has a place of its own and the lease gives one back.
-    fn another(&self) -> Option<Pooled<T>> {
-        let mut state = self.expire(self.state.lock().unwrap());
-        let (held, _) = state.idle.pop()?;
-        self.release(&mut state, 1);
-        Some(held)
     }
 
     // The lock is free while the old connections close, so the state can have

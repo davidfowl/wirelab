@@ -5,14 +5,15 @@ using System.Net.Sockets;
 /// <summary>Drives one pool from standard input, for the test shared by the three libraries.</summary>
 static class PoolProbe
 {
-    public static async Task Run(int port, int max, int idleMs, int waitMs)
+    public static async Task Run(int port, int max, int idleMs, int waitMs, bool wrapped)
     {
         await using var pool = new ClientPool($"127.0.0.1:{port}", async cancellation =>
         {
             var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
             try { await socket.ConnectAsync(IPAddress.Loopback, port, cancellation); }
             catch { socket.Dispose(); throw; }
-            return new NetworkStream(socket, ownsSocket: true);
+            var stream = new NetworkStream(socket, ownsSocket: true);
+            return wrapped ? new BufferedStream(stream) : stream;
         }, new()
         {
             MaxConnections = max,
@@ -29,24 +30,32 @@ static class PoolProbe
             {
                 ["send", var path] => Send(pool, new("GET", path)),
                 ["post", var path] => Send(pool, new("POST", path, "ok"u8.ToArray())),
+                ["cancel", var path] => Cancel(pool, new("GET", path)),
                 ["close"] => Close(pool),
                 _ => throw new InvalidDataException(line)
             });
         await Task.WhenAll(running);
     }
 
-    static async Task Send(ClientPool pool, ClientRequest request)
+    static async Task Send(ClientPool pool, ClientRequest request, CancellationToken cancellation = default)
     {
         string outcome;
-        try { outcome = (await pool.SendAsync(request)).StatusCode.ToString(); }
+        try { outcome = (await pool.SendAsync(request, cancellation)).StatusCode.ToString(); }
         catch (ClientPoolFullException) { outcome = "full"; }
         catch (ObjectDisposedException error) when (error.ObjectName == nameof(ClientPool)) { outcome = "refused"; }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { outcome = "cancelled"; }
         catch (Exception error)
         {
             Console.Error.WriteLine($"{request.Target} {error.GetType().Name}: {error.Message}");
             outcome = "failed";
         }
         Console.WriteLine($"{request.Target} {outcome}");
+    }
+
+    static async Task Cancel(ClientPool pool, ClientRequest request)
+    {
+        using var source = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        await Send(pool, request, source.Token);
     }
 
     static async Task Close(ClientPool pool)

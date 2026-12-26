@@ -29,6 +29,8 @@ BUILDS = {
 MAXIMUM, FULL, IDLE = "the maximum holds and nobody is forgotten", "a full pool gives up in time", "a connection idle too long is not used"
 STALE, ONCE, RETIRED = "a connection that ended while idle", "no request is sent twice", "a retired connection makes room"
 NEWEST, CLOSE = "the last used connection goes first", "close while a request waits"
+FAIR, MUTE, REFUSED = "the first to wait goes first", "a peer that never answers", "a request the client refuses"
+TIMER, WRAPPED, CANCEL = "a timer closes an idle connection", "a stream that hides its socket", "a cancelled request gives its place back"
 # Only C# has "keep a connection that cannot send". The other two clients refuse such a
 # connection before a byte, so their pools replace it even with that check gone.
 # What is broken, the case that must fail, the file, its text and the altered text.
@@ -42,6 +44,12 @@ CHANGES = {
         ("give up on a stale connection", STALE, "when (held.Connection.Unsent)", "when (held.Connection.Unsent && held.Since < 0)"),
         ("send again after a failure", ONCE, "when (held.Connection.Unsent)", "when (held.Answered)"),
         ("forget the waiting requests at close", CLOSE, "foreach (var waiter in waiters) waiter.SetException(Refusal());\n                waiters.Clear();", ""),
+        ("send again after a timeout", MUTE, "catch (Exception) when (held.Connection.Unsent)", "catch (Exception error) when (held.Connection.Unsent || error is OperationCanceledException or TimeoutException)"),
+        ("serve the last waiter first", FAIR, "waiters.First is not", "waiters.Last is not"),
+        ("keep a connection that never answered", REFUSED, "Answered: true, ", ""),
+        ("never run the timer", TIMER, "if (sweeping || idle.Count == 0) return;", "if (sweeping || idle.Count >= 0) return;"),
+        ("reuse a stream that hides its socket", WRAPPED, "Checkable: true, ", ""),
+        ("wait on after a cancellation", CANCEL, "WaitAsync(options.WaitTimeout, cancellationToken)", "WaitAsync(options.WaitTimeout)"),
     ]),
     "blood": ("src/blood/client_pool.blood", [
         ("open one too many", MAXIMUM, "if s.open < gate.options.max_connections {", "if s.open <= gate.options.max_connections {"),
@@ -52,6 +60,10 @@ CHANGES = {
         ("send again after a failure", ONCE, "    let result = try ClientConnection.send(mut client, req)\n",
          "    let result = try ClientConnection.send(mut client, req)\n    if result is .Err(_) || result is .Ok(.None) {\n        return_slot(pool.gate, .Held { client: move client })\n        return ClientPool.send(pool, req)\n    }\n"),
         ("forget the waiting requests at close", CLOSE, "for i in 0..s.waiting.len_linear() { wake(s.waiting.view_linear()[i]) }", ""),
+        ("send again after a timeout", MUTE, "    let result = try ClientConnection.send(mut client, req)\n",
+         "    let result = try ClientConnection.send(mut client, req)\n    if result is .Err(_) || (client.used && result is .Ok(.None)) {\n        return_slot(pool.gate, .Held { client: move client })\n        return ClientPool.send(pool, req)\n    }\n"),
+        ("serve the last waiter first", FAIR, "if s.waiting.view_linear()[i].slot is .Some(_) { continue }", "if i + 1 < s.waiting.len_linear() { continue }"),
+        ("reuse a connection without a look after a refusal", REFUSED, "if client_open(mut old) { break move old }", "if client_open(mut old) || true { break move old }"),
     ]),
     "rust": ("src/rattle/src/client_pool.rs", [
         ("open one too many", MAXIMUM, "if state.open < limit {", "if state.open <= limit {"),
@@ -61,6 +73,9 @@ CHANGES = {
         ("give up on a stale connection", STALE, "if fresh || result.is_ok()", "if true || fresh || result.is_ok()"),
         ("send again after a failure", ONCE, " || held.offered.load(Ordering::Acquire) {", " {"),
         ("forget the waiting requests at close", CLOSE, "for (_, turn) in &state.waiting { turn.notify_all(); }", ""),
+        ("send again after a timeout", MUTE, " || held.offered.load(Ordering::Acquire) {", " || !matches!(&result, Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)) {"),
+        ("serve the last waiter first", FAIR, "state.waiting.push(entry);", "state.waiting.insert(0, entry);"),
+        ("keep a connection that never answered", REFUSED, "if held.answered && ", "if "),
     ]),
 }
 
@@ -75,7 +90,7 @@ def attempt(library, change=None):
         for part in [*ROOT.glob("Directory.*"), ROOT / "global.json"]:
             shutil.copy(part, work)
         (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
-        cases = client_pool.CASES
+        cases = client_pool.CASES + client_pool.OWN.get(library, [])
         if change:
             path, (_, name, old, new) = work / CHANGES[library][0], change
             text = path.read_text()

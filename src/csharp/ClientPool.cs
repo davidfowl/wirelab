@@ -52,7 +52,8 @@ public sealed class ClientPool : IAsyncDisposable
     int places;
     bool sweeping, closed;
 
-    /// <summary>The pool owns each stream that <paramref name="open"/> returns. The function
+    /// <summary>The pool owns each stream that <paramref name="open"/> returns. Create a
+    /// NetworkStream with ownsSocket: true, or its socket stays open. The function
     /// must honor its token, since a request keeps its place until the function returns.</summary>
     public ClientPool(string authority, Func<CancellationToken, ValueTask<Stream>> open, ClientPoolOptions? options = null)
     {

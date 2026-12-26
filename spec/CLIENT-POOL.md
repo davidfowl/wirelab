@@ -8,7 +8,7 @@ The pools are [ClientPool.cs](../src/csharp/ClientPool.cs), [client_pool.blood](
 
 1. **One origin.** The caller gives the authority and a function that opens a transport. The pool never picks an address.
 2. **A maximum.** It counts connections that are opening, in use, idle or closing. A place is free only after its connection has closed. At the maximum a request waits its turn, for a bounded time. If none comes free, it fails and nothing was sent.
-3. **Reuse only by permission.** A connection goes back only if its client may send again ([the rule](CLIENT-EOF.md)). The one used last is taken first, so that spare ones age and go.
+3. **Reuse only by permission.** A connection goes back only if its client may send again ([the rule](CLIENT-EOF.md)). A stale one is replaced by a new one, never by another idle one, so a request tries two at most. The one used last is taken first, so that spare ones age and go.
 4. **No stale connection.** One idle for longer than the limit is closed instead of used. One that the peer closed, or wrote to, while it was idle is closed too, and the request goes out on another.
 5. **At most one send.** After the first byte of a request is offered to a transport, the pool never sends it again. The caller gets the error and decides.
 6. **An end.** Closing the pool closes idle connections and refuses new and waiting requests. Running ones finish. After that no connection is left.
@@ -30,13 +30,14 @@ In the same gap the peer can write instead of closing, for example a 408. The cl
 | An expired connection with no traffic | A timer closes it | Stays open until the next request or close | Stays open until the next request or return |
 | Opening | An async function returns a stream | The caller names addresses and the pool dials | A function returns a transport |
 | A waiting request holds | No thread | A runtime thread | A thread |
-| Transports it can reuse | `NetworkStream` only. Another stream is closed after one reply, because nobody can look for idle bytes in it | Sockets | Any whose `unread` can answer |
+| Transports it can reuse | `NetworkStream` only. Another stream is closed after one reply, because nobody can look for idle bytes in it | Sockets | All. If a transport keeps the default `unread`, nobody looks before reuse, and promise 4 holds only for the idle limit |
+| Limit for opening | 10 seconds unless the caller says otherwise | The caller sets it | The caller sets it |
 | Closing | `DisposeAsync` waits for running requests | `close` waits | `close` returns, `wait_closed` waits |
 
-Each allows 8 connections, 5 seconds idle and 10 seconds of waiting unless the caller says otherwise. The wait does not include opening. A request that already has its place when the pool closes may still open its connection and finish.
+Each allows 8 connections, 5 seconds idle and 10 seconds of waiting unless the caller says otherwise. The wait does not include opening. A request that already has its place when the pool closes may still open its connection and finish. Closing waits for that too, so an open function that never returns blocks it.
 
 ## What does it leave out?
 
 More than one origin, DNS, redirects, retries, TLS, pipelines and streamed bodies. Use a connection of your own for a stream or a pipeline.
 
-The number of waiting requests has no limit of its own. Each waits for at most the wait limit, and the caller bounds how many it starts.
+The number of waiting requests has no limit of its own. Each waits for at most the wait limit, and the caller bounds how many it starts. This matters most in Blood, where waiting requests hold runtime threads and a large body needs one more. With 300 callers and two connections, some 4 MB uploads ran into their exchange timeout. With 240 all succeeded.

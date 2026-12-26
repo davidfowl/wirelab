@@ -22,9 +22,22 @@ priv fn pool_send(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<
         .Reply { response } => { let status = response.status; "$path $status\n" },
         .Full => "$path full\n",
         .Closed => "$path refused\n",
+        _ if std.tasks.scope_cancelled() => "$path cancelled\n",
         _ => "$path failed\n",
     }
     std.sys.Stdio.write_out(line) ?? ()
+}
+
+// Send, and cancel after half a second.
+priv fn pool_cancel(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<PoolCommand>)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    scope {
+        let token = std.tasks.scope_token()
+        let sending = fork { pool_send(pool, commands) }
+        std.tasks.sleep(std.time.millis(500)) ?? ()
+        token.cancel()
+        std.tasks.Task.join_ok(move sending)
+    }
 }
 
 priv fn pool_close(pool: view wire.ClientPool<Local>) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
@@ -42,6 +55,11 @@ priv fn pool_probe(port: u16, options: wire.ClientPoolOptions) needs { std.sys.N
         while (input.next_line() ?? .None) is .Some(line) {
             if line == "close" {
                 tasks.push_linear(fork { pool_close(pool) })
+                continue
+            }
+            if line.starts_with("cancel ") {
+                let _ = commands.try_send(PoolCommand { post: false, path: line.replace("cancel ", "") })
+                tasks.push_linear(fork { pool_cancel(pool, commands) })
                 continue
             }
             let post = line.starts_with("post ")
