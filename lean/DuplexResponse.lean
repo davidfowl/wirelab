@@ -217,7 +217,7 @@ def sample (getter : List Nat) (failed : Bool) : Option Bool :=
 -- ldstr, newobj IOException and throw exactly when the test is false.
 def permits (getter block : List Nat) (reader : Option Bool) : Option Bool :=
   match block with
-  | [7,123,37,45,4,38,22,43,5,40,branch,11,114,115,122] => do
+  | [2,123,37,45,4,38,22,43,5,40,branch,11,114,115,122] => do
     let flag ← match reader with
       | none => some false
       | some failure => sample getter failure
@@ -233,14 +233,15 @@ def Exact (getter block : List Nat) : Prop :=
   permits getter block (some true) = some false
 
 -- The caller stores the same non-null input it passes to the delegate.
--- ldloc.1, ldarg.0, ldfld input, stfld upload. Then test input and
--- call the duplex writer with input, this and token. The inspector binds
--- all three input tokens and both uses of the writer upload field.
+-- ldarg.0, ldarg input, stfld upload. Then test input and call the
+-- duplex writer with input, this and token. All three loads must name one
+-- argument. The inspector binds both uses of the writer upload field.
 -- In the negative control ldnull replaces the load before stfld.
 def installed (setup : List Nat) (failed : Bool) : Option (Option Bool) :=
   match setup with
-  | [7,2,123,125,2,123,44,26,2,123,111,2,123,7,8,111] => some (some failed)
-  | [7,20,125,2,123,44,26,2,123,111,2,123,7,8,111] => some none
+  | [2,14,i,125,14,j,44,17,3,111,14,k,2,9,111] =>
+    if i = j ∧ j = k then some (some failed) else none
+  | [2,20,125,14,j,44,17,3,111,14,k,2,9,111] => if j = k then some none else none
   | _ => none
 
 def Bound (setup : List Nat) : Prop :=

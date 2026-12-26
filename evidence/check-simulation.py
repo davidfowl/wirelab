@@ -43,12 +43,13 @@ CHANGES = {
     "let a duplex reply earn more time": (APPLICATION, "        bodyFrozen = true;\n", "",
         "duplex upload with 128 KiB more: still open"),
     "report a byte after the end of an upload": ("src/csharp/HttpRequestBody.cs", "        if (IsComplete) return 0;\n",
-        "        if (IsComplete) return 1;\n", "read the wrong bytes"),
-    "never wake a reader that waits for the upload to end": ("src/csharp/HttpRequestBody.cs", "            pending?.TrySetResult();\n", "", "duplex upload with nothing more: still open"),
+        "        if (IsComplete) return 1;\n", "late streamed bytes: the handler read 11 bytes"),
+    "never wake a reader that waits for the upload to end": ("src/csharp/HttpRequestBody.cs", "            pending?.TrySetResult();\n", "", "late streamed bytes: no end"),
     "send Early Hints to HTTP/1.0": (APPLICATION, "if (!legacyPeer)", "if (true)",
         "hints for HTTP/1.0"),
     "never send Early Hints": (APPLICATION, "                        SerializeHints(response);\n", "", "hints for HTTP/1.1"),
-    "never time a handler": (APPLICATION, "                lifetime.CancelAfter(options.HandlerTimeout);\n", "", "was cancelled after"),
+    "never time a handler": (APPLICATION, "                lifetime.CancelAfter(options.HandlerTimeout);\n                var operation = buffered.Handler(",
+        "                var operation = buffered.Handler(", "was cancelled after"),
     "never time a write": ("src/csharp/HttpResponseBody.cs", "        lifetime.CancelAfter(limit);\n", "", "a blocked reply was abandoned after"),
     "answer a request line before its fields arrive": (SERVER, "                var line = await RequestLine(true);\n",
         "                var line = await RequestLine(true);\n                if (line.Span.StartsWith(\"GET /1\"u8)) { await Write(\"HTTP/1.1 200 OK\\r\\nContent-Length: 1\\r\\n\\r\\n1\"); }\n",
@@ -62,9 +63,9 @@ EXCHANGES = {
     "omit the grant": (SERVER, '                    await Write("HTTP/1.1 100 Continue\\r\\n\\r\\n");\n', "",
         "missing or premature 100"),
     "forget the slot spent on Continue": (APPLICATION,
-        "int remaining = options.MaxInterim - (continued ? 1 : 0);", "int remaining = options.MaxInterim;",
+        "int remaining = options.MaxInterim - (head.Continue ? 1 : 0);", "int remaining = options.MaxInterim;",
         "wrong 103 sequence"),
-    "lose the request behind an upload": (SERVER, "if (close) return;", "if (close || expect) return;",
+    "lose the request behind an upload": (SERVER, "if (head.Close) return;", "if (head.Close || head.Continue) return;",
         "lost pipeline successor"),
     "finish duplex with unread input": (APPLICATION,
         '            if (!input.IsComplete) throw new ApplicationFailure("Duplex producer left request content unread");\n',
@@ -76,6 +77,12 @@ EXCHANGES = {
     "drop read-ahead on switch": (HANDOFF, "input.AsMemory(pos, end - pos)", "ReadOnlyMemory<byte>.Empty",
         "handoff lost bytes"),
 }
+
+
+def moved(changes):
+    """Name every edit that no longer matches the source, before building any."""
+    return [name for name, edit in changes.items()
+            if edit and (ROOT / edit[0]).read_text().count(edit[1]) != 1]
 
 
 def run(change):
@@ -91,8 +98,6 @@ def run(change):
         if edit:
             file, old, new, _ = edit
             text = (copy / file).read_text()
-            if text.count(old) != 1:
-                raise ValueError(f"{change}: the original text moved")
             (copy / file).write_text(text.replace(old, new))
         build = subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers"],
                                cwd=copy / "tests/library/csharp", text=True, capture_output=True, timeout=300)
@@ -121,6 +126,8 @@ if __name__ == "__main__":
     parser.add_argument("--exchanges-only", action="store_true", help="limit this run to the exchange schedules")
     args = parser.parse_args()
     changes = EXCHANGES if args.exchanges_only else CHANGES | EXCHANGES
+    if stale := moved(changes):
+        raise SystemExit("The original text moved: " + ", ".join(stale))
     with ThreadPoolExecutor(2) as pool:
         for line in pool.map(run, changes):
             print(line, flush=True)

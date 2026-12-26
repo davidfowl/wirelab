@@ -1,79 +1,69 @@
 """Extract the compiled decisions and check their immediate argument and result flow."""
-import json
 import re
-import subprocess
 
 from verification.blood_grant import compare, definitions, number
-from verification.outbound import INSPECT
+from verification.body import TASK, Body
 
 
 def cil_caller(assembly):
-    data = subprocess.check_output(["dotnet", INSPECT, "ReadClientReplyAsync", assembly])
-    rows = json.loads(data)["rows"]
-    [i] = [j for j, row in enumerate(rows) if row["symbol"] == "Wire::Boolean ClientReuse(Boolean, Int32)"]
-    block = rows[i-8:i+2]
-    if ([r["name"] for r in block] != ["call", "ldarg.0", "ldfld", "ldloc.1", "ldfld", "ldloc.1",
-                                      "ldfld", "sub", "call", "newobj"]
-            or block[0]["symbol"] != "System.Runtime.CompilerServices.TaskAwaiter`1[Http11.ClientResponse]::Http11.ClientResponse GetResult()"
-            or not re.fullmatch(r"Wire\+<ReadClientReplyAsync>d__\d+::Boolean <close>5__\d+", block[2]["symbol"])
-            or block[4]["symbol"] != "Wire::Int32 end" or block[6]["symbol"] != "Wire::Int32 pos"
-            or block[-1]["symbol"] != "System.ValueTuple`2[Http11.ClientResponse,System.Boolean]::Void .ctor(Http11.ClientResponse, Boolean)"
-            or any(block[0]["start"] < target < block[-1]["end"] for r in rows for target in r["targets"])):
-        raise ValueError("unexpected CIL reuse call")
+    body = Body(assembly, "ReadClientReplyAsync")
+    call = "Wire::Boolean ClientReuse(Boolean, Int32)"
+    try:
+        body.match(body.only(call) - 7, f"""
+            await {TASK}`1[Http11.ClientResponse]
+            ldloc System.Boolean close
+            ldarg this
+            ldfld Wire::Int32 end
+            ldarg this
+            ldfld Wire::Int32 pos
+            sub
+            call {call}
+            newobj System.ValueTuple`2[Http11.ClientResponse,System.Boolean]::Void .ctor(Http11.ClientResponse, Boolean)
+            ret""")
+    except ValueError as error:
+        raise ValueError("unexpected CIL reuse call") from error
     print("CIL caller builds the response tuple with ClientReuse(close, end - pos).")
 
 
 def cil_handoff(assembly):
     """Check the straight-line suffix copy in the consumer's Release assembly."""
-    data = json.loads(subprocess.check_output(["dotnet", INSPECT, "SwitchAsync", assembly]))
-    rows, code = data["rows"], bytes.fromhex(data["bytes"])
-    # ldloc.1 carries the Wire receiver. Check the source of the local and
-    # the start/count pair separately. Passing just the transport loses data.
-    positions = [i for i, r in enumerate(rows) if (r["symbol"] or "").startswith("Http11.PrefixedStream::")]
-    if len(positions) != 1:
-        raise ValueError("unexpected CIL handoff copy")
-    i = positions[0]
-    block = rows[i-17:i+10]
-    reference = [
-        ("call", "System.Runtime.CompilerServices.TaskAwaiter::Void GetResult()"),
-        ("ldloc.1", None), ("ldfld", "Wire::System.IO.Stream <transport>P"),
-        ("ldloc.1", None), ("ldfld", "Wire::Byte[] input"),
-        ("ldloc.1", None), ("ldfld", "Wire::Int32 pos"),
-        ("ldloc.1", None), ("ldfld", "Wire::Int32 end"),
-        ("ldloc.1", None), ("ldfld", "Wire::Int32 pos"),
-        ("sub", None),
-        ("call", "System.MemoryExtensions::System.Span`1[System.Byte] AsSpan[Byte](Byte[], Int32, Int32)"),
-        ("stloc.s", None), ("ldloca.s", None),
-        ("call", "System.Span`1[System.Byte]::Byte[] ToArray()"),
-        ("call", "System.ReadOnlyMemory`1[System.Byte]::System.ReadOnlyMemory`1[System.Byte] op_Implicit(Byte[])"),
-        ("newobj", "Http11.PrefixedStream::Void .ctor(System.IO.Stream, System.ReadOnlyMemory`1[System.Byte])"),
-        ("stloc.3", None),
-        ("ldloc.1", None), ("ldfld", "Wire::Int32 switchStatus"),
-        ("ldloc.1", None), ("ldfld", "Wire::System.Collections.Generic.List`1[Http11.HttpField] responseFields"),
-        ("ldloc.3", None),
-        ("newobj", "Http11.ClientHandoff::Void .ctor(Int32, System.Collections.Generic.IReadOnlyList`1[Http11.HttpField], System.IO.Stream)"),
-        ("stloc.2", None), ("leave.s", None)]
-    # Reject another assignment or an address escape of the receiver local.
-    def targets_receiver(row):
-        if row["name"] not in ("stloc", "stloc.s", "ldloca", "ldloca.s"):
-            return False
-        size = 1 if row["name"].endswith(".s") else 2
-        return int.from_bytes(code[row["end"] - size:row["end"]], "little") == 1
-
-    epilogue = rows[-8:]
-    entries = data["roots"] + [target for r in rows for target in r["targets"]]
-    if ([(r["name"], r["symbol"]) for r in block] != reference
-            or [r["name"] for r in rows[3:6]] != ["ldarg.0", "ldfld", "stloc.1"]
-            or not re.fullmatch(r"Wire\+<SwitchAsync>d__\d+::Wire <>4__this", rows[4]["symbol"] or "")
-            or sum(r["name"] == "stloc.1" for r in rows) != 1
-            or any(map(targets_receiver, rows))
-            or block[-1]["targets"] != [epilogue[0]["start"]]
-            or [r["name"] for r in epilogue] != ["ldarg.0", "ldc.i4.s", "stfld", "ldarg.0",
-                                                 "ldflda", "ldloc.2", "call", "ret"]
-            or not epilogue[-2]["symbol"].endswith("::Void SetResult(Http11.ClientHandoff)")
-            or code[block[13]["end"] - 1] != code[block[14]["end"] - 1]
-            or any(block[0]["start"] <= target < block[-1]["end"] for target in entries)):
-        raise ValueError("unexpected CIL handoff copy")
+    body = Body(assembly, "SwitchAsync")
+    copy = "Http11.PrefixedStream::Void .ctor(System.IO.Stream, System.ReadOnlyMemory`1[System.Byte])"
+    stream = "Http11.PrefixedStream stream"
+    # Check the start and count separately. Passing just the transport loses data.
+    try:
+        i = body.only(copy)
+        block = body.match(i - 17, f"""
+            await {TASK}
+            ldarg this
+            ldfld Wire::System.IO.Stream <transport>P
+            ldarg this
+            ldfld Wire::Byte[] input
+            ldarg this
+            ldfld Wire::Int32 pos
+            ldarg this
+            ldfld Wire::Int32 end
+            ldarg this
+            ldfld Wire::Int32 pos
+            sub
+            call System.MemoryExtensions::System.Span`1[System.Byte] AsSpan[Byte](Byte[], Int32, Int32)
+            stloc
+            ldloca
+            call System.Span`1[System.Byte]::Byte[] ToArray()
+            call System.ReadOnlyMemory`1[System.Byte]::System.ReadOnlyMemory`1[System.Byte] op_Implicit(Byte[])
+            newobj {copy}
+            stloc {stream}
+            ldarg this
+            ldfld Wire::Int32 switchStatus
+            ldarg this
+            ldfld Wire::System.Collections.Generic.List`1[Http11.HttpField] responseFields
+            ldloc {stream}
+            newobj Http11.ClientHandoff::Void .ctor(Int32, System.Collections.Generic.IReadOnlyList`1[Http11.HttpField], System.IO.Stream)
+            ret""")
+        if block[13]["slot"] != block[14]["slot"] or body.writes(stream) != [i + 1]:
+            raise ValueError("another store reaches the copy")
+    except ValueError as error:
+        raise ValueError("unexpected CIL handoff copy") from error
     print("CIL constructs the returned handoff with a copy of input[pos..end].")
 
 

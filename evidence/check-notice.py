@@ -20,12 +20,12 @@ def build(work):
     path.write_text(source.replace('if (status < 200) continue;','if (status < 199) continue;'))
     subprocess.run(['dotnet','build','-c','Release'],cwd=work,check=True)
     env=dict(os.environ,LEAN_PATH=str(lean))
-    for name in ('Outstanding','DispatchIL','OrdinaryIL','CloseIL','NoticeIL'):
+    for name in ('LocalIL','Outstanding','DispatchIL','OrdinaryIL','CloseIL','NoticeIL'):
         shutil.copy(ROOT/'lean'/(name+'.lean'),lean)
     for project in [CS,work]:
         for module,name in [(dispatch_path,'DispatchBytes'),(ordinary_path,'OrdinaryBytes'),(notice_path,'NoticeBytes'),(close_path,'CloseBytes')]:
             module.extract(project/DLL,lean/(name+'.lean'))
-        for mod in ('Outstanding','DispatchBytes','DispatchIL','OrdinaryBytes','OrdinaryIL','CloseBytes','CloseIL','NoticeBytes'):
+        for mod in ('LocalIL','Outstanding','DispatchBytes','DispatchIL','OrdinaryBytes','OrdinaryIL','CloseBytes','CloseIL','NoticeBytes'):
             subprocess.run(['lean','-o',mod+'.olean',mod+'.lean'],cwd=lean,env=env,check=True)
         run=subprocess.run(['lean','NoticeIL.lean'],cwd=lean,env=env,capture_output=True,text=True)
         if project==CS:

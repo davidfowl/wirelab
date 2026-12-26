@@ -21,7 +21,7 @@ def main():
         def compile_lean(name):
             subprocess.run(['lean','-o',name+'.olean',name+'.lean'],cwd=lean,env=env,check=True)
         subprocess.run(['python',str(ROOT/'tools/cil.py'),str(CS/DLL)],cwd=work,check=True)
-        for name in ('Policy','Selector','Upgrade','UpgradeBytes','UpgradeIL','SwitchIL','OrdinaryIL'):
+        for name in ('LocalIL','Policy','Selector','Upgrade','UpgradeBytes','UpgradeIL','SwitchIL','OrdinaryIL'):
             if name!='UpgradeBytes': shutil.copy(ROOT/'lean'/(name+'.lean'),lean)
             if name not in ('SwitchIL','OrdinaryIL'): compile_lean(name)
 

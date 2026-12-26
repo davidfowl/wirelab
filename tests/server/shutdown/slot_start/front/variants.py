@@ -3,7 +3,7 @@ from pathlib import Path
 import shutil
 
 from .pool import AGGREGATE, configure_pool
-from ..variant import GATE, ROOT, instrument
+from ..variant import GATE, LAUNCH, ROOT, instrument
 
 
 def configure(src, arm, measure):
@@ -31,7 +31,8 @@ def configure(src, arm, measure):
         ])
         instrument(server, [
             (GATE, ""),
-            ("if (!await ready.Task)", "if (!await slot.Ready)"),
+            (LAUNCH, ""),
+            ("if (!await launch)", "if (!await slot.Ready)"),
             ("ready.SetResult(false);", "idle.Publish(launched, false);"),
             (publish, "idle.Publish(launched, true);"),
         ])
@@ -42,7 +43,7 @@ def configure(src, arm, measure):
         first = GATE.replace("var ready", "var first")
         instrument(server, [
             (GATE, GATE + "\n        " + first),
-            ("if (!await ready.Task)", "if (!await (index == 0 ? first.Task : ready.Task))"),
+            ("if (!await launch)", "if (!await (index == 0 ? first.Task : launch))"),
             ("ready.SetResult(false);", "first.SetResult(false); ready.SetResult(false);"),
             (publish, "first.SetResult(true); " + publish),
         ])
@@ -53,7 +54,7 @@ def configure(src, arm, measure):
         # work, including a host timer on a failed accept.
         instrument(server, [
             (GATE, GATE + "\n        var first = new TaskCompletionSource<bool>();"),
-            ("if (!await ready.Task)", "if (!await (index == 0 ? first.Task : ready.Task))"),
+            ("if (!await launch)", "if (!await (index == 0 ? first.Task : launch))"),
             ("ready.SetResult(false);", "first.SetResult(false); ready.SetResult(false);"),
             (publish, "first.SetResult(true); " + publish),
             ("while (!accepting.IsCancellationRequested)", """bool defer = index == 0;
@@ -72,11 +73,14 @@ def configure(src, arm, measure):
         var groups = new TaskCompletionSource<bool>[(settings.MaxConnections + GroupSize - 1) / GroupSize];
         for (int i = 0; i < groups.Length; i++)
             groups[i] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Await stored tasks, as the shipping gate does.
+        var gates = Array.ConvertAll(groups, g => g.Task);
         void Publish(bool start)
         {
             foreach (var group in groups) group.SetResult(start);
         }"""),
-            ("!await ready.Task", "!await groups[index / GroupSize].Task"),
+            (LAUNCH, ""),
+            ("if (!await launch)", "if (!await gates[index / GroupSize])"),
             ("ready.SetResult(false);", "Publish(false);"),
             (publish, "Publish(true);"),
         ])
@@ -90,9 +94,10 @@ def configure(src, arm, measure):
             (GATE, """var groups = new TaskCompletionSource<bool>[1 + System.Numerics.BitOperations.Log2((uint)settings.MaxConnections)];
         for (int i = 0; i < groups.Length; i++)
             groups[i] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gates = Array.ConvertAll(groups, g => g.Task);
         var ready = groups[0];"""),
-            ("if (!await ready.Task)", """int group = System.Numerics.BitOperations.Log2((uint)index + 1);
-            if (!await groups[group].Task)"""),
+            ("if (!await launch)", """int group = System.Numerics.BitOperations.Log2((uint)index + 1);
+            if (!await gates[group])"""),
             ("ready.SetResult(false);", "foreach (var g in groups) g.SetResult(false);"),
             (loop, """if (System.Numerics.BitOperations.IsPow2(index + 1) && group + 1 < groups.Length)
                 groups[group + 1].SetResult(true);
@@ -194,7 +199,7 @@ def observe_signal(src, arm):
     # after signalling slot zero, before the second worker is released.
     if arm == "signal":
         alter_signal(src)
-    gate = "slot.Ready" if arm == "signal" else "ready.Task"
+    gate = "slot.Ready" if arm == "signal" else "launch"
     # #274 checks drain separately while accept cancellation is in flight.
     # Force the same single late attempt past both gates in this control.
     late = '(index == 0 && SignalLog.Mode == "late")'

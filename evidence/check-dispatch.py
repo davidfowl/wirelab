@@ -26,9 +26,10 @@ def certify(work):
     env=dict(os.environ,LEAN_PATH=str(lean))
     def compile_lean(name):
         subprocess.run(['lean','-o',name+'.olean',name+'.lean'],cwd=lean,env=env,check=True)
-    for name in ('DispatchIL','Outstanding','ReaderIL','Policy','Selector','OrdinaryIL'):
+    for name in ('LocalIL','DispatchIL','Outstanding','ReaderIL','Policy','Selector','OrdinaryIL'):
         shutil.copy(ROOT/'lean'/(name+'.lean'),lean)
     compile_lean('Outstanding')
+    compile_lean('LocalIL')
     def proof(dll,changed=None):
         extract(dll,lean/'DispatchBytes.lean')
         compile_lean('DispatchBytes')

@@ -82,7 +82,7 @@ EDITS = {
     },
     # CVE-2022-32215. A line that starts with a space or a tab is refused, not folded or trimmed.
     "accept a field line that starts with a space": {
-        "csharp": (CS_SERVER, "        int k = s.IndexOf((byte)':');\n", "        s = s.TrimStart(\" \\t\"u8); int k = s.IndexOf((byte)':');\n"),
+        "csharp": (CS_SERVER, "var raw = await RequestLine(false);\n", "var raw = (await RequestLine(false)).TrimStart(\" \\t\"u8);\n"),
         "blood": (BLOOD + "server.blood", "        if !trailer {\n            // RFC 9110 §8.6 lets a server accept equal lengths",
                   "        while buf.len() > 0 && whitespace(buf.view_of()[0]) { buf.consume(1) }\n"
                   "        if !trailer {\n            // RFC 9110 §8.6 lets a server accept equal lengths"),

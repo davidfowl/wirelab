@@ -278,15 +278,19 @@ response now uses 403 consistently with the other readers.
 
 ### Compiled ordering
 
-[The extractor](../verification/tunnel.py) reads the release async state machine
+[The extractor](../verification/tunnel.py) reads the release Session body
 through [the .NET inspector](../verification/inspect/Program.cs). It identifies
-the Host field load, the short branch over an InvalidDataException and the
+the test for a missing Host, the HTTP/1.0 exception to it and the
 instruction sequence throwing Rejection with argument 403. It exports normal
 predecessors from the throw backwards and treats method, handler and filter
 entries as possible roots. The check fails on unexpected instruction shapes.
 
-[TunnelIL](../lean/TunnelIL.lean) checks the two basic blocks and the
-absence of jumps from outside into their interiors. In the [recorded authority build](../evidence/literal.log),
+[TunnelIL](../lean/TunnelIL.lean) checks the two blocks and the
+absence of jumps from outside into their interiors. HTTP/1.0 did not
+require Host, so such a request may continue with an empty one. The theorem
+says that any other request reaching the 403 had exactly one valid Host.
+
+The offsets below come from earlier builds, before the HTTP/1.0 case. In the [recorded authority build](../evidence/literal.log),
 28 instructions form a region whose only incoming edge is the non-null
 Host branch from offset 2158 to 2166. By induction on every modeled path
 from a root to the 403 throw at 2267, the Host slot had to be non-null at

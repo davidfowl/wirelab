@@ -5,10 +5,11 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
-import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[3]
+# The last revision with generated state machines. All four builds start there.
+BASE = "5d74852f"
 ARMS = ("ordinary", "unpooled", "hybrid", "runtime")
 APPS = ("examples/csharp", "tests/library/csharp", "comparison/boundary/csharp")
 LIBRARY = Path("src/csharp/Http11")
@@ -19,9 +20,9 @@ BUILDER = re.compile(r"^    \[AsyncMethodBuilder\(typeof\(PoolingAsyncValueTaskM
 def prepare(work, arm):
     tree = work / arm
     tree.mkdir()
-    shutil.copy(ROOT / "global.json", tree)
-    for folder in ("src/csharp", *APPS, "conformance"):
-        shutil.copytree(ROOT / folder, tree / folder, ignore=shutil.ignore_patterns("obj", "bin", "__pycache__"))
+    archive = subprocess.run(["git", "archive", BASE, "global.json", "src/csharp", *APPS, "conformance"],
+                             cwd=ROOT, stdout=subprocess.PIPE, check=True, timeout=60)
+    subprocess.run(["tar", "-x", "-C", tree], input=archive.stdout, check=True, timeout=60)
     if arm in ("unpooled", "runtime"):
         removed = 0
         for path in (tree / "src/csharp").glob("*.cs"):

@@ -64,6 +64,7 @@ def translate(method):
 
 
 def check_caller(parser, session):
+    """session is a Body. parser is the raw inspection of ParseRequestLine."""
     # Slice the original line at [0,i), [i+1,j), and [j+1,end).
     check_region(parser, 0, 60, """
         02 2800000000 25 7b00000000 0a 7b00000000 0b
@@ -74,20 +75,29 @@ def check_caller(parser, session):
           7: f"{PAIR}::Int32 Item1", 13: f"{PAIR}::Int32 Item2",
           23: TWO, 42: TWO, 53: SLICE})
     call = f"Wire::System.ValueTuple`3[System.String,System.String,System.Int32] ParseRequestLine({SPAN})"
-    site, = [r["start"] for r in session["rows"] if r["symbol"] == call]
     # RFC 9112 §2.2. The first nonempty line branches directly to the
     # projection. Otherwise the second await replaces the same local.
-    # Check both stores and the sole branch to the join. As before, the
-    # awaiter's producer and the async state machine are outside this check.
-    result = f"System.Runtime.CompilerServices.ValueTaskAwaiter`1[{MEMORY}]::{MEMORY} GetResult()"
-    join = site - 7
-    first = join - 115
-    check_region(session, first, first + 22, "2800000000 0d 1203 2800000000 2c64 07 17 2800000000", {
-        0: result, 8: f"{MEMORY}::Boolean get_IsEmpty()",
-        17: f"Wire::System.Threading.Tasks.ValueTask`1[{MEMORY}] RequestLine(Boolean)"})
-    check_region(session, join - 6, join, "2800000000 0d", {0: result})
-    incoming = [row["start"] for row in session["rows"] if join in row["targets"]]
-    if incoming != [first + 13] or join in session["roots"]:
+    # Check both stores and the sole branch to the join. What an await
+    # returns is outside this check.
+    line = f"{MEMORY} line"
+    request = f"""ldarg this
+        ldc 1
+        call Wire::System.Threading.Tasks.ValueTask`1[{MEMORY}] RequestLine(Boolean)
+        await System.Threading.Tasks.ValueTask`1[{MEMORY}]
+        stloc {line}"""
+    try:
+        i = session.only(call) - 15
+        block = session.match(i, f"""
+            {request}
+            ldloca {line}
+            call {MEMORY}::Boolean get_IsEmpty()
+            brfalse.s
+            {request}
+            ldloca {line}
+            call {MEMORY}::{SPAN} get_Span()
+            call {call}""")
+    except ValueError as error:
+        raise ValueError(f"Unrecognized request-line instructions: {error}") from error
+    if block[7]["targets"] != [block[13]["start"]] or sum(
+            row["targets"].count(block[13]["start"]) for row in session.rows) != 1:
         raise ValueError("Unexpected branch to request-line span")
-    check_region(session, join, site + 5, "1203 2800000000 2800000000", {
-        2: f"{MEMORY}::{SPAN} get_Span()", 7: call})

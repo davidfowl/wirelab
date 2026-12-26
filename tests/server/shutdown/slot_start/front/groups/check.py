@@ -13,10 +13,10 @@ def observe(src, app):
     shutil.copy(ROOT / "tests/library/csharp/ScheduleContext.cs", app.parent)
     server = src / "Server.cs"
     instrument(server, [
-        ("if (!await groups[index / GroupSize].Task) return;", """var gate = groups[index / GroupSize];
-            if (GroupLog.Swap && index < 16) gate = groups[1 - index / GroupSize];
-            GroupLog.Selected[index] = gate;
-            bool start = await gate.Task;
+        ("if (!await gates[index / GroupSize]) return;", """int gate = index / GroupSize;
+            if (GroupLog.Swap && index < 16) gate = 1 - gate;
+            GroupLog.Selected[index] = groups[gate];
+            bool start = await gates[gate];
             GroupLog.Results[index] = start;
             if (!start) return;"""),
         ("foreach (var group in groups) group.SetResult(start);", """GroupLog.Gates = groups;

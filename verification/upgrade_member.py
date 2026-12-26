@@ -1,9 +1,7 @@
 """Recognize the .NET 11 span reader and export its comparison modes and token alphabet."""
 from pathlib import Path
-import json
-import subprocess
 
-from verification.switch_path import INSPECT
+from verification.body import Body
 from verification.upgrade_quota import block, inspect
 
 
@@ -107,66 +105,41 @@ def check_connection(assembly):
 
 def check_slot(assembly, client):
     """Check static receiver uses. This does not determine dynamic execution order."""
-    data = json.loads(subprocess.check_output(
-        ["dotnet", INSPECT, *(["switch"] if client else []), assembly]))
-    rows = data["rows"]
-    slots = [i for i, r in enumerate(rows) if "::Negotiation " in (r["symbol"] or "")]
-    if len({rows[i]["symbol"] for i in slots}) != 1:
-        raise ValueError("Expected one shared negotiation slot")
-    targets = set(data["roots"]) | {t for r in rows for t in r["targets"]}
-    code = bytes.fromhex(data["bytes"])
-    # The CONNECT decision can shift the local numbers. Follow the
-    # actual Field tuple's Item2 store instead of assuming a slot.
+    body = Body(assembly, *(["switch"] if client else []))
+    rows, slot, value = body.rows, "Wire+Negotiation negotiation", "System.String value"
     args = "" if client else "Http11.HeaderProjection, Boolean ByRef, "
-    index, = [i for i, r in enumerate(rows) if r["symbol"] ==
-              f"Wire::System.ValueTuple`2[System.String,System.String] Field({args}System.ReadOnlySpan`1[System.Byte])"]
-    unpack = rows[index+1:index+6]
-    if ([r["name"] for r in unpack] != ["dup", "ldfld", "stloc.s", "ldfld", "stloc.s"]
-            or not unpack[1]["symbol"].endswith("::System.String Item1")
-            or not unpack[3]["symbol"].endswith("::System.String Item2")
-            or any(r["start"] in targets for r in unpack)):
-        raise ValueError("Unexpected Field tuple unpack")
-    value_local = code[unpack[4]["start"] + 1]
-    if any(r is not unpack[4] and r["name"] in ("stloc.s", "ldloca.s")
-           and code[r["start"] + 1] == value_local for r in rows):
+    index = body.only(f"Wire::System.ValueTuple`2[System.String,System.String] Field({args}System.ReadOnlySpan`1[System.Byte])")
+    pair = "System.ValueTuple`2[System.String,System.String]::System.String Item"
+    body.match(index, f"""
+        call
+        dup
+        ldfld {pair}1
+        stloc
+        ldfld {pair}2
+        stloc {value}""")
+    if body.writes(value) != [index + 5]:
         raise ValueError("Field value local overwritten or address taken")
-    if not client:
-        # Track the unique application field, independent of state-machine numbering.
-        app_slot, = {row["symbol"].split("::", 1)[1] for row in rows
-                     if row["name"] == "stfld" and "::ServerApplication <app>5__" in (row["symbol"] or "")}
-    observed = []
     connection = "Wire+Negotiation::Void Connection(System.ReadOnlySpan`1[System.Char])"
     upgrade = "Wire+Negotiation::Void Upgrade(System.ReadOnlySpan`1[System.Char], System.String)"
     span = "System.MemoryExtensions::System.ReadOnlySpan`1[System.Char] AsSpan(System.String)"
-    for i in slots:
-        if rows[i-1]["name"] != "ldarg.0" or rows[i]["name"] != "ldflda":
+    protocol = ["ldarg System.String protocol"] if client else [
+        "ldloc ServerApplication app", "callvirt ServerApplication::System.String get_UpgradeProtocol()"]
+    observed = []
+    for i in (i for i, r in enumerate(rows) if r["slot"] == slot):
+        # A copy or a store would give the two methods different state.
+        # ldloc is only allowed when the next instruction reads one field of it.
+        load = rows[i]["name"].split(".")[0]
+        if load not in ("ldloca", "ldloc") or (load == "ldloc" and rows[i+1]["name"] != "ldfld"):
             raise ValueError("Negotiation was copied or replaced")
-        first = rows[i+1]
-        if first["name"] == "ldloc.s":
+        lines = [f"{load} {slot}"]
+        if rows[i+1]["slot"] is not None:
             # The same local supplies the field value to both methods.
-            if code[first["start"] + 1] != value_local:
-                raise ValueError("Unexpected field value local")
-            tail = [("call", span)]
-            if rows[i+3]["symbol"] == connection:
-                tail.append(("call", connection))
-            elif client:
-                tail.extend([("ldarg.0", None), ("ldfld", "System.String protocol"), ("call", upgrade)])
-            else:
-                tail.extend([("ldarg.0", None), ("ldfld", app_slot),
-                             ("callvirt", "ServerApplication::System.String get_UpgradeProtocol()"),
-                             ("call", upgrade)])
-            for row, (op, symbol) in zip(rows[i+2:i+2+len(tail)], tail, strict=True):
-                actual = row["symbol"]
-                if op == "ldfld" and actual:
-                    actual = actual.split("::", 1)[-1]
-                if (row["name"], actual) != (op, symbol):
-                    raise ValueError("Unexpected Upgrade or Connection call")
-            end = i + 1 + len(tail)
+            tail = [connection] if rows[i+3]["symbol"] == connection else [*protocol, upgrade]
+            lines += [f"ldloc {value}", f"call {span}", *tail[:-1], f"call {tail[-1]}"]
         else:
-            end = i + 1
-        if any(r["start"] in targets for r in rows[i:end+1]):
-            raise ValueError("Branch enters a negotiation access")
-        observed.append((rows[end]["name"], rows[end]["symbol"]))
+            lines.append(rows[i+1]["name"])
+        end = body.match(i, "\n".join(lines))[-1]
+        observed.append((end["name"], end["symbol"]))
     init = ("initobj", "Wire+Negotiation")
     closing = ("ldfld", "Wire+Negotiation::Boolean Closing")
     nomination = ("ldfld", "Wire+Negotiation::Boolean Nominated")
@@ -179,4 +152,4 @@ def check_slot(assembly, client):
                     ("ldfld", "Wire+Negotiation::Boolean Te")]
     if observed != expected:
         raise ValueError("Unexpected negotiation slot access")
-    print(assembly.name, "client" if client else "server", "shared receiver", rows[slots[0]]["symbol"])
+    print(assembly.name, "client" if client else "server", "shared receiver", slot)

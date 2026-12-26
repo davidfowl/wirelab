@@ -24,12 +24,11 @@ theorem savedResult (n : Nat) :
   change (if n = 0 then some Result.proceed else some (.raise n)) = _
   split <;> rfl
 
--- ldarg.0 / ldfld mode, ldarg.0 / ldflda chain, call get_Unsupported,
--- ldc.i4.0 / cgt.un. The field tokens come from the Select store and
--- Finish receiver. The Boolean getter result is a classified input.
+-- ldloc mode, ldloca chain, call get_Unsupported, ldc.i4.0 / cgt.un.
+-- The slots come from the Select store and the Finish receiver. The Boolean getter result is a classified input.
 def prepare (m : Nat) (u : Bool) : List Nat → Option (Nat × Bool)
-  | [2,0x7b,a,b,c,d,2,0x7c,e,f,g,h,0x28,i,j,k,l,0x16,0xfe,3] =>
-    if [a,b,c,d] = modeField ∧ [e,f,g,h] = chainField ∧ [i,j,k,l] = getter then
+  | [0x11,x,0x12,y,0x28,i,j,k,l,0x16,0xfe,3] =>
+    if x = modeSlot ∧ y = chainSlot ∧ [i,j,k,l] = getter then
       some (m,decide (0 < u.toNat))
     else none
   | _ => none
@@ -63,8 +62,8 @@ theorem malformed (ls : List (List Codings.Token)) (cl : Wire.Length) :
   rw [wireUp,CapabilityIL.agreement,Option.some_bind,savedResult,← Admission.rejectIff]
   cases Admission.admit ls cl <;> decide
 
--- Each exported node includes all its normal predecessors. Resume dispatch
--- goes through the entry switch. Treat handlers and filters as extra roots.
+-- Each exported node includes all its normal predecessors. The runtime
+-- resumes an await right after its call. Treat handlers and filters as extra roots.
 def zone := preds.map Prod.fst
 def gate (s t : Nat) : Prop := s = start+9 ∧ t = start+19
 
