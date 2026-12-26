@@ -56,3 +56,33 @@ python conformance/suite.py conformance/project.json --servers-only Blood
 On this Linux host both independent wire builds produced SHA-256 `bc2349ff9c21e200376e6a3c87d4c21b7d356e8a4487e89a1ae5fb1fcdc8d6e6`. The 48 policy answers matched Lean. All 3,908 selected server cases, 54 outcome schedules and 36 late-read schedules passed. The server-only command excludes duplex. The separate [Blood duplex checks](../duplex/blood) and their completion mutation passed.
 
 The separate `python -m tests.library.idle_slots blood` run lost client 3's follow-up 39 to EOF. Verification to send took 96.96 ms, attempt to EOF took 14.60 ms and send attempts were 160.56 ms apart. The unchanged repeat passed with a longest pause of 98.95 ms. This GET uses the buffered example. There is no worker trace for that failure. Keep the original thresholds and the open progress question in [#4](https://github.com/davidfowl/http11/issues/4).
+
+## Can a stop race the final samples?
+
+A nonempty write that already passed entry and transferred its bytes
+must refuse success if the post-send clock reaches the deadline or
+the following cancellation sample sees a stop. A stop after that
+sample can still race the return. Likewise, the clock may advance
+between the two checks. A later exchange check cannot repair a
+success already reported to the producer.
+
+Run `python -m tests.server.segment_deadline.race` with the pinned
+TLC jar. [SegmentRace](SegmentRace.tla) starts just after acceptance
+of one nonempty segment. The monotone clock can move from before to
+equal to past the deadline. A stop is sticky. `Clock` and `Poll`
+represent the two reads in `write_segment`, short-circuiting on expiry.
+In the old control these are observation points with no effect.
+The producer ignores failure and returns true. `Recheck` and `Finish`
+represent the separate reads in `produce_response` before the tail.
+Reviewer `review139` noted that combining them hid a possible tick.
+Passing that guard says nothing about when the tail or flush completes.
+
+TLC reached 53 distinct states with the current rule. The old rule
+passed the exchange guard check in 68 states but failed at the producer.
+The [runner](race.py) checks that counterexample, equality and omitted
+cancellation. It also requires traces where the producer succeeds but
+a subsequent stop or tick blocks the exchange. Progress requires weak
+fairness of the worker and assumes the producer returns. Stuttering
+without fairness fails. No retries, transport errors or other concurrent
+writes are modelled. This is a hand mapping to the two guard pairs.
+The IR check and ten schedules above cover the writer separately.
