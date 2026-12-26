@@ -52,8 +52,17 @@ seven usable pairs. Timing only the final report would mix these delays.
 An [independent run](../tests/server/shutdown/reader_clock/grace/review.jsonl#L1)
 also recorded a handler finishing its input after grace expired.
 The exchange was cancelled. The observer stopped before checking
-the reply. To qualify a release we need to follow the original socket
-through shutdown and check which responses actually reached clients.
+the reply. We cannot recover what that client saw.
+
+**What counts as a completed request during rollout?** In [two controlled
+runs](../tests/server/shutdown/reader_clock/reports/), all 36 handlers
+finished reading trailers before the grace deadline. All 12 undelayed
+clients received the expected `200`, four-byte body and EOF. A deliberate
+pause after reading or before writing took the other 24 exchanges past
+the grace callback. Those clients received zero bytes. The test can
+now distinguish those outcomes, even if reports arrive out of order.
+A release run needs the same client evidence under ordinary traffic
+on the original connections, with no induced delays or retries.
 
 **How far can we scale the connection count?** The [four-CPU
 comparison](../bench/scale/) kept 1,000 connections open with only

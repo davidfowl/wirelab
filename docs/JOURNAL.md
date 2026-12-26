@@ -4529,3 +4529,19 @@ reader three reported failure before the observer saw reader two's
 The exchange itself ended as cancelled. We now replay both histories.
 The remaining question is what the client received on its original
 connection. Neither the handler nor the observer recorded that answer.
+
+## 413 · The handler read the trailers. What reached the client?
+
+[Two captures](../tests/server/shutdown/reader_clock/reports/) answered
+this for fresh runs of [#279](https://github.com/davidfowl/wirelab/issues/279).
+All 36 handlers read the trailers before grace expired. Only the 12
+undelayed clients received the expected reply. Pausing after input let
+the server cancel the exchange before the handler returned. Pausing
+before writing let the observer see the expected application report
+and then EOF without a status line. Both delays were deliberate.
+
+We keep the original verdict and inspect the same socket before teardown.
+A separate test queues a complete response behind an unexpected report.
+That observation preserves both facts. The schedule failed and the
+client got its reply. The missing observation from entry 412 remains
+unknown.
