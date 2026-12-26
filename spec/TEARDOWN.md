@@ -150,7 +150,7 @@ The longest a body can hold a connection is the timeout plus the body limit divi
 | Streaming handler | Each read earns time for the content it takes. In Blood the whole handler call runs under the body deadline, so it gets the earned time too. In Rattle only the reads do. In C# the handler deadline does not move. With the default `HandlerTimeout` of 30 s a streaming C# upload still ends at 30 s. Raise it for slow uploads |
 | Handler that drains the rest | The same rule. Drained content is received content |
 | Handler that returns with input unread | The reply says close. After the reply the server [discards late input for 100 ms](#protocol-requirement-and-local-choices), as before. That input earns nothing |
-| Duplex reply (C# and Blood) | The reply starts under the deadline the upload has earned at that moment, or the write deadline if that is earlier. It stays fixed. The rest of the upload earns no more |
+| Duplex reply | The reply starts under the deadline the upload has earned at that moment, or the write deadline if that is earlier. It stays fixed. The rest of the upload earns no more |
 
 The rule is in the three servers. The Blood and Rattle test fixtures and all our clients keep fixed deadlines. The C# fixture shares the server's reader, so it follows the rule.
 
