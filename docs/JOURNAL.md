@@ -4605,3 +4605,16 @@ The reviewer swapped opposite Lean decisions without changing the
 totals. Replay now checks each comparison as well. Keep the shared
 signal and leave [#234](https://github.com/davidfowl/wirelab/issues/234)
 open.
+
+## 418 · A refused PUT left the key absent
+
+The [seven-store replay](../comparison/boundary/#current-store-policy)
+completed 595 cases three times with the same binaries. Kestrel, Go, Node
+and nginx stored all 35 uploads. C#, Blood and native Rattle stored
+34 and refused one valid extension under the local request policy.
+After each 400 and EOF, a fresh GET for that key returned 404 and EOF.
+
+The comparison now requires complete response heads and both close
+decisions. It preserves the historical seven-store result and the
+later six-store run that stopped before Rattle. The native store
+matched its compiler verdict with cached dependencies.
