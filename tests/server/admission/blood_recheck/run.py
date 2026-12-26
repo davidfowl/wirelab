@@ -72,14 +72,19 @@ def build(work, old, short=False):
     return example / "probe"
 
 
+def valid_age(age):
+    # Blood subtracts two unsigned 64-bit monotonic nanosecond samples.
+    return type(age) is int and IDLE_MS * 1_000_000 <= age < 1 << 64
+
+
 def event(proc, expected):
     if not select.select([proc.stdout], [], [], 5)[0]:
         raise TimeoutError(expected)
     line = proc.stdout.readline()
     if expected == "selected" and line.startswith(b"selected "):
         age = int(line.split()[1])
-        if age < IDLE_MS * 1_000_000:
-            raise AssertionError(f"selected after only {age} ns")
+        if not valid_age(age):
+            raise AssertionError(f"invalid selection age {age} ns")
         return age
     if expected == "received" and line.startswith(b"received "):
         return int(line.split()[1])

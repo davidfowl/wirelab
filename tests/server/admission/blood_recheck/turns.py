@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 
-from .run import Client, GET, IDLE_MS, PORT, build, connect, event, port_lock
+from .run import Client, GET, PORT, build, connect, event, port_lock, valid_age
 
 # Exercise the public default in src/blood/limits.blood. The listener must
 # announce close on exactly the last reply without depending on client FIN.
@@ -55,7 +55,7 @@ def replay(row, ordinary_hash):
     ages = []
     for number, (observed, age, close) in zip(range(2, REQUESTS + 1), row["turns"], strict=True):
         if (type(observed) is not int or observed != number or close is not (number == REQUESTS)
-                or type(age) is not int or age < IDLE_MS * 1_000_000):
+                or not valid_age(age)):
             raise ValueError("unexpected idle turn or close")
         ages.append(age)
     # The first idle turn can begin before the client verifies request 1.

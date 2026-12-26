@@ -40,6 +40,13 @@ def check(name, config, failure=None, trace=None, *, module="Select"):
 def check_turns():
     config = (HERE / "Turns.cfg").read_text()
     check("quota", config, module="Turns")
+    code, output = run("Turns", config.replace("EarlyClose = FALSE", "EarlyClose = TRUE"))
+    trace = re.findall(r"^State \d+: <(\w+) ", output, re.M)
+    if (code == 0 or "Action property ExactReply is violated" not in output or
+            trace != ["Initial", "Select", "Positive", "Complete", "Reply"] or
+            "remaining = 98" not in output or 'pc = "closing"' not in output):
+        raise ValueError(output[-3000:])
+    print("early close: rejected after reply 2 with 98 requests remaining")
     code, output = run("Turns", config.replace("Debit = TRUE", "Debit = FALSE"))
     trace = re.findall(r"^State \d+: <(\w+) ", output, re.M)
     if (code == 0 or "Temporal properties were violated" not in output or

@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import sys
 
-from tests.library.idle_slots import GET, IDLE_MS, LIMIT
+from .run import GET, LIMIT, valid_age
 
 
 def replay(lines):
@@ -24,7 +24,7 @@ def replay(lines):
             if row["old"] is not old or row["count"] != count or row["late"] is not late:
                 raise ValueError("wrong case")
             if (not all(type(row[k]) is int for k in ("idle_ns", "selection_ns", "waiter_ns", "count"))
-                    or row["idle_ns"] < IDLE_MS * 1_000_000
+                    or not valid_age(row["idle_ns"])
                     or not 0 <= row["selection_ns"] <= row["waiter_ns"]):
                 raise ValueError("wrong elapsed times")
             if not count and row["waiter_ns"] >= LIMIT * 1e9:

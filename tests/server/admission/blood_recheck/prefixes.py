@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from .run import GET, IDLE_MS, build, check
+from .run import GET, build, check, valid_age
 
 
 def capture(short):
@@ -40,9 +40,8 @@ def replay(lines):
             # The second idle age starts after the client receives the
             # selection notice and sends the prefix. It must fit wholly
             # within the remaining client interval on this loopback host.
-            if (any(type(row[k]) is not int for k in
-                    ("idle_ns", "second_idle_ns", "waiter_ns", "selection_ns")) or
-                    min(row["idle_ns"], row["second_idle_ns"]) < IDLE_MS * 1_000_000 or
+            if (not valid_age(row["idle_ns"]) or not valid_age(row["second_idle_ns"]) or
+                    any(type(row[k]) is not int for k in ("waiter_ns", "selection_ns")) or
                     not 0 <= row["selection_ns"] <= row["waiter_ns"] - row["second_idle_ns"]):
                 raise ValueError("invalid idle or admission times")
             waits.append(row["waiter_ns"])

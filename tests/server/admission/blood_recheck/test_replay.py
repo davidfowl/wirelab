@@ -42,6 +42,14 @@ class IdleEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "admission times"):
             self.check_prefixes()
 
+    def test_impossible_age(self):
+        self.rows[1]["idle_ns"] = 1 << 64
+        with self.assertRaisesRegex(ValueError, "admission times"):
+            self.check_prefixes()
+        self.quota["turns"][0][1] = 1 << 64
+        with self.assertRaisesRegex(ValueError, "idle turn"):
+            self.check_turns()
+
     def test_wrong_quota(self):
         for index in (-1, -2):
             with self.subTest(index=index), self.assertRaisesRegex(ValueError, "idle turn"):

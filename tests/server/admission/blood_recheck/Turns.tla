@@ -1,6 +1,6 @@
 ------------------------------- MODULE Turns -------------------------------
 EXTENDS Naturals
-CONSTANTS Limit, Debit
+CONSTANTS Limit, Debit, EarlyClose
 VARIABLES pc, remaining, waiter
 vars == <<pc, remaining, waiter>>
 
@@ -21,7 +21,7 @@ Complete == /\ pc = "reading" /\ pc' = "writing"
             /\ UNCHANGED <<remaining, waiter>>
 Reply == /\ pc = "writing"
          /\ remaining' = IF Debit THEN remaining - 1 ELSE remaining
-         /\ pc' = IF remaining = 1 THEN "closing" ELSE "idle"
+         /\ pc' = IF EarlyClose \/ remaining = 1 THEN "closing" ELSE "idle"
          /\ UNCHANGED waiter
 Release == /\ pc = "closing" /\ pc' = "free"
            /\ UNCHANGED <<remaining, waiter>>
@@ -33,5 +33,9 @@ Next == Work \/ (waiter = "served" /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Work)
 
 Quota == remaining < Limit /\ (remaining = 0 => pc \in {"closing", "free"})
+\* Only the reply transition is constrained. An empty receive may retire
+\* the slot with requests left. Compare the destination with the new count.
+ExactReply == [][(pc = "writing" /\ pc' # pc) =>
+                pc' = (IF remaining' = 0 THEN "closing" ELSE "idle")]_vars
 Progress == <>(waiter = "served")
 =============================================================================
