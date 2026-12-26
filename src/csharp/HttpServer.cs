@@ -187,6 +187,15 @@ public static class HttpServer
         RequestHandler handler, CancellationToken stopping) =>
         Wire.ListenGracefully(options, Buffered(options, handler, bind: false), stopping, RequireListener(listener));
 
+    /// <summary>Borrow a listener and give existing connections a bounded
+    /// interval to submit requests after stopAccepting is signalled. On
+    /// stopping or handoverTimeout expiry, begin ordinary graceful shutdown.
+    /// A concurrent accept can still belong to this listener invocation.</summary>
+    public static Task<ShutdownResult> ListenGracefullyAsync(Socket listener, ServerOptions options,
+        RequestHandler handler, CancellationToken stopAccepting, TimeSpan handoverTimeout, CancellationToken stopping) =>
+        Wire.ListenWithHandover(options, Buffered(options, handler, bind: false), RequireListener(listener),
+            stopAccepting, handoverTimeout, stopping);
+
     // The caller owns the duplex stream and closes it when this task completes.
     public static Task ServeConnectionAsync(Stream stream, ServerOptions options, RequestHandler handler,
         CancellationToken cancellationToken = default)
@@ -213,6 +222,15 @@ public static class HttpServer
     public static Task<ShutdownResult> ListenGracefullyAsync(Socket listener, ServerOptions options,
         StreamingRequestHandler handler, CancellationToken stopping) =>
         Wire.ListenGracefully(options, Streaming(options, handler, bind: false), stopping, RequireListener(listener));
+
+    /// <summary>Borrow a listener and give existing connections a bounded
+    /// interval to submit requests after stopAccepting is signalled. On
+    /// stopping or handoverTimeout expiry, begin ordinary graceful shutdown.
+    /// A concurrent accept can still belong to this listener invocation.</summary>
+    public static Task<ShutdownResult> ListenGracefullyAsync(Socket listener, ServerOptions options,
+        StreamingRequestHandler handler, CancellationToken stopAccepting, TimeSpan handoverTimeout, CancellationToken stopping) =>
+        Wire.ListenWithHandover(options, Streaming(options, handler, bind: false), RequireListener(listener),
+            stopAccepting, handoverTimeout, stopping);
 
     public static Task ServeConnectionAsync(Stream stream, ServerOptions options, StreamingRequestHandler handler,
         CancellationToken cancellationToken = default)

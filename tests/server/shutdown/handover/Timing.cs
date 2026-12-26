@@ -1,0 +1,132 @@
+using System.Net;
+using System.Net.Sockets;
+using Http11;
+using Simulation;
+
+internal static class Timing
+{
+    // Only the watchdog is real time. Deliberately use unequal intervals
+    // so an early start or a second grace period changes the outcome.
+    static readonly TimeSpan Watchdog = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan Preparation = TimeSpan.FromMilliseconds(40);
+    static readonly TimeSpan Grace = TimeSpan.FromMilliseconds(100);
+
+    public static async Task CheckAsync()
+    {
+        await BeforeAccept();
+        await Idle();
+        await HoldHandler(null); // Preparation expires by itself.
+        await HoldHandler(20);   // The operator stops during preparation.
+        await HoldHandler(60);   // The operator stops after preparation expired.
+        Console.WriteLine("Handover setup, idle exit and single grace deadline passed.");
+    }
+
+    sealed class FailedClock : TimeProvider
+    {
+        public override long GetTimestamp() => throw new InvalidOperationException("clock setup");
+    }
+
+    static ValueTask<HttpResponse> Unexpected(HttpRequest request, CancellationToken token) =>
+        throw new InvalidOperationException("unexpected dispatch");
+
+    static async Task BeforeAccept()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var queued = new TcpClient(AddressFamily.InterNetwork);
+        await queued.ConnectAsync((IPEndPoint)listener.LocalEndpoint).WaitAsync(Watchdog);
+
+        Task<ShutdownResult> Start(TimeSpan interval, bool preparing = false, bool stopping = false,
+            TimeProvider? clock = null) =>
+            HttpServer.ListenGracefullyAsync(listener.Server,
+                new ServerOptions { MaxConnections = 1, TimeProvider = clock ?? TimeProvider.System },
+                Unexpected, new CancellationToken(preparing), interval, new CancellationToken(stopping));
+
+        foreach (var interval in new[] { Timeout.InfiniteTimeSpan, TimeSpan.Zero,
+                     TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond - 1),
+                     TimeSpan.FromMilliseconds((long)int.MaxValue + 1) })
+        {
+            try { await Start(interval).WaitAsync(Watchdog); }
+            catch (ArgumentOutOfRangeException) { continue; }
+            throw new InvalidDataException("Invalid preparation interval accepted");
+        }
+
+        try
+        {
+            await Start(Preparation, clock: new FailedClock()).WaitAsync(Watchdog);
+            throw new InvalidDataException("Listener hid a setup failure");
+        }
+        catch (InvalidOperationException e) when (e.Message == "clock setup") { }
+
+        if (await Start(TimeSpan.FromMilliseconds(1), preparing: true).WaitAsync(Watchdog) != ShutdownResult.Drained ||
+            await Start(TimeSpan.FromMilliseconds(int.MaxValue), stopping: true).WaitAsync(Watchdog) != ShutdownResult.Drained ||
+            await Start(Preparation, preparing: true, stopping: true).WaitAsync(Watchdog) != ShutdownResult.Drained)
+            throw new InvalidDataException("Already cancelled listener did not drain");
+
+        // All calls borrowed the same listener with the same client waiting.
+        using var accepted = await listener.AcceptSocketAsync().WaitAsync(Watchdog);
+        if (!queued.Client.LocalEndPoint!.Equals(accepted.RemoteEndPoint))
+            throw new InvalidDataException("Original queued peer was lost");
+    }
+
+    static async Task Idle()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var prepare = new CancellationTokenSource();
+        var options = new ServerOptions { MaxConnections = 2, TimeProvider = new ManualClock() };
+        var serving = HttpServer.ListenGracefullyAsync(listener.Server, options, Unexpected,
+            prepare.Token, Preparation, CancellationToken.None);
+        prepare.Cancel();
+        // No clock advance. Pending accepts must retire without a timer firing.
+        if (await serving.WaitAsync(Watchdog) != ShutdownResult.Drained)
+            throw new InvalidDataException("Idle listener exceeded grace");
+    }
+
+    static async Task HoldHandler(int? stopAtMs)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var prepare = new CancellationTokenSource();
+        using var stop = new CancellationTokenSource();
+        var clock = new ManualClock { HoldTimers = false };
+        var options = new ServerOptions { MaxConnections = 1, TimeProvider = clock, ShutdownTimeout = Grace };
+        var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async ValueTask<HttpResponse> Hold(HttpRequest request, CancellationToken token)
+        {
+            entered.SetResult(token);
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            throw new InvalidOperationException("unreachable");
+        }
+
+        var serving = HttpServer.ListenGracefullyAsync(listener.Server, options, Hold,
+            prepare.Token, Preparation, stop.Token);
+        using var client = new TcpClient(AddressFamily.InterNetwork);
+        await client.ConnectAsync((IPEndPoint)listener.LocalEndpoint).WaitAsync(Watchdog);
+        await client.GetStream().WriteAsync("GET / HTTP/1.1\r\nHost: a\r\n\r\n"u8.ToArray());
+        var token = await entered.Task.WaitAsync(Watchdog);
+
+        prepare.Cancel();
+        clock.Advance(TimeSpan.FromMilliseconds(10));
+        prepare.Cancel();
+        var deadline = Preparation + Grace;
+        if (stopAtMs is int ms)
+        {
+            var at = TimeSpan.FromMilliseconds(ms);
+            clock.Advance(at - clock.Elapsed);
+            stop.Cancel();
+            clock.Advance(TimeSpan.FromMilliseconds(10));
+            stop.Cancel();
+            if (at < Preparation) deadline = at + Grace;
+        }
+
+        var tick = TimeSpan.FromTicks(1);
+        clock.Advance(deadline - clock.Elapsed - tick);
+        if (token.IsCancellationRequested || serving.IsCompleted)
+            throw new InvalidDataException($"Grace expired before {deadline}");
+        clock.Advance(tick);
+        if (!token.IsCancellationRequested || await serving.WaitAsync(Watchdog) != ShutdownResult.TimedOut)
+            throw new InvalidDataException($"Expected cancellation at {deadline}");
+    }
+}
