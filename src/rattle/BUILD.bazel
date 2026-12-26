@@ -109,3 +109,12 @@ rattle_binary(
     srcs = ["examples/live.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
+
+rattle_binary(
+    proofs = [],
+    name = "soak",
+    proved = True,
+    root = "checks/soak.rs",
+    srcs = ["checks/soak.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
