@@ -1,0 +1,18 @@
+{
+  "sdk": "11.0.101",
+  "stock": {
+    "Http11.dll": "3a601ecf507e9110690e6bab6eb8dc67db503e4d8a4230e98fd689240833faec",
+    "AllocationProbe.dll": "c1774d63b8e4cee3ce20a752ff92b981ea8706a9a5f99f4b6e75acacbe91a2b8",
+    "capture": "11e9f44e02e682f76d7e2c50df33254e070f5a7af786d93a727349a7eca99c4c"
+  },
+  "aligned": {
+    "Http11.dll": "e8494a95300e8941a8c232cd511d4e6134eca51d2c06cfa8502bb19c35001a02",
+    "AllocationProbe.dll": "179aca8bbf87373ea5923b332e418aa3ec8e5b3054c08041e998ce1086e87623",
+    "capture": "0517f6eb07dae7d0ad6ea1cea5563619f1ae2b65ec9deae700406285cf312727"
+  },
+  "early": {
+    "Http11.dll": "6eda37cfcabe937d34dc39c68f6e6ffcd513694395ef0ee04543226f366e5a61",
+    "AllocationProbe.dll": "c1774d63b8e4cee3ce20a752ff92b981ea8706a9a5f99f4b6e75acacbe91a2b8",
+    "capture": "53b15049819b677a4a531f91d0b9d1e791b49632514a9cb0c90ed67f28fc0340"
+  }
+}

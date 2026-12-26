@@ -14,6 +14,8 @@ case "${1:-native}" in
   compat) echo "Compatibility run using rustc. No native Rattle verdict." ;;
   *) exit 2 ;;
 esac
+python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
+python -m bench.history.report
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
@@ -341,6 +343,8 @@ python -u -m tests.server.drain_checks
 python -u evidence/check-eof.py
 python -u -m tests.server.head_eof_checks
 python -u evidence/check-head-eof.py
+python -u evidence/check-error-writer.py
+dotnet run --project bench/dotnet-error-writes/transport -c Release
 python -u evidence/check-request-line.py
 python -u -m tests.server.literal_checks
 python -u evidence/check-literal.py

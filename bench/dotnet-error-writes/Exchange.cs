@@ -5,6 +5,8 @@ using Http11;
 // requires synchronous completion. Only the separate ownership check blocks.
 internal sealed class Exchange : Stream
 {
+    public static string[] Cases => ["success", "handler", "hints", "staged", "rejection", "get505", "head505"];
+
     readonly ServerOptions options = new();
     readonly RequestHandler handler;
     readonly HttpResponse success = new(200);
@@ -15,6 +17,7 @@ internal sealed class Exchange : Stream
     int reads, calls, writes, flushes, continuations, generated;
     TaskCompletionSource? gate;
     bool held;
+    CancellationToken writeToken;
 
     public Exchange(string scenario)
     {
@@ -45,12 +48,12 @@ internal sealed class Exchange : Stream
         };
     }
 
-    Task Start(TaskCompletionSource? delay)
+    Task Start(TaskCompletionSource? delay, CancellationToken token = default)
     {
         reads = calls = writes = flushes = continuations = generated = 0;
         held = false;
         gate = delay;
-        return HttpServer.ServeConnectionAsync(this, options, handler);
+        return HttpServer.ServeConnectionAsync(this, options, handler, token);
     }
 
     void CheckCounts()
@@ -78,6 +81,32 @@ internal sealed class Exchange : Stream
         delay.SetResult();
         await task;
         if (!pending || held) throw new InvalidOperationException("Server did not await the final write");
+        CheckCounts();
+    }
+
+    public async Task CheckFailedWriteAsync(bool cancel)
+    {
+        using var stop = new CancellationTokenSource();
+        var delay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure = new IOException("Injected transport error");
+        Task task = Start(delay, stop.Token);
+        if (!held || task.IsCompleted) throw new InvalidOperationException("Write was not pending");
+        if (cancel) stop.Cancel();
+        await Task.Yield();
+        if (cancel && !writeToken.IsCancellationRequested)
+            throw new InvalidOperationException("Cancellation did not reach the write");
+        if (!held || task.IsCompleted) throw new InvalidOperationException("Released before transport completion");
+
+        if (cancel) delay.SetCanceled(writeToken);
+        else delay.SetException(failure);
+        try
+        {
+            await task;
+            throw new InvalidOperationException("Write failure was lost");
+        }
+        catch (OperationCanceledException) when (cancel) { }
+        catch (IOException ex) when (!cancel && ReferenceEquals(ex, failure)) { }
+        if (held) throw new InvalidOperationException("Write still pending");
         CheckCounts();
     }
 
@@ -121,17 +150,21 @@ internal sealed class Exchange : Stream
             return ValueTask.CompletedTask;
         }
         CheckFinal(buffer.Span);
-        return gate is null ? ValueTask.CompletedTask : Hold(buffer, gate.Task);
+        return gate is null ? ValueTask.CompletedTask : Hold(buffer, gate.Task, token);
     }
 
-    async ValueTask Hold(ReadOnlyMemory<byte> buffer, Task release)
+    async ValueTask Hold(ReadOnlyMemory<byte> buffer, Task release, CancellationToken token)
     {
         byte[] snapshot = buffer.ToArray();
+        writeToken = token;
         held = true;
-        await release;
-        if (!buffer.Span.SequenceEqual(snapshot))
-            throw new InvalidOperationException("Response changed during suspended write");
-        held = false;
+        try { await release; }
+        finally
+        {
+            if (!buffer.Span.SequenceEqual(snapshot))
+                throw new InvalidOperationException($"Response changed during suspended write for {scenario}");
+            held = false;
+        }
     }
 
     void CheckFinal(ReadOnlySpan<byte> bytes)
@@ -145,7 +178,7 @@ internal sealed class Exchange : Stream
         };
         if (!bytes.StartsWith(prefix) ||
             !Utf8Parser.TryParse(bytes[prefix.Length..], out DateTimeOffset _, out int n, 'R') || n != 29)
-            throw new InvalidOperationException("Incorrect status or Date");
+            throw new InvalidOperationException($"Incorrect status or Date for {scenario}");
 
         // RFC 9110 §9.3.2. HEAD preserves the GET length but sends no body.
         ReadOnlySpan<byte> suffix = scenario switch
@@ -155,7 +188,7 @@ internal sealed class Exchange : Stream
             _ => "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8
         };
         if (!bytes[(prefix.Length + n)..].SequenceEqual(suffix))
-            throw new InvalidOperationException("Incorrect fields or content");
+            throw new InvalidOperationException($"Incorrect fields or content for {scenario}");
     }
 
     public override bool CanRead => true;
