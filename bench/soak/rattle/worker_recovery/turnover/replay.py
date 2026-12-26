@@ -6,7 +6,7 @@ from bench.soak import run
 from ..burst.replay import replay
 from ..report import read, require
 from ..resident.replay import verify_waves
-from .measure import CAP, GATED, ORDER, PLAN, SLOTS, WAVES, check_counts
+from .measure import CAP, CONTROL, GATED, ORDER, PLAN, SLOTS, WAVES, check_counts
 
 
 def verify_period(sample, waves, idle, hits):
@@ -20,6 +20,9 @@ def verify_period(sample, waves, idle, hits):
         rotate = sample["work"].endswith("_rotate") and wave["wave"] > 0
         require(wave["replaced"] == (SLOTS if rotate else 0), "upload turnover")
         require(wave["stable"] == run.STEADY + 1, "steady or control socket replaced")
+        if build == "zero":
+            require((wave["idle"], wave["hits"]) == (0, 0), "zero-slot retention")
+            continue
         if build not in ("pool", "pooled"):
             require((wave["idle"], wave["hits"]) == (-1, -1), "unexpected pool counters")
             continue
@@ -34,8 +37,8 @@ def verify_period(sample, waves, idle, hits):
     return idle, hits
 
 
-def summarize(attempts, samples, waves, held=False):
-    trials = replay(attempts, samples, order=GATED if held else ORDER,
+def summarize(attempts, samples, waves, held=False, control=False):
+    trials = replay(attempts, samples, order=CONTROL if control else GATED if held else ORDER,
                     work_plan=PLAN, check_counts=check_counts)
     require(len(waves) == len(samples) * WAVES, "wave count")
     offset = 0
@@ -53,7 +56,7 @@ def summarize(attempts, samples, waves, held=False):
                     early += int(row["hits"] > before)
                     before = row["hits"] + row["idle"]
             offset += 1
-        trial["hits"] = hits if trial["build"] in ("pool", "pooled") else -1
+        trial["hits"] = hits if trial["build"] in ("pool", "pooled", "zero") else -1
         trial["early_waves"] = early if trial["hits"] >= 0 else -1
     return trials
 
@@ -61,10 +64,12 @@ def summarize(attempts, samples, waves, held=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--held", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--control", action="store_true")
+    mode.add_argument("--held", action="store_true")
     args = parser.parse_args()
     records = summarize(*(list(read(args.folder, name)) for name in ("attempts.csv", "samples.csv", "waves.csv")),
-                        held=args.held)
+                        held=args.held, control=args.control)
     print(*records[0])
     for row in records:
         print(*row.values())

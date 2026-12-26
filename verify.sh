@@ -261,6 +261,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll chunk-line
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll close-delimited
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll listener-stop
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-edges
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-body
   python evidence/check-request-end.py
   python evidence/check-request-end-native.py

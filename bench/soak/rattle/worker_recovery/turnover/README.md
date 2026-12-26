@@ -15,14 +15,14 @@ bodies simultaneously, that number fell to zero.
 | All eight bodies held | Ordinary | 8/8 | 0/8 | — |
 | All eight bodies held | Two idle slots | 0/8 | 0/8 | 128 |
 
-**Keep the pool experimental.** The pool build lowered observed
-peak resident memory (RSS) in all 16 pairs. The three growth misses
+**Keep the pool experimental.** Against the ordinary API the pool
+build lowered observed peak resident memory (RSS) in all 16 pairs. The three growth misses
 under normal scheduling still count. The pool build raised CPU per
 success in six pairs. These builds also differ in how they allocate
-the first vector. A comparison with the same allocation behavior and
-zero idle slots would isolate how much of the gain came from reuse.
+the first vector. The [zero-slot control](#did-reuse-itself-reduce-the-peak) kept
+that allocation behavior. Reuse alone lowered the peak in 0/8 pairs.
 
-All 96 periods returned the full 32 MiB of credit. Each quiet check
+The first 96 periods returned the full 32 MiB of credit. Each quiet check
 saw two sockets and 67 threads. Across both series all 10,368 checked
 application requests succeeded. The slowest timed GET took 45.37 ms.
 The two live commands both exited 1 because of the growth misses.
@@ -97,6 +97,44 @@ The lower absolute latencies here cannot predict normal service.
 | Process CPU, native hashes and original verdicts | [Attempts](attempts.csv) | [Attempts](held/attempts.csv) |
 | Driver and server clocks, memory and progress | [Samples](samples.csv) | [Samples](held/samples.csv) |
 | Original sockets, replacements, body ownership and reuse | [Waves](waves.csv) | [Waves](held/waves.csv) |
+
+## Did reuse itself reduce the peak?
+
+**No reduction in any of eight matched pairs.** The first comparison
+changed the allocation strategy and ownership along with reuse.
+We therefore ran another 16 starts with the same borrowing handler,
+pool lock, diagnostics and full-size allocation on a miss. We varied
+only the idle limit. With zero slots we discard every vector. With two we use
+the same binary as in the normal comparison above.
+
+| Upload sockets | Idle limit | Quiet growth % | Peak KiB | CPU µs/success | GET p99 ms | Hits |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed, keep | Zero slots | 34.2 / 34.2 | 37,648 / 37,648 | 12,262.6 / 9,044.7 | 242.56 / 21.07 | 0 / 0 |
+| Fixed, keep | Two slots | 17.1 / 4.0 | 37,652 / 37,648 | 6,984.4 / 8,515.1 | 26.29 / 15.18 | 28 / 26 |
+| Fixed, rotate | Zero slots | 1.7 / 31.3 | 33,548 / 37,644 | 5,004.1 / 7,557.7 | 10.82 / 52.15 | 0 / 0 |
+| Fixed, rotate | Two slots | 16.4 / 30.4 | 33,548 / 37,648 | 5,463.2 / 5,975.8 | 25.92 / 14.28 | 37 / 25 |
+| Chunked, keep | Zero slots | 4.4 / 48.4 | 33,548 / 29,444 | 4,487.1 / 4,391.7 | 9.63 / 7.28 | 0 / 0 |
+| Chunked, keep | Two slots | 40.1 / 5.0 | 33,548 / 29,452 | 5,758.4 / 6,426.1 | 8.71 / 18.35 | 44 / 45 |
+| Chunked, rotate | Zero slots | 16.4 / 2.3 | 33,548 / 29,448 | 5,859.8 / 5,055.5 | 16.05 / 21.99 | 0 / 0 |
+| Chunked, rotate | Two slots | 2.4 / 16.4 | 33,548 / 33,552 | 5,315.7 / 5,633.8 | 40.29 / 14.97 | 41 / 42 |
+
+The two-slot build reused 288 vectors in 576 checkouts. Peak RSS tied
+in four pairs, rose by 4–8 KiB in three and rose by 4,104 KiB in one.
+CPU per success fell in four pairs and rose in four. Worst-period
+GET p99 fell in five pairs and rose in three. Keep the 242.56 ms
+outlier. Neither build missed the peak or two-second limit. Both
+missed quiet growth on five of eight starts. The live command exited
+1 with all 5,184 application requests verified.
+
+Two observations change the decision. First, the two-slot binary
+missed growth three times in the first ordinary series and five on
+repetition. Second, the zero-slot build reached similar peaks without
+reusing a single vector. These records give no basis for adding
+the borrowing API and lock to reduce peak RSS. The next test should
+isolate allocation timing under the ordinary owning API, keeping
+cold starts, partial uploads and turnover in scope.
+
+[Control attempts](control/attempts.csv) · [Period measurements](control/samples.csv) · [Pool counters](control/waves.csv) · [Paired comparison](compare.py)
 
 ## Why eight grants do not predict eight live bodies
 
@@ -263,6 +301,8 @@ pkg=bench.soak.rattle.worker_recovery.turnover
 python -B -m unittest "$pkg.test_replay"
 python -B -m "$pkg.replay" "$dir"
 python -B -m "$pkg.replay" "$dir/held" --held
+python -B -m "$pkg.replay" "$dir/control" --control
+python -B -m "$pkg.compare" "$dir"
 python -B -m "$pkg.model"
 tmp=$(mktemp -d)
 (cd "$dir" && lean -DwarningAsError=true -o "$tmp/Reuse.olean" Reuse.lean && LEAN_PATH="$tmp" lean -DwarningAsError=true Interleaving.lean)
@@ -318,3 +358,28 @@ An initial recording stopped on the second wave because the CSV
 writer lost its stream reference. That attempt produced no completed
 period. A regression now checks the file after each successive write.
 The complete series started over with fresh processes.
+
+## Reproduce the zero-slot control
+
+Use the same ordinary-schedule two-slot executable in both comparisons.
+Build the additional adapter by changing only the idle limit after
+applying the pool patch. This keeps the borrowing API, 4 MiB allocation
+on a miss, lock, checksums and counter queries. There is no barrier.
+
+```sh
+git worktree add --detach ../turnover-zero 1f334130
+git -C ../turnover-zero apply "$PWD/$dir/../pool/pool.patch"
+sed -i 's/BodyPool::new(options.max_body_bytes, 2)/BodyPool::new(options.max_body_bytes, 0)/' ../turnover-zero/src/rattle/checks/soak.rs
+(cd ../turnover-zero/src/rattle && bazel build --lockfile_mode=error :soak)
+zero=../turnover-zero/src/rattle/bazel-bin/soak
+python -B tools/netns.py python -B -m bench.soak.rattle.worker_recovery.resident.checksum "$zero" "$pool"
+python -B tools/netns.py python -B -m "$pkg.measure" "$zero" "$pool" ../turnover-results/control --control
+python -B -m "$pkg.replay" ../turnover-results/control --control
+python -B -m "$pkg.compare" ../turnover-results
+```
+
+We reused the compiled pool library and replayed the adapter actions.
+The extra executable matched its verdict. The [comparison](compare.py)
+checks the two-slot hash across both ungated series and reconstructs
+growth verdicts from the unrounded quiet readings. Replay rejects
+a nonzero idle count or a single hit in the zero-slot build.

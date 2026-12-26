@@ -73,7 +73,7 @@ dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-line
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll field-names
 ```
 
-The modes `close-delimited` and `listener-stop` of the same program check a [reply that ends when the server closes](csharp/CloseDelimitedChecks.cs) and that a [stop ends the listener call with a cancellation](csharp/ListenerStopChecks.cs). Both came from [faults that no test noticed](../../evidence/MUTATION.md).
+The modes `close-delimited` and `listener-stop` of the same program check a [reply that ends when the server closes](csharp/CloseDelimitedChecks.cs) and that a [stop ends the listener call with a cancellation](csharp/ListenerStopChecks.cs). `response-edges` checks the [response writer at its exact limits](csharp/ResponseEdgeChecks.cs). All three came from [faults that no test noticed](../../evidence/MUTATION.md).
 
 Use the [portable server profile](../../conformance#run-just-the-public-servers) to check the same whitespace policy over sockets in all three languages. The [request-line proof](../../spec/START-LINES.md) explains why a later check can mask a change in the splitter.
 
