@@ -1,0 +1,10 @@
+method,fullopts_bytes
+RequestChunk,310
+Chunk,563
+SearchChunk,357
+OnceChunk,393
+DecodedLine,1201
+RequestSeparators,262
+ParseRequestLine,1253
+OriginalLine,150
+LiteralLine,150
