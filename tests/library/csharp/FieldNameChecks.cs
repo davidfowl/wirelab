@@ -209,6 +209,7 @@ sealed class FieldNameChecks(byte[] bytes, int width) : TestConnection(bytes, wi
 
     public static async Task Check()
     {
+        await EndpointChecks.Check();
         foreach (string[] names in new string[][] { [""], ["X A"], ["x", "X"], [new string('x', 8192)],
             Enumerable.Range(0, 100).Select(i => new string('x', 660) + i).ToArray() })
         {

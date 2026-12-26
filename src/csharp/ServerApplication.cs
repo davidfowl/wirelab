@@ -18,12 +18,52 @@ internal abstract class ServerApplication
     public virtual string? UpgradeProtocol => null;
     public HeaderProjection? Projection { get; init; }
     public IReadOnlyDictionary<string, BufferedApplication>? Paths { get; init; }
+    public Dictionary<(string Method, string Path), ServerApplication>? Endpoints { get; init; }
+    public int? BodyLimit { get; init; }
+    public EndpointSlots? Slots { get; init; }
+    protected virtual RequestBodyBudget? Budget => null;
     public virtual bool CaptureHeaders => false;
     public virtual void ObserveHeader(string name, string value) { }
     public virtual BodyHandling Prepare(in RequestHead head) => BodyHandling.Buffer;
 
     public virtual ValueTask<Stream> OpenBodyStreamAsync(Wire wire, RequestHead head) => throw new NotSupportedException();
     public virtual Task HandoffAsync(Wire wire, Stream transport) => throw new NotSupportedException();
+
+    // One grant covers buffered bytes and in-flight work through the last
+    // write. A cancelled wait can leave a callback using the grant.
+    internal readonly struct Reservation(RequestBodyBudget? budget, int bytes, EndpointSlots? slots = null)
+    {
+        internal void Release(Task? pending)
+        {
+            if (pending is null) Return();
+            else _ = ReturnAfterAsync(pending, this);
+        }
+
+        void Return()
+        {
+            budget?.Return(bytes);
+            slots?.Exit();
+        }
+
+        // Retain only the task and the grant, never the connection.
+        private static async Task ReturnAfterAsync(Task pending, Reservation grant)
+        {
+            await pending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            grant.Return();
+        }
+    }
+
+    internal Reservation Reserve(Wire wire, int bytes)
+    {
+        if (Slots == null || Slots.TryEnter())
+        {
+            if (bytes == 0 || Budget is not { } budget) return new Reservation(null, 0, Slots);
+            if (budget.TryReserve(bytes)) return new Reservation(budget, bytes, Slots);
+            Slots?.Exit();
+        }
+        wire.Settle(ExchangeOutcome.Overloaded);
+        throw new Wire.Rejection(503);
+    }
 
     public abstract Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
         BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime);
@@ -33,34 +73,7 @@ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions 
 {
     public override string? TunnelAuthority => options.TunnelAuthority;
     public override string? UpgradeProtocol => options.UpgradeProtocol;
-    private readonly RequestBodyBudget _budget = options.BodyBudget ?? new(options.MaxBufferedBodyBytes);
-
-    // The exchange owns the bytes through the last write. If cancellation
-    // stopped a wait, the application can still be using the request body.
-    internal readonly struct Reservation(RequestBodyBudget? budget, int bytes)
-    {
-        internal void Release(Task? pending)
-        {
-            if (pending is null) budget?.Return(bytes);
-            else _ = ReturnAfterAsync(pending, budget, bytes);
-        }
-
-        // Keep only the task and the refund, never the connection. Observe
-        // late faults even for an empty request with no bytes to return.
-        private static async Task ReturnAfterAsync(Task pending, RequestBodyBudget? budget, int bytes)
-        {
-            await pending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            budget?.Return(bytes);
-        }
-    }
-
-    internal Reservation Reserve(Wire wire, int bytes)
-    {
-        if (bytes == 0) return default;
-        if (_budget.TryReserve(bytes)) return new Reservation(_budget, bytes);
-        wire.Settle(ExchangeOutcome.Overloaded);
-        throw new Wire.Rejection(503);
-    }
+    protected override RequestBodyBudget Budget { get; } = options.BodyBudget ?? new(options.MaxBufferedBodyBytes);
 
     public override bool CaptureHeaders => true;
 
