@@ -1,0 +1,52 @@
+using Http11;
+
+// Exercise the real producer and its cleanup with a fresh chunked writer.
+// No envelope is written by this direct call to ProduceAsync.
+static async Task Check(int length)
+{
+    using var memory = new MemoryStream();
+    using var lifetime = new CancellationTokenSource();
+    using var wire = new Wire(memory, lifetime.Token);
+    var deadline = new ResponseDeadline(lifetime, TimeSpan.FromSeconds(10), TimeProvider.System);
+    var body = new HttpResponseBody(memory, deadline, null, true);
+    using var pool = new Rentals();
+    int calls = 0, exposed = -1;
+    var response = HttpResponse.Stream((output, _) => output.WriteAsync(length, span =>
+    {
+        calls++;
+        exposed = span.Length;
+        "abc"u8.CopyTo(span);
+        return 3;
+    }));
+
+    bool overflow = false;
+    try { await body.ProduceAsync(response, wire, lifetime); }
+    catch (ApplicationFailure ex) when (ex.InnerException is OverflowException) { overflow = true; }
+
+    pool.CheckReleased();
+    if (length == 3)
+    {
+        if (overflow || calls != 1) throw new InvalidDataException("Wrong generator count");
+        if (exposed != length) throw new InvalidDataException($"Generator saw {exposed} bytes for {length}");
+        if (!memory.ToArray().AsSpan().SequenceEqual("3\r\nabc\r\n"u8))
+            throw new InvalidDataException("Wrong generated chunk");
+    }
+    else if (!overflow || calls != 0 || memory.Length != 0 || pool.Rented != 0)
+        throw new InvalidDataException($"Expected overflow before large rental, generator or write: {length}");
+}
+
+try
+{
+    await Check(3);
+    if (args is ["production"])
+    {
+        await Check(int.MaxValue - 1);
+        await Check(int.MaxValue);
+    }
+}
+catch (InvalidDataException ex)
+{
+    Console.Error.WriteLine(ex.Message);
+    return 2;
+}
+return 0;
