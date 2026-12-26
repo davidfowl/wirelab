@@ -33,6 +33,8 @@ python -m unittest tests.server.shutdown.mixed_clock.test_load
 python -m unittest tests.server.shutdown.mixed_clock.test_contended
 python -m unittest tests.server.shutdown.mixed_clock.test_drain
 python -m unittest tests.server.shutdown.mixed_clock.test_stop_results
+python -m unittest tests.server.shutdown.reader_clock.test_replay
+lean -DwarningAsError=true tests/server/shutdown/reader_clock/Observation.lean
 python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
@@ -190,6 +192,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
   python -u tests/server/simulation/listener.py --controls
+  python -m tests.server.shutdown.reader_clock.build
   dotnet run --project tests/server/shutdown/handover -c Release
   python -u -m tests.server.shutdown.handover.process
   python -u -m tests.server.shutdown.slot_start.run Start
