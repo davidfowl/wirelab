@@ -95,7 +95,7 @@ async def receive(reader):
         return "partial" if started else "empty"
 
 
-async def client(port, rng, start, stop, counts, times, held, *, trace=None):
+async def client(port, rng, start, stop, counts, times, held, *, trace=None, delay=DELAY):
     loop = asyncio.get_running_loop()
     reader = writer = None
     done = 0
@@ -124,17 +124,18 @@ async def client(port, rng, start, stop, counts, times, held, *, trace=None):
                             attempt.update(result="refused", end=time.monotonic_ns())
                         counts["refused"] += 1
                         phase = None
-                        await asyncio.sleep(2 * DELAY)
+                        await asyncio.sleep(2 * delay)
                         continue
 
                 # The client has committed to this GET. Do not reconsider the
                 # socket if it closes during simulated outbound travel.
-                due = loop.time() + DELAY
+                due = loop.time() + delay
                 if trace is not None:
                     if fresh:
                         attempt["port"] = writer.get_extra_info("sockname")[1]
                     attempt["due"] = round(due * 1e9)
-                await asyncio.sleep(DELAY)
+                if delay:
+                    await asyncio.sleep(delay)
                 times["dispatch"].append((loop.time() - due) * 1000)
                 sent = loop.time()
                 try:
@@ -155,7 +156,8 @@ async def client(port, rng, start, stop, counts, times, held, *, trace=None):
                 # The cutoff bounds the wait for an outcome. Finish simulated
                 # return travel once the server's outcome is already known.
                 budget.reschedule(None)
-                await asyncio.sleep(DELAY)
+                if delay:
+                    await asyncio.sleep(delay)
                 now = loop.time()
                 if trace is not None:
                     attempt.update(result=outcome, end=time.monotonic_ns())
@@ -189,7 +191,7 @@ async def client(port, rng, start, stop, counts, times, held, *, trace=None):
     return done, first_ms
 
 
-async def drive(pid, port, clients, seconds, seed, *, trace=None):
+async def drive(pid, port, clients, seconds, seed, *, trace=None, delay=DELAY):
     counts = Counter()
     times = {k: [] for k in ("fresh", "reuse", "dispatch", "wire")}
     held = []
@@ -201,7 +203,8 @@ async def drive(pid, port, clients, seconds, seed, *, trace=None):
     async with asyncio.TaskGroup() as group:
         jobs = [group.create_task(client(port, random.Random(seed*1000+i), start,
                                          start+seconds, counts, times, held,
-                                         trace=trace["attempts"][i] if trace is not None else None))
+                                         trace=trace["attempts"][i] if trace is not None else None,
+                                         delay=delay))
                 for i in range(clients)]
         await asyncio.sleep(seconds / 2)
         rss = memory(pid, "smaps_rollup", "Rss")

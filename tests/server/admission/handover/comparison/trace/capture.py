@@ -10,6 +10,7 @@ import time
 from .. import run
 
 NS = 1_000_000
+DIRECT = (("direct", 9), ("direct", 16))
 CASES = (("prompt", 9), ("late", 9), ("cutoff", 9), ("mixed", 9), ("mixed", 16))
 
 
@@ -100,8 +101,10 @@ def trial(root, mode, seed, clients):
     trace = {}
     with tempfile.TemporaryFile(mode="w+") as log:
         with run.listener(root, "rattle", 8, output=log) as (pid, port):
-            if mode == "mixed":
-                trace["summary"] = asyncio.run(run.drive(pid, port, clients, 5, seed, trace=trace))
+            if mode in ("mixed", "direct"):
+                delay = 0 if mode == "direct" else run.DELAY
+                trace["summary"] = asyncio.run(run.drive(pid, port, clients, 5, seed,
+                                                         trace=trace, delay=delay))
             else:
                 trace = asyncio.run(controlled(port, mode))
         log.seek(0)
@@ -114,10 +117,13 @@ def main():
     parser.add_argument("root", type=Path, help="directory with the instrumented rattle executable")
     parser.add_argument("output", type=Path, help="new gzip JSON lines file")
     parser.add_argument("--rounds", type=int, default=2)
+    parser.add_argument("--no-app-delay", action="store_true",
+                        help="mixed workloads with no simulated travel, for externally delayed networks")
     args = parser.parse_args()
+    cases = DIRECT if args.no_app_delay else CASES
     with gzip.open(args.output, "xt") as out:
         for seed in range(1, args.rounds + 1):
-            for mode, clients in CASES:
+            for mode, clients in cases:
                 trace = trial(args.root, mode, seed, clients)
                 out.write(json.dumps(trace, separators=(",", ":")) + "\n")
                 out.flush()

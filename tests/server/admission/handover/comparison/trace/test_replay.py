@@ -101,3 +101,14 @@ class ReplayTests(unittest.TestCase):
         row["events"] = [e for e in row["events"] if e[0] != "held"]
         with self.assertRaisesRegex(ValueError, "full listener"):
             control(row, replay(row))
+
+    def test_direct_trials_are_separate(self):
+        from .replay import DIRECT, read
+        with gzip.open(Path(__file__).with_name("direct.jsonl.gz"), "rt") as stream:
+            lines = stream.readlines()
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            list(read(lines, 1))
+        results = [result for _, result in read(lines, 1, DIRECT)]
+        self.assertEqual(sum(r["reuse"] for r in results), 1195)
+        self.assertFalse(any(r["misses"] for r in results))
+        self.assertEqual([r["pending"] for r in results], [{}, {"reply": 1}])

@@ -11,7 +11,7 @@ from .capture import normalize
 
 
 class Pending(unittest.IsolatedAsyncioTestCase):
-    async def exercise(self, stage, trace, *, expired=True):
+    async def exercise(self, stage, trace, *, expired=True, delay=run.DELAY):
         now = 10.0
         budget = Mock()
         budget.expired.return_value = expired
@@ -43,7 +43,7 @@ class Pending(unittest.IsolatedAsyncioTestCase):
         counts, held = Counter(), []
         times = {name: [] for name in ("fresh", "reuse", "dispatch", "wire")}
         with patch.object(run, "asyncio", api), patch.object(run, "time", clock):
-            outcome = await run.client(0, None, 10, 11, counts, times, held, trace=trace)
+            outcome = await run.client(0, None, 10, 11, counts, times, held, trace=trace, delay=delay)
 
         self.assertEqual(outcome, (0, None))
         self.assertEqual(counts, dict(fresh=1, fresh_pending=1))
@@ -87,3 +87,8 @@ class Pending(unittest.IsolatedAsyncioTestCase):
     async def test_other_timeouts_are_not_cutoffs(self):
         with self.assertRaises(TimeoutError):
             await self.exercise("reply", [], expired=False)
+
+    async def test_direct_write_does_not_sleep(self):
+        attempts = []
+        await self.exercise("reply", attempts, delay=0)
+        self.assertEqual(attempts[0]["due"], attempts[0]["write"])

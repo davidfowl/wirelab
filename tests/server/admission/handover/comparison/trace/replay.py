@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from ..report import check
-from .capture import CASES
+from .capture import CASES, DIRECT
 
 NS = 1_000_000
 SUCCESS = {"reply", "announced"}
@@ -189,20 +189,20 @@ def control(row, result):
         raise ValueError("delayed reuse did not straddle eviction")
 
 
-def read(lines, rounds):
+def read(lines, rounds, cases=CASES):
     rows = {}
     for line in lines:
         row = json.loads(line)
         key = row["seed"], row["mode"], row["clients"]
-        if key in rows or ("summary" in row) != (row["mode"] == "mixed"):
+        if key in rows or ("summary" in row) != (row["mode"] in ("mixed", "direct")):
             raise ValueError("duplicate trial or missing/unexpected summary")
         rows[key] = row
-    expected = {(seed, mode, n) for seed in range(1, rounds+1) for mode, n in CASES}
+    expected = {(seed, mode, n) for seed in range(1, rounds+1) for mode, n in cases}
     if not rows or set(rows) != expected:
         raise ValueError("incomplete trace comparison")
     for key, row in rows.items():
         result = replay(row)
-        if row["mode"] != "mixed":
+        if "summary" not in row:
             control(row, result)
         yield key, result
 
@@ -211,7 +211,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("--rounds", type=int, default=2)
+    parser.add_argument("--no-app-delay", action="store_true", help="expect only direct workloads")
     args = parser.parse_args()
     with gzip.open(args.input, "rt") as data:
-        for key, result in read(data, args.rounds):
+        for key, result in read(data, args.rounds, DIRECT if args.no_app_delay else CASES):
             print(*key, result)
