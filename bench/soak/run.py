@@ -269,7 +269,7 @@ def quiet(pid, port, first):
 
 
 # Periods before `warm` run and are recorded, but set no baseline.
-def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic_factory=Traffic):
+def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic_factory=Traffic, settle=None):
     if name == "Rattle":
         require_native()
     with socket.create_server(("127.0.0.1", 0)) as probe:
@@ -307,7 +307,10 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic
             if resources:
                 before_settle = memory(child.pid, "status", "VmRSS")
             # C# collects here. Otherwise RSS shows when it last happened to.
-            asyncio.run(ask(port, b"/settle"))
+            if settle is None:
+                asyncio.run(ask(port, b"/settle"))
+            else:
+                settle(port, child.pid)
             small = sorted(traffic.small)
             row = {"server": name, "period": period, "served": traffic.served, "refused": traffic.refused,
                    "cut": traffic.cut, "reset": traffic.reset, "errors": len(traffic.errors),
