@@ -17,11 +17,15 @@ def prepare(root, work, trial):
     (work / "workspace.blood").write_text(
         f'Workspace {{ members: ["src/blood", "{CONSUMER}"] }}\n')
     # One patch uses zero context to avoid embedding unrelated lines.
-    # Fail before applying either patch to a different revision of the reader.
+    # Fail before applying any patch to a different revision of the reader.
     server = (work / "src/blood/server.blood").read_bytes()
     if sha256(server).hexdigest() != "85d5a28eb10fdcee71218cbc50987d5b6a19997fb7eb763cecaf0940ea14c5cc":
         raise ValueError("Use the reader from public commit 4a33f9f")
-    if trial != "before":
+    if trial in ("classified", "both"):
+        subprocess.run(["git", "apply", HERE.parent / "classification/blood/trial.patch"], cwd=work, check=True)
+        if trial == "both":
+            subprocess.run(["git", "apply", HERE.parent / "field_cost/combined.patch"], cwd=work, check=True)
+    elif trial != "before":
         subprocess.run(["git", "apply", "--unidiff-zero", HERE / (trial + ".patch")], cwd=work, check=True)
 
 

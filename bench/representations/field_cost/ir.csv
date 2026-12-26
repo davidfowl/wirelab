@@ -1,0 +1,5 @@
+build,parse_field,field_sites,parse_parts,parts_sites,trailer_extractor
+before,2,4,0,0,accepted
+classified,1,0,2,4,rejected
+helper,2,4,0,0,accepted
+both,1,0,2,4,rejected

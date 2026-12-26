@@ -22,7 +22,7 @@ CASES = {
 }
 
 
-def compare(root, mode, rounds, cycles):
+def compare(root, mode, rounds, cycles, *, builds=BUILDS):
     fields()
     run.PORT = 19703
     run.CASES["mixed"] = b""
@@ -42,7 +42,7 @@ def compare(root, mode, rounds, cycles):
                 else:
                     run.drive = drive
                 for order, index in enumerate(ORDERS[cycle % 4]):
-                    build = BUILDS[index]
+                    build = builds[index]
                     directory = "before" if build == "copy" else build
                     row = run.measure(root / directory, "blood", case, rounds)
                     assert signatures.setdefault(case, row[-1]) == row[-1]
