@@ -14,6 +14,7 @@ Each row covers one run. Read across it to compare throughput at the same load. 
 | [2026-12-26-store-1](runs/2026-12-26-store-1/trials.csv) | 1 | 2,048 | 7 | 1,841 | 3,776 | 7,967 | 16,228 | 4,336 | 12,246 | 12,223 |
 | [2026-12-26-store-4](runs/2026-12-26-store-4/trials.csv) | 4 | 2,048 | 7 | 5,011 | 18,078 | 8,073 | 9,249 | 6,776 | 23,774 | 23,030 |
 | [2026-12-26-refresh-1](runs/2026-12-26-refresh-1/trials.csv) | 1 | 2,048 | 7 | 2,431 | 2,821 | 8,411 | 15,638 | 4,360 | 12,452 | 12,474 |
+| [2026-12-26-refresh-4](runs/2026-12-26-refresh-4/trials.csv) | 4 | 2,048 | 7 | 5,832 | 11,980 | 7,795 | 12,804 | 10,453 | 23,673 | 18,518 |
 
 Values are median validated requests per second. Warmup and measured counts are totals across clients per server trial. Each latency column below is a median of trial percentiles.
 
@@ -128,3 +129,19 @@ Source [c9c125f](https://github.com/davidfowl/http11/commit/c9c125ffb9c6accdf367
 | Kestrel | 2,431 | 1,987–2,670 | 510.0 | 69.66 | 262.4 | 3,146.0 | 0/7 | 0/7 |
 
 The shared cgroup recorded 0 throttled periods across 1,190 quota periods and 0 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-26-refresh-4
+
+Source [c9c125f](https://github.com/davidfowl/http11/commit/c9c125ffb9c6accdf367bc50809ac8ed4d8b90b4) · [Metadata](runs/2026-12-26-refresh-4/manifest.json) · [Trials](runs/2026-12-26-refresh-4/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 23,673 | 8,111–31,498 | 48.4 | 2.23 | 62.1 | 1,766.4 | 3/7 | 2/7 |
+| Rattle | 18,518 | 7,650–50,984 | 50.9 | 1.29 | 74.5 | 1,346.9 | 1/7 | 2/7 |
+| nginx | 12,804 | 8,728–27,232 | 46.6 | 1.98 | 91.5 | 1,846.5 | 1/7 | 1/7 |
+| Go | 11,980 | 9,611–31,041 | 103.0 | 12.91 | 126.2 | 2,237.8 | 2/7 | 2/7 |
+| C# | 10,453 | 3,377–14,633 | 141.1 | 43.65 | 199.0 | 2,482.3 | 0/7 | 0/7 |
+| Node | 7,795 | 3,478–15,084 | 125.2 | 51.84 | 239.5 | 4,052.7 | 0/7 | 0/7 |
+| Kestrel | 5,832 | 2,081–10,650 | 270.6 | 67.65 | 380.6 | 4,660.6 | 0/7 | 0/7 |
+
+The shared cgroup recorded 2 throttled periods across 682 quota periods and 121,428 µs of throttling during this run, including warmup and other processes.
