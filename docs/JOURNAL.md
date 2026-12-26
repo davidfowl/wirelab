@@ -3177,3 +3177,17 @@ origin-form workloads with identical allocations used the new slicing
 code. They cannot tell us how much of the timing difference came from
 the shared host. We kept this change in the experiment. A useful next
 comparison keeps the original queryless path and repeats one binary.
+
+## 305 · Did Blood win?
+
+The [saved store runs](../bench/history/RESULTS.md) give different answers
+depending on client count and warmup. In the fresh one-client comparison
+nginx led. Blood and native Rattle differed by 23 GETs/s at their medians.
+With four clients Blood led by 744 GETs/s over Rattle but won only four of
+seven corresponding rounds. Rattle had a lower median p99 in both runs.
+
+We kept both new CSVs, their executable hashes and five earlier datasets.
+All seven servers used the same validated GET workload. The host was shared
+and the native Rattle build reused dependencies. The [separate PUT check](https://github.com/davidfowl/http11/issues/184)
+stopped at the C# rejection of a request chunk extension. A throughput
+sample can pass while an independent interoperability check fails.
