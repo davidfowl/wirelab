@@ -9,12 +9,15 @@ var scheduler = new ScheduleContext();
 SynchronizationContext.SetSynchronizationContext(scheduler);
 foreach (int n in new[] { 1, 7, 8, 9, 16, 17, 128 })
 foreach (bool graceful in new[] { false, true })
-foreach (string mode in new[] { "stop", "aggregate", "falseLast", "skipLast", "skipRollback" })
+foreach (string mode in new[] { "stop", "aggregate", "falseLast", "skipLast", "skipRollback", "swap" })
 {
     int lastGroup = (n - 1) / 8;
     if (lastGroup == 0 && mode is not ("stop" or "aggregate")) continue;
+    if (lastGroup < 2 && mode == "swap") continue;
     bool fail = mode is "aggregate" or "skipRollback";
     GroupLog.Gates = [];
+    GroupLog.Selected = new TaskCompletionSource<bool>[n];
+    GroupLog.Swap = mode == "swap";
     GroupLog.Results = new bool?[n];
     GroupLog.SkipLast = mode is "skipLast" or "skipRollback";
     GroupLog.FalseLast = mode == "falseLast";
@@ -37,6 +40,16 @@ foreach (string mode in new[] { "stop", "aggregate", "falseLast", "skipLast", "s
         GroupLog.Gates.Length != lastGroup + 1 || Hooks.Tasks.Count != n ||
         listener.IsCompleted || GroupLog.Results.Any(r => r.HasValue))
         throw new InvalidDataException("unexpected publication state");
+
+    // Swapping two full groups preserves every decision, cancellation
+    // result and final suffix. Check the actual awaited object as well.
+    for (int i = 0; i < n; i++)
+    {
+        int selected = Array.IndexOf(GroupLog.Gates, GroupLog.Selected[i]);
+        bool inRange = selected >= 0 && selected * 8 <= i && i < (selected + 1) * 8;
+        if (selected < 0 || inRange == (GroupLog.Swap && i < 16))
+            throw new InvalidDataException($"unexpected group for slot {i}");
+    }
 
     var random = new Random(n);
     scheduler.Drain(random);
