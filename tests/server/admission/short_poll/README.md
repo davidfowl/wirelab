@@ -75,7 +75,7 @@ resolves at 120. The short poll finds it pending and resets the timer.
 The next opportunity comes at 210 ms. Fixed polling could claim at 200.
 
 [Scripted listeners](Schedule.cs.in) advance one virtual millisecond
-at a time through 300 ms and check each admission, displacement,
+at a time through at least 300 ms (up to 400 ms) and check each admission, displacement,
 completed response and shutdown. The full 128-slot listener has the
 following last admission times and totals.
 
@@ -92,6 +92,23 @@ or a second slot aged 99 ticks also delays the short policy until 210.
 At exactly 100 ticks it admits at 110. These schedules connect the
 handwritten model to the listener through a simulated transport. They
 leave the compiler, real timers and concurrent socket behavior unproved.
+
+The reversal repeats. With two occupied slots, one waiting client
+remaining and a second eligible peer, the short watcher tries at 110,
+210, 310 ms and so on. Stock tries at 200, 300, 400 ms and so on.
+Every poll that finds the first retirement pending waits another 100 ms.
+Lean proves which poll is the earliest possible for **any** resolution
+tick. If release becomes visible on ticks 101–110, 201–210 and so on,
+short saves 90 ms. On the other ticks after 100, it costs 10 ms.
+This describes phases of exact timers. It gives no probability of either
+outcome on a real host.
+
+The [script](simulation.py) checks both listeners at nine boundaries.
+We finish the first drain after the named tick's callbacks, so completing
+at 109 makes release visible at 110. Completing one tick later changes
+the short listener's second admission from 110 to 210 while stock stays
+at 200. The script sends all 18 observed second admission times to Lean.
+The simulation assumes immediate replacement on release.
 
 The [altered builds](mutations.py) keep the expected listener schedules
 fixed. Removing the short timer fails the two-arrival burst at 110 ms.
@@ -151,10 +168,49 @@ small sample, shared CPUs and unequal work preclude a speed ranking.
 | Split / loop | Stock | 928 | 1263 | 46 | 1318 |
 | Split / loop | Short | 764 | 875 | 106 | 1249 |
 
-## Replay the two failed gates
+## Did it happen again?
+
+Another 48 launches at [3e8a2a5](https://github.com/davidfowl/wirelab/commit/3e8a2a5594ad2a6fd63fe2bd98611b0b54cf3d7d)
+used CPU 2 for clients and CPU 4 for the server. The [idle replay](integration-idle.json)
+passed. Both policies verified all 68 arrivals. Across four isolated
+arrivals stock displaced 64 peers and short displaced four. Across
+four bursts of 16 both displaced 64. Median burst verification was
+56.833 ms for stock and 129.222 ms for short. The earlier isolated
+deadline miss remains in the first capture.
+
+The [busy replay](integration-busy.json) still failed. All 32 waiters
+verified their replies. Fourteen of 16 stock waiters and 15 of 16 short
+waiters took at least a second. Stock verified all 83,968 incumbent
+GETs. Short verified 83,941, lost one and left 26 unattempted.
+
+**Why does the shared report say unknown?** The blocking driver checks
+for an empty byte string. The [event-loop driver](../drivers/event_loop.py)
+calls `readuntil` for the header. On follow-up 14, client 11 got an
+`IncompleteReadError` with zero bytes and no expected length. The
+[separate replay](loop_loss.py) checks that exact Python 3.12 diagnostic
+and the [worker history](integration-loss.json). It rejects partial
+headers and short bodies. This leaves the original failure and its
+classification intact.
+
+| Event | ms relative to the next GET attempt |
+|---|---:|
+| Client verified preceding reply | −138.520 |
+| Watcher recorded successful claim at an idle age of 107 ticks | −10.895 |
+| Worker logged read cancellation | −1.852 |
+| Worker logged receive shutdown | −0.410 |
+| Client recorded return from drain | +0.710 |
+| Client reported empty read | +7.124 |
+| Waiter accepted on the same slot | +15.475 |
+
+Lean checks that the claim interval fell between verification and the
+attempt. Python checks the slot and event ordering. The client drain
+does not timestamp delivery. This was the launch's first and only
+retirement. The follow-up timer could not have caused that selection.
+
+## Replay the captures
 
 Run in Bash from the repository root. Linux captures used cf243e9,
-Python 3.12.14 and .NET SDK 11.0.101. Both saved reports **exit 1**
+Python 3.12.14 and .NET SDK 11.0.101. Both original reports **exit 1**
 after checking their evidence. The inherited report calls the short
 arm single. The idle deadline miss and busy losses are separate failures.
 
@@ -169,6 +225,9 @@ python -B -m "$m.simulation"
 python -B -m "$m.mutations"
 python -B -m "$m.report" idle "$d/idle.json"
 python -B -m "$m.report" busy "$d/busy.json"
+python -B -m "$m.report" idle "$d/integration-idle.json"  # exits 0
+python -B -m "$m.report" busy "$d/integration-busy.json"  # exits 1
+python -B -m "$m.loop_loss" "$d/integration-busy.json" "$d/integration-loss.json"
 ```
 
 For new measurements choose two allowed CPUs, client then server. Run
@@ -183,6 +242,7 @@ for kind in idle busy; do
   echo "$kind exit $?"
 done
 python -B -m "$m.terminal" "$out/busy" > "$out/terminal.json"
+python -B -m "$m.loop_loss" "$out/busy/results.json" "$out/busy" > "$out/loss.json"
 ```
 
 The [paired harness](../batch_limit/) rebuilds each workload separately.
@@ -190,5 +250,8 @@ Only Http11.dll differs among the five hashed inputs within a pair.
 Raw replay reconstructs worker and client joins. Saved replay trusts
 extraction for omitted events and initial ownership. The terminal
 extractor only retains single-candidate peers with all 41 client replies
-and server completion logs ending by the candidate marker. Independent
-live replication remains open.
+and server completion logs ending by the candidate marker. The compact
+histories trust the extractor's client indices and
+completeness of the poll log. The supplemental loss check covers only
+a single retirement on a whole GET that handed its slot to the waiter.
+A new run can produce an empty supplement.

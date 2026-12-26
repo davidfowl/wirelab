@@ -157,3 +157,52 @@ class Capture(TestCase):
                     dict(item, events=[e for e in item["events"] if e[3] != "resume"])):
             with self.subTest(), self.assertRaises(ValueError):
                 terminal.check(data, bad)
+
+    def test_integration(self):
+        import json
+        from pathlib import Path
+        from ..batch_limit import idle
+        from . import loop_loss
+
+        here = Path(__file__).parent
+        data = json.loads((here / "integration-idle.json").read_text())
+        with redirect_stdout(StringIO()):
+            report.replay("idle", data)
+        for arm, displaced in (("stock", 16), ("short", 1)):
+            for row in data[arm]["launches"]:
+                self.assertFalse(idle.failed(row))
+                self.assertEqual(row["displaced"], max(row["count"], displaced))
+
+        data = json.loads((here / "integration-busy.json").read_text())
+        for arm, totals in (("stock", (83968, 0, 0, 0)), ("short", (83941, 1, 26, 1))):
+            report.batch.check_busy(data[arm], arm == "short")
+            rows = data[arm]["launches"]
+            self.assertEqual(tuple(sum(r[k] for r in rows) for k in
+                                   ("replies", "failed", "unattempted", "retirements")), totals)
+        item, = json.loads((here / "integration-loss.json").read_text())
+        worker = loop_loss.check(data, item)
+        self.assertEqual(worker["ticks"], 107)
+        self.assertEqual(worker["follow"] - worker["shutdown"], 409565)
+
+    def test_loop_evidence(self):
+        import json
+        from pathlib import Path
+        from . import loop_loss
+
+        here = Path(__file__).parent
+        data = json.loads((here / "integration-busy.json").read_text())
+        item, = json.loads((here / "integration-loss.json").read_text())
+        peer = item["client"]
+        for error in ("IncompleteReadError('1 bytes read on a total of undefined expected bytes')",
+                      "IncompleteReadError('0 bytes read on a total of 10 expected bytes')",
+                      "TimeoutError()"):
+            bad = dict(peer, failure=dict(peer["failure"], error=error))
+            with self.subTest(error=error), self.assertRaises(ValueError):
+                loop_loss.check(data, dict(item, client=bad))
+        for bad in (dict(item, polls=item["polls"][1:]),
+                    dict(item, events=[e for e in item["events"] if e[3] != "cancelled"]),
+                    dict(item, client=dict(peer, port=peer["port"] + 1)),
+                    dict(item, client=dict(peer, sent=peer["sent"][:-1])),
+                    dict(item, client=dict(peer, sleep=peer["sleep"][::-1]))):
+            with self.subTest(), self.assertRaises(ValueError):
+                loop_loss.check(data, bad)
