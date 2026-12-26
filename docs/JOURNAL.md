@@ -3217,3 +3217,17 @@ The rebuilt .NET 11 libraries reproduced the two original CSVs. The
 observer caught a deliberately early return. The Lean model checks the
 four measured sizes under explicit bucket assumptions. It cannot turn
 a pool event count into a process memory bound or a throughput estimate.
+
+## 308 · What did the allocator's caller ask?
+
+The .NET upload helper still passed its proof when a private build
+counted the incoming byte before copying it. With 8,192 bytes staged
+for a declared 16,385-byte upload this changed the next allocation.
+[Checking the compiled caller](../tests/server/admission/grow_call)
+caught that change and four others. All five passed the helper check.
+
+A change one level higher still passed both checks. Capping the declared
+size in Append changed ownership at 65,537 of 131,073 bytes. The new
+boundary test caught that case. Lean assumes the staged count and the
+declaration are accurate on entry to Grow. The test exercises two ways
+to split a prefix and cannot establish that assumption for every upload.
