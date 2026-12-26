@@ -301,7 +301,9 @@ sealed partial class Wire
             throw new InvalidDataException();
         payloadMode = mode;
         payloadLeft = mode == Mode.Fixed ? size : 0;
-        payloadBudget = clientBodyLimit ?? options.MaxBodyBytes;
+        // Session already set the request's bound for admission. Both
+        // buffered and streaming readers spend that same decoded allowance.
+        if (!servingRequest) payloadBudget = clientBodyLimit ?? options.MaxBodyBytes;
         if (payloadLeft < 0 || payloadLeft > payloadBudget) throw new Rejection(413);
         chunkBudget = Limits.ChunkOverhead;
         afterChunk = false;
@@ -659,7 +661,7 @@ sealed partial class Wire
         while (!draining.IsCancellationRequested && Quota.Admit(used))
         {
             bool committed = false;
-            BufferedApplication.Reservation reservation = default;
+            ServerApplication.Reservation reservation = default;
             HeaderScratch fields = default;
             try
             {
@@ -698,7 +700,8 @@ sealed partial class Wire
                 string? host = null;
                 bool close = !Quota.AllowReuse(used) || used + 1 >= options.MaxRequests || legacy;
                 var app = createApplication();
-                if (app.Paths is { } paths && paths.TryGetValue(path, out var matched)) app = matched;
+                if (app.Endpoints is { } routes && routes.TryGetValue((method, path), out var endpoint)) app = endpoint;
+                else if (app.Paths is { } paths && paths.TryGetValue(path, out var matched)) app = matched;
                 var expectations = new Expectations();
                 used = Quota.Debit(used);
                 bool capture = app.CaptureHeaders;
@@ -787,7 +790,8 @@ sealed partial class Wire
                 if (error != 0) throw new Rejection(error);
                 if (expectations.Refused) throw new Rejection(417);
                 if (connect && app.TunnelAuthority == null) throw new Rejection(501);
-                if (length > options.MaxBodyBytes) throw new Rejection(413);
+                payloadBudget = app.BodyLimit ?? options.MaxBodyBytes;
+                if (length > payloadBudget) throw new Rejection(413);
                 if (connect && target != app.TunnelAuthority) throw new Rejection(403);
                 // The last refusal, so a request with another fault keeps that answer (#135).
                 if (Misdirected(target)) throw new Rejection(421);
@@ -820,6 +824,9 @@ sealed partial class Wire
                 if (connect && !allowed) throw new InvalidDataException();
                 var head = new RequestHead(method, target, path, SelectAuthority(absolute, host),
                     close, expect, negotiation.Te, preferences.Willing, !connect && allowed ? app.UpgradeProtocol : null);
+                // An unmatched endpoint never needs an upload. End HTTP before
+                // Continue, leaving no unread content on a reusable connection.
+                if (app.Endpoints != null && (mode == Mode.Chunks || length > 0)) throw new Rejection(404);
                 var handling = app.Prepare(head);
                 if (handling == BodyHandling.Handoff)
                 {
@@ -843,9 +850,7 @@ sealed partial class Wire
                 // Keep the grant and Continue in the same protected region.
                 // A nested using here creates a second resume switch before
                 // the write, obscuring the admission cut in lean/CallerIL.lean.
-                reservation = app is BufferedApplication buffered
-                    ? buffered.Reserve(this, mode == Mode.Chunks ? options.MaxBodyBytes : Math.Max(0, length))
-                    : default;
+                reservation = app.Reserve(this, mode == Mode.Chunks ? payloadBudget : Math.Max(0, length));
                 bool buffer = handling == BodyHandling.Buffer;
                 bool hasPayload = mode == Mode.Chunks || length > 0;
                 bodyReceived = 0;

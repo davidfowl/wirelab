@@ -75,9 +75,9 @@ fn check(steps: &[Step], end: End) {
         assert!(door.enter(&|_, _| panic!("unexpected eviction"), &|| false));
         let mut reader = BufReader::new(peer);
         let mut calls = Vec::new();
-        let result = server.session(&mut reader, true, &mut |req, _| {
+        let result = server.session(&mut reader, true, super::Capture::Full, &mut |req, _, _| {
             calls.push(format!("{} {}", req.method, req.path()));
-            Response::text(200, "ok")
+            Some(Response::text(200, "ok"))
         }, None, Some((&door.slot(0), &|_, _| Ok(true))));
         door.clear(0);
         door.leave();

@@ -11,7 +11,7 @@ namespace Http11
         Completed,
         /// <summary>The server refused the request, including one truncated by the peer.</summary>
         Rejected,
-        /// <summary>No capacity for the request body. The server sent 503.</summary>
+        /// <summary>No capacity for in-flight work or buffered request bytes. The server sent 503.</summary>
         Overloaded,
         /// <summary>A handler, response producer or protocol callback failed or broke its contract.</summary>
         ApplicationFailed,

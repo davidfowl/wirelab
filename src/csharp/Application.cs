@@ -94,7 +94,14 @@ sealed partial class Wire
                 try
                 {
                     var operation = reader(request, body, token);
-                    response = operation.IsCompletedSuccessfully ? operation.Result : await operation.AsTask().WaitAsync(token);
+                    if (operation.IsCompletedSuccessfully) response = operation.Result;
+                    else
+                    {
+                        var task = operation.AsTask();
+                        PendingApplication = task;
+                        response = await task.WaitAsync(token);
+                        PendingApplication = null;
+                    }
                 }
                 finally
                 {

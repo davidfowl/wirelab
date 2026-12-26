@@ -4042,3 +4042,22 @@ result. We kept both the active clock and the process clock because
 cleanup can continue after the client sees a reply. The baseline also
 missed the memory plan. [#9](https://github.com/davidfowl/wirelab/issues/9)
 remains open. The patch is confined to the experiment.
+
+## 383 · Can the caller still send the next GET once?
+
+[The .NET 11 example](../examples/client/reuse/) replaces an observed idle
+EOF before submission. [Plain reuse failed on all three native servers](../tests/server/admission/renew/).
+The example completed the next GET and reused a quiet connection without
+a waiter. A deliberately repeated GET gave one success for two submissions.
+
+The three traced C# sends returned before the worker logged cancellation.
+When bytes were already queued, the existing worker recheck kept the GET.
+We cannot establish that ordering from client send times alone. The nine
+original losses remain open under [#4](https://github.com/davidfowl/wirelab/issues/4).
+
+## 384 · Did the process peak fall at join?
+
+[Three native Rattle samples](../tests/server/admission/qualification/#what-if-the-kernel-reports-a-smaller-high-water-mark)
+failed when Linux reported a lower VmHWM. Their original verdicts stand.
+The collector now preserves every reading and checks a separate running
+maximum. An earlier excess still fails even if later readings fall.

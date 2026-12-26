@@ -50,7 +50,7 @@ def configure(work, paths):
 ''' + marker)
 
 
-def build(root, dest, paths, native):
+def build(root, dest, paths, native, *, prepare=configure):
     dest.mkdir(parents=True, exist_ok=True)
     # Keep the checkout's relative Rattle toolchain override.
     with TemporaryDirectory(dir=root.parent) as tmp:
@@ -60,7 +60,7 @@ def build(root, dest, paths, native):
         for tree in ("examples/csharp", "examples/blood", "src/csharp", "src/blood", "src/rattle"):
             shutil.copytree(root / tree, work / tree,
                             ignore=shutil.ignore_patterns("bin", "obj", ".blood", "hello", "wire", "bazel-*"))
-        configure(work, paths)
+        prepare(work, paths)
         if not native:
             subprocess.run(["bash", "bench/representations/once/build.sh", work, dest], check=True)
             return
