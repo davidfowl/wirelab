@@ -4826,3 +4826,17 @@ workers' idle starts and recomputed their thresholds. The timing
 checks passed with the wrong worker selected. Replay now checks the
 oldest observed peer at both selections. It still cannot identify the
 socket from the worker number alone.
+
+## 435 · Rattle memory grew again with the same 64 workers
+
+In [two native captures](../bench/soak/rattle/worker_recovery/live_buffer/body_size/workers/)
+all 16 quiet memory misses appeared between the first two readings.
+During that interval 10–19 more workers handled their first request.
+A prediction of 52 KiB per additional worker left 20–24 KiB unexplained
+in the independent 4 MiB repeat and 92–100 KiB in the 4 KiB repeat.
+
+All 24 processes then grew another 24–100 KiB without any new worker
+handling a request. More workers saw their first upload. Counting those
+alone predicted the changes poorly. The measurements cannot assign
+resident pages to a worker. Keep the cold limits and measure stacks and
+allocator mappings separately.
