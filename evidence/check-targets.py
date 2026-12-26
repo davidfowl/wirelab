@@ -4,29 +4,14 @@ Each change takes one rule out of a copy of a library and must fail the test
 for that rule with the message given here. Rattle is built with rustc, so its
 runs carry no native verdict."""
 from pathlib import Path
-import shutil
-import subprocess
 import sys
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import altered
 from tests.library import targets, upgrade_required
 from tests.library.handlers import APPS
 
-RUSTC = ["rustc", "--edition=2024", "-A", "dead_code", "-A", "unused_variables", "-O"]
-BUILDS = {
-    "csharp": (["src/csharp", "tests/library/csharp"],
-               [(["dotnet", "build", "-c", "Release", "--disable-build-servers"], "tests/library/csharp")],
-               ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll"]),
-    "blood": (["src/blood", "tests/library/blood"],
-              [(["blood", "build", "-o", "checks"], "tests/library/blood")],
-              ["tests/library/blood/checks"]),
-    "rattle": (["src/rattle/src", "src/rattle/checks"],
-               [([*RUSTC, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs", "-o", "libhttp11.rlib"], "src/rattle"),
-                ([*RUSTC, "--extern", "http11=libhttp11.rlib", "checks/handler.rs", "-o", "handler"], "src/rattle")],
-               ["src/rattle/handler"]),
-}
 AUTHORITY = "absolute-form, another host: /authority gave [(200, b'a.test')]"
 FIELD = "absolute-form, another host: /host gave [(200, b'a.test')]"
 SERVED = "https target: status [200, 200]"
@@ -82,42 +67,23 @@ CHANGES = {
 }
 
 
-def run(root, name, test):
-    parts, steps, command = BUILDS[name]
-    for step, folder in steps:
-        done = subprocess.run(step, cwd=root / folder, text=True, capture_output=True, timeout=600)
-        if done.returncode:
-            raise RuntimeError(done.stdout[-2000:] + done.stderr[-2000:])
-    original = APPS[name]
-    moved = [str(root / part) if "/" in part else part for part in command]
-    assert Path(moved[-1]).is_file(), "the altered build would not be tested"
-    APPS[name] = moved, original[1]
-    try:
-        test.check(name)
-    except (AssertionError, OSError) as error:
-        return str(error) or type(error).__name__
-    finally:
-        APPS[name] = original
+def run(name, command, test):
+    with altered.swapped(APPS, name, (command, APPS[name][1])):
+        try:
+            test.check(name)
+        except (AssertionError, OSError) as error:
+            return str(error) or type(error).__name__
 
 
 for name in sys.argv[1:] or CHANGES:
-    with tempfile.TemporaryDirectory() as tmp:
-        copy = Path(tmp) / "http11"
-        for part in BUILDS[name][0]:
-            shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns("bin", "obj", ".blood"))
-        for part in ROOT.glob("Directory.*"):
-            shutil.copy(part, copy)
-        if name == "blood":
-            (copy / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
-        for test in (targets, upgrade_required):
-            error = run(copy, name, test)
-            assert error is None, f"{name}: {error}"
-        assert len(CHANGES[name]) == len(RULES)
-        for (change, (test, expected)), (file, old, new) in zip(RULES.items(), CHANGES[name]):
-            text = (copy / file).read_text()
-            assert text.count(old) == 1, f"{name}, {change}: the original text moved"
-            (copy / file).write_text(text.replace(old, new))
-            error = run(copy, name, test)
-            (copy / file).write_text(text)
-            assert error and expected in error, f"{name}, {change}: {error}"
-            print(f"{name}: caught {change}: {error[:150]}", flush=True)
+    assert len(CHANGES[name]) == len(RULES)
+    for change, command in altered.builds(name, RULES, altered.CHECKS, dict(zip(RULES, CHANGES[name]))):
+        if change is None:
+            for test in (targets, upgrade_required):
+                error = run(name, command, test)
+                assert error is None, f"{name}: {error}"
+            continue
+        test, expected = RULES[change]
+        error = run(name, command, test)
+        assert error and expected in error, f"{name}, {change}: {error}"
+        print(f"{name}: caught {change}: {error[:150]}", flush=True)

@@ -3,6 +3,7 @@
 Each case came from a published CVE in another server. All three servers must
 give the same answer, send one reply and never repeat request bytes in an
 error. See evidence/cves and spec/FRAMING.md."""
+import re
 import socket
 import sys
 import time
@@ -112,6 +113,10 @@ CASES = [
     ("a field name of one letter", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nX: 1\r\n\r\n", 200, b"Hello World!"),
     ("a field with no name", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\n: 1\r\n\r\n", 400, None),
     ("HTTP/1.0 spelled in lower case", "RFC 9112 §2.3", b"GET / http/1.0\r\n\r\n", 400, None),
+    # A major version we do not speak gets 505 and a short text that says why, the same
+    # from all three servers. No test of the public servers compared it before (#88, #124).
+    ("HTTP/2.0 gets a short text", "RFC 9110 §15.6.6", b"GET / HTTP/2.0\r\nHost: x\r\n\r\n", 505, b"HTTP/1.1 required\n"),
+    ("HEAD with HTTP/2.0", "RFC 9110 §15.6.6", b"HEAD / HTTP/2.0\r\nHost: x\r\n\r\n", 505, None),
     # A head past 100 field lines or 64 KiB gets 431 from all three servers.
     # One line past 8 KiB is a 400. Found by the public CVE test (#109).
     ("100 field lines", "RFC 6585 §5", head(lines=100), 200, b"Hello World!"),
@@ -187,7 +192,9 @@ def check_case(name, port, what, data, status, body, replies=1):
         raise AssertionError(f"{where}: no reply and no close in 5 s") from None
     took = time.monotonic() - start
     assert took < 3, f"{where}: took {took:.1f} s"
-    assert reply.count(b"HTTP/1.1 ") == replies, f"{where}: {reply.count(b'HTTP/1.1 ')} replies"
+    # Count status lines. The text of a 505 also holds "HTTP/1.1 ".
+    count = len(re.findall(rb"HTTP/1\.1 \d{3} ", reply))
+    assert count == replies, f"{where}: {count} replies"
     head, _, content = reply.partition(b"\r\n\r\n")
     got = int(head.split(b" ", 2)[1])
     assert got == status, f"{where}: status {got}, expected {status}"

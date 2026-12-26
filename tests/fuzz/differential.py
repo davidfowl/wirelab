@@ -185,7 +185,7 @@ def started(names):
     servers = [subprocess.Popen(COMMANDS[name] + [str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for name, port in ports.items()]
     try:
         for port in ports.values():
-            for _ in range(100):
+            for _ in range(300):
                 try:
                     socket.create_connection(("127.0.0.1", port), timeout=1).close()
                     break
@@ -201,7 +201,8 @@ def started(names):
             process.wait()
 
 
-def run(names, seed, cases, quiet=False):
+def run(names, seed, cases, limit=5):
+    """Compare the servers on this many inputs. Stop after `limit` differences."""
     rng = random.Random(seed)
     failures, tally = [], {"refused": 0, "split": 0}
     with started(names) as ports:
@@ -212,7 +213,7 @@ def run(names, seed, cases, quiet=False):
                 small = shrink(data, lambda trial: differs({name: ask(port, trial) for name, port in ports.items()}))
                 again = {name: ask(port, small) for name, port in ports.items()}
                 failures.append(f"case {number}: the servers disagree on {small!r}\n" + "\n".join(f"  {name}: {reply[:300]!r}" for name, reply in again.items()))
-                if len(failures) >= 5:
+                if len(failures) >= limit:
                     break
                 continue
             first = next(iter(replies.values()))
