@@ -50,7 +50,10 @@ def check_await(method, rows, raw, begin, end, try_start, selector):
     check(re.fullmatch(r'Wire\+<Session>d__\d+', owner))
     check(state == owner + '::Int32 <>1__state')
     machine = owner.split('+')[1]
-    saved = rows[begin + 33]['symbol']
+    # #269. Removing four fixture awaits puts the final write at state 8.
+    # ldc.i4.8 and ldc.i4.7 have no operand. Check those exact opcodes at
+    # the store and both dispatches, including the shorter jump distances.
+    saved = rows[begin + 32]['symbol']
     check(re.fullmatch(re.escape(owner + '::' + AWAITER) + r' <>u__\d+', saved or ''))
     register = (f'{BUILDER}::Void AwaitUnsafeOnCompleted[ValueTaskAwaiter,{machine}]'
                 f'({AWAITER} ByRef, {machine} ByRef)')
@@ -59,24 +62,23 @@ def check_await(method, rows, raw, begin, end, try_start, selector):
 
     # For the final state number the entry dispatcher skips the normal
     # request loop, then jumps directly to the reload of the saved awaiter.
-    number = raw[begin + 22]
-    resume = begin + 57
-    done = begin + 86
-    check(8 < number < 128 and method['locals'][:2] == ['System.Int32', 'Wire'])
+    resume = begin + 56
+    done = begin + 85
+    check(method['locals'][:2] == ['System.Int32', 'Wire'])
     # The commitment initializer before this dispatch can vary in length.
     # Anchor both branch targets to the same outer try. The earlier states
     # skip the selector reset and enter the try through its preceding nop.
-    dispatch = try_start - 22
+    dispatch = try_start - 20
     block(0, 'ldarg.0', ('ldfld', state), 'stloc.0', 'ldarg.0',
           ('ldfld', owner + '::Wire <>4__this'), 'stloc.1', 'ldloc.0',
-          ('ldc.i4.s', number), ('ble.un.s', [dispatch]))
-    check(block(dispatch, 'nop', 'ldloc.0', ('ldc.i4.s', number - 1), ('ble.un.s', [try_start - 1]),
-          'ldloc.0', ('ldc.i4.s', number), ('beq', [resume]),
+          'ldc.i4.8', ('ble.un.s', [dispatch]))
+    check(block(dispatch, 'nop', 'ldloc.0', 'ldc.i4.7', ('ble.un.s', [try_start - 1]),
+          'ldloc.0', 'ldc.i4.8', ('beq', [resume]),
           'ldarg.0', 'ldc.i4.0', ('stfld', selector), 'nop') == try_start)
 
     pc = block(begin, ('stloc.s', task), ('ldloca.s', task), ('call', f'{TASK}::{AWAITER} GetAwaiter()'),
                ('stloc.s', awaiter), ('ldloca.s', awaiter), ('call', f'{AWAITER}::Boolean get_IsCompleted()'),
-               ('brtrue.s', [done]), 'ldarg.0', ('ldc.i4.s', number), 'dup', 'stloc.0', ('stfld', state),
+               ('brtrue.s', [done]), 'ldarg.0', 'ldc.i4.8', 'dup', 'stloc.0', ('stfld', state),
                'ldarg.0', ('ldloc.s', awaiter), ('stfld', saved),
                'ldarg.0', ('ldflda', f'{owner}::{BUILDER} <>t__builder'),
                ('ldloca.s', awaiter), 'ldarg.0', ('call', register), ('leave', [len(raw) - 1]))
@@ -89,7 +91,7 @@ def check_await(method, rows, raw, begin, end, try_start, selector):
 
     # No alternate branch may bypass the call or enter midway through the await.
     incoming = [(pc, t) for pc, row in rows.items() for t in row['targets'] if begin <= t < end]
-    check(incoming == [(dispatch + 9, resume), (begin + 18, done)])
+    check(incoming == [(dispatch + 7, resume), (begin + 18, done)])
     check(not any(begin <= r < end for r in method['roots']))
 
 

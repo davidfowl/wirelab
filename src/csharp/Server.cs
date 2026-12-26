@@ -670,8 +670,8 @@ sealed partial class Wire
     // #264, spec/CONNECTIONS.md. Announce the end on this reply if a client
     // waits for the slot. Keep a peer whose next request is already here, an
     // upload the handler has yet to read, and a response already started.
-    bool LastReply(bool settled, bool unread, BodyHandling handling) =>
-        !settled && !unread && handling != BodyHandling.Stream && pos == end && idleSlot?.HandOver() == true;
+    bool LastReply(bool settled, bool unread) =>
+        !settled && !unread && pos == end && idleSlot?.HandOver() == true;
 
     async Task Session(CancellationTokenSource timeout, Func<ServerApplication> createApplication)
     {
@@ -830,8 +830,7 @@ sealed partial class Wire
                 if (connect || app.UpgradeProtocol != null)
                 {
                     // RFC 9110 §7.8 requires 100 before 101 when Expect is present.
-                    // Only the public handlers below consume a body before switching.
-                    // The fixture can hand off immediately, so keep its stricter gate.
+                    // Only applications that can finish the body may opt in.
                     bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
                         && app is BufferedApplication or StreamingApplication;
                     allowed = HandoffAllowed(connect, options.UpgradeMethods.Contains(method), close,
@@ -849,24 +848,7 @@ sealed partial class Wire
                 // checks but before reserving capacity or sending Continue.
                 if (app is BorrowedApplication borrowed && !borrowed.Field.Accepts(headers!.Length))
                     throw new Rejection(400);
-                var handling = app.Prepare(head);
-                if (handling == BodyHandling.Handoff)
-                {
-                    if (!allowed) throw new InvalidDataException();
-                    timeout.CancelAfter(options.HandoffTimeout);
-                    committed = true;
-                    await Write(connect ? Start(200, false) + "\r\n" :
-                        $"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: {app.UpgradeProtocol}\r\n\r\n");
-                    await app.HandoffAsync(this, transport);
-                    return;
-                }
-                if (handling == BodyHandling.EarlyFinal)
-                {
-                    timeout.CancelAfter(options.WriteTimeout);
-                    committed = true;
-                    await app.RespondAsync(this, head with { Close = true }, headers, null, [], timeout);
-                    return;
-                }
+                var (handling, sendContinue) = app.Prepare(head);
                 // Local admission policy before RFC 9110 §10.1.1 Continue. Reserve
                 // the full bound for chunks and hold through async response writes.
                 // Keep the grant and Continue in the same protected region.
@@ -888,7 +870,7 @@ sealed partial class Wire
                 }
                 // Retire the head timer even when the request body is empty.
                 timeout.CancelAfter(BodyLimit);
-                if (expect)
+                if (sendContinue)
                 {
                     // RFC 9110 §§7.8 and 10.1.1. A buffered transport can
                     // complete the write while the peer still awaits permission
@@ -900,13 +882,6 @@ sealed partial class Wire
                     CheckBodyClock();
                 }
                 using var stage = buffer && hasPayload ? new BodyBuffer() : null;
-                Stream? destination = buffer || handling == BodyHandling.Pull ? null : Stream.Null;
-                if (handling == BodyHandling.Stream)
-                {
-                    committed = true;
-                    destination = await app.OpenBodyStreamAsync(this, head);
-                }
-                using var sink = destination;
                 HttpField[] trailers;
                 try
                 {
@@ -918,7 +893,7 @@ sealed partial class Wire
                         BeginPayload(mode, Math.Max(0, length));
                         trailers = [];
                     }
-                    else trailers = await Pump(mode, Math.Max(0, length), stage, sink);
+                    else trailers = await Pump(mode, Math.Max(0, length), stage);
                 }
                 catch (EndOfStreamException ex) when (!committed)
                 {
@@ -937,13 +912,10 @@ sealed partial class Wire
                     timeout.CancelAfter(options.WriteTimeout);
                 }
                 committed = true;
-                if (LastReply(close || allowed, hasPayload && handling == BodyHandling.Pull, handling))
-                {
-                    close = true;
+                if (LastReply(close || allowed, hasPayload && handling == BodyHandling.Pull))
                     head = head with { Close = true };
-                }
                 if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;
-                if (close) return;
+                if (head.Close) return;
             }
             catch (Exception ex) when (ex is InvalidDataException or Rejection)
             {

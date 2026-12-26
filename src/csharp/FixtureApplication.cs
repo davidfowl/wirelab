@@ -16,6 +16,8 @@ internal sealed partial class FixtureApplication : ServerApplication
     DateField ius, ims;
     bool localTrace, tagged;
     int resource, routing, selected;
+    HandlerApplication? handler;
+    bool earlyFinal, drain;
 
     public override string TunnelAuthority => FixtureOptions.TunnelAuthority;
     public override string UpgradeProtocol => FixtureOptions.Protocol;
@@ -42,11 +44,17 @@ internal sealed partial class FixtureApplication : ServerApplication
         return false;
     }
 
-    public override BodyHandling Prepare(in RequestHead head)
+    public override (BodyHandling Handling, bool SendContinue) Prepare(in RequestHead head)
     {
         string path = head.Path;
         if (head.Method == "CONNECT" || head.Method == "GET" && path == FixtureOptions.HandoffPath)
-            return BodyHandling.Handoff;
+        {
+            // The fixture requires a switch on this path. Refuse an ineligible
+            // offer before 100 Continue, just as the original vectors require.
+            if (head.Method != "CONNECT" && head.UpgradeProtocol == null) throw new InvalidDataException();
+            handler = Switch;
+            return (BodyHandling.Buffer, head.Continue);
+        }
 
         resource = Resource(path);
         routing = path == "*" ? 0 : MethodTable.Step(resource, Verb(head.Method));
@@ -55,23 +63,33 @@ internal sealed partial class FixtureApplication : ServerApplication
             routing = Condition(required, excluded, tagged || path == "/authority", tagged, resource == 2, ius.Stamp, ims.Stamp);
         selected = routing == 0 && tagged && head.Method == "GET" ? ranges.Select(Health.Length) : 200;
         if (selected == 416) routing = 416;
-        if (routing is 304 or >= 400 && head.Continue) return BodyHandling.EarlyFinal;
-        if (routing != 0 || head.Method != "POST") return BodyHandling.Drain;
-        return path switch
+        if (routing is 304 or >= 400 && head.Continue)
         {
-            "/stream" => BodyHandling.Stream,
-            FixtureOptions.EchoPath or FixtureOptions.TrailerPath => BodyHandling.Buffer,
-            _ => BodyHandling.Drain
-        };
+            // RFC 9110 §10.1.1. Send the final status without granting or
+            // consuming an upload. Unread bytes rule out reuse (RFC 9112 §9.3).
+            earlyFinal = true;
+            return (BodyHandling.Pull, false);
+        }
+        if (routing == 0 && head.Method == "POST")
+        {
+            if (path is FixtureOptions.EchoPath or FixtureOptions.TrailerPath) return (BodyHandling.Buffer, head.Continue);
+            if (path == "/stream") handler = Duplex;
+        }
+        drain = handler == null;
+        return (BodyHandling.Pull, head.Continue);
     }
 
     public override async Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
         BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
     {
+        if (handler != null) return await handler.RespondAsync(wire, head, [], body, trailers, lifetime);
+        if (earlyFinal || drain)
+        {
+            if (!await wire.FinishFixtureBodyAsync(drain, lifetime)) return false;
+            if (earlyFinal) head = head with { Close = true };
+        }
         if (routing != 0)
             await MethodReply(wire, routing, resource, head.Close, tagged);
-        else if (head.Method == "POST" && head.Path == "/stream")
-            await wire.EndChunksAsync();
         else if (head.Method == "POST" && head.Path == FixtureOptions.TrailerPath)
             await TraceReply(wire, body, trailers, head.Te && head.Willing && !localTrace, head.Close);
         else

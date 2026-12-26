@@ -1,38 +1,62 @@
 using System;
-using System.IO;
+using System.Buffers;
 using System.Threading;
 using System.Threading.Tasks;
+using Http11;
 
 sealed partial class FixtureApplication
 {
-    public override async ValueTask<Stream> OpenBodyStreamAsync(Wire wire, RequestHead head)
+    // #269. Run the protocol switches and duplex echo through the same
+    // response writers and scoped channels as applications using Http11.
+    static readonly BufferedApplication Switch = new(static (request, _) =>
+        ValueTask.FromResult(request.Method == "CONNECT"
+            ? HttpResponse.AcceptTunnel(EchoChannel)
+            : HttpResponse.AcceptUpgrade(EchoChannel)), FixtureOptions.Server);
+
+    static readonly StreamingApplication Duplex = new(static (_, _, _) =>
+        ValueTask.FromResult(HttpResponse.Duplex(EchoBody)), FixtureOptions.Server);
+
+    static async ValueTask EchoChannel(ServerHandoff channel, CancellationToken token)
     {
-        await wire.Write(Wire.Start(200, head.Close) + "Transfer-Encoding: chunked\r\n\r\n");
-        return new ChunkedEcho(wire);
+        using var owner = MemoryPool<byte>.Shared.Rent(Limits.ReadBufferBytes);
+        var block = owner.Memory[..Limits.ReadBufferBytes];
+        while (await channel.ReadAsync(block) is > 0 and var count)
+            await channel.WriteAsync(block[..count]);
     }
 
-    public override Task HandoffAsync(Wire wire, Stream transport) => wire.Opaque(transport);
-
-    // Emit only payload chunks here. The terminal chunk is sent by RespondAsync
-    // after the complete request, including its trailer section, has arrived.
-    sealed class ChunkedEcho(Wire wire) : Stream
+    static async ValueTask EchoBody(HttpRequestBody input, HttpResponseBody output, CancellationToken token)
     {
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
-        {
-            token.ThrowIfCancellationRequested();
-            return wire.WriteChunkAsync(bytes);
-        }
+        using var owner = MemoryPool<byte>.Shared.Rent(Limits.ReadBufferBytes);
+        var block = owner.Memory[..Limits.ReadBufferBytes];
+        while (await input.ReadAsync(block) is > 0 and var count)
+            await output.WriteAsync(block[..count]);
+    }
+}
 
-        public override Task FlushAsync(CancellationToken token) => Task.CompletedTask;
-        public override void Flush() { }
-        public override bool CanRead => false;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
+sealed partial class Wire
+{
+    // Conditional replies and range metadata belong to the test application.
+    // Complete an ignored body with the public reader before writing them.
+    internal async ValueTask<bool> FinishFixtureBodyAsync(bool drain, CancellationTokenSource lifetime)
+    {
+        if (drain)
+        {
+            var input = new HttpRequestBody(this);
+            try
+            {
+                try { await input.DrainAsync(); }
+                finally { await input.EndAsync(this, lifetime); }
+                CheckBodyClock();
+            }
+            catch (HttpRequestBody.ReadFailure failure)
+            {
+                token.ThrowIfCancellationRequested();
+                await WriteError(failure.Status);
+                return false;
+            }
+        }
+        bodyTimer = null;
+        lifetime.CancelAfter(options.WriteTimeout);
+        return true;
     }
 }

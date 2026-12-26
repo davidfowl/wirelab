@@ -5,6 +5,8 @@ case "$1" in
   csharp)
     dotnet build examples/csharp -c Release
     dotnet build tests/library/csharp -c Release
+    dotnet run -c Release --project tests/server/fixture_boundary -- \
+      src/csharp/Http11/bin/Release/net11.0/Http11.dll
     hello=(dotnet examples/csharp/bin/Release/net11.0/Example.dll)
     checks=(dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll)
     ;;

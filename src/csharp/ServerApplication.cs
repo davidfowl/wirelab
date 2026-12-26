@@ -1,12 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Http11;
 
 // Choose a single owner of request content before issuing 100 Continue.
-internal enum BodyHandling { Buffer, Drain, Stream, EarlyFinal, Handoff, Pull }
+internal enum BodyHandling { Buffer, Pull }
 
 internal readonly record struct RequestHead(
     string Method, string Target, string Path, string Authority,
@@ -24,10 +23,8 @@ internal abstract class ServerApplication
     protected virtual RequestBodyBudget? Budget => null;
     public virtual bool CaptureHeaders => false;
     public virtual void ObserveHeader(string name, string value) { }
-    public virtual BodyHandling Prepare(in RequestHead head) => BodyHandling.Buffer;
-
-    public virtual ValueTask<Stream> OpenBodyStreamAsync(Wire wire, RequestHead head) => throw new NotSupportedException();
-    public virtual Task HandoffAsync(Wire wire, Stream transport) => throw new NotSupportedException();
+    public virtual (BodyHandling Handling, bool SendContinue) Prepare(in RequestHead head) =>
+        (BodyHandling.Buffer, head.Continue);
 
     // One grant covers buffered bytes and in-flight work through the last
     // write. A cancelled wait can leave a callback using the grant.
@@ -101,7 +98,8 @@ internal sealed class BorrowedApplication(BorrowedRequestHandler handler, Endpoi
 internal sealed class StreamingApplication(StreamingRequestHandler handler, ServerOptions options) : HandlerApplication(options)
 {
     internal readonly StreamingRequestHandler Handler = handler;
-    public override BodyHandling Prepare(in RequestHead head) => BodyHandling.Pull;
+    public override (BodyHandling Handling, bool SendContinue) Prepare(in RequestHead head) =>
+        (BodyHandling.Pull, head.Continue);
 }
 
 sealed partial class Wire
