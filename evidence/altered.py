@@ -228,7 +228,7 @@ EDITS = {
     },
     "skip no empty line before a request": {"csharp": (CS_SERVER, "                if (line.IsEmpty) line = await RequestLine(true);\n", "")},
     "accept two Authorization fields": {
-        "csharp": (CS_SERVER, "if (authorization || !OneCredential(value)) throw", "if (!OneCredential(value)) throw"),
+        "csharp": (CS_SERVER, "if (authorization || !OneCredential(value)) throw", "if (authorization && value.Length > 9999 || !OneCredential(value)) throw"),
     },
     "keep an HTTP/1.0 connection open": {"csharp": (CS_SERVER, " || used + 1 >= options.MaxRequests || legacy;", " || used + 1 >= options.MaxRequests;")},
     "send 100 Continue to HTTP/1.0": {
