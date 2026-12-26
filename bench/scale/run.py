@@ -1,0 +1,132 @@
+"""Compare large replies and many open connections, one Linux server process at a time.
+
+Usage: python -m bench.scale.run --go-origin PATH --nginx PATH > new.csv
+"""
+import argparse
+import csv
+from pathlib import Path
+import random
+import socket
+import subprocess
+import sys
+import tempfile
+
+from bench.library import memory, process_clock
+from comparison.boundary.run import PORTS, TIMEOUT, programs, receive
+from tests.interop import server
+from tests.library.consumers import request
+
+# Reply bytes, open connections, warmup and measured GETs. Four requests are in flight in every case.
+CASES = {
+    "3 B": (3, 4, 20_000, 40_000),
+    "64 KiB": (65_536, 4, 5_000, 20_000),
+    "1 MiB": (1_048_576, 4, 500, 2_000),
+    "100 open": (3, 100, 20_000, 40_000),
+    "1000 open": (3, 1_000, 20_000, 40_000),
+}
+SENDERS = 4
+PATH = "/stored-body"
+# Our servers hold one slot per open connection. A few spare slots cover a connection that is still closing.
+SPARE = 24
+# Blood refuses more than 190 workers on four CPUs. See src/blood/README.md#how-many-workers-can-i-ask-for
+BLOOD_MOST = 190 - SPARE
+# One nginx process uses one CPU. The other servers use as many as they need.
+NGINX = {"nginx": 1, "nginx x4": 4}
+
+
+def command(engine, cmd, work, connections):
+    if engine in ("C#", "Blood", "Rattle"):
+        return [*cmd, str(connections + SPARE)]
+    if engine in NGINX:
+        # Its defaults stop at 512 connections and copy files through user space.
+        config = work / "nginx.conf"
+        text = config.read_text()
+        assert text.count("events {}") == text.count("access_log off;") == 1
+        text = (text.replace("events {}", "events { worker_connections 4096; }")
+                .replace("access_log off;", "access_log off;\n    sendfile on;"))
+        if NGINX[engine] > 1:
+            assert text.count("master_process off;") == 1
+            text = text.replace("master_process off;", f"user root;\nworker_processes {NGINX[engine]};")
+        config.write_text(text)
+    return cmd
+
+
+def store(port, payload):
+    with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
+        head = f"Content-Length: {len(payload)}\r\nConnection: close\r\n".encode()
+        peer.sendall(request(b"PUT", PATH.encode(), head) + payload)
+        receive(reader, 201, b"")
+        assert reader.read(1) == b""
+
+
+def processes(pid):
+    """The server and the nginx workers it started."""
+    return [pid, *map(int, Path(f"/proc/{pid}/task/{pid}/children").read_text().split())]
+
+
+def measure(engine, cmd, load, size, connections, warmup, requests):
+    port = PORTS["nginx" if engine in NGINX else engine]
+    with server(cmd, port) as proc:
+        store(port, (bytes(range(256)) * (size // 256 + 1))[:size])
+        pids = processes(proc.pid)
+        assert len(pids) == (1 if NGINX.get(engine, 1) == 1 else 1 + NGINX[engine]), pids
+        clocks = [process_clock(pid) for pid in pids]
+        # Pss divides pages that nginx workers share, so the sum counts each page once.
+        def held_kib():
+            return sum(memory(pid, "smaps_rollup", "Pss") for pid in pids)
+
+        idle = held_kib()
+        with subprocess.Popen([load, *map(str, (port, PATH, size, connections, SENDERS, warmup, requests))],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as client:
+            assert client.stdout.readline() == "ready\n", engine
+            begin = sum(clock() for clock in clocks)
+            client.stdin.write("go\n")
+            client.stdin.flush()
+            line = client.stdout.readline()
+            spent = sum(clock() for clock in clocks) - begin
+            held = held_kib()
+            client.stdin.close()
+            assert client.wait(TIMEOUT) == 0
+        assert proc.poll() is None
+    n, wall, p50, p99, dials = line.split(",")
+    n, wall = int(n), int(wall)
+    assert n == requests and spent > 0
+    return dict(requests=n, new_connections=int(dials), rps=round(n * 1e9 / wall),
+                mib_per_s=round(n * size * 1e9 / wall / 2**20, 1), cpu_us_per_request=round(spent / n / 1000, 2),
+                p50_us=p50, p99_us=p99, idle_kib=idle, end_kib=held)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--go-origin", type=Path, required=True)
+    parser.add_argument("--nginx", type=Path, required=True)
+    parser.add_argument("--trials", type=int, default=5)
+    parser.add_argument("--case", choices=CASES, action="append")
+    args = parser.parse_args()
+    writer = None
+    with tempfile.TemporaryDirectory() as build:
+        load = str(Path(build) / "load")
+        subprocess.run(["go", "build", "-o", load, "bench/scale/main.go"], check=True)
+        for trial in range(1, args.trials + 1):
+            for case in args.case or CASES:
+                size, connections, warmup, requests = CASES[case]
+                engines = [*NGINX, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle"]
+                if connections > BLOOD_MOST:
+                    engines.remove("Blood")
+                random.Random(f"{trial} {case}").shuffle(engines)
+                for engine in engines:
+                    # A new folder gives nginx an empty store and an unchanged config each time.
+                    with tempfile.TemporaryDirectory() as folder:
+                        work = Path(folder)
+                        cmd = command(engine, programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else engine], work, connections)
+                        row = dict(case=case, trial=trial, server=engine, body_bytes=size, connections=connections,
+                                   **measure(engine, cmd, load, size, connections, warmup, requests))
+                    if writer is None:
+                        writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")
+                        writer.writeheader()
+                    writer.writerow(row)
+                    sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

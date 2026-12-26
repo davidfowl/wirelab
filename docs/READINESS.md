@@ -2,6 +2,20 @@
 
 **Current decision — no production deployment for C#, Blood or Rattle.** Each has a public listener and a [client with buffered and streaming uploads and downloads](../examples/client#download-into-a-destination). We can demonstrate specific behaviors and reproduce counterexamples to weaker specifications. None has a complete release record against a named deployment.
 
+## What still has to work under load?
+
+The [RFC audit](../evidence/RFC9112.md) counts 118 server requirements
+in its scope. Public tests cover 108. Two depend on a fixture or proof
+alone. Eight have deliberate exceptions. A reviewer still needs to
+check that those exceptions suit the deployment. Even a correct
+decision on each request leaves three questions about a running server.
+
+| Question | Evidence we have | Evidence still missing |
+| --- | --- | --- |
+| Does every client make progress? | [131,072 scheduled GETs](../bench/occupancy/) matched during short trials with and without stalled readers across three libraries and Kestrel. | At capacity, trace each client's scheduled send, actual send, handler entry, write and final read on the original socket. Count reconnects separately. A fast average can hide a client that never finishes. |
+| Does the process recover? | [Repeated native bursts](../bench/soak/rattle/worker_recovery/long_run/) returned all 32 MiB of upload credit in 96 periods. Three processes still exceeded the memory ceiling. | Measure resident memory, queues, sockets, threads and time to recover after each burst. Retain the first three periods, the full trend and the peak. A budget counter only describes the bytes the listener charged. |
+| Can we change versions under traffic? | [60 queued requests](../bench/rollout/#what-changes-when-the-supervisor-owns-the-port) reached the expected replacement. On reused connections 274 POST attempts got no reply. | Match each attempt to handler entry, application outcome and the client's reply during drain, restart and rollback. A missing reply leaves a retry decision unresolved. |
+
 ## Why each server is still experimental
 
 These are the first decisions a release reviewer needs to make. The
@@ -14,6 +28,24 @@ to the server. An **open check** still needs evidence for a specific build.
 | C# on .NET 11 | [151 of 460 shutdowns](../tests/server/shutdown/mixed_clock/CONTENTION.md) missed under varying CPU contention. 77 finished late, 71 readers got partial bodies and 3 saw reports in a different order. No trace showed an early end within the one-second grace period. | [#235](https://github.com/davidfowl/wirelab/issues/235) needs a trace for the original second writer. Later partial replies involved writer three. Correlate client reads, worker writes, cancellation and report delivery on the same connection. Repeat the original schedule under the declared CPU limit. |
 | Blood | [Three of eight saved launches](../tests/server/admission/qualification/) missed the busy-client target. A later [hosted run](https://github.com/davidfowl/wirelab/actions/runs/51930535891) passed eight of eight, including 2,624 replies and eight waiting clients. | [#4](https://github.com/davidfowl/wirelab/issues/4) requires each existing client to receive 41 checked replies and the waiter to finish. Trace client wakeup and send separately from server selection and retirement. Reproduce under the intended workload. |
 | Native Rattle | [All 14 ordinary starts](../bench/soak/rattle/worker_recovery/allocation/) exceeded 10% quiet memory growth. Both mixed starts exceeded their peak allowance. Reserving the full charge on first data still missed growth in 7 of 14 starts. | [#257](https://github.com/davidfowl/wirelab/issues/257) needs repeatable recovery with ordinary handlers. Keep cold starts and compare identical request counts. [#9](https://github.com/davidfowl/wirelab/issues/9) requires the selected build to meet the same limits under sustained load. |
+
+**How far can we scale the connection count?** The [four-CPU
+comparison](../bench/scale/) kept 1,000 connections open with only
+four requests in flight. Four nginx workers used 9 MiB after the last
+request, Rattle used 56 MiB, C# used 85 MiB and Kestrel used 112 MiB.
+The Blood runtime [allows at most 190 workers on four CPUs](../src/blood/README.md#how-many-workers-can-i-ask-for),
+and each connection occupies one. A 1,000-connection deployment on
+that machine would need a different design or more processes. These
+one-second trials used raised slot counts. They leave sustained
+traffic and slow readers open.
+
+**What improved under contention?** In the [C# handover experiment](../tests/server/admission/handover/),
+160 clients competed for 128 slots. Announcing closure on the last
+reply reduced unanswered GETs from 109 to zero across four runs per
+build. The worst wait fell from about 2.2 seconds to one second, while
+the median rose from about 120 to 675 ms. Keep both wait times. This
+test lets clients reconnect after a warning. The busy-client check
+requires the original connection to survive.
 
 **Can a server keep serving requests and still fail recovery?** In
 [12 native Rattle periods](../bench/soak/rattle/worker_recovery/allocation/extra/),
@@ -58,6 +90,25 @@ quiet RSS grew 29.6% over the first three rounds. The same 10% limit
 passed when comparing the maxima of the two six-round halves at +2.5%.
 RSS rose every round. Keep the early increase and absolute peak alongside
 the longer trend. A short run cannot establish a leak or stable memory.
+
+**Did the ordinary server settle after more work?** In [eight native
+Rattle starts](../bench/soak/rattle/worker_recovery/long_run/) each
+process completed 36 upload waves. Six still gained resident memory
+in the last period. All eight missed early growth, five missed growth
+over the full window and three exceeded the absolute peak allowance.
+One stayed at 64,804 KiB for two readings, then crossed its limit in
+period 12. All 96 quiet readings showed full credit and the same socket
+and thread counts. The rise was in anonymous memory. Those measurements
+leave the amount of reusable allocator storage unknown.
+
+**Can an optimization pass every final comparison and still lose?**
+In [eight native Rattle pairs](../bench/soak/rattle/worker_recovery/targeted/),
+cleanup after a full buffered body lowered the last quiet reading in
+every pair. With rotating upload connections, all four experimental
+peaks exceeded the allowance. One reached 106.6 MiB against 65.5 MiB.
+All 20,736 counted responses in the complete long runs succeeded.
+An earlier ordinary run stopped at EOF before a GET response head.
+The cause is open. We kept the library unchanged.
 
 **Can the server with the higher memory reading pass?** In two
 [matched starts](../bench/soak/rattle/worker_recovery/allocation/bounded/#why-can-a-higher-final-reading-pass),
@@ -158,9 +209,9 @@ The [public API comparison](../comparison/PARITY.md) distinguishes mandatory beh
 | Decision | Evidence today | What closes the gap |
 | --- | --- | --- |
 | Protocol and public API | [Applications](../examples) exercise concurrent buffered handlers. All three also offer [streaming request input](../spec/REQUEST-END.md). All three support [streaming responses](../spec/OUTBOUND.md#can-a-failed-writer-recover). All three [public clients](../examples/client) support CONNECT and single-layer Upgrade. The [.NET](../src/csharp/Http11#accepting-a-protocol-switch), [Blood](../src/blood#accepting-a-protocol-switch) and [native Rattle](../src/rattle#accepting-a-protocol-switch) servers support scoped protocol callbacks. | Demonstrate supported modes through the public interfaces, including cancellation and ownership. Record the disposition of every applicable RFC obligation and verify safe handling of unsupported modes. |
-| Message boundaries and security | [24 historical cases](../evidence/CASES.md) are mapped to decisions. None has an end-to-end prevention proof. In the [CVE matrix](../evidence/CVE-MATRIX.md) 48 of the 54 server cells pass on the public servers and none fails. The other six are two byte-range records the examples cannot show. A [differential fuzzer](../tests/fuzz/README.md) compares the three servers with each other, and [Go's and nginx's own tests](../comparison/replay/RESULTS.md) are replayed with the same answer from all three on every case. Request framing takes the strict reading where a reference server has one: one `Transfer-Encoding` line, no chunk extension, no repeated length, no empty host label ([rules](../spec/FRAMING.md#what-about-values-that-almost-parse)). Altered builds for those rules are mostly C# only ([#124](https://github.com/davidfowl/wirelab/issues/124)), the clients are not fuzzed ([#123](https://github.com/davidfowl/wirelab/issues/123)), and no sentence-level RFC audit exists yet ([#126](https://github.com/davidfowl/wirelab/issues/126)). | Review applicability and the [trusted components](../evidence/TRUST.md). Tie critical properties to the shipped readers and writers. Resolve every unexplained framing, suffix, reuse or cross-request disagreement. Review the specification and implementation independently. |
+| Message boundaries and security | [24 historical cases](../evidence/CASES.md) are mapped to decisions. None has an end-to-end prevention proof. In the [CVE matrix](../evidence/CVE-MATRIX.md) 48 of the 54 server cells pass on the public servers and none fails. The other six are two byte-range records the examples cannot show. A [differential fuzzer](../tests/fuzz/README.md) compares the three servers with each other, and [Go's and nginx's own tests](../comparison/replay/RESULTS.md) are replayed with the same answer from all three on every case. Request framing takes the strict reading where a reference server has one: one `Transfer-Encoding` line, no chunk extension, no repeated length, no empty host label ([rules](../spec/FRAMING.md#what-about-values-that-almost-parse)). Altered builds for those rules are mostly C# only ([#124](https://github.com/davidfowl/wirelab/issues/124)), [client comparisons](../tests/fuzz/README.md#what-it-compares-in-a-client) include altered Rattle builds compiled with rustc, and the [sentence-level audit](../evidence/RFC9112.md) records the scope and exceptions. | Review applicability and the [trusted components](../evidence/TRUST.md). Tie critical properties to the shipped readers and writers. Resolve every unexplained framing, suffix, reuse or cross-request disagreement. Review the specification and implementation independently. |
 | Interoperability | [All nine pairs through nginx CONNECT](../comparison/connect) completed three inner exchanges with explicit compatibility enabled. [Nine client/server pairs through nginx and Go](../comparison/upgrade) completed a counted echo after Upgrade. [Seven local servers](../comparison/boundary) exercise shared scenarios. The native fixtures replay responses. [Nine public pairs](../tests/library#client-and-server-pairs) each complete five sequential exchanges and a separate Expect echo followed by GET. | Run all nine native client/server pairings and the comparison matrix on the candidate. Record permitted differences and unobservable outcomes. Account for any intermediary in the intended deployment. |
-| Resource bounds and progress | [Idle and paused uploads](../spec/CONNECTIONS.md) leave a free slot usable. When idle clients hold every slot, all three servers [close the longest idle](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) for a waiting client. Clients that started a request still keep theirs. All three have [optional per-address limits](../spec/CONNECTIONS.md#can-one-address-take-all-the-slots), disabled by default. Separate listener generations count independently. The [C# timeline](../spec/CONNECTIONS.md#where-did-the-second-go) separates three causes of a missed target. The original run lacks that trace. Investigate [EOF after a busy-client reply](https://github.com/davidfowl/wirelab/issues/115). The [four-client queue](../bench/RECOVERY.md) recovers with one slot available, including after a slow reader and paused uploads occupy the others. | Establish a workload and budget before running it. Demonstrate bounded queues, buffers and descriptors, useful progress for competing clients, predictable overload and recovery after the load falls. Measure mixed, sustained traffic and slow readers and writers. |
+| Resource bounds and progress | [Idle and paused uploads](../spec/CONNECTIONS.md) leave a free slot usable. Under pressure [C# can announce closure on a reply first](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). When idle clients hold every slot, all three servers [close the longest idle](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) for a waiting client. Clients that started a request still keep theirs. All three have [optional per-address limits](../spec/CONNECTIONS.md#can-one-address-take-all-the-slots), disabled by default. Separate listener generations count independently. The [C# timeline](../spec/CONNECTIONS.md#where-did-the-second-go) separates three causes of a missed target. The original run lacks that trace. Investigate [EOF after a busy-client reply](https://github.com/davidfowl/wirelab/issues/115). The [four-client queue](../bench/RECOVERY.md) recovers with one slot available, including after a slow reader and paused uploads occupy the others. | Establish a workload and budget before running it. Demonstrate bounded queues, buffers and descriptors, useful progress for competing clients, predictable overload and recovery after the load falls. Measure mixed, sustained traffic and slow readers and writers. |
 | Operations | Per-phase deadlines and [connection teardown](../spec/TEARDOWN.md) are exercised. Each public listener passed [24 shutdown and restart schedules](../spec/SHUTDOWN.md), including [three concurrent uploads](../spec/READER-DEADLINES.md) and three simultaneous pending writes with [independent client progress](../spec/SHUTDOWN.md#can-the-second-client-finish-first). All three support [supervisor-owned listeners](../spec/ACTIVATION.md). A [standby preserving the listener](../tests/library/activation/failover) saved both queued clients in 32 controlled handovers after the supervisor exited between workers. All three completed [20 development version swaps](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) on an inherited listener. No new connection failed. Some requests on reused connections still went unanswered. [C#](../src/csharp/Http11/README.md#counting-how-exchanges-end), [Blood](../src/blood/README.md#counting-how-exchanges-end) and [Rattle](../src/rattle/README.md#counting-how-exchanges-end) distinguish timeout, overload, application failure and rejection in [loopback tests](../tests/library/README.md#how-did-each-exchange-end). | Qualify the release pair under sustained load, including backlog exhaustion, cancellation races, uncooperative handlers and supervisor failure. Record client scheduling alongside [mixed shutdown](../spec/SHUTDOWN.md#can-the-client-run-often-enough-to-finish-two-reads). Seven short replies followed full grace under client CPU competition. The historical miss lacks timing. Check the outcome counts under sustained load. The [follow-up GET traces](../tests/library/README.md#why-did-the-next-get-have-no-reply) distinguish failure modes. The original run lacks timestamps. The [upload check](../tests/library/rattle/README.md#which-upload-operation-failed) now records the first error. The historical run lacks that trace. Investigate [slot pressure](https://github.com/davidfowl/wirelab/issues/103). |
 | Reproducibility | The [build history](#which-revision-did-we-test) spans several revisions and some checks reuse dependencies. | Rebuild on clean machines from pinned sources, identify the exact native artifacts, run the complete evidence suite on those artifacts and explain any difference in outputs. Record independent review and residual risk. |
 
@@ -180,9 +231,36 @@ The [closing 101 experiment](../spec/CONNECT.md#where-can-a-wrong-decision-hide)
 
 The [wire report](../conformance#replay-a-project-in-ci) records each adapter command, the observer and vector hashes, completed schedules, failures and untested cases. Keep the public library and direct fixture rows separate. Archive the candidate revision and binary hashes with the report. The native verification script writes the report to `../scratch/http11-coverage.json`. Lean assumptions, native compiler verdicts and TLC bounds need separate review.
 
-For the next qualification run, record the CPU and memory limits, descriptor ceiling, connection and request mix, body sizes, target load and duration. Set numerical budgets for p99 latency, throughput, error rate, peak RSS, queue size and recovery time **before** taking measurements. Exercise one below, at and above the configured connection limit. Hold some clients open while new clients compete, then release capacity and check completion and resource recovery. Repeat during shutdown. A stall, corrupted response or leaked request data fails the run even if aggregate throughput looks good.
+### How to qualify one deployment
 
-The project has no agreed deployment envelope yet. The current numbers are observations. A claim of being fastest needs matched hardware, workloads, correctness checks and uncertainty across repeated trials. A claim of superior security needs a defined comparison and threat model. Neither follows from a production release.
+1. **Freeze the candidate and the workload.** Record native hashes for
+   the deployed and rollback builds. Name the network path, intermediary,
+   CPU and memory limits, worker and descriptor ceilings, traffic mix,
+   upload sizes, arrival rate, duration and repetitions. Set numerical
+   budgets for throughput, p99, CPU and allocation per checked response,
+   peak RSS, queueing, errors and recovery time before starting.
+2. **Keep offering work.** Use a separate load generator. Run below,
+   at and above capacity, with slow uploads, stalled readers and fresh
+   arrivals alongside reused connections. Report scheduled, attempted,
+   admitted, refused, completed and unanswered work. Keep generator
+   lateness separate from server time and retain the slowest client.
+3. **Remove load and repeat.** Check that all credit returns, queues
+   drain and resources recover within the budget. Repeat while draining
+   and rolling back. Include cancellation, shutdown and clean process
+   exit. Keep traces of every incomplete run alongside the next attempt.
+4. **Decide on that build.** Reject any wrong response, unexplained
+   stall or cross-request data. A missed budget fails the run. Missing
+   evidence keeps the decision open. Attach the [record](#what-goes-in-a-release-record)
+   and an independent review to the [tracker](https://github.com/davidfowl/wirelab/issues/1).
+
+The [current loopback checks](../bench/soak/#workload) are useful
+early warnings. Each steady client must make progress and the slowest
+small GET must finish within two seconds. Native Rattle's measured
+peak allowance is startup plus 64 MiB. Its quiet RSS may grow by at
+most 10% between windows. The project still needs deployment-specific
+targets. A claim of being fastest needs matched hardware, workloads,
+correctness checks and uncertainty across repeated trials. A claim of
+superior security needs a defined comparison and threat model.
 
 ## Evidence by implementation
 

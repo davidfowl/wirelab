@@ -4305,7 +4305,46 @@ We gave every rule for a client in the two HTTP/1.1 RFCs [a row of its own](../e
 
 Nobody had written a connection pool either. [All three libraries have one now](../spec/CLIENT-POOL.md), with one shared test ([#266](https://github.com/davidfowl/wirelab/issues/266)). A request that may have reached the peer is never sent again. Review found one real bug: the Rattle pool kept a new connection whose first request had been refused locally, and later reused it without a look. 34 deliberately broken pools must each fail the test.
 
-## 402 · Can Blood and Rattle ask someone to leave politely too?
+## 402 · When can we stop watching memory?
+
+The ordinary Rattle server finished 36 waves of uploads per process.
+Every quiet reading showed all 32 MiB of credit available. All twenty
+steady clients progressed. [Six of eight processes](../bench/soak/rattle/worker_recovery/long_run/)
+still gained resident memory in the final period.
+
+One process sat at 64,804 KiB through periods 10 and 11. In period 12
+it jumped to 68,132 KiB and crossed its limit. Every extra resident page
+we observed in the quiet snapshots was anonymous. That category includes
+memory the allocator could reuse. We cannot tell how many live objects
+were behind it.
+
+[Lean](../bench/soak/rattle/worker_recovery/long_run/Recovery.lean)
+verified both growth decisions from the saved readings. It also showed
+why a longer wait alone cannot settle the question. The same history
+can precede a constant level or repeated jumps within a fixed ceiling.
+We need a reason in the implementation for memory to stop growing.
+
+## 403 · Can all eight final readings improve and the change still lose?
+
+[Yes](../bench/soak/rattle/worker_recovery/targeted/). We asked each
+native Rattle worker to release unused allocator pages when a connection
+that delivered a full buffered request retired. Lean checked the
+one-call rule. A separate native build confirmed the counts for nine
+examples. Neither establishes how many pages the process returns.
+
+In eight matched pairs, the experimental server always held less
+resident memory at the last quiet reading. But replacing the upload
+sockets between waves pushed all four experimental peaks over budget.
+One process looked stable for six periods before its quiet reading
+rose from 4.1 to 55.5 MiB. A rule about the end of a connection needs
+a workload that varies how often connections end.
+
+We left the library unchanged. Keep both growth windows, the peak and
+the [interrupted ordinary run](../bench/soak/rattle/worker_recovery/targeted/interrupted/).
+Its client saw EOF while waiting for a GET response. The completed
+repeat cannot tell us why.
+
+## 404 · Can Blood and Rattle ask someone to leave politely too?
 
 Yes, and both needed more than a copy of the [C# rule](#392--can-a-full-server-ask-someone-to-leave-politely). With 10 ms of delay each way and 8 slots, twelve short runs of the old builds [lost 18 requests in Blood and 8 in Rattle](../tests/server/admission/handover/README.md#blood-and-rattle-8-slots). The new builds lost none, and the longest wait fell from 3.4 s to 0.6 s ([#268](https://github.com/davidfowl/wirelab/issues/268)).
 

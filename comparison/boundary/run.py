@@ -59,6 +59,17 @@ def check_origin(engine, port, index, fields, first, last, expect_note):
         assert result == (200, PAYLOAD), result
 
 
+def check_refused(port, fields, body):
+    # Our servers refuse every chunk extension and must not store the body. See spec/NOT-SUPPORTED.md.
+    item = b"/refused HTTP/1.1\r\nHost: example.org\r\n"
+    for method, framing, content, status in ((b"PUT ", fields, body, 400), (b"GET ", b"Connection: close\r\n", b"", 404)):
+        with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer, peer.makefile("rb") as reader:
+            peer.sendall(method + item + framing + b"\r\n" + content)
+            fields_out = read_head(reader, status)
+            assert fields_out.get("Connection") == "close", fields_out.items()
+            reader.read()
+
+
 def read_head(reader, status, *, last_field=None):
     # Keep one buffered stream across all responses. HTTPResponse.begin()
     # would silently skip 100, which is one of the observations here.
@@ -422,7 +433,10 @@ def main():
             with server(command, port):
                 for index, (case, *parts) in enumerate(cases):
                     try:
-                        check_origin(engine, port, index, *parts)
+                        if case == "extension" and engine in LIBRARIES:
+                            check_refused(port, parts[0], parts[1])
+                        else:
+                            check_origin(engine, port, index, *parts)
                     except Exception as error:
                         raise RuntimeError(f"{engine} failed {case}") from error
                 check_pipeline(engine, port)
@@ -448,7 +462,7 @@ def main():
                 replay_fields(engine, links, TIMEOUT)
                 replay_sections(engine, sections, TIMEOUT)
             note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
-            print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
+            print(engine, len(cases) - (engine in LIBRARIES), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
 
 
 if __name__ == "__main__":

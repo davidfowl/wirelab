@@ -30,6 +30,8 @@ These experiments answer different questions. Use the [seven-server comparison](
 
 [Native Rattle writes](rattle) compares three streaming modes before and after batching each chunk. A separate Linux trace counts the sends and timeout updates.
 
+[Our clients beside HttpClient, Go and hyper](clients) measures CPU per request on one connection.
+
 [Client proxy traffic](csharp/forward) compares .NET 11 allocations, CPU time, elapsed time and peak RSS against SocketsHttpHandler.
 
 Start with the [seven-server comparison with one and four clients](servers) and [how we measure CPU, memory and latency](LIBRARY.md). That comparison uses the application libraries. The experiments below use the standalone protocol fixtures.
@@ -47,6 +49,8 @@ The [.NET 11 allocation study](csharp) separates request reading, handler execut
 [The .NET 11 writer investigation](csharp/writer_cost) separates library changes, handler allocations and socket scheduling with an identical-binary control.
 
 [Streaming three bytes](STREAMING.md) measures server CPU and RSS for fixed, chunked and trailer-bearing response producers across the three public libraries.
+
+[Large replies and many connections](scale) compare our servers with nginx, Go, Node and Kestrel at 1 MiB and at 1,000 open connections.
 
 [Thread pool settings](csharp/threadpool) explain most of the CPU that C# uses beyond Go, and what two runtime settings change.
 
