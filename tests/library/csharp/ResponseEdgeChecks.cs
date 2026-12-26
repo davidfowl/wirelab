@@ -14,6 +14,12 @@ static class ResponseEdgeChecks
     sealed class Peer(string input) : TestConnection(Encoding.ASCII.GetBytes(input))
     {
         public string Output => Encoding.ASCII.GetString(output.WrittenSpan);
+        public Action? Flushing;
+        public override Task FlushAsync(CancellationToken token)
+        {
+            Flushing?.Invoke();
+            return Task.CompletedTask;
+        }
     }
 
     static void Require(bool condition, string message)
@@ -103,10 +109,10 @@ static class ResponseEdgeChecks
         }
     }
 
-    // No timer fires in these runs, as when the machine is busy. Only the
-    // clock checks can see that the time is up.
     static async Task Clocks()
     {
+        // No timer fires in the first runs, as when the machine is busy. Only the
+        // clock checks can see that the time is up.
         TimeSpan body = TimeSpan.FromSeconds(10), write = TimeSpan.FromSeconds(8), used = TimeSpan.FromSeconds(5);
         foreach (bool late in new[] { false, true })
         {
@@ -142,6 +148,55 @@ static class ResponseEdgeChecks
             await Finish(serving, late);
             Require(other.Output.StartsWith("HTTP/1.1 200 ") != late && other.Output == "" == late,
                 $"reply {(late ? "at" : "before")} the handler deadline: {other.Output}");
+        }
+
+        // The time runs out inside a flush. Application code must not run after it.
+        // The last flush comes after every byte of the reply, so there the
+        // connection reports a late reply instead of serving another request.
+        foreach (int slow in new[] { 0, 1, 2 })
+        {
+            var clock = new ManualClock { HoldTimers = true };
+            var options = new ServerOptions { TimeProvider = clock, WriteTimeout = write };
+            using var peer = new Peer(Upload);
+            int flushes = 0, calls = 0;
+            peer.Flushing = () => { if (++flushes == slow) clock.Advance(write); };
+            bool finished = true;
+            try
+            {
+                await HttpServer.ServeConnectionAsync(peer, options, (_, _, _) => ValueTask.FromResult(
+                    HttpResponse.Duplex(async (input, _, _) => { calls++; await input.DrainAsync(); })));
+            }
+            catch (OperationCanceledException) { finished = false; }
+            Require(calls == (slow == 1 ? 0 : 1) && finished == (slow == 0), $"duplex flush {slow} past the deadline: {calls} calls, finished {finished}");
+
+            if (slow == 2) continue;
+            clock = new ManualClock { HoldTimers = true };
+            options = new ServerOptions { TimeProvider = clock, WriteTimeout = write };
+            using var hinted = new Peer(Get);
+            hinted.Flushing = () => clock.Advance(slow == 1 ? write : TimeSpan.Zero);
+            calls = 0;
+            await Finish(HttpServer.ServeConnectionAsync(hinted, options, (_, _) => ValueTask.FromResult(
+                HttpResponse.EarlyHints("a", _ => { calls++; return ValueTask.FromResult(new HttpResponse(200)); }))), slow == 1);
+            Require(calls == 1 - slow, $"flush of a 103 {(slow == 1 ? "past" : "before")} the deadline: {calls} calls");
+        }
+
+        // The timers run here. A borrowed handler is synchronous, so its limit
+        // can only withhold the reply once it returns.
+        foreach (bool late in new[] { false, true })
+        {
+            var clock = new ManualClock();
+            var plan = new EndpointPlan(new() { TimeProvider = clock, HandlerTimeout = used, WriteTimeout = body },
+            [
+                Endpoint.Borrowed("GET", "/", EndpointField.None, _ =>
+                {
+                    clock.Advance(used - TimeSpan.FromTicks(late ? 0 : 1));
+                    return new HttpResponse(200);
+                })
+            ]);
+            using var peer = new Peer(Get);
+            await Finish(plan.ServeConnectionAsync(peer), late);
+            Require(peer.Output.StartsWith("HTTP/1.1 200 ") != late && peer.Output == "" == late,
+                $"borrowed handler {(late ? "at" : "before")} its deadline: {peer.Output}");
         }
 
         static async Task Finish(Task serving, bool late)

@@ -2,18 +2,19 @@
 
 `python evidence/mutate.py FILE` changes one small thing in a C# source file, builds, and runs the tests. It repeats for every fault it can make: a flipped comparison, `&&` for `||`, a number raised by one, `true` for `false`, a removed call, a removed `throw`. A fault that no test notices is a missing test, or code that does nothing.
 
-This is [#89](https://github.com/davidfowl/wirelab/issues/89). `Server.cs` and `HttpRequestBody.cs` are done, and every survivor has a reason. **`Application.cs` is not finished.**
+This is [#89](https://github.com/davidfowl/wirelab/issues/89). It covers `Server.cs`, `HttpRequestBody.cs` and `Application.cs`, which hold the connection loop, the request body and the response writer. Every survivor in them has a reason. The other C# files have not been tried.
 
 We also [remove named rules by hand](#altered-builds-in-three-languages), in C#, Blood and Rattle.
 
 ## Results
 
-Run on 26 December 2026 on the C# source at [817c5c1](https://github.com/davidfowl/wirelab/tree/817c5c151105d0c7b69832fb8fc608558b0a1f0b/src/csharp). Line numbers in the reports refer to that commit. The source has changed since, so this says nothing about newer lines.
+Run on 26 December 2026. `Server.cs` and `HttpRequestBody.cs` are the source at [817c5c1](https://github.com/davidfowl/wirelab/tree/817c5c151105d0c7b69832fb8fc608558b0a1f0b/src/csharp), and `Application.cs` is the source at [5884d05](https://github.com/davidfowl/wirelab/tree/5884d0579a7fc6e4da0b1f078a3055500c4904d8/src/csharp). Line numbers in the reports refer to those commits, and lines added later were not tried. Rows for lines of `Application.cs` that did not change between the two commits were kept from a run on the older one.
 
 | File | Faults | Did not compile | Caught | Survived | Rows |
 |---|---:|---:|---:|---:|---|
 | `src/csharp/Server.cs` | 440 | 19 | 343 | 78 | [stage 1](mutation/server-socket-free.csv), [stage 2](mutation/server-sockets.csv), [stage 3](mutation/server-slow.csv), [survivors](mutation/server-survivors.csv) |
 | `src/csharp/HttpRequestBody.cs` | 19 | 5 | 14 | 0 | [stage 1](mutation/request-body-socket-free.csv) |
+| `src/csharp/Application.cs` | 265 | 15 | 242 | 8 | [stage 1](mutation/application-socket-free.csv), [stage 2](mutation/application-sockets.csv), [survivors](mutation/application-survivors.csv) |
 
 | Stage for `Server.cs` | Tried | Caught |
 |---|---:|---:|
@@ -23,11 +24,13 @@ Run on 26 December 2026 on the C# source at [817c5c1](https://github.com/davidfo
 
 In stage 1 the simulation caught 130 of the 232. In stage 2 [framing_edges.py](../tests/library/framing_edges.py) caught 76 of the 102. Stage 3 takes two to three minutes for each survivor. It ran on 30 of the 87 left after stage 2. For the other 57 we relied on reading the code.
 
-A failure counts only if it repeats and an unchanged copy then passes the same check twice. A check that runs out of time gets a third run with three times the limit. One fault was caught only that way in each file, and the report says "(hung)". Both make a loop that never ends.
+In `Application.cs` stage 1 caught 183 faults and stage 2 caught 59. Stage 3 was not run on the last 8.
 
-## Why 78 faults survive
+A failure counts only if it repeats and an unchanged copy then passes the same check twice. A check that runs out of time gets a third run with three times the limit. One fault in `Server.cs` and one in `HttpRequestBody.cs` were caught only that way, and the report says "(hung)". Both make a loop that never ends.
 
-Each row of [server-survivors.csv](mutation/server-survivors.csv) has a verdict and a reason. The verdicts come from reading the code. No proof backs them.
+## Why 86 faults survive
+
+Each row of [server-survivors.csv](mutation/server-survivors.csv) and [application-survivors.csv](mutation/application-survivors.csv) has a verdict and a reason. The verdicts come from reading the code. No proof backs them. All 8 in `Application.cs` behave the same. These are the 78 in `Server.cs`:
 
 | Verdict | Faults | Meaning |
 |---|---:|---|
@@ -51,6 +54,12 @@ The ten fixture rows are paths in the shipped library that only our tests use: a
 | A request line past the limit gets the wrong status when it also has a bad byte | Edges |
 | A method with no target | Edges |
 | One `Proxy-Authorization` field, or two blanks around a parameter, is refused | Edges |
+| A duplex reply with a 204, 205, 304 or 600 | [response-edges](../tests/library/csharp/ResponseEdgeChecks.cs) |
+| The connection stays open after a refused `CONNECT` | response-edges |
+| A 103 with exactly 100 fields or 65,536 bytes is refused | response-edges |
+| A trailer named `x-` is accepted, or one of two trailers is declared twice | response-edges |
+| A duplex reply outlives the upload deadline, or a late reply still leaves | response-edges |
+| A borrowed handler has no time limit of its own | response-edges |
 
 "Edges" is [framing_edges.py](../tests/library/framing_edges.py). It runs on all three servers, and they agreed on every new case. None of the new checks found a bug in a server.
 
@@ -123,7 +132,6 @@ On 26 December 2026, on four CPUs shared with other work, they took 229 s, 142 s
 
 ## Not done
 
-- `Application.cs`. [Its report](mutation/application-socket-free.csv) is from 25 December and an older source: 228 faults, 17 did not compile, 97 caught, 114 survived the first stage. Nobody has sorted them.
 - The other C# files, among them the client, the switch and the duplex code.
 - Lines of `Server.cs` changed since 817c5c1, such as the header selection of [#251](https://github.com/davidfowl/wirelab/issues/251).
 - `mutate.py` for Blood and Rattle. It only knows C#. The altered builds in the section above are chosen by hand.

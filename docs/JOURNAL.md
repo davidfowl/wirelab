@@ -4249,3 +4249,9 @@ not tell us which change mattered. Keep the simpler public API
 while we test allocation timing separately. The proof that a pool
 stays bounded and the measurement of whether it helps answer
 different questions.
+
+## 398 · Does any test hold the C# response writer to its exact limits?
+
+Now one does. Of 250 small faults in the [response writer](../src/csharp/Application.cs), 24 survived at first. Sixteen of those were missing tests. Among them were a 204 sent with content, a connection kept open after a refused CONNECT, and a reply that left after its deadline. A new [set of checks](../tests/library/csharp/ResponseEdgeChecks.cs) holds each of these at its exact value, and the server passed all of them at once.
+
+[Eight faults](../evidence/mutation/application-survivors.csv) still survive, and all eight behave the same as the real server. That finishes the request path of the C# server. The client and the switch code have [not been tried](../evidence/MUTATION.md#not-done).
