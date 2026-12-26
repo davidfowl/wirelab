@@ -82,6 +82,22 @@ by 600 nominal seconds, excluding recovery pauses. A period can overrun.
 Worst p99 is the maximum of 20 small GET percentiles. RSS growth uses the two half-run maxima after clients leave.
 C# forces collection. A small sustained leak can still fit the 10% limit.
 
+### Can a pass hide an early increase?
+
+Yes. In a [local native Rattle run](https://github.com/davidfowl/wirelab/blob/5104d581/bench/soak/rattle/worker_recovery/fixed_length/longer/samples.csv)
+quiet RSS rose from 3,884 KiB to 5,032 KiB in three rounds (+29.6%).
+Across all twelve rounds the first half peaked at 5,152 KiB and the second
+at 5,280 KiB (+2.5%). The larger baseline hides the initial increase.
+That observation alone cannot establish a leak.
+
+The dashboard shows both comparisons for the latest hosted attempt. Expand
+the table below **Recent soak attempts** for earlier results. Early growth
+compares the first quiet RSS with the larger of the next two readings. The
+flag uses integer KiB before rounding, so a value displayed as +10.00%
+can exceed 10%. Only the recorded half-to-half comparison affects the
+growth verdict. Incomplete attempts or missing early readings show
+**Unavailable**. Rendering leaves the stored samples and verdicts intact.
+
 The [release table](gates.md) is maintained alongside the
 [checklist](../../../docs/READINESS.md). Update it when reviewers change
 a deployment decision. A passing job cannot change any release decision.

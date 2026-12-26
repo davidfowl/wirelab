@@ -4141,3 +4141,11 @@ The [dashboard](../bench/soak/dashboard/) now checks every quiet reading
 against the peak allowance. A control exceeded it by one KiB and still
 passed the old replay. [Release evidence](READINESS.md) keeps the
 earlier hosted results separate from these development builds.
+
+## 392 · Can a full server ask someone to leave politely?
+
+With 160 clients on 128 slots and 10 ms of delay each way, the C# listener [lost 109 requests in four short runs](../tests/server/admission/handover/). It closed idle connections to let new clients in, and some of those clients had already sent their next request.
+
+A reply can carry the warning that an idle close cannot. A full listener with a client waiting now puts `Connection: close` on the next finished reply and gives up that slot ([#264](https://github.com/davidfowl/wirelab/issues/264)). The same runs lost none, and the longest wait fell from 2.2 s to 1.0 s. The median wait rose, because clients now take turns.
+
+Three socket tests had assumed that a full server never ends a working connection. One is our portable pressure profile, which other servers can run. It passed twice before we noticed that it was running an old build of the store. It now accepts a close that was announced while someone waits, and still fails a silent one.
