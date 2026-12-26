@@ -1,0 +1,75 @@
+# How many callbacks can Rattle run after a 100?
+
+With two slots and a 100 Continue already sent, the first 103 can run
+its callback after a successful write and flush. A second offer must
+stop before writing. Without the 100, both callbacks can run. Even a
+hint suppressed for HTTP/1.0 spends a slot under the
+[local policy](../../../../spec/EARLY-HINTS.md). The slot limit is a
+server choice. [RFC 9110 §15.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.2)
+governs informational responses and [RFC 9112 §9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2)
+keeps them with the outstanding request.
+
+Run from the repository root with Python and Lean 4.19.0.
+
+```sh
+source env.sh
+python -m tests.server.hints.rattle_model.run
+```
+
+## What Lean proves
+
+[Loop.lean](Loop.lean) describes a finite list of offers and outcomes.
+The specification starts at zero or one spent slot and stops when the
+count reaches the cap. The projection starts with the slots left and
+decrements before handling a hint. Both record attempted writes, flushes,
+callback entries and the reason the loop stopped.
+
+* `HintLoop.checked` proves equality of the complete decision traces by
+  induction. The balance at each step is remaining = cap − spent.
+* `HintLoop.callbackBound` independently bounds the number of callbacks
+  by cap minus the grant. This proof uses the projection alone.
+* `HintLoop.finalAloneMissesFlush` shows a successful one-hint exchange
+  where omitting the flush leaves the same terminal decision. Comparing
+  only that decision misses the change.
+
+A refusal means the server attempts a closing 500 under its existing
+budget. That write can fail. A failed hint write or flush ends the
+trace before a callback, regardless of the bytes the peer received.
+After a callback, cancellation takes precedence over expiry. A proposed
+switch after hints is refused. With no hints the ordinary switch
+validator still has to decide.
+
+## How the check uses source
+
+[projection.py](projection.py) recognizes six exact decisions in
+[the server loop](../../../../src/rattle/src/lib.rs#L910-L950). It reverses
+only the listed alternatives and checks a digest of the entire resulting
+block, including comments and whitespace. Review source changes against
+the Lean branches before updating the digest. Edits outside this block
+can change behavior without changing the digest.
+
+[run.py](run.py) binds the extracted record to the rules used by the
+proof and checks all 64 combinations of the six source edits in memory.
+Each row below gives a one-slot witness for the corresponding single edit.
+Every nonempty combination disagrees on at least one witness. An unlisted
+change to the tunnel guard must fail extraction.
+
+| Omitted decision | Input | Expected observation |
+|---|---|---|
+| Charge a grant | 100 then a hint | Refuse before writing |
+| Spend a slot | Two offers | Refuse the second |
+| Suppress a legacy hint | HTTP/1.0, invalid metadata | Callback without validation or I/O |
+| Flush | Successful write, failed flush | Stop before callback |
+| Check cancellation | Canceled and expired | Cancellation wins |
+| Check expiry | Expired only | Stop before final response |
+
+## Trust boundary
+
+The mapping from source to Lean is manual. The digest detects drift
+inside the selected text. The experiment neither builds altered binaries
+nor verifies native code. It assumes validated limits of 1 to 16, correct
+detection of a preceding grant, normal callback returns, and faithful
+metadata, transport, worker and clock observations. Natural subtraction
+saturates in Lean. The initial grant cannot exceed the validated limit.
+The model abstracts a partial or late write as failure and omits elapsed
+time, the final serializer, queue reuse and progress of blocking calls.
