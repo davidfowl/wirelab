@@ -5602,3 +5602,20 @@ The first version hit [a published runtime bug](https://github.com/dotnet/runtim
 Awaiting a `Task<int>` call as a plain `Task` throws before the method
 runs. It is fixed for .NET 12. The runtime accepts all 127 runtime async
 methods in our two assemblies, and the check now tests that too.
+
+## 486 · Where does a slow streaming GET wait?
+
+The [matched probe](../bench/csharp/cpu/runnable/tail/) followed the
+slowest 200 client exchanges in each of 36 windows. In 34 windows
+more than half their combined time elapsed between the client starting
+its write and C# observing the read. That interval includes work on
+both sides of the socket. The next check is how much of the interval
+the client spends inside its write, allowing for a read that resumes
+before the write returns.
+
+Even the choice of endpoint mattered. In at least 5,382 of 720,000
+timed exchanges the client finished checking the body before the
+server recorded producer completion. The server can resume after the
+last byte has reached the client.
+We used the start of the body write for the nested timing
+and proved bounds on the overlap separately.
