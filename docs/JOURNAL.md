@@ -4028,3 +4028,17 @@ An existing case, `client-api.sections`, failed from the commit that
 introduced this. The short server scripts do not run the client cases, so
 nobody saw it until a [check of client rules](https://github.com/davidfowl/wirelab/issues/224)
 ran them.
+
+## 382 · Should every Rattle worker release pages at connection close?
+
+[The native comparison](../bench/soak/rattle/worker_recovery/) rejected
+the change. All 28 periods returned the full upload budget. Both mixed
+candidate runs settled at 4,812 KiB, yet peak RSS reached 120,888 and
+139,220 KiB against 67,072 KiB. One small GET exceeded two seconds.
+
+For 320 fresh connections the candidate used more total process CPU per
+checked GET in both pairs. Reusing 20 connections gave a different
+result. We kept both the active clock and the process clock because
+cleanup can continue after the client sees a reply. The baseline also
+missed the memory plan. [#9](https://github.com/davidfowl/wirelab/issues/9)
+remains open. The patch is confined to the experiment.
