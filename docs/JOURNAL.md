@@ -4591,3 +4591,17 @@ native Rattle and Blood builds. Both compiler counters advanced around
 each resumed read. The latest loaded EOF took 736.3 ms of the original
 1,000 ms. [#235](https://github.com/davidfowl/wirelab/issues/235)
 remains open because the original interruption did not recur.
+
+## 417 · Taking the first socket sooner left the client waiting
+
+A [disposable .NET listener](../tests/server/shutdown/slot_start/front/first_accept/)
+let one worker accept before waking the others. Yielding before the
+handler or retry kept host callbacks off the launcher’s stack. Across
+two series with 128 queued GETs, the front socket arrived earlier in
+14 of 24 comparisons. The interval from acceptance to session entry
+grew in all 24. Only two replies clearly improved.
+
+The reviewer swapped opposite Lean decisions without changing the
+totals. Replay now checks each comparison as well. Keep the shared
+signal and leave [#234](https://github.com/davidfowl/wirelab/issues/234)
+open.

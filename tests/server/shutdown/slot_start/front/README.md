@@ -29,6 +29,10 @@ with 128 queued requests it never clearly improved front reply time.
 An [ownership check](identity/) also caught the wrong slot and index
 even when both arguments agreed with each other.
 
+[First accept on the launcher](first_accept/) · The first socket arrived
+earlier in 14 of 24 full-queue comparisons. The next step to session
+entry took longer in all 24. Only two replies clearly improved.
+
 [Groups of eight](groups/) · Releasing 16 groups from the launcher
 improved three of 24 full-queue reply comparisons and regressed five.
 Swapping two groups exposed a gap in tests that checked only the final
