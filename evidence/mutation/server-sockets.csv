@@ -1,0 +1,10 @@
+line,column,fault,outcome,source
+20,0,statement removed,tests.library.framing_edges csharp,owner?.Start(settings.Backlog);
+22,0,statement removed,tests.library.framing_edges csharp,"await RunSlots(listener, settings, createApplication, stop, stop, default);"
+23,0,statement removed,SURVIVED,stop.ThrowIfCancellationRequested();
+42,0,statement removed,tests.library.startup csharp,owner?.Stop();
+88,0,statement removed,SURVIVED,idle.Release(slot);
+89,0,statement removed,tests.library.address_limit csharp,addresses?.Release(index);
+104,42,false to true,SURVIVED,socket.Blocking = false;
+105,46,503 to 504,tests.library.address_limit csharp,"socket.Send(""HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n""u8,"
+105,110,0 to 1,tests.library.address_limit csharp,"socket.Send(""HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n""u8,"
