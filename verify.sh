@@ -30,6 +30,7 @@ lean lean/ListenerDrain.lean
 python -m unittest tests.server.shutdown.test_writer
 python -m unittest tests.server.shutdown.mixed_clock.test_replay
 python -m unittest tests.server.shutdown.mixed_clock.test_load
+python -m unittest tests.server.shutdown.mixed_clock.test_contended
 python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
@@ -55,6 +56,9 @@ lean lean/IdleSweep.lean
 lean tests/server/admission/recheck/Recheck.lean
 python -m unittest tests.server.admission.recheck.test_replay
 python -u -m tests.server.admission.recheck.model
+lean tests/server/admission/short_chunks/Residual.lean
+python -m unittest tests.server.admission.short_chunks.test_run
+python -u -m tests.server.admission.short_chunks.model
 lean lean/IdlePoll.lean
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh

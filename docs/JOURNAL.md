@@ -3942,3 +3942,32 @@ completed awaits in C# still misses a status check after a worker has been
 returned to the pool. Following independent review, the compiled test
 checks those accesses as well. It caught all three altered joins.
 [#234](https://github.com/davidfowl/wirelab/issues/234) remains open.
+
+## 376 · Did the server stop early, or did the reader run out of time?
+
+One .NET shutdown schedule failed during native builds, and 32 later runs
+passed. On two CPUs shared with looping compilers [it fails often](../tests/server/shutdown/mixed_clock/CONTENTION.md),
+151 times in 460 stops across all loads. None of the responses ended inside
+the grace.
+
+In two traced failures the third write succeeded before cancellation. Its
+report came after the paused writer's. Holding only that report gave the
+same result six times without load. The original failure was at the second
+writer, which we have not reproduced. [#235](https://github.com/davidfowl/wirelab/issues/235)
+and [#10](https://github.com/davidfowl/wirelab/issues/10) stay open.
+
+## 377 · When does a spare byte become available?
+
+A final balance of four bytes can hide a premature refund. While a
+response was paused we tried to reserve one byte, then two. With three
+decoded bytes in a four-byte budget, only the fixed-length request left
+one byte available. All three libraries kept the full chunked reservation
+through both successful and failed output. [Six pairs of builds](../tests/server/admission/short_chunks/)
+show the same result before and after request field selection.
+
+Returning one byte early changed only the paused one-byte decision.
+Lean explains why adjacent observations distinguish the balances under
+the stated assumptions. TLC accepts the altered model when that probe
+is omitted. The socket checks caught it in each altered library.
+[#158](https://github.com/davidfowl/wirelab/issues/158) measures credit
+at specific instants. Process memory and busy-client progress remain open.
