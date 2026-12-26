@@ -162,7 +162,7 @@ internal sealed class Exchange : Stream
         finally
         {
             if (!buffer.Span.SequenceEqual(snapshot))
-                throw new InvalidOperationException("Response changed during suspended write");
+                throw new InvalidOperationException($"Response changed during suspended write for {scenario}");
             held = false;
         }
     }
@@ -178,7 +178,7 @@ internal sealed class Exchange : Stream
         };
         if (!bytes.StartsWith(prefix) ||
             !Utf8Parser.TryParse(bytes[prefix.Length..], out DateTimeOffset _, out int n, 'R') || n != 29)
-            throw new InvalidOperationException("Incorrect status or Date");
+            throw new InvalidOperationException($"Incorrect status or Date for {scenario}");
 
         // RFC 9110 §9.3.2. HEAD preserves the GET length but sends no body.
         ReadOnlySpan<byte> suffix = scenario switch
@@ -188,7 +188,7 @@ internal sealed class Exchange : Stream
             _ => "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8
         };
         if (!bytes[(prefix.Length + n)..].SequenceEqual(suffix))
-            throw new InvalidOperationException("Incorrect fields or content");
+            throw new InvalidOperationException($"Incorrect fields or content for {scenario}");
     }
 
     public override bool CanRead => true;
