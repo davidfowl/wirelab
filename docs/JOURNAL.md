@@ -3851,3 +3851,9 @@ After the failure in [#235](https://github.com/davidfowl/wirelab/issues/235), we
 [Two .NET controls](../tests/server/shutdown/mixed_clock/) produced the same transcript up to that failure. Delaying the report left writer 2 successful. Delaying its final cancellation check left it interrupted. All twelve controlled trials failed the original test as intended. Six ordinary trials passed. An independent run confirmed both outcomes and caught a replay gap when the reviewer moved EOF ahead of the transport returning.
 
 The [model](../tests/server/shutdown/mixed_clock/model/) rules out inferring either result from that transcript alone. We now [separate the observations](../spec/SHUTDOWN.md#does-a-complete-body-and-eof-establish-writer-success). We still need a trace under the original build load. Neither the deadline nor the release decision changed.
+
+## 365 · What does each server do with a connection it should have closed?
+
+Fifteen framing rules had an altered build in C# only. Each now has [one in Blood and one in Rattle](../evidence/MUTATION.md#altered-builds-in-three-languages) too ([#138](https://github.com/davidfowl/wirelab/issues/138)), and the public tests catch all thirty without a new row. The Rattle builds use rustc, not the native compiler.
+
+Removing the same rule does not give the same server. We let each one keep a connection after refusing a broken body. The refusal was the same 400. The next reply depended on the byte where that server had stopped reading: C# sent three replies, Blood and Rattle two. After a bad request line, Blood read the same line again and refused it 100 times. A test that looked for the C# answer would have missed the other two. The [CVE test](../tests/library/cve_public.py) asks for one reply and a close, so it caught all three.
