@@ -3709,3 +3709,11 @@ Our first version was wrong at exactly one byte over the limit. There the cut fa
 Servers usually keep accepting odd input so that old clients go on working. We have no old clients, so where the RFC allows a lenient and a strict reading we take the strict one. Until now that choice was spread over many rows and issues. [One page](../spec/NOT-SUPPORTED.md) now lists what we do not support, the published CVEs that show why the feature is risky, and the test that holds each refusal. It also says what the list does not claim: refusing a feature removes code, and that is not a proof about the code that is left.
 
 The [differential fuzzer](../tests/fuzz/README.md) now compares our three servers only with each other. A mistake that all three share is left to the RFC and CVE tests, which hold them to an outside standard.
+
+## 345 · How much of the client's wait came before retirement?
+
+Linux charged a busy client 22.244 ms of runnable wait while it returned to Python. The server was already choosing a connection to retire. If all the recorded wait fell inside our clock readings, at most 0.516 ms of it came before selection. In an earlier run another client had at least 22.392 ms before selection. The same counter can tell two very different stories.
+
+[The experiment](../tests/server/admission/client_runqueue/) keeps both outcomes and a third case where two candidate events made the order ambiguous. Lean checks every possible selection time between the worker's readings. Moving the calculated lower bound by one nanosecond failed even with both endpoint checks unchanged. A reviewer also moved a recorded attempt so late that the remaining sleeps could never fit. Replay now rejects that change.
+
+All 16 waiters in the new run received replies. Three whole GETs failed and another 38 went unattempted. Every split GET completed. Sending the first byte before sleeping changes the workload. [Busy progress](https://github.com/davidfowl/wirelab/issues/4) remains open.
