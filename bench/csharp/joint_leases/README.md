@@ -95,7 +95,13 @@ matched byte for byte. The reviewer also showed that swapping library
 hashes passes structural replay. Only a trusted rebuild can check the
 assignment. The new `--reproduce` mode compares the whole manifest
 and CSV against a fresh capture. Other revisions can change the hashes
-even when the observed behavior agrees.
+even when the observed behavior agrees. The current manifest covers the
+[cancellable writer](https://github.com/davidfowl/wirelab/commit/3770b05de00614211941558845899b3c16f39ba5).
+The previous [manifest](https://github.com/davidfowl/wirelab/blob/e26f61c906afb525c6cefbc163cc296f94aeeffc/bench/csharp/joint_leases/builds.json)
+used the earlier writer. The 56 rows stayed byte-for-byte identical.
+The early-return control changes the first matching segment write, where
+a generated chunk owns its array. The overload exercised here takes a
+length and a fill callback. There is no per-write cancellation token.
 
 * Giving each connection its own budget failed the first free-byte check.
 * Refunding without waiting for the producer failed at write 1.
@@ -112,3 +118,12 @@ The model assumes these eight indices, the two size classes, transport
 completion before or with producer completion and the specified step
 order. It trusts the capture and the mapping from C# events to steps.
 It does not verify compiled code or intermediate states between samples.
+
+## Can the totals identify the completed write?
+
+In wave 2 each of the eight large arrays holds 65,536 bytes. After one
+canceled transport returns its array, seven arrays still hold 458,752
+bytes. All request credit is still in use. No successor has run.
+`Joint.sameSnapshot` proves those totals fit both transport 1 and
+transport 7. Only the live check of stream and array identities tells us
+which write completed. The CSV replay assumes the prescribed order.

@@ -121,6 +121,15 @@ example : agrees (List.replicate 8 65528) [1] [1] 1024 458752 0 := by decide
 example : agrees (List.replicate 8 65528) [1] [1, 0] 1025 393216 1 := by decide
 example : ¬ splitAgrees (List.replicate 8 65528) [1] [] [1] 1024 524288 0 := by decide
 
+-- Wave 2 after one canceled transport returns its array. An aggregate
+-- snapshot alone cannot establish which write actually finished.
+theorem sameSnapshot :
+    let sizes := List.replicate 8 65528
+    let canceled := [1, 2, 4, 7]
+    splitAgrees sizes canceled [1] [] 0 458752 0 ∧
+    splitAgrees sizes canceled [7] [] 0 458752 0 := by decide
+
+#print axioms sameSnapshot
 #print axioms budget
 #print axioms balance
 #print axioms transport

@@ -45,8 +45,8 @@ def mutate(lib, mode):
         change(lib / "ServerApplication.cs", "options.BodyBudget ?? new(options.MaxBufferedBodyBytes)",
                "new(options.MaxBufferedBodyBytes)")
     elif mode == "return":
-        change(lib / "HttpResponseBody.cs", "await deadline.WriteAsync(destination, buffer.Written);",
-               """var operation = deadline.WriteAsync(destination, buffer.Written);
+        change(lib / "HttpResponseBody.cs", "await WriteSegmentAsync(destination, buffer.Written, link);",
+               """var operation = WriteSegmentAsync(destination, buffer.Written, link);
                     buffer.Dispose();
                     await operation;""", 2)
     elif mode != "stock":
