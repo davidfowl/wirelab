@@ -1,0 +1,110 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
+using Http11;
+
+const int Width = 8;
+Console.WriteLine("shape,payload,cancel,caller_bytes,held_pool_bytes,rented_bytes,early_returns,final_returns,successors");
+try
+{
+    CheckObserver();
+    foreach (var shape in new[] { "chunk", "fixed", "borrow" })
+    foreach (int length in new[] { 65528, 65529, 65530, 65531 })
+    foreach (bool cancel in new[] { true, false })
+        await Wave(shape, length, cancel);
+}
+catch (InvalidDataException ex)
+{
+    Console.Error.WriteLine(ex.Message);
+    Environment.ExitCode = 2;
+}
+
+// A return after the last sample but before completion preserves both
+// snapshots and the final balance. The return event must still reject it.
+static void CheckObserver()
+{
+    using var pool = new Rentals();
+    var pending = new TaskCompletionSource();
+    var rental = ArrayPool<byte>.Shared.Rent(65536);
+    pool.CheckHeld([(rental, pending.Task)]);
+    ArrayPool<byte>.Shared.Return(rental, clearArray: true);
+    pending.SetResult();
+    try { pool.CheckReleased(); }
+    catch (InvalidDataException ex) when (ex.Message.EndsWith("returned before write completion")) { return; }
+    throw new InvalidDataException("Missed a premature return after the last sample");
+}
+
+static async Task Wave(string shape, int length, bool cancel)
+{
+    bool generated = shape != "borrow", chunked = shape != "fixed";
+    using var clock = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    using var stop = new CancellationTokenSource();
+    using var pool = new Rentals();
+    var options = new ServerOptions();
+    var peers = new HeldStream[Width];
+    var tasks = new Task[Width];
+    var pending = new List<byte[]>();
+    int successors = 0;
+    for (int i = 0; i < Width; i++)
+    {
+        byte value = (byte)('A' + i);
+        var stream = peers[i] = new HeldStream(length, generated, chunked, value);
+        byte[]? source = generated ? null : new byte[length];
+        if (source != null) Array.Fill(source, value);
+        ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+        {
+            if (request.Path == "/next")
+            {
+                Interlocked.Increment(ref successors);
+                return new(HttpResponse.Text("ok"));
+            }
+            if (request.Path != "/first") throw new InvalidDataException("Unexpected path");
+            return new(HttpResponse.Stream((body, _) => source == null
+                ? body.WriteAsync(length, span => { span.Fill(value); return span.Length; })
+                : body.WriteAsync(source), chunked ? null : length));
+        }
+        var task = tasks[i] = HttpServer.ServeConnectionAsync(stream, options, Handle, stop.Token);
+        if (await Task.WhenAny(stream.Held, task).WaitAsync(clock.Token) == task)
+        {
+            await task;
+            throw new InvalidDataException("Never reached the payload");
+        }
+        if (!MemoryMarshal.TryGetArray(stream.Pending, out var segment) || segment.Array == null ||
+            segment.Offset != 0 || (source != null && !ReferenceEquals(source, segment.Array)))
+            throw new InvalidDataException("Unexpected transport lease");
+        pending.Add(segment.Array);
+    }
+
+    void Inspect()
+    {
+        if (tasks.Any(t => t.IsCompleted) || successors != 0)
+            throw new InvalidDataException("Response or successor completed before release");
+        pool.CheckHeld(generated ? pending.Zip(peers, (a, p) => (a, p.PayloadWrite)) : []);
+        if (pending.Distinct(ReferenceEqualityComparer.Instance).Count() != Width)
+            throw new InvalidDataException("Overlapping payload storage");
+    }
+    Inspect();
+    if (cancel) stop.Cancel();
+    if (peers.Any(p => p.WriteToken.IsCancellationRequested != cancel))
+        throw new InvalidDataException("Wrong cancellation state");
+    Inspect();
+
+    long bytes = pending.Sum(a => (long)a.Length);
+    long poolBytes = pool.Rented - pool.Returned;
+    long early = pool.Returned;
+    if (poolBytes != (generated ? bytes : 0) || (!generated && bytes != Width * length))
+        throw new InvalidDataException("Backing array mismatch");
+    foreach (var peer in peers) peer.Release();
+    foreach (var task in tasks)
+    {
+        try
+        {
+            await task.WaitAsync(clock.Token);
+            if (cancel) throw new InvalidDataException("Cancellation lost");
+        }
+        catch (OperationCanceledException) when (cancel && task.IsCanceled && !clock.IsCancellationRequested) { }
+    }
+    foreach (var peer in peers) peer.Verify(cancel);
+    pool.CheckReleased();
+    if (successors != (cancel ? 0 : Width)) throw new InvalidDataException("Wrong successor count");
+    Console.WriteLine($"{shape},{length},{(cancel ? 1 : 0)},{(generated ? 0 : bytes)},{poolBytes},{pool.Rented},{early},{pool.Returned},{successors}");
+}
