@@ -19,7 +19,7 @@ class BuildLoad(TestCase):
             self.assertEqual(row["observation"], failure.observation)
 
     def test_archive(self):
-        for filename in ("build_load.jsonl", "repeat_load.jsonl"):
+        for filename in ("build_load.jsonl", "repeat_load.jsonl", "native_load.jsonl"):
             path = Path(__file__).with_name(filename)
             *rows, summary = map(json.loads, path.read_text().splitlines())
             validate(rows, summary)
@@ -53,3 +53,19 @@ class BuildLoad(TestCase):
             eof[1] = eof[2]
             with self.assertRaisesRegex(ValueError, "common stop"):
                 validate(rows, summary)
+
+    def test_paused_reader_cannot_finish_after_restart(self):
+        for traced in (False, True):
+            rows, summary = self.ordinary_episode()
+            row = next(r for r in rows if r["traced"] is traced)
+            row["verdict"]["reader_eof_ms"][0] = 10_000
+            with self.assertRaisesRegex(ValueError, "common stop"):
+                validate(rows, summary)
+
+    def test_stop_time_precedes_resuming_paused_socket(self):
+        rows, summary = self.ordinary_episode()
+        row = next(r for r in rows if r["traced"])
+        row["verdict"]["stop_ms"] += 100
+        row["verdict"]["reader_eof_ms"][0] += 100
+        with self.assertRaisesRegex(ValueError, "common stop"):
+            validate(rows, summary)

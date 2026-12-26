@@ -7,6 +7,18 @@ from statistics import median
 from .replay import BODY, check, ordered, require
 
 
+def common_start(begin, latest, samples):
+    # Each rounded elapsed time constrains the same portable stop origin.
+    # Allow 0.1 ms display rounding and one ns of float conversion error.
+    lo, hi = begin, latest
+    for elapsed, first, last in samples:
+        ordered(first, last)
+        offset = round(elapsed * 1_000_000)
+        lo = max(lo, first - offset - 50_001)
+        hi = min(hi, last - offset + 50_001)
+    require(lo <= hi, "samples have no common stop origin")
+
+
 def validate(rows, summary):
     n = summary["pairs"]
     require(n > 0 and summary["builds"] == "completed" and summary["ticks"] > 0
@@ -41,8 +53,8 @@ def validate(rows, summary):
         # The portable observer takes a single start sample immediately
         # before signal(). Trace marks that call. Plain has only the first
         # schedstat sample as an upper bound on the start.
-        lo = row["begin"]
-        hi = row["start"] if row["traced"] else row["client"]["2"][0][0]
+        latest = row["start"] if row["traced"] else row["client"]["2"][0][0]
+        samples = []
         cpu = queued = 0
         last = row["begin"]
         for peer, elapsed in (("2", eof2), ("3", eof3)):
@@ -57,13 +69,17 @@ def validate(rows, summary):
                         row["lines"][int(peer) - 1][1])
                 earliest = read["eof"]
             # read_writer samples after EOF, before the closing schedstat.
-            # Intersect possible starts, allowing 0.1 ms display rounding
-            # and one nanosecond of floating point conversion error.
-            offset = round(elapsed * 1_000_000)
-            lo = max(lo, earliest - offset - 50_001)
-            hi = min(hi, b[0] - offset + 50_001)
-            require(lo <= hi, "EOF samples have no common stop origin")
+            samples.append((elapsed, earliest, b[0]))
             last = b[0]
+        # The driver samples stop before reading the paused prefix. The
+        # restarted server must be ready only after the paused EOF check.
+        if row["traced"]:
+            paused = row["reads"]["1"]
+            samples.append((v["stop_ms"], row["lines"][4][1], paused["resume"]))
+            samples.append((late, paused["eof"], row["lines"][5][1]))
+        else:
+            samples.extend((ms, last, row["end"]) for ms in (v["stop_ms"], late))
+        common_start(row["begin"], latest, samples)
 
 
 def load(path):
@@ -87,8 +103,8 @@ def show(rows):
 
 
 def show_writers(rows):
-    print("phase pair adapter writer | client CPU, queued, EOF | "
-          "server transport, returning, observed, printing | report received (ms)")
+    print("phase pair adapter writer | client CPU, queued, portable EOF | "
+          "trace transport, returning, observed, printing, EOF, report received (ms)")
     for row in rows:
         for writer in (2, 3):
             a, b = row["client"][str(writer)]
@@ -98,6 +114,7 @@ def show_writers(rows):
             if row["traced"]:
                 host = row["writers"][writer - 1]
                 stamps = [host[k] for k in ("transport", "returning", "observed", "printing")]
+                stamps.append(row["reads"][str(writer)]["eof"])
                 stamps.append(row["lines"][writer - 1][1])
             print(row["phase"], row["pair"], "trace" if stamps else "plain", writer,
                   *(f"{ms:.1f}" for ms in client),
