@@ -3112,3 +3112,16 @@ exceeded one second in every group. The medians from acceptance to
 verification were under 1.5 ms. These busy slots do not exercise the
 idle admission target. The observer changes scheduling, and the older
 unlogged losses still have no matching server history.
+
+## 301 · Must the second worker start before a queued pipeline?
+
+[Two free slots](../tests/server/admission/startup) allowed 99 immediate
+callbacks on A before B entered its handler. In the private trace the
+second worker started after all 99. Suspending A's first callback let B
+finish while A remained held. The local promise is eventual service under
+finite work and fair scheduling. TLC refuted a one-turn bound at two GETs.
+
+A third worker escaped the control when B stopped admission from inside
+its callback. Keeping two callbacks outstanding until the listener call
+returned exposed the third. With two workers the host recovered the queued
+third request intact. These finite schedules give no wall-clock bound.
