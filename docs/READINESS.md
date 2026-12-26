@@ -2,6 +2,41 @@
 
 **Current decision — no production deployment for C#, Blood or Rattle.** Each has a public listener and a [client with buffered and streaming uploads and downloads](../examples/client#download-into-a-destination). We can demonstrate specific behaviors and reproduce counterexamples to weaker specifications. None has a complete release record against a named deployment.
 
+## Why each server is still experimental
+
+These are the first decisions a release reviewer needs to make. The
+measurements come from different development builds. A **miss** means
+a test fell short of its declared target. It does not assign the cause
+to the server. An **open check** still needs evidence for a specific build.
+
+| Library | Observed miss | Evidence needed to clear it |
+| --- | --- | --- |
+| C# on .NET 11 | [151 of 460 shutdowns](../tests/server/shutdown/mixed_clock/CONTENTION.md) missed under varying CPU contention. 77 finished late, 71 readers got partial bodies and 3 saw reports in a different order. No trace showed an early end within the one-second grace period. | [#235](https://github.com/davidfowl/wirelab/issues/235) needs a trace for the original second writer. The later failures were at writer three or later. Correlate client reads, worker writes, cancellation and report delivery on the same connection. Repeat the original schedule under the declared CPU limit. |
+| Blood | [Three of eight saved launches](../tests/server/admission/qualification/) missed the busy-client target. A later [hosted run](https://github.com/davidfowl/wirelab/actions/runs/51930535891) passed eight of eight, including 2,624 replies and eight waiting clients. | [#4](https://github.com/davidfowl/wirelab/issues/4) requires each existing client to receive 41 checked replies and the waiter to finish. Trace client wakeup and send separately from server selection and retirement. Reproduce under the intended workload. |
+| Native Rattle | [Two short mixed runs](../bench/soak/rattle/retention/) grew quiet RSS by 37.1% and 19.9% against 10%. The first exceeded its peak allowance by 6,564 KiB. Both returned every byte of upload credit. | [27 diagnostic rounds](../bench/soak/rattle/retention/LIVE.md) isolated live handler bytes. [#257](https://github.com/davidfowl/wirelab/issues/257) needs recovery without a worker barrier. [#9](https://github.com/davidfowl/wirelab/issues/9) requires peak and recovery budgets to hold under sustained load on the ordinary build. |
+
+The busy-client target also failed in six of 16 saved C# launches. The
+hosted rerun completed 41,984 C# replies and served all eight waiters.
+Across both languages, five earlier failures had retirement before the
+next attempt. Four lacked a worker trace. A later pass cannot explain
+those four. The hosted Rattle compatibility build cannot qualify native
+Rattle.
+
+**What happens during deployment?** In [20 supervisor-managed swaps per
+library](../bench/rollout/#what-changes-when-the-supervisor-owns-the-port),
+all 60 queued marker requests reached the expected replacement. On
+reused sockets, clients saw no reply to 88 C# POST attempts, 90 Blood
+and 96 Rattle. A missing reply does not tell the client whether the
+operation ran. [#10](https://github.com/davidfowl/wirelab/issues/10)
+needs per-request outcomes through drain, restart and rollback on the
+intended version pair. Never infer retry safety from aggregate counts.
+
+**What would change the decision?** Name a candidate and deployment.
+Run the [seven gates below](#production-exit-criteria) on its native
+artifacts. A reviewer needs to see both the [per-build record](#what-goes-in-a-release-record)
+and the original misses. Pending protocol, security, interoperability
+and independent rebuild checks remain blockers even if load tests pass.
+
 ## Production exit criteria
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
