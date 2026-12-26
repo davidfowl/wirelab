@@ -11,8 +11,9 @@ one and 128 queued requests and both reader placements separately.
 
 Use the time available in each measured launch to test the sensitivity
 of that comparison. First pretend that registration takes zero time.
-Then remove the entire interval from launch to accepting the first
-socket. How often would either change suffice if no later step sped up?
+Then remove the entire interval from launch to accepting the front
+socket (the one queued first, which can return after another accept).
+How often would either change suffice if no later step sped up?
 Keep the reader's observed entry as a lower bound on receipt. Include
 an artificial zero-latency candidate to identify comparisons where
 even that clock could never win.
@@ -28,7 +29,7 @@ both [initial](../first.jsonl) and [repeat](../review.jsonl) runs.
 The columns are alternatives. Each starts from the same observed
 candidate and keeps the two shipping processes unchanged.
 
-| GETs | Reader CPUs | Observed | Free registration | Instant acceptance | Immediate reply once reader enters | Zero |
+| GETs | Reader CPUs | Observed | Free registration | Instant front acceptance | Immediate reply once reader enters | Zero |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
 | 1 | Shared | 1 | 4 | 4 | 9 | 9 |
 | 1 | Separate | 2 | 5 | 8 | 11 | 11 |
@@ -40,9 +41,9 @@ shared-reader comparisons. In the separate-reader runs, eliminating
 registration alone would change one result. Removing everything up to
 acceptance would change seven. Thus the observed variation between
 identical controls limits what can be learned with a shared reader.
-Keep both placements and the original rule. Further startup designs
-need to improve work beyond registration and keep last dispatch and
-the live stop checks intact.
+Keep both placements and the original rule. An improvement across
+both placements may require changes beyond registration. Keep last
+dispatch and the live stop checks intact.
 
 [Replay](replay.py) validates both archives with the parent checks.
 The clock starts at the call to listen. For a hypothetical saving of
@@ -74,3 +75,10 @@ p=tests.server.shutdown.slot_start.front.first_accept.followers.cost
 python -B -m unittest "$p.test_cost"
 python -B -m "$p.replay"
 ```
+
+Reviewer handoff_model independently replayed
+[452f7431](https://github.com/davidfowl/wirelab/commit/452f7431)
+in a separate checkout. Sorting the raw timings and taking the 13th
+entry in each process reproduced all 48 blocks without importing the
+analysis. The zero control failed on full shared queues in blocks 1,
+2, 3 and 5 of the initial run and 3, 4 and 6 of the repeat.

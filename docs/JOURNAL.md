@@ -4906,3 +4906,16 @@ the first handover reply directly caught the missing announcement.
 All 61,440 mixed replies passed on ordinary builds. The CPU comparison
 reversed, and fresh p99 was higher for the candidate in both orders.
 Keep the current listener.
+
+## 440 · When the two startup controls are too far apart
+
+[Replaying 1,200 candidate launches](../tests/server/shutdown/slot_start/front/first_accept/followers/cost/)
+showed that even a zero-latency reply could not beat both controls
+by their spread in seven of twelve full-queue comparisons with a
+shared reader. The separate reader left room for improvement in all
+twelve. Holding later delays fixed and removing the entire registration
+time would change one of those results. Removing all time through the
+front socket's acceptance would change seven.
+
+These are hypothetical savings. They do not establish a speedup.
+Keep both placements, the original decision rule and the shipping gate.
