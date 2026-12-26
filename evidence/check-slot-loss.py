@@ -231,7 +231,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # Keep capacity and the final balance unchanged. Only the callback can
     # tell whether cleanup came too late or the same fault was reported twice.
     notify = "settings.ConnectionError?.Invoke(ex);"
-    release = "finally\n            {\n                reservation.Release(PendingApplication);"
+    release = "finally\n            {\n                fields.Clear();\n                reservation.Release(PendingApplication);"
     late = replace(source, notify, "if (ex is not InvalidOperationException) " + notify)
     late = replace(late, release,
                    "catch (InvalidOperationException ex) { options.ConnectionError?.Invoke(ex); throw; }\n"
