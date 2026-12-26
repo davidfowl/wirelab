@@ -3641,3 +3641,9 @@ always uses one counter and every grant charges it correctly. The
 469-state admission model already assumes a common counter. It can
 check interleavings under that assumption and still miss a host
 wiring the library to a different one.
+
+## 342 · Can native Rattle answer before the upload ends?
+
+It can now. `Response::duplex` flushes the response head, then lends the producer the rest of the upload and a writer that flushes each record. The last chunk goes out only after the whole upload was read and the producer succeeded. That decision has a native contract, and [Lean](../lean/RattleDuplex.lean) compares it with the rule C# and Blood already follow. [One wire test](../tests/library/duplex.py) runs the same cases on all three libraries. Its first run found Blood sending chunk framing to an HTTP/1.0 client ([#129](https://github.com/davidfowl/wirelab/issues/129), fixed). Rattle reads and writes in turn on one thread, so two large transfers at once can still wait on each other ([#175](https://github.com/davidfowl/wirelab/issues/175)).
+
+Merging the upload rate from [#101](https://github.com/davidfowl/wirelab/issues/101) gave no text conflict in the Rattle files and was still wrong. The reader would have kept earning time after the transfer while the writer kept the old deadline. Rattle now takes the moved deadline and freezes it, as C# and Blood do. Two cases check this on all three, and [sixteen altered builds](../evidence/check-rattle-duplex.py) fail the test.
