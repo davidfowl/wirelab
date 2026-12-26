@@ -1,4 +1,5 @@
 """Offline controls for the opt-in native soak lane."""
+import asyncio
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -35,13 +36,30 @@ class Adapter(TestCase):
         self.assertEqual(run.PLAN_KIB["Rattle"](3000), 3000 + 64 * 1024)
         self.assertEqual(run.POOL_THREADS["Rattle"], 0)
 
-    def test_resources_and_failed_shutdown(self):
+    def test_only_successes_count(self):
+        traffic = run.Traffic(1, 0)
+
+        async def attempt():
+            # One rejected upload followed by one checked download.
+            with (patch.object(traffic.random, "random", side_effect=[.9, .3, .8]),
+                  patch.object(run.Peer, "upload", side_effect=run.Refused),
+                  patch.object(run.Peer, "get"),
+                  patch.object(run, "time") as timer):
+                timer.monotonic.side_effect = [1, 2, 3]
+                await traffic.steady(3)
+
+        asyncio.run(attempt())
+        self.assertEqual(traffic.completed, [1])
+        self.assertEqual((traffic.served, traffic.refused), (1, 1))
+
+    def test_progress_and_failed_shutdown(self):
         # A success marker alone must not hide a failed process.
         settled = dict(free=run.BUDGET, threads=2, sockets=1)
 
         async def traffic(instance, seconds):
             instance.small.append(.001)
-            instance.served += 1
+            instance.completed = [100] * (run.STEADY - 1) + [0]
+            instance.served = sum(instance.completed)
 
         with (patch.object(run, "require_native") as verify,
               patch.object(run.subprocess, "Popen") as start,
@@ -59,7 +77,10 @@ class Adapter(TestCase):
             rows, missed = run.soak("Rattle", 1, 1, lambda row: None, resources=True)
             verify.assert_called_once()
             clock.assert_called_once_with(child.pid)
-            self.assertEqual(missed, ["the server did not stop cleanly"])
+            self.assertEqual(missed, ["period 0: missing steady client progress",
+                                      "the server did not stop cleanly"])
+            self.assertEqual(rows[0]["steady_min"], 0)
+            self.assertEqual(rows[0]["steady_max"], 100)
             self.assertEqual(rows[0]["active_ns"], 20)
             self.assertEqual(rows[0]["server_cpu_ns"], 7)
             self.assertEqual(rows[0]["client_cpu_ns"], 3)

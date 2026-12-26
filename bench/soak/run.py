@@ -137,10 +137,10 @@ class Traffic:
     def __init__(self, port, seed):
         self.port, self.random = port, random.Random(seed)
         self.served = self.refused = self.cut = self.reset = 0
-        self.errors, self.small = [], []
+        self.errors, self.small, self.completed = [], [], []
 
     async def steady(self, until):
-        peer, serial = Peer(self.port), 0
+        peer, serial, completed = Peer(self.port), 0, 0
         try:
             while time.monotonic() < until:
                 serial += 1
@@ -157,11 +157,13 @@ class Traffic:
                     else:
                         await peer.upload(*self.random.choice(UPLOADS), self.random.random() < .5)
                     self.served += 1
+                    completed += 1
                 except Refused:
                     self.refused += 1
         except (AssertionError, OSError, EOFError) as error:
             self.errors.append(f"steady request {serial}: {error!r}")
         finally:
+            self.completed.append(completed)
             peer.close()
 
     # The header deadline must end this, however regular the bytes are.
@@ -311,7 +313,13 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False):
                    "slowest_ms": round(small[-1] * 1000, 2), "empty_kib": empty, "quiet_kib": memory(child.pid, "status", "VmRSS"),
                    "peak_kib": memory(child.pid, "status", "VmHWM"), "ceiling_kib": ceiling, **now}
             if resources:
-                row.update(active_ns=wall_ns, server_cpu_ns=server_ns, client_cpu_ns=client_ns)
+                # A steady client can reconnect. Count only checked successes,
+                # never a refusal or an unrelated burst upload.
+                row.update(active_ns=wall_ns, server_cpu_ns=server_ns, client_cpu_ns=client_ns,
+                           steady_min=min(traffic.completed, default=0),
+                           steady_max=max(traffic.completed, default=0))
+                if len(traffic.completed) != STEADY or not row["steady_min"]:
+                    missed.append(f"period {period}: missing steady client progress")
             rows.append(row)
             note(row)
             missed += [f"period {period}: {error}" for error in traffic.errors[:3]]
