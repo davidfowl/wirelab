@@ -141,12 +141,29 @@ def replay(folder):
     print("Lean checked", len(statements), "snapshots across four waves")
 
 
+def compare(captured, reference=HERE):
+    # A structurally valid manifest can still assign a digest to the wrong arm.
+    for file in ("builds.json", "results.csv"):
+        if (captured / file).read_bytes() != (reference / file).read_bytes():
+            raise ValueError(f"fresh {file} differs from the reference")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--capture", type=Path)
+    mode.add_argument("--reproduce", action="store_true",
+                      help="rebuild and require the checked-in observations and digest assignments")
     mode.add_argument("--replay", type=Path, default=HERE)
     args = parser.parse_args()
-    if args.capture:
-        capture(args.capture)
-    replay(args.capture or args.replay)
+    if args.reproduce:
+        with tempfile.TemporaryDirectory() as tmp:
+            fresh = Path(tmp) / "capture"
+            capture(fresh)
+            replay(fresh)
+            compare(fresh)
+            print("Exact build and result match")
+    else:
+        if args.capture:
+            capture(args.capture)
+        replay(args.capture or args.replay)

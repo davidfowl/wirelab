@@ -1,8 +1,9 @@
 from pathlib import Path
+import json
 import tempfile
 import unittest
 
-from .run import HERE, claims, prove, replay
+from .run import HERE, claims, compare, prove, replay
 
 
 class JointReplay(unittest.TestCase):
@@ -25,6 +26,15 @@ class JointReplay(unittest.TestCase):
 
     def test_baseline(self):
         replay(HERE)
+
+    def test_swapped_digests(self):
+        manifest = json.loads((HERE / "builds.json").read_text())
+        manifest["stock"], manifest["refund"] = manifest["refund"], manifest["stock"]
+        path = self.file.with_name("builds.json")
+        path.write_text(json.dumps(manifest, indent=2) + "\n")
+        self.file.write_text(self.source)
+        with self.assertRaisesRegex(ValueError, "builds.json differs"):
+            compare(self.file.parent)
 
     def test_missing_sample(self):
         self.file.write_text("\n".join(self.source.splitlines()[:-1]))
