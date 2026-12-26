@@ -1,5 +1,5 @@
 //! The application may stop at a prefix. Only the parser can certify the end.
-use crate::{message, phase::Phase, policy::Mode, Fields, TimedRead};
+use crate::{message, phase::{Phase, BODY_RATE_BYTES}, policy::Mode, Fields, TimedRead};
 use std::net::TcpStream;
 use std::io::{self, BufRead, Read};
 
@@ -9,6 +9,8 @@ pub struct RequestBody<'a, T = TcpStream> {
     source: Phase<'a, T>,
     length: Option<usize>,
     left: usize,
+    // Body content received so far.
+    received: u64,
     chunks: message::Chunks,
     trailers: Option<Fields>,
     failed: bool,
@@ -19,7 +21,7 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
         let length = if head.mode == Mode::Chunks { None } else { Some(head.size) };
         let mut chunks = message::Chunks::new(limit);
         chunks.plain = true;
-        Self { source, length, left: length.unwrap_or(0), chunks,
+        Self { source, length, left: length.unwrap_or(0), received: 0, chunks,
             trailers: if length == Some(0) { Some(Vec::new()) } else { None }, failed: false }
     }
 
@@ -58,11 +60,21 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
         if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
         accept(&bytes[..n]);
         self.source.consume(n);
-        self.source.earn(n);
+        self.earn(n);
         self.left -= n;
         if self.left == 0 && self.length.is_some() { self.trailers = Some(Vec::new()); }
         self.failed = false;
         Ok(n)
+    }
+
+    // #101. Every 64 KiB of content moves the deadline one second, so an
+    // honest slow upload can finish and a trickle gains nothing. A declared
+    // length, chunk framing and trailers earn nothing.
+    fn earn(&mut self, count: usize) {
+        let before = self.received / BODY_RATE_BYTES;
+        self.received = self.received.saturating_add(count as u64);
+        let steps = self.received / BODY_RATE_BYTES - before;
+        if steps != 0 { self.source.extend(steps); }
     }
 
     /// Validate and discard unread bytes under the body deadline. Drained

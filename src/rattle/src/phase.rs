@@ -50,8 +50,6 @@ pub(super) type Idle<'a, T> = (&'a Slot<'a>, &'a dyn Fn(&T, Duration) -> io::Res
 pub struct Phase<'a, T = TcpStream> {
     reader: &'a mut BufReader<T>,
     budget: Budget,
-    // Body content taken from this phase so far.
-    received: u64,
     pub timed_out: bool,
     // A first CR or invalid byte counts even if the line decoder never
     // appends anything. An idle EOF, reset or timer does not start a request.
@@ -68,20 +66,13 @@ impl<'a, T: TimedRead> Phase<'a, T> {
 
     pub fn new(reader: &'a mut BufReader<T>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
-        Self { reader, budget: Budget::start(timeout), received: 0, timed_out: false, saw_byte: false, expired: false, probing: false, read_error: None }
+        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, probing: false, read_error: None }
     }
 
-    /// #101. Count body content as the parser takes it. Every 64 KiB moves
-    /// the deadline one second, so an honest slow upload can finish and a
-    /// trickle gains nothing. A declared length, chunk framing and trailers
-    /// earn nothing. Call only for bytes that fill_buf has just returned:
-    /// it refuses bytes that arrive at or after the deadline.
-    pub(super) fn earn(&mut self, count: usize) {
-        let before = self.received / BODY_RATE_BYTES;
-        self.received = self.received.saturating_add(count as u64);
-        let steps = self.received / BODY_RATE_BYTES - before;
-        if steps != 0 { self.budget.extend(steps); }
-    }
+    /// #101. Move the deadline of a body that has earned time. Call only
+    /// for bytes that fill_buf has just returned: it refuses bytes that
+    /// arrive at or after the deadline.
+    pub(super) fn extend(&mut self, seconds: u64) { self.budget.extend(seconds); }
 
     /// Only the wait for a request's first byte counts as idle. BufReader
     /// retains bytes, but neither EOF nor an error. Pass both back to the
