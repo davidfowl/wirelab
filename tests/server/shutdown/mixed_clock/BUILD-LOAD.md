@@ -114,3 +114,88 @@ A missing .NET diagnostic dump still masked the original mismatch in
 the private driver. [The regression](test_load.py) now requires both
 configurations to preserve it. Neither a failed schedule nor a missing
 build interval is eligible for a timing summary.
+
+## Can we tell when writer two finished?
+
+In a [third run](native_load.jsonl) on a1ecd21d all 16 stops and restarts
+passed. That includes four ordinary and four traced stops during simultaneous
+Blood and native Rattle builds. The portable deadline for the two resumed
+readers was still 1,000 ms. The longest wait for reader three during the
+builds was 611.9 ms. The longest wait for the stop report came
+[after the builds](native_load.jsonl#L13) at 1,912.6 ms of a permitted
+2,000 ms. The plain adapter has no time for the server's individual writes.
+
+Run from the repository root. Keep this series separate from the earlier
+two because the sources changed.
+
+```sh
+results=tests/server/shutdown/mixed_clock
+python -B -m tests.server.shutdown.mixed_clock.load_results "$results/native_load.jsonl"
+python -B -m tests.server.shutdown.mixed_clock.load_results --writers "$results"/*load.jsonl
+```
+
+[Pair 4](native_load.jsonl#L7) illustrates what the trace adds. Each
+client CPU and queue column measures only that read. Other columns use
+milliseconds since the trace marked the stop signal. Transport records
+the continuation after the write await. Observed records the adapter
+seeing the task's result. The client checks EOF before reading the
+corresponding report from the pipe.
+
+| Writer | Client CPU | Client runnable wait | Transport | Observed | Printing | Client EOF | Report received |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 23.4 | 165.5 | 234.6 | 251.1 | 251.2 | 279.8 | 280.1 |
+| 3 | 23.2 | 103.2 | 511.9 | 531.9 | 531.9 | 539.0 | 539.3 |
+
+The reads are sequential and the writes can progress concurrently.
+The runnable wait overlaps server work. Subtracting it from client
+elapsed time cannot isolate server time. All three native build episodes
+still leave the original writer two mismatch unexplained.
+
+### Two time origins can reverse the apparent order
+
+[Pair 8 of the first series](build_load.jsonl#L15) gives a portable EOF
+at 890.6 ms and trace report receipt at 889.7 ms. How did the client
+read a report before it finished checking the socket? The portable
+stopwatch starts before calling the signal function. The trace starts
+inside that function. On the trace clock the client observed EOF at
+889.247 ms and the report at 889.714 ms, in the expected order.
+
+[Replay](load_results.py) now requires a common possible start for the
+portable times of all three EOF checks and the stop report. For example,
+the second EOF sample falls between the traced EOF and the client's next
+scheduler sample. Subtract the portable elapsed time and allow 0.05 ms
+for rounding plus one nanosecond for conversion. Intersect these bounds
+across all four observations. Plain runs have wider bounds. Replay also
+requires cumulative CPU and queue counters to advance or stay level across
+the gap between reads. [Controls](test_load.py) exercise copied EOF times,
+a backwards counter, a shifted stop and a paused socket apparently closing
+after restart. Passing these checks shows the times are consistent. It
+does not identify the exact start.
+
+### Third build record
+
+We followed the native action procedure above on Linux 6.18.64 with CPUs
+0–4 allowed, a four-CPU quota and .NET SDK 11.0.101. The working tree
+was a clean archive on memory-backed storage with checked source matches
+for the reused Rattle dependencies. Both compiler counters advanced across
+each loaded trial. We ran the native verdict and publication actions and
+compared the output byte for byte to the verdict.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Rattle wire | `12fdcdf2935064550901629037ac45bf8aeabb41061c49ab44cf5f6c3c07a469` |
+| Blood checks | `ba42c9a632f40dc0709c02eb91cb66db07fee16847e903c9c1fe96937542eddd` |
+| Ordinary .NET Checks.dll | `5847d4b697146dfbc3d7683eeb8c57e204db46fc38ec899b02c2f01b2badc849` |
+
+The ordinary .NET adapter subsequently passed the server suite on this
+archive, including 374 schedules, 48 request body checks and 3,486
+server handoffs. Run `python -B conformance/suite.py conformance/project.json --servers-only ".NET 11"`
+after building the Release projects in examples/csharp, comparison/boundary/csharp
+and tests/library/csharp. The suite ran after the compilers exited.
+
+Independent reviewer `build_timeline` reproduced 37 tests and 96 writer
+records at bf46a5a0. One precision limit remains. In [a plain run](repeat_load.jsonl#L5)
+only 98,168 ns separated the two client sampling windows. Replacing the
+second EOF time with the third one's 203.4 ms still admits a common
+start within the rounding allowance. The archived times are 117.0 and
+203.4 ms. This mutation illustrates why the independent trace matters.

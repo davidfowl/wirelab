@@ -4545,3 +4545,20 @@ A separate test queues a complete response behind an unexpected report.
 That observation preserves both facts. The schedule failed and the
 client got its reply. The missing observation from entry 412 remains
 unknown.
+
+## 414 · The report appeared to arrive before EOF
+
+A [writer timeline](../tests/server/shutdown/mixed_clock/BUILD-LOAD.md#two-time-origins-can-reverse-the-apparent-order)
+showed a report at 889.7 ms and the preceding EOF at 890.6 ms. The
+stopwatches started at different points. With the same start the
+observations were 889.714 ms and 889.247 ms respectively. Replay now
+requires every portable elapsed time to fit a common start and checks
+that cumulative client counters never move backwards between reads.
+Two new tests failed on the previous verifier.
+
+[The third capture](../tests/server/shutdown/mixed_clock/native_load.jsonl)
+passed all 16 stops, eight during concurrent native Rattle and Blood
+builds. The slowest stop occurred afterwards at 1,912.6 ms. The
+ordinary .NET server passed the full server conformance suite after
+the builds. [#235](https://github.com/davidfowl/wirelab/issues/235)
+remains open. No new run identified the original writer two mismatch.
