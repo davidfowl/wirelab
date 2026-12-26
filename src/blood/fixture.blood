@@ -57,6 +57,8 @@ priv fn fixture_target(method: [u8], raw: [u8], path: [u8], mut req: Incoming) -
     if req.routing == 0 {
         req.route = if req.head_only && route == .Health { .Head } else { route }
     }
+    // Refused once the whole head is valid, below.
+    if misdirected(raw) { req.routing = 421 }
     0
 }
 
@@ -90,6 +92,7 @@ priv fn session(peer: std.os.Fd, options: ServerOptions) needs { std.sys.Stdio, 
         if status == 1 { return }
         // Validate Host before applying the destination allowlist (spec/TARGETS.md).
         if status == 0 && req.connect && !req.tunnel_allowed { status = 403 }
+        if status == 0 && req.routing == 421 { status = 421 }
         let until = deadline(options.body_timeout_ms)
         if status == 0 && (req.route == .Connect || req.route == .Upgrade) {
             let tunnel = req.route == .Connect

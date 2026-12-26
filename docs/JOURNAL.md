@@ -3779,3 +3779,15 @@ We kept the shipping listener unchanged. A busy client on the experimental build
 We took [1,054 requests](../comparison/replay/RESULTS.md#kestrel-llhttp-and-h11) from the public tests of Kestrel, llhttp and h11 and sent them to our three servers. We did not run those projects. Their expected answers were read from their tests. Every difference now has one written reason, and a script fails when a case has none. Most are things we [refuse on purpose](../spec/NOT-SUPPORTED.md). C# and Blood were ordinary builds. Rattle was a rustc build, so the native program still has to give the same answers.
 
 Two questions came out of it. All three servers accept `%00` in a path, which RFC 3986 suggests refusing ([#229](https://github.com/davidfowl/wirelab/issues/229)). And when a client sends a bad request line and then stops, C# and Blood answer at once while Rattle waits for the rest of the head ([#230](https://github.com/davidfowl/wirelab/issues/230)). The first draft of the case list also described some skipped tests wrongly. The scripts for Kestrel and h11 now stop if an upstream test is neither used nor explained.
+
+## 355 · Which host did the client ask for?
+
+A request can name a host twice: once in a full URL as its target and once in `Host`. The RFC says the target wins. Our C# and Blood servers told a handler the right authority but left the other name in its list of headers. Now all three servers put [the same host in both places](../spec/TARGETS.md#which-authority-does-a-handler-see). The test that found this was written because an audit showed that no public test asked the question.
+
+Two rules came with it. A target that says `https` gets [421](../spec/TARGETS.md#what-does-an-https-target-get), because these listeners speak cleartext and cannot vouch for it. A handler that answers 426 no longer sends a reply without the field the RFC requires. The library [names the protocol](../spec/HANDOFF.md#what-does-a-426-say) or sends a 500.
+
+## 356 · When is one line really two?
+
+We refuse a request with two `Authorization` lines, because two readers could each trust a different one. HTTP also lets a recipient on the way join repeated lines with a comma. Then one line arrives with two credentials in it, and our rule saw nothing to refuse. The handler got both in one value.
+
+A comma in that field may now only separate `name=value` parameters, in all three servers. We did not take the whole grammar of the RFC. AWS signatures break it, and real clients send them. The [public test](../tests/library/framing_edges.py) keeps both sides: eight joined forms are refused in each field, and five single credentials with commas, quotes and slashes still work.

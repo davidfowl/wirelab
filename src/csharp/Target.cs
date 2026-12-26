@@ -69,6 +69,12 @@ sealed partial class Wire {
         return true;
     }
 
+    // RFC 9110 §7.4. A request for an https resource must arrive over a
+    // connection secured for that origin. This listener speaks cleartext and
+    // cannot tell a trusted gateway from anyone else, so it answers 421.
+    // Call after Target has accepted the whole target. See spec/TARGETS.md.
+    static bool Misdirected(string target) => target.StartsWith("https://",StringComparison.OrdinalIgnoreCase);
+
     static (string path,string? authority) Target(string method,string raw) {
         if (method=="CONNECT") {
             if (!Host(raw,true)) throw new InvalidDataException();

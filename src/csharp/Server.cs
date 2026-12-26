@@ -517,6 +517,43 @@ sealed partial class Wire
         return target.IsEmpty ? 400 : 414;
     }
 
+    // RFC 9110 §11.4. A comma in a credentials value may only separate
+    // name=value parameters. RFC 9110 §5.3 lets anyone on the way join repeated
+    // lines with a comma, which hides the repeat we refuse, so `Basic a, Basic b`
+    // is refused here (#130). The rest of the grammar is not enforced: AWS
+    // Signature Version 4 sends unquoted values the grammar forbids.
+    static bool OneCredential(string value)
+    {
+        // 0 free, 1 after a comma, 2 in a name, 3 after a name, 4 after '='.
+        int state = 0;
+        bool quoted = false;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (quoted)
+            {
+                if (c == '\\') i++;
+                else if (c == '"') quoted = false;
+                continue;
+            }
+            bool blank = c is ' ' or '\t';
+            switch (state)
+            {
+                case 1 when blank: case 3 when blank: case 4 when blank: break;
+                case 1 or 2 when Token(c): state = 2; break;
+                case 2 when blank: state = 3; break;
+                case 2 or 3 when c == '=': state = 4; break;
+                case 4 when c is '=' or ',': return false;
+                case 0 or 4:
+                    if (c == '"') quoted = true;
+                    state = c == ',' ? 1 : 0;
+                    break;
+                default: return false;
+            }
+        }
+        return state == 0 && !quoted;
+    }
+
     async Task Session(CancellationTokenSource timeout, Func<ServerApplication> createApplication)
     {
         uint used = 0;
@@ -604,11 +641,11 @@ sealed partial class Wire
                             break;
                         // Two sets of credentials let two readers pick different ones.
                         case "authorization":
-                            if (authorization) throw new InvalidDataException();
+                            if (authorization || !OneCredential(value)) throw new InvalidDataException();
                             authorization = true;
                             break;
                         case "proxy-authorization":
-                            if (proxyAuthorization) throw new InvalidDataException();
+                            if (proxyAuthorization || !OneCredential(value)) throw new InvalidDataException();
                             proxyAuthorization = true;
                             break;
                         // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
@@ -647,6 +684,8 @@ sealed partial class Wire
                 if (connect && app.TunnelAuthority == null) throw new Rejection(501);
                 if (length > options.MaxBodyBytes) throw new Rejection(413);
                 if (connect && target != app.TunnelAuthority) throw new Rejection(403);
+                // The last refusal, so a request with another fault keeps that answer (#135).
+                if (Misdirected(target)) throw new Rejection(421);
                 // Retire the wakeup before sampling the admission gate. Once
                 // the sample admits a request, even 100 Continue must proceed
                 // under the ordinary budgets. Reading twice can lose that

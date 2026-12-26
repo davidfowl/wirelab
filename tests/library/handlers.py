@@ -28,7 +28,9 @@ def check_plans(address):
                 try:
                     with socket.create_connection(address, timeout=TIMEOUT) as peer, peer.makefile("rb") as reader:
                         peer.sendall(request(method, path) + successor)
-                        if code < 200 or code > 599 or (size and code in (204, 205, 304)):
+                        # A 426 needs a protocol to name, and this listener has none
+                        # (tests/library/upgrade_required.py).
+                        if code < 200 or code > 599 or code == 426 or (size and code in (204, 205, 304)):
                             fields = response(reader, 500, b"")
                             assert "X-Test" not in fields and fields["Connection"].lower() == "close"
                             refused += 1
@@ -54,7 +56,7 @@ def check_plans(address):
 def check(language):
     command, port = APPS[language]
     address = ("127.0.0.1", port)
-    errors = [b"/length", b"/coding", b"/newline", b"/101", b"/204", b"/205", b"/304", b"/600"]
+    errors = [b"/length", b"/coding", b"/newline", b"/101", b"/204", b"/205", b"/304", b"/426", b"/600"]
     if language == "csharp":
         errors.append(b"/throw")
     with server(command + [str(port)], port):

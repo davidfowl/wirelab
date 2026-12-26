@@ -30,6 +30,8 @@ pub struct Head {
     pub protocols: usize,
     pub unsupported: bool,
     pub too_large: bool,
+    /// The target names an https resource, which this listener cannot serve.
+    pub misdirected: bool,
     pub fields: Vec<(String, Vec<u8>)>,
 }
 
@@ -86,6 +88,40 @@ pub fn overlong_status(line: &[u8]) -> &'static str {
     }
     if target.is_empty() || target.iter().any(|&c| !(33..=126).contains(&c) || c == b'#') { return BAD; }
     "414 URI Too Long"
+}
+
+// RFC 9110 §11.4. A comma in a credentials value may only separate
+// name=value parameters. RFC 9110 §5.3 lets anyone on the way join repeated
+// lines with a comma, which hides the repeat we refuse, so `Basic a, Basic b`
+// is refused here (#130). The rest of the grammar is not enforced: AWS
+// Signature Version 4 sends unquoted values the grammar forbids.
+fn one_credential(value: &[u8]) -> bool {
+    // 0 free, 1 after a comma, 2 in a name, 3 after a name, 4 after '='.
+    let mut state = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for &c in value {
+        if quoted {
+            if escaped { escaped = false; }
+            else if c == b'\\' { escaped = true; }
+            else if c == b'"' { quoted = false; }
+            continue;
+        }
+        let blank = c == b' ' || c == b'\t';
+        state = match state {
+            1 | 3 | 4 if blank => state,
+            1 | 2 if token(c) => 2,
+            2 if blank => 3,
+            2 | 3 if c == b'=' => 4,
+            4 if c == b'=' || c == b',' => return false,
+            0 | 4 => {
+                if c == b'"' { quoted = true; }
+                if c == b',' { 1 } else { 0 }
+            }
+            _ => return false,
+        };
+    }
+    state == 0 && !quoted
 }
 
 pub fn token(c: u8) -> bool {
@@ -279,7 +315,7 @@ pub fn read_head_reporting<R: BufRead>(
             // Two sets of credentials let two readers pick different ones.
             "authorization" | "proxy-authorization" if response_to.is_none() => {
                 let seen = if key == "authorization" { &mut authorization } else { &mut proxy_authorization };
-                if *seen { return None; }
+                if *seen || !one_credential(value) { return None; }
                 *seen = true;
             }
             "content-length" => {
@@ -414,6 +450,7 @@ pub fn read_head_reporting<R: BufRead>(
         refused_expectation: expectations.state == 2,
         too_large: mode == Mode::Fixed && size.unwrap_or(0) > MAX_BODY,
         unsupported: unsupported && matches!(mode, Mode::Eof | Mode::Chunks),
+        misdirected: response_to.is_none() && crate::target::misdirected(second),
         willing: preferences.willing,
         protocols,
         fields: headers,
