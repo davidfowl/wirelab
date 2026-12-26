@@ -138,6 +138,12 @@ if (args is ["--body-budget", var capacity, .. var ports])
     return;
 }
 
+if (args is ["response-edges"])
+{
+    await Simulation.ResponseEdgeChecks.Check();
+    return;
+}
+
 if (args is ["producer-close"])
 {
     await ProducerCloseChecks.Check();
