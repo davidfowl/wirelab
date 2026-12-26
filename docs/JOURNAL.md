@@ -4193,3 +4193,24 @@ regular workers handled traffic in the first wave. With no new worker
 in the second wave, quiet memory still rose 22.1% and 19.0%. The counters
 can rule out that explanation as a requirement for growth. They cannot
 tell us which allocations kept pages resident.
+
+## 395 · What can four megabytes of zeroes hide?
+
+[Eight uploads on the same connections](../bench/soak/rattle/worker_recovery/resident/)
+let us separate live handler data from memory left after replies.
+When eight handlers released 32 MiB of bodies, RSS never fell between
+the two observations in 36 waves. The other clients also did work
+between those readings. With no barrier, the largest increase from
+wave one to wave three was 6,156 KiB. No connection had changed.
+
+We rewrote the checksum handler using Rattle’s public streaming reader.
+Full-upload peaks fell 86–89%. One-byte uploads cost more CPU and memory.
+All streaming starts still missed the 10% quiet growth limit after we
+closed and reopened connections. The streaming handler skips the buffered
+reservation and cannot stand in for an application that keeps the body.
+
+The timed 4 MiB upload uses zeroes. A [deliberate reset on each read](../bench/soak/rattle/worker_recovery/resident/#which-mistake-did-the-benchmark-miss)
+passed that case. Lean gave us a two-byte example. Send 1 and 2 in
+separate chunks. The correct result is 31 × 1 + 2. The altered native
+adapter returned 2. We kept the original timing input for comparisons
+and added nonuniform uploads and exact successor checks.
