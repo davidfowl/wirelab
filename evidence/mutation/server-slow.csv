@@ -1,0 +1,5 @@
+line,column,fault,outcome,source
+93,0,statement removed,tests.library.idle_slots csharp,idle.Release(slot);
+118,37,true to false,SURVIVED,socket.NoDelay = true;
+143,23,0 to 1,SURVIVED,int launched = 0;
+159,28,false to true,SURVIVED,ready.SetResult(false);

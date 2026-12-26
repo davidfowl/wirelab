@@ -1,0 +1,20 @@
+line,column,fault,outcome,source
+18,35,!= to ==,exchange-schedule 1000,internal bool Failed => failure != null;
+36,38,!= to ==,simulation 500,public bool IsComplete => trailers != null;
+38,0,throw removed,does not compile,"throw new InvalidOperationException(""Read or drain the complete request before accessing trailers."");"
+45,41,false to true,simulation 500,"return ConsumeAsync(destination, false);"
+49,71,true to false,early-hints,"public async ValueTask DrainAsync() => await ConsumeAsync(default, true);"
+66,23,!= to ==,does not compile,if (failure != null) throw failure;
+67,35,0 to 1,simulation 500 (hung),if (IsComplete) return 0;
+68,22,true to false,read-publication,reading = true;
+84,64,400 to 401,request-body,"EndOfStreamException or InvalidDataException => 400,"
+85,21,500 to 501,metrics,_ => 500
+89,0,throw removed,does not compile,throw failure;
+95,26,false to true,simulation 500,reading = false;
+96,0,statement removed,simulation 500,pending?.TrySetResult();
+101,98,false to true,simulation 500,"internal async ValueTask EndAsync(Wire wire, CancellationTokenSource lifetime, bool writing = false)"
+113,16,!= to ==,simulation 500,if (join != null || writing)
+113,24,|| to &&,read-publication,if (join != null || writing)
+119,30,!= to ==,does not compile,finally { if (join != null) await join; }
+121,0,statement removed,simulation 500,lifetime.Token.ThrowIfCancellationRequested();
+122,19,!= to ==,does not compile,if (failure != null) throw failure;

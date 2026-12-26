@@ -159,6 +159,7 @@ CASES = [
                     b'Digest a="b, Basic YTpj', b'Digest a="b", Basic YTpj', b"Basic YTpi, , a=b")],
     *[(f"Authorization: {value.decode()}", "RFC 9110 §11.4", credentials(b"Authorization", value), 200, b"Hello World!")
       for value in (b"Basic YTpi", b"Bearer a.b-c_d~e+f/g==", b"abc", b'Digest username="a, Basic b", realm="x\\", y", nc=1 , qop = auth',
+                    b'Digest a=b,  nc  =  1',
                     b"AWS4-HMAC-SHA256 Credential=AK/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;range, Signature=fe5f80")],
     # No label of a host name may be empty. nginx refuses two dots in a row
     # (http_host.t). We refuse a leading dot too, and keep one trailing dot (#107).
