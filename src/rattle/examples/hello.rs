@@ -1,10 +1,10 @@
 use http11::{HeaderSelection, SelectedRequest, Response, Server, ServerOptions};
 
-fn handle(request: SelectedRequest<'_>) -> Response {
+fn handle(mut request: SelectedRequest<'_>) -> Response {
     match (request.method.as_str(), request.path()) {
         ("GET" | "HEAD", "/") => Response::static_text(200, "Hello World!"),
         ("POST", "/echo") => {
-            let mut response = Response::new(200, request.body);
+            let mut response = Response::new(200, std::mem::take(&mut request.body));
             // RFC 9110 §6.5.1. Inspect trailers separately from initial headers.
             if request.trailers.iter().any(|(name, value)| name == "x-note" && value.as_slice() == b"end") {
                 response.headers.push(("X-Observed-Note".to_string(), b"yes".to_vec()));
