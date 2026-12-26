@@ -3683,3 +3683,11 @@ When the client ended its upload early and stopped reading, the original .NET pr
 Two controls changed the design. Passing the linked token to the deadline check turned a timeout into an application failure at the exact boundary. Keeping the clock's original token passed six [timing cases](../tests/server/duplex_progress/WriteClock.cs). Adding cancellation increased the original API's suspended writes from 168 to 216 managed bytes each. Pooling the outer operation brought the [same-thread measurement](../tests/server/duplex_progress/allocations/) to zero after warmup. The result excludes linked token allocation and cross-thread completion.
 
 The [busy-client test](../tests/library/idle_slots.py) still fails intermittently on the buffered C# example. The broad run failed twice, with 150.76 and 63.54 ms from reply to attempted send. In an initial comparison both baseline launches passed and both revised launches failed. In 16 further balanced launches the baseline failed 2 of 8 and the revision failed 3 of 8. This path uses a buffered GET. Neither the timing nor this sample establishes causality or performance parity. Keep [#4](https://github.com/davidfowl/wirelab/issues/4) open.
+
+## 341 · Which buffer did the server return?
+
+In [#216](https://github.com/davidfowl/wirelab/issues/216) eight connections exhausted a 4,100-byte request budget. An extra payload byte per generated response crossed a pool boundary. The eight arrays together grew from 512 KiB to 1 MiB. Once all eight writes settled, four canceled producers could still read their uploads. The server kept 2,050 request bytes reserved until those producers finished. All credit then returned.
+
+The [experiment](../bench/csharp/joint_leases/) reproduced the same 56 snapshots after the writer changed in #215. Of 112 admission attempts, 80 got an exact echo and 32 got a refusal before 100 Continue. Three altered builds exposed independent budgets, early refunds and early array returns.
+
+[Lean](../bench/csharp/joint_leases/Joint.lean) checked the aggregate balances. It also showed that two different writes can release the same number of bytes and yield identical counters. The live observer checks the stream and array identities. Total process memory remains outside this experiment.
