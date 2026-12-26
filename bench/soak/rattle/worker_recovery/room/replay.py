@@ -15,14 +15,14 @@ from .measure import COUNTS, ORDER, SLOTS, WORK, schedule
 HERE = Path(__file__).parent
 
 
-def verify(attempts, samples, waves, digest, bounded=None):
+def verify(attempts, samples, waves, digest, bounded=None, *, eight=False):
     hashes = {"baseline": digest}
     if bounded is not None:
         hashes["bounded"] = bounded
     for value in hashes.values():
         require(len(value) == 64 and bytes.fromhex(value).hex() == value, "invalid digest")
     require(len(set(hashes.values())) == len(hashes), "identical binaries")
-    order = list(schedule(bounded is not None))
+    order = list(schedule(bounded is not None, eight=eight))
     require(len(attempts) == len(order), "process count")
     require(len(waves) == WAVES * len(samples), "wave count")
     require(run.WORKERS == COUNTS[0] == 64 and SLOTS == 8, "changed workload")
@@ -48,7 +48,14 @@ def verify(attempts, samples, waves, digest, bounded=None):
             # /proc/status gives virtual and resident sizes in the same read.
             require(row["virtual_kib"] >= row["rss_kib"], "resident exceeds virtual")
             batch = waves[i * WAVES:(i + 1) * WAVES]
-            verify_period(row, batch, 0, 0)
+            verify_period(row, batch, 0, 0, early=eight)
+            if eight:
+                # Each wave times 20 GETs after the last Continue. Bound each
+                # order statistic by the same rank among their wave windows.
+                # run.soak rounds to .01 ms, so allow half a unit.
+                windows = sorted(w["elapsed_ns"] - w["last_grant_ns"] for w in batch)
+                require(row["p99_ms"] * 1e6 <= windows[-1] + 5000, "GET maximum outside wave")
+                require(row["p50_ms"] * 1e6 <= windows[WAVES // 2] + 5000, "GET median outside waves")
             require(sum(w["elapsed_ns"] for w in batch) <= row["span_ns"], "sampler span")
         trial.update(growth([r["quiet_kib"] for r in rows]))
         trial.update(rollup(rows))
@@ -71,11 +78,12 @@ def verify(attempts, samples, waves, digest, bounded=None):
 
 
 def check_lean():
-    for workers in (*COUNTS, SLOTS):
+    cases = [(workers, SLOTS) for workers in (*COUNTS, SLOTS)]
+    for workers, grants in cases + [(SLOTS, SLOTS - 1)]:
         output = subprocess.check_output(
             ["lean", "-DwarningAsError=true", "--run", HERE / "Headroom.lean",
-             str(workers), str(SLOTS)], text=True)
-        require(output.strip() == f"{SLOTS + 1} {str(workers > SLOTS).lower()}",
+             str(workers), str(grants)], text=True)
+        require(output.strip() == f"{grants + 1} {str(workers > grants).lower()}",
                 "grant and probe assignment")
 
 
@@ -89,8 +97,9 @@ if __name__ == "__main__":
     parser.add_argument("--sha256", default=(HERE / "sha256").read_text().strip())
     parser.add_argument("--bounded", help="expected second binary SHA-256")
     parser.add_argument("--lean", action="store_true")
+    parser.add_argument("--eight", action="store_true", help="require the eight-worker probe order")
     args = parser.parse_args()
-    trials = verify(*data(args.folder), args.sha256, args.bounded)
+    trials = verify(*data(args.folder), args.sha256, args.bounded, eight=args.eight)
     if args.lean:
         check_lean()
     keys = ("start", "work", "workers", "build", "first_kib", "quiet", "growth", "peak", "ceiling_kib",

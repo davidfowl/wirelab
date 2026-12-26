@@ -1,5 +1,6 @@
 """Fixed-count native captures with different worker counts (#257)."""
 import argparse
+import asyncio
 from pathlib import Path
 from time import monotonic_ns
 from unittest.mock import patch
@@ -19,15 +20,39 @@ PAIRS = [(work, n) for work in WORK for n in COUNTS]
 ORDER = PAIRS + PAIRS[::-1]
 
 
-def schedule(paired):
-    for i, (work, workers) in enumerate(ORDER):
+def default_workers(plan):
+    kind, periods, seconds = plan
+
+    class Eight(kind):
+        free_before = run.LARGEST
+
+        async def grants(self, uploads, probe, start):
+            # One worker must be available to answer the probe.
+            prefix = uploads[:-1]
+            await asyncio.gather(*(self.reserve(p) for p in prefix))
+            prefix_ns = monotonic_ns() - start
+            await probe.get(b"/free", str(self.free_before).encode())
+            credit_ns = monotonic_ns() - start
+            await self.reserve(uploads[-1])
+            return dict(probe_grants=len(prefix), prefix_ns=prefix_ns,
+                        credit_ns=credit_ns, last_grant_ns=monotonic_ns() - start)
+
+    return Eight, periods, seconds
+
+
+def schedule(paired, *, eight=False):
+    order = ORDER
+    if eight:
+        pairs = [(work, SLOTS) for work in WORK]
+        order = pairs + pairs[::-1]
+    for i, (work, workers) in enumerate(order):
         builds = ("baseline", "bounded") if paired else ("baseline",)
         # Invert binary order for the second visit to each workload.
         for build in builds if i % 2 == 0 else reversed(builds):
             yield work, workers, build
 
 
-def capture(folder, binary, bounded=None):
+def capture(folder, binary, bounded=None, *, eight=False):
     require(run.WORKERS == COUNTS[0], "changed baseline")
     payloads()
     payloads(1)
@@ -45,15 +70,18 @@ def capture(folder, binary, bounded=None):
         for build, path in binaries.items():
             run.SERVERS["Rattle"] = [str(path.absolute())]
             hashes[build] = run.require_native()
-            routes.main()
+            with patch.object(run, "WORKERS", SLOTS if eight else run.WORKERS):
+                routes.main()
         require(len(set(hashes.values())) == len(hashes), "identical binaries")
-        for start, (work, workers, build) in enumerate(schedule(bounded is not None)):
+        for start, (work, workers, build) in enumerate(schedule(bounded is not None, eight=eight)):
             with patch.object(run, "WORKERS", workers):
                 run.SERVERS["Rattle"] = [str(binaries[build].absolute())]
                 digest = hashes[build]
                 require(run.require_native() == digest, "binary changed")
                 meta = dict(work=work, build=build, start=start, workers=workers)
                 plan, settle = prepare(work, start, build, WORK[work], wave)
+                if eight:
+                    plan = default_workers(plan)
                 if work == "tiny":
                     plan[0].upload_size = 1
                 observer = Snapshot()
@@ -84,5 +112,6 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--bounded", type=Path)
+    parser.add_argument("--eight", action="store_true", help="probe before the eighth grant on eight workers")
     args = parser.parse_args()
-    raise SystemExit(capture(args.folder, args.binary, args.bounded))
+    raise SystemExit(capture(args.folder, args.binary, args.bounded, eight=args.eight))
