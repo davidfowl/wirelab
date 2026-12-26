@@ -1,12 +1,13 @@
 """Observe the allocations on the launcher's thread before it releases any worker."""
 import argparse
+from collections import Counter
 import json
 import subprocess
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
-from .placement import REPEAT, capture, checked, compare
+from .placement import REPEAT, capture, checked, compare, direction
 from ..run import build, instrument
 
 ORDER = [("lift" if arm == "stock" else arm, reader) for arm, reader in REPEAT]
@@ -77,6 +78,22 @@ def savings(rows):
     return {n: (sizes["async", n] - sizes["lift", n]) / n for n in counts}
 
 
+def process_totals(groups):
+    # All three processes in a group completed the same number of cycles.
+    # Compare whole-process counts without pretending to attribute them to
+    # any particular startup step.
+    for q in (1, 128):
+        rows = [r for r, _ in groups if r["queued"] == q]
+        for key in ("processCpuMs", "processAllocatedBytes"):
+            counts = Counter()
+            for i in range(0, len(rows), 3):
+                block = rows[i:i + 3]
+                control, = [r[key] for r in block if r["arm"] == "lift"]
+                a, b = [r[key] for r in block if r["arm"] == "async"]
+                counts[direction(control, a, b)] += 1
+            yield q, "both", key, counts
+
+
 def table(groups):
     print("queue reader build | registration bytes and us, front, reply, last, reply p95 us, CPU ms, bytes")
     for q in (1, 128):
@@ -88,10 +105,10 @@ def table(groups):
                     return median(median(t[key] for t in ts) for _, ts in pairs)
 
                 print(q, reader, arm, mid("bytes"),
-                      *(round(mid(k)/1000, 1) for k in ("registration_ns", "front", "reply", "last")),
-                      round(median(sorted(t["reply"] for t in ts)[-2] for _, ts in pairs)/1000, 1),
-                      round(median(r["processCpuMs"]/r["cycles"] for r, _ in pairs), 2),
-                      round(median(r["processAllocatedBytes"]/r["cycles"] for r, _ in pairs)))
+                      *(round(mid(k) / 1000, 1) for k in ("registration_ns", "front", "reply", "last")),
+                      round(median(sorted(t["reply"] for t in ts)[-2] for _, ts in pairs) / 1000, 1),
+                      round(median(r["processCpuMs"] / r["cycles"] for r, _ in pairs), 2),
+                      round(median(r["processAllocatedBytes"] / r["cycles"] for r, _ in pairs)))
 
 
 if __name__ == "__main__":
@@ -108,8 +125,8 @@ if __name__ == "__main__":
     elif args.replay:
         groups = list(samples(map(json.loads, args.replay.read_text().splitlines())))
         table(groups)
-        print("queue reader event | shipping later, earlier or unclear relative to lift")
-        for q, reader, key, counts in compare(groups):
-            print(q, reader, key, counts)
+        print("queue reader event | candidate lower, higher, unclear")
+        for q, reader, key, counts in (*compare(groups), *process_totals(groups)):
+            print(q, reader, key, counts["later"], counts["earlier"], counts["unclear"])
     else:
         capture(ORDER, True, registration=True)

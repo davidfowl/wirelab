@@ -4100,3 +4100,15 @@ A separate incomplete run delivered every byte of response 3 but its
 application write failed. Holding the last cancellation check reproduced
 that outcome three times. The historical [writer 2 failure](https://github.com/davidfowl/wirelab/issues/235)
 still lacks the clocks to distinguish those outcomes.
+
+## 389 · Can we remove an allocation and still delay a reply?
+
+[Two .NET 11 comparisons](../tests/server/shutdown/slot_start/front/REGISTRATION.md)
+saved exactly 40 bytes per worker by passing its index and slot explicitly.
+The savings occurred once at startup. With 128 queued GETs, the front
+reply improved clearly in zero of 24 groups and regressed in four.
+Registration cost alone cannot justify changing the listener.
+
+A [separate check](../tests/server/shutdown/slot_start/front/identity/)
+associated the socket with its accepting worker before calling Serve.
+It caught a rotated index and slot even when the two agreed with each other.

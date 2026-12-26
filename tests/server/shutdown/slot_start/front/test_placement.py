@@ -148,6 +148,19 @@ class Registration(TestCase):
             "reply": [0, 4, 8], "last": [3, 5, 4],
         })
 
+    def test_repeat_and_whole_process_cost(self):
+        from .registration import process_totals, samples
+        for archive, expected in (("registration", ((2, 5, 5), (3, 4, 5))),
+                                  ("registration-repeat", ((4, 2, 6), (2, 2, 8)))):
+            groups = list(samples(rows(archive)))
+            totals = [tuple(c[k] for k in ("later", "earlier", "unclear"))
+                      for q, _, _, c in process_totals(groups) if q == 128]
+            self.assertEqual(totals, list(expected))
+            self.assertEqual(sum(c["later"] for q, _, key, c in compare(groups)
+                                 if q == 128 and key == "reply"), 0)
+            for r, ts in groups:
+                self.assertEqual({t["bytes"] for t in ts}, {38032 if r["arm"] == "async" else 32912})
+
     def test_registration_brackets(self):
         from .registration import samples
         data = rows("registration")
