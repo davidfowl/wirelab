@@ -3506,3 +3506,22 @@ different start times. The progress question stays open.
 Replay now rejects a p99 above the maximum, overlapping worker windows
 and individual CPU totals that exceed the enclosing single-CPU run.
 The two earlier captures still exit with failure.
+
+## 329 · The proof never needed the 200 branch
+
+The [status writer experiment](../bench/dotnet/status_prefix) started
+with a performance question. Would one UTF-8 literal for 200 save CPU?
+It saved no managed bytes in the inline runs. Three-byte loopback CPU
+rose in five of eight pairs at each client count. Identical builds varied
+widely too. We kept the writer.
+
+Then we shortened the 200 branch by one byte in Lean, leaving the DLL
+alone. The [old error proof](../verification/error_writer#can-the-model-drop-a-byte-even-if-the-dll-is-correct)
+still passed. A status of at least 400 could never reach that branch.
+The new theorem checks the shared prefix with either close setting and
+fails on the missing space after `Date:`. The error proof uses it too.
+
+We also learned where to check a response. A test throwing inside
+`WriteAsync` turned a wrong phrase into a transport failure. Reading the
+full output after return identified the exact status in both altered
+builds, even when the second reply was wrong.
