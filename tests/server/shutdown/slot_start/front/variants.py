@@ -16,7 +16,7 @@ def configure(src, arm, measure):
     elif arm == "signal":
         # Each parked worker owns one launch decision. No follower depends
         # on a predecessor running or completing an accept.
-        slot = "internal sealed class Slot(IdleClock stamps)"
+        slot = "internal sealed class Slot(IdleClock stamps, IdleSlots? owner = null)"
         body = Path(__file__).with_name("Signal.cs.in").read_text().strip()
         add = "internal Slot Add(int index)"
         instrument(src / "IdleSlots.cs", [

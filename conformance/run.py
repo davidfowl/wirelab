@@ -91,6 +91,7 @@ def reply(reader, expected, data=None):
     if actual != data:
         mismatch = next((i for i, (a, b) in enumerate(zip(actual, data)) if a != b), len(actual))
         raise ValueError(f"wire data differs at offset {mismatch}, received {len(actual)} of {len(data)} bytes")
+    return head
 
 
 @contextmanager
@@ -246,7 +247,7 @@ def resources(case, address):
 
 
 def fixed(reader, data):
-    reply(reader, {"status": 200, "length": len(data)}, data)
+    return reply(reader, {"status": 200, "length": len(data)}, data)
 
 
 def quick(peer, reader, small, close=False):
@@ -301,6 +302,32 @@ def finish(pair, small, *, close=False):
         equal(reader.read(1), b"", "EOF")
 
 
+def follow(pair, small, live, queued, connect, *, started):
+    """Finish one request on a full server while clients queue, then hold the slot.
+
+    RFC 9112 section 9.6 lets the server make this its last reply. Then the
+    connection must end, exactly one queued client must get the slot, and
+    this client queues again. A close without that warning fails.
+    """
+    peer, reader = pair
+    peer.sendall(fetch(b"/small")[HELD if started else 0:])
+    head = fixed(reader, small)
+    live.remove(pair)
+    if [v.lower() for v in head.get(b"connection", [])] == [b"close"]:
+        if not queued:
+            raise ValueError("closed a connection with nobody waiting")
+        equal(reader.read(1), b"", "EOF after the last reply")
+        peer.close()
+        peer = waiting(queued, TIMEOUT, 1)
+        pair = peer, queued.pop(peer)
+        fixed(pair[1], small)
+        again, input = connect()
+        again.sendall(fetch(b"/small"))
+        queued[again] = input
+    hold(pair)
+    live.insert(0, pair)
+
+
 def waiting(peers, seconds, expected):
     # These peers have each sent one request. No reader has prefetched input.
     ready, _, _ = select.select(list(peers), [], [], seconds)
@@ -335,16 +362,15 @@ def pressure_queue(case, address, large, small, drains):
             peer, reader = connect()
             peer.sendall(fetch(b"/small"))
             queued[peer] = reader
-        yield live, stalled, queued
+        yield live, stalled, queued, connect
 
 
 def recover(case, address, large, small, first, drains):
     """Two occupied writers give up one slot at a time. No FIFO assumption."""
     quiet_time = case["quietMs"] / 1000
-    with pressure_queue(case, address, large, small, drains) as (live, stalled, queued):
+    with pressure_queue(case, address, large, small, drains) as (live, stalled, queued, connect):
         for index in (first, 1 - first):
-            finish(live[0], small)
-            hold(live[0])
+            follow(live[0], small, live, queued, connect, started=True)
             waiting(queued, quiet_time, 0)
             # On resume, close() completes and checks the entire pipeline.
             # Otherwise it closes the connection with unread response bytes.
@@ -353,9 +379,8 @@ def recover(case, address, large, small, first, drains):
             peer = waiting(queued, TIMEOUT, 1)
             reader = queued.pop(peer)
             fixed(reader, small)
-            quick(peer, reader, small)
-            hold((peer, reader))
             live.append((peer, reader))
+            follow(live[-1], small, live, queued, connect, started=False)
         # Verify every old owner and both new ones before freeing any slot.
         for pair in live:
             finish(pair, small)

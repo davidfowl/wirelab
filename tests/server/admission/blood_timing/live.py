@@ -20,7 +20,7 @@ def pressure(trace, mode):
     """Use the failing first=0 recovery order and the original payload checks."""
     case = dict(CASE, slots=SLOTS["blood"])
     large, small = run.resources(case, ADDRESS)
-    with run.pressure_queue(case, ADDRESS, large, small, DRAINS) as (live, stalled, queued):
+    with run.pressure_queue(case, ADDRESS, large, small, DRAINS) as (live, stalled, queued, _):
         trace.update(live=[local(p) for p, _ in live], writers=[local(p) for _, p in stalled],
                      queued=[local(p) for p in queued], releases=[])
         trace["held"] = trace["live"] + [trace["writers"][1]]

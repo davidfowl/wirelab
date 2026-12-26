@@ -169,6 +169,15 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
             if "first" not in trace or now < trace["first"]["failed"]:
                 trace["first"] = failure
 
+    def announced(client, fields):
+        """RFC 9112 §9.6. Send nothing more after a reply that ends the
+        connection. Queue for a slot again like any other client (#264)."""
+        if not fields or fields.get("Connection", "").lower() != "close":
+            return client
+        assert client.reader.read() == b"", "bytes after the last reply"
+        client.close()
+        return Client(port)
+
     initial = []
     for index, client in enumerate(clients):
         sent = time.monotonic_ns()
@@ -211,11 +220,14 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
                         row["prefix"].append(sent)
                 try:
                     if row is None:
-                        client.get(data)
+                        client = announced(client, client.get(data))
                     else:
                         client.peer.sendall(data)
                         row["sent"].append(time.monotonic_ns())
-                        client.reply()
+                        port_before = client.peer.getsockname()[1]
+                        client = announced(client, client.reply())
+                        if client.peer.getsockname()[1] != port_before:
+                            row.setdefault("reconnected", []).append([number, client.peer.getsockname()[1]])
                 except (AssertionError, OSError) as error:
                     now = time.monotonic_ns()
                     if trace is not None:
