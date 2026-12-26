@@ -77,6 +77,17 @@ static class DuplexHost
             first = new byte[1];
             if (await body.ReadAsync(first) != 1) return new HttpResponse(400);
         }
+        if (path == "/take")
+        {
+            // One second of upload time is earned before the transfer (#101).
+            var taken = new byte[65_536];
+            for (int got = 0; got < taken.Length;)
+            {
+                int count = await body.ReadAsync(taken.AsMemory(got));
+                if (count == 0) return new HttpResponse(400);
+                got += count;
+            }
+        }
         int? length = body.ContentLength;
         var response = HttpResponse.Duplex(async (input, output, _) =>
         {

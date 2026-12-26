@@ -223,7 +223,7 @@ Return `Response::duplex` straight from a streaming handler (`serve_streaming` a
 - The reply is always chunked. An HTTP/1.0 client gets the bytes without chunk framing and the close ends them, so it cannot tell a reply that was cut short from a whole one.
 - A HEAD or CONNECT request, a 204, 205 or 304 status, a buffered handler and the step after an Early Hint cannot have a duplex reply. Each gets a closing 500 before any part of the duplex head.
 - `Expect: 100-continue` is answered before the handler runs, as for any streaming request.
-- The upload keeps the `body_timeout` that started after any 100 Continue. Output must also finish within one `write_timeout` that starts at the transfer. Whichever ends first stops both directions, the last chunk and the last flush. If the body deadline has already passed when the handler returns, the connection closes without a reply.
+- The upload keeps the `body_timeout` that started after any 100 Continue, with the time it earned before the transfer. It earns no more after that. Output must also finish within one `write_timeout` that starts at the transfer. Whichever ends first stops both directions, the last chunk and the last flush. If the body deadline has already passed when the handler returns, the connection closes without a reply.
 - A complete exchange leaves the connection reusable unless the request or the listener asked to close.
 - During a graceful stop the exchange may finish within the grace period. When the period ends the server cuts it off.
 
@@ -244,7 +244,7 @@ The library and the protocol fixture use the [same scoped workers and phase read
 | `workers` | 8 | Simultaneous connection owners, including idle keep-alives |
 | `accept_retry_delay` | 100 ms | Pause after accept failure. Interrupted calls retry immediately |
 | `header_timeout` | 10 s | Start line and all headers, including refills |
-| `body_timeout` | 30 s | Entire request body, including chunk framing and trailers |
+| `body_timeout` | 30 s | Entire request body, including chunk framing and trailers, plus [one second for every 64 KiB of content received](../../spec/TEARDOWN.md#how-long-may-an-upload-take) |
 | `write_timeout` | 30 s | One response across all writes, the streaming producer and flush |
 | `handoff_timeout` | 5 s | Switching head, flush and protocol callback together |
 | `drain_timeout` | 100 ms | How long to read late input after [output shutdown](../../spec/TEARDOWN.md) |

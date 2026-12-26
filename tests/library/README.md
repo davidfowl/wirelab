@@ -163,7 +163,7 @@ Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll producer-close` 
 
 Run `python -m tests.library.teardown` to check [closure with late bytes](../../spec/TEARDOWN.md) against the public examples. The test requires exactly one reply and EOF even with a second request larger than the read-ahead buffer.
 
-Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation` to serve whole C# connections on a [manual clock](csharp/ManualClock.cs) and a [scripted stream](csharp/ScriptedStream.cs), with no socket and no waiting. The `schedule` argument adds a handler that answers late or fails, a client that stops reading or leaves, and a host that cancels. A seed picks every step and which ready continuation runs next, all on one thread. The checks are rules, such as replies in order, one handler at a time, and each deadline cutting off at exactly its own limit. The `stream-schedule` argument does the same for the streaming API: the handler reads the upload a piece at a time and writes the reply a piece at a time, and the seed decides how those interleave with the clock, a stalled reader and a cancel. `python evidence/check-simulation.py` requires twelve altered servers to fail one of the three.
+Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation` to serve whole C# connections on a [manual clock](csharp/ManualClock.cs) and a [scripted stream](csharp/ScriptedStream.cs), with no socket and no waiting. The `schedule` argument adds a handler that answers late or fails, a client that stops reading or leaves, and a host that cancels. A seed picks every step and which ready continuation runs next, all on one thread. The checks are rules, such as replies in order, one handler at a time, and each deadline cutting off at exactly its own limit. The `stream-schedule` argument does the same for the streaming API: the handler reads the upload a piece at a time and writes the reply a piece at a time, and the seed decides how those interleave with the clock, a stalled reader and a cancel. `python evidence/check-simulation.py` requires nineteen altered servers to fail one of the three.
 
 Run `python -m tests.library.framing_edges` to send [lengths, chunk sizes and empty lines that almost parse](../../spec/FRAMING.md#what-about-values-that-almost-parse) to the public examples. Each came from a CVE in another server. `python evidence/check-framing-edges.py` requires nine altered C# servers to fail it. Run `python -m tests.library.legacy` to check that an [HTTP/1.0 client](../../spec/START-LINES.md#http10-clients) asking for a streamed reply gets no chunks.
 
@@ -348,7 +348,7 @@ The checker compares the supplied executable with its adjacent verdict before ru
 
 ## Follow the examples in the specification
 
-[boundaries.py](boundaries.py) runs the [illustrated chunk and trailer example](../../spec). [deadlines.py](deadlines.py) checks that progress midway through a header or body does not restart its clock. Both commands accept a subset of the same language names as consumers.py.
+[boundaries.py](boundaries.py) runs the [illustrated chunk and trailer example](../../spec). [deadlines.py](deadlines.py) checks that progress midway through a header or body does not restart its clock. It also sends one byte a second and requires a cutoff after about 30 s, and uploads at 80 KiB a second for 35 s and [requires the echo](../../spec/TEARDOWN.md#how-long-may-an-upload-take). Both commands accept a subset of the same language names as consumers.py.
 
 ```sh
 python -m tests.library.boundaries
@@ -400,7 +400,7 @@ One [wire test](duplex.py) runs the same cases against a duplex host in each lib
 
 Two differences are written into the test as expected values. Only Rattle puts a reason phrase on the closing 500. Blood refuses a hint combined with duplex before any 103, because its handler sets both on one response.
 
-[check-rattle-duplex.py](../../evidence/check-rattle-duplex.py) checks that the test fails on fourteen altered Rattle builds. The build that ignores whether the upload was finished still passes every case with a complete upload. The altered builds use rustc.
+[check-rattle-duplex.py](../../evidence/check-rattle-duplex.py) checks that the test fails on sixteen altered Rattle builds. The build that ignores whether the upload was finished still passes every case with a complete upload. The altered builds use rustc.
 
 ```sh
 source env.sh
@@ -544,6 +544,18 @@ A body read can start in time and succeed after the deadline, or after the host 
 The [36 schedules](blood/late_reads.blood) cover a buffered handler, a streaming read and a drain, each with fixed and chunked bodies. The body arrives in one read or with its last byte held back. The last read finishes one tick before the deadline, exactly on it, or cancelled. Time is virtual and moves only inside that read. Bytes published by an earlier read stay published, a refused read leaves the caller's buffer empty, and a buffered handler never runs. Each schedule also checks the reported outcome.
 
 The script then builds the library six more times. Each build drops one of the three checks, ignores either cancellation or the clock, or accepts a read exactly on the deadline. All six must fail these schedules.
+
+## Uploads that earn time
+
+A body gets [one more second for every 64 KiB of content received](../../spec/TEARDOWN.md#how-long-may-an-upload-take). Each script first checks the library as it is, then requires every altered build to fail.
+
+```sh
+python evidence/check-simulation.py
+python evidence/check-blood-body-rate.py
+python evidence/check-rattle-body-rate.py
+```
+
+The [Blood](blood/body_rate.blood) and [Rattle](rattle/body_rate.rs) schedules are the same 60, so a difference between the two shows. They put the end of an upload one tick before the moved deadline and exactly on it, for a buffered handler, a streaming read and a drain, each with fixed and chunked bodies. The Blood set adds four duplex replies. The C# cases are in the [simulation](csharp/SimulationChecks.cs). Rattle needs the native build of `:handler_checks`.
 
 ## Late body reads in native Rattle
 

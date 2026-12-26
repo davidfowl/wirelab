@@ -50,6 +50,11 @@ fn handle<T: TimedRead>(request: Request, body: &mut RequestBody<'_, T>, metrics
         if !matches!(body.read(&mut byte), Ok(1)) { return Response::new(400, Vec::new()); }
         first.push(byte[0]);
     }
+    if path == "/take" {
+        // One second of upload time is earned before the transfer (#101).
+        let mut taken = vec![0u8; 65_536];
+        if body.read_exact(&mut taken).is_err() { return Response::new(400, Vec::new()); }
+    }
     let length = body.content_length();
     let status = match path.as_str() { "/status" => 204, "/reset" => 205, "/unchanged" => 304, _ => 200 };
     let mut response = Response::duplex(status, move |duplex| {

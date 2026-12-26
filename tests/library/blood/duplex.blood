@@ -67,6 +67,15 @@ impl wire.Handler for DuplexApp {
             let .Data(n) = read(mut first, .Read(1)) else { res.status = 400; return }
             assert n == 1 && std.bytes.eq(first.view_of(), b"a")
         }
+        if std.bytes.eq(path, b"/take") {
+            // One second of upload time is earned before the transfer (#101).
+            let left: u64 = 65536
+            while left > 0 {
+                let part = std.bytes.Bytes.new()
+                let .Data(n) = read(mut part, .Read(left)) else { res.status = 400; return }
+                left -= n
+            }
+        }
         res.duplex()
         if std.bytes.eq(path, b"/status") { res.status = 204 }
         if std.bytes.eq(path, b"/hint") {

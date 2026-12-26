@@ -19,6 +19,20 @@ with tempfile.TemporaryDirectory() as work:
                                        for line in late.stdout.splitlines()):
         raise RuntimeError(late.stdout + late.stderr)
     print("Lean rejected the writer that only checks time before the last call.")
+    # #101. A body earns time only by the bytes that arrived. Each change
+    # must break the theorem that rules it out.
+    admit = "if spent + gap < limit + received / rate * unit\n    then body limit rate unit (spent + gap) (received + bytes) later"
+    if src.count(admit) != 1: raise ValueError(admit)
+    for name, new, theorem in (
+        ("renews a body deadline on any progress", admit.replace("(spent + gap)", "0"), "bodyTrickle"),
+        ("gives every read of a body one step", admit.replace("(received + bytes)", "(received + rate)"), "bodyTrickle"),
+        ("never moves a body deadline", admit.replace("limit + received / rate * unit", "limit"), "bodySteady"),
+    ):
+        wrong = lean(src.replace(admit, new))
+        if wrong.returncode != 1 or not any(f"PhaseClock.{theorem}'" in line and "sorryAx" in line
+                                            for line in wrong.stdout.splitlines()):
+            raise RuntimeError(name + wrong.stdout + wrong.stderr)
+        print(f"Lean rejected the clock that {name} ({theorem}).")
     old='remaining (left-gap) later'
     if src.count(old)!=1: raise ValueError(old)
     altered=src.replace(old,'remaining left later')

@@ -28,6 +28,8 @@ COMPLETE = b"0\r\nX-Complete: yes\r\n\r\n"
 HINT = b"HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload; as=style\r\n\r\n"
 # The hosts in "body" and "write" mode allow this long for the upload or the reply.
 SHORT_SECONDS = 0.6
+# An upload earns one more second for this many content bytes (spec/TEARDOWN.md).
+EARNING_BYTES = 65536
 # Generous for a loaded machine, and far below the 30 second defaults.
 ENDED_SECONDS = 8
 
@@ -271,6 +273,40 @@ def stalled(port, library):
         raise ValueError(f"closed after {waited:.2f} seconds, expected about {SHORT_SECONDS}")
 
 
+def earned(port, library):
+    """The time an upload earned before the transfer still counts (#101)."""
+    with connect(port) as (peer, reader):
+        start = time.monotonic()
+        peer.sendall(request(b"POST", b"/take", b"Content-Length: %d\r\n" % (EARNING_BYTES + 2))
+                     + bytes(EARNING_BYTES) + b"a")
+        chunked_head(reader)
+        receive(reader, chunk(b"a"), "first record")
+        eof(reader, "at the moved deadline")
+        waited = time.monotonic() - start
+    if not (SHORT_SECONDS + 1) * 0.9 <= waited < ENDED_SECONDS:
+        raise ValueError(f"closed after {waited:.2f} seconds, expected about {SHORT_SECONDS + 1}")
+
+
+def frozen(port, library):
+    """After the transfer the deadline is fixed. Four more seconds of upload buy nothing (#101)."""
+    size = 4 * EARNING_BYTES
+    with connect(port) as (peer, reader):
+        start = time.monotonic()
+        peer.sendall(request(b"POST", b"/echo", b"Content-Length: %d\r\n" % (size + 1)) + bytes(size))
+        chunked_head(reader)
+        reply = b""
+        try:
+            while part := peer.recv(1 << 16):
+                reply += part
+        except ConnectionResetError:
+            pass
+        waited = time.monotonic() - start
+    if not SHORT_SECONDS * 0.9 <= waited < SHORT_SECONDS + 3:
+        raise ValueError(f"closed after {waited:.2f} seconds, expected about {SHORT_SECONDS}")
+    if reply.count(b"\0") != size or reply.endswith(LAST):
+        raise ValueError(f"expected {size} echoed bytes and no last chunk, got {reply.count(0)} and {reply[-16:]!r}")
+
+
 def trickle(port, library):
     """A slow upload cannot keep the exchange open past the deadline."""
     with connect(port) as (peer, reader):
@@ -391,7 +427,8 @@ CASES = {
     ],
     "buffered": [("buffered handler refusal", buffered), ("1 application failure", outcomes, 0, 0, 1, 0, 0, 0)],
     "body": [("stalled upload at the body deadline", stalled), ("slow upload at the body deadline", trickle),
-             ("unread reply at the body deadline", blocked), ("3 body timeouts", outcomes, 0, 0, 0, 0, 3, 0)],
+             ("time earned before the transfer", earned), ("no time earned after the transfer", frozen),
+             ("unread reply at the body deadline", blocked), ("5 body timeouts", outcomes, 0, 0, 0, 0, 5, 0)],
     "write": [("stalled upload at the write deadline", stalled), ("slow upload at the write deadline", trickle),
               ("unread reply at the write deadline", blocked), ("3 response timeouts", outcomes, 0, 0, 0, 0, 0, 3)],
 }
