@@ -4919,3 +4919,23 @@ front socket's acceptance would change seven.
 
 These are hypothetical savings. They do not establish a speedup.
 Keep both placements, the original decision rule and the shipping gate.
+
+## 441 · A complete third body after a long reset
+
+[Thread clocks around .NET response writes](../tests/server/shutdown/mixed_clock/decision/affinity/completion/runtime/)
+recorded a 366 ms reset with 254–359 ms of worker CPU under the clock
+assumptions. The post-reset probe itself took 95 ms. Writer 2 succeeded.
+The client resumed writer 3 at 961 ms of the shared second. It got all
+16 MiB, but the last write check saw cancellation. The first unexpected
+report was from writer 1. Neither load compiler had started.
+
+An independent repeat passed all eight stops. Another series passed
+its stops but missed a required compiler counter advance. Keep both
+failures. The original interruption while waiting for writer 2 remains
+unexplained. Use a smaller timing probe before assigning cost to the
+ordinary server.
+
+The earlier probe could not always distinguish a 20 ms sleep from
+a 20 ms CPU loop. Taking the CPU readings closer to reset separated
+them again in the short controls. Keep the wider original intervals
+and check the revised probe under build load before attributing cost.
