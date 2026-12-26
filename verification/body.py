@@ -4,6 +4,7 @@ The library is built with runtime-async (#283). An async method keeps its own
 body, its variables are ordinary locals and each await is one call to
 System.Runtime.CompilerServices.AsyncHelpers.Await. We trust that call to
 return only after its operand completes, and to rethrow its failure.
+runtime_await/check.py tests that on the pinned runtime.
 """
 import json
 from pathlib import Path
