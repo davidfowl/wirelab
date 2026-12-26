@@ -33,6 +33,23 @@ A slot covers a connection from acceptance through teardown, including idle read
 * **At capacity.** A new request can wait while every slot is serving one. The address policy starts at accept, after any time in the listen backlog. If a connection is only waiting for its next request, all three listeners [close it](#what-if-idle-clients-hold-every-slot) and give the slot to the new client. In the older capacity test one occupied slot is released and the queued request must finish while the remaining clients stay connected.
 * **Application state.** One connection owns its parser and buffers. Distinct connections may enter the handler concurrently. In the comparison store, once a PUT succeeds, a later GET on another connection must see the new bytes in the absence of intervening writes. The application owns synchronization. No store lock spans socket I/O.
 
+### Must every slot start before the first handler?
+
+No. [RFC 9112 §9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2)
+orders responses on one connection. Our progress requirement also applies
+to a borrowed listener with work already queued. With two eligible peers and
+two free slots, a finite synchronous pipeline may run before the other peer.
+There is no fixed number of callbacks or milliseconds by which the second
+peer must run. If the first callback suspends asynchronously, the second
+must be able to finish while the first remains suspended. A handler that
+blocks its calling thread can prevent startup from progressing.
+
+The [startup checks](../tests/server/admission/startup) distinguish an
+attempt to send, entry to the handler and receipt of a complete reply.
+Stopping before the second accept leaves the unaccepted peer in the
+[host's queue](ACTIVATION.md). Once stopping begins, the service promise
+above no longer requires new admissions.
+
 ## Can one address take all the slots?
 
 Suppose a listener has eight slots and an address limit of two. A has a keep-alive connection and an upload in progress. B has no connection yet.

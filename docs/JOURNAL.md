@@ -3092,3 +3092,36 @@ sendall 324.241 ms later. EOF followed 0.116 ms after that. The interval
 includes scheduling and socket work. It gives no arrival time or server
 decision. All split requests completed. Keep the original thresholds and
 all three failing replays.
+
+## 300 · Can an EOF tell us who moved first?
+
+The [one-slot controls](../tests/server/admission/receipt_order) buffered
+a complete reply before a waiter arrived. One client verified immediately.
+The other waited until the server had logged send shutdown. Both saw EOF
+on their next GET. Only the joined timestamps distinguished the two orders.
+
+We delayed one follow-up among 128 clients. The server logged send shutdown
+74,542 ns before that client's next attempt marker. This is a difference
+between observations. Neither marker dates the arrival of a TCP segment.
+Lean checks the claimed order for all receipt and retirement times within
+the observed intervals. A tie can invalidate a strict claim.
+
+All 83,968 incumbent replies completed in the separate 16 instrumented
+launches without a deliberate delay. The median wait for acceptance
+exceeded one second in every group. The medians from acceptance to
+verification were under 1.5 ms. These busy slots do not exercise the
+idle admission target. The observer changes scheduling, and the older
+unlogged losses still have no matching server history.
+
+## 301 · Must the second worker start before a queued pipeline?
+
+[Two free slots](../tests/server/admission/startup) allowed 99 immediate
+callbacks on A before B entered its handler. In the private trace the
+second worker started after all 99. Suspending A's first callback let B
+finish while A remained held. The local promise is eventual service under
+finite work and fair scheduling. TLC refuted a one-turn bound at two GETs.
+
+A third worker escaped the control when B stopped admission from inside
+its callback. Keeping two callbacks outstanding until the listener call
+returned exposed the third. With two workers the host recovered the queued
+third request intact. These finite schedules give no wall-clock bound.
