@@ -3881,3 +3881,9 @@ Waking groups of workers raised a new question. Who wakes the next group if the 
 Send `GET ? HTTP/1.1` and nothing more. C# and Blood answered 400 at once. Rattle said nothing for up to ten seconds, because it read the whole head before it looked at any of it. All our tests sent complete requests, so they saw the same answers. Rattle now [judges each line as it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused), and a new test stops at the bad line on all three.
 
 The same test found that Rattle put its faults in a different order. A body over the limit with an unknown expectation got 413 from Rattle and 417 from the others. The order is now the same and written down. All three also refuse [an encoded NUL](../spec/TARGETS.md#can-a-target-hold-an-encoded-nul) in a target.
+
+## 370 · Did the first socket take longer to accept?
+
+[Separating the client and listener](../tests/server/shutdown/slot_start/front/PLACEMENT.md) made a startup tradeoff measurable. With 128 GETs queued, the shipping C# gate reached the front handler later than the previous loop in 12 of 12 groups and the last handler earlier in 11. Comparing two runs of the identical shipping binary put eight of the twelve client observations inside the range we considered inconclusive.
+
+A second repeat followed the worker that served the first queued request. It reached AcceptAsync later in every full-queue group. The accept duration itself was longer in only two. Optimize registration and dispatch while preserving ownership of the borrowed backlog. [#234](https://github.com/davidfowl/wirelab/issues/234) remains open.

@@ -30,6 +30,7 @@ BLOCKS = [(arm, reader) for arms in ROTATIONS for reader in READERS for arm in a
 REPEAT = BLOCKS + BLOCKS[::-1]
 WARMUPS, CYCLES = 5, 25
 BRACKETS = "offered armed receive sent done".split()
+PHASES = ["attempt", "accepted", "session"]
 HEAD = b"HTTP/1.1 200 OK\r\nDate: "
 END = b"\r\nContent-Length: 2\r\n\r\nok"
 SIZE = len(HEAD) + 29 + len(END)
@@ -46,19 +47,29 @@ def response(peer):
     return stamp
 
 
-def sample(arm, queued, values):
+def sample(arm, queued, values, phases=False):
     t = cycle(arm, queued, values[:len(COLUMNS)])
-    b = dict(zip(BRACKETS, values[len(COLUMNS):], strict=True))
+    names = BRACKETS + PHASES if phases else BRACKETS
+    b = dict(zip(names, values[len(COLUMNS):], strict=True))
     if (any(type(x) is not int for x in b.values())
             or not b["offered"] <= b["armed"] <= 0
             or not b["armed"] <= b["receive"] <= t["reply"]
             or not t["reply"] <= b["sent"] <= b["done"] <= t["joined"]
-            or t["returned"] > b["done"]):
+            # The client sends done only after all queued replies arrive.
+            or t["last"] > b["sent"] or t["returned"] > b["done"]):
         raise ValueError("invalid clock bracket")
+    if phases:
+        earliest = t["setup"] if arm == "stock" else t["publish"]
+        if not earliest <= b["attempt"] <= b["accepted"] <= b["session"] <= t["front"]:
+            raise ValueError("invalid accept order")
+        b["to_attempt"] = b["attempt"] - earliest
+        b["accept_time"] = b["accepted"] - b["attempt"]
+        b["to_session"] = b["session"] - b["accepted"]
+        b["to_handler"] = t["front"] - b["session"]
     return t | b
 
 
-def exchange(child, arm, queued):
+def exchange(child, arm, queued, phases):
     port = int(child.stdout.readline())
     if sorted(os.sched_getaffinity(child.pid)) != SERVER:
         raise RuntimeError("unexpected server affinity")
@@ -87,26 +98,27 @@ def exchange(child, arm, queued):
                 raise ValueError("bytes after response")
     events.update(armed=armed, receive=receive, reply=reply, sent=sent)
     start = events["start"]
-    values = [events[k] - start if events[k] else None for k in COLUMNS + BRACKETS]
-    sample(arm, queued, values)
+    columns = COLUMNS + BRACKETS + (PHASES if phases else [])
+    values = [events[k] - start if events[k] else None for k in columns]
+    sample(arm, queued, values, phases)
     return values
 
 
-def measure(binary, run, arm, reader):
+def measure(binary, run, arm, reader, phases):
     os.sched_setaffinity(0, READERS[reader])
     command = ["taskset", "-c", ",".join(map(str, SERVER)), "dotnet", binary]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
         try:
             for queued in (1, 128):
                 for _ in range(WARMUPS):
-                    exchange(child, arm, queued)
+                    exchange(child, arm, queued, phases)
                 cpu = process_time_ns()
-                samples = [exchange(child, arm, queued) for _ in range(CYCLES)]
+                samples = [exchange(child, arm, queued, phases) for _ in range(CYCLES)]
                 cpu = process_time_ns() - cpu
                 row = json.loads(child.stdout.readline())
                 row.update(run=run, arm=arm, reader=reader, server=SERVER,
                            client=sorted(os.sched_getaffinity(0)), clientCpuNs=cpu,
-                           columns=COLUMNS + BRACKETS, samples=samples)
+                           columns=COLUMNS + BRACKETS + (PHASES if phases else []), samples=samples)
                 print(json.dumps(row, separators=(",", ":")), flush=True)
             if child.wait(timeout=15) or child.stdout.read():
                 raise RuntimeError("unexpected listener exit")
@@ -119,7 +131,7 @@ def timeout(signum, frame):
     raise TimeoutError("listener comparison timed out")
 
 
-def capture(order):
+def capture(order, phases):
     if os.environ.get("DOTNET_PROCESSOR_COUNT") != "2":
         raise SystemExit("Set DOTNET_PROCESSOR_COUNT=2")
     affinity = os.sched_getaffinity(0)
@@ -129,14 +141,14 @@ def capture(order):
         apps = {}
         for arm in ("stock", "async"):
             with TemporaryDirectory() as work:
-                binary = build(Path(work) / arm, "Listener", arm)
+                binary = build(Path(work) / arm, "Listener", arm + "-phases" if phases else arm)
                 apps[arm] = shutil.copytree(binary.parent, Path(tmp) / arm) / binary.name
         previous = signal.signal(signal.SIGALRM, timeout)
         try:
             for run, (arm, reader) in enumerate(order):
                 print(run, arm, reader, file=sys.stderr, flush=True)
                 signal.alarm(180)
-                measure(apps[arm], run, arm, reader)
+                measure(apps[arm], run, arm, reader, phases)
                 signal.alarm(0)
         finally:
             signal.alarm(0)
@@ -144,19 +156,19 @@ def capture(order):
             os.sched_setaffinity(0, affinity)
 
 
-def checked(rows, order):
+def checked(rows, order, phases=False):
     expected = ((i, arm, reader, q) for i, (arm, reader) in enumerate(order) for q in (1, 128))
     for row, point in zip(rows, expected, strict=True):
         if (tuple(row[k] for k in ("run", "arm", "reader", "queued")) != point
                 or row["client"] != READERS[row["reader"]] or row["server"] != SERVER
-                or row["columns"] != COLUMNS + BRACKETS or row["slots"] != 128
+                or row["columns"] != COLUMNS + BRACKETS + (PHASES if phases else []) or row["slots"] != 128
                 or row["warmups"] != WARMUPS or row["cycles"] != CYCLES
                 or len(row["samples"]) != CYCLES):
             raise ValueError("wrong comparison group")
         if not all(type(row[k]) in (int, float) and math.isfinite(row[k]) and row[k] > 0
                    for k in ("processAllocatedBytes", "processCpuMs", "clientCpuNs")):
             raise ValueError("invalid process totals")
-        yield row, [sample(row["arm"], row["queued"], s) for s in row["samples"]]
+        yield row, [sample(row["arm"], row["queued"], s, phases) for s in row["samples"]]
 
 
 def direction(control, a, b):
@@ -175,7 +187,10 @@ def compare(groups):
         for reader in READERS:
             selected = [(row["arm"], times) for row, times in groups
                         if row["queued"] == queued and row["reader"] == reader]
-            for key in ("front", "write", "reply", "last"):
+            keys = ["front", "write", "reply", "last"]
+            if "attempt" in selected[0][1][0]:
+                keys += ["attempt", "accepted", "accept_time", "to_session", "to_handler"]
+            for key in keys:
                 counts = Counter()
                 for i in range(0, len(selected), 3):
                     block = selected[i:i + 3]
@@ -185,8 +200,35 @@ def compare(groups):
                 yield queued, reader, key, counts
 
 
-def report(rows, order):
-    groups = list(checked(rows, order))
+def summary(groups):
+    print("reader arm (128 queued) | median of process medians in us")
+    print("setup, publication, front, start of write, reply, last, setup to publication,"
+          " publication (control: setup) to front, write resumption to reply")
+    for reader in READERS:
+        for arm in ("stock", "async"):
+            selected = [ts for row, ts in groups if row["queued"] == 128
+                        and row["reader"] == reader and row["arm"] == arm]
+
+            def us(end, start=None):
+                if arm == "stock" and "publish" in (end, start):
+                    return "-"
+                values = [median(t[end] - (t[start] if start else 0) for t in ts) for ts in selected]
+                return round(median(values) / 1000, 1)
+
+            print(reader, arm, *(us(k) for k in ("setup", "publish", "front", "write", "reply", "last")),
+                  us("publish", "setup"), us("front", "setup" if arm == "stock" else "publish"),
+                  us("reply", "written"))
+            if "attempt" in selected[0][0]:
+                print("  setup or release to attempt, accept, to session, to handler",
+                      *(us(k) for k in ("to_attempt", "accept_time", "to_session", "to_handler")))
+    print("receive after start, receive after write start, reply before write resumption")
+    print(sum(t["receive"] > 0 for _, times in groups for t in times),
+          sum(t["receive"] > t["write"] for _, times in groups for t in times),
+          sum(t["reply"] < t["written"] for _, times in groups for t in times))
+
+
+def report(rows, order, phases):
+    groups = list(checked(rows, order, phases))
     print("run arm reader queued | median us to front, write, written, reply, last | paired reply - written"
           " | p95 reply, last | server ms, bytes, client ms per cycle | receive after start, after write")
     for row, times in groups:
@@ -202,6 +244,7 @@ def report(rows, order):
               round(row["clientCpuNs"] / CYCLES / 1e6, 3),
               sum(t["receive"] > 0 for t in times), sum(t["receive"] > t["write"] for t in times))
 
+    summary(groups)
     if order == REPEAT:
         print("queued reader mark | later earlier unclear")
         for queued, reader, key, counts in compare(groups):
@@ -212,9 +255,10 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--replay", type=Path)
     cli.add_argument("--repeat", action="store_true", help="include identical binary controls")
+    cli.add_argument("--phases", action="store_true", help="trace acceptance on the front socket")
     args = cli.parse_args()
     order = REPEAT if args.repeat else ORDER
     if args.replay:
-        report(map(json.loads, args.replay.read_text().splitlines()), order)
+        report(map(json.loads, args.replay.read_text().splitlines()), order, args.phases)
     else:
-        capture(order)
+        capture(order, args.phases)

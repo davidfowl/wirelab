@@ -95,3 +95,35 @@ public static class WaveLog
     public static TaskCompletionSource<bool>[] Groups = [];
 }
 """)
+
+
+def phases(src, app):
+    """Track the worker that actually serves the front GET, not the first to resume."""
+    if src.resolve() == (ROOT / "src/csharp").resolve():
+        raise ValueError("expected a disposable library")
+    instrument(src / "IdleSlots.cs", [
+        ("internal Socket? Peer;", "internal Socket? Peer; internal long Attempt, Accepted, Session;"),
+    ])
+    attempt = "accepted = await listener.AcceptAsync(accepting);"
+    session = "await RunAsync(stream, settings, createApplication, abort, draining, slot);"
+    instrument(src / "Server.cs", [
+        (attempt, "slot.Attempt = Stopwatch.GetTimestamp(); " + attempt +
+         " slot.Accepted = Stopwatch.GetTimestamp();"),
+        (session, "slot.Session = Stopwatch.GetTimestamp(); " + session),
+    ])
+    instrument(src / "Http11/Marks.cs", [
+        ("public static long Setup,", "public static long Attempt, Accepted, Session, Setup,"),
+        ("Reset() => Setup =", "Reset() => Attempt = Accepted = Session = Setup ="),
+    ])
+    marker = "if (front) Marks.Written = System.Diagnostics.Stopwatch.GetTimestamp();"
+    instrument(src / "Application.cs", [
+        (marker, marker + """
+        if (front)
+        {
+            Marks.Attempt = idleSlot!.Attempt;
+            Marks.Accepted = idleSlot.Accepted;
+            Marks.Session = idleSlot.Session;
+        }"""),
+    ])
+    instrument(app, [("returned, done, joined", """returned, done, joined,
+            attempt = Marks.Attempt, accepted = Marks.Accepted, session = Marks.Session""")])

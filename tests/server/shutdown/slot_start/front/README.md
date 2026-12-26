@@ -5,6 +5,11 @@ latency consistently across both orders and readers. The [earlier delay](../#rep
 remains open in [#234](https://github.com/davidfowl/wirelab/issues/234).
 These are listener startup costs. They do not measure steady-state throughput.
 
+[Separate-process comparison](PLACEMENT.md) · With 128 queued requests
+the gate delayed front handler entry in all 12 repeated comparisons.
+Only four showed a clear delay at the client. The other eight remained
+inconclusive against the variation between identical binaries.
+
 ## A write and a read can finish in either order
 
 The front connection is the first one the client queued. It may reach a

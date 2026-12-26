@@ -3,7 +3,7 @@ from copy import deepcopy
 import socket
 from unittest import TestCase
 
-from .placement import ORDER, REPEAT, checked, compare, direction, response
+from .placement import ORDER, REPEAT, checked, compare, direction, response, sample
 from .test_report import rows
 
 
@@ -36,6 +36,25 @@ class Placement(TestCase):
             with self.assertRaises(ValueError):
                 list(checked(data[:-1], order))
 
+    def test_accept_intervals_cover_the_front_slot(self):
+        data = rows("phases")
+        for row, times in checked(data, REPEAT, phases=True):
+            start = "publish" if row["arm"] == "async" else "setup"
+            for t in times:
+                elapsed = t["to_attempt"] + t["accept_time"] + t["to_session"] + t["to_handler"]
+                self.assertEqual(t["front"] - t[start], elapsed)
+        with self.assertRaisesRegex(ValueError, "comparison group"):
+            list(checked(data, REPEAT))
+        row = data[3]  # First gated full backlog.
+        values = row["samples"][0]
+        idx = row["columns"].index
+        for event, bound, delta in (("attempt", "publish", -1), ("accepted", "attempt", -1),
+                                    ("session", "accepted", -1), ("session", "front", 1)):
+            with self.subTest(bound=bound), self.assertRaisesRegex(ValueError, "accept order"):
+                altered = values.copy()
+                altered[idx(event)] = values[idx(bound)] + delta
+                sample(row["arm"], row["queued"], altered, phases=True)
+
     def test_keep_late_readers(self):
         data = rows("placement")
         row = data[0]
@@ -51,6 +70,15 @@ class Placement(TestCase):
                 altered = deepcopy(data)
                 altered[0]["samples"][0][data[0]["columns"].index(event)] = value
                 list(checked(altered, ORDER))
+
+    def test_all_handlers_precede_client_completion(self):
+        data = rows("repeat")
+        row = data[1]  # First full backlog.
+        stamps = row["samples"][0]
+        idx = row["columns"].index
+        stamps[idx("last")] = stamps[idx("sent")] + 1
+        with self.assertRaisesRegex(ValueError, "clock bracket"):
+            list(checked(data, REPEAT))
 
     def test_bad_placement(self):
         data = rows("placement")

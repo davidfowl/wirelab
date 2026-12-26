@@ -83,6 +83,9 @@ def build(root, name, arm):
             ("</Project>", '<ItemGroup><ProjectReference Include="../../../Hooks/Hooks.csproj" /></ItemGroup></Project>')
         ])
     app = project(root, name, '<ItemGroup><ProjectReference Include="../src/csharp/Http11/Http11.csproj" /></ItemGroup>')
+    if name == "Listener" and arm.endswith("-phases"):
+        from .front.variants import phases
+        phases(src, app.with_suffix(".cs"))
     result = subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q", app],
                             cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
     if result.returncode:
