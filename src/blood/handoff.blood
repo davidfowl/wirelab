@@ -90,7 +90,7 @@ priv fn accept_switch(peer: std.os.Fd, mut rx: std.bytes.Bytes, offer: str, unti
         let status = status_code(buf.view_of())
         if status == 0 { return .None }
         let final_head = status >= 200 || status == 101
-        let msg = Incoming { collect_reply: final_head, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+        let msg = Incoming { capture: if final_head { .Headers } else { .None }, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
         let budget = MAX_SECTION_BYTES-buf.len()-2
         for count in 0..(MAX_FIELDS + 1) {
             if line(peer, mut rx, mut buf, until)? != 0 || buf.len()+2 > budget { return .None }
@@ -104,7 +104,7 @@ priv fn accept_switch(peer: std.os.Fd, mut rx: std.bytes.Bytes, offer: str, unti
             let tunnel = offer.len == 0
             let veto = msg.close && !(options.allow_connect_close && tunnel && status >= 200 && status < 300)
             if !handoff_gate(tunnel, status, veto, msg.nominated, msg.protocols, msg.sized) { return .None }
-            return .Some(SwitchHead { status, headers: std.mem.replace<Vec<Field>>(mut msg.reply_headers, []) })
+            return .Some(SwitchHead { status, headers: std.mem.replace<Vec<Field>>(mut msg.request.headers, []) })
         }
         if msg.close || msg.sized || remaining == 0 { return .None }
         remaining -= 1

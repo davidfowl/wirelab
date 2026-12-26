@@ -90,6 +90,40 @@ pub fn overlong_status(line: &[u8]) -> &'static str {
     "414 URI Too Long"
 }
 
+// RFC 9110 §11.4. A comma in a credentials value may only separate
+// name=value parameters. RFC 9110 §5.3 lets anyone on the way join repeated
+// lines with a comma, which hides the repeat we refuse, so `Basic a, Basic b`
+// is refused here (#130). The rest of the grammar is not enforced: AWS
+// Signature Version 4 sends unquoted values the grammar forbids.
+fn one_credential(value: &[u8]) -> bool {
+    // 0 free, 1 after a comma, 2 in a name, 3 after a name, 4 after '='.
+    let mut state = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for &c in value {
+        if quoted {
+            if escaped { escaped = false; }
+            else if c == b'\\' { escaped = true; }
+            else if c == b'"' { quoted = false; }
+            continue;
+        }
+        let blank = c == b' ' || c == b'\t';
+        state = match state {
+            1 | 3 | 4 if blank => state,
+            1 | 2 if token(c) => 2,
+            2 if blank => 3,
+            2 | 3 if c == b'=' => 4,
+            4 if c == b'=' || c == b',' => return false,
+            0 | 4 => {
+                if c == b'"' { quoted = true; }
+                if c == b',' { 1 } else { 0 }
+            }
+            _ => return false,
+        };
+    }
+    state == 0 && !quoted
+}
+
 pub fn token(c: u8) -> bool {
     c.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&c)
 }
@@ -122,7 +156,10 @@ pub fn number(s: &[u8], base: usize) -> Option<usize> {
 // `over` reports a section that is well formed but past a limit: more than
 // 64 KiB, or more than 100 lines. The servers answer that with 431, as C#
 // and Blood do. A single line past 8 KiB stays a 400 (#109).
-fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool) -> Option<Vec<(String, Vec<u8>)>> {
+// `see` judges each field before the next line is read. A client that sent a
+// bad line is refused then, not at the end of the section (#230).
+fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
+                      see: &mut dyn FnMut(&str, &[u8]) -> Option<()>) -> Option<Vec<(String, Vec<u8>)>> {
     let mut result = Vec::new();
     let mut raw = Vec::new();
     loop {
@@ -152,6 +189,7 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool) -> Opt
         if value.iter().any(|&c| (c < 32 && c != 9) || c == 127) {
             return None;
         }
+        see(&key, value)?;
         result.push((key, value.to_vec()));
     }
 }
@@ -205,17 +243,17 @@ pub fn read_head_with_upgrade<R: BufRead>(
     response_to: Option<&str>,
     supported: Option<Protocol<'_>>,
 ) -> Option<Head> {
-    read_head_reporting(reader, start, response_to, supported, &mut false)
+    read_head_reporting(reader, start, response_to, supported, &mut "")
 }
 
-/// As read_head_with_upgrade. `over` is set when the fields were refused
-/// only for their number or total size.
+/// As read_head_with_upgrade. `refusal` is set when a request with a fault
+/// must get another status than 400.
 pub fn read_head_reporting<R: BufRead>(
     reader: &mut R,
     start: &[u8],
     response_to: Option<&str>,
     supported: Option<Protocol<'_>>,
-    over: &mut bool,
+    refusal: &mut &'static str,
 ) -> Option<Head> {
     let mut parts = start.splitn(3, |&c| c == b' ');
     let first = std::str::from_utf8(parts.next()?).ok()?;
@@ -256,9 +294,12 @@ pub fn read_head_reporting<R: BufRead>(
             return None;
         }
     }
-    let mut headers = fields(reader, SECTION.checked_sub(start.len()+2)?, over)?;
-    let mut host = None;
-    let mut canonical: Option<&[u8]> = None;
+    // The target is known to be good or bad before any field arrives.
+    let routed = if response_to.is_none() {
+        Some(crate::target::resolve_without_host(first, second)?)
+    } else { None };
+    let mut host: Option<String> = None;
+    let mut canonical: Option<Vec<u8>> = None;
     let mut preferences = crate::codings::Chain::new();
     let mut coding = crate::codings::Chain::new();
     let mut coded = false;
@@ -268,41 +309,39 @@ pub fn read_head_reporting<R: BufRead>(
     let mut protocols = 0;
     let mut expectations = crate::expectations::Expectations::new();
     let (mut authorization, mut proxy_authorization) = (false, false);
-    for (key, value) in &headers {
+    let mut see = |key: &str, value: &[u8]| -> Option<()> {
         if response_to == Some("CONNECT") && status / 100 == 2 &&
-            (key == "content-length" || key == "transfer-encoding") { continue; }
-        match key.as_str() {
+            (key == "content-length" || key == "transfer-encoding") { return Some(()); }
+        match key {
             "host" if response_to.is_none() => {
                 if host.is_some() {
                     return None;
                 }
-                host = Some(std::str::from_utf8(value).ok()?);
+                let value = std::str::from_utf8(value).ok()?;
+                crate::target::authority(value, false)?;
+                host = Some(value.to_owned());
             }
             // Two sets of credentials let two readers pick different ones.
             "authorization" | "proxy-authorization" if response_to.is_none() => {
                 let seen = if key == "authorization" { &mut authorization } else { &mut proxy_authorization };
-                if *seen { return None; }
+                if *seen || !one_credential(value) { return None; }
                 *seen = true;
             }
             "content-length" => {
                 // RFC 9110 §8.6 lets a recipient accept equal lengths in a
-                // list or on two lines. nginx refuses any repeat in a request,
-                // and so do we (#104). Go accepts equal values on two lines and
-                // refuses a list. Responses keep the lenient rule.
-                if response_to.is_none() && (canonical.is_some() || value.contains(&b',')) { return None; }
-                for member in value.split(|&c| c == b',') {
-                    let mut digits = trim(member);
-                    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
-                        return None;
-                    }
-                    while digits.len() > 1 && digits[0] == b'0' {
-                        digits = &digits[1..];
-                    }
-                    if let Some(old) = canonical {
-                        if digits != old { return None; }
-                    }
-                    canonical = Some(digits);
+                // list or on two lines. We refuse any repeat, in a request
+                // (#104) and in a response (#186). One value has one reader.
+                if canonical.is_some() || value.is_empty() || !value.iter().all(u8::is_ascii_digit) { return None; }
+                let mut digits = &value[..];
+                while digits.len() > 1 && digits[0] == b'0' {
+                    digits = &digits[1..];
                 }
+                // No body this long can be served, whatever follows.
+                if response_to.is_none() && number(digits, 10).is_none() {
+                    *refusal = "413 Content Too Large";
+                    return None;
+                }
+                canonical = Some(digits.to_vec());
             }
             // RFC 9110 §§7.8, 10.1.1. Ignore TE, Expect and Upgrade from HTTP/1.0.
             "te" if response_to.is_none() && !legacy => preferences.preference(value)?,
@@ -314,21 +353,21 @@ pub fn read_head_reporting<R: BufRead>(
                 if legacy { return None; }
                 // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
                 // empty element is refused. `chunked,` and an extra empty line are
-                // known disguises for smuggling, and Go, nginx and h11 refuse them
-                // too. Found by the differential fuzzer (#88).
-                if response_to.is_none() && value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {
+                // known disguises for smuggling. Found by the differential fuzzer (#88).
+                if value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {
                     return None;
                 }
                 // One Transfer-Encoding line only, as in Go and nginx. Codings spread
                 // over several lines are a way to show two servers two framings (#88).
-                if response_to.is_none() && coded { return None; }
+                // Both rules hold for a response too (#186).
+                if coded { return None; }
                 coded = true;
                 coding.push(value)?
             }
             "expect" if response_to.is_none() && !legacy => expectations.push(value)?,
             "upgrade" if response_to.is_none() || status == 101 => {
                 // RFC 9110 §7.8. Ignore Upgrade from HTTP/1.0.
-                if legacy { continue; }
+                if legacy { return Some(()); }
                 for item in value.split(|&c| c == b',').map(trim) {
                     if item.is_empty() {
                         // RFC 9110 §§5.3, 5.6.1.2. One allowance across
@@ -361,21 +400,25 @@ pub fn read_head_reporting<R: BufRead>(
             }
             _ => {}
         }
-    }
+        Some(())
+    };
+    let mut over = false;
+    let read = fields(reader, SECTION.checked_sub(start.len()+2)?, &mut over, &mut see);
+    // RFC 6585 §5. Too many fields, or too many bytes of them.
+    if over { *refusal = "431 Request Header Fields Too Large"; }
+    let mut headers = read?;
     // A closing interim response ends here, even if more bytes are buffered.
     if response_to.is_some() && status < 200 && close { return None; }
-    let (target, authority) = if response_to.is_none() {
-        match host {
-            Some(host) => crate::target::resolve(first, second, host)?,
-            None if legacy => crate::target::resolve_without_host(first, second)?,
-            None => return None,
-        }
-    } else {
-        (String::new(), String::new())
-    };
+    // HTTP/1.0 did not require Host. Only a target that names no host leaves
+    // the choice to the field (RFC 9112 §3.2.2).
+    let (target, mut authority) = routed.unwrap_or_default();
+    if response_to.is_none() {
+        if host.is_none() && !legacy { return None; }
+        if authority.is_empty() { authority = host.clone().unwrap_or_default(); }
+    }
     // Keep arbitrarily large syntactically valid metadata distinct from
     // malformed input. Size is never used for allocation when over limit.
-    let size = canonical.map(|ds| number(ds, 10).unwrap_or(MAX_BODY + 1));
+    let size = canonical.map(|ds| number(&ds, 10).unwrap_or(MAX_BODY + 1));
     let length = if size.is_some() {
         Length::Valid
     } else {
@@ -396,7 +439,7 @@ pub fn read_head_reporting<R: BufRead>(
     }
     // Keep CONNECT's raw Host for the local tunnel eligibility check.
     // Ordinary consumers must see the same origin through either interface.
-    if response_to.is_none() && first != "CONNECT" && host != Some(authority.as_str()) {
+    if response_to.is_none() && first != "CONNECT" && host.as_deref() != Some(authority.as_str()) {
         for (name, value) in &mut headers {
             if name == "host" {
                 *value = authority.as_bytes().to_vec();
@@ -404,7 +447,8 @@ pub fn read_head_reporting<R: BufRead>(
         }
     }
     Some(Head {
-        method: first.to_string(),
+        // The first response token is a version, never an application method.
+        method: if response_to.is_some() { String::new() } else { first.to_string() },
         target,
         authority,
         status,
@@ -487,16 +531,15 @@ impl Chunks {
 // A zero chunk starts the trailer section. Its blank line must precede
 // reuse even with no fields (RFC 9112 §7.1, CVE-2023-46589).
 pub(super) fn read_trailers<R: BufRead>(reader: &mut R, over: &mut bool) -> Option<Trailers> {
-    let trailers = fields(reader, SECTION, over)?;
-    for (name, _) in &trailers {
-        if matches!(name.as_str(),
+    fields(reader, SECTION, over, &mut |name, _| {
+        if matches!(name,
             "host" | "content-length" | "transfer-encoding" | "connection"
             | "te" | "trailer" | "upgrade" | "expect" | "authorization"
             | "range" | "if-range" | "if-modified-since" | "if-unmodified-since"
             | "if-match" | "if-none-match" | "proxy-authorization" | "content-type" | "content-encoding"
         ) { return None; }
-    }
-    Some(trailers)
+        Some(())
+    })
 }
 
 pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> Option<Trailers> {

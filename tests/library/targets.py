@@ -86,10 +86,21 @@ OTHER = [
     ("https URL inside an http target", b"GET http://a.test/ok?u=https://a.test/ HTTP/1.1\r\n" + HOST + b"Connection: close\r\n\r\n", 200),
 ]
 
+# RFC 3986 §7.3. An encoded NUL is refused wherever a target can hold one.
+# The first seven are the cases of #229.
+NUL = [(f"an encoded NUL: {target.decode()}", b"GET " + target + b" HTTP/1.1\r\n" + HOST + b"\r\n", 400) for target in (
+    b"/%00", b"/%00%00", b"/%E8%00%84", b"/%E8%85%00", b"/%F3%00%82%86", b"/%F3%85%00%82", b"/%F3%85%82%00",
+    b"/ok?q=%00", b"/ok?%00", b"http://a.test/%00", b"http://a.test/ok?q=%00", b"http://a.test?%00", b"http://a%00.test/ok",
+    b"/%000", b"/%25%00", b"/%0", b"/ok?%0")]
+NUL.append(("an encoded NUL in Host", b"GET /ok HTTP/1.1\r\nHost: a%00\r\n\r\n", 400))
+# Other escapes stay as they are, also ones that look alike or spell %00 when decoded once.
+NUL += [(f"not an encoded NUL: {target.decode()}", b"GET " + target + b" HTTP/1.1\r\n" + HOST + b"Connection: close\r\n\r\n", 200) for target in (
+    b"/ok?%2500", b"/ok?%01", b"/ok?%10", b"/ok?%0a", b"/ok?%0A%0D", b"/ok?00", b"/ok?%2F00", b"http://a.test/ok?%2500")]
+
 
 def names():
     """Every name evidence/RFC9112.md may cite from this file."""
-    return {case[0] for case in SEEN + MISDIRECTED + OTHER}
+    return {case[0] for case in SEEN + MISDIRECTED + OTHER + NUL}
 
 
 def check(name):
@@ -112,11 +123,11 @@ def check(name):
             _, lines, body = got[0]
             fields = sorted(line.lower() for line in lines if not line.lower().startswith(b"date: "))
             assert len(lines) == 3 and fields == [b"connection: close", b"content-length: 0"] and body == b"", f"{name}: {label}: {lines} {body}"
-        for label, wire, status in OTHER:
+        for label, wire, status in OTHER + NUL:
             got = [s for s, _, _ in replies(ask(port, wire))]
             assert got == [status], f"{name}: {label}: status {got}, expected {status}"
-    print(name, f"gave the handler one authority for {len(SEEN)} targets, refused {len(MISDIRECTED)} https targets with 421 "
-          f"and gave {len(OTHER)} other requests their own answer", flush=True)
+    print(name, f"gave the handler one authority for {len(SEEN)} targets, refused {len(MISDIRECTED)} https targets with 421, "
+          f"gave {len(OTHER)} other requests their own answer and judged {len(NUL)} encoded bytes", flush=True)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,53 @@
 # Running the experiments
 
+## Fast checks on main
+
+[Fast server and admission checks](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml)
+runs two kinds of checks in **one five-minute Linux job**. A timeout is
+a failed check. The [workflow](../.github/workflows/fast-checks.yml)
+skips Markdown-only pushes and feature branches. A manual run on main
+selects the whole fast set. No scheduled jobs, traffic benchmarks or
+compiler bootstraps are part of this workflow.
+
+1. [Server checks](../scripts/ci/server.sh) build the public example and
+   handler probe for each selected language. The consumer tests and
+   [conformance profiles](../conformance/) check replies, persistence,
+   storage, streaming and admission on loopback. C# uses SDK 11.0.101
+   and Blood uses 0.0.19. Rattle uses the runner's rustc on the compatible
+   sources. Its contracts and native Bazel build remain untested here.
+2. [Admission checks](../scripts/ci/admission.py) check a local
+   [body credit rule](../spec/CONNECTIONS.md). A request must keep its
+   charge through ownership and return it once at cleanup.
+   [Lean](../lean/BodyBudget.lean) checks abstract histories given the
+   debit assumptions. Moving or losing a refund breaks the lifetime proof
+   even when the counter proof holds. [TLC](../tla/Admission.tla) explores
+   three peers costing 2, 3 and 2 against capacity 4 with weak fairness of
+   Work. It catches stale grants, early refunds and leaks. Dropping Accounting
+   hides a leak. The admission profile exercises the actual handlers.
+   These models do not prove that the builds implement every transition.
+
+The [selector](../scripts/ci/plan.py) compares with the last successful
+push run. A newer push cancels an older one and includes its outstanding
+changes. Missing or unreachable history in the 32-commit checkout selects
+everything. A shared observer change selects all servers. Changes to the
+listed budget implementations select both models as well as that server.
+A change to one proof or model selects its own check. Keep the workflow
+paths and the selector in sync when moving files. Changes outside this
+list still need the [full verification instructions](../CONTRIBUTING.md).
+
+The SDK, Blood and Lean caches hold separate archives checked by digest.
+On a provisioned checkout, select one language or model from the root.
+
+```sh
+source env.sh
+python3 -B -m unittest scripts.ci.test_plan
+scripts/ci/server.sh csharp
+scripts/ci/server.sh blood
+scripts/ci/server.sh rattle
+python3 -B -m scripts.ci.admission lean
+python3 -B -m scripts.ci.admission tlc
+```
+
 ## Try all three servers
 
 The complete research harness assumes a provisioned Linux workspace.

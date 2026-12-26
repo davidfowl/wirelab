@@ -175,21 +175,24 @@ sealed partial class Wire
         if (!HandoffReady(close, draining.IsCancellationRequested, handoff.Tunnel,
                 request.Method == "CONNECT", request.UpgradeProtocol != null) ||
             response.StatusCode != (handoff.Tunnel ? 200 : 101) ||
-            !response.Body.IsEmpty || response.Trailers.Count != 0)
+            !response.Body.IsEmpty || response.TrailerCount != 0)
             throw new InvalidDataException("Ineligible protocol switch");
 
         int slots = Limits.Fields - (handoff.Tunnel ? 1 : 2);
-        if (response.Headers.Count > slots) throw new InvalidDataException();
+        if (response.HeaderCount > slots) throw new InvalidDataException();
         if (handoff.Tunnel) output.Start(200, false);
         else
         {
             output.Append("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n"u8);
             output.Field("Upgrade", request.UpgradeProtocol!, 0);
         }
-        foreach (var (name, value) in response.Headers)
+        if (response.HeaderCount != 0)
         {
-            if (ReservedHeaders.Contains(name)) throw new InvalidDataException();
-            output.Field(name, value, 0);
+            foreach (var (name, value) in response.Headers)
+            {
+                if (ReservedHeaders.Contains(name)) throw new InvalidDataException();
+                output.Field(name, value, 0);
+            }
         }
         if (output.Count > Limits.SectionBytes - 2) throw new InvalidDataException();
         output.Append("\r\n"u8);

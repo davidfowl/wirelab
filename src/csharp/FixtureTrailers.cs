@@ -1,10 +1,11 @@
+using Http11;
 using System.Threading.Tasks;
 
 sealed partial class FixtureApplication
 {
     static readonly byte[] EmptyTrailers = "\r\n"u8.ToArray();
 
-    static async Task TraceReply(Wire wire, BodyBuffer? body, Wire.Trailer[] fields, bool negotiated, bool close)
+    static async Task TraceReply(Wire wire, BodyBuffer? body, HttpField[] fields, bool negotiated, bool close)
     {
         var block = negotiated ? Wire.TrailerBlock(fields, true) : EmptyTrailers;
         await wire.Write(Wire.Start(200, close) + "Transfer-Encoding: chunked\r\n" +

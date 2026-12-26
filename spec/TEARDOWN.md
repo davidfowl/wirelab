@@ -53,6 +53,19 @@ The [wire test](../tests/library/teardown.py) sends 1 MiB late and requires
 the reply and a clean EOF. It then sends without stopping and requires the
 connection to end. In Rattle we ran only this test, not the proxy.
 
+## When is a bad request refused?
+
+When the line that shows the fault has arrived. The server does not wait for the rest of the head. A client learns of its mistake at once, and the request stops holding a slot.
+
+Rattle used to read the whole head first. A client that sent `GET ? HTTP/1.1` and nothing more kept a worker until the 10 second deadline. C# and Blood answered at once. Now all three do ([#230](https://github.com/davidfowl/wirelab/issues/230)). Trailers follow the same rule.
+
+- **The first bad line decides** when a request has several faults. A length that no server of ours can take, above 16 MiB, gets its 413 at its own line.
+- **Some answers need the whole head**, because a later line can outrank them. In order: a missing `Host`, a coding we do not support (501), an unknown expectation (417), CONNECT with no tunnel (501), a body over the listener's own limit (413), a tunnel destination that is not allowed (403) and an `https` target (421).
+- **Rattle used to check the listener's body limit before the coding and the expectation.** It now follows the order above, as C# and Blood did.
+- **The client may still be sending.** The refusal is followed by the same [100 ms of discarding](#why-is-there-no-byte-limit) as any other close, so a client that sends more in that time can still read it.
+
+The [public test](../tests/library/early_refusal.py) sends 30 requests that stop at the bad line, and the same 30 with 32 KiB more behind it. It checks the order of 17 double faults and that four unfinished heads get no answer yet. [Altered builds](../evidence/check-targets.py) that read one more line first fail it, one for each server.
+
 ## Why test the public listener separately?
 
 At `e479c1f`, the Rattle fixture called the drain loop. The application library

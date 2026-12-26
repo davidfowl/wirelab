@@ -2,7 +2,6 @@ using System;
 using System.Buffers;
 using System.Buffers.Text;
 using Http11;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -51,11 +50,17 @@ sealed partial class Wire
         var idle = new IdleSlots(listener, settings.MaxConnections, accepting, settings.TimeProvider);
         var addresses = settings.MaxConnectionsPerAddress == 0 ? null :
             new AddressLimit(settings.MaxConnections, settings.MaxConnectionsPerAddress);
+        // A borrowed backlog belongs to the next listener if setup fails (#233,
+        // spec/SHUTDOWN.md). Keep even a synchronously completing AcceptAsync
+        // behind one decision, and run no handler on the launcher's call stack.
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
         // RFC 9112 §9.3.2 orders one connection. Each slot awaits its own
         // socket so a slow peer holds no lock or thread while waiting for I/O.
         async Task ConnectionSlot(int index)
         {
             var slot = idle.Add(index);
+            if (!await ready.Task) return;
             while (!accepting.IsCancellationRequested)
             {
                 Socket accepted;
@@ -135,8 +140,28 @@ sealed partial class Wire
             }
         }
         var slots = new Task[settings.MaxConnections];
-        for (int i = 0; i < slots.Length; i++) slots[i] = ConnectionSlot(i);
-        await Task.WhenAll(slots);
+        int launched = 0;
+        Task pool;
+        try
+        {
+            for (int i = 0; i < slots.Length; i++)
+            {
+                slots[i] = ConnectionSlot(i);
+                // Setup runs synchronously to the gate. A completed task
+                // here carries a setup error, even if invocation succeeded.
+                if (slots[i].IsCompleted) await slots[i];
+                launched++;
+            }
+            pool = Task.WhenAll(slots);
+        }
+        catch
+        {
+            ready.SetResult(false);
+            for (int i = 0; i < launched; i++) await slots[i];
+            throw;
+        }
+        ready.SetResult(true);
+        await pool;
     }
 
     // RFC 9110 §5.6.2. Both wire bytes and application text must use tchar.
@@ -238,7 +263,7 @@ sealed partial class Wire
     bool afterChunk;
     // Set once this side has read a request head. A client never sets it.
     bool servingRequest;
-    Trailer[]? payloadEnd;
+    HttpField[]? payloadEnd;
 
     void BeginPayload(Mode mode, int size)
     {
@@ -318,8 +343,7 @@ sealed partial class Wire
 
     internal int? RequestLength => payloadMode == Mode.Chunks ? null : payloadLeft;
 
-    internal HttpField[]? RequestTrailers => payloadEnd == null ? null :
-        Array.ConvertAll(payloadEnd, t => new HttpField(t.Name, t.Value));
+    internal HttpField[]? RequestTrailers => payloadEnd;
 
     // RFC 9112 §9.5 leaves time limits to the host. Like Kestrel, check
     // after the await. Our local rule also covers a late timer callback
@@ -401,7 +425,7 @@ sealed partial class Wire
         return 0;
     }
 
-    async Task<Trailer[]> Pump(Mode mode, int size, BodyBuffer? stage, Stream? destination = null)
+    async Task<HttpField[]> Pump(Mode mode, int size, BodyBuffer? stage, Stream? destination = null)
     {
         BeginPayload(mode, size);
         while (payloadEnd == null)
@@ -517,6 +541,88 @@ sealed partial class Wire
         return target.IsEmpty ? 400 : 414;
     }
 
+    // RFC 9110 §11.4. A comma in a credentials value may only separate
+    // name=value parameters. RFC 9110 §5.3 lets anyone on the way join repeated
+    // lines with a comma, which hides the repeat we refuse, so `Basic a, Basic b`
+    // is refused here (#130). The rest of the grammar is not enforced: AWS
+    // Signature Version 4 sends unquoted values the grammar forbids.
+    static bool OneCredential(string value)
+    {
+        // 0 free, 1 after a comma, 2 in a name, 3 after a name, 4 after '='.
+        int state = 0;
+        bool quoted = false;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (quoted)
+            {
+                if (c == '\\') i++;
+                else if (c == '"') quoted = false;
+                continue;
+            }
+            bool blank = c is ' ' or '\t';
+            switch (state)
+            {
+                case 1 when blank: case 3 when blank: case 4 when blank: break;
+                case 1 or 2 when Token(c): state = 2; break;
+                case 2 when blank: state = 3; break;
+                case 2 or 3 when c == '=': state = 4; break;
+                case 4 when c is '=' or ',': return false;
+                case 0 or 4:
+                    if (c == '"') quoted = true;
+                    state = c == ',' ? 1 : 0;
+                    break;
+                default: return false;
+            }
+        }
+        return state == 0 && !quoted;
+    }
+
+    // Keep a lone Host inline. A larger section borrows scratch space only
+    // during parsing. The application may retain the exact array indefinitely.
+    struct HeaderScratch
+    {
+        HttpField first;
+        HttpField[]? more;
+        int count;
+
+        public void Add(HttpField field)
+        {
+            if (count == 0) first = field;
+            else
+            {
+                if (more == null || count > more.Length)
+                {
+                    var next = ArrayPool<HttpField>.Shared.Rent(count);
+                    if (more != null)
+                    {
+                        more.CopyTo(next, 0);
+                        ArrayPool<HttpField>.Shared.Return(more, clearArray: true);
+                    }
+                    more = next;
+                }
+                more[count - 1] = field;
+            }
+            count++;
+        }
+
+        public HttpField[] Finish()
+        {
+            if (count == 0) return [];
+            var result = new HttpField[count];
+            result[0] = first;
+            if (more != null) more.AsSpan(0, count - 1).CopyTo(result.AsSpan(1));
+            Clear();
+            return result;
+        }
+
+        public void Clear()
+        {
+            if (more != null) ArrayPool<HttpField>.Shared.Return(more, clearArray: true);
+            this = default;
+        }
+    }
+
     async Task Session(CancellationTokenSource timeout, Func<ServerApplication> createApplication)
     {
         uint used = 0;
@@ -524,6 +630,7 @@ sealed partial class Wire
         {
             bool committed = false;
             BufferedApplication.Reservation reservation = default;
+            HeaderScratch fields = default;
             try
             {
                 // RFC 9112 §9.5 leaves the duration to us. Start one deadline for the
@@ -563,7 +670,7 @@ sealed partial class Wire
                 var app = createApplication();
                 var expectations = new Expectations();
                 used = Quota.Debit(used);
-                List<HttpField>? headers = app.CaptureHeaders ? [] : null;
+                bool capture = app.CaptureHeaders;
                 int length = -1, budget = Limits.SectionBytes - line.Length - 2;
                 bool authorization = false, proxyAuthorization = false, coded = false;
                 var chain = new TransferChain();
@@ -576,7 +683,7 @@ sealed partial class Wire
                     if (raw.IsEmpty) break;
                     if (count >= Limits.Fields) throw new Rejection(431);
                     var (name, value) = Field(raw.Span);
-                    if (headers != null) headers.Add(new(name, value));
+                    if (capture) fields.Add(new(name, value));
                     else app.ObserveHeader(name, value);
                     switch (name)
                     {
@@ -604,11 +711,11 @@ sealed partial class Wire
                             break;
                         // Two sets of credentials let two readers pick different ones.
                         case "authorization":
-                            if (authorization) throw new InvalidDataException();
+                            if (authorization || !OneCredential(value)) throw new InvalidDataException();
                             authorization = true;
                             break;
                         case "proxy-authorization":
-                            if (proxyAuthorization) throw new InvalidDataException();
+                            if (proxyAuthorization || !OneCredential(value)) throw new InvalidDataException();
                             proxyAuthorization = true;
                             break;
                         // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
@@ -624,13 +731,13 @@ sealed partial class Wire
                             coded = true;
                             // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
                             // empty element is refused. `chunked,` and an extra empty line are
-                            // known disguises for smuggling, and Go, nginx and h11 refuse them
-                            // too. Found by the differential fuzzer (#88).
+                            // known disguises for smuggling. Found by the differential fuzzer (#88).
                             RequireCodingElements(value);
                             chain.Push(value);
                             break;
                     }
                 }
+                var headers = capture ? fields.Finish() : null;
                 close |= negotiation.Closing;
                 var coding = chain.Finish();
                 servingRequest = true;
@@ -738,7 +845,7 @@ sealed partial class Wire
                     destination = await app.OpenBodyStreamAsync(this, head);
                 }
                 using var sink = destination;
-                Trailer[] trailers;
+                HttpField[] trailers;
                 try
                 {
                     // RFC 9112 §9.3 requires reading the whole request or closing. Even an
@@ -778,6 +885,7 @@ sealed partial class Wire
             }
             finally
             {
+                fields.Clear();
                 reservation.Release(PendingApplication);
                 PendingApplication = null;
             }

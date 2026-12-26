@@ -3,6 +3,7 @@
 Each case came from a published CVE in another server. All three servers must
 give the same answer, send one reply and never repeat request bytes in an
 error. See evidence/cves and spec/FRAMING.md."""
+import re
 import socket
 import sys
 import time
@@ -36,6 +37,10 @@ def request_line(start, size):
     """A request line of this many bytes, padded with `a` after its start."""
     end = b" HTTP/1.1"
     return (start + b"a" * (size - len(start) - len(end)) + end + b"\r\nHost: x\r\nConnection: close\r\n\r\n")
+
+
+def credentials(field, value):
+    return b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n" + field + b": " + value + b"\r\n\r\n"
 
 
 # (what, CVE that prompted it, request bytes, status, echoed body or None)
@@ -108,6 +113,10 @@ CASES = [
     ("a field name of one letter", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nX: 1\r\n\r\n", 200, b"Hello World!"),
     ("a field with no name", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\n: 1\r\n\r\n", 400, None),
     ("HTTP/1.0 spelled in lower case", "RFC 9112 §2.3", b"GET / http/1.0\r\n\r\n", 400, None),
+    # A major version we do not speak gets 505 and a short text that says why, the same
+    # from all three servers. No test of the public servers compared it before (#88, #124).
+    ("HTTP/2.0 gets a short text", "RFC 9110 §15.6.6", b"GET / HTTP/2.0\r\nHost: x\r\n\r\n", 505, b"HTTP/1.1 required\n"),
+    ("HEAD with HTTP/2.0", "RFC 9110 §15.6.6", b"HEAD / HTTP/2.0\r\nHost: x\r\n\r\n", 505, None),
     # A head past 100 field lines or 64 KiB gets 431 from all three servers.
     # One line past 8 KiB is a 400. Found by the public CVE test (#109).
     ("100 field lines", "RFC 6585 §5", head(lines=100), 200, b"Hello World!"),
@@ -129,6 +138,14 @@ CASES = [
     ("a long line with a control byte in the target", "RFC 9112 §3", request_line(b"GET /\x01", 9000), 400, None),
     ("a long line with a fragment", "RFC 9112 §3", request_line(b"GET /#", 9000), 400, None),
     ("a long version", "RFC 9112 §3", request_line(b"GET / HTTP/1.1", 9000), 400, None),
+    # Repeated lines may arrive joined with a comma (RFC 9110 §5.3, #130).
+    *[(f"{field.decode()}: {value.decode()}", "RFC 9110 §11.4", credentials(field, value), 400, None)
+      for field in (b"Authorization", b"Proxy-Authorization")
+      for value in (b"Basic YTpi, Basic YTpj", b"Basic YTpi,Basic YTpj", b"abc, def", b"Basic YTpi,", b"Negotiate YQ==, YTpj==",
+                    b'Digest a="b, Basic YTpj', b'Digest a="b", Basic YTpj', b"Basic YTpi, , a=b")],
+    *[(f"Authorization: {value.decode()}", "RFC 9110 §11.4", credentials(b"Authorization", value), 200, b"Hello World!")
+      for value in (b"Basic YTpi", b"Bearer a.b-c_d~e+f/g==", b"abc", b'Digest username="a, Basic b", realm="x\\", y", nc=1 , qop = auth',
+                    b"AWS4-HMAC-SHA256 Credential=AK/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;range, Signature=fe5f80")],
     # No label of a host name may be empty. nginx refuses two dots in a row
     # (http_host.t). We refuse a leading dot too, and keep one trailing dot (#107).
     *[(f"Host: {host.decode()}", "nginx http_host.t", b"GET / HTTP/1.1\r\nHost: " + host + b"\r\nConnection: close\r\n\r\n", 400, None)
@@ -175,7 +192,9 @@ def check_case(name, port, what, data, status, body, replies=1):
         raise AssertionError(f"{where}: no reply and no close in 5 s") from None
     took = time.monotonic() - start
     assert took < 3, f"{where}: took {took:.1f} s"
-    assert reply.count(b"HTTP/1.1 ") == replies, f"{where}: {reply.count(b'HTTP/1.1 ')} replies"
+    # Count status lines. The text of a 505 also holds "HTTP/1.1 ".
+    count = len(re.findall(rb"HTTP/1\.1 \d{3} ", reply))
+    assert count == replies, f"{where}: {count} replies"
     head, _, content = reply.partition(b"\r\n\r\n")
     got = int(head.split(b" ", 2)[1])
     assert got == status, f"{where}: status {got}, expected {status}"

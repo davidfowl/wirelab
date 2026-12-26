@@ -1,8 +1,9 @@
 """Challenge the retained schedules without relying on elapsed-time thresholds."""
 import json
 import unittest
+from functools import partial
 
-from .run import HERE, check, schedule
+from .run import HERE, check as check_current, schedule
 
 
 def rows():
@@ -15,7 +16,10 @@ def swap(row, kind, left, right):
             event["id"] = right if event["id"] == left else left
 
 
-class StartupTests(unittest.TestCase):
+check = partial(check_current, legacy=True)
+
+
+class HistoricalStartupTests(unittest.TestCase):
     def test_captures(self):
         cases = [(arm, trial) for arm in (False, True) for trial in schedule()]
         for row, (arm, trial) in zip(rows(), cases, strict=True):
@@ -78,3 +82,67 @@ class StartupTests(unittest.TestCase):
         events.insert(pos, accept)
         with self.assertRaisesRegex(ValueError, "slot still serving"):
             check(row, True)
+
+
+class GatedStartupTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = list(map(json.loads, (HERE / "gated.jsonl").read_text().splitlines()))
+
+    def test_captures(self):
+        cases = [(arm, trial) for arm in (False, True) for trial in schedule()]
+        for row, (arm, trial) in zip(self.rows, cases, strict=True):
+            self.assertEqual((row["mode"], row["length"], row["trial"]), trial)
+            result = check_current(row, arm)
+            if arm:
+                self.assertEqual(result["atSlot"], 0)
+
+    def test_no_preferred_worker(self):
+        row = self.rows[33]
+        for e in row["events"]:
+            if e["kind"] in ("slot", "attempt", "accept"):
+                e["id"] = e["id"][:-1] + str(1 - int(e["id"][-1]))
+        check_current(row, True)
+
+    def test_b_can_enter_before_held_a(self):
+        row = self.rows[9]
+        events = row["events"]
+        b = next(e for e in events if e["kind"] == "enter" and e["id"] == "b1")
+        events.remove(b)
+        pos = next(i for i, e in enumerate(events) if e["kind"] == "enter")
+        b["tick"] = events[pos]["tick"]
+        events.insert(pos, b)
+        self.assertEqual(check_current(row, False)["atB"], 0)
+
+    def test_publication_before_full_pool(self):
+        row = self.rows[24]
+        events = row["events"]
+        publish = next(e for e in events if e["kind"] == "publish")
+        events.remove(publish)
+        pos = next(i for i, e in enumerate(events) if e["kind"] == "slot" and e["id"] == "1")
+        publish["tick"] = events[pos]["tick"]
+        events.insert(pos, publish)
+        with self.assertRaisesRegex(ValueError, "pool publication order"):
+            check_current(row, True)
+
+    def test_attempt_before_publication(self):
+        row = self.rows[24]
+        events = row["events"]
+        attempt = next(e for e in events if e["kind"] == "attempt")
+        events.remove(attempt)
+        pos = next(i for i, e in enumerate(events) if e["kind"] == "publish")
+        attempt["tick"] = events[pos]["tick"]
+        events.insert(pos, attempt)
+        with self.assertRaisesRegex(ValueError, "early accept attempt"):
+            check_current(row, True)
+
+    def test_attempt_missing(self):
+        row = self.rows[33]
+        row["events"] = [e for e in row["events"] if e["kind"] != "attempt"]
+        with self.assertRaisesRegex(ValueError, "missing accept attempt"):
+            check_current(row, True)
+
+    def test_wrong_pool_size(self):
+        row = self.rows[-1]
+        row["capacity"] = 3
+        with self.assertRaisesRegex(ValueError, "wrong listener capacity"):
+            check_current(row, True)

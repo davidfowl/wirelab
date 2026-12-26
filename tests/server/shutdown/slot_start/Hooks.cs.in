@@ -7,6 +7,8 @@ public static class Hooks
     public static Exception Failure { get; private set; } = new InvalidOperationException();
     static string kind = "none";
     static int index;
+    static CancellationTokenSource? cancel;
+    static bool inject;
     static int held = -1;
     static TaskCompletionSource waiting = new();
     static TaskCompletionSource release = new();
@@ -28,7 +30,7 @@ public static class Hooks
     public static Task Waiting => waiting.Task;
     public static void Release() => release.SetResult();
 
-    public static void Reset(string point, int slot)
+    public static void Reset(string point, int slot, CancellationTokenSource? stop = null, bool fail = true)
     {
         Tasks.Clear();
         held = -1;
@@ -36,10 +38,14 @@ public static class Hooks
         Failure = new InvalidOperationException($"injected {point} {slot}");
         kind = point;
         index = slot;
+        cancel = stop;
+        inject = fail;
     }
 
     public static void Fail(string point, int slot)
     {
-        if (point == kind && slot == index) throw Failure;
+        if (point != kind || slot != index) return;
+        cancel?.Cancel();
+        if (inject) throw Failure;
     }
 }

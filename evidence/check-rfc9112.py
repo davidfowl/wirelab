@@ -29,7 +29,7 @@ SERVERS = {f"tests/library/{name}.py" for name in (
     "tests/server/upgrade/Loopback.cs", "tests/server/upgrade/blood/run.py", "tests/server/upgrade/rattle/run.py",
     "tests/server/duplex/blood/run.py"}
 KIT = {f"conformance/{name}.py" for name in "run source download pipeline forward tunnel handoff".split()}
-CLIENTS = {"tests/library/client_rules.py", "tests/library/clients.py"} | KIT
+CLIENTS = {f"tests/library/{name}.py" for name in "client_rules client_reuse clients".split()} | KIT
 # How verify.sh runs a file whose module name it does not spell out.
 RUN_BY = {"tests/server/upgrade/Loopback.cs": "dotnet run --project tests/server/upgrade",
           **{path: "conformance/suite.py conformance/project.json --require client" for path in KIT},

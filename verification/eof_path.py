@@ -118,8 +118,8 @@ def extract(dll: Path, output: Path):
     i, j = inner['FilterOffset'], inner['HandlerOffset']
     k, handler = outer['FilterOffset'], outer['HandlerOffset']
     end = j + inner['HandlerLength']
-    pump = find('Wire::System.Threading.Tasks.Task`1[Wire+Trailer[]] Pump(Mode, Int32, BodyBuffer, System.IO.Stream)')
-    result = find('System.Runtime.CompilerServices.TaskAwaiter`1[Wire+Trailer[]]::Trailer[] GetResult()')
+    pump = find('Wire::System.Threading.Tasks.Task`1[Http11.HttpField[]] Pump(Mode, Int32, BodyBuffer, System.IO.Stream)')
+    result = find('System.Runtime.CompilerServices.TaskAwaiter`1[Http11.HttpField[]]::Http11.HttpField[] GetResult()')
 
     # Without await the compiler emits pop and shortens both skip branches.
     # Diagnose this separately before interpreting their operands.

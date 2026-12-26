@@ -28,12 +28,13 @@ pub struct ClientConnection {
     authority: std.bytes.Bytes,
     options: ClientOptions,
     ready: bool,
+    used: bool,
 }
 
 pub fn ClientConnection.new(move peer: std.os.Fd, authority: str, options: ClientOptions) -> ClientConnection {
     let host = std.bytes.Bytes.new()
     host.push_str(authority)
-    ClientConnection { peer: move peer, authority: move host, options: options, ready: true }
+    ClientConnection { peer: move peer, authority: move host, options: options, ready: true, used: false }
 }
 
 pub fn ClientConnection.close(move client: ClientConnection) needs { std.sys.Net } fails { std.sys.IoError } {
@@ -42,6 +43,23 @@ pub fn ClientConnection.close(move client: ClientConnection) needs { std.sys.Net
 }
 
 pub fn ClientConnection.can_send(client: ClientConnection) -> bool { client.ready }
+
+// RFC 9112 §9.2. No request is outstanding here, so nothing the peer has
+// already sent can answer the next one. The client's buffer was empty when the
+// last exchange ended, but the socket may hold more, or the end of the stream
+// (#185). Bytes still on their way cannot be seen. Only a read that would block
+// permits another request, so a byte taken here is never missed.
+priv fn client_open(mut client: ClientConnection) -> bool needs { std.sys.Net } {
+    if !client.ready || !client.used { return client.ready }
+    client.ready = false
+    if (try std.sys.Net.set_nonblocking(client.peer, true)) is .Err(_) { return false }
+    let extra = std.bytes.Bytes.new()
+    match (try std.sys.Net.recv_upto(client.peer, mut extra, 1)) {
+        .Ok(_) => {},
+        .Err(e) => { client.ready = e.kind is .WouldBlock },
+    }
+    client.ready
+}
 
 priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest, source: Option<Stream>, limit: u64) -> bool {
     let method = req.method
@@ -65,6 +83,9 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
     if path == "*" {
         if method != "OPTIONS" { return false }
     } else if !path.starts_with("/") || !component(path, true) { return false }
+    // The request line is local to this head. The section cap also
+    // bounds the entire unpublished pipeline accumulated so far.
+    let start = tx.len()
     tx.push_str(method)
     tx.push_byte(32)
     // RFC 9112 §§3.2.2, 3.2.4. Use the origin for both absolute-form and Host.
@@ -76,7 +97,7 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
         if path != "*" { tx.push_str(path) }
     } else { tx.push_str(path) }
     tx.push_str(" HTTP/1.1")
-    if tx.len() > MAX_LINE_BYTES { return false }
+    if tx.len() - start > MAX_LINE_BYTES { return false }
     // RFC 9112 §§3.2 and 6.3. The connection owns Host and framing.
     tx.push_str("\r\nHost: ")
     if req.forward_authority is .Some(host) { tx.push_str(host) }
@@ -153,8 +174,9 @@ priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Op
     let pause = client.options.continue_timeout_ms
     if pause == 0 || pause > MAX_TIMEOUT_MS { return .None }
     let tx = std.bytes.Bytes.new()
-    if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS || !client_head(mut tx, client.authority.view_of(), req, source, client.options.max_request_body_bytes) { return .None }
+    if !client_open(mut client) || ms == 0 || ms > MAX_TIMEOUT_MS || !client_head(mut tx, client.authority.view_of(), req, source, client.options.max_request_body_bytes) { return .None }
     client.ready = false
+    client.used = true
     let until = deadline(ms)
     std.sys.Net.set_nonblocking(client.peer, true)?
     let state = ClientRead { remaining: client.options.max_interim }
@@ -236,7 +258,7 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
             state.release = true
             return .None
         }
-        let msg = Incoming { capture: true, collect_reply: true, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+        let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
         let status = response_head(peer, mut state.rx, mut msg, head, until)?
         if status == 0 { return .None }
         if waiting {
@@ -268,7 +290,7 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         // RFC 9110 §6.5.1. Keep trailers separate.
         return .Some(Response {
             status: status.to_u16(),
-            headers: std.mem.replace<Vec<Field>>(mut msg.reply_headers, []),
+            headers: std.mem.replace<Vec<Field>>(mut msg.request.headers, []),
             trailers: std.mem.replace<Vec<Field>>(mut msg.request.trailers, []),
             body: move body,
         })

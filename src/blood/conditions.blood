@@ -50,21 +50,21 @@ priv fn tag_match(tags: Tags, current: bool, tagged: bool) -> bool {
     if tags.star { current } else { tagged && tags.hit }
 }
 
-priv fn evaluate_tags(mut req: Incoming) -> u16 {
+priv fn evaluate_tags(mut req: Incoming, fixture: Fixture) -> u16 {
     if req.routing != 0 || (req.resource != 1 && req.resource != 2) { return 0 }
-    if req.bad_tags { return 400 }
+    if fixture.bad_tags { return 400 }
     let tagged = req.route == .Health || req.route == .Head
     let current = tagged || req.route == .Authority
-    let failed = req.required.present && !tag_match(req.required, current, tagged)
-    let blocked = tag_match(req.excluded, current, tagged)
-    let first: u64 = if !req.required.present { 0 } else if failed { 2 } else { 1 }
-    let second: u64 = if !req.excluded.present { 0 } else if blocked { 2 } else { 1 }
-    failed = date_gate_step(first, tagged && req.ius.stamp != 0 && req.ius.stamp < 20000229123456) != 0
-    blocked = date_gate_step(second, tagged && req.ims.stamp >= 20000229123456) != 0
+    let failed = fixture.required.present && !tag_match(fixture.required, current, tagged)
+    let blocked = tag_match(fixture.excluded, current, tagged)
+    let first: u64 = if !fixture.required.present { 0 } else if failed { 2 } else { 1 }
+    let second: u64 = if !fixture.excluded.present { 0 } else if blocked { 2 } else { 1 }
+    failed = date_gate_step(first, tagged && fixture.ius.stamp != 0 && fixture.ius.stamp < 20000229123456) != 0
+    blocked = date_gate_step(second, tagged && fixture.ims.stamp >= 20000229123456) != 0
     let row: u64 = (if failed { 2 } else { 0 }) + (if blocked { 1 } else { 0 })
     req.routing = condition_step(row, req.resource == 2)
-    if req.routing == 0 && req.route == .Health && req.ranges.seen {
-        let code = range_gate_step(req.ranges.plan, req.ranges.enabled)
+    if req.routing == 0 && req.route == .Health && fixture.ranges.seen {
+        let code = range_gate_step(fixture.ranges.plan, fixture.ranges.enabled)
         if code != 200 { req.routing = code }
     }
     if req.routing == 412 { req.route = .Missing }

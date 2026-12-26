@@ -221,7 +221,11 @@ def check_late_send(work):
     original = source.read_text()
     if original.count("reusable = false;") != 1:
         raise ValueError("expected a single retirement guard")
-    source.write_text(original.replace("reusable = false;", "reusable = true;"))
+    # The look at the socket before reuse (#185) would stop this send as well.
+    # Take it out here, so that this check still measures the guard alone.
+    if original.count("            CheckUnread();\n") != 1:
+        raise ValueError("expected a single look at the socket")
+    source.write_text(original.replace("reusable = false;", "reusable = true;").replace("            CheckUnread();\n", ""))
     for path in ("examples/client/csharp", "tests/library/csharp"):
         build(work, path)
     cases = {c["id"]: c for c in json.loads(run.CASES.read_text())["cases"]}

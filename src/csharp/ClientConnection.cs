@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -39,7 +40,9 @@ public sealed record ClientResponse(int StatusCode, IReadOnlyList<HttpField> Hea
     public int? StreamedBytes { get; internal init; }
 }
 
-/// <summary>Owns an already connected duplex stream. Send one request or bounded pipeline at a time.</summary>
+/// <summary>Owns an already connected duplex stream. Send one request or bounded pipeline at a time.
+/// Before each use after the first, a NetworkStream is checked for unrequested bytes or an end of
+/// stream. Any other stream is not, so its owner must not offer it for reuse if it may hold either.</summary>
 public sealed partial class ClientConnection : IAsyncDisposable
 {
     const int Ready = 0, Busy = 1, Closed = 2;
@@ -47,6 +50,7 @@ public sealed partial class ClientConnection : IAsyncDisposable
     readonly string authority;
     readonly ClientOptions options;
     int state;
+    bool used;
 
     public ClientConnection(Stream transport, string authority, ClientOptions? options = null)
     {
@@ -99,6 +103,7 @@ public sealed partial class ClientConnection : IAsyncDisposable
             // From the first attempted write through complete framing, every
             // failure is terminal. Never replay a request on an uncertain stream.
             reusable = false;
+            CheckUnread();
             var (response, keep) = await wire.ExchangeAsync(request, options, timeout);
             timeout.Token.ThrowIfCancellationRequested();
             reusable = keep;
@@ -126,6 +131,23 @@ public sealed partial class ClientConnection : IAsyncDisposable
     {
         try { await DisposeAsync(); }
         catch (Exception error) { RetirementError = error; }
+    }
+
+    // RFC 9112 §9.2. No request is outstanding here, so nothing the peer has
+    // already sent can answer the next one. The wire's own buffer was empty
+    // when the last exchange ended, but the socket may hold more, or the end
+    // of the stream (#185). Bytes still on their way cannot be seen. Another
+    // kind of stream has no such question to ask, so only its buffer counted.
+    // The caller owns the state. Nothing of this request has been sent.
+    void CheckUnread()
+    {
+        bool first = !used;
+        used = true;
+        if (first || transport is not NetworkStream network) return;
+        bool waiting;
+        try { waiting = network.Socket.Poll(0, SelectMode.SelectRead); }
+        catch (SocketException error) { throw new IOException("The connection failed before the request was sent", error); }
+        if (waiting) throw new IOException("The peer sent unrequested bytes or closed the connection. The request was not sent");
     }
 
     public ValueTask DisposeAsync() =>

@@ -28,7 +28,17 @@ bash evidence/check-chunk-stream.sh
 lean lean/VectoredWrite.lean
 lean lean/ListenerDrain.lean
 python -m unittest tests.server.shutdown.test_writer
+python -m unittest tests.server.shutdown.mixed_clock.test_replay
+python -m unittest tests.server.shutdown.mixed_clock.test_load
+python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
+lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
+python -u -m tests.server.shutdown.slot_start.model
+python -u -m tests.server.shutdown.slot_start.front.model.check
+python -m unittest tests.server.shutdown.slot_start.front.test_report tests.server.shutdown.slot_start.front.test_placement
+python -m unittest tests.server.admission.startup.test_run
+python -u -m tests.server.admission.startup.run --replay tests/server/admission/startup/gated.jsonl
+python -u -m tests.server.admission.startup.model
 bash evidence/check-expect.sh
 bash evidence/check-outstanding.sh
 python -u tla/check.py
@@ -144,6 +154,8 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.clients
   python -u -m tests.library.client_rules
   python -u evidence/check-client-rules.py
+  python -u -m tests.library.client_reuse
+  python -u -m tests.library.client_framing
   python -u -m tests.library.pipelines
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime
   python -u -m tests.library.handoff
@@ -158,6 +170,12 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
   python -u tests/server/simulation/listener.py --controls
+  python -u -m tests.server.shutdown.slot_start.run Start
+  python -u -m tests.server.shutdown.slot_start.run Live
+  python -u -m tests.server.shutdown.slot_start.run Join
+  python -u -m tests.server.shutdown.slot_start.front.check --fanout
+  python -u -m tests.server.admission.startup.run --live
+  python -u -m tests.server.admission.startup.control
   dotnet run --project tests/server/admission/idle_sweep -c Release
   python -u -m tests.server.admission.recheck.run --live
   python -u evidence/check-simulation.py
@@ -306,12 +324,17 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.rfc9112
   python -u -m tests.library.response_injection
   python -u -m tests.library.targets
+  python -u -m tests.library.early_refusal
   python -u -m tests.library.upgrade_required
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py
+  # Each of these starts three client processes per input. 1,500 inputs took 1 to 2 minutes, the 22 altered builds about 10.
+  python -u -m tests.fuzz.responses --seed 1 --cases 1500
+  python -u evidence/check-fuzz-clients.py
   python -u evidence/check-response-injection.py
   python -u evidence/check-targets.py
   python -u evidence/check-framing-edges.py
+  python -u evidence/check-client-reuse.py
   python -u evidence/check-cve-public.py
   python -u -m tests.library.address_limit
   python -u evidence/check-address-limit.py
