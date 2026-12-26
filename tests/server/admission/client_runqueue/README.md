@@ -31,9 +31,13 @@ what an earlier send would have achieved.
 [Queue.lean](Queue.lean) proves the sharp interval for any cut. If
 `pre` and `post` are the durations on its two sides, between
 `max(0, wait − post)` and `min(wait, pre)` of the wait must precede the cut.
-Every integer in that range fits the same total. [Replay](summary.py)
-clips each worker marker to the bracket and checks both endpoints of
-the selection interval. It also checks the cut at 100 ms from Python
+Every integer in that range fits the same total. The worker clock gives
+us a range of possible cuts. `Queue.windowSharp` proves exactly which
+amounts fit **some** cut in that range, even if one or both markers fall
+outside the bracket. [Replay](summary.py) clips each worker marker to
+the bracket and checks both endpoints. It then gives Lean the original
+timestamps and the printed bounds so an error in clipping can fail
+the check. It also checks the cut at 100 ms from Python
 sleep start when that threshold falls inside the bracket. This differs
 from verification to attempt and from 100 server idle ticks.
 
@@ -61,7 +65,10 @@ that accounting was enabled.
 [Raw replay](report.py) checks every sleep, including trailing sleeps.
 Compact records retain the preceding sleep for losses when available
 and every slept follow-up whose verification-to-attempt pause reached
-100 ms. Saved replay cannot reconstruct omitted intervals. The worker
+100 ms. Saved replay reserves 30 ms for each remaining successful
+follow-up's sleep, including the last one. It rejects an impossible
+schedule even when the retained sample itself fits. It cannot
+reconstruct omitted intervals or recompute their percentiles. The worker
 join and Lean order checks come from [receipt order](../receipt_order/).
 The proofs trust the clocks, native helper, event identities and source
 of the counter samples.
@@ -125,12 +132,35 @@ two in the repeat recorded cgroup throttling. The observer changes
 client CPU and timing. These runs cannot isolate a scheduler cause
 or justify changing the idle floor.
 
+## Repeating with the updated server
+
+The [integration run](integration.jsonl) at `7ab1e8b` includes the C#
+writer changes from #215. It used the same tool versions and CPU
+placement. One launch recorded throttling. All 16 waiters got replies.
+Three of eight whole-GET launches failed. The eight split launches
+completed. The table uses the same units and denominators as above.
+
+| GET | Probe | Replies | EOF | Unattempted | Client CPU | Server CPU | p99 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Whole | Restore | 20,987 | 1 | 4 | 1,104 | 1,309 | 18.98 |
+| Whole | Queue | 20,956 | 2 | 34 | 1,807 | 1,802 | 79.94 |
+| Split | Restore | 20,992 | 0 | 0 | 2,172 | 2,190 | 253.66 |
+| Split | Queue | 20,992 | 0 | 0 | 2,029 | 1,738 | 249.77 |
+
+Client 23 lost whole GET 15. Linux charged 22.244 ms of runnable wait,
+but **zero to 0.516 ms** of that wait could have preceded selection
+under the containment assumption. Client 6 had two candidate events,
+so the order stays unresolved. The third loss was in the restore arm
+without queue readings. These observations leave the cause open.
+The [busy-client requirement](https://github.com/davidfowl/wirelab/issues/4)
+still fails at the original thresholds.
+
 ## Reproduce on Linux
 
 Use GIL-enabled CPython with development headers, a C compiler, the
-pinned .NET SDK and Lean. Run from the root. Both saved replays should
-exit 1 after verifying all 16 records each, with four then five failed
-launches. Unit tests should pass.
+pinned .NET SDK and Lean. Run from the root. Each replay should exit 1
+after verifying all 16 records. Expect four, five and three failed
+launches respectively. Unit tests should pass.
 
 ```sh
 source env.sh
@@ -138,6 +168,7 @@ m=tests.server.admission.client_runqueue
 python -m unittest "$m.test_native" "$m.test_report"
 python -m "$m.summary"
 python -m "$m.summary" --saved tests/server/admission/client_runqueue/repeat.jsonl
+python -m "$m.summary" --saved tests/server/admission/client_runqueue/integration.jsonl
 ```
 
 For a fresh capture select two available CPUs and new output paths.

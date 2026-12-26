@@ -47,6 +47,35 @@ theorem endpoints (pre post wait : Nat) (fits : feasible pre post wait = true) :
   simp only [feasible, decide_eq_true_eq, splitWait, bounds] at *
   omega
 
+-- The worker can select anywhere between two clock reads, including
+-- outside the measured bracket. A cut before lo has zero observed wait
+-- on its left. A cut after hi puts the entire observed wait there.
+def window (lo hi first last wait : Nat) : Option (Nat × Nat) :=
+  if lo ≤ hi ∧ first ≤ last ∧ wait ≤ hi - lo then
+    some (wait - (hi - first), min wait (last - lo))
+  else none
+
+theorem windowSharp (lo hi first last wait left : Nat)
+    (bracket : lo ≤ hi) (ordered : first ≤ last) :
+    (∃ t right, first ≤ t ∧ t ≤ last ∧
+      splitWait (min (hi - lo) (t - lo)) (min (hi - lo) (hi - t)) wait left right) ↔
+    ∃ low high, window lo hi first last wait = some (low, high) ∧ low ≤ left ∧ left ≤ high := by
+  unfold window splitWait
+  split
+  · simp only [Option.some.injEq, Prod.mk.injEq]
+    constructor
+    · rintro ⟨t, right, h⟩
+      exact ⟨_, _, ⟨rfl, rfl⟩, by omega⟩
+    · rintro ⟨low, high, ⟨rfl, rfl⟩, h⟩
+      by_cases zero : left = 0
+      · exact ⟨first, wait, by omega⟩
+      · exact ⟨max first (lo + left), wait - left, by omega⟩
+  · simp only [reduceCtorEq, false_and, exists_false, iff_false]
+    rintro ⟨t, right, h⟩
+    omega
+
+#print axioms windowSharp
+
 -- With a 50 ms bracket on either side, the whole 50 ms can fall on
 -- either side. A wait exceeding the post interval by one ns forces at
 -- least one ns before the threshold. A crossing at hi leaves no post time.

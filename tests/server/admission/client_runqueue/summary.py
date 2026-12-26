@@ -22,7 +22,18 @@ def compact(root):
         yield report.record(root / name, settings, name, case, arm)
 
 
-def prove(samples):
+def selection(lo, hi, first, last, wait):
+    """Clip both possible extremes of the selection time to the measured bracket."""
+    if not (0 <= lo <= hi and 0 <= first <= last and wait >= 0):
+        raise ValueError("invalid selection window")
+    early, late = (min(hi, max(lo, t)) for t in (first, last))
+    cuts = [(t-lo, hi-t, wait) for t in (early, late)]
+    if wait > hi - lo:
+        return cuts, None
+    return cuts, (max(0, wait - (hi-early)), min(wait, late-lo))
+
+
+def prove(samples, windows):
     # Sharp placement bounds are conditional on exact accounting. Keep
     # observations outside that model visible and check infeasibility.
     lines = [(HERE / "Queue.lean").read_text()]
@@ -33,6 +44,11 @@ def prove(samples):
             goal = (f"Queue.feasible {pre} {post} {wait} = true ∧ "
                     f"Queue.bounds {pre} {post} {wait} = ({max(0, wait-post)}, {min(pre, wait)})")
         lines.append(f"example : {goal} := by decide")
+    # Check the printed interval from the original timestamps. A mistake in
+    # clipping can leave both single-cut examples internally consistent.
+    for lo, hi, first, last, wait, result in windows:
+        expected = "none" if result is None else f"some ({result[0]}, {result[1]})"
+        lines.append(f"example : Queue.window {lo} {hi} {first} {last} {wait} = {expected} := by decide")
     with tempfile.TemporaryDirectory() as folder:
         proof = Path(folder) / "Replay.lean"
         proof.write_text("\n".join(lines) + "\n")
@@ -46,7 +62,7 @@ def describe(case, arm, rows):
           median(r["client_cpu_ns"] for r in rows) / 1e6,
           median(r["server"]["cpu_ns"] for r in rows) / 1e6,
           median(r["waiter_ms"] for r in rows), median(r["reply_ms"]["99"] for r in rows))
-    crossings, cuts = [], []
+    crossings, cuts, windows = [], [], []
     for row in rows:
         failed = {(m["index"], m["number"]): m for m in row["misses"]}
         for k, (i, j, sample, _, _) in enumerate(row["retained"]):
@@ -59,14 +75,13 @@ def describe(case, arm, rows):
                 miss = failed[i, j]
                 print("Loss", row["name"], i, j, miss["order"], "wall, CPU, wait ns", hi-lo, cpu, wait)
                 if wait is not None and "worker" in miss:
-                    # Selection happens somewhere between these two log samples.
-                    # Clip both ends to the client bracket, which can finish first.
                     worker = miss["worker"]
-                    early = min(hi, max(lo, worker["candidate"]))
-                    late = min(hi, max(lo, worker["decision_ns"]))
-                    cuts.extend([(t-lo, hi-t, wait) for t in (early, late)])
-                    if wait <= hi-lo:
-                        print("Conditional pre-selection wait ns", max(0, wait-(hi-early)), min(wait, late-lo))
+                    args = (lo, hi, worker["candidate"], worker["decision_ns"], wait)
+                    endpoints, result = selection(*args)
+                    cuts.extend(endpoints)
+                    windows.append((*args, result))
+                    if result is not None:
+                        print("Conditional pre-selection wait ns", *result)
                     else:
                         print("Wait exceeds bracket, no placement bound")
             if classify(sample, "restore") == "during":
@@ -77,14 +92,14 @@ def describe(case, arm, rows):
         print("Median bracket wall and CPU ns", median(a+b for a, b, _, _ in crossings),
               median(c for _, _, c, _ in crossings))
     if arm != "queue":
-        return []
+        return [], []
     if crossings:
         print("Median runnable wait ns", median(w for _, _, _, w in crossings))
         print("Wait at least half the bracket", sum(2*w >= a+b for a, b, _, w in crossings))
         print("Wait exceeds wall", sum(w > a+b for a, b, _, w in crossings))
         print("CPU plus wait exceeds wall", sum(c+w > a+b for a, b, c, w in crossings))
         print("Positive lower bound", sum(b < w <= a+b for a, b, _, w in crossings))
-    return cuts + [(a, b, w) for a, b, _, w in crossings]
+    return cuts + [(a, b, w) for a, b, _, w in crossings], windows
 
 
 def replay(records):
@@ -100,11 +115,14 @@ def replay(records):
         if row["failed"] or "inconclusive" in row:
             failed.append(name)
     receipt.prove(claims)
-    samples = []
+    samples, windows = [], []
     for (case, arm), group in groups.items():
-        samples.extend(describe(case, arm, group))
-    prove(samples)
-    print("Verified launch records", len(rows), "placement checks", len(samples))
+        cuts, ranges = describe(case, arm, group)
+        samples.extend(cuts)
+        windows.extend(ranges)
+    prove(samples, windows)
+    print("Verified launch records", len(rows), "placement checks", len(samples),
+          "selection windows", len(windows))
     if failed:
         raise SystemExit("Progress failed or incomplete in " + ", ".join(failed))
 

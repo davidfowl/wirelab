@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from . import report
+from . import report, summary
 
 
 def raw():
@@ -34,6 +34,41 @@ def saved():
 
 
 class Runqueue(unittest.TestCase):
+    def test_remaining_sleeps(self):
+        rows = map(json.loads, Path(__file__).with_name("results.jsonl").read_text().splitlines())
+        name = "2-pipelined-queue"
+        row = next(r for r in rows if r.get("name") == name)
+        record = next(s for s in row["retained"] if s[:2] == [51, 10])
+        # Shift every clock reading together, keeping the thread CPU delta.
+        # Even at zero reply latency, sleeps 11..40 and the trailing one must fit.
+        for extra in (0, 1):
+            delta = row["after"][0] - 31 * 30_000_000 + extra - record[4]
+            record[2] = [v if i == 6 else v + delta for i, v in enumerate(record[2])]
+            record[3] += delta
+            record[4] += delta
+            if extra:
+                with self.assertRaisesRegex(ValueError, "remaining sleeps"):
+                    report.check(row, name, "queue")
+            else:
+                report.check(row, name, "queue")
+
+    def test_metrics(self):
+        row = dict(saved(), waits=[])
+        for value in (-1, float("nan"), float("inf"), row["reply_ms"]["100"] + 1):
+            bad = dict(row, reply_ms={**row["reply_ms"], "99": value})
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                report.check(bad, row["name"], "restore")
+
+    def test_selection(self):
+        for first, last, wait, expected in (
+                (5, 10, 6, (0, 0)), (20, 22, 6, (6, 6)), (0, 30, 6, (0, 6)),
+                (15, 15, 6, (1, 5)), (15, 16, 10, (5, 6)), (15, 16, 11, None)):
+            with self.subTest(first=first, last=last, wait=wait):
+                _, result = summary.selection(10, 20, first, last, wait)
+                self.assertEqual(result, expected)
+        with self.assertRaises(ValueError):
+            summary.selection(10, 20, 12, 11, 1)
+
     def test_alignment(self):
         trace = raw()
         measured = record(trace)
@@ -48,7 +83,8 @@ class Runqueue(unittest.TestCase):
         self.assertEqual(record(trace, "restore"), dict(measured, waits=[]))
 
     def test_excluded(self):
-        for index, pair in [(0, [-1, 0]), (0, [False, 0]), (0, [0, 2]), (2, [1, 3]), (2, [3, 2])]:
+        for index, pair in [(0, [-1, 0]), (0, [False, 0]), (0, [0, 2]), (2, [1, 3]),
+                            (2, [3, 2]), (2, [2, 2**63])]:
             trace = raw()
             trace["clients"][0]["markers"][index][6:] = pair
             with self.subTest(index=index, pair=pair), self.assertRaises(ValueError):
