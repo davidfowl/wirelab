@@ -38,6 +38,10 @@ def request_line(start, size):
     return (start + b"a" * (size - len(start) - len(end)) + end + b"\r\nHost: x\r\nConnection: close\r\n\r\n")
 
 
+def credentials(field, value):
+    return b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n" + field + b": " + value + b"\r\n\r\n"
+
+
 # (what, CVE that prompted it, request bytes, status, echoed body or None)
 CASES = [
     # A space inside the number once made "1 0" count as 10 (CVE-2018-7159).
@@ -129,6 +133,14 @@ CASES = [
     ("a long line with a control byte in the target", "RFC 9112 §3", request_line(b"GET /\x01", 9000), 400, None),
     ("a long line with a fragment", "RFC 9112 §3", request_line(b"GET /#", 9000), 400, None),
     ("a long version", "RFC 9112 §3", request_line(b"GET / HTTP/1.1", 9000), 400, None),
+    # Repeated lines may arrive joined with a comma (RFC 9110 §5.3, #130).
+    *[(f"{field.decode()}: {value.decode()}", "RFC 9110 §11.4", credentials(field, value), 400, None)
+      for field in (b"Authorization", b"Proxy-Authorization")
+      for value in (b"Basic YTpi, Basic YTpj", b"Basic YTpi,Basic YTpj", b"abc, def", b"Basic YTpi,", b"Negotiate YQ==, YTpj==",
+                    b'Digest a="b, Basic YTpj', b'Digest a="b", Basic YTpj', b"Basic YTpi, , a=b")],
+    *[(f"Authorization: {value.decode()}", "RFC 9110 §11.4", credentials(b"Authorization", value), 200, b"Hello World!")
+      for value in (b"Basic YTpi", b"Bearer a.b-c_d~e+f/g==", b"abc", b'Digest username="a, Basic b", realm="x\\", y", nc=1 , qop = auth',
+                    b"AWS4-HMAC-SHA256 Credential=AK/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;range, Signature=fe5f80")],
     # No label of a host name may be empty. nginx refuses two dots in a row
     # (http_host.t). We refuse a leading dot too, and keep one trailing dot (#107).
     *[(f"Host: {host.decode()}", "nginx http_host.t", b"GET / HTTP/1.1\r\nHost: " + host + b"\r\nConnection: close\r\n\r\n", 400, None)

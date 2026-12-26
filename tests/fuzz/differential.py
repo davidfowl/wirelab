@@ -89,11 +89,17 @@ def request(rng):
         lines.append(pick(rng, [b"X-A: b", b"Accept: */*", b"Connection: keep-alive", b"Expect: 100-continue", b"TE: trailers", b"Trailer: X-T"],
                           [b"X-A:", b"X-A: \x80", b"X-A: a\0b", b"X A: b", b": b", b"X-A", b"X-A: a\rb", b" X-A: b", b"Connection: close",
                            b"Connection: x, close", b"Connection: Transfer-Encoding", b"Upgrade: x\r\nConnection: upgrade", b"Expect: x",
-                           b"X-A: " + b"a" * 8200, b"Authorization: a\r\nAuthorization: b", b"TE: chunked", b"X-A\x0c: b", b"X-A: b\r\n\tc"], 0.25))
+                           b"X-A: " + b"a" * 8200, b"Authorization: a\r\nAuthorization: b", credentials(rng), credentials(rng), credentials(rng), b"TE: chunked", b"X-A\x0c: b", b"X-A: b\r\n\tc"], 0.25))
     rng.shuffle(lines)
     end = pick(rng, [b"\r\n"], [b"\n", b"\r", b"\r\r\n", b"\n\r\n"], 0.03)
     start = pick(rng, [b""], [b"\r\n", b"\n", b"\r\n\r\n", b" "], 0.04) + method + b" " + target + b" " + version + pick(rng, [b"\r\n"], [b"\n", b"\r"], 0.03)
     return start + b"".join(line + pick(rng, [b"\r\n"], [b"\n", b"\r"], 0.02) for line in lines if line) + end + wire
+
+
+def credentials(rng):
+    """Credentials pieced together from the marks that decide whether there is one or two."""
+    marks = [b"Basic", b"a", b"x1", b" ", b" ", b",", b", ", b"=", b"=", b'"', b"\\", b"/", b"\t", b"b=c", b'd="e, f"']
+    return rng.choice([b"Authorization: ", b"Proxy-Authorization: "]) + b"".join(rng.choice(marks) for _ in range(rng.randint(1, 9)))
 
 
 def mutate(rng, data):
