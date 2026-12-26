@@ -74,6 +74,25 @@ class ClockTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid final read"):
             explain(peer, [])
 
+    def test_impossible_observations(self):
+        row = archive("repeat")[2]
+        row["endings"]["unrecorded"] = 0
+        with self.assertRaisesRegex(ValueError, "unknown connection outcome"):
+            audit(row, [])
+        del row["endings"]["unrecorded"]
+        row["result"]["replies"] = 0
+        with self.assertRaisesRegex(ValueError, "fewer replies"):
+            audit(row, [])
+        peer = archive("control")[0]["selected"]
+        admission = next(e[1] for e in peer["worker"] if e[0] == "admit")
+        peer["client"][3][1] = admission - 1
+        with self.assertRaisesRegex(ValueError, "client reply before handler"):
+            explain(peer, [])
+        peer = archive("control")[0]["selected"]
+        peer["client"][-2][1] = peer["client"][-1][1] = peer["worker"][-3][1]
+        with self.assertRaisesRegex(ValueError, "EOF before final read"):
+            explain(peer, [])
+
     def test_last_move_boundary(self):
         mine, now = 400_000_000, 600_000_000
         self.assertEqual(check_times([(mine, now, now - 100_000_000)]), [100_000_000])

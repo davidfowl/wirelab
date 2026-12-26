@@ -51,9 +51,13 @@ def explain(peer, decisions):
             worker[0][1] >= client[0][1], "wrong accept")
     admitted = [x for x in worker if x[0] == "admit"]
     replied = [x for x in worker if x[0] == "reply"]
-    require(len(replied) <= len(admitted) <= len(sends), "request count")
+    received = [x for x in client if x[0] in ("reply", "announced")]
+    require(max(len(replied), len(received)) <= len(admitted) <= len(sends), "request count")
     for i, (_, t, number) in enumerate(admitted):
         require(number == i + 1 and sends[i] <= t, "wrong admission")
+        # A peer can receive bytes before finish_write returns to the worker.
+        if i < len(received):
+            require(t <= received[i][1], "client reply before handler")
         if i < len(replied):
             require(t <= replied[i][1], "write before handler")
     names = [x[0] for x in worker]
@@ -82,7 +86,7 @@ def explain(peer, decisions):
     require(len(admitted) == len(replied) == sum(x[0] == "reply" for x in client)
             and all(x[2] == 0 for x in replied), "unmatched handler or announced close")
     if peer["outcome"] == "noticed":
-        require(client[-1][1] >= probe[1], "EOF before final read")
+        require(client[-1][1] >= end[1], "EOF before final read")
         return "EOF before send"
     if peer["outcome"] not in ("lost", "lost_new"):
         return "no follow-up attempted"
@@ -113,6 +117,10 @@ def audit(row, decisions):
     require((result["clients"], result["slow"], result["seed"]) == (16, .05, 1), "wrong workload")
     require(sum(counts.values()) == row["connections"] and all(type(n) is int and n >= 0
             for n in counts.values()), "connection count")
+    # The workload can cancel a pending task one second after the deadline.
+    require(set(counts) <= {"connect", "send", "queued", "reply", "announced", "sleep", "wake",
+                            "noticed", "lost", "lost_new"}, "unknown connection outcome")
+    replies = counts["announced"]
     observed = Counter()
     seen = set()
     reasons = Counter()
@@ -122,6 +130,8 @@ def audit(row, decisions):
         seen.add(number)
         observed[peer["outcome"]] += 1
         reasons[explain(peer, decisions)] += 1
+        replies += sum(x[0] == "reply" for x in peer["client"])
+    require(result["replies"] >= replies, "fewer replies than observed")
     require(observed <= counts and counts["announced"] == result["announced"], "inconsistent outcomes")
     for key in ("noticed", "lost_new", "lost"):
         require(observed[key] == counts[key] == result[key], "missing client failure")

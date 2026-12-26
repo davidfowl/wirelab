@@ -4694,3 +4694,17 @@ none, later in ten and within the control spread in fourteen.
 
 Removing the yield put the handler or retry timer on the launcher's
 stack in the forced schedules. Keep the shipping gate.
+
+## 425 · The idle worker and the client run on different schedules
+
+In [five failed Blood trials](../tests/server/admission/handover/clock/),
+three reused GETs went unanswered. Five peers saw EOF before sending.
+All eight workers released their slots before the clients woke. In one
+case the worker finished its last empty read before even the intended
+wake time. Client scheduling alone cannot explain the result.
+
+Lean checked both idle decisions for each peer. A longer wait after a
+handover would have ruled out all 16 decisions at those times. In the
+native experiment it also pushed a new client's wait from about 150 ms
+to over a second twice. We kept the current server and both failures
+in the [release decision](READINESS.md#why-each-server-is-still-experimental).
