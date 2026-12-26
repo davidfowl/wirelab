@@ -462,7 +462,7 @@ def main():
                 replay_fields(engine, links, TIMEOUT)
                 replay_sections(engine, sections, TIMEOUT)
             note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
-            print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
+            print(engine, len(cases) - (engine in LIBRARIES), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
 
 
 if __name__ == "__main__":

@@ -136,7 +136,7 @@ flowchart LR
     W2 -. checks listener when full .-> L
 ```
 
-- **Threads.** `workers` scoped tasks (8 by default, up to 1,024) share the listener. Each owns one connection at a time. [shutdown.blood](../src/blood/shutdown.blood)
+- **Threads.** `workers` scoped tasks (8 by default) share the listener. Each owns one connection at a time and holds a thread while it serves, so [the runtime's thread limit applies](../src/blood/README.md#how-many-workers-can-i-ask-for): 190 on four CPUs, and never more than 1,024. [shutdown.blood](../src/blood/shutdown.blood)
 - **Parsing.** The compiler tracks which functions may touch the network or the clock. Tests replace the network with a scripted one, so parser tests need no socket. [head.blood](../src/blood/head.blood)
 - **Connection life.** Each worker waits on a poller for its own connection. When the listener is full, an idle worker checks every 100 ms whether a client is queued and [decides for its own connection](../src/blood/idle.blood). Before giving up its slot it [tries one more receive](../spec/CONNECTIONS.md#what-if-the-next-get-arrives-during-selection). This costs one syscall on that path. A successful read keeps the original deadline and may delay the waiting client. The [three-worker model](../tla/IdleSlots.tla) checks for excess retirements. A separate [one-worker model](../tests/server/admission/blood_recheck/Turns.tla) checks how the request quota limits repeated reuse.
 - **Handlers** run on the worker. Streaming responses use callbacks.
