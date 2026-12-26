@@ -304,7 +304,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.response_injection
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py
-  # Each of these starts three client processes per input. 1,500 inputs took 1 to 2 minutes, the 22 altered builds about 15.
+  # Each of these starts three client processes per input. 1,500 inputs took 1 to 2 minutes, the 22 altered builds about 10.
   python -u -m tests.fuzz.responses --seed 1 --cases 1500
   python -u evidence/check-fuzz-clients.py
   python -u evidence/check-response-injection.py
