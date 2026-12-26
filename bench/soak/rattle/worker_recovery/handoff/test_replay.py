@@ -18,7 +18,16 @@ class Replay(TestCase):
         return [r for r in read(DATA, name + ".csv") if r["start"] == 1]
 
     def test_records(self):
-        self.assertEqual(sum(t["served"] for t in summarize(DATA)), 1296)
+        for folder in (DATA, DATA.with_name("review")):
+            self.assertEqual(sum(t["served"] for t in summarize(folder)), 1296)
+
+    def test_swapped_waves(self):
+        rows = self.rows("uploads")
+        for row in rows:
+            if row["period"] == 0:
+                row["wave"] = 2 - row["wave"]
+        with self.assertRaisesRegex(ValueError, "wave chronology"):
+            uploads_for_start(rows, self.ports, self.rows("gets"))
 
     def test_early_reuse(self):
         lines = ["Rattle soak SHA-256 x", "worker 3 40 2 1 1 1 3 9", "worker 3 41 2 1 1 8 10 11"]
@@ -46,7 +55,7 @@ class Replay(TestCase):
         port = rows[0]["port"]
         self.ports[port] = self.ports[port]._replace(accepted=rows[0]["connect"] - 1)
         with self.assertRaisesRegex(ValueError, "accept or grant"):
-            uploads_for_start(rows, self.ports)
+            uploads_for_start(rows, self.ports, self.rows("gets"))
 
     def test_interval_includes_scheduling(self):
         w = Worker(1, 42, 2, 1, 0, 1, 3, 7)

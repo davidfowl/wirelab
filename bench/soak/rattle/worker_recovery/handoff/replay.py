@@ -56,7 +56,7 @@ def lanes(rows, count):
     return result
 
 
-def uploads_for_start(rows, ports):
+def uploads_for_start(rows, ports, gets):
     lanes(rows, SLOTS)
     used = {r["port"] for r in rows}
     require(len(used) == len(rows) and used == {p for p, w in ports.items() if w.full},
@@ -67,10 +67,17 @@ def uploads_for_start(rows, ports):
                 "upload and successor")
         require(r["connect"] <= w.accepted <= r["grant"] <= w.retired, "accept or grant")
     replacements, windows = [], []
+    previous = 0
     for period in range(ROUNDS):
-        for wave in range(1, WAVES):
+        for wave in range(WAVES):
             batch = [r for r in rows if (r["period"], r["wave"]) == (period, wave)]
             first = min(r["connect"] for r in batch)
+            steady = [r for r in gets if (r["period"], r["wave"]) == (period, wave)]
+            require(previous <= first and max(r["grant"] for r in batch) <=
+                    min(r["scheduled"] for r in steady), "wave chronology")
+            previous = max(r["complete"] for r in steady)
+            if wave == 0:
+                continue
             accepted = min(ports[r["port"]].accepted for r in batch)
             reserve = min(r["reserve"] for r in batch)
             windows.append(tuple(overlap(ports.values(), t) for t in (first, accepted, reserve)))
@@ -126,8 +133,9 @@ def summarize(folder):
             verify_period(sample, waves[i * WAVES:(i + 1) * WAVES], 0, 0)
         stream = (folder / f"workers-{start}.txt").read_text().splitlines()
         ports = workers(stream, build, digest)
-        latencies, windows = uploads_for_start([r for r in uploads if r["start"] == start], ports)
-        delay = steady_for_start([r for r in gets if r["start"] == start], ports, batch)
+        steady = [r for r in gets if r["start"] == start]
+        delay = steady_for_start(steady, ports, batch)
+        latencies, windows = uploads_for_start([r for r in uploads if r["start"] == start], ports, steady)
         eligible = [w.finished - w.retired for w in ports.values() if w.full]
         summary.update(max_accept_us=max(latencies) / 1000, max_window_us=max(eligible) / 1000,
                        max_dispatch_us=delay / 1000, windows=windows,

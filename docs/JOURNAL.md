@@ -4562,3 +4562,18 @@ builds. The slowest stop occurred afterwards at 1,912.6 ms. The
 ordinary .NET server passed the full server conformance suite after
 the builds. [#235](https://github.com/davidfowl/wirelab/issues/235)
 remains open. No new run identified the original writer two mismatch.
+
+## 415 · A worker can accept while another returns memory
+
+The [native Rattle trace](../bench/soak/rattle/worker_recovery/handoff/)
+recorded a replacement accept inside another worker's cleanup interval
+in 21 of 24 waves. Preemption can extend that interval. The longest
+connect to accept and clone took 8.28 ms. A steady GET waited up to
+302 ms for the client coroutine to run.
+
+Two captures checked 2,592 responses. All eight starts exceeded 10%
+quiet growth. Cleanup cut final RSS, but its CPU cost changed direction
+in the independent repeat. The reviewer found that swapping two waves
+let replay miscount overlaps. The new check orders grants and steady
+replies across waves. [#257](https://github.com/davidfowl/wirelab/issues/257)
+remains open, including the earlier EOF and peak misses.
