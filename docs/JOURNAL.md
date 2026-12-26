@@ -4175,3 +4175,21 @@ kept the grants and connection schedule fixed. Even an empty chunked
 body, which never takes a vector, reproduced the growth miss. The largest
 resident reading in this follow-up was 5,044 KiB. Worker activity remains
 a hypothesis to measure.
+
+## 394 · Can a server pass by using memory sooner?
+
+[Yes, in the native Rattle comparison](../bench/soak/rattle/worker_recovery/workers/).
+We sent the same 130 credit queries over either two or 130 connections before
+repeating identical traffic. One ordinary process ended at 5,024 KiB
+and failed the growth limit. Its partner ended at 5,028 KiB and passed.
+The difference was how much memory was already resident after wave one.
+All four pairs changed verdict. Keep startup, the first quiet reading
+and the absolute peak when comparing runs.
+
+We counted workers to test whether the increase required a new worker
+to handle its first request. Lean checked how to combine the observations
+without counting a worker twice. In both instrumented mixed runs all 64
+regular workers handled traffic in the first wave. With no new worker
+in the second wave, quiet memory still rose 22.1% and 19.0%. The counters
+can rule out that explanation as a requirement for growth. They cannot
+tell us which allocations kept pages resident.

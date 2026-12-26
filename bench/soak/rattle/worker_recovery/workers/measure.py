@@ -130,6 +130,6 @@ if __name__ == "__main__":
     parser.add_argument("baseline", type=Path)
     parser.add_argument("visits", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--paired", action="store_true", help="compare equal setup work on 2 or 130 sockets")
+    parser.add_argument("--paired", action="store_true", help="send 130 setup queries on 2 or 130 sockets")
     args = parser.parse_args()
     raise SystemExit(main(args.baseline, args.visits, args.output, PAIRED if args.paired else PLAN))
