@@ -52,6 +52,8 @@ The [.NET 11 allocation study](csharp) separates request reading, handler execut
 
 [Large replies and many connections](scale) compare our servers with nginx, Go, Node and Kestrel at 1 MiB and at 1,000 open connections.
 
+[Garbage collector settings](csharp/collector) compares workstation and server GC on the C# store and on Kestrel.
+
 [Thread pool settings](csharp/threadpool) explain most of the CPU that C# uses beyond Go, and what two runtime settings change.
 
 [Blocked application code](csharp/DISPATCH.md) shows how socket scheduling affects progress during a handler or producer wait.

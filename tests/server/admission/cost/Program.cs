@@ -109,3 +109,11 @@ sealed class Clock : TimeProvider
     public override long TimestampFrequency => 1000;
     public override long GetTimestamp() => milliseconds += 100;
 }
+
+// IdleSlots.cs calls this from Server.cs, which this program does not compile.
+// Only a timer that throws reaches it, and the clocks here never throw.
+static class Wire
+{
+    internal static void TimerlessPause(TimeSpan wanted) =>
+        throw new InvalidOperationException($"The watcher lost its timer for {wanted}");
+}
