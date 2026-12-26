@@ -81,3 +81,19 @@ taskset -c 3,4 python -m bench.streaming --rattle-before "$before" \
 ```
 
 For the longer repeat, use `--pairs 4096` and a separate output file.
+
+# What does a duplex reply cost?
+
+The [driver](duplex.py) starts the native [test host](../../src/rattle/checks/duplex.rs) and sends small POSTs on fresh connections. Each client waits for the first echoed byte before it sends the second. Then one client uploads 16 MiB and reads the echo at the same time.
+
+```sh
+python -m bench.rattle.duplex
+```
+
+| [Four fresh processes](duplex.csv), 128 measured POSTs each | Median | Range |
+| --- | ---: | ---: |
+| Server CPU per POST, µs | 35 | 23–37 |
+| Server CPU for the 16 MiB echo, ms | 10.5 | 10–12 |
+| Growth of peak resident memory during the echo, KiB | 0 | 0 |
+
+The echo does not make the server hold the upload. Kernel socket memory is not counted. This ran on one machine with four CPUs while other builds ran, so the times are a record and not a comparison with the other servers.

@@ -11,6 +11,9 @@ pub struct RequestBody<'a, T = TcpStream> {
     left: usize,
     // Body content received so far.
     received: u64,
+    // A duplex reply shares one deadline between both directions. It is
+    // fixed at the transfer, so the rest of the upload earns nothing.
+    frozen: bool,
     chunks: message::Chunks,
     trailers: Option<Fields>,
     failed: bool,
@@ -21,7 +24,7 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
         let length = if head.mode == Mode::Chunks { None } else { Some(head.size) };
         let mut chunks = message::Chunks::new(limit);
         chunks.plain = true;
-        Self { source, length, left: length.unwrap_or(0), received: 0, chunks,
+        Self { source, length, left: length.unwrap_or(0), received: 0, frozen: false, chunks,
             trailers: if length == Some(0) { Some(Vec::new()) } else { None }, failed: false }
     }
 
@@ -74,7 +77,7 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
         let before = self.received / BODY_RATE_BYTES;
         self.received = self.received.saturating_add(count as u64);
         let steps = self.received / BODY_RATE_BYTES - before;
-        if steps != 0 { self.source.extend(steps); }
+        if steps != 0 && !self.frozen { self.source.extend(steps); }
     }
 
     /// Validate and discard unread bytes under the body deadline. Drained
@@ -90,6 +93,44 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
         }
         if let Some(fields) = &mut self.trailers { std::mem::swap(fields, trailers); }
         true
+    }
+}
+
+// spec/DUPLEX-RESPONSE.md. The same cursor, limit and failure latch go on
+// into a duplex producer. The transport type is erased there.
+pub(super) trait Upload {
+    fn pull(&mut self, dst: &mut [u8]) -> io::Result<usize>;
+    fn finish(&mut self) -> io::Result<()>;
+    fn length(&self) -> Option<usize>;
+    fn ended(&self) -> bool;
+    fn fields(&self) -> Option<&Fields>;
+    fn broken(&self) -> bool;
+    fn fault(&self, late: crate::ExchangeOutcome) -> Option<crate::ExchangeOutcome>;
+    fn socket(&mut self) -> &mut dyn crate::ServerTransport;
+    fn share_deadline(&mut self, write: std::time::Duration) -> (crate::phase::Budget, bool);
+}
+
+impl<T: crate::ServerTransport> Upload for RequestBody<'_, T> {
+    fn pull(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.read(dst) }
+    fn finish(&mut self) -> io::Result<()> { self.drain() }
+    fn length(&self) -> Option<usize> { self.length }
+    fn ended(&self) -> bool { self.is_complete() }
+    fn fields(&self) -> Option<&Fields> { self.trailers.as_ref() }
+    fn broken(&self) -> bool { self.failed }
+
+    // A deadline or a transport error, else a request the parser refused.
+    // EOF inside the body is a truncated request (RFC 9112 §8).
+    fn fault(&self, late: crate::ExchangeOutcome) -> Option<crate::ExchangeOutcome> {
+        if !self.failed { return None; }
+        Some(self.source.read_failure(late).unwrap_or(crate::ExchangeOutcome::Rejected))
+    }
+
+    fn socket(&mut self) -> &mut dyn crate::ServerTransport { self.source.socket() }
+
+    fn share_deadline(&mut self, write: std::time::Duration) -> (crate::phase::Budget, bool) {
+        // The deadline here includes any time the upload has earned (#101).
+        self.frozen = true;
+        self.source.share_deadline(write)
     }
 }
 

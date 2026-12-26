@@ -198,6 +198,37 @@ fn page() -> http11::Response {
 
 The final response is framed as it would be without hints, and the connection stays reusable. Use hints only where the client and every proxy in between handle 103. [Rules, example exchange and checks](../../spec/EARLY-HINTS.md#what-did-the-rattle-checks-add).
 
+## Replying during an upload
+
+```rust
+use std::io::Read;
+
+fn acknowledge(request: http11::Request, _body: &mut http11::RequestBody<'_>) -> http11::Response {
+    if request.method != "POST" { return http11::Response::new(405, Vec::new()); }
+    http11::Response::duplex(200, |duplex| {
+        let mut block = [0u8; 8192];
+        loop {
+            let count = duplex.read(&mut block)?;
+            if count == 0 { return Ok(()); }
+            duplex.write(&block[..count])?;
+        }
+    })
+}
+```
+
+Return `Response::duplex` straight from a streaming handler (`serve_streaming` and its relatives). The server checks the head, writes and flushes it, then calls the producer on the same worker with a [`Duplex`](src/lib.rs). `read` and `drain` go on from where the handler stopped reading, with the same length and body limit. `write` sends one chunk and flushes it before it returns, so a client that waits for an acknowledgement before sending more is not left waiting. An empty write sends nothing.
+
+- Read or drain to the end of the request. Only then, and only if the producer returns `Ok`, does the server send the last chunk and any trailers. Otherwise the reply stays incomplete and the connection closes. The server never starts a second status line after the head.
+- After a failed read every later `write` fails, even if the producer ignores the error. A truncated or malformed upload cannot be followed by more output.
+- The reply is always chunked. An HTTP/1.0 client gets the bytes without chunk framing and the close ends them, so it cannot tell a reply that was cut short from a whole one.
+- A HEAD or CONNECT request, a 204, 205 or 304 status, a buffered handler and the step after an Early Hint cannot have a duplex reply. Each gets a closing 500 before any part of the duplex head.
+- `Expect: 100-continue` is answered before the handler runs, as for any streaming request.
+- The upload keeps the `body_timeout` that started after any 100 Continue, with the time it earned before the transfer. It earns no more after that. Output must also finish within one `write_timeout` that starts at the transfer. Whichever ends first stops both directions, the last chunk and the last flush. If the body deadline has already passed when the handler returns, the connection closes without a reply.
+- A complete exchange leaves the connection reusable unless the request or the listener asked to close.
+- During a graceful stop the exchange may finish within the grace period. When the period ends the server cuts it off.
+
+One thread runs the producer, so a read and a write never overlap. If the client sends a large upload without reading while the producer writes a large reply without reading, both sides can wait on full sockets until the earlier deadline closes the connection. C# and the Blood listener can overlap one read with one write. Choose duplex only for clients and proxies that read while they upload. [Rules and checks](../../spec/DUPLEX-RESPONSE.md#what-does-rattle-guarantee), [test host](checks/duplex.rs).
+
 ## Bounding response writes
 
 One `write_timeout` covers a final response, starting when the server begins to write the head. Buffered and streaming responses share this rule. Short writes, interrupted calls, the body producer, trailers and the final flush spend the remaining time. The server checks elapsed time again after each successful write or flush. If the last byte returns late, the client may have received it, but the server closes without dispatching a pipelined successor. A separate budget covers 100 Continue before body reads. A successful CONNECT or Upgrade uses `handoff_timeout` for the switching head, flush and callback.

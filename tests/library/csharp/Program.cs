@@ -13,6 +13,12 @@ if (args is ["--early-hints", var hintsPort])
     return;
 }
 
+if (args is ["--duplex", var duplexPort, var duplexMode])
+{
+    await DuplexHost.Listen(int.Parse(duplexPort), duplexMode);
+    return;
+}
+
 if (args is ["retirement"])
 {
     await RetirementChecks.Check();
