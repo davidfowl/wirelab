@@ -30,6 +30,9 @@ static async Task Run(string mode, int length, int trial)
     var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     bool graceful = mode is "stop" or "slots";
+    // With a complete pool B can already be accepted when A1 cancels.
+    // Give the in-handler stop one slot, and the two-handler stop two.
+    int capacity = mode == "stop" ? 1 : 2;
     int entered = 0;
 
     async ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken cancellation)
@@ -40,6 +43,9 @@ static async Task Run(string mode, int length, int trial)
         {
             if (request.Method != "GET" || request.Target != "/" + id[0])
                 throw new InvalidDataException($"unexpected request {request.Target} for {id}");
+            // Either callback can enter first. Keep B in its own slot
+            // until A1 has started, even when the scheduler runs B first.
+            if (mode == "held" && id == "b1") await ready.Task.WaitAsync(cancellation);
             if (graceful || (mode == "held" && id == "a1"))
             {
                 // In the stop trial, cancel from A1 before yielding to
@@ -124,7 +130,7 @@ static async Task Run(string mode, int length, int trial)
         // clients' first attempt to read until after all callbacks return.
         Task readA = Replies(a, "a", length);
         Task readB = mode == "stop" ? Task.CompletedTask : Replies(b, "b", 1);
-        var options = new ServerOptions { MaxConnections = 2 };
+        var options = new ServerOptions { MaxConnections = capacity };
         Record("call");
         Task server = graceful
             ? HttpServer.ListenGracefullyAsync(listener.Server, options, Handle, stop.Token)
@@ -137,8 +143,7 @@ static async Task Run(string mode, int length, int trial)
             if (mode == "held") await readB;
             if (mode == "slots")
             {
-                // Give an erroneous third slot a chance to accept C before
-                // stopping. Cancelling inside B1 would hide that change.
+                // Both workers are holding requests. Leave C for the next owner.
                 Record("stop");
                 stop.Cancel();
             }
@@ -183,7 +188,7 @@ static async Task Run(string mode, int length, int trial)
         release.TrySetResult();
         stop.Cancel();
         lock (events)
-            Console.WriteLine(JsonSerializer.Serialize(new { mode, length, trial, frequency = Stopwatch.Frequency, peak, events }));
+            Console.WriteLine(JsonSerializer.Serialize(new { mode, length, trial, capacity, frequency = Stopwatch.Frequency, peak, events }));
     }
 }
 
