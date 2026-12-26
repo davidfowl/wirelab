@@ -158,7 +158,9 @@ class CpuOnly(unittest.TestCase):
             check(self.records[0], [])
 
     def test_strict_mode(self):
-        self.records[0]["worker_clock"] = "both"
+        self.records[0] = load("narrow.jsonl")[0]
+        with self.assertRaisesRegex(ValueError, "mixed clock modes"):
+            clocks(self.records, controls=True)
         with self.assertRaisesRegex(ValueError, "mixed clock modes"):
             replay(self.records, controls=True)
 
@@ -166,3 +168,9 @@ class CpuOnly(unittest.TestCase):
         self.records[0]["runtime"]["2"]["after"]["cpu"] += 1_000_000_000
         with self.assertRaisesRegex(ValueError, "impossible CPU"):
             check(self.records[0], [])
+
+    def test_tagged_scheduler_requires_narrow_brackets(self):
+        old = load("controls.jsonl")[0]
+        old["worker_clock"] = "both"
+        with self.assertRaisesRegex(ValueError, "missing narrow CPU bracket"):
+            check(old, [])

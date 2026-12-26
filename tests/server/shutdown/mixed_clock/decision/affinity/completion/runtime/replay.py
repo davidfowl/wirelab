@@ -42,8 +42,9 @@ def check(row, cases):
     fields = set(FIELDS if detailed else FIELDS[:-2])
     mode = row.get("worker_clock", "both")
     require(mode in ("cpu", "both"), "unknown clock")
-    if mode == "cpu":
+    if "worker_clock" in row:
         require(detailed, "missing narrow CPU bracket")
+    if mode == "cpu":
         fields -= SCHEDULER
     for key in ("2", "3"):
         trace = row["runtime"][key]
@@ -99,13 +100,14 @@ def replay(data, controls=False):
             parent.check(row)
     else:
         rows = data[:-1]
+        require(all("runtime" in r for r in rows), "incomplete worker trace")
         require(all(r["delay"] == "none" for r in rows), "forced native trial")
         parent.replay(data)
-    require(len({r.get("worker_clock", "both") for r in rows}) == 1, "mixed clock modes")
     return clocks(rows, controls)
 
 
 def clocks(rows, controls=False):
+    require(len({r.get("worker_clock", "both") for r in rows}) == 1, "mixed clock modes")
     cases = []
     results = [check(row, cases) for row in rows]
     output = subprocess.check_output(["lean", "-DwarningAsError=true", "--run", HERE / "Worker.lean",
