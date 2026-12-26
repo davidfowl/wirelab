@@ -5111,3 +5111,16 @@ At 1,000 clients both C# and Rattle finished more GETs per second
 than one four-worker nginx series and fewer than its identical
 repeat. Keep both controls. Measure dispatch separately and repeat
 with dedicated capacity before ranking servers.
+
+## 454 · How much does faster dispatch buy the first reply?
+
+[Replaying 3,600 .NET launches](../tests/server/shutdown/slot_start/front/first_accept/followers/cost/)
+showed that a shorter path to the first write would help only some
+full queues. The candidate won three of 24 comparisons. Removing the
+entire interval from session entry to write start raised that to four.
+Capping acceptance to write start at the faster control median raised
+it to six. All three additional wins came from the repeat.
+
+This calculation holds later costs and client scheduling fixed.
+Measure the reader and transport separately before changing startup.
+Keep the gate and the earlier last-handler regressions.
