@@ -111,6 +111,13 @@ def endpoint_checks():
         interrupt(path)
         with hold(path, payload=b"x" * limit):
             pass
+    # Same route, different messages. The first two grants leave exactly
+    # one byte. The third fits, then a fourth still has a permit but no bytes.
+    with hold(), hold(framing=b"Content-Length: 4095\r\n", payload=b"x" * 4095):
+        with hold(framing=ONE):
+            reject(head(framing=ONE), 503)
+        with hold(framing=ONE):
+            pass
     # One-byte fixed bodies charge only one byte. Four can coexist even
     # though just two chunked bodies can reserve their full decoded cap.
     with ExitStack() as stack:

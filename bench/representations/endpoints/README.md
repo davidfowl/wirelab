@@ -61,3 +61,59 @@ for engine in csharp blood native; do
   taskset -c 4 python -B -m bench.representations.paths.run "$out/before" "$out/after" --rounds 64 --engines "$engine" > "$out/$engine.csv"
 done
 ```
+
+## What changed in the measurements
+
+Each number below compares path-only projection with an endpoint plan
+that also enforces concurrency limits. Both read two ordered fields on
+the chunked echo, check the same trailer and send the same body. The
+GET requests do not consume initial fields. Many adds 32 unused values
+and Wide adds a single unused 4 KiB value. This comparison measures
+the cost of combining policies, including the shared request permit.
+It cannot isolate the cost of the lookup alone.
+
+Linux x64, .NET 11.0.101 Release, Blood 0.0.19 and the pinned native
+Rattle O3 build. The baseline used f627711, identical to 8e8daed for
+the server and example sources. Each fresh process warmed up with 1,024
+requests, then served 4,096 measured requests, 64 per connection. Six
+pairs alternated order on one shared CPU. The [loopback harness](../once/run.py)
+checks response bytes, lengths, Date, trailer observation and closure.
+The client participates in latency but only the server contributes to
+CPU time. RSS is a process snapshot after the run, including runtime
+and code pages. It does not measure allocated bytes per request.
+
+CPU and RSS columns show the median for each build. Paired CPU is the
+median of the six within-pair percentage changes, which can have a
+different sign from the change between medians.
+
+| Server | Request | CPU µs per exchange | Paired CPU | RSS KiB |
+|---|---|---:|---:|---:|
+| [C#](csharp.csv) | Small | 57.32 → 63.44 | +10.6% | 51,316 → 51,344 |
+| [C#](csharp.csv) | Many | 69.60 → 80.72 | +9.4% | 51,276 → 51,292 |
+| [C#](csharp.csv) | Wide | 69.87 → 58.15 | -15.4% | 51,344 → 51,232 |
+| [C#](csharp.csv) | Echo | 68.10 → 72.21 | -0.9% | 55,394 → 55,380 |
+| [Blood](blood.csv) | Small | 9.33 → 9.02 | -9.5% | 2,248 → 2,272 |
+| [Blood](blood.csv) | Many | 13.27 → 12.36 | +2.9% | 2,280 → 2,300 |
+| [Blood](blood.csv) | Wide | 17.90 → 15.92 | -0.2% | 2,344 → 2,368 |
+| [Blood](blood.csv) | Echo | 10.34 → 10.92 | +2.7% | 2,332 → 2,344 |
+| [Native Rattle](native.csv) | Small | 8.72 → 9.68 | +1.8% | 1,256 → 1,268 |
+| [Native Rattle](native.csv) | Many | 14.25 → 14.57 | -0.6% | 1,260 → 1,268 |
+| [Native Rattle](native.csv) | Wide | 17.92 → 19.24 | +24.3% | 1,324 → 1,330 |
+| [Native Rattle](native.csv) | Echo | 9.03 → 10.52 | +0.7% | 1,260 → 1,272 |
+
+The repeatable improvement is **admission capacity for a known workload**.
+Two 4 KiB chunked reservations fit where one 8 KiB reservation fit.
+The socket check also holds a chunked request and a 4,095-byte fixed
+request on the same route. Exactly one more byte fits. The streaming
+endpoint still consumes a concurrency permit even with zero byte credit.
+This experiment makes no throughput or fairness guarantee.
+
+CPU varied on the shared host. Repeating three cases with 32,768 requests
+per sample changed [C# Small](csharp-small.csv) from +10.6% to +3.6%
+(paired p99 still +10.8%), [Blood Many](blood-many.csv) from +2.9% to
+−3.1% and [Rattle Wide](native-wide.csv) from +24.3% to −3.4%.
+The longer runs used the command above with `--rounds 512` and
+`--cases small`, `--cases many` or `--cases wide`, respectively.
+Use the simpler projection API for applications that already dispatch
+their own requests and have identical body and concurrency policies.
+Measure mixed workloads and larger tables before choosing a lookup strategy.

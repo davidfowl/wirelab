@@ -34,7 +34,15 @@ Each phase has one deadline that progress cannot renew. A slow client cannot ext
 
 ### Endpoint plans and shared admission
 
-**The application declares what each endpoint needs. The server decides what it can admit.** A listener can mix a bodyless health check, a small buffered operation and a streaming upload. Register their requirements once. The protocol still owns validation, framing, connection reuse, deadlines and the final response on the wire.
+**Attach workload policy to the endpoint. Use the current request to decide how much work to do.** A health check, an event receiver and a streaming upload can share one listener. Each can pay for a different set of features. The server still controls the resources they share.
+
+| Where a decision belongs | What is known there | Example |
+|---|---|---|
+| Endpoint registration | What the workload needs on every call | Bind the handler, selected fields, body mode, byte ceiling and optional concurrency cap once. |
+| Request processing | What this particular message needs within that policy | Retain only selected fields that occur. Use the validated framing and length to compute the charge. |
+| Server admission | What all active requests can afford together | Enforce connection and worker limits, the shared byte pool and the plan's active request cap. Refuse work that cannot fit. |
+
+For example, two requests to the **same** `POST /echo` endpoint can each deliver a single byte. With `Content-Length: 1` the server can reserve one byte. With chunked framing it must allow for the whole 4 KiB endpoint limit until output finishes. Neither request can raise that limit. The handler makes no second routing or framing decision.
 
 | Example workload | Initial fields kept for the handler | Decoded body limit | Buffered bytes reserved | In-flight limit |
 |---|---|---:|---|---|
@@ -50,6 +58,12 @@ These are the [example plans](../bench/representations/endpoints/), with an 8 Ki
 4. **Dispatch and release.** Buffered handlers receive the completed message. Streaming handlers read through the server's bounded decoder. The same decoded limit applies when draining. A streaming handler must reach the verified end before relying on a complete message. Keep grants through output and return them on completion or abort. In C#, a callback still running after cancellation retains its grant until it finishes.
 
 [C#](../src/csharp/Endpoints.cs) binds an ordinal method/path dictionary to the plan. [Blood](../src/blood/endpoints.blood) scans a small table and borrows at most one declared field name per endpoint. [Rattle](../src/rattle/src/endpoints.rs) binary searches a sorted table. All three keep the full handler and [path-only projection](../bench/representations/paths/) APIs for applications that own dispatch. The endpoint layer lives in the libraries. The workload declarations and measurement code live in their consumers.
+
+#### Adding another policy
+
+First ask what the application knows at registration, what only the validated message can tell the server, and what must be shared across workloads. Bind the invariant part to the matched entry. Reuse the parser's decisions and give any acquired resource one clear owner through release. Keep validation, framing, connection reuse, deadlines and the final wire response under protocol control.
+
+For example, a future endpoint could declare which query keys it needs. A request with no query could skip building a collection. A request with a query could decode the requested keys once under shared parsing limits. This would require explicit duplicate and decoding rules. The current API leaves query handling to the application.
 
 ### Parsing
 
