@@ -8,7 +8,7 @@
 
 ## Current store policy
 
-[The #184 replay](https://github.com/davidfowl/http11/issues/184) completed **510 cases across six servers** with the [driver at 61aae54](https://github.com/davidfowl/http11/commit/61aae54) and stores from 0c84e27. The seventh launch stopped because the native Rattle store was missing during compiler bootstrap. Its current result is unknown. The complete command below still requires all seven.
+[The #184 replay](https://github.com/davidfowl/http11/issues/184) completed **510 cases across six servers** with the [driver at ae965f0](https://github.com/davidfowl/http11/commit/ae965f0) and stores from 0c84e27. The seventh launch stopped because the native Rattle store was missing during compiler bootstrap. Its current result is unknown. The complete command below still requires all seven.
 
 | Store | PUT 201 then GET 200 on one connection | Extension PUT | Other cases |
 |---|---:|---|---:|
@@ -18,7 +18,9 @@
 
 [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) permits the extension. The [local request policy](../../spec/EXTENSIONS.md) refuses it. The original expectation failed with 400 on both C# and Blood. The current check requires an empty 400 with Connection close, no trailer signal and EOF. An explicit new connection must return an empty 404 for that key. That checks what the application exposes afterwards. It cannot establish whether a handler ever ran. The probe belongs to the same case. The remaining 34 successful exchanges have 28 trailer matches and six absences on each of these two stores.
 
-The [policy tests](test_store_policy.py) feed synthetic replies to the driver. They reject a reference returning 400, a project store accepting the extension, an ordinary chunked PUT returning 400, extra bytes after refusal and a key visible after rejection. They do not qualify a live server.
+The [policy tests](test_store_policy.py) feed synthetic replies to the driver. They reject a reference returning 400, a project store accepting the extension, an ordinary chunked PUT returning 400, extra bytes after refusal, truncated response heads and a key visible after rejection. They do not qualify a live server.
+
+Reviewer `replay151` independently reproduced all 35 C# outcomes at 61aae54. A fresh fixed-length PUT on the rejected key succeeded. The reviewer also found that dropping the final blank line on either the 400 or the 404 passed. The buffered reader now requires that line. Both controls failed as expected and all six available servers passed again. The older successful GET check still stops after the declared payload. It does not check for extra bytes after that response.
 
 ## Historical seven-server result
 
