@@ -36,6 +36,10 @@ Each phase has one deadline that progress cannot renew. A slow client cannot ext
 
 **Attach workload policy to the endpoint. Use the current request to decide how much work to do.** A health check, an event receiver and a streaming upload can share one listener. Each can pay for a different set of features. The server still controls the resources they share.
 
+This is a **cross-layer optimization**. We flatten the work on the request path by passing application knowledge down to the layers that can use it first. The parser can validate an unneeded field and discard it before allocating storage for the handler. The body reader and admission controller can use the same endpoint limit before buffering starts. Dispatch can call the already selected handler without routing again.
+
+Only checked declarations flow down. The parser never calls application code to decide how to interpret a message. The endpoint cannot waive a protocol check or grant itself capacity. The layers keep their responsibilities even when they share a decision.
+
 | Where a decision belongs | What is known there | Example |
 |---|---|---|
 | Endpoint registration | What the workload needs on every call | Bind the handler, selected fields, body mode, byte ceiling and optional concurrency cap once. |
