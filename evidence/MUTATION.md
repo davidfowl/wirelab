@@ -100,7 +100,9 @@ These rules have an altered C# build and none in Blood or Rattle ([#138](https:/
 
 #### Running them
 
-`verify.sh` runs all four: `python evidence/check-fuzz.py`, `check-framing-edges.py`, `check-cve-public.py` and `check-targets.py`. The first three take a language and rule names to run only those, such as `python evidence/check-fuzz.py blood "accept a bare LF as a line end"`. TIMING
+`verify.sh` runs all four: `python evidence/check-fuzz.py`, `check-framing-edges.py`, `check-cve-public.py` and `check-targets.py`. The first three take a language and rule names to run only those, such as `python evidence/check-fuzz.py blood "accept a bare LF as a line end"`; `check-targets.py` takes a language only.
+
+On 26 December 2026, on four CPUs shared with other work, they took 229 s, 142 s, 460 s and 196 s, about 17 minutes in all. They test 95 different alterations, some of them in more than one checker, in 144 runs. Some altered builds in the CVE test make the server wait, and each such row runs into its 5 second limit.
 
 ## Not done
 
