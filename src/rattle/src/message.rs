@@ -429,7 +429,8 @@ pub fn read_head_reporting<R: BufRead>(
         }
     }
     Some(Head {
-        method: first.to_string(),
+        // The first response token is a version, never an application method.
+        method: if response_to.is_some() { String::new() } else { first.to_string() },
         target,
         authority,
         status,
