@@ -270,6 +270,7 @@ if [[ ${1:-native} == native ]]; then
   python -u tests/server/duplex_progress/model/check.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   dotnet build verification/inspect -c Release
   python -B -m bench.csharp.runtime_async.check
+  python -B verification/runtime_await/check.py
   python -u verification/duplex_response.py
   python -u tests/models/duplex_response.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   python -u evidence/check-body-budget.py
