@@ -1,0 +1,10 @@
+{
+  "stock": {
+    "driver": "d917c42ce743a2d91fd5644d1df45adecb7a3988d477bcd85f1bf8775fbcc3b6",
+    "library": "1fc09c3f3af752c5b0ffe447f6f334ef80a86d36865c01a7b6d775a87bcceb12"
+  },
+  "span": {
+    "driver": "d917c42ce743a2d91fd5644d1df45adecb7a3988d477bcd85f1bf8775fbcc3b6",
+    "library": "a93ab5cbc93d95e6753b8f96b286d9133ea5a5e3360b35830a14bd9c6dfa1db8"
+  }
+}

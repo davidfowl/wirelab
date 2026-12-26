@@ -3003,7 +3003,7 @@ silence interval and contradictory times for the same observation.
 
 ## 294 · Can a proof see through a property getter?
 
-The [private UTF-8 writer](../bench/dotnet-error-writes/proof) calls a
+The [private UTF-8 writer](https://github.com/davidfowl/http11/tree/fcb431c/bench/dotnet-error-writes/proof) calls a
 getter to recover an explicit rejection status. At cccfbbc a reviewer
 changed that getter to add one. All three Lean modules still passed.
 The server returned 418 instead of 417 on a fresh connection and after
@@ -3125,3 +3125,82 @@ A third worker escaped the control when B stopped admission from inside
 its callback. Keeping two callbacks outstanding until the listener call
 returned exposed the third. With two workers the host recovered the queued
 third request intact. These finite schedules give no wall-clock bound.
+
+## 302 · Which failure happened first during the last write?
+
+A .NET producer can return with a transport write still holding its buffer.
+[Thirteen schedules](../tests/server/abandoned_write) separated the
+abandonment from a later broken connection, timeout or stop. The writer now
+preserves application failure across the join and leaves prior cancellation
+and awaited failures on their original paths. Counting before cleanup
+failed four cases. Four real TCP probes saw one handler and a partial body.
+
+The compiled proof covers the normal exit. Throwing with a live server
+token still needs [#168](https://github.com/davidfowl/http11/issues/168).
+An unrelated busy-client run at 3478cda lost follow-up 39 on client 13 after
+a 629.42 ms pause. The .NET repeat completed with a longest pause of
+102.21 ms. Neither run locates a worker decision. Native Rattle checks
+still await the compiler.
+
+## 303 · What had to change before we could ship the byte writer?
+
+A staged 200 can still turn into a 500. The [writer](../src/csharp/ResponseBuffer.cs)
+must discard the staged bytes first. Once the stream has a slice it must
+keep those bytes intact until the write finishes, even after cancellation.
+The [transport check](../bench/dotnet-error-writes/transport) holds each of
+seven replies across success, cancellation and I/O failure. We also replayed
+a change from 18 to 19 in the 505 length that survived the old socket-free
+tests. The new GET check caught it.
+
+The [Release reader](../verification/error_writer) now follows the actual
+status getter and both completion paths for the awaited rejection write.
+It caught a discarded task before Lean ran. The checked instructions leave
+pool ownership and stream semantics as assumptions. The 505 and application
+call sites still rely on transport tests.
+
+[BenchmarkDotNet](../bench/dotnet-error-writes#did-the-savings-survive-promotion)
+reproduced 504–592 fewer managed bytes per error. Rejection took longer
+in both short comparisons. Across eight fresh pairs it was slower on
+both CPU and elapsed time zero times with tiering and three times without.
+Even the unchanged success path moved substantially on this shared host.
+We shipped for allocation savings. The small-response CPU question stays open.
+
+## 304 · Does a smaller path allocation justify a change?
+
+One [absolute URI](../bench/dotnet/absolute) cost 888 managed bytes per
+GET. Keeping the path and query together as a span until the final
+substring reduced that to 824. Retained requests kept their original
+target, authority, path and query across a yield and a successor.
+
+CPU and elapsed medians increased for all four inputs. Even the three
+origin-form workloads with identical allocations used the new slicing
+code. They cannot tell us how much of the timing difference came from
+the shared host. We kept this change in the experiment. A useful next
+comparison keeps the original queryless path and repeats one binary.
+
+## 305 · Did Blood win?
+
+The [saved store runs](../bench/history/RESULTS.md) give different answers
+depending on client count and warmup. In the fresh one-client comparison
+nginx led. Blood and native Rattle differed by 23 GETs/s at their medians.
+With four clients Blood led by 744 GETs/s over Rattle but won only four of
+seven corresponding rounds. Rattle had a lower median p99 in both runs.
+
+We kept both new CSVs, their executable hashes and five earlier datasets.
+All seven servers used the same validated GET workload. The host was shared
+and the native Rattle build reused dependencies. The [separate PUT check](https://github.com/davidfowl/http11/issues/184)
+stopped at the C# rejection of a request chunk extension. A throughput
+sample can pass while an independent interoperability check fails.
+
+## 306 · Did a send attempt beat idle retirement?
+
+A client can mark an attempt, lose its turn and transmit later. In the
+[paired Linux runs](../tests/server/admission/transmit_time), two clients
+marked a GET before retirement. Linux timestamped each final byte at least
+15.939 and 28.263 ms respectively after the server logged send shutdown.
+We cannot locate the first byte or establish receipt from those stamps.
+
+The merged build lost 17 replies across five launches. One attempt fell
+between the two shutdown markers. Lean checks the interval arithmetic
+under the clock and byte mapping assumptions. The workload still fails
+even when replay and the proof both pass their consistency checks.

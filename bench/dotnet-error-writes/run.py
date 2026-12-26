@@ -32,9 +32,9 @@ def setup(work):
         shutil.copy(HERE / name, bench)
     original = build(bench)
     lib = prepare(work / "utf8", True)
-    private = build(lib)
+    shipped = build(lib)
     apps = {}
-    for key, path in (("stock", original), ("utf8", private)):
+    for key, path in (("stock", original), ("utf8", shipped)):
         app = work / ("run-" + key)
         shutil.copytree(original, app)
         if key == "utf8":
@@ -50,14 +50,16 @@ def invoke(app, *args, **kwargs):
 
 def controls(work, app):
     lib = work / "utf8/src/csharp/Http11"
-    writer = lib / "ErrorWriter.cs"
+    writer = lib.parent / "ResponseBuffer.cs"
     original = writer.read_text()
     for old, new, message in (
-        ("Reset();", "", "Incorrect status or Date"),
-        ("if (!head) output.Append", "output.Append", "Incorrect fields or content"),
+        ("Reset();", "", "Incorrect status or Date for staged"),
+        ("if (!head) output.Append", "output.Append", "Incorrect fields or content for head505"),
+        # The old socket-free sweep let this exact length change through.
+        ("Content-Length: 18", "Content-Length: 19", "Incorrect fields or content for get505"),
         ("return WriteBytes(output.Written);\n    }\n\n    ValueTask WriteVersionError",
          "var pending = WriteBytes(output.Written); output.Dispose(); return pending;\n    }\n\n    ValueTask WriteVersionError",
-         "Response changed during suspended write"),
+         "Response changed during suspended write for handler"),
     ):
         writer.write_text(original)
         replace(writer, old, new)

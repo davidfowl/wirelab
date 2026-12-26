@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 using Http11;
 
 sealed partial class Wire
@@ -97,6 +98,17 @@ sealed partial class Wire
             Append(close ? "\r\nConnection: close\r\n"u8 : "\r\n"u8);
         }
 
+        public void StartError(int status, int initialCapacity)
+        {
+            // A handler can fail after staging a complete 200 head. Only
+            // uncommitted replies may reach this method. Discard that head.
+            Reset();
+            // Match the pool buckets of the old encoded writes on a cold
+            // connection. Otherwise Reserve starts with a whole 8 KiB line.
+            storage ??= ArrayPool<byte>.Shared.Rent(initialCapacity);
+            Start(status, close: true);
+        }
+
         public void Reset()
         {
             // Avoid retaining a large header block for an idle connection.
@@ -110,5 +122,21 @@ sealed partial class Wire
             storage = null;
             Count = 0;
         }
+    }
+
+    ValueTask WriteError(int status)
+    {
+        output.StartError(status, 128);
+        output.Append("Content-Length: 0\r\n\r\n"u8);
+        return WriteBytes(output.Written);
+    }
+
+    ValueTask WriteVersionError(bool head)
+    {
+        output.StartError(505, head ? 128 : 256);
+        // RFC 9110 §9.3.2. HEAD advertises the same length and omits the content.
+        output.Append("Content-Type: text/plain\r\nContent-Length: 18\r\n\r\n"u8);
+        if (!head) output.Append("HTTP/1.1 required\n"u8);
+        return WriteBytes(output.Written);
     }
 }
