@@ -1,21 +1,25 @@
 ----------------------------- MODULE Deadline -----------------------------
-EXTENDS Naturals, Sequences
-CONSTANT Renew, Delay, Buffered
+EXTENDS Naturals, Sequences, FiniteSets
+CONSTANT Renew, Delay, Costs, Buffered
 Stages == {"write", "flush", "callback"}
+Delays == {d \in SUBSET Stages : Cardinality(d) \in 1..2}
 ASSUME /\ Renew \in Stages \cup {"never"}
-       /\ Delay \in Stages \cup {"any"}
+       /\ Delay \in Delays \cup {{}}
+       /\ Costs \subseteq 0..3
 VARIABLES sent, forwarded, pc, cost, delay, elapsed, origin, wire, proxy, client
 vars == <<sent, forwarded, pc, cost, delay, elapsed, origin, wire, proxy, client>>
 
 \* Two GETs submitted together. Request and response relays are FIFO.
 \* Events are whole messages, with the two finals tagged by request.
-\* One tick elapses during exactly one early stage. A renewal moves the
+\* Each of one or two early stages costs a tick. A renewal moves the
 \* origin to the end of the named stage, before the next stage starts.
-\* Only final generation takes more time. The successor has a fresh budget.
+\* Generation includes a zero-cost control for two early ticks.
+\* Empty selectors cover every schedule. The successor has a fresh budget.
 Limit == 3
 Init == /\ sent = 0 /\ forwarded = 0 /\ pc = "idle"
-        /\ delay \in (IF Delay = "any" THEN Stages ELSE {Delay})
-        /\ cost \in 1..3 /\ elapsed = 0 /\ origin = 0
+        /\ delay \in (IF Delay = {} THEN Delays ELSE {Delay})
+        /\ cost \in (IF Costs = {} THEN (2 - Cardinality(delay))..3 ELSE Costs)
+        /\ elapsed = 0 /\ origin = 0
         /\ wire = <<>> /\ proxy = <<>> /\ client = <<>>
 
 Pipeline == /\ sent = 0 /\ sent' = 2
@@ -24,7 +28,7 @@ ForwardRequest == /\ forwarded < sent /\ pc # "expired"
                   /\ forwarded' = forwarded + 1
                   /\ UNCHANGED <<sent, pc, cost, delay, elapsed, origin, wire, proxy, client>>
 
-Charge(stage) == /\ elapsed' = elapsed + (IF delay = stage THEN 1 ELSE 0)
+Charge(stage) == /\ elapsed' = elapsed + (IF stage \in delay THEN 1 ELSE 0)
                  /\ origin' = IF Renew = stage THEN elapsed' ELSE origin
 
 WriteHint == /\ pc = "idle" /\ forwarded >= 1
@@ -77,11 +81,11 @@ ActorOrder == /\ forwarded <= sent /\ sent \in {0, 2}
               /\ (pc = "hint" => proxy = <<>>)
               /\ Prefix(client, proxy) /\ Prefix(proxy, wire)
               /\ elapsed = CASE pc = "idle" -> 0
-                              [] pc = "hint" -> IF delay = "write" THEN 1 ELSE 0
-                              [] pc = "flushed" -> IF delay = "callback" THEN 0 ELSE 1
-                              [] pc = "returned" -> 1
-                              [] OTHER -> 1 + cost
-Exact == Done => client = IF 1 + cost >= Limit THEN <<"103", "EOF">>
+                              [] pc = "hint" -> IF "write" \in delay THEN 1 ELSE 0
+                              [] pc = "flushed" -> Cardinality(delay \ {"callback"})
+                              [] pc = "returned" -> Cardinality(delay)
+                              [] OTHER -> Cardinality(delay) + cost
+Exact == Done => client = IF Cardinality(delay) + cost >= Limit THEN <<"103", "EOF">>
                           ELSE <<"103", "200-1", "200-2", "EOF">>
 Progress == <>Done
 =============================================================================

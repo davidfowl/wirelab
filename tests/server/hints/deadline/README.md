@@ -1,10 +1,19 @@
 # Does the final response inherit the 103 deadline?
 
 A client pipelines two GETs. The first response starts with a 103 and
-has three ticks to finish. One tick goes to the hint write, its flush or the callback. If generation
-takes another two ticks, the first final write is already too late.
-Renewing the deadline at the end of the callback would let the server
-send both finals and enter the second handler.
+has three ticks to finish. Suppose writing the hint takes one tick,
+flushing it takes another and generating the final body takes two.
+At tick four, the correct wire image contains only the 103.
+A server that renews the clock after the flush would still send
+both finals and enter the second handler.
+
+| Event | Elapsed | Time left on shared clock | Time left if renewed after flush |
+|---|---:|---:|---:|
+| Start 103 | 0 | 3 | 3 |
+| Finish hint write | 1 | 2 | 2 |
+| Finish flush | 2 | 1 | 3 |
+| Return from callback | 2 | 1 | 3 |
+| Finish generating the first final | 4 | Expired | 1 |
 
 The [shared write budget](../../../../spec/EARLY-HINTS.md) is local policy.
 [RFC 9112 §9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2) keeps the
@@ -37,23 +46,27 @@ after the clock choice. In Rattle this can represent time in a streaming
 producer after the head, so the same decision does not imply the same
 wire prefix as the .NET replay.
 
-[Deadline.tla](Deadline.tla) bounds the run to two GETs, one 103, a FIFO
-proxy in each direction and generation costs 1, 2 or 3. Relay and receive
-steps can interleave with the callback. Messages are atomic. Exactly one of the three
-early steps advances time by one tick before generation. The successor has a fresh
-budget. The proxy forwards EOF and the client consumes it. No real network,
-retries, partial writes or proxy timeouts are modeled.
+[Deadline.tla](Deadline.tla) bounds each run to two GETs, one 103 and a
+FIFO proxy in each direction. Each of one or two early steps costs a
+tick. Generation takes 1–3 ticks for one delay and 0–3 for two. The
+zero-cost control finishes one tick before expiry. The three-delay case
+would expire before generation and is outside this model.
 
-TLC found 387 distinct states with unrestricted forwarding and 243 with
+Relay and receive steps can interleave with the callback. Messages are
+atomic. The proxy forwards EOF and the client consumes it. The model
+checks when the second handler may run and assumes its reply is immediate.
+It omits network timing, retries, partial writes and proxy timeouts.
+
+TLC found 882 distinct states with unrestricted forwarding and 546 with
 both requests buffered before the hint. Both shared-clock runs passed
 deadline, actor order, successor, exact terminal sequence, deadlock and
 progress checks. Every work step advances a finite schedule. Weak fairness
 of their union excludes indefinite idling. Removing it lets stuttering
 violate progress.
 
-With both requests buffered and a reset after the charged step, TLC violates
-`NoLateWrite` at elapsed 3, origin 1. The runner checks this action sequence
-and takes the generation cost from the failing state.
+For the example above TLC violates `NoLateWrite` at elapsed 4, origin 2.
+The runner checks this action sequence, both clock values at all three
+early stages and the generation cost from the failing state.
 
 ```text
 Pipeline → ForwardRequest → ForwardRequest → WriteHint → FlushHint
@@ -68,8 +81,9 @@ timer callbacks held. The response writer generates the body before
 committing the final head. The runner builds the original and three
 temporary variants. Each variant renews the deadline at a different
 point. The write-delay schedule yields during the first write and
-charges its tick before appending the hint bytes. All schedules require
-one tick elapsed at entry to the final body generator.
+charges its tick before appending the hint bytes. A separate table in
+the probe checks elapsed time after each stage, including schedules
+with the same total time spent at different stages.
 
 At generation cost two, only a reset that discards the early tick lets
 both GETs complete. Each cell gives the outcome observed in .NET and
@@ -86,9 +100,34 @@ checked against TLC. Timeout leaves just the 103. Completion sends
 The reset immediately before the flush escaped the earlier schedules
 in revision `344672e`. Charging the write exposes it. TLC checks each
 altered pair separately so one counterexample cannot hide another.
-The runner checks elapsed time and clock origin at each early stage
-of all six counterexamples. At generation cost one every run completes.
-At cost three every run times out, for 36 runtime observations in total.
+With a single delay, at generation cost one every run completes.
+At cost three every run times out. That gives six late writes across
+the original 36 runtime observations.
+
+## When two delays add up
+
+At generation cost zero every run completes. At cost three every run
+times out. The table shows which **other** generation costs allow the
+first final to start late, with the second request then dispatched.
+
+| Clock policy | Write + flush | Write + callback | Flush + callback |
+|---|---|---|---|
+| Shared | None | None | None |
+| Renew after write | 1 | 1 | None |
+| Renew after flush | 1 and 2 | 1 | 1 |
+| Renew after callback | 1 and 2 | 1 and 2 | 1 and 2 |
+
+A reset discarding one tick masks expiry at elapsed three. Discarding
+two masks it at elapsed four as well. Treating both resets as equivalent
+would miss four counterexamples. TLC runs each expected violation alone
+and checks the remaining costs together for that schedule. The runner
+then compares the observed .NET output against the on-time cases and
+the exact set of late writes witnessed by TLC.
+
+The paired delays add 48 observations and 12 late writes. Across all
+84 observations the shared clock had no late writes. The three altered
+builds allowed 3, 6 and 9 respectively after a write, flush or callback
+reset. These are controlled changes to temporary copies of the library.
 
 Timeout requires one handler, one response timeout and no final bytes.
 Success requires both handlers and two completed exchanges. At entry
