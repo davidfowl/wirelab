@@ -10,19 +10,22 @@ from ..long_run.replay import add_metrics, growth, rollup
 from ..report import read, require
 from ..resident.measure import WAVES, check_counts
 from ..turnover.replay import verify_period
+from .eight.refund import counts
 from .measure import COUNTS, ORDER, SLOTS, WORK, schedule
 
 HERE = Path(__file__).parent
 
 
-def verify(attempts, samples, waves, digest, bounded=None, *, eight=False):
+def verify(attempts, samples, waves, digest, bounded=None, *, eight=False, refund=False):
     hashes = {"baseline": digest}
     if bounded is not None:
         hashes["bounded"] = bounded
     for value in hashes.values():
         require(len(value) == 64 and bytes.fromhex(value).hex() == value, "invalid digest")
     require(len(set(hashes.values())) == len(hashes), "identical binaries")
-    order = list(schedule(bounded is not None, eight=eight))
+    order = list(schedule(bounded is not None, eight=eight, refund=refund))
+    if refund:
+        hashes = dict.fromkeys(counts.ARMS, digest)
     require(len(attempts) == len(order), "process count")
     require(len(waves) == WAVES * len(samples), "wave count")
     require(run.WORKERS == COUNTS[0] == 64 and SLOTS == 8, "changed workload")
@@ -57,6 +60,8 @@ def verify(attempts, samples, waves, digest, bounded=None, *, eight=False):
                 require(row["p99_ms"] * 1e6 <= windows[-1] + 5000, "GET maximum outside wave")
                 require(row["p50_ms"] * 1e6 <= windows[WAVES // 2] + 5000, "GET median outside waves")
             require(sum(w["elapsed_ns"] for w in batch) <= row["span_ns"], "sampler span")
+        if refund:
+            counts.check(rows, build, work)
         trial.update(growth([r["quiet_kib"] for r in rows]))
         trial.update(rollup(rows))
         require(attempt["quiet_over"] == trial["quiet_over"], "quiet peak verdict")
@@ -98,10 +103,14 @@ if __name__ == "__main__":
     parser.add_argument("--bounded", help="expected second binary SHA-256")
     parser.add_argument("--lean", action="store_true")
     parser.add_argument("--eight", action="store_true", help="require the eight-worker probe order")
+    parser.add_argument("--refund", action="store_true", help="require diagnostic counters for both arms")
     args = parser.parse_args()
-    trials = verify(*data(args.folder), args.sha256, args.bounded, eight=args.eight)
+    trials = verify(*data(args.folder), args.sha256, args.bounded,
+                    eight=args.eight or args.refund, refund=args.refund)
     if args.lean:
         check_lean()
+        if args.refund:
+            counts.check_lean()
     keys = ("start", "work", "workers", "build", "first_kib", "quiet", "growth", "peak", "ceiling_kib",
             "over64", "over_plan", "misses", "cpu_us", "p99_ms", "driver_ns", "queued_ns")
     print(*keys)
