@@ -43,7 +43,8 @@ sealed class RequestLineChecks(byte[] input, int width) : TestConnection(input, 
             var first = pair[0];
             if (first.Method != "gEt" || first.Target != target || first.Path != "/A%2Fb" ||
                 first.QueryString != "?Key=VaL" || first.Authority != "origin.org" ||
-                !first.Headers.SequenceEqual([new HttpField("host", "example.org"), new HttpField("x-label", "First\u00ff")]) ||
+                // An absolute-form target replaces the received Host (RFC 9112 §3.2.2, #134).
+                !first.Headers.SequenceEqual([new HttpField("host", "origin.org"), new HttpField("x-label", "First\u00ff")]) ||
                 pair[1].Method != "GET" || pair[1].Target != "/next" || pair[1].Authority != "next.org" ||
                 pair[1].Headers[1] != new HttpField("x-label", "Second"))
                 throw new InvalidDataException($"Changed request data at width {width}");
@@ -62,7 +63,7 @@ sealed class RequestLineChecks(byte[] input, int width) : TestConnection(input, 
             // The local 8192-byte line limit excludes CRLF.
             var limit = await Exchange(width, "GET " + longest + version + Fields + Next, 204, 204);
             if (limit[0].Target != longest) throw new InvalidDataException("Truncated request target");
-            await Exchange(width, "GET " + longest + "a" + version + Fields + Next, 400);
+            await Exchange(width, "GET " + longest + "a" + version + Fields + Next, 414);
 
             await Exchange(width, "");
             await Exchange(width, "G", 400);
