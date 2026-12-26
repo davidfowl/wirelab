@@ -35,7 +35,8 @@ priv fn close_idle_poll(move poll: std.sys.Poller, slot: view HeadWait) needs { 
 }
 
 // Wait for the first bytes of a request without parsing them. Each worker
-// decides only for its own connection, so none can close once bytes arrive.
+// decides only for its own connection. A positive read protects the
+// request. Bytes arriving after the final empty sample can still be lost.
 priv fn await_request(mut idle: Option<std.sys.Poller>, peer: std.os.Fd, mut rx: std.bytes.Bytes, until: u64, listener: Acceptor, slot: view HeadWait, index: u64) -> Next needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     if rx.len() != 0 { return .Request }
     // A busy client has usually sent its next request already.
@@ -78,7 +79,12 @@ priv fn idle_wait(mut poll: std.sys.Poller, peer: std.os.Fd, mut rx: std.bytes.B
         let wait = if full && left > CROWD_INTERVAL_NS { CROWD_INTERVAL_NS } else { left }
         let _ = std.sys.Poll.wait(mut poll, mut events, .Some(wait))?
         if arrived(peer, mut rx)? is .Some(next) { return next }
-        if full && should_give_up(listener, index) { return .Expired }
+        if full && should_give_up(listener, index) {
+            // Scanning the slots and polling the listener can take time.
+            // Give bytes queued during selection one nonblocking read.
+            if arrived(peer, mut rx)? is .Some(next) { return next }
+            return .Expired
+        }
     }
 }
 
