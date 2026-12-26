@@ -245,6 +245,7 @@ What we can say about security:
 What we can say about speed:
 
 - In [matched runs](../bench/paired/reader), C# used less CPU than Kestrel in 24 of 24 pairs for small replies, and allocated about three times as many bytes. Kestrel does much more per request.
+- The C# library is compiled with [.NET runtime async](../bench/csharp/runtime_async), still a preview feature. It cut server CPU per GET by 5 to 15% against generated state machines. With 16 connections and inline completions, throughput fell about 6% and p99 rose. The comparisons with other servers on this page were made before that change.
 - Beside the others, on one small GET with a long warmup ([runs at 5d97877](../bench/history/RESULTS.md#2026-12-26-batch6-warm-4), medians of seven trials, four clients):
 
   | Server | Req/s | CPU µs per GET | p99 µs | Peak MiB |

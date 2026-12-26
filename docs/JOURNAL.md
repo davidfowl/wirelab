@@ -4632,3 +4632,26 @@ finished delivering the second response in both runs. The client read
 it later. Replay now checks those observations separately. It also
 rejects a Blood trace relabeled as Rattle, which used to pass because
 both examples have eight slots.
+
+## 420 · The C# library now uses .NET runtime async
+
+[Eight rounds](../bench/csharp/runtime_async/) on a quiet host put the
+server's CPU per GET 5 to 15% below the generated state machines, with
+one exception in 32 pairs. At 16 connections with inline completions it
+served about 6% fewer requests per second and p99 rose from 576 to
+747 µs. The first trial had claimed a fifth less CPU. .NET still calls
+the feature a preview, and the project chose to use it anyway.
+
+Two earlier runs disagreed about the pooling annotations. With runtime
+async on, the compiler ignores them. The two builds had the same method
+bodies, so the difference between them was noise.
+
+An async method now keeps its own instructions instead of a generated
+MoveNext, so the proof extractors read a new shape. Their altered
+builds are still rejected. What happens inside `AsyncHelpers.Await` is
+[assumed, not proved](https://github.com/davidfowl/wirelab/issues/288).
+
+The CONNECT ordering check had stopped working when HTTP/1.0 requests
+without Host were first accepted. Rewriting its
+extractor showed that. It reads the current check again,
+and its theorem now states the HTTP/1.0 exception.

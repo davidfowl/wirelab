@@ -391,7 +391,8 @@ duplicate rejection. The folds assume classified input.
 
 [SwitchIL](../lean/SwitchIL.lean) goes one step further for C#. Under a
 restricted CIL interpretation it checks the exact instructions of the
-Selected getter and the 46-byte decision in AcceptSwitch.MoveNext.
+Selected getter and the 46-byte decision in AcceptSwitch. The offsets
+below come from an earlier build with generated state machines.
 In this build the block starts at 585. The call at 609 must reference
 Selected on the same negotiation slot used to read Nominated. All four
 conditional branches skip to 631 on failure. Success leaves at 629 for

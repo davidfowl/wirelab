@@ -34,9 +34,8 @@ searching the assembly for a guard sequence is insufficient.
 
 ## What the compiler emitted
 
-The [inspector](../verification/inspect/Program.cs) locates the async Session
-state machine through reflection, reads MoveNext bytes and decodes
-instruction boundaries. [The exporter](../verification/caller.py) locates
+The [inspector](../verification/inspect/Program.cs) locates the Session
+body through reflection and decodes its bytes and instruction boundaries. [The exporter](../verification/caller.py) locates
 the decoder lookup by metadata token and the unique literal invitation
 followed by Wire.Write. It records the arguments and the guard as raw
 instruction bytes. It walks backwards from the call site to construct a
@@ -44,7 +43,7 @@ candidate set of instructions protected by the success branch. For
 each included instruction it exports **all** normal predecessors,
 including those outside the set. Branch offsets are relative to the
 end of the instruction. Exception handlers and filters are additional
-entry points. Async resumptions pass through the dispatch switch.
+entry points. The runtime resumes an await right after its call.
 
 In the [recorded pre-trailer build](caller-live.log), offset 1418 calls Capability.Lookup. The short branch
 at 1427 skips eight bytes and lands at 1437 if the saved status is zero.
