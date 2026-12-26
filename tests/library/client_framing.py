@@ -35,6 +35,26 @@ TAKEN = [
 ]
 
 
+# A caller reads the fields as they were sent: each once, in order, also the
+# ones that the client itself acts on.
+FIELDS = (b"X-A: 1\r\nConnection: x-hop\r\n" + CODED + b"chunked\r\nX-A: 2\r\n"
+          b"Connection: x-other\r\nContent-Type: a/b\r\n")
+REPORTED = (b"x-a:1\r\nconnection:x-hop\r\ntransfer-encoding:chunked\r\nx-a:2\r\n"
+            b"connection:x-other\r\ncontent-type:a/b\r\n\r\n")
+
+
+def fields(listener, name, command):
+    for method, line, body in (("GET", b"200 1\n", b"x"), ("HEAD", b"200 0\n", b"")):
+        client = subprocess.Popen([*command, str(listener.getsockname()[1]), "sections", method],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        with client, listener.accept()[0] as peer:
+            peer.settimeout(10)
+            assert request(peer).startswith(method.encode() + b" ")
+            peer.sendall(b"HTTP/1.1 200 OK\r\n" + FIELDS + b"\r\n" + (CHUNKS if body else b""))
+            seen = client.communicate(timeout=10)[0]
+        assert seen == REPORTED + b"\r\n" + line + body, f"{name}, {method}: the caller got {seen}"
+
+
 def reply(listener, command, method, wire):
     """What the client prints, its exit code, and whether it asked again."""
     client = subprocess.Popen([*command, str(listener.getsockname()[1]), "paths", method, "/1", "GET", "/2"],
@@ -75,5 +95,6 @@ if __name__ == "__main__":
         with socket.create_server(("127.0.0.1", 0)) as listener:
             listener.settimeout(10)
             check(listener, name, command)
+            fields(listener, name, command)
         print(f"{name}: refused {len(REFUSED)} replies with a repeated or empty framing value and closed, "
-              f"took {len(TAKEN)} odd but sound ones, after GET and HEAD", flush=True)
+              f"took {len(TAKEN)} odd but sound ones, after GET and HEAD, and reported every field once", flush=True)

@@ -883,6 +883,7 @@ For the [buffered client API](../examples/client), take one request and suspend 
 | Permitted 1xx other than 101 | Keep waiting with the original method | No |
 | Complete self-delimited final response, persistent connection | Final response | Yes, if no suffix was read ahead and the [socket is quiet](#what-if-the-peer-sends-a-reply-nobody-asked-for) when the next send starts |
 | Complete response with close, or body delimited by EOF | Final response | No |
+| Complete final response to a request that [said close](#how-does-a-caller-say-that-a-request-is-the-last) | Final response | No |
 | Incomplete message, invalid framing, unsupported switch or failure during I/O | Failure | No |
 | Unsolicited bytes already buffered after a complete final response | Preserve the completed response | No |
 
@@ -911,6 +912,23 @@ Some cases stay open.
 - **Other transports.** A C# `Stream` that is not a `NetworkStream` cannot answer the question. Only bytes already in the client's buffer then prevent reuse, as before. A Rattle `ClientTransport` can implement `unread`. Its default says no.
 
 The [public test](../tests/library/client_reuse.py) sends both responses at once at 8192, 16384 and 65536 bytes and at one byte either side. It also lets the peer act while the client is idle.
+
+### How does a caller say that a request is the last?
+
+[RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) asks a sender that intends to close to say so. Otherwise the server keeps the connection until its idle limit. The clients own the `Connection` field and refuse it among the caller's headers, so each request has an option instead.
+
+| Client | Option |
+| --- | --- |
+| C# | `new ClientRequest("GET", "/") { Close = true }` |
+| Blood | `wire.ClientRequest { method: "GET", target: "/", close: true }` |
+| Rattle | `request.close = true` |
+
+The library writes `Connection: close` after the caller's headers. It works with a send, a download, an upload and `Expect: 100-continue`. An interim response does not end the exchange. After the final response the client ends the connection and refuses another send. The response cannot change that, even if it says `keep-alive`. C# and Rattle close the socket. In Blood the caller owns the descriptor, so the client ends its sending side at once and the caller closes the descriptor as always.
+
+- **In a pipeline** the option may be set on the last request only. On any other request the whole batch is refused before a byte is written, and the connection stays usable. RFC 9112 §9.6 forbids a request after one that says close.
+- **A tunnel or an upgrade has no such option.** Those calls take no request object. An upgrade writes `Connection: Upgrade` itself, and asks to keep the connection for another protocol. Either call ends HTTP on the connection, whether the peer agrees or not.
+
+The option is a signal to the server. It does not change how a response is framed. The [public test](../tests/library/client_close.py) compares the bytes of four kinds of request on all three clients, with a peer that never closes first.
 
 ## What if the upload is still running?
 

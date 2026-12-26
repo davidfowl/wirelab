@@ -5,7 +5,7 @@ using Simulation;
 
 // Pump the captured context only after cancellation. Each worker must
 // observe its actual decision even when neither branch attempts an accept.
-bool shared = args.Single() is "async" or "pool";
+bool shared = args.Single() is "async" or "pool" or "lift";
 var scheduler = new StopContext();
 SynchronizationContext.SetSynchronizationContext(scheduler);
 foreach (int n in new[] { 1, 2, 3, 8, 128 })

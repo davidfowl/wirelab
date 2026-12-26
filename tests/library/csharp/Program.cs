@@ -49,6 +49,12 @@ if (args is ["--fields", var fieldsPort])
     return;
 }
 
+if (args is ["--close", var closePort, var closeKind])
+{
+    await PipelineChecks.Close(int.Parse(closePort), closeKind);
+    return;
+}
+
 if (args is ["--pipeline-write"])
 {
     await PipelineWriteChecks.Observe();
@@ -301,6 +307,12 @@ if (args is ["stream-schedule", ..])
         Console.Error.WriteLine(error.Message);
         Environment.ExitCode = 1;
     }
+    return;
+}
+
+if (args is ["accept-retry", ..])
+{
+    await AcceptRetryChecks.Check(args.Length > 1 ? args[1] : "all");
     return;
 }
 

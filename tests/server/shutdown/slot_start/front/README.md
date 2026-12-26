@@ -19,6 +19,12 @@ shared gate and the candidate in the native verification suite.
 in the model. The private build allocated more bytes in all four comparisons
 and did not consistently improve first-handler latency.
 
+[Worker registration](REGISTRATION.md) · Passing the index and slot
+explicitly saved 40 bytes per worker at startup. Across two series
+with 128 queued requests it never clearly improved front reply time.
+An [ownership check](identity/) also caught the wrong slot and index
+even when both arguments agreed with each other.
+
 ## A write and a read can finish in either order
 
 The front connection is the first one the client queued. It may reach a

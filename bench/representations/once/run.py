@@ -26,11 +26,12 @@ CHUNKED = b"3\r\nabc\r\n0\r\nX-Note: end\r\n\r\n"
 
 
 def drive(case, rounds):
-    echo = case == "echo"
-    packets = [request(b"POST" if echo else b"GET", b"/echo" if echo else b"/",
-                       CASES[case] + close) + (CHUNKED if echo else b"")
-               for close in (b"", b"Connection: close\r\n")]
+    echo = case in ("echo", "fixed")
     body = b"abc" if echo else HELLO
+    payload = CHUNKED if case == "echo" else (body if echo else b"")
+    packets = [request(b"POST" if echo else b"GET", b"/echo" if echo else b"/",
+                       CASES[case] + close) + payload
+               for close in (b"", b"Connection: close\r\n")]
     samples = []
     signatures = {}
     for _ in range(rounds):
@@ -45,7 +46,7 @@ def drive(case, rounds):
                 fields, _ = read_fields(r)
                 assert values(fields, b"content-length") == [str(len(body)).encode()]
                 assert b"transfer-encoding" not in fields
-                assert values(fields, b"x-observed-note") == ([b"yes"] if echo else [])
+                assert values(fields, b"x-observed-note") == ([b"yes"] if case == "echo" else [])
                 assert [v.lower() for v in values(fields, b"connection")] == ([b"close"] if last else [])
                 assert r.read(len(body)) == body
                 after = int(time.time())

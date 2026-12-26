@@ -269,7 +269,8 @@ def quiet(pid, port, first):
 
 
 # Periods before `warm` run and are recorded, but set no baseline.
-def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic_factory=Traffic, settle=None):
+def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic_factory=Traffic,
+         settle=None, observe=None):
     if name == "Rattle":
         require_native()
     with socket.create_server(("127.0.0.1", 0)) as probe:
@@ -294,7 +295,8 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic
             if resources:
                 start = time.monotonic_ns()
                 client_start, server_start = time.process_time_ns(), server_cpu()
-            asyncio.run(traffic.run(seconds))
+            with observe(child.pid, period, traffic) if observe else contextlib.nullcontext():
+                asyncio.run(traffic.run(seconds))
             if resources:
                 # Include outstanding work in the final wave. Neither clock
                 # includes the separate quiet interval or any forced collection.

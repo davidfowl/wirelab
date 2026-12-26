@@ -1,0 +1,29 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using Http11;
+
+// No client sends a request. The counter ends before Task.WhenAll.
+foreach (int slots in new[] { 1, 2, 3, 8, 32, 128, 512 })
+{
+    using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+    listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+    listener.Listen(1);
+    var options = new ServerOptions { MaxConnections = slots };
+    var samples = new long[5];
+    for (int i = -1; i < samples.Length; i++)
+    {
+        using var stop = new CancellationTokenSource();
+        Marks.Reset();
+        Marks.Bytes = 0;
+        var pending = HttpServer.ListenGracefullyAsync(listener, options,
+            static (_, _) => throw new InvalidOperationException("unexpected connection"), stop.Token);
+        if (Marks.Bytes <= 0 || pending.IsCompleted)
+            throw new InvalidOperationException("expected all workers registered");
+        if (i >= 0) samples[i] = Marks.Bytes;
+        stop.Cancel();
+        if (await pending.WaitAsync(TimeSpan.FromSeconds(10)) != ShutdownResult.Drained)
+            throw new InvalidOperationException("expected listener drain");
+    }
+    Console.WriteLine(JsonSerializer.Serialize(new { slots, samples }));
+}

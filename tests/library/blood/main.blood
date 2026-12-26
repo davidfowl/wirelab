@@ -211,6 +211,11 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             reuse_probe(port, args[2])?
             return 0
         }
+        if args.len() == 3 && args[0] == "--close" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            close_probe(port, args[2])?
+            return 0
+        }
         if args.len() == 3 && args[0] == "--duplex" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }
             duplex_host(port, args[2])?

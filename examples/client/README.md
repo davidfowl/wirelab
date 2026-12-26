@@ -60,6 +60,10 @@ All three validate the complete batch before the first write. The defaults allow
 
 The callback sees one buffered final at a time, including 4xx and 5xx responses. Keep a count of successful deliveries. After an interrupt the server may have processed requests you have no reply for. The libraries never replay them automatically. Check `CanSend` or `can_send` before the next operation. [Why a complete batch can still retire the connection](../../spec/CLIENT-PIPELINE.md).
 
+## Closing after the last request
+
+Set `Close = true` in C#, `close: true` in Blood or `request.close = true` in Rattle on the last request you will send. The client writes `Connection: close`, reads the final response, ends the connection and refuses another send. The server can then free the connection without waiting for its idle limit. In a pipeline only the last request may carry it. Rattle struct literals now require `close: false` for other requests. The constructor supplies that default. [What the option does and does not cover](../../spec/CONNECTIONS.md#how-does-a-caller-say-that-a-request-is-the-last).
+
 ## Sending a request through a forward proxy
 
 Connect to the proxy and give the client its default authority, such as `proxy.test:8080`. For an ordinary cleartext HTTP request, pass the origin host and optional port separately from the path. Set this property only on requests that should use absolute-form.

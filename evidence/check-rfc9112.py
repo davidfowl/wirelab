@@ -29,7 +29,7 @@ SERVERS = {f"tests/library/{name}.py" for name in (
     "tests/server/upgrade/Loopback.cs", "tests/server/upgrade/blood/run.py", "tests/server/upgrade/rattle/run.py",
     "tests/server/duplex/blood/run.py"}
 KIT = {f"conformance/{name}.py" for name in "run source download pipeline forward tunnel handoff".split()}
-CLIENTS = {f"tests/library/{name}.py" for name in "client_rules client_shared client_hold client_framing client_reuse clients".split()} | KIT
+CLIENTS = {f"tests/library/{name}.py" for name in "client_rules client_shared client_hold client_close client_framing client_reuse clients".split()} | KIT
 # How verify.sh runs a file whose module name it does not spell out.
 RUN_BY = {"tests/server/upgrade/Loopback.cs": "dotnet run --project tests/server/upgrade",
           **{path: "conformance/suite.py conformance/project.json --require client" for path in KIT},
@@ -65,7 +65,7 @@ CHECKING = set("bad_fields() check() invalid() later() together() boundary_cases
 # A MUST or SHOULD can be listed as a rule that never applies only if it is one of these.
 NEVER = ("authority component is missing or undefined", "applied to a request's content", "a sender of TE MUST also send",
          "A server that does not support persistent connections", "A client that does not support persistent connections",
-         "When retrying pipelined requests", 'A client that sends a "close" connection option', "SHOULD generate RWS",
+         "When retrying pipelined requests", "SHOULD generate RWS",
          "MUST NOT generate BWS", "quoted-pair in a quoted-string", "quoted-pair in a comment", "An origin server without a clock",
          "a response message without a Date header field")
 # The sections the table covers: RFC 9112 2 to 9 and 11, and the parts of RFC 9110 named in #126.

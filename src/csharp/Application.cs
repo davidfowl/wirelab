@@ -58,9 +58,10 @@ sealed partial class Wire
 
     static bool CloseAfterRequest(bool closing, bool complete) => closing || !complete;
 
-    internal async Task<bool> DispatchAsync(RequestHandler? handler, HttpRequest request, bool close, bool nominated, bool willing, bool continued,
-        CancellationTokenSource lifetime, StreamingRequestHandler? reader = null)
+    internal async Task<bool> DispatchAsync(HandlerApplication app, RequestHead head, HttpField[] headers,
+        BodyBuffer? stage, HttpField[] endFields, CancellationTokenSource lifetime)
     {
+        bool close = head.Close;
         int headStart;
         BodyWrite placement;
         HttpResponse? streaming = null;
@@ -72,11 +73,24 @@ sealed partial class Wire
         try
         {
             HttpResponse response;
-            if (reader == null)
+            var borrowed = app as BorrowedApplication;
+            HttpRequest? request = borrowed == null
+                ? new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers,
+                    stage?.Retain() ?? default, endFields) { UpgradeProtocol = head.UpgradeProtocol }
+                : null;
+            if (borrowed != null)
+            {
+                // Session owns the staging blocks until all writes have completed.
+                // Never expose this memory to a callback that can retain it.
+                phase = ExchangeOutcome.HandlerTimeout;
+                lifetime.CancelAfter(options.HandlerTimeout);
+                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? default, endFields)).Response;
+            }
+            else if (app is BufferedApplication buffered)
             {
                 phase = ExchangeOutcome.HandlerTimeout;
                 lifetime.CancelAfter(options.HandlerTimeout);
-                var operation = handler!(request, token);
+                var operation = buffered.Handler(request!, token);
                 if (operation.IsCompletedSuccessfully) response = operation.Result;
                 else
                 {
@@ -93,7 +107,7 @@ sealed partial class Wire
                 var body = new HttpRequestBody(this);
                 try
                 {
-                    var operation = reader(request, body, token);
+                    var operation = ((StreamingApplication)app).Handler(request!, body, token);
                     if (operation.IsCompletedSuccessfully) response = operation.Result;
                     else
                     {
@@ -113,11 +127,11 @@ sealed partial class Wire
                 {
                     // Only the original streaming handler may transfer the cursor.
                     // Never make an old reader valid again, even during its own request.
-                    if (request.Method is "HEAD" or "CONNECT" || !response.Body.IsEmpty ||
+                    if (head.Method is "HEAD" or "CONNECT" || !response.Body.IsEmpty ||
                         response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
                         throw new InvalidDataException();
                     close |= draining.IsCancellationRequested;
-                    bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, nominated, willing, response.TrailerCount != 0);
+                    bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, head.Te, head.Willing, response.TrailerCount != 0);
                     headStart = SerializeEnvelope(response, close, BodyPlan.Content, chunked: !legacyPeer, offered);
                     allowErrorResponse = false;
                     await DuplexAsync(response, body, headStart, lifetime);
@@ -133,11 +147,11 @@ sealed partial class Wire
             {
                 // RFC 9110 §15.2 and RFC 9112 §9.2. Hints do not retire the
                 // request. Count a preceding 100 against the same local limit.
-                if (request.Method == "CONNECT") throw new InvalidDataException();
+                if (head.Method == "CONNECT") throw new InvalidDataException();
                 phase = ExchangeOutcome.ResponseTimeout;
                 deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);
                 hintBudgetStarted = true;
-                int remaining = options.MaxInterim - (continued ? 1 : 0);
+                int remaining = options.MaxInterim - (head.Continue ? 1 : 0);
                 while (response.AfterHints != null)
                 {
                     if (remaining-- == 0) throw new InvalidDataException("Too many interim responses");
@@ -172,6 +186,7 @@ sealed partial class Wire
             if (response.DuplexWriter != null) throw new InvalidDataException();
             if (response.Handoff is { } handoff)
             {
+                if (request == null) throw new InvalidDataException();
                 PrepareHandoff(request, response, handoff, close);
                 // Past this point even a failed flush may have transferred bytes.
                 // A second HTTP status would corrupt the new protocol.
@@ -183,7 +198,7 @@ sealed partial class Wire
             }
             // RFC 9112 §6.3. A successful CONNECT needs a protocol owner.
             // Ordinary refusals end the connection, including any read-ahead.
-            if (request.Method == "CONNECT")
+            if (head.Method == "CONNECT")
             {
                 if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
                 close = true;
@@ -193,12 +208,12 @@ sealed partial class Wire
             // A stream of unknown length cannot promise an empty representation.
             if (response.ContentLength is null && response.StatusCode is 204 or 205 or 304)
                 throw new InvalidDataException();
-            var plan = PlanResponse(response.StatusCode, response.ContentLength.GetValueOrDefault(), request.Method == "HEAD");
+            var plan = PlanResponse(response.StatusCode, response.ContentLength.GetValueOrDefault(), head.Method == "HEAD");
             if (plan == BodyPlan.Reject)
                 throw new InvalidDataException();
             // An HTTP/1.0 client cannot read chunks or trailers. A stream of
             // unknown length ends when we close.
-            bool trailers = !legacyPeer && UseTrailers(plan, nominated, willing, response.TrailerCount != 0);
+            bool trailers = !legacyPeer && UseTrailers(plan, head.Te, head.Willing, response.TrailerCount != 0);
             chunked = trailers || (!legacyPeer && plan == BodyPlan.Content && response.ContentLength is null);
             // RFC 9112 §9.6. Signal closure while the head is still ours.
             // Already committed streams finish under their original framing.

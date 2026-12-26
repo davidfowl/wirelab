@@ -137,6 +137,32 @@ static class PipelineChecks
         GC.KeepAlive(socket);
     }
 
+    // One use of the connection that says close, then an attempt at another send.
+    public static async Task Close(int port, string kind)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}");
+        var seen = new List<int>();
+        ValueTask Seen(ClientResponse reply, CancellationToken _) { seen.Add(reply.StatusCode); return default; }
+        try
+        {
+            if (kind == "pipeline") await client.PipelineAsync([new("GET", "/1"), new("GET", "/2") { Close = true }], Seen);
+            else if (kind == "middle") await client.PipelineAsync([new("GET", "/1") { Close = true }, new("GET", "/2")], Seen);
+            else if (kind == "upload")
+                seen.Add((await client.SendAsync(new("POST", "/1") { Upload = new(new MemoryStream([97])), Close = true })).StatusCode);
+            else if (kind == "expect")
+                seen.Add((await client.SendAsync(new("POST", "/1", new byte[] { 97 }) { ExpectContinue = true, Close = true })).StatusCode);
+            else
+                seen.Add((await client.SendAsync(new("GET", "/1") { Close = true, Headers = { new("X-Test", "one") } })).StatusCode);
+            Console.WriteLine($"{string.Join(' ', seen)} {(client.CanSend ? 1 : 0)}");
+        }
+        catch (InvalidDataException) { Console.WriteLine($"invalid {(client.CanSend ? 1 : 0)}"); }
+        Console.ReadLine();
+        try { Console.WriteLine((await client.SendAsync(new("GET", "/3"))).StatusCode); }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { Console.WriteLine("refused"); }
+    }
+
     public static async Task Observe(int port, string mode)
     {
         using var socket = new TcpClient();

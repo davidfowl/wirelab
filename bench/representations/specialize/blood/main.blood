@@ -1,0 +1,68 @@
+namespace specialize_bench
+
+@derive(Copy)
+enum Route { Hello, Echo, Single, Optional, Upload }
+
+impl wire.ProjectedHandler for Route {
+    fn prepare_text(app: Self) -> Option<str> {
+        if app is .Hello { .Some("Hello World!") } else { .None }
+    }
+
+    fn handle(app: Self, req: wire.ProjectedRequest, mut res: wire.Response) {
+        match app {
+            .Hello => { res.status = 500; return },
+            .Upload => { res.status = 500; return },
+            .Echo => {
+                if req.selected.len() != 2 ||
+                    !std.bytes.eq(req.selected.value(0), b"one") ||
+                    !std.bytes.eq(req.selected.value(1), b"two") {
+                    res.status = 400
+                    return
+                }
+            },
+            .Single => { if !(req.selected.single() is .Value(_)) { res.status = 500; return } },
+            .Optional => {},
+        }
+        res.echo_body = true
+        if !(app is .Echo) {
+            let .Some(query) = req.raw_query() else { return }
+            if !std.bytes.eq(query, b"note=yes") { return }
+        }
+        for i in 0..req.trailers.len {
+            let trailer = req.trailers[i]
+            if std.bytes.eq(trailer.name.view_of(), b"x-note") && std.bytes.eq(trailer.value.view_of(), b"end") {
+                let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+                field.name.push_str("X-Observed-Note")
+                field.value.push_str("yes")
+                res.headers.push(move field)
+                break
+            }
+        }
+    }
+
+    fn handle_stream(_app: Self, _req: wire.ProjectedRequest, mut res: wire.Response, _length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        let buf = std.bytes.Bytes.new()
+        if read(mut buf, .Drain) is .End(_) { res.status = 204 } else { res.status = 400 }
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let .Some(port) = wire.port_number(args[0]) else { return 2 }
+        let options = wire.ServerOptions { port, max_body_bytes: 8192, max_buffered_body_bytes: 8192 }
+        let .Some(app) = wire.endpoints<Route>([
+            wire.Endpoint<Route> { method: "GET", path: "/", handler: .Hello, max_body_bytes: 0 },
+            wire.Endpoint<Route> { method: "POST", path: "/echo", handler: .Echo, header: .Some("X-Trace"), max_body_bytes: 4096 },
+            wire.Endpoint<Route> { method: "POST", path: "/upload", handler: .Upload, streaming: true,
+                                   max_body_bytes: 6144, max_concurrent: 1 },
+            wire.Endpoint<Route> { method: "POST", path: "/single", handler: .Single,
+                                   header: .Some("X-Trace"), multiplicity: .Required, max_body_bytes: 4096 },
+            wire.Endpoint<Route> { method: "POST", path: "/optional", handler: .Optional,
+                                   header: .Some("X-Trace"), multiplicity: .Optional, max_body_bytes: 4096 },
+        ], 4) else { return 2 }
+        wire.listen(options, app)?
+        0
+    }
+}

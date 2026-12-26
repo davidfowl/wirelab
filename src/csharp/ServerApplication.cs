@@ -69,45 +69,39 @@ internal abstract class ServerApplication
         BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime);
 }
 
-internal sealed class BufferedApplication(RequestHandler handler, ServerOptions options) : ServerApplication
+internal abstract class HandlerApplication(ServerOptions options) : ServerApplication
 {
     public override string? TunnelAuthority => options.TunnelAuthority;
     public override string? UpgradeProtocol => options.UpgradeProtocol;
-    protected override RequestBodyBudget Budget { get; } = options.BodyBudget ?? new(options.MaxBufferedBodyBytes);
-
     public override bool CaptureHeaders => true;
 
     public override Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
         BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
     {
         Wire.OneAuthority(headers!, head);
-        var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!,
-            body?.Retain() ?? ReadOnlyMemory<byte>.Empty,
-            trailers)
-        {
-            UpgradeProtocol = head.UpgradeProtocol
-        };
-        return wire.DispatchAsync(handler, request, head.Close, head.Te, head.Willing, head.Continue, lifetime);
+        return wire.DispatchAsync(this, head, headers!, body, trailers, lifetime);
     }
 }
 
-internal sealed class StreamingApplication(StreamingRequestHandler handler, ServerOptions options) : ServerApplication
+internal sealed class BufferedApplication(RequestHandler handler, ServerOptions options) : HandlerApplication(options)
 {
-    public override string? TunnelAuthority => options.TunnelAuthority;
-    public override string? UpgradeProtocol => options.UpgradeProtocol;
-    public override bool CaptureHeaders => true;
-    public override BodyHandling Prepare(in RequestHead head) => BodyHandling.Pull;
+    internal readonly RequestHandler Handler = handler;
+    protected override RequestBodyBudget Budget { get; } = options.BodyBudget ?? new(options.MaxBufferedBodyBytes);
+}
 
-    public override Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
-        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
-    {
-        Wire.OneAuthority(headers!, head);
-        var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!, default, [])
-        {
-            UpgradeProtocol = head.UpgradeProtocol
-        };
-        return wire.DispatchAsync(null, request, head.Close, head.Te, head.Willing, head.Continue, lifetime, handler);
-    }
+internal sealed class BorrowedApplication(BorrowedRequestHandler handler, EndpointField field, ServerOptions options)
+    : HandlerApplication(options)
+{
+    internal readonly BorrowedRequestHandler Handler = handler;
+    internal readonly EndpointField Field = field;
+    // Only EndpointPlan constructs this application, with a shared budget.
+    protected override RequestBodyBudget Budget { get; } = options.BodyBudget ?? throw new InvalidOperationException();
+}
+
+internal sealed class StreamingApplication(StreamingRequestHandler handler, ServerOptions options) : HandlerApplication(options)
+{
+    internal readonly StreamingRequestHandler Handler = handler;
+    public override BodyHandling Prepare(in RequestHead head) => BodyHandling.Pull;
 }
 
 sealed partial class Wire
