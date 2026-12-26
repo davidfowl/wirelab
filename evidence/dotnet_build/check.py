@@ -171,6 +171,14 @@ def gate(root, expected):
     return validate(root, json.loads(result.stdout))
 
 
+def tested_library(root, record):
+    """Locate the library only after matching the saved kit and its local server report."""
+    require(hashes(artifacts(root)) == record["files"], "kit differs from recorded build")
+    report = json.loads((root / "server-report.json").read_bytes())
+    require(validate(root, report) == record["serverChecks"], "different server coverage")
+    return root / PROJECTS["Checks"] / OUTPUT / "Http11.dll"
+
+
 def run(work, revision, servers):
     result = compare(work, revision)
     if servers:

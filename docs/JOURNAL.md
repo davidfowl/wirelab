@@ -3912,3 +3912,19 @@ all eight bytes on .NET 11, Blood and Rattle source compatibility. Lean
 matched seven balances. TLC showed how a signed sum can still balance
 when nine bytes are live. These checks leave [#4](https://github.com/davidfowl/wirelab/issues/4)
 open.
+
+## 374 · Which library did Lean check?
+
+Two [shutdown measurements](../tests/server/shutdown/mixed_clock/BUILD-LOAD.md)
+had different .NET adapter hashes. In a [controlled rebuild](../evidence/dotnet_build)
+the checkout path alone changed all four DLLs and symbol files. Mapping
+the paths made all 21 outputs identical. A one-byte change to the greeting
+still changed the example. We cannot attribute the historical mismatch
+without its binaries.
+
+Both builds passed the public server suite. Checking the saved library then
+failed before Lean ran. The overlong-line filter had moved the request-line
+await. The extractor now checks the new exception regions and verifies that
+the filter excludes EOF. The same three Lean modules passed on the tested
+library. This links specific checks to the served bytes. [#11](https://github.com/davidfowl/wirelab/issues/11)
+still needs a complete candidate build and independent review.
