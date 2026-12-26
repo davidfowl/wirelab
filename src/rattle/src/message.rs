@@ -161,18 +161,58 @@ pub fn number(s: &[u8], base: usize) -> Option<usize> {
 /// Initial fields to expose to a projected handler. Build once at startup.
 /// The parser still validates and counts every line. Trailers are separate.
 pub struct HeaderSelection {
-    names: Vec<String>,
+    fallback: HeaderNames,
+    paths: Vec<(String, HeaderNames)>,
 }
 
 impl HeaderSelection {
-    pub fn none() -> Self { Self { names: Vec::new() } }
+    pub fn none() -> Self { Self { fallback: HeaderNames { names: Vec::new() }, paths: Vec::new() } }
 
     /// Case-insensitive, distinct token names within the field-section limits.
     pub fn new(names: &[&str]) -> std::io::Result<Self> {
+        Ok(Self { fallback: HeaderNames::new(names)?, paths: Vec::new() })
+    }
+
+    /// Replace the default selection for this exact, case-sensitive path.
+    /// Like Request::path(), exclude the query and keep URI escapes encoded.
+    /// An empty list opts out of all initial fields on this path.
+    pub fn for_path(mut self, path: &str, names: &[&str]) -> std::io::Result<Self> {
+        let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid or duplicate path");
+        if path.len() > LINE_WIRE - 2 || path.contains('?') || !crate::target::origin(path) {
+            return Err(invalid());
+        }
+        let index = self.lookup(path).err().ok_or_else(invalid)?;
+        self.paths.insert(index, (path.to_owned(), HeaderNames::new(names)?));
+        Ok(self)
+    }
+
+    fn lookup(&self, path: &str) -> Result<usize, usize> {
+        self.paths.binary_search_by(|(key, _)| key.as_str().cmp(path))
+    }
+
+    fn resolve(&self, target: &str) -> &HeaderNames {
+        if self.paths.is_empty() { return &self.fallback; }
+        match self.lookup(request_path(target)) {
+            Ok(index) => &self.paths[index].1,
+            Err(_) => &self.fallback,
+        }
+    }
+}
+
+pub(super) fn request_path(target: &str) -> &str {
+    target.split('?').next().unwrap_or("")
+}
+
+pub(super) struct HeaderNames {
+    names: Vec<String>,
+}
+
+impl HeaderNames {
+    fn new(names: &[&str]) -> std::io::Result<Self> {
         let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid header selection");
         if names.len() > MAX_FIELDS { return Err(invalid()); }
         let mut budget = SECTION;
-        let mut selection = Self::none();
+        let mut selection = Self { names: Vec::new() };
         for name in names {
             if name.is_empty() || name.len() > LINE_WIRE - 3 || !name.bytes().all(token) {
                 return Err(invalid());
@@ -200,7 +240,7 @@ impl HeaderSelection {
 // `see` judges each field before the next line is read. A client that sent a
 // bad line is refused then, not at the end of the section (#230).
 fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
-                      selected: Option<&HeaderSelection>, connect: bool,
+                      selected: Option<&HeaderNames>, connect: bool,
                       see: &mut dyn FnMut(&str, &[u8]) -> Option<()>) -> Option<Vec<(String, Vec<u8>)>> {
     let mut result = Vec::new();
     let mut count = 0;
@@ -302,17 +342,17 @@ pub fn read_head_reporting<R: BufRead>(
     supported: Option<Protocol<'_>>,
     refusal: &mut &'static str,
 ) -> Option<Head> {
-    read_head_capturing(reader, start, response_to, supported, refusal, None)
+    read_head_capturing(reader, start, response_to, supported, refusal, None).map(|(head, _)| head)
 }
 
-pub(super) fn read_head_capturing<R: BufRead>(
+pub(super) fn read_head_capturing<'a, R: BufRead>(
     reader: &mut R,
     start: &[u8],
     response_to: Option<&str>,
     supported: Option<Protocol<'_>>,
     refusal: &mut &'static str,
-    selected: Option<&HeaderSelection>,
-) -> Option<Head> {
+    selection: Option<&'a HeaderSelection>,
+) -> Option<(Head, Option<&'a HeaderNames>)> {
     let mut parts = start.splitn(3, |&c| c == b' ');
     let first = std::str::from_utf8(parts.next()?).ok()?;
     let second = std::str::from_utf8(parts.next()?).ok()?;
@@ -356,6 +396,11 @@ pub(super) fn read_head_capturing<R: BufRead>(
     let routed = if response_to.is_none() {
         Some(crate::target::resolve_without_host(first, second)?)
     } else { None };
+    // Resolve once per request. Capture and checked lookups borrow the same names.
+    let selected = match selection {
+        Some(plan) => Some(plan.resolve(&routed.as_ref()?.0)),
+        None => None,
+    };
     let mut host: Option<String> = None;
     let mut canonical: Option<Vec<u8>> = None;
     let mut preferences = crate::codings::Chain::new();
@@ -504,7 +549,7 @@ pub(super) fn read_head_capturing<R: BufRead>(
             }
         }
     }
-    Some(Head {
+    Some((Head {
         // The first response token is a version, never an application method.
         method: if response_to.is_some() { String::new() } else { first.to_string() },
         target,
@@ -522,7 +567,7 @@ pub(super) fn read_head_capturing<R: BufRead>(
         willing: preferences.willing,
         protocols,
         fields: headers,
-    })
+    }, selected))
 }
 
 // Bounded reads stop exactly at the current fixed body or chunk boundary.
