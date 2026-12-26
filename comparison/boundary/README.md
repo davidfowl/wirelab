@@ -6,13 +6,29 @@
 
 [Can a second connection finish during a paused upload?](../../spec/CONNECTIONS.md) All seven servers also passed a separate two-client schedule. It is excluded from the counts below.
 
-**595 live cases** across seven servers. Each passed 85 cases covering 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines, four trailer offer pairs, one multi-name declaration pipeline and 16 eight-request histories. The storage tests use PUT and GET on a new URL. We check response order, framing and **which version of the bytes** comes back.
+## Current store policy
+
+[The #184 replay](https://github.com/davidfowl/http11/issues/184) completed **510 cases across six servers** with the [driver at 61aae54](https://github.com/davidfowl/http11/commit/61aae54) and stores from 0c84e27. The seventh launch stopped because the native Rattle store was missing during compiler bootstrap. Its current result is unknown. The complete command below still requires all seven.
+
+| Store | PUT 201 then GET 200 on one connection | Extension PUT | Other cases |
+|---|---:|---|---:|
+| Kestrel, Go, Node, nginx | 35 each | Included in the 35 | 50 each |
+| Project C# and Blood | 34 each | 400, EOF, fresh GET 404 | 50 each |
+| Project native Rattle | Pending | Expect the same refusal as C# and Blood | Pending |
+
+[RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) permits the extension. The [local request policy](../../spec/EXTENSIONS.md) refuses it. The original expectation failed with 400 on both C# and Blood. The current check requires an empty 400 with Connection close, no trailer signal and EOF. An explicit new connection must return an empty 404 for that key. That checks what the application exposes afterwards. It cannot establish whether a handler ever ran. The probe belongs to the same case. The remaining 34 successful exchanges have 28 trailer matches and six absences on each of these two stores.
+
+The [policy tests](test_store_policy.py) feed synthetic replies to the driver. They reject a reference returning 400, a project store accepting the extension, an ordinary chunked PUT returning 400, extra bytes after refusal and a key visible after rejection. They do not qualify a live server.
+
+## Historical seven-server result
+
+[The earlier comparison](https://github.com/davidfowl/http11/blob/d65d32d/comparison/boundary/README.md) recorded **595 live cases** across seven servers. Each passed 85 cases covering 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines, four trailer offer pairs, one multi-name declaration pipeline and 16 eight-request histories. The storage tests use PUT and GET on a new URL. We check response order, framing and **which version of the bytes** comes back.
 
 The [CPU and memory comparison](../../bench/LIBRARY.md) measures the same applications serving the repeated Link fields.
 
 ## What we observed
 
-The table isolates the first 35 cases. They check whether an application can distinguish an actual trailer from a similarly named initial field or an announcement.
+The table isolates the first 35 cases in that historical run. They check whether an application can distinguish an actual trailer from a similarly named initial field or an announcement.
 
 | HTTP engine | Application used | Correct payload and successor | Trailer signal from the handler |
 | --- | --- | ---: | --- |
@@ -28,7 +44,7 @@ Six handlers checked for an `X-Note` trailer with the exact value `end` **after 
 
 ## What went over the wire
 
-Each of these 35 cases uses a fresh TCP connection and two HTTP/1.1 exchanges. The [driver](run.py) waits for the first response before sending GET. It has no connection pool or reconnect logic.
+Each successful storage case uses a fresh TCP connection and two HTTP/1.1 exchanges. The [driver](run.py) waits for the first response before sending GET. It never retries a failed exchange.
 
 | Body encoding | Cases | Why include it? |
 | --- | ---: | --- |
@@ -40,7 +56,7 @@ Each of these 35 cases uses a fresh TCP connection and two HTTP/1.1 exchanges. T
 
 The most revealing pair swaps `end` and `begin` between a header and a trailer with the same name. The payload and next response stay identical. Only the trailer should determine the signal. The [six examples](../../spec/TRAILERS.md#what-the-handler-sees) explain why the original Blood reader missed a match.
 
-Each server must return 201 for PUT, then 200 with exactly the three content bytes for GET. Earlier runs used a POST echo for the project libraries. [The echo tests](../../tests/library/boundaries.py) still check truncated input and immediate reuse separately.
+For every successful storage case the server must return 201 for PUT, then 200 with exactly the three content bytes for GET. Earlier runs used a POST echo for the project libraries. [The echo tests](../../tests/library/boundaries.py) still check truncated input and immediate reuse separately.
 
 These observations concern valid requests in a local configuration. They say nothing about the relative speed, security, handling of malformed input or production capacity of these servers. Two writes can become one TCP read.
 
@@ -251,6 +267,7 @@ The command above runs 65 cases per production engine. For all 595 cases, keep t
 
 ```sh
 source env.sh
+python -m unittest comparison.boundary.test_store_policy
 python tla/check.py
 dotnet build comparison/boundary/csharp -c Release
 (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
