@@ -13,6 +13,8 @@ dotnet run -c Release -- --filter '*' --exporters json
 
 This standalone project pins BenchmarkDotNet 0.16.0-preview.2 because 0.15.8 failed to recognize .NET 11 during SDK validation. The library and the [allocation probe](../csharp) have no dependency on BenchmarkDotNet. Generated logs, CSV, Markdown and requested JSON reports go to `BenchmarkDotNet.Artifacts/` beneath the working directory.
 
+[Request header capacity](header_capacity) compares list growth with counting already buffered field lines. It includes a one-byte control and the cost of scanning a 4 KiB value.
+
 ## What counts as one operation?
 
 One invocation serves a connection with 64 serial HTTP/1.1 requests. The last response closes the connection. `OperationsPerInvoke` is 64, so **Mean** is elapsed time per request and **Allocated** is managed bytes per request from `MemoryDiagnoser`. Neither measures resident memory or CPU time. The [loopback comparison](../csharp/scans#what-happened-on-a-socket) measures server CPU, process memory and client latency separately.

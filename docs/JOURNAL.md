@@ -3393,3 +3393,17 @@ before the next attempt could fit if the server began waiting within
 4.864146 ms of the earlier attempt. The trace cannot say whether it did.
 The progress check still fails. All eighteen launches, including the
 two deliberate pauses, retain the original observations.
+
+## 321 · A smaller list can cost another scan
+
+The [private .NET build](../bench/dotnet/header_capacity) counted buffered
+field lines before allocating the handler's list. All eight process pairs
+saved 48 bytes with Host alone, 1,264 with 51 fields and nothing on
+one-byte reads. The two handler APIs kept ordered repeated fields through
+a yield and the next pipelined request.
+
+A single 4 KiB value exposed the tradeoff. The hint saved 32 bytes, but
+both BenchmarkDotNet pairs took longer. The process median rose 13.5%
+with five of eight pairs slower on both clocks. That falls short of our
+seven-pair threshold. Keep the implementation unchanged and compare a
+first-field check that never scans the rest of the section.
