@@ -16,14 +16,13 @@ CHANGES = {
     "forget the requests already served": (
         "used: slot.used.get(), began", "used: 0, began", quiet.quota),
     "leave expiry to the workers": (
-        "                else { self.close(guest, now); }", "                else { guest.deadline = NEVER; }", quiet.no_worker_needed),
+        "                    let begun = !guest.kept.is_empty();\n                    self.close(guest, now);", "                    let begun = !guest.kept.is_empty();\n                    guest.deadline = NEVER;", quiet.no_worker_needed),
     "close a request that waits for a worker": (
-        "if readable(&guest.socket) { guest.deadline = NEVER; guest.since = NEVER; }\n                else { self.close(guest, now); }",
-        "self.close(guest, now);", quiet.late_worker),
+        "if readable(&guest.socket, 0) { guest.deadline = NEVER; guest.since = NEVER; }", "if false {}", quiet.late_worker),
     "charge our delay to the client": (
-        "budget.as_ref().is_some_and(|it| it.remaining() == 0)", "false", quiet.late_worker),
+        "!late && !self.over && budget.as_ref().is_some_and(|it| it.remaining() == 0)", "false", quiet.late_worker),
     "give up a client whose request waits": (
-        "if readable(&guest.socket) { guest.since = NEVER; continue; }", "", quiet.full_and_waiting),
+        "if readable(&guest.socket, 0) { guest.since = NEVER; continue; }", "", quiet.full_and_waiting),
     "keep the worker": (
         "                slot.part(&self.budget);\n            }\n            break Err(error);",
         "                continue;\n            }\n            break Err(error);", quiet.many),
@@ -34,7 +33,7 @@ RUSTC = ["rustc", "--edition=2024", "-A", "warnings", "-O"]
 def complaint(change):
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
-        for part in ("src", "examples"):
+        for part in ("src", "checks", "examples"):
             shutil.copytree(ROOT / "src/rattle" / part, work / part)
         if change:
             old, new, _ = change
@@ -42,15 +41,14 @@ def complaint(change):
             assert text.count(old) == 1, f"the original text moved: {old}"
             (work / ROOM).write_text(text.replace(old, new))
         subprocess.run([*RUSTC, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs", "-o", "libhttp11.rlib"], cwd=work, check=True)
-        subprocess.run([*RUSTC, "--extern", "http11=libhttp11.rlib", "examples/hello.rs", "-o", "hello"], cwd=work, check=True)
-        command, port = quiet.EXAMPLES["rattle"]
-        quiet.EXAMPLES["rattle"] = [str(work / "hello")], port
+        subprocess.run([*RUSTC, "--extern", "http11=libhttp11.rlib", "checks/handler.rs", "-o", "handler"], cwd=work, check=True)
+        command, quiet.COMMAND = quiet.COMMAND, [str(work / "handler"), "--occupied"]
         try:
             quiet.check(only=change and change[2])
         except (AssertionError, OSError) as error:
             return f"{type(error).__name__}: {error}"
         finally:
-            quiet.EXAMPLES["rattle"] = command, port
+            quiet.COMMAND = command
 
 
 error = complaint(None)

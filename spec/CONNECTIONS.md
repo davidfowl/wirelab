@@ -270,7 +270,27 @@ Now `workers` limits the requests served at once and `max_connections` the open 
 
 A [TLA+ model](../tla/Room.tla) runs these steps in every order for three connections and two workers. Run `python tla/check-room.py`. It accepts the rules above and rejects four altered versions. It has no clock, and it does not show that the compiled code follows the steps. [Socket tests](../tests/library/quiet_connections.py) check the same rules on the real server: 320 connections on 8 workers, the request limit across workers, both sides of the deadline, and a full listener. [Six altered builds](../evidence/check-quiet-connections.py) each fail one of them.
 
-**What still holds a worker?** Everything after the first byte. Eight clients that send half a head, or read their replies slowly, still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit ([#291](https://github.com/davidfowl/wirelab/issues/291)). Blood still uses a thread for quiet connections too.
+### What if the request itself is slow?
+
+A client can send half a request head and stop. Eight of those used to occupy all eight workers for ten seconds. Now the connection goes back to the epoll set **with the bytes so far** ([#291](https://github.com/davidfowl/wirelab/issues/291)). When the rest arrives a worker starts the head over from its first byte. The parser never knows it was interrupted, so a request means the same however it was cut up.
+
+- **One deadline.** It starts with the first byte and moves with the connection. More bytes do not extend it.
+- **A fault is still refused at once.** A worker looks at every byte that arrives. It parses when a line ends, when a byte is not allowed, or when a line is over its limit.
+- **Bytes that only lengthen a line are stored, not parsed.** One byte at a time would otherwise cost a parse for each. Every finished line does cost one, and [the limits on a head](SECTIONS.md) bound how many there can be.
+- **It keeps memory, not a thread.** At most one head for each waiting connection, and the part of a body that has arrived.
+- **A full listener does not close it to make room.** It has begun a request, so only the deadline ends it.
+- **If every place holds an unfinished request, new clients stay in the kernel's queue.** Nobody can make room for them yet, and after a stop another process can still serve them. The [handover check](../evidence/check-listener-activation.py) lost such a client before this rule.
+
+A slow **body** works the same way when the server collects it for the handler. The connection keeps its head, the content so far and any unfinished chunk line. The next worker reads the head again, skips what was already decided and goes on.
+
+- **What it reserved stays reserved.** That is its share of the [body budget](../src/rattle/README.md) and its place under an endpoint's limit. A chunked upload reserves the largest body allowed, so eight of those use up the default 128 MiB. The ninth gets a 503. Other requests go on.
+- **`100 Continue` is sent once.**
+- **A fast upload stays with its worker.** Each 64 KiB of content earns another wait of 100 ms, or 1 ms when no other worker is free. A trickle earns nothing.
+- **A stop leaves it the grace period.** It was admitted before the stop. When the grace period ends, a worker cancels it and returns what it reserved.
+
+Tests for [heads](../tests/library/slow_heads.py) and [bodies](../tests/library/slow_bodies.py) hold 160 unfinished requests on 8 workers and check that a new client is served. They cut requests at every position, send them byte by byte, repeat faults after a pause and check that capacity comes back. [Altered builds](../evidence/check-slow-requests.py) break fourteen of these rules, and each fails a test. A [unit test](../src/rattle/src/room.rs) covers both ends of a stop.
+
+**What still holds a worker?** A handler that reads its own upload, and a client that reads its reply slowly. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit. Blood still uses a thread for quiet connections and slow requests too.
 
 ### Why did one waiter displace 30 peers?
 
@@ -317,7 +337,7 @@ A separate check runs 40 follow-ups per client with a requested 30 ms pause. It 
 What this does not solve:
 
 * **A client can send as we close.** The server may have decided to close before the request arrives. We aimed requests at that moment and lost 2 of 13,375 in C# and 0 of 551 in Blood. That was before they learned to [warn first](#can-a-full-listener-warn-a-client-first). The same race exists at any idle timeout. RFC 9112 §9.3.1 lets clients retry idempotent requests.
-* **A client that has sent one byte keeps its slot** until the header deadline. Many of those can still fill the listener. In Rattle it takes only as many as there are workers.
+* **A client that has sent one byte keeps its slot** until the header deadline. Many of those can still fill the listener. In Rattle those cost no worker, so it takes as many as `max_connections`.
 * **A client that always sends its next request early keeps its slot** until it reaches the request limit. Any other busy client [gives up its slot with a reply](#can-a-full-listener-warn-a-client-first).
 * **Rattle's protocol fixture still waits for the deadline.** Only its public library closes idle connections.
 * **A host that accepts its own connections** decides for itself.
@@ -1063,6 +1083,8 @@ Both callers receive 200 and the bytes `ok`. Only the second exchange accounts f
 Neither a late 100 nor a duplicate starts a second writer. Each still uses a slot. A 417 goes to the application with no automatic retry. These rules depend on what the reader has observed. Bytes in flight can cross the timeout. See the [proof boundary and controls](../evidence/EXPECT.md#waiting-in-the-public-clients) and [thirteen portable schedules](../conformance#waiting-for-100-continue).
 
 ## What about a client that stalls halfway through a request?
+
+This is about its **connection**. Rattle's workers are [free while a request is slow](#what-if-the-request-itself-is-slow).
 
 The idle rule above only closes a connection that has sent nothing of its next request. A client that sends half a head and stops keeps its slot until the head deadline, 10 s. We decided not to close such a connection early for a waiting client ([#77](https://github.com/davidfowl/wirelab/issues/77)).
 

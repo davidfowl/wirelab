@@ -1,7 +1,8 @@
 """Quiet connections wait without a worker in the Rattle listener (#270).
 
-The listener under test has 8 workers. A client that sends part of a request
-head keeps one busy, so eight of them leave nobody free. See
+The listener under test has 8 workers. Its handler reads the request
+body itself, so a client that sends part of one keeps a worker busy and eight of
+them leave nobody free. See
 spec/CONNECTIONS.md, "Who waits for a quiet connection?"."""
 from pathlib import Path
 import resource
@@ -15,7 +16,9 @@ from tests.library.idle_slots import SLOTS
 
 WORKERS = SLOTS["rattle"]
 GET = request(b"GET", b"/")
+UPLOAD = request(b"POST", b"/echo", b"Content-Length: 5\r\n") + b"hello"
 HEAD_SECONDS = 10
+COMMAND = ["src/rattle/bazel-bin/handler_checks", "--occupied"]
 
 
 def connect(port):
@@ -24,10 +27,10 @@ def connect(port):
     return peer
 
 
-def answered(peer, wait=5):
+def answered(peer, wait=5, data=HELLO):
     peer.settimeout(wait)
     with peer.makefile("rb") as reader:
-        response(reader, 200, HELLO)
+        response(reader, 200, data)
 
 
 def get(peer, wait=5):
@@ -36,19 +39,19 @@ def get(peer, wait=5):
 
 
 def occupy(port, count=WORKERS):
-    """Hold workers with unfinished heads, then let them see the bytes."""
+    """Hold workers with unfinished bodies, then let them see the bytes."""
     peers = [connect(port) for _ in range(count)]
     for peer in peers:
-        peer.sendall(GET[:5])
+        peer.sendall(UPLOAD[:-3])
     time.sleep(.3)
     return peers
 
 
 def release(peers):
     for peer in peers:
-        peer.sendall(GET[5:])
+        peer.sendall(UPLOAD[-3:])
     for peer in peers:
-        answered(peer)
+        answered(peer, data=b"hello")
 
 
 def closed(peer, wait):
@@ -162,7 +165,7 @@ def full_and_waiting(process, port):
     extra = connect(port)
     extra.sendall(GET)
     time.sleep(.02)
-    last.sendall(GET[:5])
+    last.sendall(UPLOAD[:-3])
     time.sleep(.02)
     quiet.sendall(GET)
     time.sleep(1.5)
@@ -174,14 +177,14 @@ def full_and_waiting(process, port):
 
 
 def check(only=None):
-    command, port = EXAMPLES["rattle"]
+    port = EXAMPLES["rattle"][1]
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     resource.setrlimit(resource.RLIMIT_NOFILE, (min(hard, max(soft, 4096)), hard))
-    for limits, checks in (([], (many, quota, no_worker_needed, late_worker)), (["0", str(WORKERS + 1)], (full_and_waiting,))):
+    for limits, checks in (([], (many, quota, no_worker_needed, late_worker)), ([str(WORKERS + 1)], (full_and_waiting,))):
         checks = [one for one in checks if only in (None, one)]
         if not checks:
             continue
-        with server(command + [str(port), *limits], port) as process:
+        with server(COMMAND + [str(port), *limits], port) as process:
             for one in checks:
                 print(f"rattle {one.__name__}: {one(process, port)}", flush=True)
 

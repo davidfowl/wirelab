@@ -201,8 +201,17 @@ impl<'a> Capture<'a> {
     }
 }
 
-fn take(slots: &Option<AtomicUsize>) -> Option<Option<Reservation<'_>>> {
+pub(super) type Permits<'a> = (Option<Reservation<'a>>, Option<Reservation<'a>>);
+
+/// A slow body has left its worker and keeps its place.
+pub(super) fn keep(permits: Permits<'_>) {
+    if let Some(one) = permits.0 { one.keep(); }
+    if let Some(one) = permits.1 { one.keep(); }
+}
+
+fn take(slots: &Option<AtomicUsize>, held: bool) -> Option<Option<Reservation<'_>>> {
     let Some(available) = slots else { return Some(None); };
+    if held { return Some(Some(Reservation::resume(available, 1))); }
     Reservation::take(available, 1).map(Some)
 }
 
@@ -226,9 +235,10 @@ impl<'a> Matched<'a> {
         }
     }
 
-    pub(super) fn admit(self) -> Option<(Option<Reservation<'a>>, Option<Reservation<'a>>)> {
+    /// `held` tells that this request got its place on an earlier visit.
+    pub(super) fn admit(self, held: bool) -> Option<Permits<'a>> {
         match self {
-            Self::Route(table, endpoint) => Some((take(&endpoint.slots)?, take(&table.slots)?)),
+            Self::Route(table, endpoint) => Some((take(&endpoint.slots, held)?, take(&table.slots, held)?)),
             _ => Some((None, None)),
         }
     }
