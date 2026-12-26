@@ -1,7 +1,8 @@
 """Vary build history in fresh workspaces with the same listener callers.
 
 Blood lint follows exports into other workspace members. Include the public
-library checks in every trial so only build history or copy order changes.
+library checks, the example and the endpoint benchmark, which between them call
+every export, in every trial so only build history or copy order changes.
 Keep reporting each binary separately, even when its hash differs.
 """
 from pathlib import Path
@@ -12,7 +13,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = "src/blood"
-CALLER = "tests/library/blood"
+CALLERS = ("tests/library/blood", "examples/blood", "bench/representations/endpoints/blood")
+MEMBERS = (LIBRARY, *CALLERS)
 TRIALS = {
     "plain": (),
     "checked": ("check", "lint"),
@@ -24,9 +26,9 @@ TRIALS = {
 
 def build(work, name, actions):
     (work / "workspace.blood").write_text(
-        f'Workspace {{ members: ["{LIBRARY}", "{CALLER}"] }}\n'
+        "Workspace { members: [%s] }\n" % ", ".join(f'"{member}"' for member in MEMBERS)
     )
-    for member in (LIBRARY, CALLER):
+    for member in MEMBERS:
         (work / member).mkdir(parents=True)
         sources = sorted((ROOT / member).glob("[!.]*.blood"))
         if name == "late-file" and member == LIBRARY:
@@ -45,7 +47,7 @@ def build(work, name, actions):
 
 
 if __name__ == "__main__":
-    print(f"Fresh workspaces with {LIBRARY} and its caller {CALLER}", flush=True)
+    print(f"Fresh workspaces with {LIBRARY} and its callers {', '.join(CALLERS)}", flush=True)
     for name, actions in TRIALS.items():
         with tempfile.TemporaryDirectory(dir=ROOT.parent / "scratch") as tmp:
             build(Path(tmp), name, actions)

@@ -30,6 +30,10 @@ public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<
     /// <summary>For cleartext HTTP through a forward proxy, set the origin host[:port] for this request.</summary>
     public string? ForwardAuthority { get; init; }
     public bool ExpectContinue { get; init; }
+    /// <summary>Send Connection: close. The client closes the connection after the final response to
+    /// this request and refuses another send, whatever the response says. In a pipeline, set it on
+    /// the last request only.</summary>
+    public bool Close { get; init; }
     public List<HttpField> Headers { get; } = [];
 }
 
@@ -106,7 +110,8 @@ public sealed partial class ClientConnection : IAsyncDisposable
             CheckUnread();
             var (response, keep) = await wire.ExchangeAsync(request, options, timeout);
             timeout.Token.ThrowIfCancellationRequested();
-            reusable = keep;
+            // RFC 9112 §9.6. We said this is the last request, so it is.
+            reusable = keep && !request.Close;
             return response;
         }
         catch (Wire.Rejection ex)
