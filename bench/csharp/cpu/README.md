@@ -158,3 +158,28 @@ python -m bench.csharp.cpu.report "$out"
 
 This host denied private namespaces. We used ephemeral IPv4 loopback
 ports and ran one store at a time without the namespace wrapper.
+
+## Does a blocked application stop unrelated clients?
+
+We reran the [dispatch controls](../DISPATCH.md) on the same source.
+With normal pool dispatch, eight of eight probes finished within two
+seconds while a handler waited synchronously. Eight of eight also
+finished with a blocked producer. Forcing a single inline event loop
+reduced each result to zero. With asynchronous waits all eight probes
+finished in each single-loop control. All pending probes recovered on
+release. One run per case cannot establish a bound under pool saturation.
+
+```sh
+dotnet build tests/library/csharp -c Release
+python -m bench.csharp.dispatch --check --window-ms 2000
+python - <<'PY'
+from pathlib import Path
+from bench.csharp.dispatch import PHASES, measure
+
+binary = Path("tests/library/csharp/bin/Release/net11.0/Checks.dll")
+for phase in PHASES:
+    row = measure(binary, "default", phase, "sync", 8, 2000)
+    print(phase, row["complete"], row["pending"], row["pool"])
+    assert row["complete"] == 8
+PY
+```

@@ -5198,3 +5198,19 @@ had to fall between write start and receipt in 141 of 450 shared
 launches and two of 450 separate launches. The candidate improved
 complete front replies in zero of 24 full-queue comparisons across
 both series. Keep the shared gate.
+
+## 460 · When is a server warm?
+
+After 20,000 GETs, the [C# tiered JIT thread](../bench/csharp/cpu/)
+still used a median 52.61 µs per request. Two windows later it used
+0.80 µs. Pool worker CPU fell in only three of the five processes.
+
+The original comparison also replaced about 400 C# connections
+per 40,000 GETs, about 40 for nginx and none for Go. Asking all three
+to close after 100 exchanges put the counts between 398 and 402.
+[Lean](../bench/csharp/cpu/Lifetime.lean) explains why resetting the
+counter after warmup can leave a difference of up to three.
+
+C# used more CPU than both references in every first window. In the
+third it used less than Go in four rounds and less than nginx in two.
+Keep early traffic, later traffic and replacement counts separate.
