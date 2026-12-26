@@ -11,13 +11,13 @@ from bench.soak import run
 from ..report import require
 
 
-async def upload(peer, data, checksum, chunked):
+async def upload(peer, data, checksum, chunked, chunk_size):
     # No Expect. A fixed zero-length request receives no 100 Continue.
     framing = b"Transfer-Encoding: chunked" if chunked else b"Content-Length: %d" % len(data)
     peer.writer.write(b"POST /sum HTTP/1.1\r\nHost: a\r\n%s\r\n\r\n" % framing)
     if chunked:
-        for at in range(0, len(data), 40_000):
-            part = data[at:at + 40_000]
+        for at in range(0, len(data), chunk_size):
+            part = data[at:at + chunk_size]
             peer.writer.write(b"%x\r\n%s\r\n" % (len(part), part))
         peer.writer.write(b"0\r\n\r\n")
     else:
@@ -32,7 +32,7 @@ async def upload(peer, data, checksum, chunked):
     return int(capacity)
 
 
-async def check(port, child, cases, build, digest):
+async def check(port, child, cases, build, digest, chunk_size):
     peer = run.Peer(port)
     rows = []
     try:
@@ -48,7 +48,7 @@ async def check(port, child, cases, build, digest):
         for data, checksum in cases:
             size = len(data)
             for chunked in (False, True):
-                capacity = await upload(peer, data, checksum, chunked)
+                capacity = await upload(peer, data, checksum, chunked, chunk_size)
                 charge = run.LARGEST if chunked else size
                 require(capacity >= size, "body exceeds capacity")
                 if build == "first":
@@ -65,26 +65,30 @@ async def check(port, child, cases, build, digest):
         peer.close()
 
 
-def main(baseline, first):
+def main(baseline, first, bounded=None, *, sizes=(0, 1, 40_001, 65_536, run.LARGEST), chunk_size=40_000):
     pattern = run.PATTERN * 2
     require(len(pattern) > run.LARGEST, "short test pattern")
     cases = []
-    for size in (0, 1, 40_001, 65_536, run.LARGEST):
+    for size in sizes:
         data = pattern[1:size + 1]
         cases.append((data, run.checksum(data)))
     rows = []
     original = run.SERVERS["Rattle"]
     try:
-        for build, path in (("baseline", baseline), ("first", first)):
+        builds = {"baseline": baseline, "first": first}
+        if bounded is not None:
+            builds["bounded"] = bounded
+        for build, path in builds.items():
             run.SERVERS["Rattle"] = [str(path.absolute())]
             digest = run.require_native()
-            require(not rows or digest != rows[0][1], "expected distinct builds")
+            require(all(digest != row[1] for row in rows), "expected distinct builds")
             with socket.create_server(("127.0.0.1", 0)) as probe:
                 port = probe.getsockname()[1]
             command = [*run.SERVERS["Rattle"], str(port), str(run.WORKERS), str(run.BUDGET)]
             with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
                 try:
-                    rows.extend(asyncio.run(asyncio.wait_for(check(port, child, cases, build, digest), 30)))
+                    trial = check(port, child, cases, build, digest, chunk_size)
+                    rows.extend(asyncio.run(asyncio.wait_for(trial, 30)))
                     out, _ = child.communicate(timeout=10)
                     require(child.returncode == 0 and out == b"stopped\n", "unexpected stop")
                 finally:
