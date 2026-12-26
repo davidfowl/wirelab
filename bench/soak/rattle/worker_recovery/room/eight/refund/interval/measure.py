@@ -105,6 +105,10 @@ def capture(folder, ordinary, carry, interval, reverse=False):
     commands = {"baseline": [str(ordinary.resolve())],
                 "carry": [str(carry.resolve()), "trim"],
                 "interval": [str(interval.resolve()), "trim"]}
+    return series(folder, commands, ORDER, reverse)
+
+
+def series(folder, commands, order, reverse):
     folder.mkdir()
     with (patch.dict(run.SERVERS), patch.object(run, "WORKERS", SLOTS),
           (folder / "attempts.csv").open("x") as attempts,
@@ -116,9 +120,9 @@ def capture(folder, ordinary, carry, interval, reverse=False):
             run.SERVERS["Rattle"] = command
             hashes[build] = run.require_native()
             routes.main()
-        require(len(set(hashes.values())) == len(ARMS), "build identity")
+        require(len(set(hashes.values())) == len(commands), "build identity")
         failed = False
-        for start, (work, build) in enumerate(ORDER[::-1] if reverse else ORDER):
+        for start, (work, build) in enumerate(order[::-1] if reverse else order):
             run.SERVERS["Rattle"] = commands[build]
             require(run.require_native() == hashes[build], "binary changed")
             meta = dict(work=work, start=start, build=build, workers=SLOTS)

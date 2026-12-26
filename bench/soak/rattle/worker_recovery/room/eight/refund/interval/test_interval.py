@@ -73,3 +73,53 @@ class Interval(unittest.TestCase):
         row["pair_ns"] = row["batch_ns"]
         with self.assertRaisesRegex(ValueError, "probe order"):
             self.check()
+
+
+class Boundary(unittest.TestCase):
+    def test_batched_observations_hide_shifted_calls(self):
+        from .boundary import expected
+
+        # Counts can agree in each concurrent batch while the native
+        # update selects a different refund. No worker order is recorded.
+        def observed(calls):
+            return [sum(first <= n <= first + 5 for n in calls) for first in (1, 8, 15)]
+
+        policy = [8, 16]
+        self.assertEqual(observed(policy), [0, 1, 1])
+        for shifted in ([9, 18], [8, 15]):
+            self.assertEqual(observed(policy), observed(shifted))
+        self.assertEqual(expected("interval", 7, 1, False)[-1], 0)
+        self.assertEqual(expected("interval", 8, 1, False)[-1], 1)
+        self.assertEqual(expected("carry", 8, 1, False)[-1], 0)
+        for mode in ("carry", "interval"):
+            self.assertEqual(expected(mode, 8, 2, True)[-1], 1)
+
+    def test_serial_records(self):
+        from .boundary import expected
+
+        lines = (replay.HERE / "boundary.txt").read_text().splitlines()
+        for mode in ("carry", "interval"):
+            pin = replay.digest_pins()[mode]
+            self.assertEqual(lines.count("Rattle soak SHA-256 " + pin), 2)
+            observations = [tuple(map(int, line.split()[1:])) for line in lines if line.startswith(mode + " ")]
+            sequence = [(i, 0) for i in range(4)] + [(i, 1) for i in range(3, 9)] + [(8, 2)]
+            for (full, tiny), row in zip(sequence, observations, strict=True):
+                restored = tiny == 2
+                self.assertEqual(row[0], replay.run.BUDGET if restored else replay.run.BUDGET - replay.run.LARGEST)
+                self.assertEqual(row[1:], expected(mode, full, tiny, restored))
+        self.assertEqual(sum(line.endswith("graceful stop passed") for line in lines), 2)
+
+
+class Listener(unittest.TestCase):
+    def test_new_listener_separate_from_old_builds(self):
+        from . import listener
+
+        pin = (replay.HERE / "listener.sha256").read_text().strip()
+        folder = replay.HERE / "current"
+        results = listener.verify(folder, pin)
+        self.assertEqual([r["served"] for r in results], [324, 324])
+        self.assertEqual([(r["cold_miss"], r["over_plan"]) for r in results], [(1, 1), (0, 0)])
+        with self.assertRaisesRegex(ValueError, "wrong executable"):
+            listener.verify(folder, replay.digest_pins()["baseline"])
+        with self.assertRaisesRegex(ValueError, "incomplete series"):
+            replay.verify(*replay.data(folder), replay.digest_pins())

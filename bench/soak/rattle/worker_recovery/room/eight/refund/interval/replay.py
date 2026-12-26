@@ -116,14 +116,26 @@ def waves(row, batch):
 
 
 def verify(attempts, samples, events, pins, *, reverse=False, lean=False):
-    require(len(set(pins.values())) == 3 and all(len(d) == 64 and bytes.fromhex(d).hex() == d
+    require(set(pins) == set(ARMS) and len(ORDER) == 6, "comparison arms")
+    results, cases = verify_series(attempts, samples, events, pins, ORDER, reverse)
+    if lean:
+        for name, path in PROOFS.items():
+            output = subprocess.check_output(["lean", "-DwarningAsError=true", "--run", path,
+                                              *(arg for arg, _ in cases[name])], text=True)
+            require(output.splitlines() == [answer for _, answer in cases[name]], "Lean projection")
+    return results
+
+
+def verify_series(attempts, samples, events, pins, order, reverse):
+    require(len(set(pins.values())) == len(pins) and all(len(d) == 64 and bytes.fromhex(d).hex() == d
                                                for d in pins.values()), "binary digests")
     require(SLOTS == 8 and WAVES == 3 and run.STEADY == 20 and run.BUDGET == 8 * run.LARGEST == 32 << 20
             and run.GROWTH == 1.1 and run.SLOWEST == 2, "workload changed")
-    require(len(attempts) == len(ORDER) == 6 and len(samples) == 18 and len(events) == 54, "incomplete series")
+    require(len(attempts) == len(order) and len(samples) == 3 * len(order)
+            and len(events) == 9 * len(order), "incomplete series")
     end = 0
     results, cases = [], {name: [] for name in PROOFS}
-    for i, (work, build) in enumerate(ORDER[::-1] if reverse else ORDER):
+    for i, (work, build) in enumerate(order[::-1] if reverse else order):
         a = attempts[i]
         require((a["start"], a["work"], a["build"], a["workers"]) == (i, work, build, SLOTS), "start order")
         require(a["sha256"] == pins[build], "wrong executable")
@@ -156,12 +168,7 @@ def verify(attempts, samples, events, pins, *, reverse=False, lean=False):
         result.update(peak=peak, over_plan=int(peak > result["ceiling_kib"]),
                       over64=int(peak > empty + 65536))
         results.append(result)
-    if lean:
-        for name, path in PROOFS.items():
-            output = subprocess.check_output(["lean", "-DwarningAsError=true", "--run", path,
-                                              *(arg for arg, _ in cases[name])], text=True)
-            require(output.splitlines() == [answer for _, answer in cases[name]], "Lean projection")
-    return results
+    return results, cases
 
 
 if __name__ == "__main__":
