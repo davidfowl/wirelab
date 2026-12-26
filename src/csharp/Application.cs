@@ -32,7 +32,7 @@ sealed partial class Wire
         using var lifetime = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);
         using var cancelled = cancellation.UnsafeRegister(
             static state => ((CancellationTokenSource)state!).Cancel(), lifetime);
-        using var connection = new Wire(stream, lifetime.Token, settings, draining) { idleSlot = slot };
+        using var connection = new Wire(stream, lifetime.Token, settings, draining) { idleSlot = slot, hostCancellation = cancellation };
         try
         {
             await connection.Session(lifetime, createApplication);
@@ -168,7 +168,6 @@ sealed partial class Wire
                 // A second HTTP status would corrupt the new protocol.
                 allowErrorResponse = false;
                 phase = ExchangeOutcome.HandoffTimeout;
-                lifetime.CancelAfter(options.HandoffTimeout);
                 await RunHandoffAsync(handoff.Handler, lifetime);
                 Settle(ExchangeOutcome.Completed);
                 return false;

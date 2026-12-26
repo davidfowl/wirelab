@@ -46,8 +46,15 @@ def capture(work, variant):
     ])
     source = work / "src/csharp/HttpResponseBody.cs"
     if variant == "previous":
-        source.write_bytes(subprocess.check_output(
-            ["git", "show", "7801a1e:src/csharp/HttpResponseBody.cs"], cwd=ROOT))
+        # Replay the old producer while keeping the current buffer API
+        # and deadline accessor used by the rest of the library.
+        previous = subprocess.check_output(
+            ["git", "show", "7801a1e:src/csharp/HttpResponseBody.cs"], cwd=ROOT, text=True)
+        marker = "    internal async ValueTask ProduceAsync("
+        current = source.read_text()
+        if previous.count(marker) != 1 or current.count(marker) != 1:
+            raise ValueError("Expected a unique producer method")
+        source.write_text(current[:current.index(marker)] + previous[previous.index(marker):])
     elif variant == "strict":
         instrument(source, [("&& deadline.Expired;", "&& deadline.PastLimit;"),
                             ("internal bool Expired =>", """internal bool PastLimit => clock.GetElapsedTime(start) > limit;

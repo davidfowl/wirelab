@@ -197,7 +197,8 @@ sealed partial class Wire
 
     async Task RunHandoffAsync(ServerHandoffHandler handler, CancellationTokenSource lifetime)
     {
-        token.ThrowIfCancellationRequested();
+        // The switching head, flush and callback share one budget.
+        var deadline = new ResponseDeadline(lifetime, options.HandoffTimeout, clock);
         await transport.WriteAsync(output.Written, token);
         token.ThrowIfCancellationRequested();
         await transport.FlushAsync(token);
@@ -214,7 +215,7 @@ sealed partial class Wire
         catch (Exception error) when (error is not OperationCanceledException && !(error is IOException && channel.Broken))
         {
             const string message = "Protocol callback failed after switching";
-            throw token.IsCancellationRequested ? new IOException(message, error) : new ApplicationFailure(message, error);
+            throw CallbackFailure(deadline, message, error);
         }
         finally { await channel.RevokeAsync(lifetime); }
     }

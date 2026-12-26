@@ -71,9 +71,25 @@ sealed partial class Wire
         _ => Http11.ExchangeOutcome.ApplicationFailed
     };
 
+    // Only for committed callbacks with no earlier transport error. Observe
+    // the cause before retiring pending I/O. Revocation can cancel the same
+    // token or throw, and the host can stop while we wait for a buffer lease.
+    CancellationToken hostCancellation;
+    Http11.ExchangeOutcome? callbackOutcome;
+
+    internal IOException CallbackFailure(Http11.ResponseDeadline deadline, string message, Exception error)
+    {
+        callbackOutcome = hostCancellation.IsCancellationRequested ? Http11.ExchangeOutcome.Cancelled
+            : deadline.Token.IsCancellationRequested || deadline.Expired ? phase
+            : Http11.ExchangeOutcome.ApplicationFailed;
+        return callbackOutcome == Http11.ExchangeOutcome.ApplicationFailed
+            ? new Http11.ApplicationFailure(message, error) : new IOException(message, error);
+    }
+
     // A stop wakes a partial head by cancelling its timer.
     Http11.ExchangeOutcome StoppedOutcome(Exception error, bool aborted)
     {
+        if (callbackOutcome is { } cause) return cause;
         if (error is Http11.HttpRequestBody.ReadFailure) return HandlerFailure(error);
         if (error is Http11.ApplicationFailure) return Http11.ExchangeOutcome.ApplicationFailed;
         if (aborted ||
