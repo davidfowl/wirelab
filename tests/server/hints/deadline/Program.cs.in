@@ -1,0 +1,164 @@
+using System.Buffers.Text;
+using System.Globalization;
+using Http11;
+using Simulation;
+
+foreach (string arg in args)
+{
+    if (arg.Split(':') is not [var mode, var value] ||
+        !int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int cost) || cost > 3)
+        throw new ArgumentException("Expected stages:cost with cost in 0..3");
+    using var peer = new Peer(mode, cost);
+    var metrics = new ServerMetrics();
+    var options = new ServerOptions
+    {
+        TimeProvider = peer.Clock, Metrics = metrics, WriteTimeout = TimeSpan.FromSeconds(3)
+    };
+    int handlers = 0, callbacks = 0, generators = 0;
+    ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+    {
+        if (request.Method != "GET" || request.Target != (++handlers == 1 ? "/one" : "/two"))
+            throw new InvalidDataException("Unexpected request");
+        if (handlers == 2)
+        {
+            peer.CheckFinalTime();
+            if (!FirstFinal(peer.Wire).IsEmpty)
+                throw new InvalidDataException("Successor before first final");
+            return new(new HttpResponse(200, "two"u8.ToArray()));
+        }
+        return new(HttpResponse.EarlyHints("</a>; rel=preload", _ =>
+        {
+            callbacks++;
+            peer.Callback();
+            return new(HttpResponse.Write(3, destination =>
+            {
+                generators++;
+                peer.Generate();
+                "one"u8.CopyTo(destination);
+                return 3;
+            }));
+        }));
+    }
+
+    bool elapsed = false;
+    try { await HttpServer.ServeConnectionAsync(peer, options, Handle); }
+    catch (OperationCanceledException error) when (error.CancellationToken.CanBeCanceled &&
+                                                    !error.CancellationToken.IsCancellationRequested)
+    {
+        // The borrowed-stream API rethrows after recording the timeout.
+        // With timers held, the token itself must still be live.
+        elapsed = true;
+    }
+    peer.CheckFinalTime();
+    if (callbacks != 1 || generators != 1)
+        throw new InvalidDataException("Unexpected callback schedule");
+
+    // Classify by wire image, independently of the deadline rule.
+    bool timeout = peer.Wire.SequenceEqual(Peer.Hint);
+    if (elapsed != timeout) throw new InvalidDataException("Wire and exception disagree");
+    if (!timeout)
+    {
+        var rest = Final(FirstFinal(peer.Wire), "\r\nConnection: close\r\nContent-Length: 3\r\n\r\ntwo"u8);
+        if (!rest.IsEmpty) throw new InvalidDataException("Trailing bytes");
+    }
+    if (handlers != (timeout ? 1 : 2)) throw new InvalidDataException("Wrong dispatch count");
+    foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+    {
+        int expected = outcome switch
+        {
+            ExchangeOutcome.ResponseTimeout when timeout => 1,
+            ExchangeOutcome.Completed when !timeout => 2,
+            _ => 0
+        };
+        if (metrics[outcome] != expected) throw new InvalidDataException($"Wrong count for {outcome}");
+    }
+    Console.WriteLine($"{mode} {cost} {(timeout ? "103" : "103,200,200")} {handlers} {(timeout ? "timeout" : "completed")}");
+}
+
+static ReadOnlySpan<byte> FirstFinal(ReadOnlySpan<byte> wire)
+{
+    if (!wire.StartsWith(Peer.Hint)) throw new InvalidDataException("Missing hint");
+    return Final(wire[Peer.Hint.Length..], "\r\nContent-Length: 3\r\n\r\none"u8);
+}
+
+static ReadOnlySpan<byte> Final(ReadOnlySpan<byte> wire, ReadOnlySpan<byte> suffix)
+{
+    var prefix = "HTTP/1.1 200 OK\r\nDate: "u8;
+    int end = prefix.Length + 29;
+    if (wire.Length < end || !wire.StartsWith(prefix) ||
+        !Utf8Parser.TryParse(wire[prefix.Length..end], out DateTime _, out int consumed, 'R') ||
+        consumed != 29 || !wire[end..].StartsWith(suffix))
+        throw new InvalidDataException("Unexpected final response");
+    return wire[(end + suffix.Length)..];
+}
+
+sealed class Peer(string mode, int cost) : TestConnection(
+    "GET /one HTTP/1.1\r\nHost: test\r\n\r\nGET /two HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"u8.ToArray())
+{
+    public static ReadOnlySpan<byte> Hint => "HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\n"u8;
+    public ReadOnlySpan<byte> Wire => output.WrittenSpan;
+    public ManualClock Clock { get; } = new() { HoldTimers = true };
+    bool flushed;
+
+    // Cumulative observations, independent of where the probe inserts each delay.
+    readonly (int Write, int Flush, int Callback) after = mode switch
+    {
+        "write" => (1, 1, 1),
+        "flush" => (0, 1, 1),
+        "callback" => (0, 0, 1),
+        "write+flush" => (1, 2, 2),
+        "write+callback" => (1, 1, 2),
+        "flush+callback" => (0, 1, 2),
+        _ => throw new ArgumentException("Unexpected delay schedule")
+    };
+
+    void CheckTime(int seconds, string stage)
+    {
+        if (Clock.Elapsed != TimeSpan.FromSeconds(seconds))
+            throw new InvalidDataException($"{mode} at {stage}: expected {seconds}s, observed {Clock.Elapsed}");
+    }
+
+    public override async ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (Wire.IsEmpty)
+        {
+            CheckTime(0, "hint write");
+            if (mode.Contains("write", StringComparison.Ordinal))
+            {
+                await Task.Yield();
+                Clock.Advance(TimeSpan.FromSeconds(1));
+            }
+            if (!data.Span.SequenceEqual(Hint)) throw new InvalidDataException("Expected one complete hint write");
+        }
+        else CheckFinalTime();
+        await base.WriteAsync(data, token);
+    }
+
+    public override Task FlushAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (Wire.SequenceEqual(Hint))
+        {
+            CheckTime(after.Write, "flush");
+            if (mode.Contains("flush", StringComparison.Ordinal)) Clock.Advance(TimeSpan.FromSeconds(1));
+            flushed = true;
+        }
+        return Task.CompletedTask;
+    }
+
+    public void Callback()
+    {
+        if (!flushed) throw new InvalidDataException("Hint not flushed");
+        CheckTime(after.Flush, "callback");
+        if (mode.Contains("callback", StringComparison.Ordinal)) Clock.Advance(TimeSpan.FromSeconds(1));
+    }
+
+    public void Generate()
+    {
+        CheckTime(after.Callback, "generator");
+        Clock.Advance(TimeSpan.FromSeconds(cost));
+    }
+
+    public void CheckFinalTime() => CheckTime(after.Callback + cost, "final");
+}
