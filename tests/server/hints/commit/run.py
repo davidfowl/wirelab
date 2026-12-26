@@ -56,6 +56,14 @@ def main():
          "await pendingHint;", 0b0101),
         ("ignore flush completion", PAIR.replace("await transport", "_ = transport"), 0b1010),
     ]
+    # Both hints share a call site. Changing only the second iteration
+    # distinguishes the two write bits and the two flush bits. Neither
+    # GET has an Expect grant, and remaining has already been decremented.
+    for name, replacement, bits in cases[1:]:
+        second = ("if (remaining == options.MaxInterim - 2) {\n" + INDENT +
+                  replacement + "\n" + INDENT + "} else {\n" + INDENT + PAIR +
+                  "\n" + INDENT + "}")
+        cases.append((name + " on hint 2 only", second, bits & 0b1100))
     for name, replacement, bits in cases:
         with tempfile.TemporaryDirectory() as folder:
             rows = capture(Path(folder), replacement)

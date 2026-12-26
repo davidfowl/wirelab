@@ -16,7 +16,7 @@ source env.sh
 python -m tests.server.hints.commit.run
 ```
 
-[The runner](run.py) builds three temporary copies of the
+[The runner](run.py) builds five temporary copies of the
 [server](../../../../src/csharp/Application.cs). [The stream](Program.cs.in)
 checks the bytes at each write invocation, allowing a variable HTTP date.
 The two links differ, as do the final bodies. Only the second final response
@@ -43,9 +43,14 @@ c1 can precede F1 even though the bytes and invocation order still match.
 | Unchanged | 16/16 | 0/16 |
 | Start flushing before awaiting the write | 16/16 | 12/16, either write suspended |
 | Discard the flush task | 16/16 | 12/16, either flush suspended |
+| Start flushing early only on hint 2 | 16/16 | 8/16, second write suspended |
+| Discard only the second flush task | 16/16 | 8/16, second flush suspended |
 
-The runner requires the exact rejected masks. Four schedules per edit
-leave both affected operations synchronous and cannot expose the change.
+The runner requires the exact rejected masks. When an affected operation
+always completes synchronously, the change is invisible. The two edits
+limited to hint 2 distinguish the first and second suspension bits for
+each operation. Both GETs omit Expect, so after charging the second hint
+the remaining budget is exactly two below the configured limit.
 
 [Commit.callback](Commit.lean) proves the exact prefix before each callback
 in any accepted trace with any hint count. The executable checks two hints.
