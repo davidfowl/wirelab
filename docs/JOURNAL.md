@@ -3231,3 +3231,16 @@ size in Append changed ownership at 65,537 of 131,073 bytes. The new
 boundary test caught that case. Lean assumes the staged count and the
 declaration are accurate on entry to Grow. The test exercises two ways
 to split a prefix and cannot establish that assumption for every upload.
+
+## 309 · How often did the fastest median win?
+
+In the [four-client comparison](../bench/history/RESULTS.md#2026-12-26-store-4)
+Blood led on median throughput. In individual rounds Blood led three
+times, Rattle three and nginx once. Counting by elapsed nanoseconds for
+equal work keeps rounding from deciding a tie. For p99 the comparison
+uses the recorded percentile.
+
+An independent count by observer_review across 41 rounds agreed with
+both new columns. We replay the saved trials during verification so a
+changed sample or stale table fails without needing another timing run.
+Host contention and sequential process starts still limit comparisons.

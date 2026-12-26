@@ -8,7 +8,7 @@ Each row in the comparison answers one question. How many **validated GETs** cou
 
 ## Did Blood lead at 154b661?
 
-[One client](RESULTS.md#2026-12-26-store-1) put nginx first at 16,228 GETs/s. Blood and native Rattle were 23 GETs/s apart at their medians. [Four clients](RESULTS.md#2026-12-26-store-4) put Blood first at 23,774 and Rattle second at 23,030. Blood beat Rattle in four of seven corresponding rounds and nginx in five. Each server runs separately within a round. Rattle had a lower median p99 than Blood in both runs. The four-client ranges overlapped substantially. With this variation we cannot establish a stable speed ranking.
+[One client](RESULTS.md#2026-12-26-store-1) put nginx first at 16,228 GETs/s. Blood and native Rattle were 23 GETs/s apart at their medians. [Four clients](RESULTS.md#2026-12-26-store-4) put Blood first at 23,774 and Rattle second at 23,030. Blood beat Rattle in four of seven corresponding rounds and nginx in five. Across all seven servers, Blood and Rattle each led three rounds and nginx led one. Each server runs separately within a round. Rattle had a lower median p99 than Blood in both runs. The four-client ranges overlapped substantially. With this variation we cannot establish a stable speed ranking.
 
 These two captures used the same ten artifact hashes. We rebuilt C#, Kestrel and Blood. The cached native Rattle store from [#131](https://github.com/davidfowl/http11/issues/131) matched its verdict. We checked 60 source inputs against that build and reused its dependencies. Go, Node and nginx matched the [earlier artifact list](../servers/artifacts.txt). The host was shared with other work. Reviewer `err_exchange` recomputed the medians from both CSVs and compared the manifests.
 
@@ -28,6 +28,12 @@ One trial starts a fresh process for each server. The first server rotates after
 | p50 and p99 | Medians of the individual trial percentiles. Raw per-request latency samples are unavailable. |
 
 The [applications differ](../servers#how-to-read-the-numbers). nginx returns a configured body. Kestrel uses Minimal APIs. These numbers describe those applications on this host. Use the [paired .NET tests](../paired) to isolate a runtime or writer change. Keep [BenchmarkDotNet](../dotnet), [Blood microbenchmarks](../blood/scans) and [Rattle batch timings](../rattle/fields/hyperfine) in their own units.
+
+## How to read the lead counts
+
+For each round the report compares the elapsed nanoseconds to complete the same number of validated GETs. Comparing the raw time avoids ties caused by rounding requests per second. The p99 column counts rounds with the lowest recorded 99th percentile. Exact ties give each leader credit. A round compares only the servers in that run. A trial in the three-server warmup experiment has a different field from a seven-server trial.
+
+For example, at four clients Blood had the lowest p99 in three rounds, yet Rattle had the lower median p99 across the run. A count tells you how often a server led. The latency values tell you how large the differences were.
 
 ## What survives in Git
 
@@ -53,7 +59,7 @@ done
 
 Set `build_and_host_notes` to describe the builds, host sharing and limitations. Omit both executable options for just C#, Blood and native Rattle. The capture uses the existing driver and checks source and binary identities again after it exits. The checks cannot detect an intervening change that was later reversed. Use an isolated checkout to avoid races.
 
-Refresh the two derived files after the capture, including after failures. A plain report command checks for stale output. The optional base check rejects changes to previously recorded observations. Pass the commit before your change or a fetched base branch.
+Refresh the two derived files after the capture, including after failures. The standard `verify.sh` run checks the stored trial digests and fails on stale output. These offline checks do not start servers or time new requests. The optional base check rejects changes to previously recorded observations. Pass the commit before your change or a fetched base branch.
 
 ```sh
 python -m bench.history.report --write

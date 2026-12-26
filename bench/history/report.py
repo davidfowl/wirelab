@@ -1,6 +1,7 @@
 """Rebuild the GitHub table and analysis CSV from retained store GET trials."""
 import argparse
 import csv
+from collections import Counter
 from datetime import datetime
 from io import StringIO
 import json
@@ -72,6 +73,15 @@ def summary(rows):
                 p50_us=mid("p50_us"), p99_us=mid("p99_us"))
 
 
+def round_leads(data, metric):
+    """Each validated list has one observation per round in trial order."""
+    leads = Counter()
+    for rows in zip(*data.values(), strict=True):
+        best = min(row[metric] for row in rows)
+        leads.update(server for server, row in zip(data, rows, strict=True) if row[metric] == best)
+    return leads
+
+
 def render(root=HERE):
     lines = ["[Method and reproduction](README.md) · [All server medians](summary.csv)", "",
              "# Store GET history", "",
@@ -97,6 +107,9 @@ def render(root=HERE):
             raise ValueError(f"missing trial digest for {name}")
         dims = {k: record[k] for k in ("lanes", "trials", "warmup", "requests")}
         data = read(path, record["servers"], **dims)
+        # Equal work within a round. Rounded requests/s can conceal a difference.
+        throughput_leads = round_leads(data, "wall_ns")
+        p99_leads = round_leads(data, "p99_us")
         stats = {server: summary(rows) for server, rows in data.items()}
         rates = [f"{stats[s]['rps']:,}" if s in stats else "–" for s in ALL]
         lines.append(f"| [{name}]({filename}) | {dims['lanes']} | {dims['warmup']:,} | {dims['trials']} | "
@@ -106,17 +119,22 @@ def render(root=HERE):
         details += [f"## {name}", "",
                     f"{role} [{commit[:7]}](https://github.com/davidfowl/http11/commit/{commit}) · "
                     f"[Metadata]({manifest}) · [Trials]({filename}) · {dims['requests']:,} measured GETs per trial", "",
-                    "| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs |",
-                    "|---|---:|---:|---:|---:|---:|---:|"]
+                    "| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |",
+                    "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
         for server, values in sorted(stats.items(), key=lambda item: -item[1]["rps"]):
             summaries.append(dict(run=name, source=record["source"], recorded=record.get("recorded"),
-                                  server=server, **dims, **values))
+                                  server=server, **dims, **values, throughput_leads=throughput_leads[server],
+                                  p99_leads=p99_leads[server]))
             details.append(f"| {server} | {values['rps']:,} | {values['min_rps']:,}–{values['max_rps']:,} | "
                            f"{values['cpu_us']:.1f} | {values['peak_kib']/1024:.2f} | "
-                           f"{values['p50_us']:,.1f} | {values['p99_us']:,.1f} |")
+                           f"{values['p50_us']:,.1f} | {values['p99_us']:,.1f} | "
+                           f"{throughput_leads[server]}/{dims['trials']} | {p99_leads[server]}/{dims['trials']} |")
         details.append("")
     lines += ["", "Values are median validated requests per second. Warmup and measured counts are totals "
-              "across clients per server trial. Each latency column below is a median of trial percentiles.", ""]
+              "across clients per server trial. Each latency column below is a median of trial percentiles.", "",
+              "A lead counts a round with the shortest elapsed time for equal work or the lowest recorded p99. "
+              "Tied servers each get credit. Servers run separately in rotating order. "
+              "These counts describe variation within one run.", ""]
     if excluded:
         lines += ["## Excluded attempts", "", *excluded, ""]
     output = StringIO()
