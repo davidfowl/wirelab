@@ -9,9 +9,13 @@ from bench.soak.rattle.worker_recovery.report import read, require
 from .measure import ORDER, WORK
 
 
-def verify(rows, attempt):
+LIVE = {"samples", "gap_ns", "span_ns", "rss_ns", "rollup_ns", "virtual_kib",
+        "observer_cpu_ns", "rss_kib", "rollup_kib", "hwm_kib"}
+
+
+def verify(rows, attempt, *, work_plan=WORK, sampled=True):
     work = attempt["work"]
-    count = WORK[work][1]
+    count = work_plan[work][1]
     require(len(rows) == count, "missing period")
     for record in [attempt, *rows]:
         require(all(math.isfinite(v) and v >= 0 for v in record.values() if not isinstance(v, str)),
@@ -23,38 +27,54 @@ def verify(rows, attempt):
         require(row["period"] == period and row["server"] == "Rattle", "period")
         require(all(row[k] == attempt[k] for k in ("work", "start", "build")), "trial")
         check_work("mixed" if work == "mixed" else "fixed", row)
-        require(row["samples"] >= 2 and 0 < row["gap_ns"] <= row["span_ns"] <= row["active_ns"], "clock")
-        require(0 <= row["rss_ns"] <= row["span_ns"] and 0 <= row["rollup_ns"] <= row["span_ns"], "peak time")
-        require(min(row["served"], row["server_cpu_ns"], row["virtual_kib"]) > 0, "empty observation")
-        require(0 < row["observer_cpu_ns"] <= row["client_cpu_ns"], "observer CPU")
+        require(min(row[k] for k in ("served", "server_cpu_ns", "client_cpu_ns", "active_ns")) > 0,
+                "empty observation")
+        peaks = ("before_settle_kib", "peak_kib", "quiet_kib")
+        if sampled:
+            require(LIVE <= row.keys(), "missing sampler data")
+            require(row["samples"] >= 2 and 0 < row["gap_ns"] <= row["span_ns"] <= row["active_ns"], "clock")
+            require(max(row["rss_ns"], row["rollup_ns"]) <= row["span_ns"], "peak time")
+            require(row["virtual_kib"] > 0 and 0 < row["observer_cpu_ns"] <= row["client_cpu_ns"], "observer")
+            peaks += ("rss_kib", "hwm_kib", "rollup_kib")
+        else:
+            require(LIVE.isdisjoint(row), "sampler data in plain run")
         require(row["empty_kib"] == first["empty_kib"] and row["ceiling_kib"] == limit, "plan")
-        for key in ("rss_kib", "hwm_kib", "rollup_kib", "before_settle_kib", "peak_kib", "quiet_kib"):
+        for key in peaks:
             require(row[key] > 0, "empty reading")
             previous = max(previous, row[key])
         require(row["high_kib"] == previous, "running peak")
         require(0 < row["steady_min"] <= row["steady_max"] and row["errors"] == 0, "progress or errors")
+        require(row["served"] >= (run.STEADY - 1) * row["steady_min"] + row["steady_max"],
+                "impossible steady progress")
         require(row["free"] == run.BUDGET and row["sockets"] <= first["sockets"]
                 and row["threads"] <= first["threads"], "recovery")
         require(0 <= row["p50_ms"] <= row["p99_ms"] <= row["slowest_ms"], "latencies")
     require(attempt["over_peak"] == int(previous > limit), "lost sampled excess")
     # Preserve both the original driver verdict and the additional observed peak.
-    growth = max(r["quiet_kib"] for r in rows[1:]) / first["quiet_kib"]
+    half = count // 2
+    before = max(r["quiet_kib"] for r in rows[:half])
+    after = max(r["quiet_kib"] for r in rows[half:])
+    growth = after / before
     old_peak = max(r[k] for r in rows for k in ("before_settle_kib", "peak_kib", "quiet_kib"))
-    misses = (int(growth > run.GROWTH) + int(old_peak > limit)
+    misses = (int(after > before * run.GROWTH) + int(old_peak > limit)
               + sum(r["slowest_ms"] > run.SLOWEST * 1000 for r in rows))
     require(attempt["misses"] >= misses, "missing driver miss")
     successes = sum(r["served"] for r in rows)
     require(sum(r["server_cpu_ns"] for r in rows) <= 1000 * (attempt["process_cpu_us"] + 1), "server CPU")
+
+    def maximum(key):
+        return max(r[key] for r in rows) if sampled else None
+
     return dict(work=work, start=attempt["start"], build=attempt["build"], served=successes,
                 cpu_us=round(attempt["process_cpu_us"] / successes, 1),
                 p99_ms=max(r["p99_ms"] for r in rows), high=previous,
-                rss=max(r["rss_kib"] for r in rows), rollup=max(r["rollup_kib"] for r in rows),
-                virtual=max(r["virtual_kib"] for r in rows), quiet=rows[-1]["quiet_kib"],
+                rss=maximum("rss_kib"), rollup=maximum("rollup_kib"),
+                virtual=maximum("virtual_kib"), quiet=rows[-1]["quiet_kib"],
                 growth=round(100 * (growth - 1), 1), misses=attempt["misses"], over=attempt["over_peak"])
 
 
-def replay(attempts, samples):
-    expected = [(name, i, label) for name in WORK for i, label in enumerate(ORDER)]
+def replay(attempts, samples, *, order=ORDER, work_plan=WORK, sampled=True):
+    expected = [(name, i, label) for name in work_plan for i, label in enumerate(order)]
     hashes, results, offset = {}, [], 0
     for key, trial in zip(expected, attempts, strict=True):
         name, start, label = key
@@ -62,8 +82,8 @@ def replay(attempts, samples):
         digest = trial["sha256"]
         require(len(digest) == 64 and bytes.fromhex(digest).hex() == digest, "digest")
         require(hashes.setdefault(label, digest) == digest, "changed binary")
-        end = offset + WORK[name][1]
-        results.append(verify(samples[offset:end], trial))
+        end = offset + work_plan[name][1]
+        results.append(verify(samples[offset:end], trial, work_plan=work_plan, sampled=sampled))
         offset = end
     require(offset == len(samples) and len(set(hashes.values())) == 2, "coverage or identity")
     return results

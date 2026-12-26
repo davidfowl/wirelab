@@ -120,7 +120,7 @@ def build(folder):
         if lane["job"]:
             name = f'[{name}]({BASE}/actions/runs/{latest["run"]}/job/{lane["job"]})'
         header.append(f'| {name} | {verdict(lane)} | {len(lane["rows"])}/20 | {detail} |')
-    header += ["| Native Rattle | No adapter | — | — | — | — | — | — |", "",
+    header += [f"| Native Rattle | [Local runs only]({BASE}/tree/main/bench/soak/rattle) | — | — | — | — | — | — |", "",
                "Each job runs 20 × 30 s on loopback. A pass requires all checks including shutdown. "
                "Wrong replies, any unrecovered request credit, a small GET over 2 s or quiet RSS growth "
                "above 10% fail the check. Missing evidence cannot pass.", ""]

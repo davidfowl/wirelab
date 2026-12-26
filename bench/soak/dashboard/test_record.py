@@ -50,6 +50,18 @@ class Evidence(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertEqual(replay(**{key: value})["status"], "fail")
 
+    def test_first_quiet_sample_can_be_the_peak(self):
+        rows = replay()["rows"]
+        first = rows[0]
+        first["quiet_kib"] = first["ceiling_kib"]
+        self.assertEqual(record.measure("C#", rows)[1], [])
+        # The other nineteen samples and every VmHWM reading stay below
+        # the allowance. Quiet growth is negative in both cases.
+        first["quiet_kib"] += 1
+        metrics, reasons = record.measure("C#", rows)
+        self.assertEqual(reasons, ["peak RSS"])
+        self.assertEqual(metrics["peak"], first["quiet_kib"] / 1024)
+
     def test_missing_or_malformed(self):
         for changes in (dict(count=1), dict(server="Blood"), dict(period=0),
                         dict(slowest_ms="nan"), dict(free="-1"), dict(errors="text"),
@@ -110,8 +122,10 @@ class Evidence(unittest.TestCase):
                 rows = list(csv.DictReader(stream))
             self.assertEqual([r["status"] for r in rows], ["fail", "incomplete", "pass", "incomplete"])
             page = (root / "README.md").read_text()
-            for text in ("17-1", "17-2", "No adapter", "All seven criteria remain open", "missing or expired CSV"):
+            for text in ("17-1", "17-2", "All seven criteria remain open", "missing or expired CSV"):
                 self.assertIn(text, page)
+            self.assertIn(f"| Native Rattle | [Local runs only]({report.BASE}/tree/main/bench/soak/rattle)"
+                          " | — | — | — | — | — | — |", page)
 
     def test_comparison(self):
         passed = dict(replay(), run=17, attempt=1)
