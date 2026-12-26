@@ -54,10 +54,11 @@ def workload(case, port, log, row):
         seconds, age = idle_slots.started(port, 8, 0)
         row.update(waiter_ms=seconds * 1000, idle_ms=age)
     else:
-        options = {"crowded": (16, 3, .05, 1, 1), "paired": (16, 1.5, .05, 3, 2),
+        options = {"fixed": (16, 10, .05, 1, 1), "crowded": (16, 3, .05, 1, 1), "paired": (16, 1.5, .05, 3, 2),
                    "full": (8, 1.5, 0, 2, 1)}
         clients = [] if log is not None else None
-        tally = asyncio.run(drive(port, *options[case], trace=clients))
+        limit = 40 if case == "fixed" else None
+        tally = asyncio.run(drive(port, *options[case], trace=clients, limit=limit))
         row.update({k: tally[k] for k in ("cut", "lost", "lost_new", "noticed", "announced")})
         row.update(batches=sum(tally["done"]), least=min(tally["done"]),
                    shortest_ms=min(tally["served"], default=None),
@@ -67,7 +68,12 @@ def workload(case, port, log, row):
             # Never change the child's shared file offset.
             lines = os.pread(log.fileno(), os.fstat(log.fileno()).st_size, 0).decode().splitlines()
             row.update(join(lines, clients))
-        if error := check.violation(case, row):
+        if case == "fixed":
+            row["last_announced"] = tally["last_announced"]
+            row["reconnects"] = tally["reconnects"]
+            if row["least"] != limit or row["batches"] != limit * 16:
+                raise ValueError("incomplete fixed workload")
+        if error := check.violation("crowded" if case == "fixed" else case, row):
             raise ValueError(error)
 
 
@@ -91,6 +97,8 @@ def launch(binary, point, cpus):
                                elapsed_ns=monotonic_ns() - start,
                                after_kib=memory(pid, "smaps_rollup", "Rss"),
                                peak_kib=memory(pid, "status", "VmHWM"))
+        if case == "fixed" and row["elapsed_ns"] >= 10_000_000_000:
+            raise ValueError("fixed workload exceeded ten seconds")
         row["passed"] = True
     except (AssertionError, KeyError, OSError, ValueError, RuntimeError) as error:
         row["error"] = str(error) or type(error).__name__

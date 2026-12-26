@@ -42,10 +42,11 @@ def cpu(pid):
     return (int(fields[11]) + int(fields[12])) / 100
 
 
-async def client(port, rng, until, slow, tally, batch, trace=None):
+async def client(port, rng, until, slow, tally, batch, trace=None, limit=None):
     """One closed loop. Pause 30 ms, or 100 to 400 ms with probability slow.
     Each turn sends batch GETs in one write. Only the last reply may close."""
     done = 0
+    connected = False
     reader = writer = None
     try:
         while time.monotonic() < until:
@@ -60,6 +61,10 @@ async def client(port, rng, until, slow, tally, batch, trace=None):
                 if trace is not None:
                     events = [("connect", round(begin * 1e9))]
                     trace.append((writer.get_extra_info("sockname")[1], events))
+                if limit is not None:
+                    if connected:
+                        tally["reconnects"] += 1
+                    connected = True
                 fresh = True
             sent = time.monotonic()
             try:
@@ -98,6 +103,10 @@ async def client(port, rng, until, slow, tally, batch, trace=None):
                 tally["served"].append((now - begin) * 1000)
                 writer.close()
                 writer = None
+            if done == limit:
+                if writer is None:
+                    tally["last_announced"] += 1
+                break
             if slow is not None:
                 delay = rng.uniform(.1, .4) if rng.random() < slow else .03
                 if trace is not None and writer is not None:
@@ -116,11 +125,13 @@ def percentile(values, q):
     return round(values[min(len(values) - 1, int(len(values) * q))], 2) if values else None
 
 
-async def drive(port, clients, seconds, slow, seed, batch, trace=None):
+async def drive(port, clients, seconds, slow, seed, batch, trace=None, limit=None):
     tally = dict(lost=0, lost_new=0, noticed=0, announced=0, cut=0, served=[], admission=[], reply=[], done=[])
+    if limit is not None:
+        tally.update(reconnects=0, last_announced=0)
     until = time.monotonic() + seconds
     # A connection that waits past the end of the run is not a loss.
-    jobs = [asyncio.create_task(client(port, random.Random(seed * 1000 + i), until, slow, tally, batch, trace))
+    jobs = [asyncio.create_task(client(port, random.Random(seed * 1000 + i), until, slow, tally, batch, trace, limit))
             for i in range(clients)]
     finished, waiting = await asyncio.wait(jobs, timeout=seconds + 1)
     for job in waiting:
