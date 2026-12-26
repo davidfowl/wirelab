@@ -1,7 +1,7 @@
 """Check the archived native decisions and separate the two clocks."""
 from pathlib import Path
 
-from ...clock.replay import ordered, read, require
+from ...clock.replay import ordered, require
 from ..attribution.trace import decisions
 from ..gap.identity import capture, replay
 from ..replay import audit
@@ -13,6 +13,7 @@ MS = 1_000_000
 
 def thresholds(triples):
     return decisions([(0, *triple) for triple in triples], program=HERE / "Floor.lean")
+
 
 def check_wave(row):
     replay.clients(row)

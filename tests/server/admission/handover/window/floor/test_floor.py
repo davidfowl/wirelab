@@ -3,9 +3,10 @@ from collections import Counter
 import unittest
 
 from ... import check
-from ..gap.identity import replay
-from . import mutations
-from .replay import HERE, MS, check_wave, read, review, thresholds
+from ...clock.replay import read
+from ..gap.identity import cost, replay
+from . import load, mutations
+from .replay import HERE, MS, check_wave, review, thresholds
 
 
 class FloorTests(unittest.TestCase):
@@ -26,6 +27,22 @@ class FloorTests(unittest.TestCase):
         previous = replay.records(replay.HERE, "identity")
         self.assertEqual(hashes["current", "plain"], previous[0]["sha256"])
         self.assertEqual(len(rows["fresh"]), 8)
+
+    def test_separate_cpus(self):
+        builds = {r["policy"]: r["sha256"] for r in read(HERE / "fresh.jsonl")}
+        for r, policy in zip(read(HERE / "load.jsonl"), load.ORDER, strict=True):
+            self.assertEqual((r["cpus"], r["seed"], r["policy"]), ([2, 3], 1, policy))
+            self.assertEqual(r["sha256"], builds[policy])
+            self.assertEqual(r["done"], [960] * 16)
+            self.assertEqual(r["error"], cost.verdict(r, count=load.COUNT, limit=load.LIMIT))
+            self.assertIsNone(r["error"])
+            self.assertEqual(r["admission"]["count"] + r["reply"]["count"], sum(r["done"]))
+            self.assertEqual(r["admission"]["count"], 16 + r["reconnects"])
+            self.assertEqual(r["reconnects"], r["announced"] - r["last_announced"])
+            for k in ("admission", "reply"):
+                self.assertTrue(0 < r[k]["p99_ms"] <= r[k]["max_ms"])
+            for k in ("elapsed_ns", "server_ns", "client_ns", "before_kib", "after_kib", "peak_kib"):
+                self.assertGreater(r[k], 0)
 
     def test_recent_override(self):
         mine = 10 * MS

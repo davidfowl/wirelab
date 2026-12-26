@@ -4870,3 +4870,18 @@ replies exceeded the original 10% growth limit. The other eight
 large starts passed with 32,800 KiB more resident in a separate
 group at the first reading. All 7,776 checked replies passed.
 Keep the cold and absolute limits. The ordinary server is unchanged.
+
+## 439 · When the test waits before starting the clock
+
+[A uniform 600 ms idle minimum](../tests/server/admission/handover/window/floor/)
+protected every scheduled 550 ms return. The old admission test slept
+600 ms after filling the listener. Sending the ninth GET immediately
+exposed about 500 ms of extra waiting, even with eight silent peers.
+
+Suppressing closing announcements used to produce a silent close.
+With a longer minimum, the same altered build produced no close at
+all. Its busiest client got 72 replies while another got one. Checking
+the first handover reply directly caught the missing announcement.
+All 61,440 mixed replies passed on ordinary builds. The CPU comparison
+reversed, and fresh p99 was higher for the candidate in both orders.
+Keep the current listener.

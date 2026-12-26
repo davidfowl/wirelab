@@ -67,6 +67,15 @@ class Identity(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unordered clock"):
             workers(r)
 
+    def test_idle_after_second_admission(self):
+        r = records(HERE, "identity")[2]["waves"][1]
+        events = r["events"]
+        [index] = [j for j, e in enumerate(events) if e[2:] == [2, "admit", 2]]
+        ns, slot = events[index][:2]
+        events.insert(index + 1, [ns, slot, 2, "idle", ns])
+        with self.assertRaisesRegex(ValueError, "extra idle on peer 2"):
+            workers(r)
+
     def test_wrong_connection(self):
         original = records(HERE, "identity")[1]["waves"][1]
         for edit in ("foreign event", "wrong replacement", "partial request", "wrong interval"):
