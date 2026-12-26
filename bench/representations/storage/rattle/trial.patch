@@ -1,0 +1,88 @@
+diff --git a/src/rattle/src/message.rs b/src/rattle/src/message.rs
+index 90dc8cf..1a5a94e 100644
+--- a/src/rattle/src/message.rs
++++ b/src/rattle/src/message.rs
+@@ -44,4 +44,11 @@ pub const SECTION: usize = 64 * 1024;
+ // reader (§7.1). See CVE-2022-35256 and CVE-2025-22871 in evidence/LINES.md.
+ pub fn line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize) -> Option<bool> {
++    scan_line(reader, out, limit, None)
++}
++
++// A field visitor can finish before consume invalidates the read buffer.
++// Other callers still need an owned line, including the overlong prefix.
++fn scan_line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize,
++                         visit: Option<&mut dyn FnMut(&[u8]) -> Option<()>>) -> Option<bool> {
+     out.clear();
+     let cap = limit.min(LINE_WIRE).checked_sub(2)?;
+@@ -70,4 +77,17 @@ pub fn line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize) -> Opti
+             }
+         }
++        if complete {
++            if let Some(visit) = visit {
++                let status = if out.is_empty() {
++                    visit(&block[..data])
++                } else {
++                    out.extend_from_slice(&block[..data]);
++                    visit(out)
++                };
++                reader.consume(used);
++                status?;
++                return Some(true);
++            }
++        }
+         out.extend_from_slice(&block[..data]);
+         reader.consume(used);
+@@ -287,9 +307,8 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
+     let mut result = Vec::new();
+     let mut count = 0;
+-    let mut raw = Vec::new();
+-    loop {
+-        if !line(reader, &mut raw, LINE_WIRE)? {
+-            return None;
+-        }
++    let mut scratch = Vec::new();
++    let mut short = [0u8; 32];
++    let mut long = Vec::new();
++    let mut accept = |raw: &[u8]| -> Option<()> {
+         if raw.len() + 2 > budget {
+             *over = true;
+@@ -298,5 +317,5 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
+         budget -= raw.len() + 2;
+         if raw.is_empty() {
+-            return Some(result);
++            return Some(());
+         }
+         if count >= MAX_FIELDS {
+@@ -309,6 +328,15 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
+         }
+         count += 1;
+-        raw[..colon].make_ascii_lowercase();
+-        let key = std::str::from_utf8(&raw[..colon]).ok()?;
++        // The receive buffer is immutable. Normalize only the name.
++        let name = if colon <= short.len() {
++            short[..colon].copy_from_slice(&raw[..colon]);
++            &mut short[..colon]
++        } else {
++            long.clear();
++            long.extend_from_slice(&raw[..colon]);
++            &mut long[..]
++        };
++        name.make_ascii_lowercase();
++        let key = std::str::from_utf8(name).ok()?;
+         let value = trim(&raw[colon + 1..]);
+         if value.iter().any(|&c| (c < 32 && c != 9) || c == 127) {
+@@ -330,4 +358,14 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
+             result.push((key.to_owned(), value.to_vec()));
+         }
++        Some(())
++    };
++    loop {
++        let mut done = false;
++        let mut visit = |raw: &[u8]| {
++            done = raw.is_empty();
++            accept(raw)
++        };
++        if !scan_line(reader, &mut scratch, LINE_WIRE, Some(&mut visit))? { return None; }
++        if done { return Some(result); }
+     }
+ }
