@@ -5549,3 +5549,14 @@ senders rotating over 1,000 connections, the version guarding both
 writer exits beat both stock p99s in 1/8 rounds for 3-byte replies and
 3/8 for 1 KiB, allocating about 32–33 extra bytes per request.
 Keep the current defaults. The CPU target in #295 remains open.
+
+## 482 · Can waiting to grow the upload buffer fix recovery?
+
+[Two temporary Rattle builds](../bench/soak/rattle/worker_recovery/room/eight/refund/parked/window/)
+passed 24 credit trials. On one worker, moving growth into the read
+callback cut parked fixed capacity from 24,576 to 8,192 bytes. With
+four workers and time to attempt a read, both kept 24,576. Across
+eight separate process starts all 2,592 replies passed, but seven
+exceeded 10% quiet growth. The only pass failed on repeat. Keep the
+ordinary collector and leave [#257](https://github.com/davidfowl/wirelab/issues/257)
+open.

@@ -1,0 +1,41 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -15,10 +15,15 @@
+     fn close(&mut self) {}
+     /// Read content. Past the reader's buffer, if that is empty.
+-    fn direct(&mut self, dst: &mut [u8]) -> io::Result<usize>;
++    fn direct(&mut self, body: &mut Vec<u8>, start: usize, end: usize) -> io::Result<usize>;
+ }
+
+ impl<T: TimedRead> Source for Phase<'_, T> {
+     fn extend(&mut self, seconds: u64) { Phase::extend(self, seconds); }
+-    fn direct(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.input(&mut |reader| reader.read(dst)) }
++    fn direct(&mut self, body: &mut Vec<u8>, start: usize, end: usize) -> io::Result<usize> {
++        self.input(&mut |reader| {
++            body.resize(end, 0);
++            reader.read(&mut body[start..])
++        })
++    }
+ }
+
+@@ -27,5 +32,10 @@
+     fn open(&mut self) -> io::Result<()> { Intake::open(self) }
+     fn close(&mut self) { Intake::close(self); }
+-    fn direct(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.input(&mut |reader| reader.read(dst)) }
++    fn direct(&mut self, body: &mut Vec<u8>, start: usize, end: usize) -> io::Result<usize> {
++        self.input(&mut |reader| {
++            body.resize(end, 0);
++            reader.read(&mut body[start..])
++        })
++    }
+ }
+
+@@ -147,6 +157,6 @@
+         self.failed = true;
+         let start = body.len();
+-        body.resize(start + window.min(self.left), 0);
+-        let taken = source.direct(&mut body[start..]);
++        // A readiness check may return the worker without invoking read.
++        let taken = source.direct(body, start, start + window.min(self.left));
+         body.truncate(start + taken.as_ref().map_or(0, |count| *count));
+         let n = taken?;
