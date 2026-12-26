@@ -235,7 +235,9 @@ What we can say about speed:
   - Blood and Rattle are **the same as** nginx on throughput and **behind** it on CPU, by about a third, and slightly on p99. They are **ahead of** Go.
   - C# is **ahead of** Kestrel and **behind** Go, at about twice Go's CPU. It took about as much memory as Kestrel. Most of that CPU is [.NET handing work between threads](../bench/csharp/threadpool). A process whose handlers never block can turn on inline completions, which brought C# to 30 µs and about 54,500 requests per second in a separate run. Kestrel was not measured that way.
   - The clients ran on the same four CPUs, so they limit the fastest servers. CPU per request says more than requests per second. nginx answers from a configured `return`, and the others run a handler.
-- That is one tiny reply, for seconds, on loopback. Large bodies, many connections and sustained load beside nginx and Kestrel are not measured. [#9](https://github.com/davidfowl/wirelab/issues/9) has the rest.
-- Rattle's thread per connection will lose to an event loop at high connection counts. We expect that and have not measured it.
+- [Large replies and many connections](../bench/scale), measured on the same kind of machine:
+  - **64 KiB and 1 MiB replies:** Rattle and Blood are **the same as or slightly ahead of** nginx with four workers on throughput. Blood ties with Go at 1 MiB and is well **ahead** at 64 KiB, and so is Rattle.
+  - **1,000 open connections:** all three are **behind** nginx. Rattle needs 56 MB where nginx needs 9, and about 45% more CPU per request. Blood cannot hold more than 190 on four CPUs. This is the cost of a thread per connection. Rattle and C# still use less memory than Kestrel there.
+- Each of those runs lasted seconds, on loopback. Sustained load beside nginx and Kestrel is not measured. [#9](https://github.com/davidfowl/wirelab/issues/9) has the rest.
 
 The honest summary: these servers are small, strict and unusually well checked for their size. Whether that makes them safer or faster than nginx or Kestrel in production is the question the [burn-down list](https://github.com/davidfowl/wirelab/issues/1) exists to answer.

@@ -4,6 +4,8 @@ using Http11;
 // Loopback comparison application. The server can run multiple connections.
 var items = new ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);
 var options = new ServerOptions { Port = int.Parse(args[0]) };
+// The connection benchmark asks for more slots than the default.
+if (args.Length > 1) options = new ServerOptions { Port = int.Parse(args[0]), MaxConnections = int.Parse(args[1]) };
 await HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(Handle(request)));
 
 HttpResponse Handle(HttpRequest request)
