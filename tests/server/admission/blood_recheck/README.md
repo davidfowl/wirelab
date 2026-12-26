@@ -1,4 +1,4 @@
-[Idle slots](../../../../spec/CONNECTIONS.md) / [#191](https://github.com/davidfowl/http11/issues/191)
+[Idle slots](../../../../spec/CONNECTIONS.md) / [#191](https://github.com/davidfowl/http11/issues/191) · [Integration results and failures](integration.md)
 
 # What if input arrives while Blood selects an idle worker?
 
@@ -74,6 +74,7 @@ python -m "$pkg.run" --short
 python -m "$pkg.replay"
 d=tests/server/admission/blood_recheck
 python -m "$pkg.replay" "$d/integrated.jsonl"
+python -m "$pkg.replay" "$d/merged.jsonl"
 python -m "$pkg.prefixes" --replay "$d/prefixes.jsonl"
 python -m "$pkg.turns"
 python -m unittest "$pkg.test_replay"
