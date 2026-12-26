@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from .capture import COUNT, decode
-from .replay import replay, roles, verify_roles
+from .replay import quiet_window, replay, roles, verify_roles
 
 HERE = Path(__file__).parent
 
@@ -47,3 +47,9 @@ class Counters(unittest.TestCase):
         # Two different assignments have exactly the same totals.
         self.up[0], self.up[8] = 0, 3
         self.assertEqual(roles(self.up, self.echo, self.probes, 21), {0, *range(9, 28)})
+
+    def test_poll_floor(self):
+        quiet_window(10, 2_100_000_010, 8, 0)
+        for sent, count, period in ((11, 7, 0), (2_100_000_010, 8, 1), (3_000_000_000, 1, 0)):
+            with self.assertRaisesRegex(ValueError, "before quiet"):
+                quiet_window(10, sent, count, period)

@@ -25,3 +25,15 @@ head as well as every credit query and active probe. Do not add a
 warmup, new connection or worker barrier. The diagnostic changes
 per-head work and the size of the settle response. It cannot identify
 which thread owns a page or establish a production memory bound.
+
+## A check for the repeat
+
+In the initial 4 MiB live-release pair, the first quiet readings were
+37,120 and 37,224 KiB with 51 and 53 distinct workers. Use the difference
+of 52 KiB per additional worker as a simple prediction, fixed before
+examining the repeat. For each transition subtract 52 times the count
+of newly seen workers from the observed change in quiet KiB. Does this
+leave a similar remainder on the independent run? Compare with counting
+workers that see an upload for the first time. Neither subtraction changes
+the verdict. The two initial observations alone cannot identify the
+memory responsible for the difference.

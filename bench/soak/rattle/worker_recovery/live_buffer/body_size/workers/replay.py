@@ -50,6 +50,15 @@ def verify_roles(cases):
     require(labels == ["steady" if s else "other" for _, _, s in cases], "Lean role mismatch")
 
 
+def quiet_window(finish, sent, outside, period):
+    # run.quiet starts after the last wave. Exclude the one successful
+    # startup query. Each quiet poll waits .3 s and the loop waits at
+    # least 2 s in all, including any time spent making those requests.
+    polls = outside - int(period == 0)
+    require(polls >= 1 and sent - finish >= max(2_000_000_000, 300_000_000 * polls),
+            "snapshot before quiet")
+
+
 def replay(folder, digest):
     results = compare(folder, digest)
     raw = {label: {file: list(read(folder / label, file + ".csv"))
@@ -76,12 +85,13 @@ def replay(folder, digest):
             waves = matching("waves")
             require(previous < min(u["connect"] for u in matching("uploads"))
                     and waves[-1]["finish"] < sent <= received, "quiet clock")
+            quiet_window(waves[-1]["finish"], sent, outside, period)
             previous = received
             # Each wave sends /free twice, /paused once plus its poll loop,
             # two trim/noop calls and one /pool. Include the snapshot itself.
             active = sum(6 + w["polls"] for w in waves)
             changes = [change(c, p) for c, p in zip(current, prior, strict=True)]
-            require(outside >= 1 + int(period == 0) and changes[2][0] == active + outside + 1,
+            require(changes[2][0] == active + outside + 1,
                     "probe total")
             delta = [tuple(v - old for v, old in zip(c, p, strict=True))
                      for c, p in zip(current, prior, strict=True)]
