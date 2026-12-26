@@ -4891,3 +4891,151 @@ workers now empty the accept queue in one go.
 A [model](../tla/Room.tla) checks the hand-over in every order. Clients
 that are slow inside a request still hold a worker. That is
 [#291](https://github.com/davidfowl/wirelab/issues/291).
+
+## 439 · When the test waits before starting the clock
+
+[A uniform 600 ms idle minimum](../tests/server/admission/handover/window/floor/)
+protected every scheduled 550 ms return. The old admission test slept
+600 ms after filling the listener. Sending the ninth GET immediately
+exposed about 500 ms of extra waiting, even with eight silent peers.
+
+Suppressing closing announcements used to produce a silent close.
+With a longer minimum, the same altered build produced no close at
+all. Its busiest client got 72 replies while another got one. Checking
+the first handover reply directly caught the missing announcement.
+All 61,440 mixed replies passed on ordinary builds. The CPU comparison
+reversed, and fresh p99 was higher for the candidate in both orders.
+Keep the current listener.
+
+## 440 · When the two startup controls are too far apart
+
+[Replaying 1,200 candidate launches](../tests/server/shutdown/slot_start/front/first_accept/followers/cost/)
+showed that even a zero-latency reply could not beat both controls
+by their spread in seven of twelve full-queue comparisons with a
+shared reader. The separate reader left room for improvement in all
+twelve. Holding later delays fixed and removing the entire registration
+time would change one of those results. Removing all time through the
+front socket's acceptance would change seven.
+
+These are hypothetical savings. They do not establish a speedup.
+Keep both placements, the original decision rule and the shipping gate.
+
+## 441 · A complete third body after a long reset
+
+[Thread clocks around .NET response writes](../tests/server/shutdown/mixed_clock/decision/affinity/completion/runtime/)
+recorded a 366 ms reset with 254–359 ms of worker CPU under the clock
+assumptions. The post-reset probe itself took 95 ms. Writer 2 succeeded.
+The client resumed writer 3 at 961 ms of the shared second. It got all
+16 MiB, but the last write check saw cancellation. The first unexpected
+report was from writer 1. Neither load compiler had started.
+
+An independent repeat passed all eight stops. Another series passed
+its stops but missed a required compiler counter advance. Keep both
+failures. The original interruption while waiting for writer 2 remains
+unexplained. Use a smaller timing probe before assigning cost to the
+ordinary server.
+
+The earlier probe could not always distinguish a 20 ms sleep from
+a 20 ms CPU loop. Taking the CPU readings closer to reset separated
+them again in the short controls. Keep the wider original intervals
+and check the revised probe under build load before attributing cost.
+
+## 442 · A quiet socket keeps the last writer too
+
+[The C# retention probe](../bench/csharp/idle_buffers/) followed the
+same 1,000 sockets through several reply sizes and close. A three-byte
+body kept two 8 KiB buffers per peer. Changing just the writer's first
+rent to 256 bytes reduced occupied managed memory at reuse from 19.39
+to 11.82 MiB. The independent round reproduced that saving and reversed
+the small-reply CPU result. A 1 KiB reply also needed a second write.
+Keep the current writer while CPU is unresolved.
+
+After close and collection, 2.22 MiB of managed data remained in the
+ordinary build. Proportional process memory was still 71.65 MiB. A
+release needs a recovery deadline and a process budget. Counting live
+objects alone would miss most of what the machine still holds.
+
+## 443 · How long do we need the bytes?
+
+[The C# ownership trials](../bench/representations/ownership/) compared
+two ways to lend a complete fixed body to a synchronous endpoint.
+Keeping the slice on the connection cost 16 bytes even on a split body.
+Passing it directly to dispatch avoided that cost. A 4 KiB echo then
+allocated 528 bytes instead of 4,768 in the synchronous probe.
+
+On the client, consuming a status line as bytes and transferring the final
+trailer array saved 80 bytes on a small fixed response. Reusing a cleared
+request head for upload reduced outstanding byte rentals from 24 to
+16 KiB while allocation stayed flat. The CPU comparison reversed between
+runs. Keep the trials separate from the library until we measure suspended
+operations and mixed traffic and check the compiled contracts.
+
+## 444 · What fits now and what could fit after growth
+
+[A smaller initial writer](../bench/csharp/idle_buffers/capacity/)
+split a 1 KiB response into two writes. Giving the placement decision
+the original 8 KiB allowance let the writer grow only when appending
+the body. Lean checked the arithmetic. A second agent reproduced the
+20 cases for each passing build and the split on the compact control.
+
+Keeping a client process alive during measurement did not establish
+that it still held every socket. The rerun checked one more GET on
+each original peer after the sample. All 36,000 returned. The growing
+writer used less proportional memory than both controls in all twelve
+comparisons. Its 1 KiB CPU result reversed, and its three-byte p99
+exceeded both control medians. Keep the library unchanged.
+
+## 445 · Full upload credit can coexist with excess memory
+
+[Native Rattle after #270](../bench/soak/rattle/worker_recovery/room/)
+returned all 32 MiB of credit in 720 waves. The first two ordinary
+series still missed quiet growth on 29 of 32 full starts. A separate
+paired run found that capping vector growth lowered the peak in 14
+of 16 full pairs. Eight capped starts still missed growth. Keep the
+ordinary server and both memory checks.
+
+The credit probe runs before eight granted uploads send their bodies.
+It needs a ninth worker while the uploads keep theirs. The Lean
+assignment check explains why these results leave the eight-worker
+default open. Two one-byte controls also missed growth in the
+independent repeat. Keep #257, #291 and sustained qualification open.
+
+## 446 · A memory parameter costs more when the write waits
+
+[The suspension check](../bench/representations/ownership/dispatch/)
+held every combined C# response write until a continuation registered.
+Passing a borrowed body separately cost 16 bytes per suspended request,
+including routes with no body to borrow. Assigning the response body to
+the same parameter after the callback removed that cost. The underlying
+input still belongs to the connection until the write completes.
+
+A complete 4 KiB echo allocated about 4,569 bytes on sockets in the
+original and 327 with the shared slot. Mixed CPU moved from 8.3% lower
+to 8.0% higher on repeat. Final RSS rose on the longer run. Keep the
+library unchanged and use the suspension check on future dispatch designs.
+
+## 447 · An unserved client has no first-reply latency
+
+[Six servers under the same offered client counts](../tests/server/admission/handover/comparison/)
+showed why a first-reply percentile needs a count of clients who never
+got one. With eight slots and 16 clients, the capped Go and Kestrel hosts
+had first successes under 47 ms. Half the clients got no reply at all.
+All three WireLab servers served everyone. nginx also did so and got
+there sooner, but 57 of 74 reuse attempts received no bytes.
+
+This changed the comparison at default settings too. Blood had no empty
+response on reuse, yet 115 and 116 of 256 clients never received a reply.
+Native Rattle served every client at default. With nine clients and eight
+slots it missed two reuses in one round. Keep those attempts in
+[#309](https://github.com/davidfowl/wirelab/issues/309). The driver modeled
+application travel and cannot locate the retirement decision on the wire.
+
+## 448 · Is the session handoff the reason receipt is late?
+
+[The startup replay](../tests/server/shutdown/slot_start/front/first_accept/followers/cost/#could-an-earlier-session-change-receipt)
+made the front session start at acceptance while keeping later costs
+and client entry fixed. It changed one of 24 decisions with 128 queued
+GETs and five of 24 with one GET. Removing just the observed yield
+produced the same win counts. The full queue needs an improvement
+beyond this interval for consistent earlier receipt under that assumption.
+Keep the listener unchanged and the seeded simulation failures open.

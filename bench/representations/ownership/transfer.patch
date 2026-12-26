@@ -1,0 +1,12 @@
+--- a/src/csharp/ClientWire.cs
++++ b/src/csharp/ClientWire.cs
+@@ -246,8 +246,7 @@
+         var trailers = await Pump(mode, size, stage, DownloadDestination);
+         token.ThrowIfCancellationRequested();
+         if (!MayPublish(status, stage?.Length ?? downloaded)) throw new InvalidDataException("Content on 205");
+-        return new ClientResponse(status, responseFields!, stage?.Retain() ?? default,
+-            Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)))
++        return new ClientResponse(status, responseFields!, stage?.Retain() ?? default, trailers)
+         {
+             StreamedBytes = stage == null ? downloaded : null
+         };

@@ -1,6 +1,13 @@
 # Does a full listener drop requests it could have served?
 
-It did, in all three servers. A full listener closed the longest idle
+[Compare six servers at capacity](comparison/). The same client can
+receive no reply because it never gets a slot, because its new connection
+closes or because a reused connection ends. We count each outcome
+separately and show how many clients made progress at least once.
+
+## What changed in WireLab?
+
+All three servers used to drop requests. A full listener closed the longest idle
 connections to make room for a queued client. A request already on its way to
 such a connection was lost. Now a finished reply says `Connection: close` and gives up its slot instead
 ([#264](https://github.com/davidfowl/wirelab/issues/264),

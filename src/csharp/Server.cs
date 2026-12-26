@@ -249,6 +249,7 @@ sealed partial class Wire
     {
         6 when Ascii.EqualsIgnoreCase(name, "accept"u8) => "accept",
         10 when Ascii.EqualsIgnoreCase(name, "user-agent"u8) => "user-agent",
+        12 when Ascii.EqualsIgnoreCase(name, "content-type"u8) => "content-type",
         15 when Ascii.EqualsIgnoreCase(name, "accept-encoding"u8) => "accept-encoding",
         15 when Ascii.EqualsIgnoreCase(name, "accept-language"u8) => "accept-language",
         _ => NormalizeName(name)

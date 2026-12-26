@@ -1,0 +1,108 @@
+--- a/src/csharp/ResponseBuffer.cs
++++ b/src/csharp/ResponseBuffer.cs
+@@ -111,6 +111,16 @@
+             Start(status, close: true);
+         }
+
++        // Only after the request head write. The caller joins the writer
++        // before disposing output, including on early replies and cancellation.
++        public Memory<byte> UploadBlock()
++        {
++            Reset();
++            Reserve(Limits.ReadBufferBytes);
++            storage.AsSpan().Clear();
++            return storage.AsMemory(0, Limits.ReadBufferBytes);
++        }
++
+         public void Reset()
+         {
+             // Avoid retaining a large header block for an idle connection.
+--- a/src/csharp/ClientWire.cs
++++ b/src/csharp/ClientWire.cs
+@@ -160,7 +160,7 @@
+         // producer can depend on the remote endpoint seeing that head.
+         if (request.Upload != null && !request.ExpectContinue) await transport.FlushAsync(token);
+         var writer = request.Upload is { } source
+-            ? WriteSourceAsync(source, options.MaxRequestBodyBytes, request.ExpectContinue, exchange, upload.Token)
++            ? WriteSourceAsync(source, options.MaxRequestBodyBytes, request.ExpectContinue, exchange, upload.Token, output.UploadBlock())
+             : WriteClientBodyAsync(request.Body, upload.Token);
+         if (writer.IsCompleted)
+         {
+--- a/src/csharp/ClientUpload.cs
++++ b/src/csharp/ClientUpload.cs
+@@ -14,7 +14,7 @@
+         chunked && remaining == 0 ? 1 : remaining < capacity ? remaining : capacity;
+
+     async Task WriteSourceAsync(ClientUpload upload, int limit, bool expect,
+-        CancellationTokenSource exchange, CancellationToken cancellation)
++        CancellationTokenSource exchange, CancellationToken cancellation, Memory<byte> storage)
+     {
+         bool chunked = upload.Length == null;
+         int remaining = upload.Length ?? limit;
+@@ -24,7 +24,6 @@
+         const int prefix = 8 + 2;
+         const int capacity = block - prefix - 2;
+         int overhead = Limits.ChunkOverhead - "0\r\n\r\n"u8.Length;
+-        var storage = ArrayPool<byte>.Shared.Rent(block);
+         try
+         {
+             while (true)
+@@ -32,7 +31,7 @@
+                 cancellation.ThrowIfCancellationRequested();
+                 int window = SourceWindow(chunked, remaining, chunked ? capacity : block);
+                 if (window == 0) break;
+-                var data = storage.AsMemory(chunked ? prefix : 0, window);
++                var data = storage.Slice(chunked ? prefix : 0, window);
+                 int count = await upload.Source.ReadAsync(data, cancellation);
+                 // Even an uncooperative source can finish after a refusal.
+                 // Join it, but never send its late bytes or a final chunk.
+@@ -44,9 +43,8 @@
+                     if (!chunked) throw new EndOfStreamException("Upload ended before Content-Length");
+                     if (expect && remaining == limit)
+                         throw new InvalidDataException("100-continue requires nonempty content");
+-                    output.Reset();
+-                    output.Append("0\r\n\r\n"u8);
+-                    await transport.WriteAsync(output.Written, cancellation);
++                    "0\r\n\r\n"u8.CopyTo(storage.Span);
++                    await transport.WriteAsync(storage[..5], cancellation);
+                     break;
+                 }
+                 ReadOnlyMemory<byte> frame = data[..count];
+@@ -54,7 +52,8 @@
+                 {
+                     // Bound tiny-chunk overhead like the receiving pump.
+                     // RFC 9112 §7.1.1 and the accounting study in evidence/METADATA.md.
+-                    frame = FrameChunk(storage, count);
++                    int start = FrameChunk(storage.Span, count);
++                    frame = storage[start..(prefix + count + 2)];
+                     overhead -= frame.Length - count;
+                     if (overhead < 0) throw new InvalidDataException("Chunk overhead limit exceeded");
+                 }
+@@ -72,20 +71,16 @@
+             if (!cancellation.IsCancellationRequested) exchange.Cancel();
+             throw;
+         }
+-        finally
++
++        static int FrameChunk(Span<byte> bytes, int count)
+         {
+-            ArrayPool<byte>.Shared.Return(storage, clearArray: true);
+-        }
+-
+-        static ReadOnlyMemory<byte> FrameChunk(byte[] bytes, int count)
+-        {
+-            if (!Utf8Formatter.TryFormat(count, bytes.AsSpan(0, prefix - 2), out int digits, 'x'))
++            if (!Utf8Formatter.TryFormat(count, bytes[..(prefix - 2)], out int digits, 'x'))
+                 throw new InvalidDataException("Chunk size");
+             int start = prefix - 2 - digits;
+-            bytes.AsSpan(0, digits).CopyTo(bytes.AsSpan(start));
+-            "\r\n"u8.CopyTo(bytes.AsSpan(prefix - 2));
+-            "\r\n"u8.CopyTo(bytes.AsSpan(prefix + count));
+-            return bytes.AsMemory(start, digits + count + 4);
++            bytes[..digits].CopyTo(bytes[start..]);
++            "\r\n"u8.CopyTo(bytes[(prefix - 2)..]);
++            "\r\n"u8.CopyTo(bytes[(prefix + count)..]);
++            return start;
+         }
+     }
+ }
