@@ -1,6 +1,8 @@
 # Replaying other servers' wire tests
 
-Other HTTP/1.1 servers keep years of regression cases in their test suites. Many of them send raw bytes to a server and check what comes back. This folder holds those cases as data, and one runner that sends each case to one of our servers and compares the reply with what the upstream test asserts.
+We replayed **585 requests** from Go and nginx-tests against our C#, Blood and Rattle servers. The [results](RESULTS.md) compare each reply with the assertions in the upstream test source. We did not run Go or nginx for this comparison.
+
+Each case links to its upstream source. The [third-party notices](../../THIRD-PARTY-NOTICES.md) identify the revisions, adaptations and licenses.
 
 | Path | What it is |
 |---|---|
@@ -8,14 +10,11 @@ Other HTTP/1.1 servers keep years of regression cases in their test suites. Many
 | [go/cases.json](go/cases.json) | 202 cases from Go's `net/http` tests |
 | [go/extract.py](go/extract.py) | Rebuilds `go/cases.json` from the pinned Go tree |
 | [go/skipped.json](go/skipped.json) | The Go tests we looked at and did not take, with the reason |
+| [nginx/cases.json](nginx/cases.json) | 383 cases from nginx-tests, including 172 adapted copies |
+| [nginx replay guide](nginx/README.md) | How to rebuild the cases and interpret the Perl test helpers |
+| [Go results](go/results/) and [nginx results](nginx/results/) | Per-case observations for each of our three servers |
 
-## Status
-
-The Go cases were read from Go's tests at the pinned commit [e580d345](https://github.com/golang/go/tree/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http). Go's tests were not run.
-
-**The replay had not been run against our servers when this landed.** There are no results here yet. Issue [#75](https://github.com/davidfowl/http11/issues/75) stays open until it has been run and each difference is explained or filed.
-
-What was checked without a server: `--self-test` passes on `go/cases.json`. It checks the schema, that every request decodes, that names are unique and that every permalink names the commit in [sources.lock](../../evidence/sources.lock). It also runs the runner's reply parser, its comparison and its send and receive loop against canned bytes over a local socket pair.
+Without starting a server, `--self-test` checks the schema, request decoding, unique names and source links against [sources.lock](../../evidence/sources.lock). It also exercises the reply parser, comparison and send and receive loop over a local socket pair.
 
 ## Run it
 
@@ -113,7 +112,7 @@ python comparison/replay/go/extract.py
 python comparison/replay/replay.py --self-test comparison/replay/go/cases.json
 ```
 
-`extract.py` only reads files. It takes another path to a Go tree as its argument.
+`extract.py` reads the [pinned Go tree](https://github.com/golang/go/tree/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http) and rewrites `go/cases.json` and `go/skipped.json`. It accepts a path to another Go checkout as its argument.
 
 ## Add a suite
 

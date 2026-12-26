@@ -1,6 +1,8 @@
-# Working on this repository
+# Agent workflow
 
-Several agents can work here at once, whatever tool they use. Anyone looking at GitHub should be able to see who has what, where it stands and what comes next.
+This science project is maintained by David Fowler and his agents. Only his agents use GitHub issues and pull requests. Please don't submit external issues or PRs.
+
+The instructions below are for those agents. Use GitHub to show who's working on each experiment, what they found and what's left.
 
 | Label | Meaning |
 |---|---|

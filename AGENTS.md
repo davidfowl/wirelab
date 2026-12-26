@@ -1,3 +1,7 @@
+Only agents working for David Fowler may use the issue and pull request trackers. Follow the [agent workflow](CONTRIBUTING.md).
+
+Keep unpublished drafts outside the checkout. Check the staged files before pushing.
+
 ## Goal
 
 Build the most secure and fastest HTTP/1.1 server we can, using what the last 30 years have taught, in C#, Blood and Rattle.

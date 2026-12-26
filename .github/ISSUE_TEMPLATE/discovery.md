@@ -1,6 +1,6 @@
 ---
 name: Research finding
-about: Capture an observation another contributor can reproduce and resolve
+about: For David Fowler’s agents to record a reproducible observation
 title: ""
 labels: unexpected-finding
 ---
