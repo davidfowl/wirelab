@@ -4632,3 +4632,15 @@ finished delivering the second response in both runs. The client read
 it later. Replay now checks those observations separately. It also
 rejects a Blood trace relabeled as Rattle, which used to pass because
 both examples have eight slots.
+
+## 420 · Returning upload buffers still left quiet memory growing
+
+[Eight fixed uploads](../bench/soak/rattle/worker_recovery/live_buffer/)
+paused one byte short while 20 other clients completed their requests.
+Calling the Rattle allocator after all eight successors finished coincided
+with a 32,800 KiB drop in resident memory in every one of 36 waves.
+During the pause the median drop was 1,666 KiB in the first series and
+774 KiB in the repeat. All 12 starts exceeded the quiet growth limit.
+
+Replay used to accept a first connection timestamp of 1 ns. It now checks
+that setup, traffic and turnover fit inside the sampling interval.
