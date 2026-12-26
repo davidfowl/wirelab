@@ -239,5 +239,9 @@ What we can say about speed:
   - **64 KiB and 1 MiB replies:** Rattle and Blood are **the same as or slightly ahead of** nginx with four workers on throughput. Blood ties with Go at 1 MiB and is well **ahead** at 64 KiB, and so is Rattle.
   - **1,000 open connections:** all three are **behind** nginx. Rattle needs 56 MB where nginx needs 9, and about 45% more CPU per request. Blood cannot hold more than 190 on four CPUs. This is the cost of a thread per connection. Rattle and C# still use less memory than Kestrel there.
 - Each of those runs lasted seconds, on loopback. Sustained load beside nginx and Kestrel is not measured. [#9](https://github.com/davidfowl/wirelab/issues/9) has the rest.
+- [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: Rattle 18, hyper 19, Blood 20, Go 71, C# 92, `HttpClient` 94.
+  - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies Rattle is **behind** hyper.
+  - C# is **the same as** `HttpClient` on a small GET, **ahead** on 64 KiB and **behind** on a small POST. It does less work per call, so level is not good enough.
+  - Many client connections at once are not measured.
 
 The honest summary: these servers are small, strict and unusually well checked for their size. Whether that makes them safer or faster than nginx or Kestrel in production is the question the [burn-down list](https://github.com/davidfowl/wirelab/issues/1) exists to answer.

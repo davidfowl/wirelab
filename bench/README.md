@@ -30,6 +30,8 @@ These experiments answer different questions. Use the [seven-server comparison](
 
 [Native Rattle writes](rattle) compares three streaming modes before and after batching each chunk. A separate Linux trace counts the sends and timeout updates.
 
+[Our clients beside HttpClient, Go and hyper](clients) measures CPU per request on one connection.
+
 [Client proxy traffic](csharp/forward) compares .NET 11 allocations, CPU time, elapsed time and peak RSS against SocketsHttpHandler.
 
 Start with the [seven-server comparison with one and four clients](servers) and [how we measure CPU, memory and latency](LIBRARY.md). That comparison uses the application libraries. The experiments below use the standalone protocol fixtures.
