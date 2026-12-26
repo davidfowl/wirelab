@@ -1,5 +1,7 @@
 """Reject a runtime owner that differs from the driver label."""
+from contextlib import redirect_stdout
 from functools import partial
+from io import StringIO
 import json
 from unittest.mock import patch
 
@@ -20,20 +22,12 @@ def verify(row, labelled=False):
 def control():
     # Compile the detached owner with the same captured label. Require
     # the actual loopback measurements to catch it through the getter.
-    original = wait.placement.measure
-    observed = []
-
-    def measure(binary, *args):
-        with patch("builtins.print", side_effect=retain):
-            original(binary, *args)
-
-    def retain(line, **kwargs):
-        observed.append(json.loads(line))
-
+    output = StringIO()
     with (patch.object(variant, "YIELD", CAPTURED), variant.candidate(),
           patch.object(wait.registration, "counters", partial(counters, detached=True)),
-          patch.object(wait.placement, "measure", measure)):
+          redirect_stdout(output)):
         wait.placement.capture([("first", "overlap")], True, registration=True)
+    observed = list(map(json.loads, output.getvalue().splitlines()))
     if [row["queued"] for row in observed] != [1, 128]:
         raise ValueError("missing control")
     for row in observed:

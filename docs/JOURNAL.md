@@ -5657,3 +5657,17 @@ median share of tail time in the read after the write return stamp
 was 51.51–51.88%. With one it was 26.63–26.92%. The pre-read stamp
 preceded the send on all 7,200 tail requests. Socket readiness and
 runtime scheduling remain unresolved.
+
+## 490 · Did accepting the first connection sooner help?
+
+[Two .NET startup runs](../tests/server/shutdown/slot_start/front/first_accept/followers/context/timing/)
+compared a captured owner yield with the stored launch task. With 128
+queued requests, the candidate accepted sooner in 34 of 48 comparisons.
+In 33 of those 34 the wait from accept to handler grew. Most of the
+extra time came before session entry. Only four comparisons improved
+the complete front reply, eleven regressed and 33 were unclear.
+
+The independent repeat checked the owner options in the loaded
+assembly. A deliberately detached library kept the console label
+but failed that check. Keep the current gate. [#234](https://github.com/davidfowl/wirelab/issues/234)
+still needs a repeatable improvement or a reviewed startup budget.
