@@ -1,0 +1,54 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -367,6 +367,7 @@
+     // Set once this side has read a request head. A client never sets it.
+     bool servingRequest;
+     HttpField[]? payloadEnd;
++    ReadOnlyMemory<byte> inlineBody;
+
+     void BeginPayload(Mode mode, int size)
+     {
+@@ -943,7 +944,9 @@
+                     token.ThrowIfCancellationRequested();
+                     CheckBodyClock();
+                 }
+-                using var stage = buffer && hasPayload ? new BodyBuffer() : null;
++                bool borrow = mode == Mode.Fixed && length > 0 && length <= end - pos &&
++                    buffer && app is BorrowedApplication;
++                using var stage = buffer && hasPayload && !borrow ? new BodyBuffer() : null;
+                 HttpField[] trailers;
+                 try
+                 {
+@@ -955,6 +958,13 @@
+                         BeginPayload(mode, Math.Max(0, length));
+                         trailers = [];
+                     }
++                    else if (borrow)
++                    {
++                        BeginPayload(mode, length);
++                        inlineBody = input.AsMemory(pos, length);
++                        AdvancePayload(length);
++                        trailers = payloadEnd!;
++                    }
+                     else trailers = await Pump(mode, Math.Max(0, length), stage);
+                 }
+                 catch (EndOfStreamException ex) when (!committed)
+@@ -986,6 +996,7 @@
+             }
+             finally
+             {
++                inlineBody = default;
+                 fields.Clear();
+                 reservation.Release(PendingApplication);
+                 PendingApplication = null;
+--- a/src/csharp/Application.cs
++++ b/src/csharp/Application.cs
+@@ -84,7 +84,7 @@
+                 // Never expose this memory to a callback that can retain it.
+                 phase = ExchangeOutcome.HandlerTimeout;
+                 lifetime.CancelAfter(options.HandlerTimeout);
+-                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? default, endFields)).Response;
++                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? inlineBody, endFields)).Response;
+             }
+             else if (app is BufferedApplication buffered)
+             {
