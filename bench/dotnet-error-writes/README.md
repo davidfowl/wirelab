@@ -26,6 +26,8 @@ The driver also suspends each final write, checks that the caller is waiting and
 
 The [regular transport check](transport/Program.cs) runs without BenchmarkDotNet. For each of the seven rows it also delays an I/O failure and cancels a pending write. Cancellation must reach the transport while the server is still waiting. The stream checks the bytes again before completing with the injected error or cancellation. The caller must observe the failure. The test checks these schedules and does not prove pool ownership for every interleaving.
 
+One [historical mutation](../../evidence/mutation/server-socket-free.csv#L196) increased the 505 length from 18 to 19. It survived the original [socket-free suite](../../evidence/MUTATION.md). Repeating it in the [current writer](../../src/csharp/ResponseBuffer.cs) failed the GET comparison. Omitting the HEAD guard failed the HEAD comparison. The [control runner](run.py) checks the scenario as well as the error. This replays one survivor and leaves the original sweep intact.
+
 ## Where does the proof stop?
 
 The [original reader](https://github.com/davidfowl/http11/blob/12346ae/verification/eof_path.py) looked for Start at IL_11b4, inside the operand of WriteError at IL_11b3 in the [private experiment](https://github.com/davidfowl/http11/tree/fcb431c/bench/dotnet-error-writes/proof). Byte comparisons passed even though that connection to the proof was lost.
@@ -64,6 +66,24 @@ These experiments cover failed and successful one-request connections, including
 
 Rejection took longer in both short comparisons. In the separate process samples, CPU for rejection went from 15.548 to 20.935 µs in the first pair and from 52.134 to 31.827 µs in the second. The unchanged 200 also varied by almost sixfold in elapsed time. Peak working sets spanned 65.35 to 66.78 MiB. These launches shared a host with compilation and proof checks. Two pairs cannot meet the eight-pair investigation protocol or settle [#5](https://github.com/davidfowl/http11/issues/5).
 
+### Did the rejection slowdown repeat?
+
+The [32 fresh processes](results/release/cpu/repeat.jsonl) at [39747ce](https://github.com/davidfowl/http11/commit/39747ce) used the same eight-pair schedule per tier setting as the original repeat. We rebuilt the driver after adding the failure checks, so use [these hashes](results/release/cpu/builds.json) for the repeat. Each cell gives median paired CPU change, median paired elapsed change and pairs slower on both measures. Positive means slower with the shipping writer.
+
+| Exchange | Tiered CPU / elapsed / count | Tiering off CPU / elapsed / count |
+|---|---:|---:|
+| Success | +11.9% / +36.3% / 5 | +91.3% / +71.0% / 5 |
+| Handler | −14.6% / +11.3% / 4 | +3.5% / −21.1% / 3 |
+| Hints | −11.3% / +5.5% / 3 | −4.3% / −1.4% / 3 |
+| Staged | −6.0% / −10.4% / 3 | −45.6% / −49.8% / 1 |
+| Rejection | −39.6% / −31.8% / 0 | +3.5% / −17.4% / 3 |
+| GET 505 | −44.6% / −30.8% / 0 | −39.0% / −33.1% / 2 |
+| HEAD 505 | −61.2% / −64.3% / 3 | −35.9% / −53.7% / 1 |
+
+No row crossed the seven-of-eight threshold. The unchanged success path had the largest apparent slowdown. That makes this a poor basis for estimating small differences or ruling out a regression. Median peak MiB went from 65.11 to 64.40 with tiering and from 70.04 to 69.78 without. With tiering off all seven allocation medians agreed with BenchmarkDotNet. Keep the [short comparisons](results/release) alongside these results.
+
+Reviewer `observer_review` independently recomputed the 28 allocation counts, 14 paired comparisons, working sets and short medians from the raw files and confirmed both schedules.
+
 ## Reproduce
 
 From the repository root on Linux with an available CPU. Source at 709e2c2, driver at b4cb090, repeat runner at 4c2d037. The two captures rebuilt separately. The [first hashes](results/builds.json) and [repeat hashes](results/cpu/builds.json) identify matching drivers within each comparison. SDK 11.0.101, runtime 11.0.1, Lean 4.19.0, AMD EPYC 9V74.
@@ -82,4 +102,4 @@ dotnet run --project "$folder/transport" -c Release
 python "$folder/run.py" --controls --proof
 ```
 
-The final command checks the new call, requires rejection of the old string call and runs three transport controls. The [release proof](../../verification/error_writer) has five additional controls.
+The final command checks the new call, requires rejection of the old string call and runs four transport controls. The [release proof](../../verification/error_writer) has five additional controls.

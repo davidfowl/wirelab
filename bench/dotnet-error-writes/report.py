@@ -95,3 +95,5 @@ if __name__ == "__main__":
         print("Shipping writer against restored string calls")
         if short(folder / "release") != original:
             raise ValueError("recorded allocation counts differ from the private comparison")
+        if len(sys.argv) == 1 or (folder / "release/cpu").is_dir():
+            repeat(folder / "release/cpu")

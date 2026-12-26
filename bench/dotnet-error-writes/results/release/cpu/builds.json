@@ -1,0 +1,10 @@
+{
+  "stock": {
+    "ErrorWrites.dll": "4eabd88f7f7346b27a6f7487d41a531bcdf1197b74528f4a929d2911588b609c",
+    "Http11.dll": "f669e6e9ddfb0114ac35d354b4085ff78e8479bb4cd63bad8d858ae0426abceb"
+  },
+  "utf8": {
+    "ErrorWrites.dll": "4eabd88f7f7346b27a6f7487d41a531bcdf1197b74528f4a929d2911588b609c",
+    "Http11.dll": "2ecf6684d1feeb6be314d2f0fb801e16648a44741daaa25fc57ad099f3f0095f"
+  }
+}
