@@ -1,4 +1,5 @@
 """The application, TCP client and supervisor make different observations."""
+from collections import Counter
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -95,7 +96,8 @@ class ArchiveTests(unittest.TestCase):
                 data = read(SAMPLES / (name + ".jsonl"))
                 self.assertEqual(data["swaps"], 20)
                 self.assertEqual(len(data["attempts"]), total)
-                counts, fresh = inspect(data)
+                results, fresh = inspect(data)
+                counts = Counter(results)
                 self.assertEqual([counts[k] for k in ("answered", "before stop", "during stop",
                                                       "after exit observed")], [answered, before, during, after])
                 self.assertEqual(counts["effect without reply"], 0)
@@ -107,6 +109,23 @@ class ArchiveTests(unittest.TestCase):
                         summary(data)
                 else:
                     summary(data)
+
+    def test_lost_reply_survives_aggregate_failure(self):
+        data = read(SAMPLES / "csharp.jsonl")
+        # Turn one last successful POST on a reused socket into an EOF.
+        last = {a[0]: i for i, a in enumerate(data["attempts"], 1)}
+        number, attempt = next((i, a) for i, a in enumerate(data["attempts"], 1)
+                               if a[-1] and last[a[0]] == i and data["connections"][a[0] - 1][2] < a[1])
+        version = "old" if attempt[-1] == "o" else "new"
+        attempt[-1] = None
+        final = data["rows"][-1]
+        final["post_unanswered"] += 1
+        final[version + "_replies"] -= 1
+        data["missed"].append("handler mismatch")
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaisesRegex(ValueError, "original rollout"):
+            summary(data)
+        self.assertIn(f"Recorded without a reply [{number}]", output.getvalue())
 
     def test_truncated_run(self):
         data = read(SAMPLES / "csharp.jsonl")

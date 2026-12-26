@@ -2,6 +2,11 @@
 
 # Can we replace the server while clients keep sending?
 
+[Per-request records](receipts/) show what happened to 23,488 POST
+attempts across 120 swaps. Every recorded POST had a validated reply.
+Three runs still failed because seven ordinary new connections got no
+first GET reply. The original trials below retained only totals.
+
 [Overlapping .NET processes](overlap/) let the replacement serve a queued
 GET while the previous process finished an admitted POST. Waiting for
 exit first left that POST without a final reply in four deliberately

@@ -14,7 +14,7 @@ decision on each request leaves three questions about a running server.
 | --- | --- | --- |
 | Does every client make progress? | [131,072 scheduled GETs](../bench/occupancy/) matched during short trials with and without stalled readers across three libraries and Kestrel. | At capacity, trace each client's scheduled send, actual send, handler entry, write and final read on the original socket. Count reconnects separately. A fast average can hide a client that never finishes. |
 | Does the process recover? | [Repeated native bursts](../bench/soak/rattle/worker_recovery/long_run/) returned all 32 MiB of upload credit in 96 periods. Three processes still exceeded the memory ceiling. | Measure resident memory, queues, sockets, threads and time to recover after each burst. Retain the first three periods, the full trend and the peak. A budget counter only describes the bytes the listener charged. |
-| Can we change versions under traffic? | [60 queued requests](../bench/rollout/#what-changes-when-the-supervisor-owns-the-port) reached the expected replacement. On reused connections 274 POST attempts got no reply. | Match each attempt to handler entry, application outcome and the client's reply during drain, restart and rollback. A missing reply leaves a retry decision unresolved. |
+| Can we change versions under traffic? | [120 queued checks](../bench/rollout/receipts/) reached the right replacement. Seven of 3,051 ordinary new connections got no first GET reply. Each library had one passing run and one failure. | [#273](https://github.com/davidfowl/wirelab/issues/273) needs to trace each connection through accept, dispatch and close. Repeat on the intended version pair under load. Require a complete first reply and account for each application effect through drain, restart and rollback. |
 
 ## Why each server is still experimental
 
@@ -137,6 +137,21 @@ and 96 Rattle. A missing reply does not tell the client whether the
 operation ran. [#10](https://github.com/davidfowl/wirelab/issues/10)
 needs per-request outcomes through drain, restart and rollback on the
 intended version pair. Never infer retry safety from aggregate counts.
+
+In [six new runs with application records](../bench/rollout/receipts/),
+22,912 POSTs had one record and one validated reply. Another 576
+attempts on reused sockets had neither. We cannot assign outcomes to
+the earlier 274 attempts from these results. A relay showed why this
+matters on both versions of each library. Withhold a request and
+the client sees EOF. Withhold the successful reply and it sees the
+same EOF after the application acted. A real deployment needs evidence
+at its own transaction boundary.
+
+All six runs passed the queued checks. The first Blood and Rattle
+runs missed four and one first GET replies respectively. The C#
+repeat missed two. In all seven cases the client observed connection
+establishment during stop. We still need to locate the loss and
+demonstrate continuous service to ordinary clients.
 
 **What would change the decision?** Name a candidate and deployment.
 Run the [seven gates below](#production-exit-criteria) on its native

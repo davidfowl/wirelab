@@ -112,7 +112,6 @@ def classify(data):
 
 
 def inspect(data):
-    require(data["missed"] == [], "original rollout checks failed")
     swaps, rows = data["swaps"], data["rows"]
     require(positive(swaps) and swaps >= 2 and len(rows) == swaps and
             len(data["processes"]) == swaps + 1, "incomplete swaps")
@@ -133,22 +132,31 @@ def inspect(data):
                 and row["final_stop_result"] == ("Drained" if i == swaps - 1 else ""), "incomplete handover")
         require(row["fresh_unanswered"] >= fresh, "fresh total")
         fresh = row["fresh_unanswered"]
-        require(not any(row[k] for k in ("connect_errors", "wrong_replies",
-                                        "refused_connections")), "wire check failed")
+
     final = rows[-1]
     require(len(data["connections"]) == final["connections"], "connection count")
-    require(all(final[k + "_handlers"] == final[k + "_replies"] for k in ("old", "new")), "handler totals")
     require(fresh == sum(c[2] is None for c in data["connections"]), "unanswered connection count")
     results = classify(data)
     require(len(results) - results.count("answered") == sum(r["post_unanswered"] for r in rows),
             "unanswered total")
-    return Counter(results), fresh
+    return results, fresh
 
 
 def summary(data):
-    outcomes, fresh = inspect(data)
+    results, fresh = inspect(data)
+    outcomes = Counter(results)
     print(data["server"], data["swaps"], "swaps", len(data["attempts"]), "POSTs",
           dict(outcomes), "unanswered first requests", fresh, flush=True)
+    # Surface individual outcomes even if the same loss also broke the old
+    # aggregate checks. All original failures still count against the run.
+    if outcomes["effect without reply"]:
+        print("Recorded without a reply", [i for i, result in enumerate(results, 1)
+                                           if result == "effect without reply"], flush=True)
+    require(data["missed"] == [], "original rollout checks failed")
+    require(not any(row[k] for row in data["rows"] for k in ("connect_errors", "wrong_replies",
+                                                             "refused_connections")), "wire check failed")
+    final = data["rows"][-1]
+    require(all(final[k + "_handlers"] == final[k + "_replies"] for k in ("old", "new")), "handler totals")
     require(fresh == 0, "unanswered first request")
     require(not outcomes["effect without reply"], "application effect without a validated reply")
 

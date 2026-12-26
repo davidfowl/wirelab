@@ -4413,3 +4413,22 @@ wait in 48 of 48 comparisons with an already staged replacement. Only
 19 finished sooner when we included preparation. The two processes
 together showed about 74 MiB of resident memory just before stop.
 Keep that cost visible when choosing how to deploy.
+
+## 408 · How much does a successful readiness check tell us?
+
+All 120 queued requests reached the intended process during replacement
+and rollback. Seven other new connections received no first GET reply.
+Each server passed one run and missed the other. The supervisor knew
+when the client finished connecting but could not say whether a server
+had accepted the socket. [Track that gap separately](https://github.com/davidfowl/wirelab/issues/273).
+
+[Recording each POST](../bench/rollout/receipts/) answered a different
+question. The probes recorded 22,912 IDs and clients validated the
+same IDs exactly once. Another 576 attempts had neither a record nor
+a reply. In a control we withheld one reply and one request. The
+client saw EOF twice. The application recorded one POST.
+
+[Lean](../bench/rollout/receipts/model/) showed what we had to assume
+before equal totals meant anything. Each reply must have the matching
+record and each record a unique attempt. The earlier 274 unanswered
+POSTs have no such evidence. We cannot reconstruct it from a rerun.
