@@ -40,10 +40,30 @@ fields for empty responses and a close on the second reply. This checks
 serialization given a handler's choice. It does not establish when that
 status is appropriate for an application.
 
+### Can the check identify a mistake?
+
+The first check threw from `WriteAsync` when we changed `OK` to `Ok`.
+The server handled the exception as a transport failure and the test
+reported an incomplete pipeline. It could also count a final write before
+checking its bytes. The revised check collects the two empty responses
+outside the timed workload and inspects them after the server returns,
+independently of write boundaries. Both libraries passed again. The
+`--check` command rebuilds two altered candidates. It requires the wrong
+phrase to fail at 200 and a missing space after the status to fail at 201.
+
+The [compiled writer proof](../../../verification/error_writer#what-about-200-ok)
+covers the shipped helper. Running its metadata reader on the temporary
+candidate stopped before Lean. The reader expected a literal at byte
+offset 1 of `Start`. The candidate loads the constant 200 there for a
+branch. The decoder and proof would need updating before adoption.
+A wire test cannot supply that missing connection.
+
 ## What did the CPU samples show?
 
-[One driver and two libraries](results/builds.json) used .NET SDK
-11.0.101, runtime 11.0.1 and two logical processors per .NET process
+The [timed revision](https://github.com/davidfowl/wirelab/tree/ed1ef59/bench/dotnet/status_prefix)
+predates the diagnostic change above. The timed handlers and server
+sources stayed unchanged. [One driver and two libraries](results/builds.json) used .NET SDK
+11.0.101, runtime 11.0.1 and `DOTNET_PROCESSOR_COUNT=2`
 on a shared AMD EPYC 9V74 host. In the saved results `span` means the
 literal. The [process pairs](results/CPU.jsonl) alternated order with
 tiering off and measured 16,384 requests after 4,096 warmups per case.

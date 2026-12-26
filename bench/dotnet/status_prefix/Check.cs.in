@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Text;
 using System.Text;
 using Http11;
@@ -17,18 +18,19 @@ internal static class PrefixChecks
 
         async Task Pair(int first, int last)
         {
-            using var stream = new PairStream(first, last);
+            using var stream = new PairStream();
             int calls = 0;
             await HttpServer.ServeConnectionAsync(stream, options,
                 (_, _) => new ValueTask<HttpResponse>(new HttpResponse(++calls == 1 ? first : last)));
-            if (calls != 2 || !stream.Complete) throw new InvalidDataException("Incomplete pipeline");
+            stream.Check(first, last);
+            if (calls != 2) throw new InvalidDataException("Incomplete pipeline");
         }
     }
 
-    sealed class PairStream(int first, int last) : ProbeStream
+    sealed class PairStream : ProbeStream
     {
-        int offset, replies;
-        public bool Complete => replies == 2 && offset == Requests.Length;
+        int offset;
+        readonly ArrayBufferWriter<byte> output = new();
         static ReadOnlySpan<byte> Requests =>
             "GET /a HTTP/1.1\r\nHost: example.org\r\n\r\nGET /b HTTP/1.1\r\nHost: example.org\r\n\r\n"u8;
 
@@ -44,20 +46,34 @@ internal static class PrefixChecks
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
         {
             token.ThrowIfCancellationRequested();
-            int status = ++replies == 1 ? first : last;
+            output.Write(buffer.Span);
+            return ValueTask.CompletedTask;
+        }
+
+        // A server can treat an exception in WriteAsync as a transport
+        // failure. Inspect both messages after the server returns instead.
+        public void Check(int first, int last)
+        {
+            var rest = Reply(output.WrittenSpan, first, false);
+            if (!Reply(rest, last, true).IsEmpty || offset != Requests.Length)
+                throw new InvalidDataException("Unexpected trailing bytes");
+        }
+
+        static ReadOnlySpan<byte> Reply(ReadOnlySpan<byte> bytes, int status, bool closing)
+        {
             // RFC 9112 §4 requires the space even with an empty reason phrase.
             string reason = status == 200 ? "OK" : "";
             var prefix = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {reason}\r\nDate: ");
-            var bytes = buffer.Span;
             if (!bytes.StartsWith(prefix)) throw new InvalidDataException($"Wrong status prefix for {status}");
             bytes = bytes[prefix.Length..];
             if (!Utf8Parser.TryParse(bytes, out DateTimeOffset _, out int n, 'R') || n != 29)
                 throw new InvalidDataException("Wrong Date");
-            string close = replies == 2 ? "Connection: close\r\n" : "";
+            string close = closing ? "Connection: close\r\n" : "";
             string length = status is 204 or 304 ? "" : "Content-Length: 0\r\n";
-            if (!bytes[n..].SequenceEqual(Encoding.ASCII.GetBytes($"\r\n{close}{length}\r\n")))
+            var fields = Encoding.ASCII.GetBytes($"\r\n{close}{length}\r\n");
+            if (!bytes[n..].StartsWith(fields))
                 throw new InvalidDataException($"Wrong fields for {status}");
-            return ValueTask.CompletedTask;
+            return bytes[(n + fields.Length)..];
         }
     }
 }
