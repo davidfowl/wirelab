@@ -60,7 +60,7 @@ def fresh(port):
             raise ValueError("expected EOF")
 
 
-def burst(row, load, port, pids):
+def burst(row, load, port, pids, *, windows=1):
     size = row["clients"]
     waves = WAVES if size == 100 else 1
     row["before_kib"] = resident(pids)
@@ -78,9 +78,14 @@ def burst(row, load, port, pids):
                 return
             row["setup_ns"] = time.monotonic_ns() - begin
             row["warm_kib"] = resident(pids)
-            clock = Clocks(pids).start()
-            time.sleep(PAUSE_SECONDS)
-            row["quiet"] = clock.stop()
+            readings = []
+            for _ in range(windows):
+                clock = Clocks(pids).start()
+                time.sleep(PAUSE_SECONDS)
+                readings.append(clock.stop())
+            row["quiet"] = readings[0]
+            if windows > 1:
+                row["later"] = readings[1:]
             row["paused_kib"] = resident(pids)
             samples = []
             before = sum(clock() for clock in clocks)

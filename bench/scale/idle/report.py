@@ -45,6 +45,20 @@ def workload(data, size, waves):
     require(any(data["peak_waiters"]) or columns[1] == columns[2], "missing post-write interval")
 
 
+def waves(row):
+    n = row["clients"]
+    first, burst = row["first"], row["burst"]
+    workload(first, n, 1)
+    workload(burst, n, WAVES if n == 100 else 1)
+    require(first["wall_ns"] + sum(burst["wave_ns"][1:]) <= burst["wall_ns"],
+            "first wave exceeds trial")
+    for key in ("peak_waiters", "wave_ns"):
+        require(first[key][0] == burst[key][0], "first wave mismatch")
+
+    for key in ("dispatch_us", "write_us", "exchange_us", "release_us"):
+        require(first[key][-1] <= burst[key][-1], "first wave maximum exceeds whole trial")
+
+
 def check(row):
     n = row["clients"]
     status = row["status"]
@@ -65,11 +79,8 @@ def check(row):
     require(min(row["cpu_ns"], row["setup_ns"]) > 0, "missing time")
     memory = [row[k] for k in ("before_kib", "warm_kib", "paused_kib", "end_kib")]
     memory.extend(row["samples_kib"])
+    waves(row)
     first, burst = row["first"], row["burst"]
-    workload(first, n, 1)
-    workload(burst, n, WAVES if n == 100 else 1)
-    for key in ("peak_waiters", "wave_ns"):
-        require(first[key][0] == burst[key][0], "first wave mismatch")
     if n == 100:
         require(len(row["after"]) == len(RECOVERY), "missing recovery")
         last = 0
@@ -78,8 +89,7 @@ def check(row):
             last = actual
             memory.append(kib)
     else:
-        require(first["wall_ns"] <= burst["wall_ns"] and
-                first == dict(burst, wall_ns=first["wall_ns"]), "single wave mismatch")
+        require(first == dict(burst, wall_ns=first["wall_ns"]), "single wave mismatch")
         triple(row["gap_us"])
         require(row["quiet"]["elapsed_ns"] <= row["shortest_gap_ns"] and
                 round(row["shortest_gap_ns"]/1000, 2) <= row["gap_us"][0],
@@ -125,7 +135,10 @@ def report(rows, rounds, sizes):
             if misses:
                 print(name, misses)
                 failed |= any(kind != "worker limit" for _, kind in misses)
-                continue
+                trials = [row for row in trials if row["status"] == "ok"]
+                if not trials:
+                    continue
+                print("  successful trials only", len(trials), "of", rounds)
             print(name, *(round(median(c), 2) for c in zip(*(metrics(t) for t in trials))))
             if size == 100:
                 empty = [rates(t["empty"]) for t in trials]
@@ -135,7 +148,7 @@ def report(rows, rounds, sizes):
                       "latest sample lag ms", round(max(actual/1e6 - target*1000
                           for seq in tail for target, (actual, _) in zip(RECOVERY, seq)), 2))
             else:
-                print("  longest warm-to-write gap ms", max(t["gap_us"][-1] for t in trials)/1000)
+                print("  longest warm-to-write gap ms", round(max(t["gap_us"][-1] for t in trials)/1000, 2))
     return failed
 
 

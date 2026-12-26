@@ -1,6 +1,7 @@
 import json
 import unittest
 
+from .settle import compare
 from .report import check, read, NS
 from .run import PAUSE_SECONDS, RECOVERY, WAVES, WARMERS
 
@@ -62,8 +63,16 @@ class TestReport(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "first wave mismatch"):
                 check(row)
         row = trial(10000)
-        row["first"]["dispatch_us"] = [.1, .2, .3]
+        row["first"]["dispatch_us"] = [.1, .2, .2]
         with self.assertRaisesRegex(ValueError, "single wave mismatch"):
+            check(row)
+
+    def test_first_wave_must_leave_time_for_later_replies(self):
+        row = trial(100)
+        row["first"]["wall_ns"] = row["burst"]["wall_ns"] - sum(row["burst"]["wave_ns"][1:])
+        check(row)
+        row["first"]["wall_ns"] += 1
+        with self.assertRaisesRegex(ValueError, "first wave exceeds trial"):
             check(row)
 
     def test_reordered_completion_but_no_duplicates(self):
@@ -84,6 +93,15 @@ class TestReport(unittest.TestCase):
         check(row)
         with self.assertRaises(ValueError):
             check(dict(row, status="worker limit"))
+
+    def test_successive_intervals(self):
+        row = trial(100)
+        row["later"] = [clocks(2), clocks(2)]
+        row["quiet"]["cpu_ns"] = 20_000_000
+        self.assertEqual(compare(row), [10., 0., 0.])
+        row["later"].pop()
+        with self.assertRaisesRegex(ValueError, "missing window"):
+            compare(row)
 
     def test_unsupported_counts_as_a_row(self):
         row = dict(round=1, server="Blood", clients=1000, status="worker limit")
