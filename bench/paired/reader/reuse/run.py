@@ -48,7 +48,8 @@ def build(work, pooled):
     app.mkdir(parents=True)
     shutil.copy(HERE / "Driver.cs.in", app / "Program.cs")
     shutil.copy(HERE.parents[1] / "Paired.csproj", app)
-    subprocess.run(["dotnet", "build", "-c", "Release", f"-p:PathMap={work}=/src", "-v:q"],
+    subprocess.run(["dotnet", "build", "-c", "Release", "-p:AllowUnsafeBlocks=false",
+                    f"-p:PathMap={work}=/src", "-v:q"],
                    cwd=app, check=True, timeout=180)
     return app / "bin/Release/net11.0/Paired.dll"
 

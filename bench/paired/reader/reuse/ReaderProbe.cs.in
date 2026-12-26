@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
@@ -7,11 +8,16 @@ using System.Threading.Tasks;
 // Inspect the private .NET 11 backing field before GetResult can recycle it.
 public static class ReaderProbe
 {
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_obj")]
-    static extern ref object? Backing(ref ValueTask task);
+    // Read a boxed copy only in the diagnostic build. Fail on runtime layout
+    // changes rather than classifying an unknown representation as inline.
+    static class Backing<T> where T : struct
+    {
+        static readonly FieldInfo field = typeof(T).GetField("_obj", BindingFlags.NonPublic | BindingFlags.Instance)
+            is { FieldType: var type } info && type == typeof(object)
+            ? info : throw new MissingFieldException(typeof(T).FullName, "_obj");
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_obj")]
-    static extern ref object? Backing(ref ValueTask<ReadOnlyMemory<byte>> task);
+        public static object? Read(T task) => field.GetValue(task);
+    }
 
     internal readonly record struct Ticket(int Caller, int Index);
 
@@ -80,11 +86,11 @@ public static class ReaderProbe
     static readonly Counts heads = new("RequestLine");
 
     internal static Pending Fill(ValueTask operation) =>
-        new(operation.GetAwaiter(), fills.Begin(Backing(ref operation)));
+        new(operation.GetAwaiter(), fills.Begin(Backing<ValueTask>.Read(operation)));
     internal static Read Line(ValueTask<ReadOnlyMemory<byte>> operation) =>
-        new(operation.GetAwaiter(), lines, lines.Begin(Backing(ref operation)));
+        new(operation.GetAwaiter(), lines, lines.Begin(Backing<ValueTask<ReadOnlyMemory<byte>>>.Read(operation)));
     internal static Read Head(ValueTask<ReadOnlyMemory<byte>> operation) =>
-        new(operation.GetAwaiter(), heads, heads.Begin(Backing(ref operation)));
+        new(operation.GetAwaiter(), heads, heads.Begin(Backing<ValueTask<ReadOnlyMemory<byte>>>.Read(operation)));
 
     // Count actual registrations. An operation may acquire a box and then
     // finish before this caller tests IsCompleted.
