@@ -1,0 +1,48 @@
+using Http11;
+using System.Net;
+using System.Net.Sockets;
+
+Identity.Mode = args.Single();
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+using var stop = new CancellationTokenSource();
+using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+listener.Listen(Identity.Count);
+var options = new ServerOptions { MaxConnections = Identity.Count, MaxConnectionsPerAddress = Identity.Count };
+int calls = 0;
+RequestHandler handle = (_, _) =>
+{
+    Interlocked.Increment(ref calls);
+    return new(new HttpResponse(200, "ok"u8.ToArray()));
+};
+var serving = HttpServer.ListenGracefullyAsync(listener, options, handle, stop.Token);
+for (int round = 0; round < 2; round++)
+{
+    bool serve = round == 0 || Identity.Mode == "normal";
+    await Task.WhenAll(Enumerable.Range(0, Identity.Count).Select(_ => Request(serve)));
+}
+stop.Cancel();
+if (await serving.WaitAsync(deadline.Token) != ShutdownResult.Drained ||
+    calls != (Identity.Mode == "normal" ? 2 : 1) * Identity.Count)
+    throw new InvalidDataException("unexpected listener result");
+Identity.Verify();
+Console.WriteLine($"{Identity.Mode} verified across two waves of {Identity.Count} connections");
+
+async Task Request(bool serve)
+{
+    using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+    await socket.ConnectAsync(listener.LocalEndPoint!, deadline.Token);
+    using var stream = new NetworkStream(socket);
+    if (serve)
+    {
+        await stream.WriteAsync("GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8.ToArray(), deadline.Token);
+        byte[] prefix = "HTTP/1.1 200 OK\r\nDate: "u8.ToArray();
+        byte[] suffix = "\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok"u8.ToArray();
+        byte[] wire = new byte[prefix.Length + 29 + suffix.Length];
+        await stream.ReadExactlyAsync(wire, deadline.Token);
+        if (!wire.AsSpan().StartsWith(prefix) || !wire.AsSpan().EndsWith(suffix))
+            throw new InvalidDataException("unexpected response");
+    }
+    if (await stream.ReadAsync(new byte[1], deadline.Token) != 0)
+        throw new InvalidDataException("unexpected data");
+}

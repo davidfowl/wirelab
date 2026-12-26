@@ -127,3 +127,45 @@ class Placement(TestCase):
             self.assertEqual(direction(14, a, b), "earlier")
             for control in (7, 10, 13):
                 self.assertEqual(direction(control, a, b), "unclear")
+
+
+class Registration(TestCase):
+    def test_cost_before_publication(self):
+        from .registration import samples
+        groups = list(samples(rows("registration")))
+        for row, times in groups:
+            expected = 38032 if row["arm"] == "async" else 32912
+            self.assertEqual({t["bytes"] for t in times}, {expected})
+        outcomes = {}
+        for q, reader, key, counts in compare(groups):
+            self.assertEqual(sum(counts.values()), 6)
+            if q == 128 and key in ("front", "reply", "last", "registration_ns"):
+                total = outcomes.setdefault(key, [0, 0, 0])
+                for i, label in enumerate(("later", "earlier", "unclear")):
+                    total[i] += counts[label]
+        self.assertEqual(outcomes, {
+            "registration_ns": [1, 2, 9], "front": [2, 3, 7],
+            "reply": [0, 4, 8], "last": [3, 5, 4],
+        })
+
+    def test_registration_brackets(self):
+        from .registration import samples
+        data = rows("registration")
+        for ns, size in [(0, 1), (1, -1), (1, 1 << 40), (1 << 40, 1)]:
+            data[0]["registration"][0] = [ns, size]
+            with self.subTest(ns=ns, size=size), self.assertRaises(ValueError):
+                list(samples(data))
+        data = rows("registration")
+        data[0]["registration"].pop()
+        with self.assertRaises(ValueError):
+            list(samples(data))
+
+    def test_sizes_without_clients(self):
+        from .registration import savings
+        data = rows("scale")
+        self.assertEqual(savings(data), dict.fromkeys((1, 2, 3, 8, 32, 128, 512), 40))
+        with self.assertRaises(ValueError):
+            savings(data[:-1])
+        data[3]["slots"] = 3
+        with self.assertRaises(ValueError):
+            savings(data)

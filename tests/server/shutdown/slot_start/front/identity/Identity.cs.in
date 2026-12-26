@@ -1,0 +1,65 @@
+// Test-only. Associate each accepted socket with its owner before Serve
+// receives either argument. A consistent but rotated pair must fail too.
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+
+public static class Identity
+{
+    public const int Count = 4;
+    public static string Mode = "normal";
+    static readonly IdleSlots.Slot[] slots = new IdleSlots.Slot[Count];
+    static readonly ConcurrentDictionary<Socket, int> owners = new();
+    static readonly int[] visits = new int[Count], releases = new int[Count];
+    static readonly TaskCompletionSource[] full =
+        [new(TaskCreationOptions.RunContinuationsAsynchronously), new(TaskCreationOptions.RunContinuationsAsynchronously)];
+    static readonly int[] entered = new int[2];
+    static int badIndex, badSlot;
+
+    internal static void Register(int index, IdleSlots.Slot slot) => slots[index] = slot;
+
+    internal static void Accept(int index, Socket peer)
+    {
+        if (!owners.TryAdd(peer, index)) throw new InvalidDataException("duplicate socket");
+        visits[index]++;
+    }
+
+    internal static bool Alter(int index) => Mode != "normal" && visits[index] == 2;
+    internal static int Index(int index) => Mode == "slot" ? index : (index + 1) % Count;
+    internal static IdleSlots.Slot Slot(int index, IdleSlots.Slot slot) =>
+        Mode == "index" ? slot : slots[(index + 1) % Count];
+
+    internal static async Task<bool> Enter(Socket peer, int index, IdleSlots.Slot slot)
+    {
+        int owner = owners[peer], round = visits[owner] - 1;
+        bool correctIndex = index == owner;
+        bool correctSlot = ReferenceEquals(slot, slots[owner]);
+        if (!correctIndex) Interlocked.Increment(ref badIndex);
+        if (!correctSlot) Interlocked.Increment(ref badSlot);
+
+        // Each worker holds its socket until every worker is present.
+        if (Interlocked.Increment(ref entered[round]) == Count) full[round].SetResult();
+        await full[round].Task;
+        return correctIndex && correctSlot;
+    }
+
+    internal static void Release(int index, IdleSlots.Slot slot, Socket peer)
+    {
+        if (owners[peer] != index || slots[index] != slot || slot.Peer != peer)
+            throw new InvalidDataException("wrong release");
+        releases[index]++;
+    }
+
+    public static void Verify()
+    {
+        if (badIndex != (Mode is "index" or "pair" ? Count : 0) ||
+            badSlot != (Mode is "slot" or "pair" ? Count : 0))
+            throw new InvalidDataException("wrong mismatch counts");
+        for (int i = 0; i < Count; i++)
+            if (visits[i] != 2 || releases[i] != (Mode == "normal" ? 2 : 1))
+                throw new InvalidDataException("wrong reuse counts");
+    }
+}
