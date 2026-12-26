@@ -12,10 +12,12 @@ SLOTS = run.BUDGET // run.LARGEST
 
 
 class Fixed(run.Traffic):
+    upload_size = run.LARGEST
+
     async def reserve(self, peer):
         await peer.open()
         peer.writer.write(b"POST /sum HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\n"
-                          b"Content-Length: %d\r\n\r\n" % run.LARGEST)
+                          b"Content-Length: %d\r\n\r\n" % self.upload_size)
         if (await peer.head())[0] != 100:
             raise AssertionError("missing upload grant")
 

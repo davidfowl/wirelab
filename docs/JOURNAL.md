@@ -4729,3 +4729,32 @@ The first attempt ran three comparisons at once and nearly tripled
 the CPU per request, so we threw it away. The second hinted at 19%
 more CPU with 1,000 connections, but two copies of the same setup
 differed by 11%. Ten quieter rounds put the difference at 2%.
+
+## 428 · Rattle missed recovery even with 4 KiB uploads
+
+[Two matched captures](../bench/soak/rattle/worker_recovery/live_buffer/body_size/)
+changed the size of eight paused uploads on one native diagnostic build.
+All 12 small-body starts exceeded the 10% quiet RSS limit. With cleanup
+after the replies, all four large-body starts missed too. The other eight
+large-body starts kept about 36 MiB resident after the first period.
+Their relative increases were smaller even with similar absolute growth.
+
+All 7,776 counted replies passed. Large bodies are unnecessary for this
+miss. The three periods leave the cause and longer-term behavior open.
+
+## 429 · Keeping a connection costs somebody else time
+
+In the [Blood admission experiment](../tests/server/admission/handover/window/),
+a 700 ms wait after progress kept all eight controlled reuses. When
+nobody returned, the next queued client waited 753–858 ms. Our current
+listener took 147–159 ms but lost all eight reuses. The earlier
+one-second experiment missed every queued deadline.
+
+The candidate passed 66 launches. Lean showed why the remaining
+150 ms for scheduling delays and service matters after two poll
+allowances. Native Blood agreed on 72 clock inputs and failed when
+we changed the comparison at equality.
+
+We kept the candidate out of the library. It used more CPU per reply
+in four crowded pairs with competition. In six later groups it never
+beat both baseline processes. Measure identical amounts of work next.
