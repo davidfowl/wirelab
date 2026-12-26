@@ -238,6 +238,32 @@ if (args is ["allow",var path]) {
     return;
 }
 
+// #283. The current extractors model compiler-generated state machines.
+// Keep raw runtime IL on a separate, explicitly requested diagnostic path.
+static bool IsAsyncSelector(string name) => name is
+    "RequestOnce" or "RequestLine" or "ReadRequestAsync" or "SendAsync" or
+    "ProduceAsync" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or
+    "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync";
+
+bool diagnostic = args is ["--async-body", ..];
+if (diagnostic)
+{
+    if (args.Length != 3 || !(IsAsyncSelector(args[1]) || args[1] is "Session" or "Head" or "AcceptSwitch"))
+    {
+        Console.Error.WriteLine("Expected --async-body <supported async method> <assembly>.");
+        Environment.ExitCode = 2;
+        return;
+    }
+    args = args[1] switch
+    {
+        "Session" => [args[2]],
+        "Head" => ["ordinary", args[2]],
+        "AcceptSwitch" => ["switch", args[2]],
+        _ => args[1..]
+    };
+}
+MethodInfo? declarationMethod = null;
+bool runtimeAsync = false;
 bool forward = args is ["forward", _];
 bool upgradeFields = args is ["upgrade-fields" or "upgrade-token" or "upgrade-connection", _];
 bool fixtureHeader=args is ["fixture-header",_];
@@ -249,7 +275,8 @@ bool ordinary=args is ["ordinary",_];
 bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
 bool separators = args is ["RequestSeparators" or "ParseRequestLine", _];
-bool dispatch=args is ["PrepareSwitch" or "OpenTunnelToAsync" or "RequestOnce" or "RequestLine" or "ReadRequestAsync" or "SendAsync" or "ProduceAsync" or "ReadFailed" or "Exchange" or "Receive" or "Duplex" or "Send" or "Upload" or "ReadClientReplyAsync" or "PipelineAsync" or "SwitchAsync" or "HandoffAsync" or "DisposeAsync",_];
+bool dispatch = args.Length == 2 && (IsAsyncSelector(args[0]) ||
+    args[0] is "PrepareSwitch" or "OpenTunnelToAsync" or "ReadFailed" or "DisposeAsync");
 var asm=Assembly.LoadFile(Path.GetFullPath(separators || forward || upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 Dictionary<MemberInfo, string>? chunkCalls = null;
@@ -373,12 +400,43 @@ if (separators) {
         "SendAsync" or "ProduceAsync" => asm.GetType("Http11.HttpResponseBody", true)!,
         _ => wire
     };
-    var session=owner.GetMethod(sessionName,visibility)!;
-    var machine=session.GetCustomAttribute<AsyncStateMachineAttribute>()!.StateMachineType;
-    method=machine.GetInterfaceMap(typeof(IAsyncStateMachine)).TargetMethods.Single(m=>m.Name.EndsWith("MoveNext"));
+    var session = owner.GetMethod(sessionName, visibility | BindingFlags.DeclaredOnly);
+    if (session is null)
+    {
+        Console.Error.WriteLine($"Missing async method {owner}.{sessionName}.");
+        Environment.ExitCode = 2;
+        return;
+    }
+    declarationMethod = session;
+    runtimeAsync = (session.GetMethodImplementationFlags() & MethodImplAttributes.Async) != 0;
+    var machine = session.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType;
+    if (runtimeAsync == (machine is not null))
+    {
+        Console.Error.WriteLine($"Missing or ambiguous async metadata for {owner}.{sessionName}.");
+        Environment.ExitCode = 2;
+        return;
+    }
+    if (runtimeAsync && !diagnostic)
+    {
+        Console.Error.WriteLine($"{owner}.{sessionName} uses runtime async. The proof extractor requires MoveNext. " +
+            $"Use --async-body {sessionName} <assembly> for diagnostic IL only.");
+        Environment.ExitCode = 2;
+        return;
+    }
+    if (machine is null) method = session;
+    else
+    {
+        if (machine.Module != session.Module || machine.DeclaringType != owner)
+            throw new InvalidDataException("Unexpected async state machine owner");
+        var map = machine.GetInterfaceMap(typeof(IAsyncStateMachine));
+        method = map.TargetMethods[Array.FindIndex(map.InterfaceMethods,
+            m => m.Name == nameof(IAsyncStateMachine.MoveNext))];
+        if (method.DeclaringType != machine)
+            throw new InvalidDataException("Unexpected MoveNext implementation");
+    }
 }
-var body=method.GetMethodBody()!;
-var bytes=body.GetILAsByteArray()!;
+var body=method.GetMethodBody() ?? throw new InvalidDataException("Missing method body");
+var bytes=body.GetILAsByteArray() ?? throw new InvalidDataException("Missing method IL");
 var ops=typeof(OpCodes).GetFields(BindingFlags.Static|BindingFlags.Public)
     .Select(f=>(OpCode)f.GetValue(null)!).ToDictionary(o=>o.Value);
 var rows=new List<object>();
@@ -476,6 +534,20 @@ var roots=new List<int> {0};
 foreach(var clause in body.ExceptionHandlingClauses) {
     roots.Add(clause.HandlerOffset);
     if(clause.Flags==ExceptionHandlingClauseOptions.Filter) roots.Add(clause.FilterOffset);
+}
+if (diagnostic)
+{
+    var source = declarationMethod ?? throw new InvalidDataException("Expected an async declaration");
+    Console.WriteLine(JsonSerializer.Serialize(new {
+        layout = runtimeAsync ? "runtime" : "state-machine",
+        module = source.Module.ModuleVersionId,
+        declaration = new { owner = source.DeclaringType!.FullName, name = source.Name,
+                            token = source.MetadataToken, flags = (int)source.GetMethodImplementationFlags() },
+        body = new { owner = method.DeclaringType!.FullName, name = method.Name, token = method.MetadataToken,
+                     bytes = Convert.ToHexString(bytes), rows, roots,
+                     locals = body.LocalVariables.Select(v => v.LocalType.FullName) }
+    }));
+    return;
 }
 if (forward) {
     var select = wire.GetMethod("SelectAuthority", BindingFlags.Public | BindingFlags.Static)!;
