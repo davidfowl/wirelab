@@ -3378,3 +3378,18 @@ A retirement timestamp alone missed a selection made too early. Replay
 now checks both timestamps. The original pressure failure and separate
 busy-client losses have no worker traces. Keep them in the
 [integration record](../tests/server/admission/blood_recheck/integration.md).
+
+## 320 · A client's pause starts after verification
+
+[Blood busy-client runs](../tests/server/admission/blood_busy) lost
+three of 2,624 whole GETs at the point of attempt. Another 60 never
+started. All 2,624 split GETs completed. Both traced losses followed
+a worker retirement. In one, the worker had already waited 132.684 ms
+when the client verified its previous reply. Its 74.739 ms pause began
+there.
+
+The ordinary loss has no worker events. Lean checked that a retirement
+before the next attempt could fit if the server began waiting within
+4.864146 ms of the earlier attempt. The trace cannot say whether it did.
+The progress check still fails. All eighteen launches, including the
+two deliberate pauses, retain the original observations.
