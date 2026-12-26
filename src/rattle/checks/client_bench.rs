@@ -1,4 +1,4 @@
-// One connection through our Rattle client. See README.md for the protocol with run.py.
+// One connection through our Rattle client. See bench/clients/README.md for the protocol with run.py.
 use http11::{ClientConnection, ClientOptions, ClientRequest};
 use std::io::{self, BufRead};
 use std::net::TcpStream;

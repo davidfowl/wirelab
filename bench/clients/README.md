@@ -25,7 +25,8 @@ From this folder, with the tools from `env.sh`:
 (cd hyper && cargo build --release)
 (cd blood && blood build -o client)
 dotnet build csharp -c Release
-RATTLE_BENCH=/path/to/rattle python run.py --csv results.csv
+(cd ../../src/rattle && bazel build :client_bench)
+python run.py --csv results.csv
 ```
 
-Build [rattle.rs](rattle.rs) against the `http11` library. A build with `rustc` says nothing about native Rattle.
+The Rattle client is [client_bench.rs](../../src/rattle/checks/client_bench.rs). Set `RATTLE_BENCH` to time another build of it. A `rustc` build says nothing about native Rattle.

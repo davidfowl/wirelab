@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 NET = ["dotnet", str(HERE / "csharp/bin/Release/net11.0/Clients.dll")]
 CLIENTS = {
     "C#": [*NET, "wirelab"], "HttpClient": [*NET, "httpclient"], "Blood": [str(HERE / "blood/client")],
-    "Rattle": [os.environ.get("RATTLE_BENCH", str(HERE / "rattle"))],
+    "Rattle": [os.environ.get("RATTLE_BENCH", str(HERE.parents[1] / "src/rattle/bazel-bin/client_bench"))],
     "Go net/http": [str(HERE / "go/client")], "hyper": [str(HERE / "hyper/target/release/hyper-client")],
 }
 CASES = {"small": 40000, "large": 10000, "trailer": 40000, "post": 40000}
