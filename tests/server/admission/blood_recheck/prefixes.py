@@ -37,10 +37,13 @@ def replay(lines):
             n = row["received"]
             if type(n) is not int or not 1 <= n <= cut or (short and n != 1):
                 raise ValueError("invalid prefix read")
+            # The second idle age starts after the client receives the
+            # selection notice and sends the prefix. It must fit wholly
+            # within the remaining client interval on this loopback host.
             if (any(type(row[k]) is not int for k in
                     ("idle_ns", "second_idle_ns", "waiter_ns", "selection_ns")) or
                     min(row["idle_ns"], row["second_idle_ns"]) < IDLE_MS * 1_000_000 or
-                    not 0 <= row["selection_ns"] <= row["waiter_ns"]):
+                    not 0 <= row["selection_ns"] <= row["waiter_ns"] - row["second_idle_ns"]):
                 raise ValueError("invalid idle or admission times")
             waits.append(row["waiter_ns"])
         print("short" if short else "ordinary", len(waits), "prefixes, waiter ms",
