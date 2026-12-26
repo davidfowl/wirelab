@@ -17,7 +17,7 @@ def ordered(*times):
     return all(0 < a <= b for a, b in pairwise(times))
 
 
-def verify_start(start, attempt, samples, waves, uploads, gets, probes):
+def verify_start(start, attempt, samples, waves, uploads, gets, probes, *, size=run.LARGEST):
     build = ORDER[start]
     require((attempt["start"], attempt["work"], attempt["build"]) == (start, WORK, build),
             "start identity")
@@ -39,15 +39,16 @@ def verify_start(start, attempt, samples, waves, uploads, gets, probes):
             require((w["work"], w["build"], w["period"], w["wave"]) == (WORK, build, period, wave),
                     "wave order")
             require((w["grants"], w["count"], w["markers"], w["size"], w["echoes"]) ==
-                    (SLOTS, SLOTS, SLOTS, run.LARGEST, run.STEADY) and w["polls"] > 0, "coverage")
-            require((w["free_before"], w["free_after"]) == (0, run.BUDGET), "ledger")
+                    (SLOTS, SLOTS, SLOTS, size, run.STEADY) and w["polls"] > 0, "coverage")
+            require((w["free_before"], w["free_after"]) ==
+                    (run.BUDGET - SLOTS * size, run.BUDGET), "ledger")
             require((w["idle"], w["hits"]) == (-1, -1) and w["same"] == SLOTS + run.STEADY + 1
                     and w["stable"] == run.STEADY + 1 and w["replaced"] == (SLOTS if wave else 0),
                     "socket turnover")
             for expected, probe in enumerate((free, live)):
                 require((probe["period"], probe["wave"], probe["live"]) == (period, wave, expected),
                         "probe order")
-                check_probe(probe, build, bool(expected))
+                check_probe(probe, build, bool(expected), size)
                 require(0 < probe["port"] < 65536 and fixed.setdefault("probe", probe["port"]) ==
                         probe["port"], "control socket")
             require(previous <= w["begin"] and ordered(
@@ -90,7 +91,7 @@ def verify_start(start, attempt, samples, waves, uploads, gets, probes):
     return result
 
 
-def summarize(folder):
+def summarize(folder, *, size=run.LARGEST):
     attempts = list(read(folder, "attempts.csv"))
     require(len(attempts) == len(ORDER), "missing start")
     digest = attempts[0]["sha256"]
@@ -102,7 +103,7 @@ def summarize(folder):
     results = []
     for i, attempt in enumerate(attempts):
         parts = [[r for r in rows if r["start"] == i] for rows in tables]
-        results.append(verify_start(i, attempt, *parts))
+        results.append(verify_start(i, attempt, *parts, size=size))
     return results, tables[-1]
 
 

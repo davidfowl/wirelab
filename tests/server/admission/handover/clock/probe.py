@@ -51,7 +51,7 @@ def instrument_idle(source):
     return source + TRACE
 
 
-def build(work: Path, root: Path, *, trial=False) -> Path:
+def prepare(work: Path, root: Path):
     app = work / HELLO
     lib = work / "src/blood"
     for dest in (app, lib):
@@ -60,6 +60,10 @@ def build(work: Path, root: Path, *, trial=False) -> Path:
             shutil.copy(file, dest)
     (work / "workspace.blood").write_text(f'Workspace {{ members: ["src/blood", "{HELLO}"] }}\n')
 
+
+def instrument(work: Path, *, trial=False):
+    app = work / HELLO
+    lib = work / "src/blood"
     # Use the example's existing getpeername provider, still with no
     # per-address cap. The remote port identifies a single loopback client.
     path = app / "main.blood"
@@ -101,8 +105,18 @@ def build(work: Path, root: Path, *, trial=False) -> Path:
     path.write_text(change(source, "                    finish_write(until, flush)?",
                            """                    finish_write(until, flush)?
                     sample(std.sys.Clock.now(), index, "reply", if req.close { 1 } else { 0 })"""))
+
+
+def compile_example(work: Path) -> Path:
+    app = work / HELLO
     subprocess.run(["blood", "build", "-o", "probe"], cwd=app, check=True, timeout=300)
     return app / "probe"
+
+
+def build(work: Path, root: Path, *, trial=False) -> Path:
+    prepare(work, root)
+    instrument(work, trial=trial)
+    return compile_example(work)
 
 
 if __name__ == "__main__":

@@ -55,6 +55,19 @@ parser in the original comparison used normalized decimal slices. The Blood
 package owns its [decimal reader](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/http/http.blood#L489-L503).
 Neither executable has an end-to-end length proof.
 
+## Native Blood request length
+
+The [Blood comparison](../bench/representations/length/bounded/) reads a
+single decimal directly from the trimmed field. Its [loop check](../bench/representations/length/bounded/loop.py)
+matches the instructions and register operands of one optimized x86-64
+consumer and extracts the digit and accumulator constants. Given one
+loaded byte and an accumulator in range, [Lean](../bench/representations/length/bounded/Loop.lean)
+checks the modeled update against `Decimal.step` and the bound even on
+the path where the CPU computes and discards a candidate. The check
+trusts the disassembler and the instruction model. It excludes the
+caller, branch destinations outside the loop, memory access and the
+final HTTP status. The server tests exercise those paths separately.
+
 ## Measured local behavior
 
 This table records an earlier adapter comparison. It has no revision label.

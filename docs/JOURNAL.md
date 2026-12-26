@@ -4729,3 +4729,85 @@ The first attempt ran three comparisons at once and nearly tripled
 the CPU per request, so we threw it away. The second hinted at 19%
 more CPU with 1,000 connections, but two copies of the same setup
 differed by 11%. Ten quieter rounds put the difference at 2%.
+
+## 428 · Rattle missed recovery even with 4 KiB uploads
+
+[Two matched captures](../bench/soak/rattle/worker_recovery/live_buffer/body_size/)
+changed the size of eight paused uploads on one native diagnostic build.
+All 12 small-body starts exceeded the 10% quiet RSS limit. With cleanup
+after the replies, all four large-body starts missed too. The other eight
+large-body starts kept about 36 MiB resident after the first period.
+Their relative increases were smaller even with similar absolute growth.
+
+All 7,776 counted replies passed. Large bodies are unnecessary for this
+miss. The three periods leave the cause and longer-term behavior open.
+
+## 429 · Keeping a connection costs somebody else time
+
+In the [Blood admission experiment](../tests/server/admission/handover/window/),
+a 700 ms wait after progress kept all eight controlled reuses. When
+nobody returned, the next queued client waited 753–858 ms. Our current
+listener took 147–159 ms but lost all eight reuses. The earlier
+one-second experiment missed every queued deadline.
+
+The candidate passed 66 launches. Lean showed why the remaining
+150 ms for scheduling delays and service matters after two poll
+allowances. Native Blood agreed on 72 clock inputs and failed when
+we changed the comparison at equality.
+
+We kept the candidate out of the library. It used more CPU per reply
+in four crowded pairs with competition. In six later groups it never
+beat both baseline processes. Measure identical amounts of work next.
+
+## 430 · Equal work did not settle the Blood CPU question
+
+[All 36 launches](../tests/server/admission/handover/window/#does-it-still-cost-more-for-exactly-640-replies)
+delivered 640 verified replies each. The 700 ms candidate used 10.9%
+less CPU in the median comparison without a competitor and 22.4% more
+with one. Two launches of the current binary differed by 32.2% and
+14.3% respectively. The comparison counts actual reconnects. A close
+announced on the last reply never causes one. Keep the current listener
+while we separate worker decisions from run-to-run variation.
+
+## 431 · When does the write finish?
+
+In [two .NET shutdown runs](../tests/server/shutdown/mixed_clock/decision/affinity/completion/)
+the longest gap between the final check and application observation
+was 80.7 ms. Buffer reset accounted for 78.5 ms of elapsed time. In
+the next stop, 53.8 of 57.3 ms passed before reset began. Neither
+measurement tells us how long the thread spent on CPU.
+
+All 16 stops passed. Holding the writer after it released its buffer
+let cleanup start before the public task completed. The reader saw
+the original unexpected report even though the write later succeeded.
+Lean bounds when publication was possible. TLC shows why a producer
+waiting for the buffer may resume before the writer leaves its lock.
+We still lack a trace of the original failure under compiler load.
+
+## 432 · A different idle threshold rarely changed eligibility
+
+[Lean replay of eight crowded Blood launches](../tests/server/admission/handover/window/attribution/)
+found 19 eligibility differences in 6,482 checks. One became a first
+selection. None led to the final read. The returning-client controls
+still caught both expected retirements with the shorter wait.
+
+We ran 100 more processes with worker logging off. All 64,000 replies
+passed. With a competing job the two separate builds went from +13.9%
+server CPU to −6.3% in reverse order. Changing the wait on one executable
+moved the median less than the variation between identical baselines.
+The traces cannot explain the CPU cost of another process. The longer
+queue wait remains a reason to keep this change experimental.
+
+## 433 · A head start for the worker seldom reached the client
+
+[Deferring the other 127 workers](../tests/server/shutdown/slot_start/front/first_accept/followers/)
+let the first .NET worker resume before the broadcast in 530 of 600
+full-queue launches. Only 165 complete replies arrived by then. Across
+24 comparisons the first reply improved three times, regressed eight
+times and stayed within the control spread thirteen times.
+
+The experimental continuation also escaped the simulator's queue.
+Two runs failed the accept capacity check. Returning to the captured
+context passed all 1,000 schedules. A separate stop control gave every
+follower the wrong decision and still returned the expected public
+result. Checking each decision caught it. Keep the shipping gate.

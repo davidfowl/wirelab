@@ -1,0 +1,16 @@
+build,case,checksum,allocations,bytes
+before,over,414,2.0,296.0
+before,padded,3,0.0,0.0
+before,selected,4,2.0,296.0
+before,short,3,0.0,0.0
+before,syntax,401,2.0,296.0
+decimal,over,414,2.0,296.0
+decimal,padded,3,0.0,0.0
+decimal,selected,4,2.0,296.0
+decimal,short,3,0.0,0.0
+decimal,syntax,401,2.0,296.0
+trial,over,413,0.0,0.0
+trial,padded,3,0.0,0.0
+trial,selected,4,2.0,296.0
+trial,short,3,0.0,0.0
+trial,syntax,400,0.0,0.0

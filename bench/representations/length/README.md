@@ -9,7 +9,10 @@ Compare the same consumer on public main `cdbdca5` and the reader changes in
 `578731c`. No endpoint declaration changed. The C# measurements below
 describe that first byte reader. [The later C# comparison](decimal/)
 measures the guarded implementation merged in `0429345`, including
-selected fields and controlled endpoint calls.
+selected fields and controlled endpoint calls. The Blood measurements
+also describe the first version. [The later Blood comparison](bounded/)
+measures the reader merged in `64cd7ae`, which validates before optional
+capture and retains the separate list scan only at the field ceiling.
 
 * C# used to decode the length even when no handler selected it. Parse the
   bytes before the next read. When the application needs text, parse that

@@ -110,6 +110,38 @@ test "request length preserves the field and checks syntax past the limit" {
     assert req.sized && req.length == 0
 }
 
+priv fn check_length_head(peer: std.os.Fd, prior: u64, value: str, status: u16) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let rx = std.bytes.Bytes.new()
+    rx.push_str("POST / HTTP/1.1\r\nHost: example.org\r\n")
+    for _i in 1..prior { rx.push_str("X: x\r\n") }
+    rx.push_str("Content-Length: ")
+    rx.push_str(value)
+    rx.push_str("\r\n\r\nGET")
+    let policy = Buffered { protocol: "", selection: .Some(HeaderSelection { name: "Content-Length" }) }
+    let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert (read_fields(mut policy, peer, mut rx, mut msg, false, 0, .None) ?? 500) == status
+    if status == 0 {
+        assert msg.sized && msg.length == 0 && std.bytes.eq(rx.view_of(), b"GET")
+        assert msg.request.headers.len() == 1 && std.bytes.eq(msg.request.headers[0].value.view_of(), b"000")
+    } else {
+        assert !msg.sized && msg.request.headers.len() == 0
+        assert std.bytes.eq(rx.view_of(), b"\r\nGET")
+    }
+}
+
+test "request length rejects before capture and preserves the field ceiling order" {
+    provide { std.sys.Host } {
+        let peer = std.os.from_raw(-1)
+        defer { let _ = std.os.into_raw(move peer) }
+        check_length_head(peer, 1, "16777217", 413)
+        check_length_head(peer, 1, "18446744073709551616x", 400)
+        check_length_head(peer, MAX_FIELDS-1, "000", 0)
+        check_length_head(peer, MAX_FIELDS-1, "5,5", 400)
+        check_length_head(peer, MAX_FIELDS, "5,5", 400)
+        check_length_head(peer, MAX_FIELDS, "000", 431)
+    }
+}
+
 test "reply length can describe metadata beyond the request body cap" {
     let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
     let digits = std.bytes.Bytes.new()
