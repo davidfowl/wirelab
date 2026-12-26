@@ -15,6 +15,22 @@ from verification.pipeline_caller import blood_caller, cil_caller
 from verification.outbound import csharp, translate_clauses
 
 
+PIPELINE = re.compile(
+    r"^define \w+ fastcc void @blood\$wire_wire\.ClientConnection\.pipeline_[a-f0-9]+\$[a-f0-9]+\(.*?^}",
+    re.M | re.S)
+
+
+def change_queue(match):
+    # Change the actual second operand in each checked caller. Register numbers
+    # shift when the compiler changes unrelated code earlier in the loop.
+    body = match[0]
+    more, = re.findall(r"call fastcc i8 @blood\$wire_wire\.pipeline_action\$[a-f0-9]+\(i1 %r_\d+, i1 (%r_\d+),", body)
+    comparison = f"  {more} = icmp ult i64 "
+    if body.count(comparison) != 1:
+        raise ValueError("Expected one queue comparison in the Blood caller")
+    return body.replace(comparison, f"  {more} = icmp ule i64 ")
+
+
 def blood(modules):
     symbol, copies = definitions(modules, "pipeline_action")
     values = {}
@@ -27,9 +43,7 @@ def blood(modules):
         hint = " inlinehint" if (body[1] == "available_externally" and
                                  body[0].partition("\n")[0].endswith(" inlinehint #0 {")) else ""
         compare("pipeline_action", body, dict(values, HINT=hint))
-    callers = [body for text in modules.values() for body in re.findall(
-        r"^define \w+ fastcc void @blood\$wire_wire\.ClientConnection\.pipeline_[a-f0-9]+\$[a-f0-9]+\(.*?^}",
-        text, re.M | re.S)]
+    callers = [body for text in modules.values() for body in PIPELINE.findall(text)]
     call = "call fastcc i8 @blood$wire_wire.pipeline_action$" + symbol + "("
     if not callers or any(body.count(call) != 1 for body in callers):
         raise ValueError("Expected one decision per emitted pipeline")
@@ -95,9 +109,7 @@ def check(work):
         compile_lean(work, "ClientPipelineNative", reject)
 
     run(source, modules, code)
-    shift = "|".join(rf"%r_{140 + n} = icmp ult i64 %r_{137 + n}, %r_{139 + n}\b" for n in range(40))
-    wrong_queue = {path: re.sub(shift, lambda line: line[0].replace("ult", "ule"), text)
-                   for path, text in modules.items()}
+    wrong_queue = {path: PIPELINE.sub(change_queue, text) for path, text in modules.items()}
     try:
         blood(wrong_queue)
     except ValueError as error:
