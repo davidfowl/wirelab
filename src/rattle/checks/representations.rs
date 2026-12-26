@@ -211,3 +211,64 @@ fn skipped_lines_count_toward_the_same_limit() {
         assert!(wire.starts_with(format!("HTTP/1.1 {status} ").as_bytes()));
     }
 }
+
+#[test]
+fn path_selection_is_checked_before_serving() {
+    use http11::HeaderSelection;
+    for path in ["", "*", "echo", "/echo?q", "/echo#fragment", "/a b", "/%", "/%00"] {
+        assert!(HeaderSelection::none().for_path(path, &[]).is_err());
+    }
+    let long = format!("/{}", "a".repeat(8192));
+    assert!(HeaderSelection::none().for_path(&long, &[]).is_err());
+    assert!(HeaderSelection::none().for_path("/a", &["x", "X"]).is_err());
+    let plan = HeaderSelection::none().for_path("/a", &["x"]).unwrap();
+    assert!(plan.for_path("/a", &["y"]).is_err());
+}
+
+#[test]
+fn path_selection_is_per_message_and_replaces_the_fallback() {
+    let plan = http11::HeaderSelection::new(&["X-Default"]).unwrap()
+        .for_path("/b", &["X-B"]).unwrap()
+        .for_path("/a", &["X-A", "X-Missing", "Host"]).unwrap()
+        .for_path("/", &[]).unwrap();
+    let targets = ["http://a.test/a?q", "/b", "/A", "/a/", "/%61", "/?a", "/a"];
+    let mut input = String::new();
+    for target in targets {
+        input.push_str(&format!("GET {target} HTTP/1.1\r\nHost: test\r\nX-A: one\r\nX-B: two\r\nx-a: three\r\nX-Default: d\r\n\r\n"));
+    }
+    let mut wire = Vec::new();
+    let mut seen = 0;
+    server().serve_transport_selected(Peer { input: input.as_bytes(), wire: &mut wire }, &plan, |req| {
+        match seen {
+            0 | 6 => {
+                assert_eq!(req.path(), "/a");
+                assert!(req.values("X-B").is_err());
+                assert!(req.values("X-Default").is_err());
+                assert!(req.values("X-Missing").unwrap().next().is_none());
+                let host = if seen == 0 { "a.test" } else { "test" };
+                assert!(req.values("host").unwrap().eq([host.as_bytes()]));
+                assert!(req.values("X-A").unwrap().eq([&b"one"[..], &b"three"[..]]));
+                assert_eq!(req.into_selected().len(), 3);
+            }
+            1 => {
+                assert_eq!(req.path(), "/b");
+                assert!(req.values("X-A").is_err());
+                assert!(req.values("X-Default").is_err());
+                assert_eq!(req.into_selected(), [("x-b".into(), b"two".to_vec())]);
+            }
+            2..=4 => {
+                assert!(req.values("X-A").is_err());
+                assert_eq!(req.into_selected(), [("x-default".into(), b"d".to_vec())]);
+            }
+            5 => {
+                assert_eq!(req.path(), "/");
+                assert!(req.values("X-Default").is_err());
+                assert!(req.into_selected().is_empty());
+            }
+            _ => panic!(),
+        }
+        seen += 1;
+        Response::static_text(200, "ok")
+    }).unwrap();
+    assert_eq!(seen, targets.len());
+}

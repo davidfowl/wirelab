@@ -178,6 +178,10 @@ sealed partial class Wire
     internal static bool ValidHeaderName(string? name) => !string.IsNullOrEmpty(name) &&
         name.Length < Limits.LineBytes && !name.AsSpan().ContainsAnyExcept(TokenChars);
 
+    internal static bool ValidProjectionPath(string? path) => !string.IsNullOrEmpty(path) &&
+        path.Length <= Limits.LineBytes - "X  HTTP/1.1".Length && path[0] == '/' &&
+        !path.Contains('?') && Component(path, true);
+
     // These names must reach the protocol switch even when not selected.
     static string? ProtocolName(ReadOnlySpan<byte> name) => name.Length switch
     {
@@ -694,6 +698,7 @@ sealed partial class Wire
                 string? host = null;
                 bool close = !Quota.AllowReuse(used) || used + 1 >= options.MaxRequests || legacy;
                 var app = createApplication();
+                if (app.Paths is { } paths && paths.TryGetValue(path, out var matched)) app = matched;
                 var expectations = new Expectations();
                 used = Quota.Debit(used);
                 bool capture = app.CaptureHeaders;

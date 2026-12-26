@@ -181,6 +181,7 @@ priv fn read_fields<P: RequestPolicy>(mut policy: P, peer: std.os.Fd, mut rx: st
         }
         let err = start_line(policy, buf.view_of(), mut req)
         if err != 0 { return err }
+        RequestPolicy.select_path(mut policy, req.request)
         if legacy {
             if req.connect { return 400 }
             req.close = true

@@ -34,6 +34,11 @@ priv struct ProjectionTest {}
 
 impl ProjectedHandler for ProjectionTest {
     fn handle(_app: ProjectionTest, req: ProjectedRequest, mut res: Response) {
+        if req.selected.name is .Some(name) {
+            if name == "X-A" { res.text = "a" }
+            if name == "X-B" { res.text = "b" }
+            if name == "X-C" { res.text = "c" }
+        }
         if req.selected.len() == 2 && req.selected.value(0).len == 0 &&
             std.bytes.eq(req.selected.value(1), b"two") &&
             std.bytes.eq(req.authority, b"example.org") && req.trailers.len == 1 {
@@ -113,4 +118,49 @@ test "message projection borrows an identical path and keeps absolute form autho
     one_authority(mut absolute.request)
     let values = SelectedValues { fields: absolute.request.headers.view_of() }
     assert values.len() == 1 && std.bytes.eq(values.value(0), b"example.org")
+}
+
+test "message path projection checks the whole registration before listening" {
+    assert project_paths(ProjectionTest {}, [PathHeader { path: "a", header: "X-A" }]) is .None
+    assert project_paths(ProjectionTest {}, [PathHeader { path: "/a?q", header: "X-A" }]) is .None
+    assert project_paths(ProjectionTest {}, [PathHeader { path: "/a", header: "bad name" }]) is .None
+    assert project_paths(ProjectionTest {}, [
+        PathHeader { path: "/a", header: "X-A" }, PathHeader { path: "/a", header: "X-B" },
+    ]) is .None
+}
+
+test "message path projection chooses a fresh name for every pipelined head" {
+    provide { std.sys.Host } {
+        let .Some(app) = project_paths(ProjectionTest {}, [
+            PathHeader { path: "/a", header: "X-A" }, PathHeader { path: "/b", header: "X-B" },
+            PathHeader { path: "/c", header: "X-C" },
+        ]) else { assert false; return }
+        let selection = Handler.projection(app)
+        let rx = std.bytes.Bytes.new()
+        for target in ["/a?q", "http://example.org/b", "/A", "/a/b", "/%61", "/a", "/c"] {
+            rx.push_str("GET ")
+            rx.push_str(target)
+            rx.push_str(" HTTP/1.1\r\nHost: example.org\r\nX-A:\r\nx-b: next\r\nx-a: two\r\n\r\n")
+        }
+        // Complete heads are already in rx. No socket reads are required.
+        let peer = std.os.from_raw(-1)
+        defer { let _ = std.os.into_raw(move peer) }
+        for i in 0..7 {
+            let policy = Buffered { protocol: "", selection }
+            let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+            assert (read_fields(mut policy, peer, mut rx, mut msg, false, 0, .None) ?? 500) == 0
+            let res = Response {}
+            Handler.handle_selected(app, msg.request, policy.selection, mut res)
+            let values = SelectedValues { fields: msg.request.headers.view_of() }
+            if i == 0 || i == 5 {
+                assert res.text == "a"
+                assert values.len() == 2 && values.value(0).len == 0 && std.bytes.eq(values.value(1), b"two")
+            } else if i == 1 {
+                assert res.text == "b"
+                assert values.len() == 1 && std.bytes.eq(values.value(0), b"next")
+            } else if i == 6 { assert values.len() == 0 && res.text == "c" }
+            else { assert values.len() == 0 && res.text == "" }
+        }
+        assert rx.len() == 0
+    }
 }

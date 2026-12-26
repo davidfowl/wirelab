@@ -55,6 +55,7 @@ priv enum FieldCapture { Skip, Value, Full }
 
 priv trait RequestPolicy {
     fn offer(policy: Self) -> view str;
+    fn select_path(mut _policy: Self, _req: Request) {}
     fn keep(_policy: Self, _name: [u8]) -> FieldCapture { .Full }
     fn option(policy: Self, name: [u8], mut req: Incoming);
     fn target(policy: Self, method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16;
@@ -69,6 +70,17 @@ priv struct Buffered {
 
 impl RequestPolicy for Buffered {
     fn offer(policy: Self) -> view str { policy.protocol }
+    fn select_path(mut policy: Self, req: Request) {
+        if policy.selection is .Some(plan) && plan.paths is .Some(paths) && paths.len() != 0 {
+            let path = projected_path(req)
+            for i in 0..paths.len() {
+                if std.bytes.eq(path, paths[i].path) {
+                    policy.selection = .Some(HeaderSelection { name: paths[i].header })
+                    return
+                }
+            }
+        }
+    }
     fn keep(policy: Self, name: [u8]) -> FieldCapture {
         if policy.selection is .Some(key) {
             if key.name.len != name.len || !same(name, key.name) { return .Skip }
