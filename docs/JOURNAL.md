@@ -3003,7 +3003,7 @@ silence interval and contradictory times for the same observation.
 
 ## 294 · Can a proof see through a property getter?
 
-The [private UTF-8 writer](../bench/dotnet-error-writes/proof) calls a
+The [private UTF-8 writer](https://github.com/davidfowl/http11/tree/fcb431c/bench/dotnet-error-writes/proof) calls a
 getter to recover an explicit rejection status. At cccfbbc a reviewer
 changed that getter to add one. All three Lean modules still passed.
 The server returned 418 instead of 417 on a fresh connection and after
@@ -3141,3 +3141,39 @@ An unrelated busy-client run at 3478cda lost follow-up 39 on client 13 after
 a 629.42 ms pause. The .NET repeat completed with a longest pause of
 102.21 ms. Neither run locates a worker decision. Native Rattle checks
 still await the compiler.
+
+## 303 · What had to change before we could ship the byte writer?
+
+A staged 200 can still turn into a 500. The [writer](../src/csharp/ResponseBuffer.cs)
+must discard the staged bytes first. Once the stream has a slice it must
+keep those bytes intact until the write finishes, even after cancellation.
+The [transport check](../bench/dotnet-error-writes/transport) holds each of
+seven replies across success, cancellation and I/O failure. We also replayed
+a change from 18 to 19 in the 505 length that survived the old socket-free
+tests. The new GET check caught it.
+
+The [Release reader](../verification/error_writer) now follows the actual
+status getter and both completion paths for the awaited rejection write.
+It caught a discarded task before Lean ran. The checked instructions leave
+pool ownership and stream semantics as assumptions. The 505 and application
+call sites still rely on transport tests.
+
+[BenchmarkDotNet](../bench/dotnet-error-writes#did-the-savings-survive-promotion)
+reproduced 504–592 fewer managed bytes per error. Rejection took longer
+in both short comparisons. Across eight fresh pairs it was slower on
+both CPU and elapsed time zero times with tiering and three times without.
+Even the unchanged success path moved substantially on this shared host.
+We shipped for allocation savings. The small-response CPU question stays open.
+
+## 304 · Does a smaller path allocation justify a change?
+
+One [absolute URI](../bench/dotnet/absolute) cost 888 managed bytes per
+GET. Keeping the path and query together as a span until the final
+substring reduced that to 824. Retained requests kept their original
+target, authority, path and query across a yield and a successor.
+
+CPU and elapsed medians increased for all four inputs. Even the three
+origin-form workloads with identical allocations used the new slicing
+code. They cannot tell us how much of the timing difference came from
+the shared host. We kept this change in the experiment. A useful next
+comparison keeps the original queryless path and repeats one binary.

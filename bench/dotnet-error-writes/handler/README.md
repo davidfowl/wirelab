@@ -2,7 +2,7 @@
 
 # Does the handler slowdown repeat?
 
-**The allocation saving repeated. The earlier CPU result changed direction.** A handler throws before committing a response. The public server serializes an empty 500 via strings. The [private build](../ErrorWriter.cs.in) writes UTF-8 directly into the connection buffer. Both [check the response](../Exchange.cs) on every operation.
+**The allocation saving repeated. The earlier CPU result changed direction.** A handler throws before committing a response. At the time of this measurement the public server serialized an empty 500 via strings. The [private build](https://github.com/davidfowl/http11/blob/728b2b9/bench/dotnet-error-writes/ErrorWriter.cs.in) wrote UTF-8 directly into the connection buffer. After [#176](https://github.com/davidfowl/http11/issues/176), the same driver uses the shipping byte writer and reconstructs the old calls for the stock comparison. Both [check the response](../Exchange.cs) on every operation.
 
 The [earlier run](../README.md#measurements) found the private handler slower on both CPU and elapsed time in six of eight tiered pairs. Median paired changes were +38.3% and +45.0%. Here the corresponding count was three. The old and new samples use different drivers. Keep both results.
 
@@ -62,4 +62,4 @@ DOTNET_PROCESSOR_COUNT=2 taskset -c 2 python capture.py "$out/results"
 python compare.py "$out/results"
 ```
 
-At 412c7c2 reviewer `err_lifetime` replayed all four tests and recomputed the paired results with exact rational arithmetic from a fresh archive. That checks the published numbers. A fresh machine can give different timings. The workload includes exception handling and byte validation on one in-memory exchange per connection. Socket throughput, persistent connections, tail latency and the original [small-response comparison](https://github.com/davidfowl/http11/issues/5) remain separate questions. The [writer proof](../proof) still covers a private build.
+At 412c7c2 reviewer `err_lifetime` replayed all four tests and recomputed the paired results with exact rational arithmetic from a fresh archive. That checks the published numbers. A fresh machine can give different timings. The workload includes exception handling and byte validation on one in-memory exchange per connection. Socket throughput, persistent connections, tail latency and the original [small-response comparison](https://github.com/davidfowl/http11/issues/5) remain separate questions. See the [writer proof](../../../verification/error_writer) for the current connection to the shipped code.

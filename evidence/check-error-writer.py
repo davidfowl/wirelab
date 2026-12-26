@@ -1,4 +1,4 @@
-"""Check only the disposable WriteError variant. The shipping decoder stays unchanged."""
+"""Check the shipping Release assemblies and five independently rebuilt controls."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -9,26 +9,19 @@ import subprocess
 import sys
 import tempfile
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
-sys.path[:0] = [str(HERE.parent), str(ROOT)]
-import check_eof
-import session
-import variant
-import wire
-from verification import head_path
+ROOT = Path(__file__).resolve().parents[1]
+HERE = ROOT / "verification/error_writer"
+sys.path.insert(0, str(ROOT))
+from verification import eof_path, head_path
+from verification.error_writer import wire
 
-# Change only the tail of the outer instruction pattern in a temporary
-# copy. Keep the stock filters, status selection and cut theorem.
-TEXT_CALL = "[23,40] ++ start ++ [114] ++ empty ++ [40] ++ concat ++ [40] ++ write"
-BYTE_CALL = "[40] ++ write"
 CHANGES = {
     "status": ("Server.cs", "WriteError(ex is Rejection r ? r.Status : 400)",
                "WriteError(ex is Rejection r ? r.Status : 401)", "EOFIL.recognizes"),
     "getter": ("Server.cs", "int Status => status;", "int Status => status + 1;", "WriterIL.getter"),
-    "close": ("Http11/ErrorWriter.cs", "Start(status, close: true)", "Start(status, close: false)",
+    "close": ("ResponseBuffer.cs", "Start(status, close: true)", "Start(status, close: false)",
               "WriterIL.closes"),
-    "length": ("Http11/ErrorWriter.cs", "Content-Length: 0", "Content-Length: 1", "WriterIL.emptyLength"),
+    "length": ("ResponseBuffer.cs", "Content-Length: 0", "Content-Length: 1", "WriterIL.emptyLength"),
     "discard": ("Server.cs", "await WriteError(", "_ = WriteError(", None),
 }
 
@@ -55,11 +48,11 @@ def lean(work, module, failure=None):
     raise ValueError(output)
 
 
-def verify(work, inspector, reader, dll, change):
+def verify(work, reader, dll, change):
     work.mkdir()
     print(change, dll.name, hashlib.sha256(dll.read_bytes()).hexdigest(), flush=True)
     try:
-        session.extract(inspector, dll, work / "EOFBytes.lean")
+        eof_path.extract(dll, work / "EOFBytes.lean")
     except ValueError as error:
         if change != "discard" or str(error) != "unexpected WriteError await":
             raise
@@ -67,13 +60,11 @@ def verify(work, inspector, reader, dll, change):
         return
     if change == "discard":
         raise ValueError("accepted a discarded write")
-    head_path.extract(inspector, dll, work / "HeadBytes.lean")
+    head_path.extract(eof_path.INSPECT, dll, work / "HeadBytes.lean")
     with (work / "WriterBytes.lean").open("x") as output:
         subprocess.run(["dotnet", reader, dll], stdout=output, check=True, timeout=60)
-    shutil.copy(ROOT / "lean/EOFIL.lean", work)
-    variant.replace(work / "EOFIL.lean", TEXT_CALL, BYTE_CALL)
-    shutil.copy(ROOT / "lean/HeadEOF.lean", work)
-    shutil.copy(HERE / "WriterIL.lean", work)
+    for module in ("EOFIL", "HeadEOF", "WriterIL"):
+        shutil.copy(ROOT / "lean" / (module + ".lean"), work)
     for module in ("EOFBytes", "HeadBytes", "WriterBytes", "EOFIL", "HeadEOF", "WriterIL"):
         witness = CHANGES[change][3] if change in CHANGES else None
         if witness and witness.startswith(module + "."):
@@ -85,37 +76,37 @@ def verify(work, inspector, reader, dll, change):
     print(dll.name, "passed EOFIL, HeadEOF and WriterIL", flush=True)
 
 
-def case(tmp, inspector, reader, change):
-    lib = variant.prepare(tmp / change, True)
-    src = lib.parent
-    # The fixture normally excludes Http11/**. Both projects compile the
-    # same file, including any deliberately changed bytes in this copy.
-    variant.replace(src / "Direct.csproj", "</Project>",
-                    '<ItemGroup><Compile Include="Http11/ErrorWriter.cs" /></ItemGroup>\n</Project>')
+def case(tmp, reader, change):
+    src = ROOT / "src/csharp"
     if change in CHANGES:
+        src = shutil.copytree(src, tmp / change, ignore=shutil.ignore_patterns("bin", "obj"))
         path, old, new, _ = CHANGES[change]
-        variant.replace(src / path, old, new)
+        file = src / path
+        original = file.read_text()
+        if original.count(old) != 1:
+            raise ValueError(f"expected one {old!r} in {path}")
+        file.write_text(original.replace(old, new))
     direct = build(src, "Direct")
-    verify(tmp / f"{change}-Direct", inspector, reader, direct, change)
+    verify(tmp / f"{change}-Direct", reader, direct, change)
     if change != "discard":
         wire.check(direct, change)
     if change == "baseline":
-        verify(tmp / "library", inspector, reader, build(lib, "Http11"), change)
+        verify(tmp / "library", reader, build(src / "Http11", "Http11"), change)
 
 
 def run(tmp, jobs):
-    inspector = check_eof.inspector(tmp)
-    project = tmp / "reader"
-    project.mkdir()
-    for file in ("Reader.cs", "Reader.csproj"):
-        shutil.copy(HERE / file, project)
+    shutil.copy(ROOT / "global.json", tmp)
+    ignore = shutil.ignore_patterns("bin", "obj")
+    inspector = shutil.copytree(ROOT / "verification/inspect", tmp / "inspect", ignore=ignore)
+    eof_path.INSPECT = build(inspector, "Inspect")
+    project = shutil.copytree(HERE, tmp / "reader", ignore=ignore)
     reader = build(project, "Reader")
     for module in ("Chunks", "Writes", "ChunkStream"):
         shutil.copy(ROOT / "lean" / f"{module}.lean", tmp)
         lean(tmp, module)
-    case(tmp, inspector, reader, "baseline")
+    case(tmp, reader, "baseline")
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        tasks = [pool.submit(case, tmp, inspector, reader, change) for change in CHANGES]
+        tasks = [pool.submit(case, tmp, reader, change) for change in CHANGES]
         for task in tasks:
             task.result()
 
