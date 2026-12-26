@@ -26,6 +26,11 @@ client was due to send. In the two candidate losses the margins were
 [Raw worker events](trace.jsonl.gz) and [runs without worker logging](silent.jsonl)
 retain the target, actual attempt, eventual result and tenth reply separately.
 
+[Following the original sockets](identity/) explains how a later
+handover can change the result. With the same 550 ms return target,
+delaying client nine by 200 ms changed candidate success from 0/8 to
+8/8. Both earlier misses remain part of this experiment.
+
 ## Which clock controls retirement?
 
 [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5)

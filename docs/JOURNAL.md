@@ -4841,7 +4841,22 @@ alone predicted the changes poorly. The measurements cannot assign
 resident pages to a worker. Keep the cold limits and measure stacks and
 allocator mappings separately.
 
-## 436 · Returning memory made the relative growth check harder to pass
+## 436 · Two clients start their clocks at different times
+
+[Following the sockets](../tests/server/admission/handover/window/gap/identity/)
+connected 35 idle retirements and 13 announced replies to the next
+occupant. One 550 ms return succeeded after a late handover. We held
+the return target fixed and delayed client nine by 200 ms. The Blood
+candidate went from 0/8 to 8/8. The current rule stayed at 0/8. All
+96 queued clients met the one-second target.
+
+The independent replay accepted handler entry before the client could
+send. TLC showed why using send completion as the lower bound would
+also be wrong. Replay now uses the client timestamp before the send
+call and tests both event orders. How long a client can count on an
+idle connection remains an open policy decision.
+
+## 437 · Returning memory made the relative growth check harder to pass
 
 [Two short native Rattle runs](../bench/soak/rattle/worker_recovery/live_buffer/body_size/workers/maps/)
 matched a prediction of 2,052 KiB more virtual space per worker that

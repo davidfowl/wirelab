@@ -80,6 +80,8 @@ python -B -m unittest tests.server.admission.handover.clock.test_check tests.ser
 python -B -m unittest tests.server.admission.handover.window.test_window
 python -B -m unittest tests.server.admission.handover.window.attribution.test_trace tests.server.admission.handover.window.attribution.test_report
 python -B -m unittest tests.server.admission.handover.window.gap.test_gap
+python -B -m unittest tests.server.admission.handover.window.gap.identity.test_streams tests.server.admission.handover.window.gap.identity.test_replay
+python -B -m tests.server.admission.handover.window.gap.identity.model.check
 lean tests/server/admission/recheck/Recheck.lean
 python -m unittest tests.server.admission.recheck.test_replay
 python -u -m tests.server.admission.recheck.model
