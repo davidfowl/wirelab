@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 from unittest.mock import patch
 
+from .......contended import TICK_MS
 from .. import replay as stop
 from ..replay import SECOND, ordered, require
 from .capture import FIELDS, HERE, MODES
@@ -21,17 +22,26 @@ def timing(row):
             w["transport"], w["returning"], e["disposed"], e["closed"], e["released"], h["listener"])
     # Only the forwarding callback belongs to this connection. A separate
     # observation on the host token does not locate entry to lifetime.Cancel.
-    ordered(start + 950_000_000, e["entered"])
+    # This diagnostic registers the observer last on the same deadline
+    # token. Its synchronous callback samples both writers before the
+    # earlier registration for the still-live paused connection runs.
+    ordered(row["clock"]["arm"] + SECOND - TICK_MS * 1_000_000, row["clock"]["callback"])
+    ordered(start + 950_000_000, row["clock"]["callback"], row["decision"]["start"],
+            row["decision"]["end"], row["third"]["start"], row["third"]["end"], e["entered"])
     ordered(e["cancel"], e["returned"], h["dumped"])
     ordered(w["returning"], w["observed"], w["printing"], w["printed"], h["joined"])
     require((w["sent"], w["cancelled"], w["written"]) == (0, 1, 0), "paused transport outcome")
+    require("received" not in row and all(row[name][key] == 0
+            for name in ("decision", "third") for key in ("released", "acknowledged", "receipt")),
+            "unexpected lease control")
     mode = row["stop_delay"]
     require(mode in MODES, "unknown exit control")
     if mode == "forward":
         require(e["entered"] <= deadline < e["cancel"] and
                 e["cancel"] - e["entered"] >= 1_200_000_000, "late forwarding")
     elif mode == "slot":
-        require(max(e["closed"], e["returned"], row["lines"][3][1]) <= deadline < e["released"]
+        require(max(e["closed"], w["printed"], e["returned"], row["lines"][3][1]) <= deadline
+                < e["released"]
                 and e["released"] - e["closed"] >= 1_200_000_000, "late slot release")
     marks = (start, e["cancel"], w["transport"], e["disposed"], e["closed"], e["released"], h["listener"])
     late = [max(0, b - max(deadline, a)) for a, b in zip(marks, marks[1:])]
