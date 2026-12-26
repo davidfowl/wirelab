@@ -3765,3 +3765,11 @@ Merging the upload rate from [#101](https://github.com/davidfowl/wirelab/issues/
 [Two connections in the same scan](../tests/server/admission/selection_history/) both reached follow-up 36 at an idle age of 168 ticks. Client 88 saw EOF. Client 125 verified the reply after the worker rechecked the socket. Across three captures we found 28 pairs with matching poll, scan tick, idle age and follow-up number but opposite outcomes. Lean checks that no function of those four inputs can predict both. Some pairs share clients.
 
 Our replay initially stopped on three successful GETs. Each client paused for less than 50 ms while the server measured at least 104 idle ticks. One client had yet to verify the preceding reply when the server scanned. We now keep the three short pauses alongside the original summary. All 60 EOFs remain visible. The server can use idle age to decide which connections to consider, but it still has to account for what the workers read after a claim.
+
+## 353 · When does polling sooner cost time?
+
+[One earlier poll after a successful claim](../tests/server/admission/short_poll/) spared 60 idle peers across four isolated arrivals. In the fresh burst runs median reply verification took 129 ms with the change and 57 ms on stock. We observed 16 positive polls per burst with the short watcher and one with stock.
+
+The simpler two-slot case surprised us. If the first retirement clears in time for the 110 ms poll, the second client gets in 90 ms sooner. Miss that poll by one tick and the watcher waits another 100 ms, admitting at 210 instead of 200. Lean proves this reversal repeats for any number of pending polls under exact timers. The scripted listeners matched all 18 measured boundary cases.
+
+We kept the shipping listener unchanged. A busy client on the experimental build attempted its next GET 0.410 ms after receive shutdown. The shorter timer had yet to run. Changing the next poll cannot rescue a connection lost on the first claim.
