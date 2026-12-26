@@ -4954,3 +4954,18 @@ After close and collection, 2.22 MiB of managed data remained in the
 ordinary build. Proportional process memory was still 71.65 MiB. A
 release needs a recovery deadline and a process budget. Counting live
 objects alone would miss most of what the machine still holds.
+
+## 443 · How long do we need the bytes?
+
+[The C# ownership trials](../bench/representations/ownership/) compared
+two ways to lend a complete fixed body to a synchronous endpoint.
+Keeping the slice on the connection cost 16 bytes even on a split body.
+Passing it directly to dispatch avoided that cost. A 4 KiB echo then
+allocated 528 bytes instead of 4,768 in the synchronous probe.
+
+On the client, consuming a status line as bytes and transferring the final
+trailer array saved 80 bytes on a small fixed response. Reusing a cleared
+request head for upload reduced outstanding byte rentals from 24 to
+16 KiB while allocation stayed flat. The CPU comparison reversed between
+runs. Keep the trials separate from the library until we measure suspended
+operations and mixed traffic and check the compiled contracts.

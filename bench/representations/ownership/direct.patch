@@ -1,0 +1,65 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -943,7 +943,9 @@
+                     token.ThrowIfCancellationRequested();
+                     CheckBodyClock();
+                 }
+-                using var stage = buffer && hasPayload ? new BodyBuffer() : null;
++                bool borrow = mode == Mode.Fixed && length > 0 && length <= end - pos &&
++                    buffer && app is BorrowedApplication;
++                using var stage = buffer && hasPayload && !borrow ? new BodyBuffer() : null;
+                 HttpField[] trailers;
+                 try
+                 {
+@@ -955,6 +957,12 @@
+                         BeginPayload(mode, Math.Max(0, length));
+                         trailers = [];
+                     }
++                    else if (borrow)
++                    {
++                        BeginPayload(mode, length);
++                        AdvancePayload(length);
++                        trailers = payloadEnd!;
++                    }
+                     else trailers = await Pump(mode, Math.Max(0, length), stage);
+                 }
+                 catch (EndOfStreamException ex) when (!committed)
+@@ -976,7 +984,16 @@
+                 committed = true;
+                 if (LastReply(close || allowed, hasPayload && handling == BodyHandling.Pull))
+                     head = head with { Close = true };
+-                if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;
++                Task<bool> response;
++                if (borrow)
++                {
++                    // No refill between AdvancePayload and the final response write.
++                    OneAuthority(headers!, head);
++                    response = DispatchAsync((BorrowedApplication)app, head, headers!, null,
++                        trailers, timeout, input.AsMemory(pos - length, length));
++                }
++                else response = app.RespondAsync(this, head, headers, stage, trailers, timeout);
++                if (!await response) return;
+                 if (head.Close) return;
+             }
+             catch (Exception ex) when (ex is InvalidDataException or Rejection)
+--- a/src/csharp/Application.cs
++++ b/src/csharp/Application.cs
+@@ -59,7 +59,8 @@
+     static bool CloseAfterRequest(bool closing, bool complete) => closing || !complete;
+
+     internal async Task<bool> DispatchAsync(HandlerApplication app, RequestHead head, HttpField[] headers,
+-        BodyBuffer? stage, HttpField[] endFields, CancellationTokenSource lifetime)
++        BodyBuffer? stage, HttpField[] endFields, CancellationTokenSource lifetime,
++        ReadOnlyMemory<byte> inlineBody = default)
+     {
+         bool close = head.Close;
+         int headStart;
+@@ -84,7 +85,7 @@
+                 // Never expose this memory to a callback that can retain it.
+                 phase = ExchangeOutcome.HandlerTimeout;
+                 lifetime.CancelAfter(options.HandlerTimeout);
+-                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? default, endFields)).Response;
++                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? inlineBody, endFields)).Response;
+             }
+             else if (app is BufferedApplication buffered)
+             {
