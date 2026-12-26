@@ -120,7 +120,7 @@ def summarize(trace, case, cpus):
     return result
 
 
-def replay(path):
+def launches(path, cases=schedule):
     with gzip.open(path, "rt") as source:
         header = json.loads(next(source))
         cpus = header["cpus"]
@@ -131,8 +131,13 @@ def replay(path):
         require(set(hashes) == {"ordinary", "logged"} and len(set(hashes.values())) == 2 and
                 all(re.fullmatch("[a-f0-9]{64}", h) for h in hashes.values()) and
                 re.fullmatch("[a-f0-9]{40}", header["revision"]), "wrong build metadata")
-        return [summarize(json.loads(line), case, cpus)
-                for line, case in zip(source, schedule(), strict=True)]
+        for line, case in zip(source, cases(), strict=True):
+            trace = json.loads(line)
+            yield trace, summarize(trace, case, cpus)
+
+
+def replay(path):
+    return [row for _, row in launches(path)]
 
 
 def render(rows):

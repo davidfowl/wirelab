@@ -3465,3 +3465,15 @@ per process through validation. The median share after arrival was 38.40%
 for stock and 51.69% for the two-byte capacity hint. Running identical
 libraries also produced a split. We can show where time went in this run.
 We cannot assign the old p99 flag to the server or the client from it.
+
+## 326 · The next send straddled the idle floor
+
+A [Blood client](../tests/server/admission/blood_receipt) started its next GET
+40.504 ms after the previous one. Its send returned at 106.209 ms. Lean
+rules out a retirement that respected the 100 ms floor before the attempt,
+assuming the wait began after the previous GET started. A retirement during
+the send still fits. That build recorded no worker timestamps.
+
+The other regular loss had a worker log. The worker recorded retirement
+16.270 ms before the next attempt. All 16 waiters completed. With two lost
+GETs and 42 never attempted, busy-client progress remains open.
