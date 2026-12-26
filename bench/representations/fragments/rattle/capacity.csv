@@ -1,0 +1,5 @@
+build,routes,slots,action_bytes,entry_bytes,table_bytes,response_bytes,string_capacity,box_bytes,retained_heap_bytes
+base,1,4,24,128,168,152,5,0,517
+base,1000,1024,24,128,168,152,6890,0,137962
+trial,1,4,24,128,168,152,5,56,573
+trial,1000,1024,24,128,168,152,6890,56000,193962

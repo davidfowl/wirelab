@@ -1,0 +1,122 @@
+diff --git a/src/rattle/src/endpoints.rs b/src/rattle/src/endpoints.rs
+index 42a94e6..2d57243 100644
+--- a/src/rattle/src/endpoints.rs
++++ b/src/rattle/src/endpoints.rs
+@@ -53,7 +53,7 @@ impl<'a> BorrowedRequest<'a> {
+ }
+
+ enum Action {
+-    Fixed(&'static str),
++    Fixed(Box<super::FixedText>),
+     Required(Box<dyn Fn(BorrowedRequest<'_>, &[u8]) -> Response + Send + Sync>),
+     Optional(Box<dyn Fn(BorrowedRequest<'_>, Option<&[u8]>) -> Response + Send + Sync>),
+     Repeated(Box<dyn Fn(BorrowedRequest<'_>, &[Vec<u8>]) -> Response + Send + Sync>),
+@@ -107,7 +107,8 @@ impl Endpoints {
+     /// framing, HEAD suppression and connection lifetime on every exchange.
+     pub fn fixed_text(self, method: &str, path: &str, text: &'static str,
+                       max_body_bytes: usize, concurrent: Option<usize>) -> io::Result<Self> {
+-        self.register(method, path, HeaderNames::empty(), max_body_bytes, concurrent, Action::Fixed(text))
++        let fixed = Box::new(super::FixedText::new(text)?);
++        self.register(method, path, HeaderNames::empty(), max_body_bytes, concurrent, Action::Fixed(fixed))
+     }
+
+     /// Require exactly one initial field line. Reject missing or duplicate
+@@ -215,6 +216,13 @@ impl<'a> Matched<'a> {
+         }
+     }
+
++    pub(super) fn fixed(self) -> Option<&'a super::FixedText> {
++        match self {
++            Self::Route(_, Endpoint { action: Action::Fixed(fixed), .. }) => Some(fixed),
++            _ => None,
++        }
++    }
++
+     pub(super) fn not_found(self) -> bool {
+         matches!(self, Self::Route(_, endpoint) if matches!(endpoint.action, Action::NotFound))
+     }
+@@ -241,7 +249,7 @@ impl<'a> Matched<'a> {
+     pub(super) fn dispatch(self, mut request: Request, input: &mut dyn Upload, slot: &Slot) -> Option<Response> {
+         let Self::Route(_, endpoint) = self else { return None; };
+         Some(match &endpoint.action {
+-            Action::Fixed(text) => Response::static_text(200, text),
++            Action::Fixed(fixed) => Response::static_text(200, fixed.text),
+             Action::Required(handler) => {
+                 let Slot::One(value) = slot else { return None; };
+                 handler(BorrowedRequest::new(&mut request), value)
+diff --git a/src/rattle/src/lib.rs b/src/rattle/src/lib.rs
+index d7f5ce2..9c05e7e 100644
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -226,6 +226,31 @@ struct Envelope {
+     end: Vec<u8>,
+ }
+
++// Registration and the ordinary writer share one encoder. Keep this
++// descriptor out of Response and out of non-fixed endpoint entries.
++const LENGTH_LINE: usize = b"Content-Length: \r\n".len() + 20; // u64 decimal digits
++
++struct FixedText {
++    text: &'static str,
++    line: [u8; LENGTH_LINE],
++    used: u8,
++}
++
++impl FixedText {
++    fn new(text: &'static str) -> io::Result<Self> {
++        let mut line = [0; LENGTH_LINE];
++        let mut out = &mut line[..];
++        write_length(&mut out, text.len())?;
++        let left = out.len();
++        let used = (line.len() - left) as u8;
++        Ok(Self { text, line, used })
++    }
++}
++
++fn write_length(out: &mut impl Write, size: usize) -> io::Result<()> {
++    write!(out, "Content-Length: {size}\r\n")
++}
++
+ // Only the session can finish the message. A producer borrows one writer
+ // until it returns, including while a socket write is blocked.
+ type Producer = Box<dyn FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send>;
+@@ -591,7 +616,7 @@ impl Response {
+     }
+
+     fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool, legacy: bool,
+-                protocol: Option<&str>) -> Option<Envelope> {
++                protocol: Option<&str>, fixed: Option<&FixedText>) -> Option<Envelope> {
+         if self.stream.is_some() && !self.body.is_empty() { return None; }
+         let length = match &self.stream {
+             Some(Content::Stream(length, _)) => *length,
+@@ -663,7 +688,11 @@ impl Response {
+         }
+         if !chunked && plan >= 2 {
+             if let Some(size) = length {
+-                write!(head, "Content-Length: {size}\r\n").ok()?;
++                if let Some(reply) = fixed.filter(|f| static_text && f.text.len() == size) {
++                    head.extend_from_slice(&reply.line[..reply.used as usize]);
++                } else {
++                    write_length(&mut head, size).ok()?;
++                }
+             } else if plan == 3 && !legacy {
+                 head.extend_from_slice(b"Transfer-Encoding: chunked\r\n");
+                 end.extend_from_slice(b"0\r\n\r\n");
+@@ -1189,7 +1218,7 @@ impl ServerProtocol {
+                     let close = close || worker.is_some_and(|slot| slot.stopping());
+                     // Check the whole head before any byte of it is sent.
+                     let Some(envelope) = response.envelope(close, false, nominated, h.willing, h.legacy,
+-                                                            self.options.upgrade_protocol.as_deref()) else {
++                                                            self.options.upgrade_protocol.as_deref(), None) else {
+                         return self.reject(reader.get_mut(), "500 Internal Server Error");
+                     };
+                     let Some(Content::Duplex(produce)) = response.stream else { return None; };
+@@ -1278,7 +1307,7 @@ impl ServerProtocol {
+                 slot.hand_over(shutdown::queued, silent)
+             });
+             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy,
+-                                                    self.options.upgrade_protocol.as_deref()) else {
++                                                    self.options.upgrade_protocol.as_deref(), matched.fixed()) else {
+                 return self.output(reader.get_mut(), hinted).refuse("500 Internal Server Error");
+             };
+             let output = self.output(reader.get_mut(), hinted);
