@@ -41,11 +41,20 @@ def summarize(attempts, samples, waves, held=False):
     offset = 0
     for trial in trials:
         idle = hits = 0
+        # Initial idle buffers are the only possible hits without a
+        # checkout after a return in this wave. The first wave starts cold.
+        early = 0
         for _ in range(PLAN[trial["work"]][1]):
             rows = waves[offset * WAVES:(offset + 1) * WAVES]
+            before = hits + idle
             idle, hits = verify_period(samples[offset], rows, idle, hits)
+            if trial["build"] in ("pool", "pooled"):
+                for row in rows:
+                    early += int(row["hits"] > before)
+                    before = row["hits"] + row["idle"]
             offset += 1
         trial["hits"] = hits if trial["build"] in ("pool", "pooled") else -1
+        trial["early_waves"] = early if trial["hits"] >= 0 else -1
     return trials
 
 

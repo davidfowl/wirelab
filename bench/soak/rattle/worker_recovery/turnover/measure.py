@@ -136,10 +136,10 @@ def main(baseline, pool, output, held=False):
     payloads()
     order = GATED if held else ORDER
     with ExitStack() as files:
-        writer = None
+        writer = stream = None
 
         def emit(row):
-            nonlocal writer
+            nonlocal writer, stream
             if writer is None:
                 stream = files.enter_context((output / "waves.csv").open("x"))
                 writer = csv.DictWriter(stream, row, lineterminator="\n")

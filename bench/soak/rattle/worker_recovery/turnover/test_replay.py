@@ -1,9 +1,12 @@
 """Exercise turnover, checkout ordering and the lifetime of the shared pool."""
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from bench.soak import run
 from ..report import read
+from . import measure
 from .replay import summarize, verify_period
 
 
@@ -42,6 +45,19 @@ class Controls(TestCase):
         with self.assertRaisesRegex(ValueError, "pool hits"):
             verify_period(sample, waves, 0, 0)
 
+    def test_multiple_waves_flush_before_shutdown(self):
+        def compare(builds, output, *, prepare, **options):
+            (factory, _, _), _ = prepare("fixed_rotate", 0, "baseline", measure.PLAN["fixed_rotate"])
+            traffic = factory(0, 0)
+            for index in range(3):
+                traffic.record(dict(wave=index))
+                rows = list(read(output, "waves.csv"))
+                self.assertEqual([r["wave"] for r in rows], list(range(index + 1)))
+
+        with TemporaryDirectory() as folder, patch.object(measure, "payloads"), \
+                patch.object(measure, "compare", compare):
+            measure.main(None, None, Path(folder))
+
 
 class Saved(TestCase):
     def test_comparisons(self):
@@ -54,6 +70,9 @@ class Saved(TestCase):
                 self.assertEqual((len(trials), len(samples), len(waves)), (16, 48, 144))
                 if held:
                     self.assertEqual([r["hits"] for r in trials], [-1, 16, 16, -1] * 4)
+                    self.assertEqual([r["early_waves"] for r in trials], [-1, 0, 0, -1] * 4)
+                else:
+                    self.assertTrue(any(r["early_waves"] > 0 for r in trials))
                 with self.assertRaisesRegex(ValueError, "trial order"):
                     summarize(attempts, samples, waves, not held)
                 with self.assertRaisesRegex(ValueError, "wave count"):
