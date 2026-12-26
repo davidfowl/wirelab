@@ -646,6 +646,10 @@ This correspondence concerns the end of a connection owner's work. It gives no b
 
 A connection slot and a body reservation answer different questions. With 128 slots and a 16 MiB per-request limit, the old C# listener could accept **2 GiB** of request content. The default shared budget is now **128 MiB per public listener** in all three libraries. It can be set lower or higher, independently of slot count, but must accommodate at least one maximum-size request.
 
+An optional [endpoint plan](../docs/ARCHITECTURE.md#endpoint-plans-and-shared-admission) tightens the individual decoded limit to the lesser of the listener and endpoint limits. This is also the chunked reservation for a buffered endpoint. Never charge the listener maximum and refund the difference during decoding. A smaller final message still holds its full reservation through output. Streaming endpoints charge no buffered bytes and enforce the same decoded limit while reading or draining.
+
+A connection slot bounds accepted connections. An active request can also require a permit for its endpoint and one for the entire plan. Acquire the required permits and byte credit before Continue. On failure, return any partial grant and refuse the request without queueing. When serving several connections through a hosted API, reuse the same plan to share its in-flight counts. Distinct plans can share a byte budget without sharing request counts. The byte accounting argument below covers the chosen charge. It does not prove the concurrency gates.
+
 Consider a listener with three bytes per request and four bytes in total.
 
 ```mermaid

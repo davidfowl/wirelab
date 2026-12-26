@@ -129,10 +129,10 @@ priv fn read_part(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut cursor: InputCur
 }
 
 priv fn handle_input<H: ?Discard + Handler>(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming,
-    app: H, mut res: Response, mut cursor: InputCursor, mut exchange: Exchange) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    app: H, selection: Option<HeaderSelection>, mut res: Response, mut cursor: InputCursor, mut exchange: Exchange) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let length: Option<u64> = if req.chunked { .None } else { .Some(req.length) }
     let until = exchange.until
-    Handler.handle_stream(app, req.request, mut res, length, |mut data: std.bytes.Bytes, action: BodyRead| -> BodyStep {
+    Handler.handle_stream_selected(app, req.request, selection, mut res, length, |mut data: std.bytes.Bytes, action: BodyRead| -> BodyStep {
         match (try read_part(peer, mut rx, mut cursor, mut data, action, until)) {
             .Ok(step) => step,
             .Err(error) => { if transport_error(error, until + cursor.earned) { exchange.broken = true }; .Failed },

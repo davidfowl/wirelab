@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import contextlib
 import csv
+from hashlib import sha256
 import os
 from pathlib import Path
 import random
@@ -15,12 +16,14 @@ import subprocess
 import sys
 import time
 
-from bench.library import memory
+from bench.library import memory, process_clock
 
 HERE = Path(__file__).parent
+DEFAULT_SERVERS = ("C#", "Blood")
 SERVERS = {
     "C#": ["dotnet", str(HERE / "csharp/bin/Release/net11.0/Probe.dll")],
     "Blood": [str(HERE / "blood/soak")],
+    "Rattle": [str(HERE.parents[1] / "src/rattle/bazel-bin/soak")],
 }
 WORKERS, BUDGET, LARGEST = 64, 32 << 20, 4 << 20
 # The plan in spec/CONNECTIONS.md. C# needs a heap limit to have a bound. The
@@ -30,14 +33,27 @@ HEAP_LIMIT = WORKERS * (512 << 10) + 2 * BUDGET
 PLAN_KIB = {
     "C#": lambda empty: (HEAP_LIMIT >> 10) + (80 << 10),
     "Blood": lambda empty: empty + WORKERS * 512 + (BUDGET >> 10),
+    "Rattle": lambda empty: empty + WORKERS * 512 + (BUDGET >> 10),
 }
 SLOWEST = 2.0
 # The .NET thread pool adds and retires threads by itself.
-POOL_THREADS = {"C#": 4, "Blood": 0}
+POOL_THREADS = {"C#": 4, "Blood": 0, "Rattle": 0}
 GROWTH = 1.10
 # Every lane fits in a worker, so waiting for one is not part of the test.
 STEADY, SLOW, STALLED, RESETS, BURST = 20, 6, 6, 8, 16
 PATTERN = bytes(i % 251 for i in range(251)) * 8400
+
+
+def require_native():
+    """Check the local Bazel publication. Build provenance is recorded separately."""
+    binary = Path(SERVERS["Rattle"][0])
+    verdict = binary.with_suffix(".verdict")
+    data = binary.read_bytes()
+    if not data or data != verdict.read_bytes() or not os.access(binary, os.X_OK):
+        raise ValueError("expected executable Rattle soak matching soak.verdict")
+    digest = sha256(data).hexdigest()
+    print("Rattle soak SHA-256", digest, file=sys.stderr)
+    return digest
 
 
 def checksum(data):
@@ -121,10 +137,10 @@ class Traffic:
     def __init__(self, port, seed):
         self.port, self.random = port, random.Random(seed)
         self.served = self.refused = self.cut = self.reset = 0
-        self.errors, self.small = [], []
+        self.errors, self.small, self.completed = [], [], []
 
     async def steady(self, until):
-        peer, serial = Peer(self.port), 0
+        peer, serial, completed = Peer(self.port), 0, 0
         try:
             while time.monotonic() < until:
                 serial += 1
@@ -141,11 +157,13 @@ class Traffic:
                     else:
                         await peer.upload(*self.random.choice(UPLOADS), self.random.random() < .5)
                     self.served += 1
+                    completed += 1
                 except Refused:
                     self.refused += 1
         except (AssertionError, OSError, EOFError) as error:
             self.errors.append(f"steady request {serial}: {error!r}")
         finally:
+            self.completed.append(completed)
             peer.close()
 
     # The header deadline must end this, however regular the bytes are.
@@ -251,7 +269,9 @@ def quiet(pid, port, first):
 
 
 # Periods before `warm` run and are recorded, but set no baseline.
-def soak(name, periods, seconds, note=print, warm=0):
+def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic_factory=Traffic, settle=None):
+    if name == "Rattle":
+        require_native()
     with socket.create_server(("127.0.0.1", 0)) as probe:
         port = probe.getsockname()[1]
     child = subprocess.Popen([*SERVERS[name], *map(str, (port, WORKERS, BUDGET))],
@@ -267,20 +287,45 @@ def soak(name, periods, seconds, note=print, warm=0):
                 time.sleep(.01)
         empty = memory(child.pid, "status", "VmRSS")
         ceiling = PLAN_KIB[name](empty)
+        if resources:
+            server_cpu = process_clock(child.pid)
         for period in range(periods):
-            traffic = Traffic(port, period)
+            traffic = traffic_factory(port, period)
+            if resources:
+                start = time.monotonic_ns()
+                client_start, server_start = time.process_time_ns(), server_cpu()
             asyncio.run(traffic.run(seconds))
+            if resources:
+                # Include outstanding work in the final wave. Neither clock
+                # includes the separate quiet interval or any forced collection.
+                server_ns = server_cpu() - server_start
+                client_ns = time.process_time_ns() - client_start
+                wall_ns = time.monotonic_ns() - start
             now = quiet(child.pid, port, first)
             if period >= warm:
                 first = first or now
+            if resources:
+                before_settle = memory(child.pid, "status", "VmRSS")
             # C# collects here. Otherwise RSS shows when it last happened to.
-            asyncio.run(ask(port, b"/settle"))
+            if settle is None:
+                asyncio.run(ask(port, b"/settle"))
+            else:
+                settle(port, child.pid)
             small = sorted(traffic.small)
             row = {"server": name, "period": period, "served": traffic.served, "refused": traffic.refused,
                    "cut": traffic.cut, "reset": traffic.reset, "errors": len(traffic.errors),
                    "p50_ms": round(small[len(small) // 2] * 1000, 2), "p99_ms": round(small[len(small) * 99 // 100] * 1000, 2),
                    "slowest_ms": round(small[-1] * 1000, 2), "empty_kib": empty, "quiet_kib": memory(child.pid, "status", "VmRSS"),
                    "peak_kib": memory(child.pid, "status", "VmHWM"), "ceiling_kib": ceiling, **now}
+            if resources:
+                # A steady client can reconnect. Count only checked successes,
+                # never a refusal or an unrelated burst upload.
+                row.update(active_ns=wall_ns, server_cpu_ns=server_ns, client_cpu_ns=client_ns,
+                           before_settle_kib=before_settle,
+                           steady_min=min(traffic.completed, default=0),
+                           steady_max=max(traffic.completed, default=0))
+                if len(traffic.completed) != STEADY or not row["steady_min"]:
+                    missed.append(f"period {period}: missing steady client progress")
             rows.append(row)
             note(row)
             missed += [f"period {period}: {error}" for error in traffic.errors[:3]]
@@ -291,8 +336,12 @@ def soak(name, periods, seconds, note=print, warm=0):
             for kind, spare in (("sockets", 0), ("threads", POOL_THREADS[name])):
                 if first and now[kind] > first[kind] + spare:
                     missed.append(f"period {period}: {now[kind]} {kind}, first quiet count was {first[kind]}")
-        if rows[-1]["peak_kib"] > ceiling:
-            missed.append(f"peak RSS {rows[-1]['peak_kib']} KiB, planned {ceiling}")
+        # VmHWM read after /settle can be below an earlier VmRSS sample.
+        # Retain the kernel fields verbatim but honor every observed excess.
+        peak = max(max(row["peak_kib"], row["quiet_kib"], row.get("before_settle_kib", 0))
+                   for row in rows)
+        if peak > ceiling:
+            missed.append(f"peak RSS {peak} KiB, planned {ceiling}")
         level = rows[warm:]
         half = len(level) // 2
         if half:
@@ -300,7 +349,7 @@ def soak(name, periods, seconds, note=print, warm=0):
             if after > before * GROWTH:
                 missed.append(f"quiet RSS grew from {before} to {after} KiB")
         output, _ = child.communicate(timeout=10)
-        if output != "stopped\n":
+        if child.returncode or output != "stopped\n":
             missed.append("the server did not stop cleanly")
     finally:
         child.kill()
@@ -310,14 +359,17 @@ def soak(name, periods, seconds, note=print, warm=0):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--servers", nargs="+", default=list(SERVERS), choices=SERVERS)
+    parser.add_argument("--servers", nargs="+", default=list(DEFAULT_SERVERS), choices=SERVERS)
     parser.add_argument("--periods", type=int, default=20)
     parser.add_argument("--seconds", type=float, default=30)
     parser.add_argument("--csv", default="soak.csv")
+    parser.add_argument("--resources", action="store_true",
+                        help="include active duration and both process CPU times in the local CSV")
     args = parser.parse_args()
     rows, failed = [], False
     for name in args.servers:
-        result, missed = soak(name, args.periods, args.seconds, lambda row: print(row, flush=True))
+        result, missed = soak(name, args.periods, args.seconds, lambda row: print(row, flush=True),
+                              resources=args.resources)
         rows += result
         failed |= bool(missed)
         print(f"{name}: " + ("every limit held" if not missed else "missed limits\n  " + "\n  ".join(missed)), flush=True)

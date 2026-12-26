@@ -39,10 +39,9 @@ priv fn reply_field(d: [u8], mut msg: Incoming, mut digits: std.bytes.Bytes) -> 
     while i < d.len && token(d[i]) { i += 1 }
     if i == 0 || i == d.len || d[i] != 58 { return false }
     let name = d[0..i]
-    // The request parser reads these two below, and stores them itself when
-    // it keeps the whole message. Each occurrence is stored once.
-    let shared = same(name, "connection") || same(name, "transfer-encoding")
-    if !shared || msg.capture != .Message { collect_field(d, i, mut msg) }
+    // field() below stores these two itself when it captures a whole message.
+    let stored = msg.capture == .Message && (same(name, "connection") || same(name, "transfer-encoding"))
+    if !stored { collect_field(d, i, mut msg) }
     if same(name, "content-type") {
         let lo = i+1
         while lo < d.len && whitespace(d[lo]) { lo += 1 }
@@ -63,7 +62,7 @@ priv fn reply_field(d: [u8], mut msg: Incoming, mut digits: std.bytes.Bytes) -> 
         return true
     }
     let length = same(name, "content-length")
-    if !length && !shared { return true }
+    if !length && !same(name, "connection") && !same(name, "transfer-encoding") { return true }
     // Strict, as our servers are (#186). RFC 9110 §5.6.1 and RFC 9112 §6.3
     // allow a reader to skip an empty list element and to take equal lengths.
     // One value then has more than one reading.

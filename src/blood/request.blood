@@ -55,13 +55,13 @@ priv enum FieldCapture { Skip, Value, Full }
 
 priv trait RequestPolicy {
     fn offer(policy: Self) -> view str;
+    fn select_path(mut _policy: Self, _req: Request) {}
     fn keep(_policy: Self, _name: [u8]) -> FieldCapture { .Full }
     fn option(policy: Self, name: [u8], mut req: Incoming);
     fn target(policy: Self, method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16;
     fn header(mut policy: Self, name: [u8], value: [u8], mut req: Incoming);
 }
 
-@derive(Copy)
 priv struct Buffered {
     protocol: view str,
     selection: Option<HeaderSelection> = .None,
@@ -69,6 +69,27 @@ priv struct Buffered {
 
 impl RequestPolicy for Buffered {
     fn offer(policy: Self) -> view str { policy.protocol }
+    fn select_path(mut policy: Self, req: Request) {
+        if policy.selection is .Some(key) && key.endpoints is .Some(table) {
+            let path = projected_path(req)
+            for i in 0..table.plans.len() {
+                let plan: view EndpointPlan = table.plans[i]
+                if std.bytes.eq(req.method.view_of(), plan.method) && std.bytes.eq(path, plan.path) {
+                    policy.selection = .Some(HeaderSelection { name: plan.name, endpoints: .Some(table), matched: .Some(plan) })
+                    return
+                }
+            }
+        }
+        if policy.selection is .Some(plan) && plan.paths is .Some(paths) && paths.len() != 0 {
+            let path = projected_path(req)
+            for i in 0..paths.len() {
+                if std.bytes.eq(path, paths[i].path) {
+                    policy.selection = .Some(HeaderSelection { name: paths[i].header })
+                    return
+                }
+            }
+        }
+    }
     fn keep(policy: Self, name: [u8]) -> FieldCapture {
         if policy.selection is .Some(key) {
             if key.name.len != name.len || !same(name, key.name) { return .Skip }

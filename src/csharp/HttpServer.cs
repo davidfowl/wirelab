@@ -13,6 +13,10 @@ namespace Http11;
 public sealed class HeaderProjection
 {
     readonly string[] names;
+    internal sealed record Route(string Path, HeaderProjection Selection, Route? Next);
+    internal Route? Paths { get; private init; }
+    // A retained fallback request needs only its own names, never the route table.
+    internal HeaderProjection Fallback => Paths == null ? this : new(names);
     public static HeaderProjection None { get; } = new([]);
 
     private HeaderProjection(string[] names) => this.names = names;
@@ -30,6 +34,21 @@ public sealed class HeaderProjection
                 throw new ArgumentException("Expected distinct ASCII field names within section limits.", nameof(names));
         }
         return new([.. selected]);
+    }
+
+    /// <summary>Return a new plan overriding the selection for one exact Path.
+    /// Matching is ordinal, without a query or percent decoding. Other paths
+    /// keep their previous selection. Overrides cannot themselves have paths.</summary>
+    public HeaderProjection ForPath(string path, HeaderProjection selection)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        if (selection.Paths != null)
+            throw new ArgumentException("Expected a field selection without paths.", nameof(selection));
+        if (!Wire.ValidProjectionPath(path))
+            throw new ArgumentException("Expected an absolute path without a query.", nameof(path));
+        for (var route = Paths; route != null; route = route.Next)
+            if (path == route.Path) throw new ArgumentException("Duplicate path.", nameof(path));
+        return new(names) { Paths = new(path, selection, Paths) };
     }
 
     internal string Require(string name)
@@ -110,7 +129,7 @@ public enum ShutdownResult { Drained, TimedOut }
 
 public static class HttpServer
 {
-    /// <summary>Serve buffered requests with a fixed initial field selection.</summary>
+    /// <summary>Serve buffered requests with initial field selection optionally scoped by path.</summary>
     public static Task ListenProjectedAsync(ServerOptions options, HeaderProjection projection,
         ProjectedRequestHandler handler, CancellationToken cancellationToken = default) =>
         Wire.Listen(options, Projected(options, projection, handler), cancellationToken);
@@ -126,9 +145,26 @@ public static class HttpServer
     static Func<ServerApplication> Projected(ServerOptions options, HeaderProjection projection,
         ProjectedRequestHandler handler)
     {
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentNullException.ThrowIfNull(handler);
-        return Buffered(options, (request, token) => handler(new ProjectedRequest(request, projection), token), projection: projection);
+        options.Validate(bind: true);
+
+        // Bind the checked view and the capture plan together once. All paths
+        // must draw from the same listener budget, including the fallback.
+        if (projection.Paths != null && options.BodyBudget == null)
+            options = options with { BodyBudget = new(options.MaxBufferedBodyBytes) };
+        BufferedApplication Bind(HeaderProjection plan, IReadOnlyDictionary<string, BufferedApplication>? paths = null) =>
+            new((request, token) => handler(new ProjectedRequest(request, plan), token), options)
+            { Projection = plan, Paths = paths };
+        Dictionary<string, BufferedApplication>? routes = null;
+        for (var route = projection.Paths; route != null; route = route.Next)
+        {
+            routes ??= new(StringComparer.Ordinal);
+            routes.Add(route.Path, Bind(route.Selection));
+        }
+        var application = Bind(projection.Fallback, routes);
+        return () => application;
     }
 
     public static Task ListenAsync(ServerOptions options, RequestHandler handler, CancellationToken cancellationToken = default) =>
@@ -194,13 +230,12 @@ public static class HttpServer
         return listener;
     }
 
-    static Func<ServerApplication> Buffered(ServerOptions options, RequestHandler handler, bool bind = true,
-        HeaderProjection? projection = null)
+    static Func<ServerApplication> Buffered(ServerOptions options, RequestHandler handler, bool bind = true)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(handler);
         options.Validate(bind);
-        var application = new BufferedApplication(handler, options) { Projection = projection };
+        var application = new BufferedApplication(handler, options);
         return () => application;
     }
 
