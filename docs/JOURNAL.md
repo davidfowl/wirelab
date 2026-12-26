@@ -3655,3 +3655,9 @@ Our first version was wrong at exactly one byte over the limit. There the cut fa
 [Lean](../tests/server/hints/commit/Commit.lean) checked completions too. The unchanged server passed all 16 schedules. Starting the flush early and dropping the flush wait each failed 12 of 16. Making each change only on the second hint failed 8 of 16 and distinguished the two sets of suspension bits. A fully synchronous test would have missed every change.
 
 The prefix theorem covers each callback in any accepted trace. The observer checks two hints with synchronous final writes. It depends on faithful event recording and cannot establish client receipt or correct scheduling on real sockets.
+
+## 339 · What do we refuse on purpose?
+
+Servers usually keep accepting odd input so that old clients go on working. We have no old clients, so where the RFC allows a lenient and a strict reading we take the strict one. Until now that choice was spread over many rows and issues. [One page](../spec/NOT-SUPPORTED.md) now lists what we do not support, the published CVEs that show why the feature is risky, and the test that holds each refusal. It also says what the list does not claim: refusing a feature removes code, and that is not a proof about the code that is left.
+
+The [differential fuzzer](../tests/fuzz/README.md) now compares our three servers only with each other. A mistake that all three share is left to the RFC and CVE tests, which hold them to an outside standard.
