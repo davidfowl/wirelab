@@ -57,7 +57,7 @@ SOCKET_CHECKS.append(([*FUZZ, "csharp", "--against", "../replies.json"], 120))
 SLOW_CHECKS = [(["dotnet", DLL, "close-delimited"], 60), (["dotnet", DLL, "chunk-line"], 60),
                (["python3", "-m", "tests.library.framing_edges", "csharp"], 60),
                (["dotnet", "tests/server/upgrade/bin/Release/net11.0/Upgrade.dll"], 60),
-               ([["python3", "conformance/suite.py", "conformance/project.json", "--servers-only", ".NET 11"], 600),
+               (["python3", "conformance/suite.py", "conformance/project.json", "--servers-only", ".NET 11"], 600),
                (["python3", "-m", "tests.library.idle_slots", "csharp"], 120),
                (["python3", "-m", "tests.library.deadlines", "csharp"], 240)]
 PARTS = ["src/csharp", "tests", "conformance", "examples/csharp", "examples/client/csharp", "comparison/boundary"]
