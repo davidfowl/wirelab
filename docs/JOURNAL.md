@@ -3492,3 +3492,17 @@ first chunk. Keeping the original exception marker restored EOF while
 preserving the timeout count. Lean shows why the counter alone cannot
 choose the close path. We added that decision to the TLA+ model and the
 live regression to the listener checks. The 100 ms test budget stayed fixed.
+
+## 328 · Does a shorter client switch interval help?
+
+[Three matched captures](../tests/server/admission/switch_interval)
+varied the CPython switch interval with a fixed .NET listener in each
+capture. The first two lost 23 whole requests at 5 ms and four at 1 ms.
+Two blocks accounted for 17 of the 19 extra losses. In the third run
+every reply arrived, even though more pauses exceeded the diagnostic
+threshold at 1 ms. Client pauses and server idle intervals have
+different start times. The progress question stays open.
+
+Replay now rejects a p99 above the maximum, overlapping worker windows
+and individual CPU totals that exceed the enclosing single-CPU run.
+The two earlier captures still exit with failure.
