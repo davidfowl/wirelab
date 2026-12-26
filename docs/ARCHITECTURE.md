@@ -123,6 +123,31 @@ flowchart LR
 - **Handlers** are asynchronous and can stream requests and responses, send Early Hints, and take over the connection after an Upgrade.
 - **Time and scheduling.** Every deadline reads `ServerOptions.TimeProvider`. Our [seeded schedules](../spec/SIMULATION.md) control transport completions, timers and posted work on a single thread. The ordinary library runs buffered, streaming, duplex, interim response and protocol switch cases. A separate build maps sockets to a scripted listener for admission, retirement and shutdown. Go also [uses a simulated listener and clock](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8372-L8436). .NET timers count whole milliseconds. `Date` fields still use the system clock.
 
+### Changing versions on a borrowed listener
+
+The [C# host](../src/csharp/Http11/README.md#give-existing-clients-time-before-shutdown)
+can cancel accepts and keep request admission open on established
+connections for a bounded interval. This is an extra timer per listener
+using the opt-in overload. It adds no timers or linked tokens per request.
+All normal phase deadlines still apply. Blood and native Rattle couple
+the two decisions. See the [contract](../spec/ACTIVATION.md#preparing-a-borrowed-c-listener).
+
+We read the pinned sources and the Go test below. These are design
+comparisons. We did not run the upstream servers in this experiment.
+
+* [Kestrel unbinds before closing connections](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L124-L153).
+  It also [awaits the accept loop](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L184-L188).
+  Our cancellation signal lacks that completion guarantee. This is why
+  the [model](../tests/server/shutdown/handover/model/) accounts for
+  an accept that settles after cancellation.
+* [nginx closes listening sockets and then idle connections](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/os/unix/ngx_process_cycle.c#L761-L770).
+  We deliberately give existing peers a separate interval when requested.
+* [Go treats new connections as idle after about five seconds](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3533-L3555).
+  [TestServerShutdownStateNew](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6099-L6143)
+  motivated our [silent peer test](../tests/server/shutdown/handover/Program.cs).
+  Our timer runs from the preparation signal and covers all existing
+  peers, independently of their age. It can add delay to replacement.
+
 ## Blood
 
 ```mermaid

@@ -14,7 +14,7 @@ decision on each request leaves three questions about a running server.
 | --- | --- | --- |
 | Does every client make progress? | [131,072 scheduled GETs](../bench/occupancy/) matched during short trials with and without stalled readers across three libraries and Kestrel. | At capacity, trace each client's scheduled send, actual send, handler entry, write and final read on the original socket. Count reconnects separately. A fast average can hide a client that never finishes. |
 | Does the process recover? | [Repeated native bursts](../bench/soak/rattle/worker_recovery/long_run/) returned all 32 MiB of upload credit in 96 periods. Three processes still exceeded the memory ceiling. | Measure resident memory, queues, sockets, threads and time to recover after each burst. Retain the first three periods, the full trend and the peak. A budget counter only describes the bytes the listener charged. |
-| Can we change versions under traffic? | [120 queued checks](../bench/rollout/receipts/) reached the right replacement. Seven of 3,051 ordinary new connections got no first GET reply. Each library had one passing run and one failure. | In [controlled shutdowns](../bench/rollout/first_request/) a complete client send could still precede retirement without dispatch. Test [bounded handover](https://github.com/davidfowl/wirelab/issues/274) on the intended version pair under load. Require a complete first reply and account for each application effect through drain, restart and rollback. |
+| Can we change versions under traffic? | [120 queued checks](../bench/rollout/receipts/) reached the right replacement. Seven of 3,051 ordinary new connections got no first GET reply. In a [separate C# experiment](../tests/server/shutdown/handover/), giving existing peers 25 ms before shutdown still lost one of 64 first replies under load. | Exercise the intended version pair through drain, restart and rollback. Require a complete first reply on each original connection. Match each application effect to its request and measure both processes' resource use during overlap. |
 
 ## Why each server is still experimental
 
@@ -28,6 +28,15 @@ to the server. An **open check** still needs evidence for a specific build.
 | C# on .NET 11 | [151 of 460 shutdowns](../tests/server/shutdown/mixed_clock/CONTENTION.md) missed under varying CPU contention. 77 finished late, 71 readers got partial bodies and 3 saw reports in a different order. No trace showed an early end within the one-second grace period. | [#235](https://github.com/davidfowl/wirelab/issues/235) needs a trace for the original second writer. Later partial replies involved writer three. Correlate client reads, worker writes, cancellation and report delivery on the same connection. Repeat the original schedule under the declared CPU limit. |
 | Blood | [Three of eight saved launches](../tests/server/admission/qualification/) missed the busy-client target. A later [hosted run](https://github.com/davidfowl/wirelab/actions/runs/51930535891) passed eight of eight, including 2,624 replies and eight waiting clients. | [#4](https://github.com/davidfowl/wirelab/issues/4) requires each existing client to receive 41 checked replies and the waiter to finish. Trace client wakeup and send separately from server selection and retirement. Reproduce under the intended workload. |
 | Native Rattle | [All 14 ordinary starts](../bench/soak/rattle/worker_recovery/allocation/) exceeded 10% quiet memory growth. Both mixed starts exceeded their peak allowance. Reserving the full charge on first data still missed growth in 7 of 14 starts. | [#257](https://github.com/davidfowl/wirelab/issues/257) needs repeatable recovery with ordinary handlers. Keep cold starts and compare identical request counts. [#9](https://github.com/davidfowl/wirelab/issues/9) requires the selected build to meet the same limits under sustained load. |
+
+**Did the C# reader meet its deadline?** In a [separate shutdown
+check](https://github.com/davidfowl/wirelab/issues/277) the observer
+finished checking the oldest reader 422.1 ms beyond its latest expected
+deadline during concurrent builds. The test allows 300 ms. All 24
+shutdown schedules then passed in isolation on the same binaries.
+The original timing includes the adapter report and the final socket
+read. We need timestamps for those steps and the cancellation itself
+before assigning the delay to the server or to the observer.
 
 **How far can we scale the connection count?** The [four-CPU
 comparison](../bench/scale/) kept 1,000 connections open with only
@@ -160,6 +169,23 @@ the client finished the body and received a valid final reply. These
 are deliberately timed races. They show why draining admitted work
 alone cannot establish uninterrupted service. A release needs to
 account for the gap between accept and admission during replacement.
+
+**Does giving existing connections more time solve it?** The [C#
+handover tests](../tests/server/shutdown/handover/) put an incomplete
+GET on the old generation and a complete GET in the queue. The new
+generation could answer first, then the old one finished its original
+request. In a separate race on 25db35d2 under build load, 63 of 64
+clients got a reply with 25 ms of preparation and 9 of 64 with immediate
+stop. In the remaining prepared case the handler never ran. A quiet
+repeat delivered 64 of 64 with preparation and 1 of 64 without. The
+[model](../tests/server/shutdown/handover/model/) shows how the timer
+can still close admission before the server reads a complete head.
+Extra time cannot guarantee delivery. The timing comparison used one
+process. [Six Linux schedules](../tests/server/shutdown/handover/#does-this-work-across-processes)
+passed across two processes running the same build. Cross-version load
+and rollback are still open. [Blood](https://github.com/davidfowl/wirelab/issues/275) and
+[native Rattle](https://github.com/davidfowl/wirelab/issues/276) still
+need separate decisions.
 
 **What would change the decision?** Name a candidate and deployment.
 Run the [seven gates below](#production-exit-criteria) on its native

@@ -109,7 +109,8 @@ CONTROLS = (
     ("IdleSlots.cs", "Interlocked.CompareExchange(ref claim, Free, now);", "", "an empty sweep kept the claim"),
     ("IdleSlots.cs", "? QuietMs : IntervalMs", "? IntervalMs : IntervalMs", "while replies made room"),
     ("IdleSlots.cs", "? QuietMs : IntervalMs", "? 10 * QuietMs : IntervalMs", "a silent peer kept its slot for over a second"),
-    ("Server.cs", "head = head with { Close = true };\n                }", "}", "wrong announcement on the second GET"),
+    # Keep the LastReply call and remove just the resulting announcement.
+    ("Server.cs", "head = head with { Close = true };", "{ }", "wrong announcement on the second GET"),
     ("Server.cs", "deadline.CancelAfter(settings.ShutdownTimeout);",
      "deadline.CancelAfter(settings.ShutdownTimeout + TimeSpan.FromMilliseconds(1));",
      "shutdown deadline missed"),

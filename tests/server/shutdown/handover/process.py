@@ -55,7 +55,9 @@ def check(shape, mode):
             # B must finish on the queued connection before A gets the blank line.
             first.sock.sendall(b"\r\n")
             first.read(1, "o", events)
-            first.close()
+            # The first GET requested close. Observe the server FIN before
+            # shutting down the client so its own FIN cannot cause a pass.
+            require(first.stream.read(1) == b"", "old server did not end the response")
             require(a.finish("drained") == 1, "wrong old handler count")
         b.send("stop")
         b.expect("stopping")
