@@ -64,7 +64,8 @@ def save(folder, record):
 def capture(folder, args):
     cmd = ["-m", "bench.library", "--lanes", str(args.lanes), "--trials", str(args.trials),
            "--rounds", str(args.rounds), "--warmup", str(args.warmup)]
-    go, nginx = args.go_origin, args.nginx
+    go = args.go_origin.resolve() if args.go_origin else None
+    nginx = args.nginx.resolve() if args.nginx else None
     if go:
         cmd += ["--go-origin", str(go), "--nginx", str(nginx)]
     quota = Path("/sys/fs/cgroup/cpu.max")
@@ -117,6 +118,8 @@ def main():
     args = p.parse_args()
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.name) or not args.note.strip():
         p.error("use a lowercase alphanumeric run ID with optional dashes and a nonempty note")
+    if args.name in {row["name"] for row in json.loads((HERE / "legacy.json").read_text())}:
+        p.error("run ID is reserved for a historical capture")
     if bool(args.go_origin) != bool(args.nginx):
         p.error("specify both reference executables or neither")
     if not __debug__ or min(args.trials, args.rounds, args.warmup) < 1 or any(

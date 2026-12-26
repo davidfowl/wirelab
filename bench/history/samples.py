@@ -37,6 +37,12 @@ def sample(header, fields):
             raise ValueError(f"inconsistent {key}")
     if not row["p50_us"] <= row["p99_us"] <= wall / 1000:
         raise ValueError("latency quantiles out of order or outside the trial")
+    # Each lane observes disjoint request intervals. Nearest-rank p50
+    # bounds ranks i..j-1 from below, and p99 bounds the last n-j+1.
+    i, j = (n + 1) // 2, (99 * n + 99) // 100
+    low = (j - i) * round(row["p50_us"] * 1000) + (n - j + 1) * round(row["p99_us"] * 1000)
+    if low > wall * row["lanes"]:
+        raise ValueError("latency quantiles require more time than the lanes had")
     return row
 
 
