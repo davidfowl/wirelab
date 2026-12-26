@@ -1,0 +1,20 @@
+namespace wire
+
+// #268. The clock arithmetic of a last reply on a full listener.
+test "a claim belongs to one worker and lapses after an interval" {
+    let ms: u64 = 1000000
+    let word = claim_word(5000 * ms + 999999, 16383)
+    assert claimed_by(word, 16383) && !claimed_by(word, 16382) && !claimed_by(0, 0)
+    assert claim_live(word, 5000 * ms) && claim_live(word, 5100 * ms - 1)
+    assert !claim_live(word, 5100 * ms) && !claim_live(0, 5000 * ms)
+    // The first worker's claim must differ from a free one.
+    assert claim_word(0, 0) != 0 && claimed_by(claim_word(0, 0), 0)
+}
+
+test "an idle worker is patient only while last replies make room" {
+    let ms: u64 = 1000000
+    assert patience(0, 50 * ms) == CROWD_INTERVAL_NS
+    assert patience(5000 * ms, 5000 * ms) == QUIET_NS
+    assert patience(5000 * ms, 5100 * ms - 1) == QUIET_NS
+    assert patience(5000 * ms, 5100 * ms) == CROWD_INTERVAL_NS
+}

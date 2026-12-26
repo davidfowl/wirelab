@@ -33,7 +33,7 @@ CHANGES = {
     },
     "blood": {
         "retire after 10 ms": (BLOOD, "CROWD_INTERVAL_NS: u64 = 100000000", "CROWD_INTERVAL_NS: u64 = 10000000", "idle connection retired early"),
-        "never close an idle connection": (BLOOD, "if full && should_give_up", "if full && false && should_give_up", WAITED),
+        "never close an idle connection": (BLOOD, "full && should_give_up", "full && false && should_give_up", WAITED),
         "do not look for a waiting client": (BLOOD, "longer < share && has_queued_peer(listener)", "longer < share", EARLY),
         "close the shortest idle first": (BLOOD, "if since < mine ||", "if since > mine ||", NEWEST),
         "close slowly": (*SLOWLY, PASS),

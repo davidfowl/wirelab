@@ -4343,3 +4343,11 @@ We left the library unchanged. Keep both growth windows, the peak and
 the [interrupted ordinary run](../bench/soak/rattle/worker_recovery/targeted/interrupted/).
 Its client saw EOF while waiting for a GET response. The completed
 repeat cannot tell us why.
+
+## 404 · Can Blood and Rattle ask someone to leave politely too?
+
+Yes, and both needed more than a copy of the [C# rule](#392--can-a-full-server-ask-someone-to-leave-politely). With 10 ms of delay each way and 8 slots, twelve short runs of the old builds [lost 18 requests in Blood and 8 in Rattle](../tests/server/admission/handover/README.md#blood-and-rattle-8-slots). The new builds lost none, and the longest wait fell from 3.4 s to 0.6 s ([#268](https://github.com/davidfowl/wirelab/issues/268)).
+
+The first Rattle version still lost 3 requests, and the first Blood version still closed connections silently in 24 of 80 runs. An idle worker could act before a busy one had finished its reply. Now it looks again 50 ms later. Rattle had also let new clients overtake those it already held, so one waited 4.8 s. They now go in order.
+
+One set of Rattle numbers had to be thrown away. The build had failed, but the command that ran it reported success, so we compared the old server with itself. The rerun first checks that the two files differ.

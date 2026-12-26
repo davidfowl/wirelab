@@ -177,27 +177,37 @@ nginx starts before it is completely full. We wait until no slot is left, so a l
 | Clients idle after a reply | 10 s | about 0.1 s |
 | Clients that never sent a byte | 10 s | about 0.1 s |
 
-In Rattle, [there is one worker more than slots](../src/rattle/src/phase.rs). A worker that accepts a client while every slot is taken holds it, closes the single connection that has waited longest, and serves the client when the slot is free. Only one worker can be holding a client, so Rattle cannot close two for one. The extra worker starts accepting only when the listener is full and a connection has been idle for 100 ms. Each connection needs a second descriptor so another worker can end its blocked read. A stop drops the held client unserved.
+In Rattle, [there is one worker more than slots](../src/rattle/src/phase.rs). A worker that accepts a client while every slot is taken holds it, closes the single connection that has waited longest, and serves the client when the slot is free. Only the client held longest can close a connection, so Rattle cannot close two for one. The extra worker starts accepting only when the listener is full and a connection has been idle for 100 ms. Each connection needs a second descriptor so another worker can end its blocked read. A stop drops the held client unserved.
 
 We first gave Rattle a single accepting thread. Throughput fell 15% with eight clients that reconnect every 100 requests, because every new connection crossed to another thread. Letting the extra worker accept all the time still cost 9%. Keeping it out of accept until it is needed left 2.5% in 16 paired runs, inside their spread.
 
 In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [each waiting worker](../src/blood/idle.blood) decides for its own connection. A connection that is already closing counts, so its neighbor does not close for the same client. The first version missed that and closed two for one client in 7 of 968 trials. The fixed one did so in 0 of 1,088.
 
-A [TLA+ model](../tla/IdleSlots.tla) of Blood's rule runs three workers and one waiting client through every order of their steps. No order closes two connections, and the client is always served unless every slot is busy. Run `python tla/check-idle-slots.py`. It also checks three altered rules, and each closes two: forgetting the closing mark, skipping the last recheck, and freeing the slot after the count instead of before. The model has one connection per worker and no clock. It doesn't show that the compiled code follows these steps.
+A [TLA+ model](../tla/IdleSlots.tla) of Blood's rule runs three workers and one waiting client through every order of their steps. No order closes two connections, and the client is always served unless every slot is busy. The model covers idle closes only, not the [last reply](#can-a-full-listener-warn-a-client-first) or the second look 50 ms later. Run `python tla/check-idle-slots.py`. It also checks three altered rules, and each closes two: forgetting the closing mark, skipping the last recheck, and freeing the slot after the count instead of before. The model has one connection per worker and no clock. It doesn't show that the compiled code follows these steps.
 
 ### Can a full listener warn a client first?
 
 An idle close has a race. The client may already have sent its next request, and then it cannot tell whether the server acted on it. A reply has no such race. [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) lets the server put `Connection: close` on it, and the client then knows not to send more.
 
-The C# listener now does that first ([#264](https://github.com/davidfowl/wirelab/issues/264)). Just before it writes a reply, it gives up the connection if **all** of these hold.
+All three listeners now do that first ([#264](https://github.com/davidfowl/wirelab/issues/264), [#268](https://github.com/davidfowl/wirelab/issues/268)). Just before a listener writes a reply, it gives up the connection if **all** of these hold.
 
 1. Every slot is taken and another client is in the accept queue.
 2. The connection has held its slot for at least 100 ms.
 3. No byte of a next request has arrived, in our buffer or in the socket.
 4. The request is complete and its reply has not started.
-5. Nobody else is already making room. A reply or the watcher can hold that claim for at most 100 ms, so a client that never reads its last reply cannot block the queue.
+5. Nobody else is already making room. A reply can hold that claim for at most 100 ms, so a client that never reads its last reply cannot block the queue.
 
-While replies keep making room, the watcher leaves a silent peer alone for one second instead of 100 ms. If no reply made room since its last look, the 100 ms rule applies as before. Silent peers cannot hold a full listener either way.
+While replies keep making room, a silent peer keeps its slot for one second instead of 100 ms. If no reply made room in the last 100 ms, the shorter limit applies as before. Silent peers cannot hold a full listener either way.
+
+| | Who looks for a waiting client | Who gives a reply the first chance |
+|---|---|---|
+| C# | The reply polls the listener, at most once per millisecond | The [watcher](../src/csharp/IdleSlots.cs) looks every 100 ms |
+| Blood | The same | An [idle worker](../src/blood/idle.blood) that could close looks again 50 ms later |
+| Rattle | The same, or a [worker already holds the client](../src/rattle/src/phase.rs) | The holder waits 50 ms before it closes an idle peer |
+
+Without those 50 ms, Blood still closed a connection silently in 24 of 80 short runs, and Rattle lost 3 requests in one series. With them, 80 runs of each server had no silent close.
+
+**Rattle also served held clients out of order.** A worker that had just given up its slot could accept a newer client and take the slot back before the holder woke. Held clients now get slots in the order they arrived. A [unit test](../src/rattle/src/phase.rs) holds two clients and fails if a newer one overtakes them.
 
 | 160 clients on 128 slots, 10 ms each way | Before | Now |
 |---|---|---|
@@ -206,9 +216,9 @@ While replies keep making room, the watcher leaves a silent peer alone for one s
 
 The [measurements](../tests/server/admission/handover/) include the costs. The median wait rose, because clients now take turns instead of a few waiting much longer than the rest. A busy client on a crowded listener also reconnects more often.
 
-One arrival can now end more than one watcher batch in a rare case. If the selected connections take over 100 ms to leave, a finished reply may announce one more close in each further 100 ms. That peer loses its connection but no request.
+One arrival can now end more connections than one watcher batch in a rare case. If the selected connections take over 100 ms to leave, a finished reply may announce one more close in each further 100 ms. That peer loses its connection but no request.
 
-A peer that has been silent for a second can still send as we close. Blood and Rattle still use only the idle close.
+A peer that has been silent for a second can still send as we close.
 
 ### What if the next GET arrives during selection?
 
@@ -283,9 +293,9 @@ A separate check runs 40 follow-ups per client with a requested 30 ms pause. It 
 
 What this does not solve:
 
-* **A client can send as we close.** The server may have decided to close before the request arrives. We aimed requests at that moment and lost 2 of 13,375 in C# and 0 of 551 in Blood. That was before C# learned to [warn first](#can-a-full-listener-warn-a-client-first). The same race exists at any idle timeout. RFC 9112 §9.3.1 lets clients retry idempotent requests.
+* **A client can send as we close.** The server may have decided to close before the request arrives. We aimed requests at that moment and lost 2 of 13,375 in C# and 0 of 551 in Blood. That was before they learned to [warn first](#can-a-full-listener-warn-a-client-first). The same race exists at any idle timeout. RFC 9112 §9.3.1 lets clients retry idempotent requests.
 * **A client that has sent one byte keeps its slot** until the header deadline. Many of those can still fill the listener.
-* **Busy clients on every slot keep it in Blood and Rattle.** In the test the new client waited until they finished. In C# a busy client [gives up its slot with a reply](#can-a-full-listener-warn-a-client-first), unless it always sends its next request before that reply.
+* **A client that always sends its next request early keeps its slot** until it reaches the request limit. Any other busy client [gives up its slot with a reply](#can-a-full-listener-warn-a-client-first).
 * **Rattle's protocol fixture still waits for the deadline.** Only its public library closes idle connections.
 * **A host that accepts its own connections** decides for itself.
 

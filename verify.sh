@@ -186,7 +186,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.shutdown.slot_start.run Live
   python -u -m tests.server.shutdown.slot_start.run Join
   python -u -m tests.server.shutdown.slot_start.front.check --fanout
-  python -u -m tests.server.admission.handover.run csharp=examples/csharp/bin/Release/net11.0/Example.dll --pairs 1 --check
+  python -u -m tests.server.admission.handover.check csharp blood rattle --controls
   python -u -m tests.server.admission.startup.run --live
   python -u -m tests.server.admission.startup.control
   dotnet run --project tests/server/admission/idle_sweep -c Release

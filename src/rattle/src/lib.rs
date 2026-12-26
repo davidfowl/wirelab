@@ -1272,7 +1272,11 @@ impl ServerProtocol {
             if tunnel && (200..300).contains(&response.status) {
                 return self.reject(reader.get_mut(), "500 Internal Server Error");
             }
-            let close = close || stopping || tunnel;
+            // Another client may be waiting for this slot. Say so here.
+            let close = close || stopping || tunnel || idle.is_some_and(|(slot, ready)| {
+                let silent = || reader.buffer().is_empty() && matches!(ready(reader.get_ref(), Duration::ZERO), Ok(false));
+                slot.hand_over(shutdown::queued, silent)
+            });
             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy,
                                                     self.options.upgrade_protocol.as_deref()) else {
                 return self.output(reader.get_mut(), hinted).refuse("500 Internal Server Error");

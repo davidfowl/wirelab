@@ -496,6 +496,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     let tx = std.bytes.Bytes.new()
     let selection = Handler.projection(app)
     let protocol = configured_protocol(options)
+    let began = std.sys.Clock.now()
     for i in 0..options.max_requests {
         if control is .Some(stop) && stop.is_stopping() { return }
         let req = Incoming {
@@ -632,6 +633,10 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             if status == 0 {
                 let tail = std.bytes.Bytes.new()
                 let output: view Response = if prepared is .Some(reply) { reply } else { res }
+                // Another client may be waiting for this slot. Say so here.
+                if !req.close && !res.duplex_mode && listener is .Some(full) {
+                    req.close = hand_over(full, index, began, peer, mut rx)
+                }
                 let encoded = encode_response(mut tx, mut tail, output, req.head_only, req.close, req.te, req.willing, configured_protocol(options))
                 // RFC 9112 §6.1. An HTTP/1.0 client cannot read chunks. A
                 // stream of unknown length ends when we close. Take the

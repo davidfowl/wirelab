@@ -9,6 +9,11 @@ priv const GIVEN_UP: u64 = 18446744073709551615
 // How often a waiting worker looks for a queued client while the listener is
 // full, and how long it must have waited before it closes for one.
 priv const CROWD_INTERVAL_NS: u64 = 100000000
+// While last replies make room, a worker must have waited this long instead.
+priv const QUIET_NS: u64 = 1000000000
+// A worker that could close for a waiting client looks again after this
+// long. A finished reply may make room first.
+priv const GRACE_NS: u64 = 50000000
 
 @derive(Copy, Eq)
 priv enum Next { Request, End, Expired }
@@ -70,16 +75,24 @@ priv fn arrived(peer: std.os.Fd, mut rx: std.bytes.Bytes) -> Option<Next> needs 
 
 priv fn idle_wait(mut poll: std.sys.Poller, peer: std.os.Fd, mut rx: std.bytes.Bytes, until: u64, listener: Acceptor, slot: view HeadWait, index: u64) -> Next needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let events: Vec<std.sys.PollEvent> = []
+    let noticed = false
     loop {
         let now = std.sys.Clock.now()
         if slot.stopping.is_set() || std.tasks.scope_cancelled() || now >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
         // The worker that takes the last slot wakes the others to start looking.
         let full = is_full(listener)
         let left = until - now
-        let wait = if full && left > CROWD_INTERVAL_NS { CROWD_INTERVAL_NS } else { left }
+        let interval = if noticed { GRACE_NS } else { CROWD_INTERVAL_NS }
+        let wait = if full && left > interval { interval } else { left }
         let _ = std.sys.Poll.wait(mut poll, mut events, .Some(wait))?
         if arrived(peer, mut rx)? is .Some(next) { return next }
-        if full && should_give_up(listener, index) {
+        let chosen = full && should_give_up(listener, index)
+        if chosen && !noticed {
+            noticed = true
+            continue
+        }
+        noticed = false
+        if chosen {
             // Scanning the slots and polling the listener can take time.
             // Give bytes queued during selection one nonblocking read.
             if arrived(peer, mut rx)? is .Some(next) { return next }
@@ -105,11 +118,55 @@ priv fn take_slot(listener: Acceptor) {
     }
 }
 
-priv fn leave_slot(listener: Acceptor, index: u64) {
+priv fn leave_slot(listener: Acceptor, index: u64) needs { std.sys.Clock } {
     let _ = listener.released.fetch_add(1, .SeqCst)
     let times = listener.since.view_of()
     times[index].store(BUSY, .SeqCst)
     let _ = listener.taken.fetch_sub(1, .SeqCst)
+    // The vacancy is visible, so the next claim needs another waiter.
+    let held = listener.claim.load(.SeqCst)
+    if claimed_by(held, index) {
+        listener.moved.store(std.sys.Clock.now(), .SeqCst)
+        let _ = listener.claim.compare_exchange(held, 0, .SeqCst, .SeqCst)
+    }
+}
+
+// One word holds the claim, so nobody can see a new owner with an old time.
+// Milliseconds go above the worker's number plus one. Zero is free.
+priv fn claim_word(now: u64, index: u64) -> u64 { now / 1000000 * 65536 + index + 1 }
+
+priv fn claimed_by(held: u64, index: u64) -> bool { held % 65536 == index + 1 }
+
+// A peer that never reads its last reply cannot hold the claim for longer.
+priv fn claim_live(held: u64, now: u64) -> bool {
+    held != 0 && now / 1000000 < held / 65536 + CROWD_INTERVAL_NS / 1000000
+}
+
+priv fn patience(moved: u64, now: u64) -> u64 {
+    if moved != 0 && now < moved + CROWD_INTERVAL_NS { QUIET_NS } else { CROWD_INTERVAL_NS }
+}
+
+// RFC 9112 §9.6. A reply can say that it is the last one, which an idle close
+// cannot. Ask with a whole request read and its reply not yet sent. Each
+// connection gets an interval of service first. A listener with room or
+// without a queue keeps them all (#264, #268).
+priv fn hand_over(listener: Acceptor, index: u64, began: u64, peer: std.os.Fd, mut rx: std.bytes.Bytes) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    if rx.len() != 0 || !is_full(listener) { return false }
+    let now = std.sys.Clock.now()
+    if now - began < CROWD_INTERVAL_NS { return false }
+    // At most one worker looks at the listener in each millisecond.
+    if listener.probed.swap(now / 1000000, .SeqCst) == now / 1000000 { return false }
+    let held = listener.claim.load(.SeqCst)
+    if claim_live(held, now) || !has_queued_peer(listener) { return false }
+    // The peer may have sent its next request already. Serve it here.
+    match (try arrived(peer, mut rx)) {
+        .Ok(.None) => {},
+        _ => return false,
+    }
+    let (_, won) = listener.claim.compare_exchange(held, claim_word(now, index), .SeqCst, .SeqCst)
+    if !won { return false }
+    listener.moved.store(now, .SeqCst)
+    true
 }
 
 // Up to an eighth of the waiting connections go at once, as in nginx's
@@ -120,7 +177,9 @@ priv fn should_give_up(listener: Acceptor, index: u64) -> bool needs { std.sys.P
     let released = listener.released.load(.SeqCst)
     let times = listener.since.view_of()
     let mine = times[index].load(.SeqCst)
-    if std.sys.Clock.now() - mine < CROWD_INTERVAL_NS || !is_full(listener) { return false }
+    let now = std.sys.Clock.now()
+    if now - mine < patience(listener.moved.load(.SeqCst), now) || !is_full(listener) { return false }
+    if claim_live(listener.claim.load(.SeqCst), now) { return false }
     let waiting: u64 = 0
     let longer: u64 = 0
     for i in 0..times.len {
