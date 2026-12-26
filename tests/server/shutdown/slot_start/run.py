@@ -87,9 +87,14 @@ def build(root, name, arm):
         from .front.variants import observe_signal
         observe_signal(src, candidate)
         shutil.copy(ROOT / "tests/library/csharp/ScheduleContext.cs", app.parent)
-    if name == "Listener" and arm.endswith("-phases"):
+    if name == "Listener" and arm.endswith(("-phases", "-register", "-scale")):
         from .front.variants import phases
         phases(src, app.with_suffix(".cs"))
+        if arm.endswith(("-register", "-scale")):
+            from .front.registration import counters
+            counters(src, app.with_suffix(".cs"))
+            if arm.endswith("-scale"):
+                shutil.copy(HERE / "front/Scale.cs.in", app.with_suffix(".cs"))
     result = subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q", app],
                             cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
     if result.returncode:

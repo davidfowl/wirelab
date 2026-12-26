@@ -133,7 +133,7 @@ def timeout(signum, frame):
     raise TimeoutError("listener comparison timed out")
 
 
-def capture(order, phases):
+def capture(order, phases, *, registration=False):
     if os.environ.get("DOTNET_PROCESSOR_COUNT") != "2":
         raise SystemExit("Set DOTNET_PROCESSOR_COUNT=2")
     affinity = os.sched_getaffinity(0)
@@ -143,7 +143,8 @@ def capture(order, phases):
         apps = {}
         for arm in dict.fromkeys(arm for arm, _ in order):
             with TemporaryDirectory() as work:
-                binary = build(Path(work) / arm, "Listener", arm + "-phases" if phases else arm)
+                suffix = "-register" if registration else "-phases" if phases else ""
+                binary = build(Path(work) / arm, "Listener", arm + suffix)
                 apps[arm] = shutil.copytree(binary.parent, Path(tmp) / arm) / binary.name
         previous = signal.signal(signal.SIGALRM, timeout)
         try:
@@ -192,6 +193,8 @@ def compare(groups):
             keys = ["front", "write", "reply", "last"]
             if "attempt" in selected[0][1][0]:
                 keys += ["attempt", "accepted", "accept_time", "to_session", "to_handler"]
+            if "registration_ns" in selected[0][1][0]:
+                keys += ["registration_ns", "bytes"]
             for key in keys:
                 counts = Counter()
                 for i in range(0, len(selected), 3):
