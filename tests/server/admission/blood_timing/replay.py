@@ -23,13 +23,16 @@ def require(condition, detail):
         raise ValueError(detail)
 
 
-def events(lines):
+def events(lines, capacity=CAPACITY):
     """Logs can be interleaved. Require a unique order within each worker."""
-    workers, peers = {}, {}
+    workers, peers, last = {}, {}, {}
     for line in lines:
         stamp, worker, name, value = line.split()
         event = Event(int(stamp), name, int(value))
-        require(0 < event.ns < 1 << 64 and int(worker) >= 0, line)
+        worker = int(worker)
+        require(0 <= worker < capacity, "worker outside configured pool")
+        require(last.get(worker, 0) < event.ns < 1 << 64, "ambiguous worker time")
+        last[worker] = event.ns
         if name == "accept":
             require(worker not in workers and 0 < event.value <= 65535 and
                     event.value not in peers, "ambiguous accept")
@@ -39,7 +42,6 @@ def events(lines):
         require(worker in workers, "unknown worker")
         own = peers[workers[worker]]
         prev = own[-1]
-        require(prev.ns <= event.ns, "worker clock reversed")
         if name == "enter":
             require(prev.name == "accept" and event.value == 0, "invalid entry")
         elif name == "leave":
@@ -88,6 +90,11 @@ def verify(mode, trace, peers):
     require(re.fullmatch("[0-9a-f]{64}", trace["sha256"]), "invalid digest")
     inputs = {port: [e for e in own if e.name in INPUT] for port, own in peers.items()}
     require(not inputs[trace["ready"]], "startup peer read a request")
+    for own in peers.values():
+        for event in own:
+            if event.name == "selected":
+                require((event.ns - event.value < IDLE_MS * NS) == (mode == "early"),
+                        "unexpected selection age")
     retirements = [(port, e) for port, own in peers.items() for e in own if e.name == "retire"]
     entries = [e.ns for own in peers.values() for e in own if e.name == "enter"]
     peak = max(len(owners(peers, ns)) for ns in entries)
@@ -147,7 +154,8 @@ def replay(folder):
     builds = {}
     for mode in ("idle", "immediate", "delayed", "early", "extra"):
         trace = json.loads((folder / f"{mode}.json").read_text())
-        peers = events((folder / f"{mode}.log").read_text().splitlines())
+        capacity = CAPACITY + (mode == "extra")
+        peers = events((folder / f"{mode}.log").read_text().splitlines(), capacity)
         print(mode, verify(mode, trace, peers))
         builds[mode] = trace["sha256"]
     require(builds["immediate"] == builds["delayed"] and len(set(builds.values())) == 4,
