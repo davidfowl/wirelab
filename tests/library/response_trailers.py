@@ -46,7 +46,8 @@ def cases(language=None):
             yield dict(method=method, status=status, size=0, chunked=status == 200 and method == b"GET")
     for status in range(200, 600):
         if status not in (200, 204, 205, 304):
-            yield dict(status=status, size=0)
+            # A 426 needs a protocol to name, and this listener has none.
+            yield dict(status=status, size=0, reject=status == 426)
     yield dict(method=b"HEAD", size=257, chunked=False)
     yield named_case((b"X-Note", b"Server-Timing", b"x-NOTE", b"Content-Digest", b"Repr-Digest"))
     for close in (False, True):

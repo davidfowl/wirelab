@@ -1,0 +1,479 @@
+"""Check the connection pool of the three public clients (spec/CLIENT-POOL.md).
+
+The test adapter holds one pool and takes commands on its standard input. The peer here is
+one thread that decides when each connection is accepted, answered, closed or written to, so
+every case has one order of events. No request may arrive twice in any case."""
+from collections import Counter
+import os
+import queue
+import random
+import re
+import select
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+from tests.library.clients import STREAMING
+
+TIMEOUT = 10
+QUIET = 0.3  # How long to watch for something that must not happen.
+OK = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+
+
+class Connection:
+    def __init__(self, peer, seen):
+        self.peer, self.seen, self.data = peer, seen, b""
+        peer.settimeout(TIMEOUT)
+
+    def request(self):
+        """Read one request and return its path."""
+        while (end := self.data.find(b"\r\n\r\n")) < 0:
+            part = self.peer.recv(4096)
+            assert part, f"closed in the middle of a request: {self.data!r}"
+            self.data += part
+        head, self.data = self.data[:end], self.data[end + 4:]
+        match = re.fullmatch(rb"(GET|POST) (/\S*) HTTP/1\.1", head.split(b"\r\n")[0])
+        assert match, f"sent {head!r}"
+        size = 2 if match[1] == b"POST" else 0
+        while len(self.data) < size:
+            part = self.peer.recv(4096)
+            assert part, "closed in the middle of the content"
+            self.data += part
+        assert self.data[:size] == b"ok"[:size], f"content {self.data[:size]!r}"
+        self.data = self.data[size:]
+        path = match[2].decode()
+        self.seen[path] += 1
+        return path
+
+    def answer(self, reply=OK):
+        self.peer.sendall(reply)
+
+    def expect(self, path, reply=OK):
+        actual = self.request()
+        assert actual == path, f"got {actual}, expected {path}"
+        self.answer(reply)
+
+    def ended(self):
+        """The client closes, and sends nothing first."""
+        try:
+            rest = self.peer.recv(100)
+        except ConnectionResetError:
+            rest = b""
+        except TimeoutError:
+            raise AssertionError("the client left the connection open") from None
+        assert not self.data + rest, f"sent {self.data + rest!r}"
+
+    def silent(self):
+        assert not self.data and not select.select([self.peer], [], [], QUIET)[0], "sent or closed too soon"
+
+
+class Bench:
+    """A pool in the adapter, and the origin that it talks to."""
+
+    def __init__(self, command, most=1, idle=60000, wait=5000, extra=()):
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.listener.settimeout(TIMEOUT)
+        self.seen, self.made, self.lines = Counter(), [], queue.Queue()
+        port = self.listener.getsockname()[1]
+        self.proc = subprocess.Popen([*command, "--pool", *map(str, (port, most, idle, wait)), *extra], text=True,
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        threading.Thread(target=self.collect, daemon=True).start()
+
+    def collect(self):
+        for line in self.proc.stdout:
+            self.lines.put(line.strip())
+        self.lines.put(None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, *_):
+        try:
+            if kind is None:
+                self.proc.stdin.close()
+                assert self.proc.wait(TIMEOUT) == 0, f"exit {self.proc.returncode}"
+                assert self.lines.get(timeout=TIMEOUT) is None, "one more line at the end"
+                twice = [path for path, count in self.seen.items() if count > 1]
+                assert not twice, f"sent twice: {twice}"
+        finally:
+            self.proc.kill()
+            self.proc.wait()
+            self.listener.close()
+            for connection in self.made:
+                connection.peer.close()
+
+    def tell(self, *lines):
+        for line in lines:
+            self.proc.stdin.write(line + "\n")
+        self.proc.stdin.flush()
+
+    def accept(self):
+        self.made.append(Connection(self.listener.accept()[0], self.seen))
+        return self.made[-1]
+
+    def says(self, *lines):
+        """These lines come next, in any order."""
+        try:
+            actual = [self.lines.get(timeout=TIMEOUT) for _ in lines]
+        except queue.Empty:
+            raise AssertionError(f"no line, expected {lines}") from None
+        assert sorted(map(str, actual)) == sorted(lines), f"said {actual}, expected {lines}"
+
+    def nobody(self):
+        assert not select.select([self.listener], [], [], QUIET)[0], "opened another connection"
+
+    def one(self, path):
+        """One request on a new connection, answered."""
+        self.tell("send " + path)
+        connection = self.accept()
+        connection.expect(path)
+        self.says(path + " 200")
+        return connection
+
+
+def reuse(command):
+    with Bench(command, most=3) as bench:
+        bench.nobody()
+        first = bench.one("/1")
+        for path in ("/2", "/3"):
+            bench.tell("send " + path)
+            first.expect(path)
+            bench.says(path + " 200")
+        bench.tell("post /4")
+        first.expect("/4")
+        bench.says("/4 200")
+        bench.nobody()
+
+
+def newest(command):
+    with Bench(command, most=2) as bench:
+        bench.tell("send /1")
+        first = bench.accept()
+        assert first.request() == "/1"
+        second = bench.one("/2")
+        first.answer()
+        bench.says("/1 200")
+        bench.tell("send /3")
+        first.expect("/3")  # It was the last to come back.
+        bench.says("/3 200")
+        second.silent()
+
+
+def maximum(command):
+    with Bench(command, most=2) as bench:
+        bench.tell(*(f"send /{number}" for number in range(6)))
+        both = [bench.accept(), bench.accept()]
+        waiting = [connection.request() for connection in both]
+        bench.nobody()
+        for _ in range(2):  # Each answer lets one waiting request go.
+            for index, connection in enumerate(both):
+                connection.answer()
+                bench.says(waiting[index] + " 200")
+                waiting[index] = connection.request()
+        for index, connection in enumerate(both):
+            connection.answer()
+            bench.says(waiting[index] + " 200")
+        bench.nobody()
+
+
+def full(command):
+    with Bench(command, most=1, wait=300) as bench:
+        bench.tell("send /1")
+        only = bench.accept()
+        assert only.request() == "/1"
+        bench.tell("send /2")
+        bench.says("/2 full")
+        only.silent()
+        only.answer()
+        bench.says("/1 200")
+        bench.tell("send /3")
+        only.expect("/3")
+        bench.says("/3 200")
+
+
+def idle(command):
+    with Bench(command, idle=200) as bench:
+        old = bench.one("/1")
+        time.sleep(0.6)
+        bench.one("/2")
+        old.ended()
+
+
+def stale(command):
+    for verb in ("send", "post"):
+        with Bench(command) as bench:
+            old = bench.one("/1")
+            old.peer.close()
+            time.sleep(0.05)  # The end has to reach the other socket.
+            bench.tell(verb + " /2")
+            bench.accept().expect("/2")
+            bench.says("/2 200")
+
+
+def chatter(command):
+    for words in (OK, b"\r\n"):
+        with Bench(command) as bench:
+            old = bench.one("/1")
+            old.answer(words)
+            time.sleep(0.05)
+            bench.tell("send /2")
+            bench.accept().expect("/2")
+            bench.says("/2 200")
+            old.ended()
+
+
+def once(command):
+    """A request that was sent is never sent again, and its place in the pool is free after it."""
+    for verb in ("send", "post"):
+        for prior in (False, True):
+            with Bench(command) as bench:
+                if prior:
+                    connection = bench.one("/0")
+                    bench.tell(verb + " /1")
+                else:
+                    bench.tell(verb + " /1")
+                    connection = bench.accept()
+                assert connection.request() == "/1"
+                connection.peer.close()
+                bench.says("/1 failed")
+                bench.nobody()
+                bench.one("/2")
+
+
+def retired(command):
+    """A connection that its client will not use again leaves the pool, and a waiting request gets its place."""
+    for reply, said in ((OK.replace(b"\r\n\r\n", b"\r\nConnection: close\r\n\r\n"), "/1 200"),
+                        (OK.replace(b": 2", b": 2x"), "/1 failed")):
+        with Bench(command, wait=60000) as bench:  # The wait is longer than TIMEOUT, so only a wakeup passes.
+            bench.tell("send /1")
+            old = bench.accept()
+            assert old.request() == "/1"
+            bench.tell("send /2")
+            bench.nobody()
+            old.answer(reply)
+            bench.accept().expect("/2")
+            bench.says(said, "/2 200")
+            old.ended()
+
+
+def unreachable(command):
+    """A connection that cannot be opened gives its place back."""
+    with Bench(command, wait=2000) as bench:
+        address = bench.listener.getsockname()
+        bench.listener.close()
+        bench.tell("send /1")
+        bench.says("/1 failed")
+        bench.listener = socket.create_server(address)
+        bench.listener.settimeout(TIMEOUT)
+        bench.one("/2")
+
+
+def fair(command):
+    with Bench(command) as bench:
+        bench.tell("send /1")
+        only = bench.accept()
+        assert only.request() == "/1"
+        for path in ("/2", "/3"):
+            bench.tell("send " + path)
+            bench.nobody()  # Time to take its turn.
+        only.answer()
+        only.expect("/2")
+        only.expect("/3")
+        bench.says("/1 200", "/2 200", "/3 200")
+
+
+def mute(command):
+    """The peer reads the request and says nothing until the exchange times out."""
+    for verb in ("send", "post"):
+        with Bench(command) as bench:
+            connection = bench.one("/0")
+            bench.tell(verb + " /1")
+            assert connection.request() == "/1"
+            bench.says("/1 failed")
+            connection.ended()
+            bench.nobody()
+            bench.one("/2")
+
+
+def refused(command):
+    """The client refuses a bad target before a byte, on a new connection and on a used one."""
+    with Bench(command) as bench:
+        bench.tell("send /a#b")
+        new = bench.accept()
+        bench.says("/a#b failed")
+        new.peer.close()
+        time.sleep(0.05)
+        bench.tell("send /1")
+        used = bench.accept()
+        used.expect("/1")
+        bench.says("/1 200")
+        bench.tell("send /a#b")
+        bench.says("/a#b failed")
+        bench.tell("send /2")
+        used.expect("/2")
+        bench.says("/2 200")
+
+
+def both(command):
+    """Two stale connections make room for two new ones, and no place is lost."""
+    with Bench(command, most=2) as bench:
+        for number in range(3):
+            bench.tell(f"send /{number}a", f"send /{number}b")
+            pair = [bench.accept(), bench.accept()]
+            paths = [connection.request() for connection in pair]
+            for connection in pair:
+                connection.answer()
+            bench.says(*(path + " 200" for path in paths))
+            for connection in pair:
+                connection.peer.close()
+            time.sleep(0.05)
+
+
+def timer(command):
+    with Bench(command, idle=200) as bench:
+        bench.one("/1").ended()
+
+
+def wrapped(command):
+    """Nobody can look for idle bytes in a stream that hides its socket."""
+    with Bench(command, extra=["wrapped"]) as bench:
+        for path in ("/1", "/2"):
+            bench.one(path).ended()
+
+
+def cancelled(command):
+    """The adapter cancels after half a second."""
+    with Bench(command) as bench:
+        bench.tell("send /1")
+        only = bench.accept()
+        assert only.request() == "/1"
+        bench.tell("cancel /2")
+        bench.says("/2 cancelled")
+        only.answer()
+        bench.says("/1 200")
+        bench.tell("cancel /3")
+        assert only.request() == "/3"
+        bench.says("/3 cancelled")
+        only.ended()
+        bench.one("/4")
+
+
+def close(command):
+    with Bench(command, most=2) as bench:
+        bench.tell("send /1")
+        running = bench.accept()
+        assert running.request() == "/1"
+        resting = bench.one("/2")
+        bench.tell("close")
+        resting.ended()
+        bench.tell("send /3")
+        bench.says("/3 refused")
+        running.silent()
+        running.answer()
+        bench.says("/1 200", "closed")
+        running.ended()
+        bench.nobody()
+
+
+def waiter(command):
+    """Closing also ends the wait of a request that has no connection yet."""
+    with Bench(command) as bench:
+        bench.tell("send /1")
+        only = bench.accept()
+        assert only.request() == "/1"
+        bench.tell("send /2")
+        bench.nobody()
+        bench.tell("close")
+        bench.says("/2 refused")
+        only.answer()
+        bench.says("/1 200", "closed")
+        only.ended()
+
+
+def storm(command, most=4, count=300):
+    """Many requests, and a peer that ends connections at random. None arrives twice, and the maximum holds."""
+    with Bench(command, most=most, wait=9000) as bench:
+        chance, lock, alive, peak = random.Random(266), threading.Lock(), 0, 0
+        errors = []
+
+        def serve(connection):
+            nonlocal alive
+            try:
+                while True:
+                    connection.request()
+                    connection.answer()
+                    with lock:
+                        stop = chance.random() < 0.2
+                    if stop:
+                        break
+            except (AssertionError, OSError) as error:
+                if "middle of a request: b''" not in str(error) and not isinstance(error, ConnectionError):
+                    errors.append(error)
+            with lock:
+                alive -= 1  # Before the close, so that a new one can only be counted later.
+            connection.peer.close()
+
+        def listen():
+            nonlocal alive, peak
+            while True:
+                try:
+                    connection = bench.accept()
+                except OSError:
+                    return
+                with lock:
+                    alive += 1
+                    peak = max(peak, alive)
+                threading.Thread(target=serve, args=(connection,), daemon=True).start()
+
+        threading.Thread(target=listen, daemon=True).start()
+        bench.tell(*(f"send /{number}" for number in range(count)))
+        said = Counter(bench.lines.get(timeout=30).split()[1] for _ in range(count))
+        # A connection can end just after a request went out, so some may fail. None may be lost or wait forever.
+        assert set(said) <= {"200", "failed"} and said["200"] > count / 2, said
+        assert peak <= most, f"{peak} connections at once"
+        assert not errors, errors[0]
+
+
+CASES = [("a connection is used again", reuse), ("the last used connection goes first", newest),
+         ("the maximum holds and nobody is forgotten", maximum), ("a full pool gives up in time", full),
+         ("a connection idle too long is not used", idle), ("a connection that ended while idle", stale),
+         ("a peer that speaks while idle", chatter), ("no request is sent twice", once),
+         ("a retired connection makes room", retired), ("an origin that cannot be reached", unreachable),
+         ("the first to wait goes first", fair), ("a peer that never answers", mute),
+         ("a request the client refuses", refused), ("stale connections keep their places", both),
+         ("close", close), ("close while a request waits", waiter), ("a storm of requests", storm)]
+
+# What only some of the three do. See the table in the specification.
+CANCEL = ("a cancelled request gives its place back", cancelled)
+OWN = {"csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL], "blood": [CANCEL]}
+
+
+def failures(command, cases):
+    """One line for each case that does not hold."""
+    found = []
+    for name, case in cases:
+        try:
+            case(command)
+        except (AssertionError, OSError, subprocess.SubprocessError, queue.Empty) as error:
+            found.append(f"{name}: {error or type(error).__name__}")
+    return found
+
+
+def main():
+    if not __debug__:
+        raise SystemExit("Run without -O")
+    # "rust" is a rustc build of the Rattle checks. It carries no native verdict.
+    commands = dict(STREAMING, rust=[os.environ.get("RUST_CHECKS", "")])
+    failed = False
+    for name in sys.argv[1:] or STREAMING:
+        cases = CASES + OWN.get(name, [])
+        found = failures(commands[name], cases)
+        failed |= bool(found)
+        print(name, *found, sep="\n  ") if found else print(name, len(cases), "pool cases passed", flush=True)
+    raise SystemExit(failed)
+
+
+if __name__ == "__main__":
+    main()

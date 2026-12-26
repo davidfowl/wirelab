@@ -30,7 +30,7 @@ def run(src,fault='none',window=1,weak=False,stuck=False):
         model=Path(shutil.copy(root/'UploadRace.tla',folder))
         (folder/'UploadRace.cfg').write_text(cfg)
         print('UploadRace',hashlib.sha256(model.read_bytes()).hexdigest(),cfg,flush=True)
-        p=subprocess.run(['java','-Xmx192m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
+        p=subprocess.run(['java',f'-Djava.io.tmpdir={folder}','-Xmx192m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
             '-workers','1','-seed','1','-dump','paths','UploadRace'],cwd=folder,
             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=90)
         print(p.stdout,flush=True)

@@ -1,4 +1,4 @@
-[Connection progress](../../../../spec/CONNECTIONS.md) / [#161](https://github.com/davidfowl/http11/issues/161)
+[Connection progress](../../../../spec/CONNECTIONS.md) / [#161](https://github.com/davidfowl/wirelab/issues/161)
 
 # How much time should a connection get after a reply?
 
@@ -22,7 +22,7 @@ The [scripted listener](Schedule.cs.in) starts both the idle wait and the queue 
 | 1,300 | | Only 250 ticks since the last reply |
 | 1,400 | | Retire and serve the waiter |
 
-This peer is busy. The one-second target applies to idle admission. [Lean](ReplyFloor.lean) shows that **the floor alone** gives no uniform bound on how long a waiter can wait. At 80bcfc1, idle_design independently reproduced eight schedules per policy and the Lean check, then spotted an omitted premise. The [server](../../../../src/csharp/Server.cs) enforces a separate [100-request quota](../../../../src/csharp/ServerOptions.cs).
+This peer is busy. The one-second target applies to idle admission. [Lean](ReplyFloor.lean) shows that **the floor alone** gives no uniform bound on how long a waiter can wait. At d4fbb2f, idle_design independently reproduced eight schedules per policy and the Lean check, then spotted an omitted premise. The [server](../../../../src/csharp/Server.cs) enforces a separate [100-request quota](../../../../src/csharp/ServerOptions.cs).
 
 We added the quota to the proof assumptions and checked two more schedules with the actual listener, a manual clock and substituted transport.
 
@@ -31,7 +31,7 @@ We added the quota to the proof assumptions and checked two more schedules with 
 
 The model assumes a single slot, a fresh scan, no counter overflow and instantaneous replies exactly 150 ticks apart. At a tie the poll sees the earlier stamp. Lean checks eligibility, leaving quota enforcement, drain, worker scheduling and network timing outside the proof. The 15,000-tick result is specific to these inputs. It gives no general bound on admission.
 
-The other seven scripts check exact eligibility, one tick too early, mixed ages, ties and slot reuse. At ddc2f61, observer_review reproduced all seven on both builds in a separate checkout. Removing the reset of Replied made the replacement inherit protection and failed at tick 400.
+The other seven scripts check exact eligibility, one tick too early, mixed ages, ties and slot reuse. At bee501f, observer_review reproduced all seven on both builds in a separate checkout. Removing the reset of Replied made the replacement inherit protection and failed at tick 400.
 
 ## What happened on TCP?
 
@@ -68,7 +68,7 @@ The first check observes EOF before verifying the waiter and completes the other
 
 ## Reproduce on Linux
 
-Sources at 6cb6bce, .NET SDK 11.0.101, Python 3.12.14 and Lean 4.19.0. Run from the repository root. Use two CPUs available to the process and isolate the fixed loopback port. The saved report checks order, counts, builds and admission thresholds. Raw replay additionally checks each client history and process measurements. Raw files stay in the chosen work directory.
+Sources at 5afc2ef, .NET SDK 11.0.101, Python 3.12.14 and Lean 4.19.0. Run from the repository root. Use two CPUs available to the process and isolate the fixed loopback port. The saved report checks order, counts, builds and admission thresholds. Raw replay additionally checks each client history and process measurements. Raw files stay in the chosen work directory.
 
 ```sh
 source env.sh
@@ -82,4 +82,4 @@ python tools/netns.py python -m "$pkg.run" --keep "$work/pairs" --cpus 2 4
 python -m "$pkg.run" --replay "$work/pairs" > "$work/summary.jsonl"
 ```
 
-If namespaces are unavailable, coordinate exclusive use of the port and omit the launcher. Both capture and replay now return nonzero on a loss or incomplete workload in either arm. The published raw replay returned 1 for ordinary-1-100 and ordinary-6-100. The report lists failures in each policy separately. [#4](https://github.com/davidfowl/http11/issues/4) stays open.
+If namespaces are unavailable, coordinate exclusive use of the port and omit the launcher. Both capture and replay now return nonzero on a loss or incomplete workload in either arm. The published raw replay returned 1 for ordinary-1-100 and ordinary-6-100. The report lists failures in each policy separately. [#4](https://github.com/davidfowl/wirelab/issues/4) stays open.

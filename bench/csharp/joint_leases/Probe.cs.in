@@ -1,0 +1,78 @@
+using System.Globalization;
+using System.Text;
+using Http11;
+
+internal static class Probe
+{
+    const string Continue = "HTTP/1.1 100 Continue\r\n\r\n";
+
+    // MemoryStream holds only the response. The peer withholds every body
+    // byte until the server has written and flushed the exact interim head.
+    sealed class Peer(int count) : MemoryStream
+    {
+        readonly byte[] head = Encoding.ASCII.GetBytes(
+            $"POST /probe HTTP/1.1\r\nHost: example.org\r\nContent-Length: {count}\r\n" +
+            "Expect: 100-continue\r\nConnection: close\r\n\r\n");
+        int cursor;
+        public bool Granted { get; private set; }
+        public int Sent { get; private set; }
+
+        public override Task FlushAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (Length == Continue.Length && Encoding.ASCII.GetString(ToArray()) == Continue)
+                Granted = true;
+            return Task.CompletedTask;
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            if (cursor < head.Length)
+            {
+                int n = Math.Min(head.Length - cursor, destination.Length);
+                head.AsMemory(cursor, n).CopyTo(destination);
+                cursor += n;
+                return new(n);
+            }
+            if (!Granted) throw new InvalidOperationException("Probe body read before 100 Continue");
+            int take = Math.Min(count - Sent, destination.Length);
+            destination.Span[..take].Fill((byte)'x');
+            Sent += take;
+            return new(take);
+        }
+    }
+
+    public static async Task<int> Check(ServerOptions options, int count)
+    {
+        if (count is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(count));
+        using var peer = new Peer(count);
+        int calls = 0;
+        ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+        {
+            if (++calls != 1 || request.Method != "POST" || request.Target != "/probe" ||
+                request.Body.Length != count || request.Body.Span.ContainsAnyExcept((byte)'x'))
+                throw new InvalidDataException("Wrong probe request or handler count");
+            return new(new HttpResponse(200, request.Body));
+        }
+
+        await HttpServer.ServeConnectionAsync(peer, options, Handle);
+        int status = peer.Granted ? 200 : 503;
+        int length = peer.Granted ? count : 0;
+        if (calls != (peer.Granted ? 1 : 0) || peer.Sent != length)
+            throw new InvalidDataException("Probe dispatch disagrees with admission");
+
+        // The borrowed stream belongs to this caller. At server completion
+        // require exactly the expected wire image through its final byte.
+        string start = (peer.Granted ? Continue + "HTTP/1.1 200 OK" : "HTTP/1.1 503 ") + "\r\nDate: ";
+        string end = $"\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n" + new string('x', length);
+        string wire = Encoding.Latin1.GetString(peer.ToArray());
+        if (wire.Length != start.Length + 29 + end.Length ||
+            !wire.StartsWith(start, StringComparison.Ordinal) ||
+            !DateTime.TryParseExact(wire.AsSpan(start.Length, 29), "R", CultureInfo.InvariantCulture,
+                                    DateTimeStyles.None, out _) ||
+            !wire.EndsWith(end, StringComparison.Ordinal))
+            throw new InvalidDataException($"Unexpected framing for {count}-byte probe");
+        return status;
+    }
+}

@@ -21,6 +21,9 @@ sealed partial class Wire {
             if (i < 0) return true;
             if (text[i] != '%' || text.Length - i < 3 ||
                 !char.IsAsciiHexDigit(text[i + 1]) || !char.IsAsciiHexDigit(text[i + 2])) return false;
+            // RFC 3986 §7.3. An encoded NUL can end a string early in whatever reads
+            // the path next, so `%00` is refused here (#229). See spec/TARGETS.md.
+            if (text[i + 1] == '0' && text[i + 2] == '0') return false;
             text = text[(i + 3)..];
         }
     }
@@ -68,6 +71,12 @@ sealed partial class Wire {
         }
         return true;
     }
+
+    // RFC 9110 §7.4. A request for an https resource must arrive over a
+    // connection secured for that origin. This listener speaks cleartext and
+    // cannot tell a trusted gateway from anyone else, so it answers 421.
+    // Call after Target has accepted the whole target. See spec/TARGETS.md.
+    static bool Misdirected(string target) => target.StartsWith("https://",StringComparison.OrdinalIgnoreCase);
 
     static (string path,string? authority) Target(string method,string raw) {
         if (method=="CONNECT") {

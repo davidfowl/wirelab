@@ -638,7 +638,7 @@ def check_model(work, jar, name, faults, omit=None):
         faults = {"none": None, **faults}
     for fault, prop in faults.items():
         (work / f"{name}.cfg").write_text(cfg.replace('"none"', f'"{fault}"'))
-        result = subprocess.run(["java", "-Xmx192m", "-XX:+UseParallelGC", "-cp", str(jar),
+        result = subprocess.run(["java", f"-Djava.io.tmpdir={work}", "-Xmx192m", "-XX:+UseParallelGC", "-cp", str(jar),
                                  "tlc2.TLC", "-workers", "1", "-seed", "1", name],
                                 cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         expected = f"Invariant {prop} is violated" if prop else "No error has been found"

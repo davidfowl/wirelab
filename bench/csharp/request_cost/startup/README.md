@@ -2,7 +2,7 @@
 
 The [fixed-read change](../buffered_clock) removed one clock sample in a streaming method. Buffered requests never call it, yet their CPU cost rose in seven of eight groups when we included every trial. The buffered handler and three streaming read sizes shared one process. Did the buffered workload slow down on its own?
 
-**We could not reproduce a consistent buffered CPU increase.** In isolation the median change switched sign. In mixed runs a slowdown larger than both repeat gaps appeared in two of eight groups at most. The [threshold](https://github.com/davidfowl/http11/issues/34#issuecomment-8054108914) was six. These results leave room for smaller effects.
+**We could not reproduce a consistent buffered CPU increase.** In isolation the median change switched sign. In mixed runs a slowdown larger than both repeat gaps appeared in two of eight groups at most. The [threshold](https://github.com/davidfowl/wirelab/issues/34#issuecomment-8054108914) was six. These results leave room for smaller effects.
 
 ## Buffered requests only
 
@@ -19,7 +19,7 @@ Each buffered interval allocated **66,396.5 managed bytes per request** on the s
 
 **The late window still included compilation.** Across the 192 late isolated buffered intervals per revision the runtime reported 3,627 methods compiled on the parent and 3,485 on the candidate. Late mixed buffered intervals recorded 206 and 300. The mixed process spends additional time in the streaming handler outside those intervals. These counts do not identify which methods compiled or attribute CPU to the clock check. A fixed number of warmup requests gives no guarantee that compilation is over.
 
-This was one run on a shared Linux x64 host with a four-CPU quota, AMD EPYC 9V74, SDK 11.0.101 and runtime 11.0.1. We ran no competing project builds, server gates or load tests during measurement. The [original small-response comparison](https://github.com/davidfowl/http11/issues/5) remains a separate question.
+This was one run on a shared Linux x64 host with a four-CPU quota, AMD EPYC 9V74, SDK 11.0.101 and runtime 11.0.1. We ran no competing project builds, server gates or load tests during measurement. The [original small-response comparison](https://github.com/davidfowl/wirelab/issues/5) remains a separate question.
 
 | Release build | SHA-256 |
 |---|---|
@@ -29,7 +29,7 @@ This was one run on a shared Linux x64 host with a four-CPU quota, AMD EPYC 9V74
 
 ## Design
 
-The [plan for #34](https://github.com/davidfowl/http11/issues/34#issuecomment-8054108914) was recorded before timing. Compare the [parent](https://github.com/davidfowl/http11/commit/777702dfa61f4d77df6a23348608071fd8934ed9) and [candidate](https://github.com/davidfowl/http11/commit/9426e139bf272a767189a815407d3717553ac328) at default tiering. The probe sends the same 64 KiB fixed-length upload 16 times per in-memory connection and validates every response. In isolation it runs only the buffered handler. In mixed processes it alternates the order of buffered and 256-byte streaming intervals on every trial.
+The [plan for #34](https://github.com/davidfowl/wirelab/issues/34#issuecomment-8054108914) was recorded before timing. Compare the [parent](https://github.com/davidfowl/wirelab/commit/777702dfa61f4d77df6a23348608071fd8934ed9) and [candidate](https://github.com/davidfowl/wirelab/commit/9426e139bf272a767189a815407d3717553ac328) at default tiering. The probe sends the same 64 KiB fixed-length upload 16 times per in-memory connection and validates every response. In isolation it runs only the buffered handler. In mixed processes it alternates the order of buffered and 256-byte streaming intervals on every trial.
 
 Each process warms up with 256 requests per enabled handler, then runs 32 trials of 1,024 requests per handler. Each of eight groups launches two copies of each build per workload. Rotate launch positions within each workload and alternate which workload goes first. Keep the early window at trials 1–8 and the late window at 21–32. Each launch contributes its median buffered process CPU time per request in that window.
 

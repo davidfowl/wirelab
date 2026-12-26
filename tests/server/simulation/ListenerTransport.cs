@@ -3,7 +3,7 @@ using System.Net.Sockets;
 
 namespace Simulation;
 
-// The test build aliases only the transport types. Slot accounting, idle
+// The test build aliases transport types and records the accepting slot. Slot accounting, idle
 // selection, the parser, drain and shutdown still run in the server sources.
 public sealed class ScriptedSocket : IDisposable
 {
@@ -11,12 +11,15 @@ public sealed class ScriptedSocket : IDisposable
     readonly Queue<TaskCompletionSource<ScriptedSocket>> pending = [];
     internal readonly ScriptedStream Stream = new();
     internal bool FailNextAccept;
+    internal int Slot = -1, HoldFirstSlots;
     // Let the test hold an already selected read across watcher ticks.
     internal TaskCompletionSource<int>? HeldRead;
     internal CancellationToken HeldToken;
     internal bool HoldDrain;
     internal int Attempts, Accepts, Disposals, Retirements, Fin, ReadAttempts;
     internal int Queued => backlog.Count;
+    // A reply can sample the queue just before the waiting client arrives.
+    internal bool SampledEarly;
 
     // #121. Bytes can be queued on the socket while the outstanding read
     // still awaits completion. Deliver exactly those bytes when scheduled.
@@ -68,7 +71,7 @@ public sealed class ScriptedSocket : IDisposable
         return peer;
     }
 
-    public async ValueTask<ScriptedSocket> AcceptAsync(CancellationToken token)
+    public async ValueTask<ScriptedSocket> AcceptAsync(int index, CancellationToken token)
     {
         Attempts++;
         token.ThrowIfCancellationRequested();
@@ -85,12 +88,18 @@ public sealed class ScriptedSocket : IDisposable
                 ((TaskCompletionSource<ScriptedSocket>)state!).TrySetCanceled(ct), next);
             peer = await next.Task;
         }
+        peer.Slot = index;
+        if (index < peer.HoldFirstSlots)
+        {
+            peer.HeldRead = new();
+            peer.HoldDrain = true;
+        }
         Accepts++;
         return peer;
     }
 
     public bool Poll(int microseconds, SelectMode mode) =>
-        mode == SelectMode.SelectRead && microseconds == 0 ? Queued > 0 : throw new NotSupportedException();
+        mode == SelectMode.SelectRead && microseconds == 0 ? Queued > 0 && !SampledEarly : throw new NotSupportedException();
 
     public void Shutdown(SocketShutdown how)
     {

@@ -1,6 +1,6 @@
 # What if the response producer fails after the first chunk?
 
-The client had already received the expected bytes. It discovered [#53](https://github.com/davidfowl/http11/issues/53) by reading **one more byte**. Sometimes that read returned EOF. Sometimes Linux reported a reset.
+The client had already received the expected bytes. It discovered [#53](https://github.com/davidfowl/wirelab/issues/53) by reading **one more byte**. Sometimes that read returned EOF. Sometimes Linux reported a reset.
 
 ```mermaid
 sequenceDiagram
@@ -36,13 +36,24 @@ The [producer](../src/csharp/HttpResponseBody.cs) invalidates its writer and wai
 | [TCP listener](../src/csharp/Server.cs) | Return from HTTP processing. Shut down the send side. Discard late bytes within the existing drain deadline. Never parse the successor. |
 | Caller of `ServeConnectionAsync` | Propagate the exception. Leave the stream and unread input with its owner, even for a real TCP stream. |
 
-The listener used to skip its entire drain when the producer threw. Increasing the drain budget could never fix that path. The new decision uses the active response phase and the recorded application failure. It leaves protocol callbacks, transport failures and expired deadlines on their existing paths. A caller that requests no metrics gets the same behavior.
+The listener used to skip its entire drain when the producer threw. Increasing the drain budget could never fix that path. The decision uses the response phase and keeps the original exception marker even when a deadline changes the counter. A caller that requests no metrics gets the same behavior.
+
+### Can a timeout still require a drain?
+
+Yes. [#193](https://github.com/davidfowl/wirelab/issues/193) separated the elapsed deadline from delivery of the timer. Consider an ordinary exception from a non-duplex producer at exactly the write deadline, with no earlier transport failure or host stop.
+
+| Timer when the server catches the throw | Exchange counter | Listener action |
+|---|---|---|
+| Callback still waiting to run | `ResponseTimeout` | Keep the application exception marker, half-close and drain |
+| Cancellation already delivered | `ResponseTimeout` | Keep the existing interrupted I/O path |
+
+The first fix selected the right counter in both cases. Using that counter alone to choose teardown skipped the drain in the first row. With a queued successor, the [loopback test](../tests/library/csharp/ProducerCloseChecks.cs) observed a reset on that build. Preserving the original marker restored EOF. The [Lean proof and TLA+ model](../tests/server/late_throws) check the routing decision under a single observation of the token and clock. They cannot guarantee how TCP will deliver the close.
 
 ## Make the order repeatable
 
 The portable [stream.abort](../conformance/cases.json) sends two requests in quick succession. Both can land in the same HTTP read buffer. In that case disposing the socket may leave no unread kernel input and the broken listener can pass.
 
-The [controlled test](../tests/library/csharp/ProducerCloseChecks.cs) instead waits for the first chunk or fixed byte before sending the second request. Only then can the producer throw, return two bytes short or cancel itself. Every case checks the prefix around the variable date, absence of any suffix, one handler invocation and exactly one application failure. For the listener it keeps the client's sending side open through shutdown. For a borrowed stream it reads the queued request from that stream after the exception.
+The [controlled test](../tests/library/csharp/ProducerCloseChecks.cs) waits for the first chunk or fixed byte before sending the second request. Only then can the producer throw, return two bytes short or cancel itself. Every case checks the prefix around the variable date, absence of any suffix, one handler invocation and one outcome. The original cases expect an application failure and keep the client's sending side open through listener shutdown. The added deadline case expects a timeout and ends the send side after observing EOF because its clock also holds the drain timer. For a borrowed stream the test reads the queued request from that stream after the exception.
 
 | Linux loopback observation | Original | Corrected |
 |---|---:|---:|
@@ -50,7 +61,7 @@ The [controlled test](../tests/library/csharp/ProducerCloseChecks.cs) instead wa
 | Paused fixed producer, no successor | 32 clean EOFs in 32 | 32 in 32 |
 | Paused fixed producer, successor sent before release | 0 clean EOFs in 32 | 32 in 32 |
 
-The original adapter used the source at 16712cc. The new barrier also reproduced the reset after the drain change in 5053715. The independent replay used a precommit build with both changed source checksums matching e9cd9de. A separate rebuild at e9cd9de passed all six controlled cases and 2,000 further chunked repeats. See [the issue](https://github.com/davidfowl/http11/issues/53) for the repeat command.
+The original adapter used the source at 16712cc. The new barrier also reproduced the reset after the drain change in 5053715. The independent replay used a precommit build with both changed source checksums matching e9cd9de. A separate rebuild at e9cd9de passed all six controlled cases and 2,000 further chunked repeats. See [the issue](https://github.com/davidfowl/wirelab/issues/53) for the repeat command.
 
 These are observations. The client write completing does not prove kernel arrival or measure the number of discarded bytes. A peer can outlast a bounded drain. Existing [length and commitment proofs](OUTBOUND.md) do not verify exception routing in the listener or TCP delivery.
 

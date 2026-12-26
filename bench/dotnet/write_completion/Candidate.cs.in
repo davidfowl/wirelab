@@ -1,0 +1,52 @@
+    internal ValueTask WriteAsync(Stream destination, ReadOnlyMemory<byte> bytes)
+    {
+        // Run the synchronous section inside the same context boundary as
+        // a compiler-generated async method. The transport is caller code.
+        var operation = new StartWrite(this, destination, bytes);
+        var builder = AsyncValueTaskMethodBuilder.Create();
+        builder.Start(ref operation);
+        return operation.Result;
+    }
+
+    struct StartWrite(ResponseDeadline deadline, Stream destination, ReadOnlyMemory<byte> bytes)
+        : IAsyncStateMachine
+    {
+        internal ValueTask Result;
+
+        public void MoveNext()
+        {
+            try
+            {
+                deadline.Check();
+                var pending = destination.WriteAsync(bytes, deadline.Token);
+                if (!pending.IsCompletedSuccessfully)
+                {
+                    Result = deadline.FinishAsync(pending);
+                    return;
+                }
+                // A successful IValueTaskSource can still own a leased buffer.
+                pending.GetAwaiter().GetResult();
+                deadline.Check();
+            }
+            catch (Exception error)
+            {
+                Result = FailedAsync(error);
+            }
+        }
+
+        // StartWrite never suspends. Only FinishAsync can register an await.
+        public void SetStateMachine(IAsyncStateMachine machine) => throw new InvalidOperationException();
+    }
+
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
+    async ValueTask FinishAsync(ValueTask pending)
+    {
+        await pending;
+        Check();
+    }
+
+    static async ValueTask FailedAsync(Exception error)
+    {
+        await ValueTask.CompletedTask;
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+    }

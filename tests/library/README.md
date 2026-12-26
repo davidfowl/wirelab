@@ -45,6 +45,8 @@ Each trial requires a successful listen, a denied stack reservation, the exact n
 
 ## Preserving the accept queue
 
+The [supervisor loss experiment](activation/failover) extends the checks below to a supervisor that exits between workers. It tests the two waiting connections separately from a fresh health check.
+
 On Linux, run the [supervisor](../../evidence/check-listener-activation.py) from the repository root with the configured toolchains. It builds [C#](activation/csharp) and [Blood](activation/blood) in a temporary directory.
 
 ```sh
@@ -70,6 +72,8 @@ dotnet build tests/library/csharp -c Release
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-line
 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll field-names
 ```
+
+The modes `close-delimited` and `listener-stop` of the same program check a [reply that ends when the server closes](csharp/CloseDelimitedChecks.cs) and that a [stop ends the listener call with a cancellation](csharp/ListenerStopChecks.cs). `response-edges` checks the [response writer at its exact limits](csharp/ResponseEdgeChecks.cs). All three came from [faults that no test noticed](../../evidence/MUTATION.md).
 
 Use the [portable server profile](../../conformance#run-just-the-public-servers) to check the same whitespace policy over sockets in all three languages. The [request-line proof](../../spec/START-LINES.md) explains why a later check can mask a change in the splitter.
 
@@ -161,15 +165,27 @@ Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll producer-close` 
 
 Run `python -m tests.library.teardown` to check [closure with late bytes](../../spec/TEARDOWN.md) against the public examples. The test requires exactly one reply and EOF even with a second request larger than the read-ahead buffer.
 
-Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation` to serve whole C# connections on a [manual clock](csharp/ManualClock.cs) and a [scripted stream](csharp/ScriptedStream.cs), with no socket and no waiting. The `schedule` argument adds a handler that answers late or fails, a client that stops reading or leaves, and a host that cancels. A seed picks every step and which ready continuation runs next, all on one thread. The checks are rules, such as replies in order, one handler at a time, and each deadline cutting off at exactly its own limit. The `stream-schedule` argument does the same for the streaming API: the handler reads the upload a piece at a time and writes the reply a piece at a time, and the seed decides how those interleave with the clock, a stalled reader and a cancel. `python evidence/check-simulation.py` requires twelve altered servers to fail one of the three.
+Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation` to serve whole C# connections on a [manual clock](csharp/ManualClock.cs) and a [scripted stream](csharp/ScriptedStream.cs), with no socket and no waiting. The `schedule` argument adds a handler that answers late or fails, a client that stops reading or leaves, and a host that cancels. A seed picks every step and which ready continuation runs next, all on one thread. The checks are rules, such as replies in order, one handler at a time, and each deadline cutting off at exactly its own limit. The `stream-schedule` argument does the same for the streaming API: the handler reads the upload a piece at a time and writes the reply a piece at a time, and the seed decides how those interleave with the clock, a stalled reader and a cancel. `python evidence/check-simulation.py` requires nineteen altered servers to fail one of the three.
 
-Run `python -m tests.library.framing_edges` to send [lengths, chunk sizes and empty lines that almost parse](../../spec/FRAMING.md#what-about-values-that-almost-parse) to the public examples. Each came from a CVE in another server. `python evidence/check-framing-edges.py` requires nine altered C# servers to fail it. Run `python -m tests.library.legacy` to check that an [HTTP/1.0 client](../../spec/START-LINES.md#http10-clients) asking for a streamed reply gets no chunks.
+Run `python -m tests.library.client_reuse` to check that the three clients [send nothing on a connection that holds unasked bytes](../../spec/CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for) or has ended, before a send, a pipeline and an upgrade. `python evidence/check-client-reuse.py` removes each check in turn, in all three languages, and requires the test to fail. Run `python -m tests.library.client_framing` for [repeated and empty framing values in a response](../../spec/FRAMING.md#the-same-rule-for-responses). Run `python -m tests.library.client_close` for [a request that says close](../../spec/CONNECTIONS.md#how-does-a-caller-say-that-a-request-is-the-last).
 
-Run `python -m tests.library.cve_public` to send the [CVE regressions that only ran on the fixtures](../../evidence/CVE-MATRIX.md) to the public examples: line endings, chunk delimiters, folded lines, trailer limits, coding lists and unused bodies. `python evidence/check-cve-public.py` requires eleven altered C# servers to fail it. The module lists the records it cannot show and one [recorded difference](https://github.com/davidfowl/http11/issues/109).
+Run `python -m tests.library.framing_edges` to send [lengths, chunk sizes and empty lines that almost parse](../../spec/FRAMING.md#what-about-values-that-almost-parse) to the public examples. Each came from a CVE in another server. `python evidence/check-framing-edges.py` requires 21 altered C#, 20 altered Blood and 21 altered Rattle servers to fail it. [The table](../../evidence/MUTATION.md#altered-builds-in-three-languages) says which. Run `python -m tests.library.legacy` to check that an [HTTP/1.0 client](../../spec/START-LINES.md#http10-clients) asking for a streamed reply gets no chunks.
 
-Run `python -m tests.fuzz.differential --seed 1 --cases 4000` to send generated and damaged requests to all three servers and compare every reply. [The fuzzer's notes](../fuzz/README.md) say what it compares and what it has found. `python evidence/check-fuzz.py` requires it to catch seven altered C# parsers within that budget.
+Run `python -m tests.library.client_rules` to compare every byte the public clients send, and to give them folded fields, invalid lengths and odd reason phrases. `python evidence/check-client-rules.py` breaks one rule at a time in each library and requires the test to notice.
+
+Run `python -m tests.library.client_pool` for the [connection pool](../../spec/CLIENT-POOL.md): reuse, the maximum, waiting, stale connections and a request that must not be sent twice.
+
+Run `python -m tests.library.client_shared` for the rules that bind any sender or recipient: bare CR and LF, control bytes, numbers past every integer, trailers, versions, and fields from the caller that would break the head. `python -m tests.library.client_hold` keeps the client process alive and waits for the library to close a connection it will not use again, after a send and after a pipeline.
+
+Run `python -m tests.library.rfc9112` to send the requirements of RFC 9112 and RFC 9110 that no other test held to the public examples. [Which test holds each requirement of the RFC?](../../evidence/RFC9112.md) lists every one. All three servers must give the same answer, and seven rules, such as the form of the status line and the date, are checked on every reply. Requirements the servers do not meet are in `GAPS` with their issues. The test requires today's answer for those, so a fix must move the row. Add `--record` to print the answers without judging them. `python evidence/check-rfc9112.py` checks the list against the tests.
+
+Run `python -m tests.library.cve_public` to send the [CVE regressions that only ran on the fixtures](../../evidence/CVE-MATRIX.md) to the public examples: line endings, chunk delimiters, folded lines, trailer limits, coding lists and unused bodies. `python evidence/check-cve-public.py` requires 17 altered C#, 17 altered Blood and 17 altered Rattle servers to fail it. The module lists the records it cannot show and one [recorded difference](https://github.com/davidfowl/wirelab/issues/109).
+
+Run `python -m tests.fuzz.differential --seed 1 --cases 4000` to send generated and damaged requests to all three servers and compare every reply. [The fuzzer's notes](../fuzz/README.md) say what it compares and what it has found. `python evidence/check-fuzz.py` requires it to catch 13 altered parsers in each of the three languages within that budget.
 
 Run `python -m tests.library.response_injection` to check that a handler [cannot split a response](../../spec/RESPONSE-FIELDS.md#can-a-handler-split-a-response) with a control byte in a field. `python evidence/check-response-injection.py` removes the check from each library and requires the test to fail.
+
+Run `python -m tests.library.targets` to check [which authority a handler sees](../../spec/TARGETS.md#which-authority-does-a-handler-see) that an [`https` target gets 421](../../spec/TARGETS.md#what-does-an-https-target-get) and that [`%00` is refused](../../spec/TARGETS.md#can-a-target-hold-an-encoded-nul). Run `python -m tests.library.early_refusal` to check that [a bad line is refused when it arrives](../../spec/TEARDOWN.md#when-is-a-bad-request-refused). Run `python -m tests.library.upgrade_required` to check that [a 426 names its protocol](../../spec/HANDOFF.md#what-does-a-426-say) or becomes a 500. `python evidence/check-targets.py` takes ten rules out of each library in turn, and two more out of Rattle. Each altered build must fail for the reason we expect.
 
 Run `python -m tests.library.idle_slots` to check that a new client gets in when [idle clients hold every slot](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot). `python evidence/check-idle-slots.py` rebuilds C# and Blood with five faults each, and Rattle with four using rustc. Both 10 ms variants must fail the [early retirement check](../../spec/CONNECTIONS.md#how-can-we-tell-whether-a-connection-closed-too-soon).
 
@@ -326,7 +342,7 @@ python evidence/check-trailer-separator.py
 
 The [current helper](../../src/rattle/declaration/src/lib.rt) checks the separator before the executable can be published. After the native build, run `python evidence/check-native-grant.py --declaration` to repeat the three negative controls.
 
-To reproduce the earlier gap, build an isolated copy of the [original writer](https://github.com/davidfowl/http11/blob/95757b2/src/rattle/src/lib.rs). This command uses the provisioned workspace layout. It leaves the original module and positive test executables unchanged. The native build can require substantial space for its own Bazel cache.
+To reproduce the earlier gap, build an isolated copy of the [original writer](https://github.com/davidfowl/wirelab/blob/95757b2/src/rattle/src/lib.rs). This command uses the provisioned workspace layout. It leaves the original module and positive test executables unchanged. The native build can require substantial space for its own Bazel cache.
 
 ```sh
 source env.sh
@@ -344,7 +360,7 @@ The checker compares the supplied executable with its adjacent verdict before ru
 
 ## Follow the examples in the specification
 
-[boundaries.py](boundaries.py) runs the [illustrated chunk and trailer example](../../spec). [deadlines.py](deadlines.py) checks that progress midway through a header or body does not restart its clock. Both commands accept a subset of the same language names as consumers.py.
+[boundaries.py](boundaries.py) runs the [illustrated chunk and trailer example](../../spec). [deadlines.py](deadlines.py) checks that progress midway through a header or body does not restart its clock. It also sends one byte a second and requires a cutoff after about 30 s, and uploads at 80 KiB a second for 35 s and [requires the echo](../../spec/TEARDOWN.md#how-long-may-an-upload-take). Both commands accept a subset of the same language names as consumers.py.
 
 ```sh
 python -m tests.library.boundaries
@@ -389,6 +405,25 @@ python -m tests.library.early_hints blood rattle
 python evidence/check-rattle-hints.py
 lean lean/EarlyHints.lean
 ```
+
+## Replying during an upload
+
+One [wire test](duplex.py) runs the same cases against a duplex host in each library: [C#](csharp/DuplexHost.cs), [Blood](blood/duplex.blood) and [Rattle](../../src/rattle/checks/duplex.rs). It requires the same bytes from all three apart from the date. Each acknowledged record must arrive before the client sends the next one. The other cases cover a head sent before any upload, a held last byte of the trailer section, reuse and close, a producer that stops reading or fails, a truncated and a malformed upload, HEAD, 204, a hint and a buffered handler, HTTP/1.0, a second client, and a stalled, slow or unread exchange at the body and at the write deadline.
+
+Two differences are written into the test as expected values. Only Rattle puts a reason phrase on the closing 500. Blood refuses a hint combined with duplex before any 103, because its handler sets both on one response.
+
+[check-rattle-duplex.py](../../evidence/check-rattle-duplex.py) checks that the test fails on sixteen altered Rattle builds. The build that ignores whether the upload was finished still passes every case with a complete upload. The altered builds use rustc.
+
+```sh
+source env.sh
+dotnet build tests/library/csharp -c Release
+(cd tests/library/blood && blood build -o checks)
+python -m tests.library.duplex csharp blood rattle
+python evidence/check-rattle-duplex.py
+python evidence/check-rattle-duplex-rule.py
+```
+
+Rattle also runs the cases with default deadlines on a transport that sends nothing before a flush, and one reply that is finished and one that is cut off during a graceful stop. The [Lean check](../../evidence/check-rattle-duplex-rule.py) compares Rattle's native completion contract with the shared rule.
 
 ## Request cancellation at completion
 
@@ -460,11 +495,19 @@ Each round exercises stopped, slow and resumed TCP readers in all three clients,
 
 ## One request body budget for several C# servers
 
+Build `tests/library/csharp` in Release mode. Run
+`python -m tests.library.body_budget ".NET 11"` for the same nine
+[multi-port checks](../server/admission/budget_adapter/) as Blood and
+native Rattle. The [C# adapter](csharp/BodyBudgetProbe.cs) gives two
+listeners, two hosts and a streaming listener the same budget. Two more
+listeners keep separate counters. The dedicated suite below also covers
+ownership after callbacks outlive their deadlines.
+
 Run `python evidence/check-body-budget.py`. The [checks](csharp/BodyBudgetChecks.cs) give one four-byte budget to two listeners, two hosted connections and one of each. A two-byte upload on the first server must make a chunked upload on the second fail with 503. A bodyless request and another two-byte upload must still pass. The charge must return after a reply, an abort and a listener that gives up on a stuck upload. Then 400 uploads compete for seven bytes across four listeners, while the handlers count the bytes they hold themselves. A handler and a response producer each ignore their deadline while holding a three-byte body. The peer sees the connection end, the budget must stay charged until the code returns, and a bodyless request must still pass.
 
 The last eight checks force both orders of completion. In six, the host cancels the exchange while a handler or response producer still holds the upload. The application reads the body again, then returns, faults or observes cancellation. The balance must go from one byte to four exactly when that task finishes. No new response bytes may appear. In two more, the producer returns first and the transport pauses the terminal chunk. The exchange still owns the reservation until the write succeeds or observes cancellation.
 
-Six altered builds must each fail with the message their change should cause. They give each server its own budget, lose a charge, return it twice, forget a running handler, forget a running producer and decide on an old balance. The last one relies on scheduling, helped by a delay added to that build. Passing samples cannot prove every interleaving. The model in [Admission.tla](../../tla/Admission.tla) covers the abstract counter.
+Seven altered builds must each fail with the message their change should cause. They give each server its own budget, lose a charge, return it twice, forget a running handler, forget a running Early Hints continuation, forget a running producer and decide on an old balance. The last one relies on scheduling, helped by a delay added to that build. Passing samples cannot prove every interleaving. The model in [Admission.tla](../../tla/Admission.tla) covers the abstract counter.
 
 ## One request body budget for several Blood servers
 
@@ -472,9 +515,9 @@ Build the Blood test program, then run `python -m tests.library.body_budget Bloo
 
 ## Running the same checks on native Rattle
 
-Build `:handler_checks` and run `python -m tests.library.body_budget "Native Rattle"`. The [Rattle adapter](../../src/rattle/checks/body_budget.rs) adds a seventh port for streaming, which Rattle chooses when the listener starts. It shares the same budget. Run `python -m tests.library.body_budget` to exercise both libraries.
+Build `:handler_checks` and run `python -m tests.library.body_budget "Native Rattle"`. The [Rattle adapter](../../src/rattle/checks/body_budget.rs) adds a seventh port for streaming, which Rattle chooses when the listener starts. It shares the same budget. Run `python -m tests.library.body_budget` to exercise all three libraries.
 
-Both adapters start a second group with a shared seven-byte budget. Two three-byte uploads on one listener must receive 100 Continue, exceeding the configured private limit of four. With one byte free, a hosted two-byte upload must receive 503 while a three-byte streaming upload still completes. Both stalled requests then abort and all seven bytes must return.
+All three adapters start a second group with a shared seven-byte budget. Two three-byte uploads on one listener must receive 100 Continue, exceeding the configured private limit of four. With one byte free, a hosted two-byte upload must receive 503 while a three-byte streaming upload still completes. Both stalled requests then abort and all seven bytes must return.
 
 One three-byte upload must raise the peak of bytes held by handlers from zero to three. After 400 competing uploads, the reported peak must be between three and seven. The server reserves capacity before a handler receives any bytes, so the driver checks reservations separately.
 
@@ -485,6 +528,8 @@ One three-byte upload must raise the peak of bytes held by handlers from zero to
 `python evidence/check-retained-body.py` sends 16 MiB on each of 8 and then 40 connections, one upload at a time, and leaves them open. Each connection may keep at most 1 MiB. It then removes the reservation from a temporary copy, which must break the limit. The recorded run kept 205 KiB with it and 15,581 KiB without. Linux and glibc only.
 
 ## C# slots after an unexpected error
+
+Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll accept-retry` to check that [a refused timer costs no slot](../../spec/WORKER-RECOVERY.md#what-if-the-wait-before-a-retry-fails). It needs Linux. `python evidence/check-accept-retry.py` requires three altered builds to fail it.
 
 Run `python evidence/check-slot-loss.py` with the pinned .NET 11 SDK. The [driver](../../evidence/check-slot-loss.py) builds isolated copies of [the listener probe](csharp/SlotProbe.cs) and runs two schedules.
 
@@ -513,6 +558,18 @@ A body read can start in time and succeed after the deadline, or after the host 
 The [36 schedules](blood/late_reads.blood) cover a buffered handler, a streaming read and a drain, each with fixed and chunked bodies. The body arrives in one read or with its last byte held back. The last read finishes one tick before the deadline, exactly on it, or cancelled. Time is virtual and moves only inside that read. Bytes published by an earlier read stay published, a refused read leaves the caller's buffer empty, and a buffered handler never runs. Each schedule also checks the reported outcome.
 
 The script then builds the library six more times. Each build drops one of the three checks, ignores either cancellation or the clock, or accepts a read exactly on the deadline. All six must fail these schedules.
+
+## Uploads that earn time
+
+A body gets [one more second for every 64 KiB of content received](../../spec/TEARDOWN.md#how-long-may-an-upload-take). Each script first checks the library as it is, then requires every altered build to fail.
+
+```sh
+python evidence/check-simulation.py
+python evidence/check-blood-body-rate.py
+python evidence/check-rattle-body-rate.py
+```
+
+The [Blood](blood/body_rate.blood) and [Rattle](rattle/body_rate.rs) schedules are the same 60, so a difference between the two shows. They put the end of an upload one tick before the moved deadline and exactly on it, for a buffered handler, a streaming read and a drain, each with fixed and chunked bodies. The Blood set adds four duplex replies. The C# cases are in the [simulation](csharp/SimulationChecks.cs). Rattle needs the native build of `:handler_checks`.
 
 ## Late body reads in native Rattle
 
@@ -578,7 +635,7 @@ a flush error or a zero write. All three count as transport failures. An
 interrupted write that succeeds on retry counts as completion. Failure
 seven bytes into an error reply preserves the rejection.
 
-We ran [the adapter at 78a6602](https://github.com/davidfowl/http11/tree/78a6602/src/rattle/checks)
+We ran [the adapter at 53ed84e](https://github.com/davidfowl/wirelab/tree/53ed84e/src/rattle/checks)
 against the public library and the same library with all three faults.
 Both binaries matched their native verdicts. All 124 schedules passed on
 the original. Each control failed for the expected reason. We replayed the
@@ -595,21 +652,21 @@ An earlier run with concurrent builds saw EOF on the follow-up GET after an
 idle timeout. The [observer](outcomes.py) now reports the time from the
 start of the connection attempt to each client operation on failure. Holding
 the client for 850 ms before sending reproduced an empty reply under the
-300 ms budget. The [original failure](https://github.com/davidfowl/http11/issues/100)
+300 ms budget. The [original failure](https://github.com/davidfowl/wirelab/issues/100)
 has no timestamps and remains unexplained. We kept the same deadlines,
 required the same reply and added no retries.
 
-The [merged server sources](https://github.com/davidfowl/http11/tree/2104a98/src/rattle)
+The [merged server sources](https://github.com/davidfowl/wirelab/tree/3b00d15/src/rattle)
 produced handler verdict `4f8ad5d930509a34fff15e45c66e6ca5bb9675189017eb961b24f5d303376bb8`.
 In an isolated run the 124 schedules and five transport checks passed. Both
 modes also passed ten repetitions of the idle case followed by a fresh GET.
 We reused the three-fault control above. The separate [busy-client and
-pressure observations](https://github.com/davidfowl/http11/issues/103) remain open.
+pressure observations](https://github.com/davidfowl/wirelab/issues/103) remain open.
 
 ## Why did the next GET have no reply?
 
 An idle connection times out. The client opens a fresh connection, sends a GET
-and expects 200. In [#100](https://github.com/davidfowl/http11/issues/100)
+and expects 200. In [#100](https://github.com/davidfowl/wirelab/issues/100)
 the client saw EOF instead. No clock samples or server outcomes survive from
 that run. A later success cannot explain it.
 
@@ -651,11 +708,11 @@ unread input, handler calls, replies and all ten outcome counters. Three
 temporary builds discard a terminal result, retain a stale interruption or
 stop retrying interruptions. Each must fail its own named tests.
 
-All 18 native schedules passed at `8d14aa5` with handler SHA-256
+All 18 native schedules passed at `a5a258c` with handler SHA-256
 `e5faba222e2c87736cd7e833f4e1202a9bd8e33655b1dd9d0b7f001c9c4d4341`.
 In buffered mode the body timer was armed at 1.45 ms. EAGAIN at 312.76 ms
 led to BodyTimeout at 315.03 ms. In the controlled early return the timer
 was armed at 5.56 ms. EAGAIN at 6.30 ms led to TransportFailed at 6.57 ms.
 These are two possible outcomes for the same partial upload. An earlier
-[unexpected TransportFailed at `e73c938`](https://github.com/davidfowl/http11/issues/111)
+[unexpected TransportFailed at `66de9e1`](https://github.com/davidfowl/wirelab/issues/111)
 has no timing or error trace to identify the cause.

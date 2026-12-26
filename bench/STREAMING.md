@@ -29,7 +29,7 @@ Each row summarizes five fresh processes. Each process handles 256 warm-up pairs
 
 The .NET test handler deliberately yields after the first write. The csharp-inline control removes that explicit yield. It still awaits every write and can suspend on transport I/O. Blood waits on nonblocking socket readiness. Rattle uses blocking workers and sets the socket's remaining timeout before each send.
 
-The .NET process consumed more CPU for each of these workloads, including with the explicit yield removed. Removing the yield moved the median up for fixed framing and down for both chunked cases. The ranges overlap within .NET for every case. A claim that one scheduler handoff explains the gap would need stronger evidence. The [buffered writer regression](https://github.com/davidfowl/http11/issues/5) needs its own matched-build experiment.
+The .NET process consumed more CPU for each of these workloads, including with the explicit yield removed. Removing the yield moved the median up for fixed framing and down for both chunked cases. The ranges overlap within .NET for every case. A claim that one scheduler handoff explains the gap would need stronger evidence. The [buffered writer regression](https://github.com/davidfowl/wirelab/issues/5) needs its own matched-build experiment.
 
 These are short, serial loopback runs. Process CPU can exceed elapsed time when several threads run. The results include runtime startup effects that survive warm-up, work scheduling and the second response. They cannot isolate the cost of a write, measure retained payload memory or establish throughput under load.
 

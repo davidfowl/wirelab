@@ -1,11 +1,59 @@
 # Running the experiments
 
+## Fast checks on main
+
+[Fast server and admission checks](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml)
+runs two kinds of checks in **one five-minute Linux job**. A timeout is
+a failed check. The [workflow](../.github/workflows/fast-checks.yml)
+skips Markdown-only pushes and feature branches. A manual run on main
+selects the whole fast set. No scheduled jobs, traffic benchmarks or
+compiler bootstraps are part of this workflow.
+
+1. [Server checks](../scripts/ci/server.sh) build the public example and
+   handler probe for each selected language. The consumer tests and
+   [conformance profiles](../conformance/) check replies, persistence,
+   storage, streaming and admission on loopback. C# uses SDK 11.0.101
+   and Blood uses 0.0.19. Rattle uses the runner's rustc on the compatible
+   sources. Its contracts and native Bazel build remain untested here.
+2. [Admission checks](../scripts/ci/admission.py) check a local
+   [body credit rule](../spec/CONNECTIONS.md). A request must keep its
+   charge through ownership and return it once at cleanup.
+   [Lean](../lean/BodyBudget.lean) checks abstract histories given the
+   debit assumptions. Moving or losing a refund breaks the lifetime proof
+   even when the counter proof holds. [TLC](../tla/Admission.tla) explores
+   three peers costing 2, 3 and 2 against capacity 4 with weak fairness of
+   Work. It catches stale grants, early refunds and leaks. Dropping Accounting
+   hides a leak. The admission profile exercises the actual handlers.
+   These models do not prove that the builds implement every transition.
+
+The [selector](../scripts/ci/plan.py) compares with the last successful
+push run. A newer push cancels an older one and includes its outstanding
+changes. Missing or unreachable history in the 32-commit checkout selects
+everything. A shared observer change selects all servers. Changes to the
+listed budget implementations select both models as well as that server.
+A change to one proof or model selects its own check. Keep the workflow
+paths and the selector in sync when moving files. Changes outside this
+list still need the [full verification instructions](../CONTRIBUTING.md).
+
+The SDK, Blood and Lean caches hold separate archives checked by digest.
+On a provisioned checkout, select one language or model from the root.
+
+```sh
+source env.sh
+python3 -B -m unittest scripts.ci.test_plan
+scripts/ci/server.sh csharp
+scripts/ci/server.sh blood
+scripts/ci/server.sh rattle
+python3 -B -m scripts.ci.admission lean
+python3 -B -m scripts.ci.admission tlc
+```
+
 ## Try all three servers
 
 The complete research harness assumes a provisioned Linux workspace.
 The [toolchain notes](#toolchains) list the versions. The SDKs, external
 source checkouts, CVE archive, Bazel build outputs and workspace activation
-script are excluded from Git. The [C# quick start](../README.md) runs independently.
+script are excluded from Git. The [C# quick start](../README.md#build-an-application) runs independently.
 The full verification suite and the multi-language demo need the toolchains
 and paths in [env.sh](../env.sh). Historical logs describe their own runs.
 
@@ -30,8 +78,53 @@ curl --http1.1 -i http://127.0.0.1:18094/health
 curl --http1.1 -i --data-binary 'hello world' http://127.0.0.1:18094/echo
 ```
 
-The servers implement a fixed set of routes. They remain development
-builds. See [release criteria](READINESS.md) for the outstanding work.
+The standalone fixtures implement a fixed set of routes. The [library examples](../examples)
+show how applications supply their own handlers. See [release criteria](READINESS.md) for the outstanding work.
+
+## Run a protocol fixture
+
+Choose a build below and run it from the repository root. In a second terminal, use the matching port to send a request. Stop the server with Ctrl+C.
+
+### C# · port 18094
+
+Install the [pinned .NET 11 SDK](../global.json).
+
+```sh
+dotnet run --project src/csharp -c Release -- serve
+```
+
+### Blood · port 18095
+
+Use [Blood](https://github.com/anomalyco/blood) 0.0.19 with Clang and LLD 19 on Linux.
+
+```sh
+(cd src/blood && blood build -o wire) && src/blood/wire serve
+```
+
+### Native Rattle · port 18092
+
+Use Bazel 9.3.1 and the [bootstrapped Rattle toolchain](#toolchains). The [Bazel module](../src/rattle/MODULE.bazel) expects the Rattle checkout at `../.tools/rattle` relative to this repository. The native build checks the [component libraries](../src/rattle).
+
+```sh
+(cd src/rattle && bazel build :wire) && src/rattle/bazel-bin/wire
+```
+
+### Rust compatibility build · port 18092
+
+Use a Rust compiler with edition 2024 support. This builds the same [Rattle server sources](../src/rattle/src) with fallback modules and skips native proof checks. Both builds listen on the same port, so run one at a time.
+
+```sh
+rustc --edition=2024 -O -A dead_code src/rattle/src/main.rs -o src/rattle/compat && src/rattle/compat
+```
+
+### Send a request
+
+Set `PORT` to the port above. Each server echoes `hello world`.
+
+```sh
+PORT=18092
+curl --http1.1 --data-binary 'hello world' "http://127.0.0.1:$PORT/echo"
+```
 
 ## Run the checks
 
@@ -46,6 +139,8 @@ Kestrel and Blood, builds the native Rattle target with Bazel, runs the
 loopback suite and checks the [restricted regression profile](PROFILE.md).
 The native suite requires the bootstrapped Rattle compiler. For a separate
 rustc compatibility run, use `./verify.sh compat`. This skips native Rattle verification.
+Both modes run the [AnTT checks](../evidence/check-antt.sh) and need the
+AnTT executable from the [Rattle bootstrap](#toolchains).
 
 For individual services after a compatibility build, run one command per terminal.
 
@@ -105,6 +200,11 @@ instances before running the harness.
   extend to the live services.
 
 ## Compiled C# check
+
+To check the exact library that served the conformance requests, follow the
+[.NET rebuild experiment](../evidence/dotnet_build). It compares two clean
+builds, exercises both and runs the EOF and error-writer proofs on the saved
+assembly.
 
 Run `./scripts/verify-cil.sh` to build the release assembly, extract the actual
 method bytes, table field token and cell values via .NET reflection, and

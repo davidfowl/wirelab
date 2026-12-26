@@ -1,8 +1,8 @@
 # What did the C# request checks cost?
 
-The [first comparison](../README.md#cost-of-checking-for-cancellation-after-a-read) found higher CPU in six of six pairs after [#19](https://github.com/davidfowl/http11/issues/19). We repeated the fixed 64 KiB POST with two launches of the same build in each group. **The streaming slowdown did not repeat consistently.** With tiering off and one request per connection, only one of eight groups used more CPU after #19. The increase in that group was smaller than the gap between identical launches.
+The [first comparison](../README.md#cost-of-checking-for-cancellation-after-a-read) found higher CPU in six of six pairs after [#19](https://github.com/davidfowl/wirelab/issues/19). We repeated the fixed 64 KiB POST with two launches of the same build in each group. **The streaming slowdown did not repeat consistently.** With tiering off and one request per connection, only one of eight groups used more CPU after #19. The increase in that group was smaller than the gap between identical launches.
 
-We also tested the [elapsed-time check](https://github.com/davidfowl/http11/issues/22). The earlier [16 extra managed bytes per request](../README.md#cost-of-the-elapsed-time-check) became one extra byte when 16 requests shared a connection. This distinction matters for a server that supports keep-alive.
+We also tested the [elapsed-time check](https://github.com/davidfowl/wirelab/issues/22). The earlier [16 extra managed bytes per request](../README.md#cost-of-the-elapsed-time-check) became one extra byte when 16 requests shared a connection. This distinction matters for a server that supports keep-alive.
 
 For buffered uploads, the [hosted probe](hosted/#what-does-the-handler-wrapper-cost) separates the cost of starting a connection from the cost of keeping a request charged through cancellation.
 
@@ -36,7 +36,7 @@ One case merits further measurement. With 16 requests and default tiering, buffe
 | 1 | Buffered | 66,928 | 66,928 | 66,944 |
 | 16 | Buffered | 66,395.5 | 66,395.5 | 66,396.5 |
 
-The difference between Clock and Signal was 16 bytes **per connection** in every group, for both handlers and both tiering settings. This is consistent with the [timestamp and timer reference on the connection](https://github.com/davidfowl/http11/blob/b0b11ad/src/csharp/Server.cs#L233-L234). We measured allocation totals. Identifying the allocating object directly would require an allocation trace.
+The difference between Clock and Signal was 16 bytes **per connection** in every group, for both handlers and both tiering settings. This is consistent with the [timestamp and timer reference on the connection](https://github.com/davidfowl/wirelab/blob/b0b11ad/src/csharp/Server.cs#L233-L234). We measured allocation totals. Identifying the allocating object directly would require an allocation trace.
 
 ## What did the compiler generate?
 
@@ -57,10 +57,10 @@ Each process loads the same application DLL with a different `Http11.dll`. The b
 
 | Label | Revision | What it measures |
 |---|---|---|
-| Base | [1e46568](https://github.com/davidfowl/http11/commit/1e46568) | Before #19 |
-| Signal | [c1c3f12](https://github.com/davidfowl/http11/commit/c1c3f12) | Cancellation sampled after successful input, before publication |
+| Base | [1e46568](https://github.com/davidfowl/wirelab/commit/1e46568) | Before #19 |
+| Signal | [c1c3f12](https://github.com/davidfowl/wirelab/commit/c1c3f12) | Cancellation sampled after successful input, before publication |
 | Repeat | Same file as Signal | Run-to-run variation in a fresh process |
-| Clock | [b0b11ad](https://github.com/davidfowl/http11/commit/b0b11ad) | #22 adds elapsed-time checks and tracks the body clock |
+| Clock | [b0b11ad](https://github.com/davidfowl/wirelab/commit/b0b11ad) | #22 adds elapsed-time checks and tracks the body clock |
 
 The Signal source tree under `src/csharp` is identical to e33088d, the baseline for the [previous clock comparison](../README.md#cost-of-the-elapsed-time-check). The application DLL had SHA-256 `85f5fd6121ec156540d0ca305bcbc70359f09ec8453d4adbb27200fc07f67285` for all four labels in this run. The [code listing summary](codegen.csv) records the three library hashes.
 

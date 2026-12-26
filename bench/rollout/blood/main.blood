@@ -3,11 +3,42 @@ namespace rollout
 struct App {
     name: str,
     calls: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    receipts: bool,
+    posts: std.sync.Mutex<Vec<u32>>,
+}
+
+// Only the receipt workload sends /?<id>- with this exact upload.
+// A malformed trial must fail rather than echoing a successful result.
+priv fn post_id(req: wire.Request) -> u32 {
+    let t = req.target.view_of()
+    if t.len < 4 || t.len > 10 || t[0] != '/' || t[1] != '?' || t[2] == '0' || t[t.len - 1] != '-' { return 0 }
+    let id: u32 = 0
+    for i in 2..t.len - 1 {
+        if t[i] < '0' || t[i] > '9' { return 0 }
+        id = id * 10 + (t[i] - '0').to_u32()
+    }
+    if id > 1000000 { return 0 }
+    let body = req.body.view_of()
+    if body.len != 9000 { return 0 }
+    for i in 0..body.len { if body[i] != 'p' { return 0 } }
+    id
 }
 
 impl wire.Handler for App {
     fn handle(app: App, req: wire.Request, mut res: wire.Response) {
         let _ = app.calls.fetch_add(1, std.sync.Ordering.Relaxed)
+        if app.receipts && std.bytes.eq(req.method.view_of(), b"POST") {
+            let id = post_id(req)
+            if id == 0 { res.status = 400; return }
+            // The append is the application effect. Keep repeated IDs so
+            // the supervisor can detect a duplicate even after a lost reply.
+            let recorded = app.posts.with { ids =>
+                if ids.len() >= 1000000 { return false }
+                ids.push(id)
+                true
+            }
+            if !recorded { res.status = 503; return }
+        }
         // A large reply is likely to be on its way when the stop arrives.
         if std.bytes.eq(req.path.view_of(), b"/large") {
             res.stream = .Some(wire.Stream { length: .Some(8388608) })
@@ -32,15 +63,17 @@ impl wire.Handler for App {
     }
 }
 
-// port, name, optional listening descriptor. Every reply carries the name, so the client knows who served it.
+// port, name, optional listening descriptor, optional receipts.
 // Stops on stdin EOF, then prints the result and how often a handler ran.
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args.len() != 2 && args.len() != 3 { return 2 }
-        let inherited = if args.len() == 3 { std.num.parse_u32(args[2]) ?? 0 } else { 0 }
-        if args.len() == 3 && (inherited < 3 || inherited > 2147483647) { return 2 }
-        let app = App { name: args[1].clone() }
+        if args.len() < 2 || args.len() > 4 { return 2 }
+        let receipts = args.len() == 4
+        if receipts && args[3] != "receipts" { return 2 }
+        let inherited = if args.len() >= 3 { std.num.parse_u32(args[2]) ?? 0 } else { 0 }
+        if args.len() >= 3 && (inherited < 3 || inherited > 2147483647) { return 2 }
+        let app = App { name: args[1].clone(), receipts, posts: std.sync.Mutex.new<Vec<u32>>([]) }
         let options = wire.ServerOptions { port: std.num.parse_u16(args[0]) ?? 0, workers: 64, backlog: 1024 }
         let control = wire.Shutdown.new()
         scope {
@@ -58,6 +91,17 @@ pub fn main() -> u8 {
             let calls = app.calls.load(std.sync.Ordering.Acquire)
             let word = if result is .Ok(.Drained) { "Drained" } else if result is .Ok(.TimedOut) { "TimedOut" } else { "Failed" }
             std.sys.Stdio.write_out("$word $calls\n") ?? ()
+        }
+        let ids = std.sync.Mutex.into_inner(move app.posts)
+        if receipts {
+            let line = std.bytes.Bytes.new()
+            line.push_str("Posts ${ids.len()}")
+            for i in 0..ids.len() {
+                line.push_byte(' ')
+                line.push_u64(ids[i].to_u64())
+            }
+            line.push_byte('\n')
+            std.sys.Stdio.write_out(line.view_of()) ?? ()
         }
         0
     }

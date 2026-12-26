@@ -4,6 +4,8 @@ For a [client application](../../../examples/client#c-on-net-11), pass an alread
 
 When a response or failure retires the connection, await the operation and check `client.RetirementError` for a separate cleanup failure. A failed automatic close preserves the response or original exception. The client cannot send again. An explicit `DisposeAsync` that starts the close reports its own error directly. [Ownership and cancellation](../../../spec/RETIREMENT.md).
 
+Use [ClientPool](../ClientPool.cs) to send several requests to one origin at once. Give it a function that opens a `NetworkStream` with `ownsSocket: true`. Without that, closing the stream leaves the socket open. It bounds, reuses and retires the connections, and sends each request at most once. Connections over any other stream are closed after one response, because the client cannot see what arrived on them while idle.
+
 Use [PipelineAsync](../ClientPipeline.cs) to send a bounded batch of bodyless GET, HEAD or OPTIONS requests. The connection awaits one callback per complete final response. [Example and ownership rules](../../../examples/client#pipeline-a-batch).
 
 Use [ClientUpload](../../../examples/client#stream-a-request-in-c) to stream a known prefix or a chunked request through EOF. Both request forms honor `ClientOptions.MaxRequestBodyBytes`. The caller owns the source and any unsent suffix.
@@ -77,7 +79,7 @@ await HttpServer.ListenAsync(new ServerOptions(), async (request, body, cancella
 
 Pass a nonempty destination. Read sequentially until zero, or call `await body.DrainAsync()` to validate and discard any remaining content. Only a completed reader exposes trailers. Returning with unread content causes the server to signal close. A handler cannot suppress a framing error by catching an exception. Do not use the reader after returning, including from a response producer. The server cancels and joins a read left in progress.
 
-The streaming handler and its reads share the shorter of BodyTimeout and HandlerTimeout, starting before any 100 Continue. A cancellation token cannot preempt synchronous application work. The server enforces MaxBodyBytes and its framing limits. It does not reserve MaxBufferedBodyBytes for this path. The application must bound any retained data and handle incomplete input before publishing side effects.
+The streaming handler and its reads share the shorter of BodyTimeout and HandlerTimeout, starting before any 100 Continue. Every 64 KiB of content received [adds one second to BodyTimeout](../../../spec/TEARDOWN.md#how-long-may-an-upload-take) but nothing to HandlerTimeout. Raise HandlerTimeout to accept slow uploads in a streaming handler. A cancellation token cannot preempt synchronous application work. The server enforces MaxBodyBytes and its framing limits. It does not reserve MaxBufferedBodyBytes for this path. The application must bound any retained data and handle incomplete input before publishing side effects.
 
 If the host cancels while a request-body read is pending, the server waits for the transport to release its buffer. It [checks cancellation again](../../../spec/TEARDOWN.md#what-if-a-cancelled-read-returns-bytes) before dispatching a buffered request or returning newly read bytes or trailers. The server also [checks elapsed time](../../../spec/TEARDOWN.md#can-the-last-byte-be-too-late-before-the-timer-fires) before publishing a successful result. Equality with the deadline counts as expiry, even if the timer callback is pending. A cancelled pull cannot be retried. Previously delivered bytes remain visible. Cancellation [after the final read check](../../../spec/READ-PUBLICATION.md) can leave a successful count even when the server suppresses the reply. A transport that never returns can delay shutdown.
 
@@ -106,6 +108,37 @@ Keep the socket alive until the task returns. The server owns the accepted conne
 
 For [process replacement](../../../spec/ACTIVATION.md), the supervisor retains its own handle. On Linux set nonblocking mode before passing descriptors to children. Async accepts can change shared kernel flags. The [example child](../../../tests/library/activation/csharp/Program.cs) wraps its inherited descriptor in a `SafeSocketHandle` and disposes it after serving.
 
+### Give existing clients time before shutdown
+
+When a host manages the listen queue, it can ask this generation to
+give up pending accepts before it closes request admission. This is
+optional. The four-argument overload above still stops both together.
+
+```csharp
+using var prepare = new CancellationTokenSource();
+using var stop = new CancellationTokenSource();
+var serving = HttpServer.ListenGracefullyAsync(listener, options, Handle,
+    stopAccepting: prepare.Token,
+    handoverTimeout: TimeSpan.FromMilliseconds(25),
+    stopping: stop.Token);
+
+// On replacement, after staging the next generation
+prepare.Cancel();
+// Existing connections can still start requests until stop or expiry.
+// Call stop.Cancel() to begin ordinary shutdown sooner.
+ShutdownResult result = await serving;
+```
+
+The example interval is a host choice. It adds time before
+`ShutdownTimeout`. The host can signal `stop` alone to skip preparation.
+Either handler shape works. Keep the borrowed socket open until both
+generations finish. A racing accept may already belong to the old
+listener. Use a single owner if the generations must never overlap.
+
+The [handover contract](../../../spec/ACTIVATION.md#preparing-a-borrowed-c-listener)
+defines the boundaries. The [socket tests](../../../tests/server/shutdown/handover/)
+show what happens to the first GET and to a queued client.
+
 ## Counting how exchanges end
 
 Set `ServerOptions.Metrics` to count outcomes. The [counters](../ServerMetrics.cs) hold no request content and can be read while serving or shared between listeners.
@@ -128,6 +161,24 @@ long refused = metrics[ExchangeOutcome.Overloaded];
 | `Cancelled` | The host stopped the exchange. |
 
 Each exchange counts once, for its first cause. An exchange starts when the server reads its first byte, so idle connections never count. An `IOException` from application code counts against the application unless a transport operation had already failed. Peers waiting for a free connection slot are in the kernel backlog and are not counted as overload. A graceful stop that ends as `Drained` can still have failed exchanges in these counts.
+
+For an ordinary exception from a committed non-duplex producer, CONNECT
+or Upgrade callback, the server [samples the cause before cleanup](../../../tests/server/late_throws).
+An observed host stop takes precedence. If the timer fired or the elapsed
+budget reached its limit, the outcome is `ResponseTimeout` for the producer
+or `HandoffTimeout` for the switch. Otherwise it is `ApplicationFailed`.
+The budget includes writing the head and, for a switch, flushing it.
+A producer whose token is still live when it throws retains the listener's
+[staged TCP close](../../../spec/PRODUCER-CLOSE.md) even when the counter reports a timeout.
+
+For a committed, non-duplex streaming response, a producer can throw
+`OperationCanceledException` carrying the response token even when that
+token is still live. If the token is live at the exception filter, the server checks
+the clock for a matching token before cleanup. It counts `ResponseTimeout` if the monotonic write budget has elapsed,
+including equality. Otherwise it counts as `ApplicationFailed`. A different
+token with a live server token remains an application failure. The server
+records the count after pending I/O and buffer cleanup. A later stop or timer
+does not overwrite it. The borrowed stream caller still sees cancellation.
 
 [Checks and altered builds](../../../tests/library#how-did-each-exchange-end)
 

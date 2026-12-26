@@ -7,13 +7,21 @@ dotnet --list-runtimes
 case "${1:-native}" in
   native)
     test -x ../.tools/rattle/rattle/build/rattle || {
-      echo "Native Rattle compiler missing. Finish its bootstrap, or explicitly choose ./verify.sh compat." >&2
+      echo "Native Rattle compiler missing. Run scripts/setup-toolchains.sh --rattle to bootstrap it." >&2
       exit 1
     }
     ;;
   compat) echo "Compatibility run using rustc. No native Rattle verdict." ;;
   *) exit 2 ;;
 esac
+test -x "$root/.tools/rattle/rattle/build/cargo/release/antt" || {
+  echo "Both verification modes need AnTT. Run scripts/setup-toolchains.sh --rattle." >&2
+  exit 1
+}
+python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
+python -m bench.history.report
+python -m unittest bench.csharp.runtime_async.test_report
+python -m bench.csharp.runtime_async.report
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
@@ -22,7 +30,34 @@ bash evidence/check-chunk-stream.sh
 lean lean/VectoredWrite.lean
 lean lean/ListenerDrain.lean
 python -m unittest tests.server.shutdown.test_writer
+python -m unittest tests.server.shutdown.mixed_clock.test_replay
+python -m unittest tests.server.shutdown.mixed_clock.test_load
+python -m unittest tests.server.shutdown.mixed_clock.test_contended
+python -m unittest tests.server.shutdown.mixed_clock.test_drain
+python -m unittest tests.server.shutdown.mixed_clock.test_stop_results
+python -m unittest tests.server.shutdown.reader_clock.test_replay
+lean -DwarningAsError=true tests/server/shutdown/reader_clock/Observation.lean
+python -m unittest tests.server.shutdown.reader_clock.grace.test_replay
+python -m unittest tests.server.shutdown.reader_clock.reports.test_socket tests.server.shutdown.reader_clock.reports.test_replay
+lean -DwarningAsError=true tests/server/shutdown/reader_clock/grace/Grace.lean
+python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
+lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
+lean -DwarningAsError=true tests/server/shutdown/slot_start/front/groups/Groups.lean
+python -u -m tests.server.shutdown.slot_start.model
+python -u -m tests.server.shutdown.slot_start.front.model.check
+python -m unittest tests.server.shutdown.slot_start.front.test_report tests.server.shutdown.slot_start.front.test_placement
+python -m unittest tests.server.shutdown.slot_start.front.cold.test_replay
+python -u bench/rollout/overlap/model/check.py
+python -m unittest bench.rollout.overlap.test_replay
+python -m unittest bench.rollout.rattle.test_accounting bench.rollout.receipts.test_replay
+python -u tests/server/shutdown/handover/model/check.py
+python -m unittest bench.rollout.first_request.test_history bench.rollout.first_request.test_replay
+python -u bench/rollout/first_request/model/check.py
+lean -DwarningAsError=true bench/rollout/receipts/model/Receipts.lean
+python -m unittest tests.server.admission.startup.test_run
+python -u -m tests.server.admission.startup.run --replay tests/server/admission/startup/gated.jsonl
+python -u -m tests.server.admission.startup.model
 bash evidence/check-expect.sh
 bash evidence/check-outstanding.sh
 python -u tla/check.py
@@ -39,6 +74,9 @@ lean lean/IdleSweep.lean
 lean tests/server/admission/recheck/Recheck.lean
 python -m unittest tests.server.admission.recheck.test_replay
 python -u -m tests.server.admission.recheck.model
+lean tests/server/admission/short_chunks/Residual.lean
+python -m unittest tests.server.admission.short_chunks.test_run
+python -u -m tests.server.admission.short_chunks.model
 lean lean/IdlePoll.lean
 bash evidence/check-handoff.sh
 bash evidence/check-reframe.sh
@@ -54,6 +92,7 @@ bash evidence/check-ranges.sh
 bash evidence/check-port.sh
 python evidence/case_index.py --check
 python -u evidence/cve_matrix.py --check
+python -u evidence/check-rfc9112.py
 python evidence/check-switch-screen.py
 python tools/generate.py
 bash verification/prove.sh
@@ -72,10 +111,11 @@ echo "48 C# policy outputs agree with Lean"
 (cd comparison/blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example :activation)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example :activation :duplex_progress)
   cmp src/rattle/bazel-bin/activation.verdict src/rattle/bazel-bin/activation
   cmp src/rattle/bazel-bin/client_example.verdict src/rattle/bazel-bin/client_example
   cmp src/rattle/bazel-bin/handler_checks.verdict src/rattle/bazel-bin/handler_checks
+  cmp src/rattle/bazel-bin/duplex_progress.verdict src/rattle/bazel-bin/duplex_progress
   cmp src/rattle/bazel-bin/store.verdict src/rattle/bazel-bin/store
   cmp src/rattle/bazel-bin/hello.verdict src/rattle/bazel-bin/hello
   export RATTLE_EXAMPLE=src/rattle/bazel-bin/hello
@@ -90,6 +130,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --reset
   python -u evidence/check-native-grant.py --clock
   python -u evidence/check-rattle-read.py
+  python -u evidence/check-rattle-body-rate.py
   python -u evidence/check-rattle-errors.py
   python -u evidence/check-refill.py
   python -u verification/head_refill.py
@@ -127,12 +168,21 @@ python -u evidence/check-forward.py
 if [[ ${1:-native} == native ]]; then
   dotnet build examples/csharp -c Release
   (cd examples/blood && blood check && blood lint && blood build -o hello)
-  (cd src/blood && blood test -k "address quota")
+  (cd src/blood && blood test)
   dotnet build examples/client/csharp -c Release
   (cd examples/client/blood && blood check && blood lint && blood build -o client)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
+  python -u -m tests.library.client_rules
+  python -u -m tests.library.client_shared
+  python -u -m tests.library.client_hold
+  python -u -m tests.library.client_pool
+  python -u evidence/check-client-rules.py
+  python -u evidence/check-client-pool.py
+  python -u -m tests.library.client_reuse
+  python -u -m tests.library.client_close
+  python -u -m tests.library.client_framing
   python -u -m tests.library.pipelines
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime
   python -u -m tests.library.handoff
@@ -143,10 +193,24 @@ if [[ ${1:-native} == native ]]; then
   python -u tla/check-trailer-relay.py --replay
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll accept-retry
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
   python -u tests/server/simulation/listener.py --controls
+  python -m tests.server.shutdown.reader_clock.build
+  python -m tests.server.shutdown.reader_clock.grace.build
+  python -m tests.server.shutdown.reader_clock.reports.build
+  dotnet run --project tests/server/shutdown/handover -c Release
+  python -u -m tests.server.shutdown.handover.process
+  python -u -m tests.server.shutdown.slot_start.run Start
+  python -u -m tests.server.shutdown.slot_start.run Live
+  python -u -m tests.server.shutdown.slot_start.run Join
+  python -u -m tests.server.shutdown.slot_start.front.check --fanout
+  python -u -m tests.server.shutdown.slot_start.front.groups.check
+  python -u -m tests.server.admission.handover.check csharp blood rattle --controls
+  python -u -m tests.server.admission.startup.run --live
+  python -u -m tests.server.admission.startup.control
   dotnet run --project tests/server/admission/idle_sweep -c Release
   python -u -m tests.server.admission.recheck.run --live
   python -u evidence/check-simulation.py
@@ -155,6 +219,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-response-deadline.py
   tests/library/blood/checks --response-writes
   python -u evidence/check-late-read.py
+  python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control
   src/rattle/bazel-bin/handler_checks --server-write-budget
@@ -163,6 +228,11 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll producer-close
+  # #193. Hold timer delivery across the callback and its pending I/O.
+  dotnet build tests/server/late_throws -c Release
+  dotnet tests/server/late_throws/bin/Release/net11.0/Probe.dll | python tests/server/late_throws/proof.py /dev/stdin
+  dotnet run --project tests/server/late_throws/drain -c Release
+  python tests/server/late_throws/model.py
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll early-hints
   python -u -m tests.library.early_hints
   python -u evidence/check-early-hints.py
@@ -172,8 +242,17 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.hints.ir
   python -u -m tests.library.early_hints blood rattle
   python -u evidence/check-rattle-hints.py
+  python -u -m tests.library.duplex
+  python -u evidence/check-rattle-duplex.py
+  python -u evidence/check-rattle-duplex-rule.py
   dotnet run --project tests/server/duplex -c Release
+  dotnet run --project tests/server/duplex_progress -c Release -- --lease
+  python -u -m tests.server.duplex_progress.run tests/server/duplex_progress/bin/Release/net11.0/Progress --controls
+  python -u -m tests.server.duplex_progress.run src/rattle/bazel-bin/duplex_progress
+  python -u -m tests.server.duplex_progress.rattle_checks src/rattle/bazel-bin/duplex_progress
+  python -u tests/server/duplex_progress/model/check.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   dotnet build verification/inspect -c Release
+  python -B -m bench.csharp.runtime_async.check
   python -u verification/duplex_response.py
   python -u tests/models/duplex_response.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   python -u evidence/check-body-budget.py
@@ -183,9 +262,14 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-retained-body.py
   python -u evidence/check-blood-threads.py
   python -u evidence/check-slot-loss.py
+  python -u evidence/check-accept-retry.py
   python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
   python -u evidence/check-rollout.py
+  dotnet build bench/rollout/csharp -c Release
+  python -u -m bench.rollout.receipts.control bench/rollout/csharp/bin/Release/net11.0/Probe.dll
+  dotnet build bench/rollout/overlap -c Release
+  python -u -m bench.rollout.overlap.live
   python evidence/check-stop-window.py
   python evidence/check-shutdown.py
   python -u evidence/check-reader-deadlines.py
@@ -202,6 +286,9 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll span-checks
   DOTNET_EnableHWIntrinsic=0 dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll span-checks
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll chunk-line
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll close-delimited
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll listener-stop
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-edges
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll request-body
   python evidence/check-request-end.py
   python evidence/check-request-end-native.py
@@ -278,11 +365,20 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.framing_edges
   python -u -m tests.library.cve_public
   python -u -m tests.library.legacy
+  python -u -m tests.library.rfc9112
   python -u -m tests.library.response_injection
+  python -u -m tests.library.targets
+  python -u -m tests.library.early_refusal
+  python -u -m tests.library.upgrade_required
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py
+  # Each of these starts three client processes per input. 1,500 inputs took 1 to 2 minutes, the 22 altered builds about 10.
+  python -u -m tests.fuzz.responses --seed 1 --cases 1500
+  python -u evidence/check-fuzz-clients.py
   python -u evidence/check-response-injection.py
+  python -u evidence/check-targets.py
   python -u evidence/check-framing-edges.py
+  python -u evidence/check-client-reuse.py
   python -u evidence/check-cve-public.py
   python -u -m tests.library.address_limit
   python -u evidence/check-address-limit.py
@@ -339,6 +435,8 @@ python -u -m tests.server.drain_checks
 python -u evidence/check-eof.py
 python -u -m tests.server.head_eof_checks
 python -u evidence/check-head-eof.py
+python -u evidence/check-error-writer.py
+dotnet run --project bench/dotnet-error-writes/transport -c Release
 python -u evidence/check-request-line.py
 python -u -m tests.server.literal_checks
 python -u evidence/check-literal.py

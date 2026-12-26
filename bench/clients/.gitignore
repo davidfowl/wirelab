@@ -1,0 +1,6 @@
+bin/
+obj/
+target/
+/blood/client
+/go/client
+/origin/origin

@@ -72,6 +72,18 @@ bash evidence/check-antt.sh
 
 Recorded results include [loopback](../evidence/start-lines.log), [compiled Lean checks](../evidence/start-proof.log), [standalone AnTT](../evidence/start-antt.log) and [handoff tests](../evidence/handoff.log). Rattle network observations use the compatibility build.
 
+## What if the request line is too long?
+
+A request line may hold 8,192 bytes. The answer to a longer one depends on the bytes before the limit. Every answer closes the connection and has an empty body.
+
+| Before the limit | Answer |
+|---|---|
+| A method, a space and a target that looks right so far | 414. The limit may also fall inside the version. |
+| Only method bytes | 501 |
+| Anything already malformed: no method, a byte a target cannot hold, a second space with no version after it | 400 |
+
+RFC 9112 §3 asks for 414 when the target is too long and for 501 when the method is. nginx sends [414](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L1255-L1262) for any over-long line and so does [Kestrel](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1Connection.cs#L36-L37). Go sends [431](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L2176-L2182) for any over-long head. We read those and did not run them. All three of our servers sent 400 until the [RFC audit](https://github.com/davidfowl/wirelab/issues/126) found it ([#133](https://github.com/davidfowl/wirelab/issues/133)). The [public test](../tests/library/framing_edges.py) pins the limit from both sides, one byte at a time across the version.
+
 ## HTTP/1.0 clients
 
 We first refused every HTTP/1.0 request, as a scope choice. [Replaying nginx's and Go's tests](../comparison/replay/RESULTS.md) showed what that costs: nginx's own test helpers speak HTTP/1.0, as do ApacheBench and plain health checks, and Go, nginx and Kestrel all serve them. So the servers now accept a request line that ends in exactly `HTTP/1.0`, and give that client only what it can read ([RFC 9112 Appendix C](https://www.rfc-editor.org/rfc/rfc9112#appendix-C)).
@@ -87,6 +99,6 @@ We first refused every HTTP/1.0 request, as a scope choice. [Replaying nginx's a
 
 The status line still says `HTTP/1.1`, which the RFC allows. The [framing test](../tests/library/framing_edges.py) checks the request rules on all three servers, and [legacy.py](../tests/library/legacy.py) checks a streamed reply.
 
-**How Blood carries the flag.** Blood's reply path has to know the client's version. Its shared request record cannot grow, because a proof pins compiled client code that builds it. An unused last field was enough to fail that proof. So the server's own loop marks an HTTP/1.0 request in the expectation state, which such a request never uses, and the reply path takes the chunk framing back out of the encoded head. [#108](https://github.com/davidfowl/http11/issues/108) has the history.
+**How Blood carries the flag.** Blood's reply path has to know the client's version. Its shared request record cannot grow, because a proof pins compiled client code that builds it. An unused last field was enough to fail that proof. So the server's own loop marks an HTTP/1.0 request in the expectation state, which such a request never uses, and the reply path takes the chunk framing back out of the encoded head. [#108](https://github.com/davidfowl/wirelab/issues/108) has the history.
 
 The three differ in one small way. Blood's handler does not see the `Expect`, `Upgrade` and `TE` fields of an HTTP/1.0 request, because Blood drops them before parsing. C# and Rattle show them to the handler and ignore them themselves.

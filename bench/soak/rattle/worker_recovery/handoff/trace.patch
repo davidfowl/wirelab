@@ -1,0 +1,48 @@
+--- a/src/rattle/src/shutdown.rs
++++ b/src/rattle/src/shutdown.rs
+@@ -208,1 +208,10 @@
++// Diagnostic only. Linux x86-64 CLOCK_MONOTONIC, shared with the driver.
++fn stamp() -> u64 {
++    let mut raw = [0u8; 16];
++    assert!(linux::clock_gettime(1, &mut raw) == 0);
++    let [a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p] = raw;
++    u64::from_le_bytes([a,b,c,d,e,f,g,h]) * 1_000_000_000
++        + u64::from_le_bytes([i,j,k,l,m,n,o,p])
++}
++
+ impl Worker<'_> {
+@@ -248,2 +257,3 @@
+         let shared = &self.control.shared;
++        let cleanup = std::env::var("WIRELAB_HANDOFF").unwrap() == "cleanup";
+         let kick = |index: usize, choose: &dyn Fn() -> bool| {
+@@ -268,2 +278,3 @@
+                 Ok((socket, duplicate, peer)) => {
++                    let accepted_at = stamp();
+                     let Some(lease) = server.addresses.admit(peer.ip(), &socket) else { continue; };
+@@ -277,4 +288,13 @@
+                     };
++                    let mut full = false;
++                    let mut calls = 0usize;
+                     if admitted {
+-                        let _ = server.drive(socket, buffer, handler, Some(self), Some(&shared.door.slot(self.index, &server.listener)));
++                        let limit = server.protocol.options.max_body_bytes;
++                        let _ = server.drive(socket, buffer, |request, input| {
++                            calls += 1;
++                            if buffer && limit > 0 && request.body.len() == limit {
++                                full = true;
++                            }
++                            handler(request, input)
++                        }, Some(self), Some(&shared.door.slot(self.index, &server.listener)));
+                         let mut state = shared.state.lock().unwrap();
+@@ -290,2 +310,11 @@
+                     if !admitted { break; }
++                    let retired = stamp();
++                    let release = full && cleanup;
++                    if release { std::alloc::release_kept(); }
++                    let finished = stamp();
++                    // A single write per connection, after both timestamps.
++                    let line = format!("worker {} {} {} {} {} {} {} {}\n",
++                        self.index, peer.port(), calls, full as u8, release as u8,
++                        accepted_at, retired, finished);
++                    assert!(linux::write(2, line.as_bytes()) == line.len() as isize);
+                 }

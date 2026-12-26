@@ -8,7 +8,28 @@ See [how the buffered reader preserves line boundaries](../../evidence/LINES.md#
 
 The [library project](Http11/Http11.csproj) lists its protocol sources explicitly. The public [buffered adapter](ServerApplication.cs) forwards the method, target, ordered headers, decoded body and trailers to your handler. [ServerOptions](ServerOptions.cs) controls connection limits and timers. A handler that registers no route for `/health` gets the same request as it would for any other path.
 
-[FixtureApplication.cs](FixtureApplication.cs) owns the example routes, resource state, conditional requests, ranges and switch policy. [FixtureStreaming.cs](FixtureStreaming.cs) supplies a body destination for the streaming echo. [FixtureOptions.cs](FixtureOptions.cs) holds the standalone program’s addresses and timing defaults. The library excludes these files and the command-line clients. [The separation test](../../tests/library/separation.py) inspects the compiled library and exercises a handler over TCP.
+[FixtureApplication.cs](FixtureApplication.cs) owns the example routes, resource state, conditional requests, ranges and switch policy. [FixtureStreaming.cs](FixtureStreaming.cs) implements the echo callbacks using the library’s duplex and handoff APIs. [FixtureOptions.cs](FixtureOptions.cs) holds the standalone program’s addresses and timing defaults. The library excludes these files and the command-line clients. [The separation test](../../tests/library/separation.py) inspects the compiled library and exercises a handler over TCP.
+
+## Who reads the request body?
+
+[Session](Server.cs) chooses one of two owners before it writes
+`100 Continue`. In buffered mode it finishes framing and passes
+the decoded bytes and trailers to the handler. In pull mode the handler
+gets an [HttpRequestBody](HttpRequestBody.cs). Returning before that
+reader completes prevents reuse. The [compiled boundary check](../../tests/server/fixture_boundary/)
+guards against adding test-origin modes back into `Http11.dll`.
+
+| Example | What the fixture asks the library to do |
+| --- | --- |
+| `POST /stream` | Use `HttpResponse.Duplex`. The response can start before the upload finishes. A missing request trailer terminator leaves the response incomplete. |
+| `CONNECT` or `GET /handoff` | Use `AcceptTunnel` or `AcceptUpgrade`. The callback reads the buffered prefix first, then the underlying stream. |
+| An ignored upload | Use `DrainAsync` to validate and consume the entire body before responding. Truncation gives a final error and closes the connection. |
+| A failed precondition with `Expect` | The fixture evaluates the resource before granting the upload. It withholds Continue, sends the final status and closes. Public request handlers run after admission. |
+
+The duplex echo now uses the public writer’s deadline. After the
+response starts, more upload bytes cannot extend it. The handler
+deadline also applies to an ignored body read in pull mode. See the
+[deadline rules](../../spec/TEARDOWN.md).
 
 ## Protocol fixture
 
@@ -19,6 +40,6 @@ Run `dotnet run --project src/csharp -c Release -- serve` from the repository ro
 - [Server.cs](Server.cs) owns admission, request parsing and body delivery. Follow `Session` into the application’s `Prepare` and `RespondAsync` methods.
 - [Wire.cs](Wire.cs) buffers reads and recognizes CRLF. [Target.cs](Target.cs) handles request targets and authority.
 - [RequestOnce.cs](RequestOnce.cs) sends one request. [Response.cs](Response.cs) reads the response head. [FixtureExchange.cs](FixtureExchange.cs) manages pipelines. [Upload.cs](Upload.cs) coordinates the body writer with incoming responses.
-- [SwitchReader.cs](SwitchReader.cs) checks CONNECT and Upgrade. [ClientHandoff.cs](ClientHandoff.cs) returns a duplex stream to the application. [Handoff.cs](Handoff.cs) owns the fixture echo and console pump.
+- [SwitchReader.cs](SwitchReader.cs) checks CONNECT and Upgrade. [ClientHandoff.cs](ClientHandoff.cs) returns a duplex stream to the application. [Handoff.cs](Handoff.cs) owns the command-line client’s console pump.
 
 The [generators](../../tools) produce the `.g.cs` decision tables. [Diagnostics.cs](Diagnostics.cs) exposes compiled instructions and table data to the [verification tools](../../verification).

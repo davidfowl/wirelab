@@ -1,8 +1,8 @@
 # What does a hosted upload cost?
 
-[Issue #36](https://github.com/davidfowl/http11/issues/36) started with 20 extra managed bytes per request after adding a shareable body budget. The test sent two requests per connection. With one request the increase was 40 bytes. With sixteen it was 2.5 bytes per request.
+[Issue #36](https://github.com/davidfowl/wirelab/issues/36) started with 20 extra managed bytes per request after adding a shareable body budget. The test sent two requests per connection. With one request the increase was 40 bytes. With sixteen it was 2.5 bytes per request.
 
-**One connection accounted for all 40 bytes.** The buffered application created a private budget (32 bytes) and an unused options object grew by one reference (8 bytes). The [constructor change](https://github.com/davidfowl/http11/compare/187b9b2...8eb2304) removed that entire unused object, saving 152 bytes per connection in every case measured. A private budget still costs 32 bytes where requested.
+**One connection accounted for all 40 bytes.** The buffered application created a private budget (32 bytes) and an unused options object grew by one reference (8 bytes). The [constructor change](https://github.com/davidfowl/wirelab/compare/187b9b2...8eb2304) removed that entire unused object, saving 152 bytes per connection in every case measured. A private budget still costs 32 bytes where requested.
 
 ## Separate connection and request costs
 
@@ -10,16 +10,16 @@ These are measured differences from each preceding build on Linux x64, .NET SDK 
 
 | Build | Extra managed bytes per hosted connection | Extra per nonempty buffered request |
 |---|---:|---:|
-| [4f00d09](https://github.com/davidfowl/http11/commit/4f00d09) before shared budgets | baseline | baseline |
-| [78928ca](https://github.com/davidfowl/http11/commit/78928ca) shared budget | 8 plus 32 for a private buffered budget | 0 |
-| [187b9b2](https://github.com/davidfowl/http11/commit/187b9b2) handler lifetime | 8 | 152 |
-| [8eb2304](https://github.com/davidfowl/http11/commit/8eb2304) use supplied options | −152 | 0 |
+| [4f00d09](https://github.com/davidfowl/wirelab/commit/4f00d09) before shared budgets | baseline | baseline |
+| [78928ca](https://github.com/davidfowl/wirelab/commit/78928ca) shared budget | 8 plus 32 for a private buffered budget | 0 |
+| [187b9b2](https://github.com/davidfowl/wirelab/commit/187b9b2) handler lifetime | 8 | 152 |
+| [8eb2304](https://github.com/davidfowl/wirelab/commit/8eb2304) use supplied options | −152 | 0 |
 
 For example, one three-byte fixed POST per connection with default buffering cost 1,320, 1,360, 1,520 and 1,368 bytes per request respectively. At two per connection, the same sequence was 1,028, 1,048, 1,204 and 1,128. The [original lifetime test](../../../../tests/library/csharp/BodyLifetime.cs) has a different target, handler and response, so compare changes within each workload.
 
-- **Options.** We measured the size of a new `ServerOptions` separately. It grew from 144 to 152 bytes. The old [wire initializer](https://github.com/davidfowl/http11/blob/187b9b2/src/csharp/Application.cs#L9-L20) allocated one on every connection and immediately replaced it with the supplied options. The change also saves that object on the streaming path.
+- **Options.** We measured the size of a new `ServerOptions` separately. It grew from 144 to 152 bytes. The old [wire initializer](https://github.com/davidfowl/wirelab/blob/187b9b2/src/csharp/Application.cs#L9-L20) allocated one on every connection and immediately replaced it with the supplied options. The change also saves that object on the streaming path.
 - **Budget.** With identical inputs, supplying one shared budget before measurement saved 32 bytes per buffered connection and zero on the streaming path. [ServeConnectionAsync](../../../../src/csharp/HttpServer.cs) constructs a buffered application per call. A listening server constructs it once per listener. Sharing changes which calls compete for capacity. Use it when they belong under the same limit.
-- **Lifetime.** The [two holders](../../../../spec/CONNECTIONS.md#what-if-the-handler-outlives-its-deadline) keep bytes reserved until the exchange and application code finish. The wire gained one reference. Empty buffered bodies and streaming controls added 8 bytes per connection. For nonempty buffered bodies, one, two and sixteen requests added 160, 312 and 2,440 bytes per connection. The extra 152 per request survives connection reuse. [Issue #40](https://github.com/davidfowl/http11/issues/40) led to a [second comparison](#what-does-the-handler-wrapper-cost) separating these costs.
+- **Lifetime.** The [two holders](../../../../spec/CONNECTIONS.md#what-if-the-handler-outlives-its-deadline) keep bytes reserved until the exchange and application code finish. The wire gained one reference. Empty buffered bodies and streaming controls added 8 bytes per connection. For nonempty buffered bodies, one, two and sixteen requests added 160, 312 and 2,440 bytes per connection. The extra 152 per request survives connection reuse. [Issue #40](https://github.com/davidfowl/wirelab/issues/40) led to a [second comparison](#what-does-the-handler-wrapper-cost) separating these costs.
 
 ## Reproduce
 
@@ -42,17 +42,17 @@ These numbers cover managed allocations on inline hosted exchanges. They do not 
 
 ## Why keep the two-argument constructor?
 
-The [first change](https://github.com/davidfowl/http11/commit/2200f02) used optional arguments. All server schedules passed, but the compiled [dispatch proof](../../../../lean/DispatchIL.lean) failed. Passing a default cancellation token added a local at the client call site. The method and awaiter moved from slots 6 and 8 to 7 and 9. The recognizer checks those operands literally. This exposed a dependency on compiler layout without establishing a change in protocol behavior.
+The [first change](https://github.com/davidfowl/wirelab/commit/2200f02) used optional arguments. All server schedules passed, but the compiled [dispatch proof](../../../../lean/DispatchIL.lean) failed. Passing a default cancellation token added a local at the client call site. The method and awaiter moved from slots 6 and 8 to 7 and 9. The recognizer checks those operands literally. This exposed a dependency on compiler layout without establishing a change in protocol behavior.
 
-The [overload](https://github.com/davidfowl/http11/commit/8eb2304) creates defaults inside the two-argument constructor. Hosted calls supply both values. The original dispatch proof then passed unchanged. To inspect the generated operands, run `bash verification/prove.sh` and compare `issue` and `advance` in its generated `DispatchBytes.lean` between the two revisions.
+The [overload](https://github.com/davidfowl/wirelab/commit/8eb2304) creates defaults inside the two-argument constructor. Hosted calls supply both values. The original dispatch proof then passed unchanged. To inspect the generated operands, run `bash verification/prove.sh` and compare `issue` and `advance` in its generated `DispatchBytes.lean` between the two revisions.
 
 ## What does the handler wrapper cost?
 
-**The wrapper cost 120 managed bytes and the charge cost 32 per nonempty buffered request.** In [dfc69e1](https://github.com/davidfowl/http11/commit/dfc69e1) the exchange keeps a reservation by value. Empty requests and streaming reads showed zero change. This saving is separate from the 152 bytes **per connection** measured above.
+**The wrapper cost 120 managed bytes and the charge cost 32 per nonempty buffered request.** In [dfc69e1](https://github.com/davidfowl/wirelab/commit/dfc69e1) the exchange keeps a reservation by value. Empty requests and streaming reads showed zero change. This saving is separate from the 152 bytes **per connection** measured above.
 
 The table shows managed bytes per request for a three-byte fixed POST, a private budget and an inline handler returning an empty 200.
 
-| Requests per connection | [2200f02](https://github.com/davidfowl/http11/commit/2200f02) | [791fba7](https://github.com/davidfowl/http11/commit/791fba7) | 791fba7 without wrapper | [dfc69e1](https://github.com/davidfowl/http11/commit/dfc69e1) |
+| Requests per connection | [2200f02](https://github.com/davidfowl/wirelab/commit/2200f02) | [791fba7](https://github.com/davidfowl/wirelab/commit/791fba7) | 791fba7 without wrapper | [dfc69e1](https://github.com/davidfowl/wirelab/commit/dfc69e1) |
 |---:|---:|---:|---:|---:|
 | 1 | 1,368 | 1,368 | 1,248 | 1,216 |
 | 2 | 1,128 | 1,128 | 1,008 | 976 |

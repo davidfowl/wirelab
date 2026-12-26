@@ -1,0 +1,18 @@
+            // Origin-form starts at offset zero. Only the first literal '?' splits the target.
+            new("/", "proxy.test", "/", ""),
+            new("/?", "proxy.test", "/", "?"),
+            new("/%3F??/", "proxy.test", "/%3F", "??/"),
+            // At offset eight the suffix may be absent, query-only or a path.
+            new("http://a", "a", "/", ""),
+            new("http://a??", "a", "/", "??"),
+            new("http://a?//b/c?d", "a", "/", "?//b/c?d"),
+            new("http://a/?", "a", "/", "?"),
+            new("http://a//b///c?", "a", "//b///c", "?"),
+            new("http://a/%3F%2f?%2F%3f", "a", "/%3F%2f", "?%2F%3f"),
+            // Longer offsets with separators on both sides of the query boundary.
+            new("http://host.test/a:b;c?x=/p:q", "host.test", "/a:b;c", "?x=/p:q"),
+            new("http://host.test?http://a/?", "host.test", "/", "?http://a/?"),
+            new("http://abcdefghijklmnopqrst.test/p?q", "abcdefghijklmnopqrst.test", "/p", "?q"),
+            // 8,192 bytes before CRLF, with either an empty path or an empty query.
+            new("http://a?" + new string('x', 8170), "a", "/", "?" + new string('x', 8170)),
+            new("http://a/" + new string('p', 8169) + "?", "a", "/" + new string('p', 8169), "?"),

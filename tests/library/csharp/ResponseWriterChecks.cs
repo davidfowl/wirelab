@@ -50,8 +50,34 @@ sealed class ResponseWriterChecks(byte[] input) : TestConnection(input)
             throw new InvalidDataException($"{method} {status} callback, dispatch or response count changed");
     }
 
+    static void CheckMetadata()
+    {
+        var original = new HttpResponse(200);
+        var copy = original with { };
+        var independent = new HttpResponse(200);
+        if (copy != original || original == independent ||
+            copy.GetHashCode() != original.GetHashCode())
+            throw new InvalidDataException("Response record identity changed");
+
+        var map = new Dictionary<HttpResponse, int> { [original] = 1 };
+        copy.Headers.Add(new("X-Field", "one"));
+        original.Trailers.Add(new("X-End", "two"));
+        if (original.Headers.Single().Value != "one" || copy.Trailers.Single().Value != "two" ||
+            independent.Headers.Count != 0 || independent.Trailers.Count != 0 ||
+            !map.ContainsKey(copy) || original == (original with { StatusCode = 201 }))
+            throw new InvalidDataException("Response metadata lost its owner");
+
+        var shared = HttpResponse.Write(3, static span => { span.Fill(1); return span.Length; });
+        var readers = new List<HttpField>[32];
+        Parallel.For(0, readers.Length, i => readers[i] = shared.Headers);
+        if (readers.Any(list => !ReferenceEquals(shared.Headers, list)) ||
+            (shared with { }).ContentLength != 3)
+            throw new InvalidDataException("Concurrent readers disagree on response metadata");
+    }
+
     public static async Task Check()
     {
+        CheckMetadata();
         foreach (var text in new[] { "Hello, 世界!", new string('λ', 32769) })
         {
             int n = Encoding.UTF8.GetByteCount(text);

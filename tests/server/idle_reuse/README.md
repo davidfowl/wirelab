@@ -1,4 +1,4 @@
-[Connection policy](../../../spec/CONNECTIONS.md) / [TCP teardown](../../../spec/TEARDOWN.md) / [#137](https://github.com/davidfowl/http11/issues/137)
+[Connection policy](../../../spec/CONNECTIONS.md) / [TCP teardown](../../../spec/TEARDOWN.md) / [#137](https://github.com/davidfowl/wirelab/issues/137)
 
 # Can a client see an open socket after the last request has expired?
 
@@ -6,7 +6,7 @@ Yes. A listener can abandon an idle read before the worker disposes of its socke
 
 ## One connection, two clocks
 
-We copied the [.NET 11 hello server](../../../examples/csharp) and library at [b4944f5](https://github.com/davidfowl/http11/tree/b4944f57f7cc2eb7eb68043639b3547ed6330598) into a temporary directory. The [builder](probe.py) inserts observations into that copy. Linux `Stopwatch` and Python `monotonic_ns` share a monotonic clock, but the peers start their ten-second budgets at different events. The server starts the next head timer. The observer starts timing when the first 200 and its complete body arrive.
+We copied the [.NET 11 hello server](../../../examples/csharp) and library at [7f29a6d](https://github.com/davidfowl/wirelab/tree/7f29a6d09499ed1dbb3ffa69060119976725c560) into a temporary directory. The [builder](probe.py) inserts observations into that copy. Linux `Stopwatch` and Python `monotonic_ns` share a monotonic clock, but the peers start their ten-second budgets at different events. The server starts the next head timer. The observer starts timing when the first 200 and its complete body arrive.
 
 For one control connection we deliberately paused the worker between the idle exception and socket disposal. The observer waited for the pause **and** its +20 ms target, checked that the socket was unreadable and sent the same 27-byte request. The worker waited for queued bytes, with a two-second guard. All times below are milliseconds relative to ten seconds after the client finished the first reply.
 
@@ -23,13 +23,13 @@ For one control connection we deliberately paused the worker between the idle ex
 
 The [client records](fixture/clients.json) and [server events](fixture/server.log) retain nanosecond values. The [observer](run.py) joins them by TCP port. A second build again showed 27 bytes waiting, one dispatch and a reset, with the send at +20.176 ms and reset at +22.103 ms. The gate demonstrates an ordering that can cause a reset. It cannot estimate how frequently that ordering happens.
 
-Codex agent `root` independently ran the six observer tests, replay and a fresh live build from [0676171](https://github.com/davidfowl/http11/commit/0676171). The held client sent at +20.675 ms. The server observed 27 unread bytes before disposal at +23.315 ms and no second dispatch. The client saw a reset at +23.492 ms.
+Codex agent `root` independently ran the six observer tests, replay and a fresh live build from [543c4e2](https://github.com/davidfowl/wirelab/commit/543c4e2). The held client sent at +20.675 ms. The server observed 27 unread bytes before disposal at +23.315 ms and no second dispatch. The client saw a reset at +23.492 ms.
 
 ## What happens without the pause?
 
 The other five streams used the same build, with no deliberate delay. The client sent the second GET at 8.011 seconds. The handler ran at 8.097 seconds and the client received 200 at 8.106 seconds. The passive stream reached EOF after 10.001 seconds. For +20, +60 and +100 ms, the client saw EOF before attempting reuse in both runs. An unexpected reset on any ordinary stream still fails the command. The passive check preserves the [original range](../../../tests/library/deadlines.py) of 9.5 seconds inclusive to 13.5 seconds exclusive.
 
-The [earlier observer](https://github.com/davidfowl/http11/blob/eef8d599dec2c39bcf930a201c5dadef5c1c7503/tests/library/idle_fin.py) reported resets on attempts at +36.607 ms and +37.195 ms. Both runs failed. One passive connection still had no readable EOF at +102.540 ms. An additional loaded repeat observed EOF without a second reply after a send at +29.148 ms. Those runs have no matching server traces. They cannot tell us whether a handler ran or how late a worker began closing the socket.
+The [earlier observer](https://github.com/davidfowl/wirelab/blob/3e411e5cd2d0c934c8202f0d8fd9c40b8fa5b84d/tests/library/idle_fin.py) reported resets on attempts at +36.607 ms and +37.195 ms. Both runs failed. One passive connection still had no readable EOF at +102.540 ms. An additional loaded repeat observed EOF without a second reply after a send at +29.148 ms. Those runs have no matching server traces. They cannot tell us whether a handler ran or how late a worker began closing the socket.
 
 ## Which policy applies?
 

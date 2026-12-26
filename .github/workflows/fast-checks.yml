@@ -1,0 +1,119 @@
+name: Fast server and admission checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/fast-checks.yml'
+      - 'scripts/ci/**'
+      - 'scripts/setup-dotnet.sh'
+      - 'env.sh'
+      - 'global.json'
+      - 'workspace.blood'
+      - 'src/csharp/**'
+      - 'src/blood/**'
+      - 'src/rattle/**/*.rs'
+      - 'examples/csharp/**'
+      - 'examples/blood/**'
+      - 'tests/library/csharp/**'
+      - 'tests/library/blood/**'
+      - 'tests/library/consumers.py'
+      - 'tests/interop.py'
+      - 'tests/framing/**'
+      - 'conformance/run.py'
+      - 'conformance/cases.json'
+      - 'conformance/check.py'
+      - 'lean/StreamLength.lean'
+      - 'lean/BodyBudget.lean'
+      - 'tla/Admission.cfg'
+      - 'tla/Admission.tla'
+      - '!**/*.md'
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: fast-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quick:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 32
+          persist-credentials: false
+
+      - name: Select changes since the last passing push
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B -m unittest scripts.ci.test_plan
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            LAST_GREEN=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/fast-checks.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+            export LAST_GREEN
+          fi
+          echo "scratch=$(realpath -m ../scratch)" >> "$GITHUB_OUTPUT"
+          python3 -B -m scripts.ci.plan >> "$GITHUB_OUTPUT"
+
+      - name: Cache .NET SDK archive
+        if: steps.plan.outputs.csharp == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.plan.outputs.scratch }}/dotnet-sdk-11.0.101-linux-x64.tar.gz
+          key: wirelab-linux-x64-dotnet-11.0.101
+
+      - name: C# server · .NET 11
+        if: steps.plan.outputs.csharp == 'true'
+        run: |
+          scripts/setup-dotnet.sh
+          source env.sh
+          scripts/ci/server.sh csharp
+
+      - name: Cache Blood archive
+        if: "!cancelled() && steps.plan.outputs.blood == 'true'"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.plan.outputs.scratch }}/blood-0.0.19-linux-x86_64.tar.gz
+          key: wirelab-linux-x64-blood-0.0.19
+
+      - name: Blood server · native
+        if: "!cancelled() && steps.plan.outputs.blood == 'true'"
+        run: |
+          scripts/ci/tools.sh blood
+          source env.sh
+          scripts/ci/server.sh blood
+
+      - name: Rattle source · rustc compatibility only
+        if: "!cancelled() && steps.plan.outputs.rattle == 'true'"
+        run: scripts/ci/server.sh rattle
+
+      - name: Cache Lean archive
+        if: "!cancelled() && steps.plan.outputs.lean == 'true'"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.plan.outputs.scratch }}/lean-4.19.0.tar.zst
+          key: wirelab-linux-x64-lean-4.19.0
+
+      - name: Lean · body credit and refund controls
+        if: "!cancelled() && steps.plan.outputs.lean == 'true'"
+        run: |
+          scripts/ci/tools.sh lean
+          source env.sh
+          python3 -B -m scripts.ci.admission lean
+
+      - name: TLC · concurrent admission and counterexamples
+        if: "!cancelled() && steps.plan.outputs.tlc == 'true'"
+        run: |
+          scripts/ci/tools.sh tlc
+          python3 -B -m scripts.ci.admission tlc

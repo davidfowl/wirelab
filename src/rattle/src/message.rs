@@ -30,6 +30,8 @@ pub struct Head {
     pub protocols: usize,
     pub unsupported: bool,
     pub too_large: bool,
+    /// The target names an https resource, which this listener cannot serve.
+    pub misdirected: bool,
     pub fields: Vec<(String, Vec<u8>)>,
 }
 
@@ -50,19 +52,81 @@ pub fn line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize) -> Opti
             return if out.is_empty() && !after_cr { Some(false) } else { None };
         }
         let mut used = 0;
+        // Validate the contiguous prefix before copying it once. The CR and
+        // LF consume input but never occupy space in the application line.
+        let mut data = 0;
+        let room = cap - out.len();
         let mut complete = false;
         for &b in block {
             used += 1;
             match crate::line_table::step(b, after_cr) {
-                1 if out.len() < cap => out.push(b),
+                1 if data < room => data += 1,
+                // One byte past the limit marks a line that failed only for
+                // its length. See overlong_status.
+                1 => { out.extend_from_slice(&block[..used]); return None; }
                 2 => after_cr = true,
                 3 => { complete = true; break; }
-                _ => return None,
+                _ => { out.extend_from_slice(&block[..data]); return None; }
             }
         }
+        out.extend_from_slice(&block[..data]);
         reader.consume(used);
         if complete { return Some(true); }
     }
+}
+
+// RFC 9112 §3, spec/START-LINES.md. What a request line over the limit gets,
+// from the bytes before the limit. 414 when a method and a space came first,
+// 501 when the method itself never ended, 400 when the line was already
+// malformed. nginx and Kestrel send 414 for an over-long target too (#133).
+pub fn overlong_status(line: &[u8]) -> &'static str {
+    const BAD: &str = "400 Bad Request";
+    if line.len() != LINE_WIRE - 1 { return BAD; }
+    let line = &line[..LINE_WIRE - 2];
+    let Some(end) = line.iter().position(|&c| !token(c)) else { return "501 Not Implemented"; };
+    if end == 0 || line[end] != b' ' { return BAD; }
+    let mut target = &line[end + 1..];
+    // The limit can fall inside the version of a line that is just too long.
+    if let Some(end) = target.iter().position(|&c| c == b' ') {
+        if !b"HTTP/1.".starts_with(&target[end + 1..]) { return BAD; }
+        target = &target[..end];
+    }
+    if target.is_empty() || target.iter().any(|&c| !(33..=126).contains(&c) || c == b'#') { return BAD; }
+    "414 URI Too Long"
+}
+
+// RFC 9110 §11.4. A comma in a credentials value may only separate
+// name=value parameters. RFC 9110 §5.3 lets anyone on the way join repeated
+// lines with a comma, which hides the repeat we refuse, so `Basic a, Basic b`
+// is refused here (#130). The rest of the grammar is not enforced: AWS
+// Signature Version 4 sends unquoted values the grammar forbids.
+fn one_credential(value: &[u8]) -> bool {
+    // 0 free, 1 after a comma, 2 in a name, 3 after a name, 4 after '='.
+    let mut state = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for &c in value {
+        if quoted {
+            if escaped { escaped = false; }
+            else if c == b'\\' { escaped = true; }
+            else if c == b'"' { quoted = false; }
+            continue;
+        }
+        let blank = c == b' ' || c == b'\t';
+        state = match state {
+            1 | 3 | 4 if blank => state,
+            1 | 2 if token(c) => 2,
+            2 if blank => 3,
+            2 | 3 if c == b'=' => 4,
+            4 if c == b'=' || c == b',' => return false,
+            0 | 4 => {
+                if c == b'"' { quoted = true; }
+                if c == b',' { 1 } else { 0 }
+            }
+            _ => return false,
+        };
+    }
+    state == 0 && !quoted
 }
 
 pub fn token(c: u8) -> bool {
@@ -94,11 +158,134 @@ pub fn number(s: &[u8], base: usize) -> Option<usize> {
     Some(n)
 }
 
+/// Initial fields to expose to a projected handler. Build once at startup.
+/// The parser still validates and counts every line. Trailers are separate.
+pub struct HeaderSelection {
+    fallback: HeaderNames,
+    paths: Vec<(String, HeaderNames)>,
+}
+
+impl HeaderSelection {
+    pub fn none() -> Self { Self { fallback: HeaderNames::empty(), paths: Vec::new() } }
+
+    /// Case-insensitive, distinct token names within the field-section limits.
+    pub fn new(names: &[&str]) -> std::io::Result<Self> {
+        Ok(Self { fallback: HeaderNames::new(names)?, paths: Vec::new() })
+    }
+
+    /// Replace the default selection for this exact, case-sensitive path.
+    /// Like Request::path(), exclude the query and keep URI escapes encoded.
+    /// An empty list opts out of all initial fields on this path.
+    pub fn for_path(mut self, path: &str, names: &[&str]) -> std::io::Result<Self> {
+        let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid or duplicate path");
+        if path.len() > LINE_WIRE - 2 || path.contains('?') || !crate::target::origin(path) {
+            return Err(invalid());
+        }
+        let index = self.lookup(path).err().ok_or_else(invalid)?;
+        self.paths.insert(index, (path.to_owned(), HeaderNames::new(names)?));
+        Ok(self)
+    }
+
+    fn lookup(&self, path: &str) -> Result<usize, usize> {
+        self.paths.binary_search_by(|(key, _)| key.as_str().cmp(path))
+    }
+
+    pub(super) fn resolve(&self, target: &str) -> &HeaderNames {
+        if self.paths.is_empty() { return &self.fallback; }
+        match self.lookup(request_path(target)) {
+            Ok(index) => &self.paths[index].1,
+            Err(_) => &self.fallback,
+        }
+    }
+}
+
+pub(super) fn request_path(target: &str) -> &str {
+    target.split('?').next().unwrap_or("")
+}
+
+// A borrowed endpoint selects one key. Only the values live in the request.
+// Record excess occurrences without allocating them or changing the parser's
+// normal validation and error precedence.
+pub(super) enum Slot {
+    Empty,
+    One(Vec<u8>),
+    Excess,
+    Many(Vec<Vec<u8>>),
+}
+
+impl Slot {
+    fn push(&mut self, value: &[u8], repeated: bool) {
+        match self {
+            Self::Empty if repeated => {
+                let mut values = Vec::with_capacity(2);
+                values.push(value.to_vec());
+                *self = Self::Many(values);
+            }
+            Self::Empty => *self = Self::One(value.to_vec()),
+            Self::Many(values) => values.push(value.to_vec()),
+            _ => *self = Self::Excess,
+        }
+    }
+}
+
+pub(super) enum HeaderNames {
+    Names(Vec<String>),
+    Slot(String, bool),
+}
+
+impl HeaderNames {
+    pub(super) fn empty() -> Self { Self::Names(Vec::new()) }
+
+    fn canonical(name: &str) -> std::io::Result<String> {
+        if name.is_empty() || name.len() > LINE_WIRE - 3 || !name.bytes().all(token) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid header selection"));
+        }
+        Ok(name.to_ascii_lowercase())
+    }
+
+    pub(super) fn new(names: &[&str]) -> std::io::Result<Self> {
+        let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid header selection");
+        if names.len() > MAX_FIELDS { return Err(invalid()); }
+        let mut budget = SECTION;
+        let mut selection = Vec::new();
+        for name in names {
+            selection.push(Self::canonical(name)?);
+            budget = budget.checked_sub(name.len() + 3).ok_or_else(invalid)?;
+        }
+        selection.sort_unstable();
+        if selection.windows(2).any(|pair| pair[0] == pair[1]) { return Err(invalid()); }
+        Ok(Self::Names(selection))
+    }
+
+    pub(super) fn slot(name: &str, repeated: bool) -> std::io::Result<Self> {
+        Ok(Self::Slot(Self::canonical(name)?, repeated))
+    }
+
+    pub(super) fn captures(&self, key: &str) -> bool {
+        match self {
+            Self::Names(names) => names.binary_search_by(|name| name.as_str().cmp(key)).is_ok(),
+            Self::Slot(name, _) => name == key,
+        }
+    }
+
+    pub(super) fn declared(&self, name: &str) -> bool {
+        match self {
+            Self::Names(names) => names.iter().any(|key| key.eq_ignore_ascii_case(name)),
+            Self::Slot(key, _) => key.eq_ignore_ascii_case(name),
+        }
+    }
+}
+
 // `over` reports a section that is well formed but past a limit: more than
 // 64 KiB, or more than 100 lines. The servers answer that with 431, as C#
 // and Blood do. A single line past 8 KiB stays a 400 (#109).
-fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool) -> Option<Vec<(String, Vec<u8>)>> {
+// `see` judges each field before the next line is read. A client that sent a
+// bad line is refused then, not at the end of the section (#230).
+fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
+                      selected: Option<&HeaderNames>, connect: bool, slot: &mut Slot,
+                      see: &mut dyn FnMut(&str, &[u8]) -> Option<()>) -> Option<Vec<(String, Vec<u8>)>> {
     let mut result = Vec::new();
+    let mut count = 0;
     let mut raw = Vec::new();
     loop {
         if !line(reader, &mut raw, LINE_WIRE)? {
@@ -112,7 +299,7 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool) -> Opt
         if raw.is_empty() {
             return Some(result);
         }
-        if result.len() >= MAX_FIELDS {
+        if count >= MAX_FIELDS {
             *over = true;
             return None;
         }
@@ -120,14 +307,28 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool) -> Opt
         if colon == 0 || !raw[..colon].iter().all(|&c| token(c)) {
             return None;
         }
-        let key = std::str::from_utf8(&raw[..colon])
-            .ok()?
-            .to_ascii_lowercase();
+        count += 1;
+        raw[..colon].make_ascii_lowercase();
+        let key = std::str::from_utf8(&raw[..colon]).ok()?;
         let value = trim(&raw[colon + 1..]);
         if value.iter().any(|&c| (c < 32 && c != 9) || c == 127) {
             return None;
         }
-        result.push((key, value.to_vec()));
+        see(&key, value)?;
+        // Keep protocol inputs until the server checks nominations and
+        // CONNECT's raw Host. Selection never changes validation or dispatch.
+        let retain = match selected {
+            Some(HeaderNames::Slot(name, repeated)) => {
+                // Host is supplied below, after authority resolution.
+                if name == key && key != "host" { slot.push(value, *repeated); }
+                false
+            }
+            Some(plan) => plan.captures(key),
+            None => true,
+        };
+        if retain || key == "connection" || (connect && key == "host") {
+            result.push((key.to_owned(), value.to_vec()));
+        }
     }
 }
 
@@ -180,17 +381,29 @@ pub fn read_head_with_upgrade<R: BufRead>(
     response_to: Option<&str>,
     supported: Option<Protocol<'_>>,
 ) -> Option<Head> {
-    read_head_reporting(reader, start, response_to, supported, &mut false)
+    read_head_reporting(reader, start, response_to, supported, &mut "")
 }
 
-/// As read_head_with_upgrade. `over` is set when the fields were refused
-/// only for their number or total size.
+/// As read_head_with_upgrade. `refusal` is set when a request with a fault
+/// must get another status than 400.
 pub fn read_head_reporting<R: BufRead>(
     reader: &mut R,
     start: &[u8],
     response_to: Option<&str>,
     supported: Option<Protocol<'_>>,
-    over: &mut bool,
+    refusal: &mut &'static str,
+) -> Option<Head> {
+    read_head_capturing(reader, start, response_to, supported, refusal, &mut Slot::Empty, |_, _| None)
+}
+
+pub(super) fn read_head_capturing<'a, R: BufRead>(
+    reader: &mut R,
+    start: &[u8],
+    response_to: Option<&str>,
+    supported: Option<Protocol<'_>>,
+    refusal: &mut &'static str,
+    slot: &mut Slot,
+    select: impl FnOnce(&str, &str) -> Option<&'a HeaderNames>,
 ) -> Option<Head> {
     let mut parts = start.splitn(3, |&c| c == b' ');
     let first = std::str::from_utf8(parts.next()?).ok()?;
@@ -231,9 +444,14 @@ pub fn read_head_reporting<R: BufRead>(
             return None;
         }
     }
-    let mut headers = fields(reader, SECTION.checked_sub(start.len()+2)?, over)?;
-    let mut host = None;
-    let mut canonical: Option<&[u8]> = None;
+    // The target is known to be good or bad before any field arrives.
+    let routed = if response_to.is_none() {
+        Some(crate::target::resolve_without_host(first, second)?)
+    } else { None };
+    // Resolve once per request. Capture and checked lookups borrow the same names.
+    let selected = routed.as_ref().and_then(|(target, _)| select(first, target));
+    let mut host: Option<String> = None;
+    let mut canonical: Option<Vec<u8>> = None;
     let mut preferences = crate::codings::Chain::new();
     let mut coding = crate::codings::Chain::new();
     let mut coded = false;
@@ -243,40 +461,39 @@ pub fn read_head_reporting<R: BufRead>(
     let mut protocols = 0;
     let mut expectations = crate::expectations::Expectations::new();
     let (mut authorization, mut proxy_authorization) = (false, false);
-    for (key, value) in &headers {
+    let mut see = |key: &str, value: &[u8]| -> Option<()> {
         if response_to == Some("CONNECT") && status / 100 == 2 &&
-            (key == "content-length" || key == "transfer-encoding") { continue; }
-        match key.as_str() {
+            (key == "content-length" || key == "transfer-encoding") { return Some(()); }
+        match key {
             "host" if response_to.is_none() => {
                 if host.is_some() {
                     return None;
                 }
-                host = Some(std::str::from_utf8(value).ok()?);
+                let value = std::str::from_utf8(value).ok()?;
+                crate::target::authority(value, false)?;
+                host = Some(value.to_owned());
             }
             // Two sets of credentials let two readers pick different ones.
             "authorization" | "proxy-authorization" if response_to.is_none() => {
                 let seen = if key == "authorization" { &mut authorization } else { &mut proxy_authorization };
-                if *seen { return None; }
+                if *seen || !one_credential(value) { return None; }
                 *seen = true;
             }
             "content-length" => {
                 // RFC 9110 §8.6 lets a recipient accept equal lengths in a
-                // list or on two lines. nginx and Go refuse any repeat in a
-                // request, and so do we (#104). Responses keep the lenient rule.
-                if response_to.is_none() && (canonical.is_some() || value.contains(&b',')) { return None; }
-                for member in value.split(|&c| c == b',') {
-                    let mut digits = trim(member);
-                    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
-                        return None;
-                    }
-                    while digits.len() > 1 && digits[0] == b'0' {
-                        digits = &digits[1..];
-                    }
-                    if let Some(old) = canonical {
-                        if digits != old { return None; }
-                    }
-                    canonical = Some(digits);
+                // list or on two lines. We refuse any repeat, in a request
+                // (#104) and in a response (#186). One value has one reader.
+                if canonical.is_some() || value.is_empty() || !value.iter().all(u8::is_ascii_digit) { return None; }
+                let mut digits = &value[..];
+                while digits.len() > 1 && digits[0] == b'0' {
+                    digits = &digits[1..];
                 }
+                // No body this long can be served, whatever follows.
+                if response_to.is_none() && number(digits, 10).is_none() {
+                    *refusal = "413 Content Too Large";
+                    return None;
+                }
+                canonical = Some(digits.to_vec());
             }
             // RFC 9110 §§7.8, 10.1.1. Ignore TE, Expect and Upgrade from HTTP/1.0.
             "te" if response_to.is_none() && !legacy => preferences.preference(value)?,
@@ -288,21 +505,21 @@ pub fn read_head_reporting<R: BufRead>(
                 if legacy { return None; }
                 // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
                 // empty element is refused. `chunked,` and an extra empty line are
-                // known disguises for smuggling, and Go, nginx and h11 refuse them
-                // too. Found by the differential fuzzer (#88).
-                if response_to.is_none() && value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {
+                // known disguises for smuggling. Found by the differential fuzzer (#88).
+                if value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {
                     return None;
                 }
                 // One Transfer-Encoding line only, as in Go and nginx. Codings spread
                 // over several lines are a way to show two servers two framings (#88).
-                if response_to.is_none() && coded { return None; }
+                // Both rules hold for a response too (#186).
+                if coded { return None; }
                 coded = true;
                 coding.push(value)?
             }
             "expect" if response_to.is_none() && !legacy => expectations.push(value)?,
             "upgrade" if response_to.is_none() || status == 101 => {
                 // RFC 9110 §7.8. Ignore Upgrade from HTTP/1.0.
-                if legacy { continue; }
+                if legacy { return Some(()); }
                 for item in value.split(|&c| c == b',').map(trim) {
                     if item.is_empty() {
                         // RFC 9110 §§5.3, 5.6.1.2. One allowance across
@@ -335,21 +552,25 @@ pub fn read_head_reporting<R: BufRead>(
             }
             _ => {}
         }
-    }
+        Some(())
+    };
+    let mut over = false;
+    let read = fields(reader, SECTION.checked_sub(start.len()+2)?, &mut over, selected, first == "CONNECT", slot, &mut see);
+    // RFC 6585 §5. Too many fields, or too many bytes of them.
+    if over { *refusal = "431 Request Header Fields Too Large"; }
+    let mut headers = read?;
     // A closing interim response ends here, even if more bytes are buffered.
     if response_to.is_some() && status < 200 && close { return None; }
-    let (target, authority) = if response_to.is_none() {
-        match host {
-            Some(host) => crate::target::resolve(first, second, host)?,
-            None if legacy => crate::target::resolve_without_host(first, second)?,
-            None => return None,
-        }
-    } else {
-        (String::new(), String::new())
-    };
+    // HTTP/1.0 did not require Host. Only a target that names no host leaves
+    // the choice to the field (RFC 9112 §3.2.2).
+    let (target, mut authority) = routed.unwrap_or_default();
+    if response_to.is_none() {
+        if host.is_none() && !legacy { return None; }
+        if authority.is_empty() { authority = host.clone().unwrap_or_default(); }
+    }
     // Keep arbitrarily large syntactically valid metadata distinct from
     // malformed input. Size is never used for allocation when over limit.
-    let size = canonical.map(|ds| number(ds, 10).unwrap_or(MAX_BODY + 1));
+    let size = canonical.map(|ds| number(&ds, 10).unwrap_or(MAX_BODY + 1));
     let length = if size.is_some() {
         Length::Valid
     } else {
@@ -370,15 +591,19 @@ pub fn read_head_reporting<R: BufRead>(
     }
     // Keep CONNECT's raw Host for the local tunnel eligibility check.
     // Ordinary consumers must see the same origin through either interface.
-    if response_to.is_none() && first != "CONNECT" && host != Some(authority.as_str()) {
+    if response_to.is_none() && first != "CONNECT" && host.as_deref() != Some(authority.as_str()) {
         for (name, value) in &mut headers {
             if name == "host" {
                 *value = authority.as_bytes().to_vec();
             }
         }
     }
+    if let Some(HeaderNames::Slot(name, repeated)) = selected {
+        if name == "host" && host.is_some() { slot.push(authority.as_bytes(), *repeated); }
+    }
     Some(Head {
-        method: first.to_string(),
+        // The first response token is a version, never an application method.
+        method: if response_to.is_some() { String::new() } else { first.to_string() },
         target,
         authority,
         status,
@@ -390,6 +615,7 @@ pub fn read_head_reporting<R: BufRead>(
         refused_expectation: expectations.state == 2,
         too_large: mode == Mode::Fixed && size.unwrap_or(0) > MAX_BODY,
         unsupported: unsupported && matches!(mode, Mode::Eof | Mode::Chunks),
+        misdirected: response_to.is_none() && crate::target::misdirected(second),
         willing: preferences.willing,
         protocols,
         fields: headers,
@@ -460,16 +686,15 @@ impl Chunks {
 // A zero chunk starts the trailer section. Its blank line must precede
 // reuse even with no fields (RFC 9112 §7.1, CVE-2023-46589).
 pub(super) fn read_trailers<R: BufRead>(reader: &mut R, over: &mut bool) -> Option<Trailers> {
-    let trailers = fields(reader, SECTION, over)?;
-    for (name, _) in &trailers {
-        if matches!(name.as_str(),
+    fields(reader, SECTION, over, None, false, &mut Slot::Empty, &mut |name, _| {
+        if matches!(name,
             "host" | "content-length" | "transfer-encoding" | "connection"
             | "te" | "trailer" | "upgrade" | "expect" | "authorization"
             | "range" | "if-range" | "if-modified-since" | "if-unmodified-since"
             | "if-match" | "if-none-match" | "proxy-authorization" | "content-type" | "content-encoding"
         ) { return None; }
-    }
-    Some(trailers)
+        Some(())
+    })
 }
 
 pub fn pump<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> Option<Trailers> {

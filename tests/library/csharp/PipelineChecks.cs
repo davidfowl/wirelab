@@ -84,6 +84,96 @@ static class PipelineChecks
         Console.WriteLine(count);
     }
 
+    // One reply, then a second use of the connection once the test says so.
+    public static async Task Reuse(int port, string kind)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}");
+        Console.WriteLine((await client.SendAsync(new("GET", "/1"))).StatusCode);
+        Console.ReadLine();
+        int status = 0;
+        try
+        {
+            if (kind == "pipeline") await client.PipelineAsync([new("GET", "/2")], (reply, _) => { status = reply.StatusCode; return default; });
+            else if (kind == "upgrade") { await using var owner = await client.UpgradeAsync("/2", "chat"); status = owner.StatusCode; }
+            else status = (await client.SendAsync(new("GET", "/2"))).StatusCode;
+            Console.WriteLine(status);
+        }
+        catch (IOException) { Console.WriteLine($"refused {(client.CanSend ? 1 : 0)}"); }
+    }
+
+    // Fields that would break the head are refused before a byte is sent. A sound one then goes out.
+    public static async Task Fields(int port)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}");
+        static ClientRequest With(string name, string value) => new("GET", "/1") { Headers = { new(name, value) } };
+        foreach (var bad in new[] { With("X-A", "a\r\nb"), With("X-A", "a\rb"), With("X-A", "a\nb"), With("X-A", "a\r\n b"), With("X-A", "a\0b"),
+            With("X A", "1"), With("X-A\r\n", "1"), With("", "1"), With("Transfer-Encoding", "1"), With("Content-Length", "1"),
+            With("TE", "chunked"), With("Connection", "x"), With("Host", "other.test"), With("Expect", "100-continue"),
+            With("Upgrade", "x"), With("Trailer", "x"), With("Keep-Alive", "x"), With("Proxy-Connection", "x"),
+            new("HEAD", "/1") { Body = "ok"u8.ToArray() }, new("GET", $"127.0.0.1:{port}") })
+        {
+            try { await client.SendAsync(bad); }
+            catch (Exception e) when (e is System.IO.InvalidDataException or ArgumentException) { if (client.CanSend) continue; }
+            throw new Exception("Accepted a bad field");
+        }
+        Console.WriteLine((await client.SendAsync(With("X-A", "one\ttwo"))).StatusCode);
+        Console.WriteLine((await client.SendAsync(new("POST", "/2"))).StatusCode);
+    }
+
+    // One exchange, then keep the client alive and never dispose it. Only the library can close.
+    public static async Task Hold(int port, string kind, int limitMs)
+    {
+        var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}", new() { ExchangeTimeout = TimeSpan.FromMilliseconds(limitMs) });
+        try
+        {
+            if (kind == "pipeline") await client.PipelineAsync([new("GET", "/1")], (_, _) => default);
+            else await client.SendAsync(new("GET", "/1"));
+        }
+        catch (Exception e) when (e is System.IO.IOException or System.IO.InvalidDataException or OperationCanceledException or TimeoutException) { }
+        Console.WriteLine(client.CanSend ? "ready" : "closed");
+        if (kind == "again")
+        {
+            Console.ReadLine();
+            try { Console.WriteLine((await client.SendAsync(new("GET", "/2"))).StatusCode); }
+            catch (IOException) { Console.WriteLine("refused"); }
+        }
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        GC.KeepAlive(client);
+        GC.KeepAlive(socket);
+    }
+
+    // One use of the connection that says close, then an attempt at another send.
+    public static async Task Close(int port, string kind)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}");
+        var seen = new List<int>();
+        ValueTask Seen(ClientResponse reply, CancellationToken _) { seen.Add(reply.StatusCode); return default; }
+        try
+        {
+            if (kind == "pipeline") await client.PipelineAsync([new("GET", "/1"), new("GET", "/2") { Close = true }], Seen);
+            else if (kind == "middle") await client.PipelineAsync([new("GET", "/1") { Close = true }, new("GET", "/2")], Seen);
+            else if (kind == "upload")
+                seen.Add((await client.SendAsync(new("POST", "/1") { Upload = new(new MemoryStream([97])), Close = true })).StatusCode);
+            else if (kind == "expect")
+                seen.Add((await client.SendAsync(new("POST", "/1", new byte[] { 97 }) { ExpectContinue = true, Close = true })).StatusCode);
+            else
+                seen.Add((await client.SendAsync(new("GET", "/1") { Close = true, Headers = { new("X-Test", "one") } })).StatusCode);
+            Console.WriteLine($"{string.Join(' ', seen)} {(client.CanSend ? 1 : 0)}");
+        }
+        catch (InvalidDataException) { Console.WriteLine($"invalid {(client.CanSend ? 1 : 0)}"); }
+        Console.ReadLine();
+        try { Console.WriteLine((await client.SendAsync(new("GET", "/3"))).StatusCode); }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { Console.WriteLine("refused"); }
+    }
+
     public static async Task Observe(int port, string mode)
     {
         using var socket = new TcpClient();

@@ -19,7 +19,7 @@ def run(fault, weak, expected, model="Pipeline", extra=False, claim=False):
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(root/f'{model}.tla',d)
         (Path(d)/f'{model}.cfg').write_text(cfg)
-        p = subprocess.run(['java','-Xmx512m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
+        p = subprocess.run(['java',f'-Djava.io.tmpdir={d}','-Xmx512m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
                             '-dump','paths','-workers','1','-seed','1',model],cwd=d,
                             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=90)
         print('Model source',model,hashlib.sha256((Path(d)/f'{model}.tla').read_bytes()).hexdigest())

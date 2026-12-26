@@ -33,12 +33,12 @@ python conformance/run.py --case server.chunk-trailer-reuse server -- ./my-echo-
 
 ### Adapt a server you did not write
 
-[Go, Node, nginx and Kestrel](https://github.com/davidfowl/http11/tree/main/comparison/kit) run the server side of this kit through thin adapters. Start from the one closest to yours. Aim to run the first two profiles in an hour. Streaming, shutdown and application instrumentation are separate steps.
+[Go, Node, nginx and Kestrel](https://github.com/davidfowl/wirelab/tree/main/comparison/kit) run the server side of this kit through thin adapters. Start from the one closest to yours. Aim to run the first two profiles in an hour. Streaming, shutdown and application instrumentation are separate steps.
 
 1. **Serve three operations.** `GET /`, `HEAD /` and `POST /echo` from the [server adapter](#server-adapter) table are enough for the `server` and `storage` profiles, 325 schedules. Take the port as the last argument.
 2. **Leave HTTP to the library.** Do not catch its errors to make a reply match. A default error page is worth recording.
 3. **Add routes for what your API can do.** Response writes give you `stream`. Request reads give you [`requestBody`](#stream-a-request-into-a-handler). A stop call gives you [`shutdown`](#graceful-shutdown-adapter), which is the most work. An in-memory PUT and GET gives you `pressure`.
-4. **Compare before you judge.** `run.py` stops at the first mismatch. [compare.py](https://github.com/davidfowl/http11/blob/main/comparison/kit/compare.py) runs everything and separates a different error page from a different decision. Add your commands to its `servers.json`.
+4. **Compare before you judge.** `run.py` stops at the first mismatch. [compare.py](https://github.com/davidfowl/wirelab/blob/main/comparison/kit/compare.py) runs everything and separates a different error page from a different decision. Add your commands to its `servers.json`.
 5. **Explain the first difference on each schedule.** Classify it as RFC permission, a stricter local rule or a finding. Reproduce a finding without the kit before you report it.
 
 For a first run, have the adapter take a port, bind to `127.0.0.1` and serve until terminated. Replace `./my-server` with your executable and any fixed arguments. The runner appends a fresh port on each invocation.
@@ -48,7 +48,7 @@ python conformance/run.py server ./my-server
 python conformance/run.py storage ./my-server
 ```
 
-Skip a profile when your server has no such feature, and say why. [Known gaps](https://github.com/davidfowl/http11/tree/main/comparison/kit#what-the-kit-asks-that-these-servers-cannot-give) lists what the kit asks that production servers cannot give.
+Skip a profile when your server has no such feature, and say why. [Known gaps](https://github.com/davidfowl/wirelab/tree/main/comparison/kit#what-the-kit-asks-that-these-servers-cannot-give) lists what the kit asks that production servers cannot give.
 
 ### Run just the public servers
 
@@ -84,7 +84,7 @@ Start with an empty listener. Once the adapter can stop and restart it, exercise
 
 #### When a waiting connection hides the active reply
 
-The strict schedule waits for orderly EOF on both waiting connections before releasing the active handler. If that check fails, the [comparison runner](https://github.com/davidfowl/http11/tree/main/comparison/kit#why-a-reset-can-hide-a-result) keeps the failure and starts a new process. It sends the same requests and releases the handler or signals `wait` as soon as the host reports `draining` and the observer checks the listener. This second run uses the same grace and body budgets. It cannot change the strict verdict or tell us what the first handler would have done.
+The strict schedule waits for orderly EOF on both waiting connections before releasing the active handler. If that check fails, the [comparison runner](https://github.com/davidfowl/wirelab/tree/main/comparison/kit#why-a-reset-can-hide-a-result) keeps the failure and starts a new process. It sends the same requests and releases the handler or signals `wait` as soon as the host reports `draining` and the observer checks the listener. This second run uses the same grace and body budgets. It cannot change the strict verdict or tell us what the first handler would have done.
 
 The second run records `followUp.peers` for `idle`, `partialHead` and `active`. The first two report EOF, reset, unexpected data, still open or unobserved. They share the original stop observation limit, including its one-second scheduling allowance. Sampling ends before restart. The active check reports `complete`, `interrupted` when the scheduled interruption passed, `failed` with `activeError`, or `unobserved`. A separate `controlError` records a failed host check even if the active exchange completed. A setup failure can prevent all three observations.
 
@@ -143,7 +143,7 @@ A server that waits on client 1 before serving client 2 can still stop on time b
 
 Model your operation in [ShutdownAction.lean](ShutdownAction.lean). For an occupied slot the inputs are whether the exchange is active and whether grace has expired. Map your API to 0 for interrupting reads, 1 for preserving the exchange and 2 for canceling both directions. The [decision proof](../lean/ShutdownDecision.lean) checks every result your relation permits, including whether it rules out the correct result. It then connects preservation to the live set over a finite history. This requires faithful slot ownership and expiry observations.
 
-Try deleting the active case by returning 0 whenever time remains. The proof should fail for `active = true` and `expired = false`. For a contract with implications, try dropping the obligation to preserve that exchange. A correct implementation could still satisfy that weaker contract, but the proof must fail again. The [native Rattle example](https://github.com/davidfowl/http11/blob/main/evidence/check-shutdown-action.py) generates the relation from source clauses. Use only trusted Lean files.
+Try deleting the active case by returning 0 whenever time remains. The proof should fail for `active = true` and `expired = false`. For a contract with implications, try dropping the obligation to preserve that exchange. A correct implementation could still satisfy that weaker contract, but the proof must fail again. The [native Rattle example](https://github.com/davidfowl/wirelab/blob/main/evidence/check-shutdown-action.py) generates the relation from source clauses. Use only trusted Lean files.
 
 ### Replay a project in CI
 
@@ -192,7 +192,7 @@ This command requires both read modes for `reader`. Removing the command or rena
 
 Look under `controlledReads` for each mode's result. A failed comparison records the first differing schedule and gives that batch zero credit. The other mode still runs. The totals `passedReadSchedules`, `failedReadModes` and `untestedReadModes` stay separate from network counts. In this kit, each complete client adds 745 width schedules and 1,572 terminal event schedules.
 
-The [project manifest](project.json) is a worked example. Its programs come from the [HTTP/1.1 checkout](https://github.com/davidfowl/http11), outside the source kit. With those programs built, run the following from that checkout.
+The [project manifest](project.json) is a worked example. Its programs come from the [HTTP/1.1 checkout](https://github.com/davidfowl/wirelab), outside the source kit. With those programs built, run the following from that checkout.
 
 ```sh
 python conformance/suite.py conformance/project.json --require client \
@@ -240,7 +240,7 @@ Use the same echo server with a request limit of at least 524,307 bytes. The sto
 
 The expected octet at zero-based offset `i` is `(127*i + floor(i/8192)) mod 256`. A repeating 256-byte pattern alone can hide a duplicated block. Here adjacent 8 KiB blocks differ. The first chunk has `floor(size/3) + 1` bytes. Adjust the `sizes` in [cases.json](cases.json) to include your allocation boundaries.
 
-For your implementation, record which blocks are full, the number of valid bytes in the final block and when ownership passes to the application. A wire test cannot tell whether a later request overwrote memory retained by a handler. Keep the first body across a second request and check it after the connection closes. Count outstanding rentals before and after cancellation. See the [C# tests](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/BodyLifetime.cs) for the lifetime check.
+For your implementation, record which blocks are full, the number of valid bytes in the final block and when ownership passes to the application. A wire test cannot tell whether a later request overwrote memory retained by a handler. Keep the first body across a second request and check it after the connection closes. Count outstanding rentals before and after cancellation. See the [C# tests](https://github.com/davidfowl/wirelab/blob/main/tests/library/csharp/BodyLifetime.cs) for the lifetime check.
 
 ### Streaming server adapter
 
@@ -292,7 +292,7 @@ Run a fresh, shared, in-memory store on the supplied port. A PUT creates a new k
 
 **If you have a fixed connection limit**, run `python conformance/run.py --slots 8 pressure -- ./my-store` with your actual limit in place of 8. Or add `"slots": 8` to a manifest adapter that runs only `pressure`. The range is 2 through 256. The runner first fills all but two slots with live connections. It queues C while A and B still occupy those two slots and checks for 100 ms of silence. After A resumes or disconnects, C must finish while B and all the other original connections are still open. The runner then reuses each one. B and the others keep their slots by sending the first four bytes of their next request. A server may [close an idle connection](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) to make room for C, but not one that has started a request. A TCP handshake alone never counts as a reply.
 
-With three or more slots the runner also queues two requests on separate connections behind two paused writers and keeps every other slot live. It releases the writers in both orders, independently resuming or disconnecting each one. Only one queued peer may reply after the first release. Either peer can win. That peer must serve another request and stay open while the second waits. The runner checks the remaining peer for another 100 ms of silence before releasing the other writer. It then uses every live connection again and checks the closing responses and EOF. These eight additional schedules exercise partial recovery without imposing FIFO admission. Silence cannot reveal when a worker acquired a slot.
+With three or more slots the runner also queues two requests on separate connections behind two paused writers and keeps every other slot live. It releases the writers in both orders, independently resuming or disconnecting each one. Only one queued peer may reply after the first release. Either peer can win. That peer must serve another request and stay open while the second waits. The runner checks the remaining peer for another 100 ms of silence before releasing the other writer. It then uses every live connection again and checks the closing responses and EOF. While requests are queued, a server may [end a connection with a reply that says `Connection: close`](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). The runner then requires EOF, requires one queued peer to get that slot, and queues the closed client again. A close without the warning fails, and so does one with nobody waiting. These eight additional schedules exercise partial recovery without imposing FIFO admission. Silence cannot reveal when a worker acquired a slot.
 
 Without a slot count, the runner connects C after A exits. That checks continued service but leaves recovery of a particular slot untested. The [project manifest](project.json) uses the bounded version. As a negative control, try seven slots against an eight-slot server. An early reply from C should fail the quiet check.
 
@@ -306,7 +306,7 @@ Exit 0 on success. For either incomplete case exit 1, publish nothing, and do no
 
 ### Client library adapter
 
-Run `client-api` against the same executable for **six additional schedules**. Drive one public connection object. Let the library serialize, parse and decide whether another send is allowed. The adapter must attempt every method listed until a send fails. Do not reconnect or implement a second HTTP parser in the adapter. See the [three adapter implementations](https://github.com/davidfowl/http11/tree/main/examples/client).
+Run `client-api` against the same executable for **six additional schedules**. Drive one public connection object. Let the library serialize, parse and decide whether another send is allowed. The adapter must attempt every method listed until a send fails. Do not reconnect or implement a second HTTP parser in the adapter. See the [three adapter implementations](https://github.com/davidfowl/wirelab/tree/main/examples/client).
 
 | Arguments | Observation |
 | --- | --- |
@@ -342,7 +342,7 @@ For each vector the origin sends every prefix, including zero bytes and the enti
 | `eof.reset` | A 205 with chunked framing still needs a complete terminator. |
 | `eof.until-close` | Every orderly FIN after a complete head supplies a valid body boundary, even for the empty body. No reuse. |
 
-The [Lean model](../lean/ClientBoundary.lean) assumes a valid prefix, an accurate head boundary and encoded length, and an orderly end of input where required. `python conformance/check.py --lean` compares the modeled length and reuse decision to the observer for every offset. This leaves validation of those supplied boundaries and decoding to the implementation. The [worked implementation and mutation](https://github.com/davidfowl/http11/blob/main/spec/CLIENT-EOF.md) show what escapes if the adapter stops after the first error.
+The [Lean model](../lean/ClientBoundary.lean) assumes a valid prefix, an accurate head boundary and encoded length, and an orderly end of input where required. `python conformance/check.py --lean` compares the modeled length and reuse decision to the observer for every offset. This leaves validation of those supplied boundaries and decoding to the implementation. The [worked implementation and mutation](https://github.com/davidfowl/wirelab/blob/main/spec/CLIENT-EOF.md) show what escapes if the adapter stops after the first error.
 
 ### Pipeline requests on one connection
 
@@ -456,7 +456,7 @@ The runner starts one process and sends ASCII lines on stdin. Read until EOF and
 
 1. Parse `METHOD WIDTH INPUT_HEX`. Send METHOD to `/1`. Deliver WIDTH bytes per transport read, shortening the last block only at the end of the supplied input. Count the bytes actually handed to the client. Never split at a guessed HTTP boundary. If your API always requests fewer bytes, use a feed interface or report this check as unsupported.
 2. Record the first published status and body. For a client reporting itself closed, attempt GET /2 on the same instance. Require local refusal without any additional writes. Exit nonzero on any error or unexpected send.
-3. Write `STATUS BODY_HEX FETCHED STATE` followed by LF. Use lowercase hex or `-` for an empty body, decimal counts and `ready` or `refused`. The [C# adapter](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/WindowProbe.cs) uses only the public API and a test stream.
+3. Write `STATUS BODY_HEX FETCHED STATE` followed by LF. Use lowercase hex or `-` for an empty body, decimal counts and `ready` or `refused`. The [C# adapter](https://github.com/davidfowl/wirelab/blob/main/tests/library/csharp/WindowProbe.cs) uses only the public API and a test stream.
 
 The runner uses the five self-delimited EOF vectors, with and without one extra octet, at every width from 1 through the supplied length. Close-delimited content has no unowned suffix before FIN. For the 42-byte fixed reply followed by one byte, width 2 gives `200 6100ff62 42 ready`. Width 4 gives `200 6100ff62 43 refused`. Both results preserve the body. Readiness concerns only bytes already fetched. It says nothing about bytes waiting in the kernel or a future read.
 
@@ -483,7 +483,7 @@ Test every prefix from the six EOF vectors with both endings. Deliver the prefix
 
 [ReadEnd](../lean/ReadEnd.lean) proves the publication rule for arbitrary segment sizes given valid prefixes and truthful boundaries. With `--lean`, the checker also compares the observer against the model on all 1,572 schedules. This models a reported read error. It cannot establish when a particular OS or TLS library will deliver an error.
 
-The project adapters implement the same input protocol with a [Blood network effect](https://github.com/davidfowl/http11/blob/main/tests/library/blood/window.blood), a [native Rattle transport](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/window.rs) and a [.NET stream](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/WindowProbe.cs). Keep the expected answers out of these adapters.
+The project adapters implement the same input protocol with a [Blood network effect](https://github.com/davidfowl/wirelab/blob/main/tests/library/blood/window.blood), a [native Rattle transport](https://github.com/davidfowl/wirelab/blob/main/src/rattle/checks/window.rs) and a [.NET stream](https://github.com/davidfowl/wirelab/blob/main/tests/library/csharp/WindowProbe.cs). Keep the expected answers out of these adapters.
 
 ### Fail a client switch
 
@@ -582,7 +582,7 @@ Read `OP WIDTH INPUT_HEX` from stdin. Return EOF after the input. A dash denotes
 
 Record the fetched count at the decision. If a handle survives, verify that a second HTTP operation fails locally. If the call takes ownership, show that the compiler rejects use of the old handle. On success, dispose any remaining HTTP client, write `00 ff` through the new owner and read the stream to EOF in small pieces. Check that the transport closes exactly once when the owner disposes it. On refusal or incomplete input, require no owner, no opaque write and a retired connection.
 
-Print `STATUS FETCHED PAYLOAD_HEX WRITES_HEX` per line. Use `failed` for refusal and `-` for an empty payload. Include the entire outbound request and any opaque bytes in `WRITES_HEX`. A successful switch to an empty stream still has a status and emits the two bytes. Only a rejected switch has no owner. See the [C#](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/HandoffProbe.cs), [Blood](https://github.com/davidfowl/http11/blob/main/tests/library/blood/handoff.blood) and [native Rattle](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/handoff.rs) adapters.
+Print `STATUS FETCHED PAYLOAD_HEX WRITES_HEX` per line. Use `failed` for refusal and `-` for an empty payload. Include the entire outbound request and any opaque bytes in `WRITES_HEX`. A successful switch to an empty stream still has a status and emits the two bytes. Only a rejected switch has no owner. See the [C#](https://github.com/davidfowl/wirelab/blob/main/tests/library/csharp/HandoffProbe.cs), [Blood](https://github.com/davidfowl/wirelab/blob/main/tests/library/blood/handoff.blood) and [native Rattle](https://github.com/davidfowl/wirelab/blob/main/src/rattle/checks/handoff.rs) adapters.
 
 [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) gives CONNECT success precedence over framing fields. [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires a compatible Upgrade selection. This profile chooses a single layer, refuses a close option, and closes on refusal. The observer runs 3,805 schedules per client.
 
@@ -615,7 +615,7 @@ The HTTP handler decides whether to switch. The new protocol can start only afte
 python conformance/server_handoff.py -- ./my-server --server-handoff
 ```
 
-Start a fresh connection for each line of stdin. Read `MODE WIDTH INPUT_HEX`, using `-` for empty input. Each transport read returns the smaller of the requested size, WIDTH and the remaining input, followed by EOF. Enable persistent connections with room for another request. Configure CONNECT for `origin.test:443` and GET Upgrade for `chat/Ab`. Use the library's own parsing and eligibility checks. Have the handler accept an eligible CONNECT with 200 or an eligible Upgrade with 101, adding `X-Accept: yes` to either. Return 403 with zero content length otherwise. Malformed heads and invalid CONNECT requests can fail before dispatch. The [C#](https://github.com/davidfowl/http11/blob/main/tests/library/csharp/ServerHandoffProbe.cs), [Blood](https://github.com/davidfowl/http11/blob/main/tests/library/blood/server_handoff.blood) and [native Rattle](https://github.com/davidfowl/http11/blob/main/src/rattle/checks/server_handoff.rs) adapters show how to instrument each transport API. Blood uses a flush callback for buffered transports and sends directly on TCP.
+Start a fresh connection for each line of stdin. Read `MODE WIDTH INPUT_HEX`, using `-` for empty input. Each transport read returns the smaller of the requested size, WIDTH and the remaining input, followed by EOF. Enable persistent connections with room for another request. Configure CONNECT for `origin.test:443` and GET Upgrade for `chat/Ab`. Use the library's own parsing and eligibility checks. Have the handler accept an eligible CONNECT with 200 or an eligible Upgrade with 101, adding `X-Accept: yes` to either. Return 403 with zero content length otherwise. Malformed heads and invalid CONNECT requests can fail before dispatch. The [C#](https://github.com/davidfowl/wirelab/blob/main/tests/library/csharp/ServerHandoffProbe.cs), [Blood](https://github.com/davidfowl/wirelab/blob/main/tests/library/blood/server_handoff.blood) and [native Rattle](https://github.com/davidfowl/wirelab/blob/main/src/rattle/checks/server_handoff.rs) adapters show how to instrument each transport API. Blood uses a flush callback for buffered transports and sends directly on TCP.
 
 | MODE | Behavior |
 |---|---|
@@ -684,7 +684,7 @@ The model starts after field identification. It assumes correct extraction of or
 
 The `duplex` profile calls the same adapter with `duplex POST`. Send one ordinary POST to /1 with Host, Content-Length and 8 MiB of content. Octet `i` is `i mod 251`, counting from zero. Omit Expect, Connection and Transfer-Encoding. Use the library's ordinary send API. After its normal stdout response record, append `ready\n` or `closed\n` based on the library's permission to send again. A failed exchange must exit 1 with empty stdout.
 
-Each of **five schedules** starts by reading the head and verifying 65,536 request bytes. The origin then sends the literal `before` bytes in [cases.json](cases.json).
+Each of **seven schedules** starts by reading the head and verifying 65,536 request bytes. The origin then sends the literal `before` bytes in [cases.json](cases.json).
 
 | Schedule | What happens next | What the client must do |
 | --- | --- | --- |
@@ -692,9 +692,11 @@ Each of **five schedules** starts by reading the head and verifying 65,536 reque
 | stop | A 103 and a 413 head arrive. The origin withholds `full` until it sees FIN. | Stop the upload on the error head, receive the four bytes and retire the connection. |
 | short | The origin waits for FIN, sends only `ful` and closes its write side. | Report failure without publishing a partial response. |
 | hint | After 103 the origin reads the remaining upload and sends 200. | Finish the upload and allow reuse. |
+| redirect | A 303 head and a chunk arrive, then as in early-ok. | As in early-ok. |
+| unavailable | A 503 head arrives. The origin withholds `full` until it sees FIN. | As in stop, without a 103. |
 | early-ok | A 200 head and a chunk arrive before the origin finishes reading. It withholds the final chunk until the upload completes. | Finish both messages and allow reuse. |
 
-The observer requests an 8 KiB receive buffer. For the two FIN checks it reads at most 8 KiB per millisecond and requires a strict prefix. This gives the reader a chance to run before the origin drains the upload. Exact queued byte counts depend on scheduling and OS buffers. A host that can queue the entire upload cannot demonstrate this precondition. The stalled case avoids a race with the origin draining the body. Also test a deterministic suspended writer, including cancellation and a write failure after a successful response. Verify that every send waits for the last use of caller memory.
+The observer requests an 8 KiB receive buffer. For the three FIN checks it reads at most 8 KiB per millisecond and requires a strict prefix. This gives the reader a chance to run before the origin drains the upload. Exact queued byte counts depend on scheduling and OS buffers. A host that can queue the entire upload cannot demonstrate this precondition. The stalled case avoids a race with the origin draining the body. Also test a deterministic suspended writer, including cancellation and a write failure after a successful response. Verify that every send waits for the last use of caller memory.
 
 ### Waiting for 100 Continue
 
@@ -731,7 +733,7 @@ Each step either sends literal bytes, checks for silence, reads the exact body, 
 | client.reset-reuse, client-api.nonempty-reset | [RFC 9110 §15.3.6](https://www.rfc-editor.org/rfc/rfc9110#section-15.3.6) prohibits content on 205. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) still determines the end of the response. | For the positive-length 205 the observer sends the entire response and withholds FIN. A client can reject at the head. An unread byte can lead to a TCP reset, accepted only on the final read for this case. Any successor byte, published response or wrong exit status fails. |
 | client-api.sections | [RFC 9110 §§5.3 and 6.5.1](https://www.rfc-editor.org/rfc/rfc9110#section-6.5.1) govern field order and trailer handling. | Separate sections are a local API choice. The observer checks the recorded order, including duplicates. |
 | client.close-delimited, client-api.close | [RFC 9112 §§9.3 and 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) govern persistence and closure. A delivered reply can still end the connection. | [ClientReuse.exactly](../lean/ClientReuse.lean) characterizes reuse after one outstanding request. |
-| duplex.stall, duplex.stop, duplex.short, duplex.hint, duplex.early-ok | [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) recommends monitoring for errors. Stopping on every concurrent 4xx and 5xx is a stricter local policy. | [UploadPolicy](../lean/UploadPolicy.lean) separates delivery from reuse. [Duplex](../tla/Duplex.tla) checks bounded interleavings. The early 200 case goes beyond this model. |
+| duplex.stall, duplex.stop, duplex.short, duplex.hint, duplex.early-ok, duplex.redirect, duplex.unavailable | [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) recommends monitoring for errors. Stopping on every concurrent 4xx and 5xx is a stricter local policy. | [UploadPolicy](../lean/UploadPolicy.lean) separates delivery from reuse. [Duplex](../tla/Duplex.tla) checks bounded interleavings. The early 200 case goes beyond this model. |
 | expect.* | [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits a finite wait. [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) controls closure. | [ContinueWait.exactly](../lean/ContinueWait.lean) characterizes permission to start. [TimedContinue](../tla/TimedContinue.tla) checks races with the timer. |
 | shutdown.* | [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) governs closure after signaling close. The stop gate and single deadline are host policy. | [Shutdown.lean](../lean/Shutdown.lean) characterizes the surviving exchanges. [ReadShutdown](../lean/ReadShutdown.lean) intersects host permission with the preexisting body deadline. Count dispatches at handler entry because even a perfect EOF can hide extra work. |
 | pressure.progress | [RFC 9112 §§9.3.2 and 9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2) cover response order and concurrency. Independent progress, the slot bound and queueing at capacity are local policies. | [Pressure](../lean/Pressure.lean) covers the paused interval. [TLC](../tla/Pressure.tla) explores recovery and disconnect. Real-time scheduling remains open. |
@@ -762,7 +764,7 @@ Print one of `Empty Fixed Chunks Eof Switch Reject`. These name the boundary rul
 
 The checker first reports any differing input by name and line number. It then translates only the enumerated observations to a Lean function. Lean checks the entire function against [Wire.decide](../lean/Policy.lean), including rejection of conflicting framing fields, absence of EOF on requests, HEAD boundaries and successful CONNECT handoffs. As a control, the checker changes the first observation to `Eof`. Lean must identify the request with both fields absent. A test of conflicting fields alone would miss that mistake.
 
-**The theorem covers the observed table.** It assumes a faithful adapter. It cannot establish that real bytes map to the correct row, that the live path uses the selector, or that the parser obeys the chosen boundary. Pair it with `server.fixed-binary-reuse`, `client.hints-head-chunks` and `client.close-delimited`. Bind the decision to your build separately. See the [compiled selector example](https://github.com/davidfowl/http11/blob/main/lean/FramingBridge.lean).
+**The theorem covers the observed table.** It assumes a faithful adapter. It cannot establish that real bytes map to the correct row, that the live path uses the selector, or that the parser obeys the chosen boundary. Pair it with `server.fixed-binary-reuse`, `client.hints-head-chunks` and `client.close-delimited`. Bind the decision to your build separately. See the [compiled selector example](https://github.com/davidfowl/wirelab/blob/main/lean/FramingBridge.lean).
 
 The three project fixtures already export these rows. From a built checkout, compare all three at once.
 
@@ -787,7 +789,7 @@ python conformance/check.py --tlc /path/to/tla2tools.jar
 
 Lean 4.19.0 with Std suffices. The [sample adapter](Adapter.lean) defines a candidate debit operation. Replace it with a model justified by your implementation. Prove `Candidate.refines` for every remaining count and segment size. The checker specializes the shared exact-length and segmentation theorems to that candidate and reports axioms. It allows only propext, Classical.choice and Quot.sound in these conclusions. The derived `candidateCommit` theorem adds unknown lengths, producer failure and ignored errors. Map a failed write or producer abort to a failure event. Show separately that your code consults this result before ending a chunked response or dispatching another request. The same arithmetic also applies to admission. `candidateFits` shows that the debit succeeds exactly when all current charges plus the new charge fit. For a concurrent server, identify the atomic step that commits a charge. Relate every outstanding request to one charge and show how each completion or failure removes it. Review the adapter and extraction independently. A restatement of the specification can trivially pass.
 
-As a negative control, replace `left < n` with `left ≤ n` in a copy. The proof must reject it because the last write can fit exactly. As a specification control, drop the final equality and try two one-byte writes against length three. Every debit succeeds, yet a receiver is still waiting. See [the .NET artifact check](https://github.com/davidfowl/http11/blob/main/evidence/check-stream-length.py) for a compiled example.
+As a negative control, replace `left < n` with `left ≤ n` in a copy. The proof must reject it because the last write can fit exactly. As a specification control, drop the final equality and try two one-byte writes against length three. Every debit succeeds, yet a receiver is still waiting. See [the .NET artifact check](https://github.com/davidfowl/wirelab/blob/main/evidence/check-stream-length.py) for a compiled example.
 
 For a client, replace the state, initial state, transition and reuse query in [ClientAdapter.lean](ClientAdapter.lean). Prove `refines` against [Allowed](../lean/ClientReuse.lean) for all lists of events. The checker derives agreement with the independent outstanding-request queue and proves that appending another event before sending a new request rules out reuse. The `--lean` command also changes the bundled example to accept `.peerClose` as reusable. It requires Lean to refute the one-event example. An empty outstanding queue alone accepts that mistake.
 

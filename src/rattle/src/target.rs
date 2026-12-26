@@ -12,6 +12,9 @@ fn component(bytes: &[u8], path_query: bool) -> bool {
             {
                 return false;
             }
+            // RFC 3986 §7.3. An encoded NUL can end a string early in whatever reads
+            // the path next, so `%00` is refused here (#229). See spec/TARGETS.md.
+            if &bytes[i + 1..i + 3] == b"00" { return false; }
             i += 3;
         } else if c.is_ascii_alphanumeric()
             || b"-._~!$&'()*+;=".contains(&c)
@@ -63,6 +66,14 @@ pub(crate) fn authority(value: &str, require_port: bool) -> Option<()> {
 
 pub(crate) fn origin(raw: &str) -> bool {
     raw.starts_with('/') && component(raw.as_bytes(), true)
+}
+
+// RFC 9110 §7.4. A request for an https resource must arrive over a
+// connection secured for that origin. This listener speaks cleartext and
+// cannot tell a trusted gateway from anyone else, so it answers 421. Call
+// after resolve has accepted the whole target. See spec/TARGETS.md.
+pub(crate) fn misdirected(raw: &str) -> bool {
+    raw.as_bytes().get(..8).is_some_and(|start| start.eq_ignore_ascii_case(b"https://"))
 }
 
 pub fn resolve(method: &str, raw: &str, host: &str) -> Option<(String, String)> {

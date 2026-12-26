@@ -8,7 +8,7 @@ The order matters. [RFC 9110 §5.1](https://www.rfc-editor.org/rfc/rfc9110#secti
 
 ## Paired .NET 11 results
 
-[Eight pairs](fields.csv) against [a94a309](https://github.com/davidfowl/http11/commit/a94a309) in alternating order. Each point covers 32,768 measured requests after 2,048 warmups. The probe checks the same input, ordered fields, response bytes and write counts. It runs in process with synchronous stream completions and tiering disabled. CPU includes the driver. Allocation covers all managed bytes on that thread.
+[Eight pairs](fields.csv) against [a94a309](https://github.com/davidfowl/wirelab/commit/a94a309) in alternating order. Each point covers 32,768 measured requests after 2,048 warmups. The probe checks the same input, ordered fields, response bytes and write counts. It runs in process with synchronous stream completions and tiering disabled. CPU includes the driver. Allocation covers all managed bytes on that thread.
 
 | Input | Before B/request | After B/request | Saved B/request | Median CPU µs before → after | Pairs using less CPU |
 |---|---:|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ The order matters. [RFC 9110 §5.1](https://www.rfc-editor.org/rfc/rfc9110#secti
 
 All 32 allocation comparisons improved. Savings came entirely from the receive phase. **CPU was mixed.** The wide case had a worse median. Its ranges overlapped at 4.78–8.65 µs before and 4.81–11.71 µs after. Keep this case in the next experiment. It spends most of its allocation on the raw line and value.
 
-[Six socket pairs](socket.csv) with normal runtime settings used 2,048 warmup requests and 8,192 measured small GETs each. Median server CPU went from 133.75 to 117.67 µs/request, p99 from 576.6 to 440.4 µs and peak RSS from 48,808 to 48,120 KiB. CPU improved in four pairs. The ranges overlapped. These runs support an allocation reduction. They leave the [small response CPU question](https://github.com/davidfowl/http11/issues/5) open.
+[Six socket pairs](socket.csv) with normal runtime settings used 2,048 warmup requests and 8,192 measured small GETs each. Median server CPU went from 133.75 to 117.67 µs/request, p99 from 576.6 to 440.4 µs and peak RSS from 48,808 to 48,120 KiB. CPU improved in four pairs. The ranges overlapped. These runs support an allocation reduction. They leave the [small response CPU question](https://github.com/davidfowl/wirelab/issues/5) open.
 
 ## How do the seven servers compare now?
 

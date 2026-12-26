@@ -33,7 +33,7 @@ priv fn reply_start(mut out: std.bytes.Bytes, code: u16, close: bool) needs { st
     if close { out.push_str("Connection: close\r\n") }
 }
 
-priv fn reply(mut tx: std.bytes.Bytes, req: Incoming, body: std.bytes.Bytes, error: u16) needs { std.sys.Clock } {
+priv fn reply(mut tx: std.bytes.Bytes, req: Incoming, ranges: Ranges, body: std.bytes.Bytes, error: u16) needs { std.sys.Clock } {
     let code: u16 = if error != 0 { error } else if req.routing != 0 { req.routing } else {
         match req.route { .Options => 204, .NoContent => 204, .Reset => 205, .Missing => 404, _ => 200 }
     }
@@ -48,10 +48,10 @@ priv fn reply(mut tx: std.bytes.Bytes, req: Incoming, body: std.bytes.Bytes, err
     if (code == 200 || code == 206) && (req.route == .Health || req.route == .Head) {
         tx.push_str("Accept-Ranges: bytes\r\n")
     }
-    if (code == 200 || (code == 206 && !req.ranges.guarded)) && (req.route == .Health || req.route == .Head) {
+    if (code == 200 || (code == 206 && !ranges.guarded)) && (req.route == .Health || req.route == .Head) {
         tx.push_str("Last-Modified: Tue, 29 Feb 2000 12:34:56 GMT\r\n")
     }
-    if code == 206 { range_reply(mut tx, req.ranges); return }
+    if code == 206 { range_reply(mut tx, ranges); return }
     if code == 505 {
         tx.push_str("Content-Type: text/plain\r\nContent-Length: 18\r\n\r\n")
         if !req.head_only { tx.push_str("HTTP/1.1 required\n") }

@@ -12,23 +12,78 @@ Three servers implement the same HTTP/1.1 rules on three runtimes. This page sho
 stateDiagram-v2
     [*] --> Accepted
     Accepted --> Idle: slot taken
-    Idle --> Head: first byte arrives
+    Idle --> Head: reader gets first byte
     Idle --> Closing: listener full, client waiting, idle 100 ms
     Idle --> Closing: client closes or 10 s pass
     Head --> Rejected: bad syntax, too large, or 10 s pass
-    Head --> Body: head valid
-    Body --> Rejected: bad framing or 30 s pass
+    Head --> Admission: head valid
+    Admission --> Rejected: body limit or capacity exceeded
+    Admission --> Body: admitted before Continue
+    Body --> Rejected: bad framing, or 30 s plus 1 s per 64 KiB received pass
     Body --> Handler: body complete, or handler reads it
     Handler --> Writing
     Writing --> Idle: keep-alive, fewer than 100 requests
     Writing --> Closing: close requested, error, or request 100
+    Writing --> Closing: listener full and client waiting
     Handler --> Switched: Upgrade or CONNECT accepted
     Rejected --> Closing: error reply sent
     Closing --> [*]: send FIN, discard late input up to 100 ms
     Switched --> [*]: new owner finishes
 ```
 
-Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client. Once the first byte of a request arrives, the connection keeps its slot until a deadline.
+Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client without a warning. Once the reader gets the first byte, idle retirement cannot interrupt that request. A client can still send before it learns of a close.
+
+### Endpoint plans and shared admission
+
+**Attach workload policy to the endpoint. Use the current request to decide how much work to do.** A health check, an event receiver and a streaming upload can share one listener. Each can pay for a different set of features. The server still controls the resources they share.
+
+This is a **cross-layer optimization**. We flatten the work on the request path by passing application knowledge down to the layers that can use it first. The parser can validate an unneeded field and discard it before allocating storage for the handler. The body reader and admission controller can use the same endpoint limit before buffering starts. Dispatch can call the already selected handler without routing again.
+
+Only checked declarations flow down. The parser never calls application code to decide how to interpret a message. The endpoint cannot waive a protocol check or grant itself capacity. The layers keep their responsibilities even when they share a decision.
+
+| Where a decision belongs | What is known there | Example |
+|---|---|---|
+| Endpoint registration | What the workload needs on every call | Bind the handler, selected fields, body mode, byte ceiling and optional concurrency cap once. |
+| Request processing | What this particular message needs within that policy | Retain only selected fields that occur. Use the validated framing and length to compute the charge. |
+| Server admission | What all active requests can afford together | Enforce connection and worker limits, the shared byte pool and the plan's active request cap. Refuse work that cannot fit. |
+
+For example, two requests to the **same** `POST /echo` endpoint can each deliver a single byte. With `Content-Length: 1` the server can reserve one byte. With chunked framing it must allow for the whole 4 KiB endpoint limit until output finishes. Neither request can raise that limit. The handler makes no second routing or framing decision.
+
+| Example workload | Initial fields kept for the handler | Decoded body limit | Buffered bytes reserved | In-flight limit |
+|---|---|---:|---|---|
+| `GET /` | None | 0 | 0 | Shared |
+| `POST /echo` | Every `X-Trace` value in order | 4 KiB | Declared length, or 4 KiB for chunked | Shared |
+| `POST /upload` | None | 6 KiB | 0, read as a stream | One upload, also counted against the shared limit |
+
+These are the [example plans](../bench/representations/endpoints/), with an 8 KiB listener body limit, an 8 KiB shared buffer budget and room for four active requests. Two chunked echoes can reserve the entire pool. A third buffered byte gets 503. One upload and a health check can still run if connection slots are available. A second upload gets 503 even when there is shared capacity. A concurrency cap alone does not reserve a worker for health checks.
+
+1. **Match once per request.** After parsing the request line, look up the exact method and path. Both are case sensitive. The path excludes the query and keeps escapes intact. The matching entry supplies the field selection, body mode, byte ceiling, concurrency limit and handler. A pipelined successor starts with a fresh lookup.
+2. **Validate every field.** The selection controls what the application keeps. The protocol still checks all fields and applies its own rules for authority, framing, credentials and limits. Declare every field needed for application policy. Authorization remains the application's responsibility. Trailers stay separate.
+3. **Admit before sending 100 Continue.** The smaller of the listener and endpoint body limits applies. Check a known length before dispatch. Acquire any required endpoint and shared permits and [buffer credit](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) without queueing. A valid unmatched upload receives 404 and closes without Continue. An oversized request gets 413. Exhausted capacity gets 503.
+4. **Dispatch and release.** Buffered handlers receive the completed message. Streaming handlers read through the server's bounded decoder. The same decoded limit applies when draining. A streaming handler must reach the verified end before relying on a complete message. Keep grants through output and return them on completion or abort. In C#, a callback still running after cancellation retains its grant until it finishes.
+
+[C#](../src/csharp/Endpoints.cs) binds an ordinal method/path dictionary to the plan. [Blood](../src/blood/endpoints.blood) scans a small table and borrows at most one declared field name per endpoint. [Rattle](../src/rattle/src/endpoints.rs) binary searches a sorted table. All three keep the full handler and [path-only projection](../bench/representations/paths/) APIs for applications that own dispatch. The endpoint layer lives in the libraries. The workload declarations and measurement code live in their consumers.
+
+#### What a synchronous endpoint can avoid
+
+A callback that needs one initial field can declare **required** (exactly one line), **optional** (zero or one) or **repeated** (all lines in order). A missing required line or a second single-valued line gets 400 before the server reserves a body or sends 100 Continue. An empty line counts as present. A comma inside a value belongs to that field's grammar. The application still has to validate the value. A trailer cannot satisfy an initial-field requirement.
+
+| What the application knows | Where the server can use it |
+|---|---|
+| The handler reads one name | Bind the name at registration. Count matching lines after head validation. The callback reads the selected values directly. |
+| The callback finishes synchronously | Borrow decoded input for the call. C# can keep a pooled block through the write. Blood moves the body after the borrow ends. Rattle lets the callback consume the view and take the buffer. |
+| The response is fixed text | Prepare the representation once. The ordinary writer still controls status rules, Date, framing, HEAD suppression, deadlines and connection reuse. |
+| Only some calls need a query | Expose the raw text after the first question mark on demand. Preserve the distinction between an absent and an empty query. |
+
+The [runnable consumers and measurements](../bench/representations/specialize/) show where each language still allocates. A borrowed view can avoid an ownership copy even when parsing or reassembling the message needs storage. Use the general API for a retained request or more than one selected field name.
+
+This follows the same storage principles as [Kestrel's known fields](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpHeaders.Generated.cs#L382-L433) and [nginx's request-scoped fields](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L1505-L1532). [Go's general header reader](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/textproto/reader.go#L531-L601) shares backing storage for initial values. WireLab can discard unselected application values early because the endpoint names them in advance. Its specialized API is narrower than a general header collection. These are source comparisons from [the design study](https://github.com/davidfowl/wirelab/issues/242). No comparative throughput result follows.
+
+#### Adding another policy
+
+First ask what the application knows at registration, what only the validated message can tell the server, and what must be shared across workloads. Bind the invariant part to the matched entry. Reuse the parser's decisions and give any acquired resource one clear owner through release. Keep validation, framing, connection reuse, deadlines and the final wire response under protocol control.
+
+For example, a future endpoint could declare which query keys it needs. A request with no query could skip building a collection. A request with a query could decode the requested keys once under shared parsing limits. This would require explicit duplicate and decoding rules. The current API leaves splitting and decoding to the application.
 
 ### Parsing
 
@@ -40,6 +95,8 @@ Each phase has one deadline that progress cannot renew. A slow client cannot ext
 | Body | 16 MiB per request, and a shared budget across connections | Limits aggregate buffered request bodies |
 | Chunk framing | Counted separately from the payload | A small body cannot carry megabytes of framing |
 | `Transfer-Encoding` with `Content-Length`, repeated or unknown codings | Rejected, connection closed | These are the request smuggling inputs |
+| A bad line in a head or trailer section | [Refused when it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused) | A refused request should not hold a slot while the rest of it trickles in |
+| `%00` in a target | [Rejected](../spec/TARGETS.md#can-a-target-hold-an-encoded-nul) | A zero byte can end a string early in whatever reads the path next |
 
 The decisions that matter most are finite tables. Which framing applies, whether a connection may be reused, whether a switch is allowed. We write each table once in [Lean](../lean), prove properties of it, and [generate](../tools/generate.py) the same table into C#, Blood and Rattle. The three servers cannot drift apart on those decisions without a check failing.
 
@@ -60,10 +117,36 @@ flowchart LR
 ```
 
 - **Threads.** No thread per connection. `MaxConnections` slot tasks (128 by default, up to 16,384) each accept one connection, serve it, and accept again. They run on the .NET thread pool and wait without holding a thread. [Server.cs](../src/csharp/Server.cs)
+- **Startup.** One shared task releases all slots after registration and creation of the aggregate wait. The [failure path](../spec/SHUTDOWN.md#who-owns-a-queued-get-if-c-startup-fails) releases them without accepting and joins them before returning the error. The wait happens once per slot. [Go starts a goroutine after accept](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3803), so it has no equivalent fixed pool to prepare. Our [startup comparison](../tests/server/shutdown/slot_start/) measures the cost to the first waiting client separately from the time to reach every handler.
 - **Parsing.** One rented 8 KiB buffer per connection, cleared when returned. Field names and values are copied out, so nothing a handler holds points into that buffer. [Wire.cs](../src/csharp/Wire.cs)
-- **Connection life.** Every wait takes a cancellation token, so a deadline or a stop ends it. One [watcher task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. Like [nginx](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) it selects a bounded batch of the longest idle connections. C# checks for [queued input](../spec/CONNECTIONS.md#what-if-a-byte-is-waiting-in-the-socket) before cancelling the selected first read. It [keeps the first selection visible](../spec/CONNECTIONS.md#why-did-one-waiter-displace-30-peers) through cancellation and teardown. Each watcher poll probes at most 32 sockets. A worker whose idle read was cancelled [checks its own queue once more](../spec/CONNECTIONS.md#what-if-input-arrives-during-idle-cancellation) before ending input. If all probes fail and more candidates remain, the [next poll continues past those peers](../spec/CONNECTIONS.md#can-32-readable-peers-hide-a-silent-one). The watcher still scans every slot for pending retirements. If the read has returned a byte, the worker finishes the request under the existing deadline. A [split GET](../spec/CONNECTIONS.md#who-can-end-a-pending-read) tests that window. We have no equivalent race measurement for nginx, Go or Kestrel.
+- **Connection life.** Every wait takes a cancellation token, so a deadline or a stop ends it. When the listener is full and a client is waiting, the next connection to finish a request [says so in its reply and leaves](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). For peers that stay silent, one [watcher task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. Like [nginx](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) it selects a bounded batch of the longest idle connections. C# checks for [queued input](../spec/CONNECTIONS.md#what-if-a-byte-is-waiting-in-the-socket) before cancelling the selected first read. It [keeps the first selection visible](../spec/CONNECTIONS.md#why-did-one-waiter-displace-30-peers) through cancellation and teardown. Each watcher poll probes at most 32 sockets. A worker whose idle read was cancelled [checks its own queue once more](../spec/CONNECTIONS.md#what-if-input-arrives-during-idle-cancellation) before ending input. If all probes fail and more candidates remain, the [next poll continues past those peers](../spec/CONNECTIONS.md#can-32-readable-peers-hide-a-silent-one). The watcher still scans every slot for pending retirements. If the read has returned a byte, the worker finishes the request under the existing deadline. A [split GET](../spec/CONNECTIONS.md#who-can-end-a-pending-read) tests that window. We have no equivalent race measurement for nginx, Go or Kestrel.
 - **Handlers** are asynchronous and can stream requests and responses, send Early Hints, and take over the connection after an Upgrade.
 - **Time and scheduling.** Every deadline reads `ServerOptions.TimeProvider`. Our [seeded schedules](../spec/SIMULATION.md) control transport completions, timers and posted work on a single thread. The ordinary library runs buffered, streaming, duplex, interim response and protocol switch cases. A separate build maps sockets to a scripted listener for admission, retirement and shutdown. Go also [uses a simulated listener and clock](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8372-L8436). .NET timers count whole milliseconds. `Date` fields still use the system clock.
+
+### Changing versions on a borrowed listener
+
+The [C# host](../src/csharp/Http11/README.md#give-existing-clients-time-before-shutdown)
+can cancel accepts and keep request admission open on established
+connections for a bounded interval. This is an extra timer per listener
+using the opt-in overload. It adds no timers or linked tokens per request.
+All normal phase deadlines still apply. Blood and native Rattle couple
+the two decisions. See the [contract](../spec/ACTIVATION.md#preparing-a-borrowed-c-listener).
+
+We read the pinned sources and the Go test below. These are design
+comparisons. We did not run the upstream servers in this experiment.
+
+* [Kestrel unbinds before closing connections](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L124-L153).
+  It also [awaits the accept loop](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Infrastructure/TransportManager.cs#L184-L188).
+  Our cancellation signal lacks that completion guarantee. This is why
+  the [model](../tests/server/shutdown/handover/model/) accounts for
+  an accept that settles after cancellation.
+* [nginx closes listening sockets and then idle connections](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/os/unix/ngx_process_cycle.c#L761-L770).
+  We deliberately give existing peers a separate interval when requested.
+* [Go treats new connections as idle after about five seconds](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3533-L3555).
+  [TestServerShutdownStateNew](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6099-L6143)
+  motivated our [silent peer test](../tests/server/shutdown/handover/Program.cs).
+  Our timer runs from the preparation signal and covers all existing
+  peers, independently of their age. It can add delay to replacement.
 
 ## Blood
 
@@ -78,9 +161,9 @@ flowchart LR
     W2 -. checks listener when full .-> L
 ```
 
-- **Threads.** `workers` scoped tasks (8 by default, up to 1,024) share the listener. Each owns one connection at a time. [shutdown.blood](../src/blood/shutdown.blood)
+- **Threads.** `workers` scoped tasks (8 by default) share the listener. Each owns one connection at a time and holds a thread while it serves, so [the runtime's thread limit applies](../src/blood/README.md#how-many-workers-can-i-ask-for): 190 on four CPUs, and never more than 1,024. [shutdown.blood](../src/blood/shutdown.blood)
 - **Parsing.** The compiler tracks which functions may touch the network or the clock. Tests replace the network with a scripted one, so parser tests need no socket. [head.blood](../src/blood/head.blood)
-- **Connection life.** Each worker waits on a poller for its own connection. When the listener is full, an idle worker checks every 100 ms whether a client is queued and [decides for its own connection](../src/blood/idle.blood). A [TLA+ model](../tla/IdleSlots.tla) checks that workers deciding separately close one connection per waiting client.
+- **Connection life.** Each worker waits on a poller for its own connection. When the listener is full and a client is queued, the next worker to finish a request [says so in its reply and leaves](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). An idle worker checks every 100 ms whether a client is queued, looks again 50 ms later, and [decides for its own connection](../src/blood/idle.blood). Before giving up its slot it [tries one more receive](../spec/CONNECTIONS.md#what-if-the-next-get-arrives-during-selection). This costs one syscall on that path. A successful read keeps the original deadline and may delay the waiting client. The [three-worker model](../tla/IdleSlots.tla) checks for excess retirements. A separate [one-worker model](../tests/server/admission/blood_recheck/Turns.tla) checks how the request quota limits repeated reuse.
 - **Handlers** run on the worker. Streaming responses use callbacks.
 
 ## Native Rattle
@@ -98,9 +181,9 @@ flowchart LR
 - **Threads.** One operating system thread per slot (8 by default, up to 1,024), plus one extra. Every read and write blocks its thread. [phase.rs](../src/rattle/src/phase.rs)
 - **Idle reads.** An empty input buffer normally gets [one receive capped at 100 ms](../src/rattle/src/phase.rs). A prompt request saves one system call compared with polling first. A silent peer costs one extra wake before [polling for the balance](../src/rattle/src/shutdown.rs). Budgets of 100 ms or less go straight to poll. Buffered successors skip both waits. A signal, the first byte and the rest of the head spend one deadline. [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L2290-L2331) can also release empty buffers and start a new header deadline after probing. Rattle keeps the buffers and has one deadline for the wait and the head together. We read Go’s [idle timeout test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5906-L5958) and [reuse test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8372-L8436). Our [reuse experiment](../tests/library/IDLE-FIN.md) checks before and after expiry. [Read traces](../tests/library/README.md#why-did-the-next-get-have-no-reply) distinguish interruption, EOF and terminal errors.
 - **Parsing.** Nine small components, such as line endings, framing and the coding chain, carry contracts that the Rattle compiler proves before it produces a binary. The rest is ordinary code that calls them. [message.rs](../src/rattle/src/message.rs)
-- **Connection life.** A worker that accepts a client while every slot is taken holds that client, closes the single longest-idle connection, and serves the client once the slot is free. The extra worker joins `accept` only while the listener is full and a connection has been idle for 100 ms. Each connection has a second descriptor so another thread can end its blocked read.
+- **Connection life.** When the listener is full and a client waits, the next worker to finish a request [says so in its reply and leaves](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). A worker that accepts a client while every slot is taken holds that client. If no reply makes room within 50 ms it closes the single longest-idle connection. Held clients get free slots in the order they arrived. The extra worker joins `accept` only while the listener is full and a connection has been idle for 100 ms. Each connection has a second descriptor so another thread can end its blocked read.
 - **Handover.** A [supervisor-owned listener](../src/rattle/README.md#serving-a-socket-opened-by-a-supervisor) has one worker at a time polling for arrivals. A lock orders nonblocking accept against stop. Response and upload I/O stay outside that lock. Like [Go and Kestrel](../spec/ACTIVATION.md#how-does-the-host-pass-a-socket), the host can supply an existing TCP socket. The Rattle adapter currently needs Linux x86-64 and a nonblocking handle. The queue survives a worker change. Already accepted connections stay with their generation.
-- **Handlers** run on the worker thread and block it. A handler can [send Early Hints](../src/rattle/README.md#sending-early-hints) before its final response. Each step after a hint also runs on that worker.
+- **Handlers** run on the worker thread and block it. A handler can [send Early Hints](../src/rattle/README.md#sending-early-hints) before its final response. Each step after a hint also runs on that worker. A streaming handler can also [reply while the upload is still arriving](../src/rattle/README.md#replying-during-an-upload). The producer runs on the same worker, so its reads and writes take turns.
 - **Who owns a switch during shutdown?** [Go's Shutdown](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3466-L3474) leaves hijacked connections to their owners. Its [shutdown test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6023-L6053) waits for a stop signal inside a running handler. We used that ordering in [two Upgrade cases](../tests/library/README.md#how-did-each-exchange-end). Rattle keeps the worker responsible through the protocol callback. Once it observes stop it declines a new switch. This gives the host one place to observe completion but leaves fewer workers for HTTP while upgraded connections stay open. We read the Go sources and ran the Rattle cases.
 
 ## What keeps a live stream open?
@@ -111,7 +194,7 @@ The [same application](../examples/live) publishes one message at a time. A subs
 | --- | --- | --- |
 | [C#](../examples/live/csharp/Program.cs) | An asynchronous delay releases the thread. The producer awaits writes and flushes. | A linked token wakes the delay. The producer returns so the writer can send its last chunk. |
 | [Blood](../examples/live/blood/main.blood) | A scoped task waits on a flag. Duplex mode budgets a second carrier per slot. | The host signals the event wait and any outstanding polls. |
-| [Native Rattle](../src/rattle/examples/live.rs) | Each stream holds a worker. A condition variable releases the message lock during the wait. | The host changes the stop flag under the lock and wakes all waiters. Duplex still needs [#83](https://github.com/davidfowl/http11/issues/83). |
+| [Native Rattle](../src/rattle/examples/live.rs) | Each stream holds a worker. A condition variable releases the message lock during the wait. | The host changes the stop flag under the lock and wakes all waiters. The echo sample alternates on its worker. Producers can opt in to one [scoped writer](../src/rattle/src/duplex.rs) per connection. |
 
 The [live workload](../bench/live) checks the terminal chunk independently of the listener outcome. All three drained successfully after a short stream. Each also reported a successful drain after a continuously reading client had already seen its stream cut short by the absolute write deadline. A stopped listener can tell us that no work remains. It cannot tell us whether an earlier response finished.
 
@@ -119,30 +202,30 @@ The [live workload](../bench/live) checks the terminal chunk independently of th
 
 "Same" means we follow the same idea. "Behind" means the production server does more.
 
+**We do not aim to accept everything they accept.** Production servers usually keep reading odd input for old clients. We refuse it by choice, because of its history in published CVEs. [What we refuse, and why](../spec/NOT-SUPPORTED.md).
+
 | | Production servers | Ours | Verdict |
 |---|---|---|---|
-| Threads | nginx runs an event loop per worker process. Kestrel is asynchronous. Go starts [a goroutine per connection](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3803). | C# is asynchronous. Blood uses a task per connection. Rattle uses a thread per connection. | C# and Blood: same idea, far less tested. Rattle: **behind**. A thread per connection is the oldest model and holds the fewest connections. |
+| Threads | nginx runs an event loop per worker process. Kestrel is asynchronous. Go starts [a goroutine per connection](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3803). | C# is asynchronous. Blood and Rattle use a thread per connection. | C#: same idea, far less tested. Blood and Rattle: **behind**. A thread per connection is the oldest model and holds the fewest connections: up to 1,024 for Rattle and [190 on four CPUs](../src/blood/README.md#how-many-workers-can-i-ask-for) for Blood. |
 | Connections at once | [nginx and Apache have admission limits. Kestrel, Go and Node need deployment choices.](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default) | C# defaults to 128 slots, Blood and Rattle to eight each. | These are configuration limits. Sustained capacity needs a workload and a measured latency budget. |
 | Head limits | Kestrel: [8 KiB line, 32 KiB head, 100 fields](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L23-L33). nginx: [four 8 KiB buffers](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3630-L3634). Go: [1 MiB](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1022). | 8 KiB line, 64 KiB head, 100 fields. | Different byte and field budgets. |
 | Line endings and ambiguous framing | Each has accepted a bare LF or a conflicting length at some point, and several CVEs came from that. | Rejected in all three, from one proved table. | **Stricter.** The cost is that a sloppy but harmless client is refused. |
 | Empty labels in a host name | nginx refuses [two dots in a row](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L2386-L2391) and a host that is only a dot, and accepts a leading dot. Go checks only the characters. | A leading dot or two dots in a row get 400, in `Host` and in an absolute-form target. One trailing dot is kept. | **Stricter than nginx by the leading dot, stricter than Go.** The nginx test inputs get nginx's answer from all three. |
-| `Transfer-Encoding` forms | [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer.go#L634-L646) and [nginx](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L2057-L2059) take one line holding exactly `chunked`. The RFC allows several lines and empty list elements. | One line only. `chunked,`, `,chunked`, an empty line and a second line all get 400. Other codings on the one line get 501. We accepted the empty elements until our fuzzer compared us with h11 and llhttp. | **Same as Go and nginx.** |
+| `Transfer-Encoding` forms | [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer.go#L634-L646) and [nginx](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L2057-L2059) take one line holding exactly `chunked`. The RFC allows several lines and empty list elements. | One line only. `chunked,`, `,chunked`, an empty line and a second line all get 400. Other codings on the one line get 501. We accepted the empty elements until December 2026. | **Same as Go and nginx.** |
 | Empty lines before a request | nginx [skips any number](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L149-L154). The RFC says a server should ignore at least one. | [Exactly one CRLF is skipped](../spec/FRAMING.md#why-skip-exactly-one-empty-line-before-a-request) in all three. | Same as the RFC asks, and bounded where nginx is not. |
+| A request line past the limit | nginx and Kestrel send [414](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L1255-L1262). Go sends [431](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L2176-L2182). | 414 when the target is too long, 501 when the method is, 400 when the line was malformed before the limit. | **Same as nginx and Kestrel for a long target.** Closer to RFC 9112 §3 for a long method. |
 | A field that should appear once | nginx refuses a repeated `Content-Length`, `Authorization` and conditional fields. Go refuses a repeated `Content-Length`. | A repeated `Content-Length`, `Authorization` or `Proxy-Authorization` is refused. Repeated conditions are [handled as the RFC says](../spec/FRAMING.md#repeated-fields-we-still-accept). | Same on the fields that decide framing and identity. More permissive than nginx on conditions. |
+| Our clients: an unasked reply on a kept connection | Go [reads an idle connection all the time](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport.go#L2076-L2095) and nginx [peeks when it becomes readable](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_upstream_keepalive_module.c#L414). Both then close it. | [All three clients look at the socket](../spec/CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for) before each request after the first, and close if anything is there. | Same at the moment of sending. **Behind** in between, because an idle connection stays open until its next use. |
 | HTTP/1.0 clients | Go, nginx and Kestrel serve them, and nginx and Go can keep such a connection alive. | [Served](../spec/START-LINES.md#http10-clients) with one reply and a close, never chunked. | Same for one request at a time. **Behind** on HTTP/1.0 keep-alive, which we do not offer. |
-<<<<<<< HEAD
-| Chunk extensions | Kestrel [refuses every one unless a switch is set](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L345-L362), since its request smuggling fix. With the switch it parses the grammar strictly. Go and nginx skip them. | All three servers refuse every chunk extension in a request with 400. We have no old clients to keep working. Our clients still read them in a response. | **Same as Kestrel's default, stricter than Go and nginx.** Kestrel's 19 test inputs get Kestrel's default answer from all three. We read that code and did not run it. |
-| Idle clients on a full listener | nginx [closes the longest idle](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c#L1405-L1427), an eighth at a time. | Same idea in all three, and only once the listener is completely full. | Same. |
-| Deadlines | Each has a head timeout. Three Node.js CVEs came from a timeout that progress could renew. | One deadline per phase that progress cannot renew, with the arithmetic proved. | Same as the fixed versions. |
-| Clients that stall mid-request | nginx gives a request head [60 s](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3628-L3629). Apache gives it [20 s, up to 40 s](https://github.com/apache/httpd/blob/71d6b03b65533b8e6ac9ce75d2aa3b652cebad6f/modules/filters/mod_reqtimeout.c#L35-L40) while at least 500 bytes a second arrive, and extends a body the same way without a cap. | 10 s for a head and 30 s for a body, fixed. | **Stricter on time, behind on capacity.** A stalled client holds a slot for less time here, but we have far fewer slots, so a slow attack needs fewer connections. We decided not to free such slots under pressure ([#77](https://github.com/davidfowl/http11/issues/77)); neither of them does. What is missing is a limit per client address ([#112](https://github.com/davidfowl/http11/issues/112)). The fixed body limit also refuses an honest upload slower than about 4 Mbit/s at the 16 MiB limit, where Apache would extend it. The decided fix is one more second for every 64 KiB received ([#101](https://github.com/davidfowl/http11/issues/101)), not built yet. |
-=======
 | Early Hints (103) | nginx [skips the 103 below HTTP/1.1](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L646-L648) and writes every field in the request's output list. Go [flushes each 1xx head](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1306-L1320) with the handler's whole field map and has no HTTP/1.0 check in those lines. | [All three](../spec/EARLY-HINTS.md) send only Link fields, check the whole hint first, flush it before the handler goes on, and allow at most 16 interim replies per request. None is sent to HTTP/1.0. | Same idea, **stricter** on fields and count. None of ours has been run behind a proxy that forwards 103. |
-| Chunk extensions | Kestrel [refuses them unless a switch is set](../evidence/cves/kestrel.md). | Accepted when well formed, and counted against a framing budget. | **More permissive than Kestrel.** We have not read that Kestrel code ourselves beyond the screen. |
+| Replying during an upload | Go lets a handler [turn it on per request](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L516), and by default [first reads up to 256 KiB of the unread upload](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1522-L1536). | [All three](../spec/DUPLEX-RESPONSE.md) let a handler choose it per response. No last chunk goes out unless the whole upload was read. C#, the Blood listener and Rattle TCP can overlap one read with one write. | Same per-request choice as Go. Rattle spends one extra thread and one TCP descriptor during [parallel I/O](../tests/server/duplex_progress/). No comparative throughput claim. |
+| Chunk extensions | Kestrel [refuses every one unless a switch is set](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L345-L362), since its request smuggling fix. With the switch it parses the grammar strictly. Go and nginx skip them. | [All three servers reject request chunk extensions with 400](../spec/EXTENSIONS.md). Our clients still parse response chunk extensions. | **Same as Kestrel’s default, stricter than Go and nginx.** All three servers gave the default Kestrel answer on its 19 test inputs. We read the Kestrel code without running it. |
+| `https://` target on a cleartext listener | We make no claim about other servers here. | 421 and a close, as [RFC 9110 §7.4 asks](../spec/TARGETS.md#what-does-an-https-target-get). | **Strict by choice.** The cost: a gateway that forwards such targets gets 421. We have not run this behind a proxy. |
+| 426 from a handler | nginx, Kestrel and Go leave the required `Upgrade` field to the application. nginx writes its own `Connection`. | [The library writes `Upgrade` and its connection option](../spec/HANDOFF.md#what-does-a-426-say), or sends 500 when no protocol is configured. | **Stricter.** A 426 never leaves without the field. **Behind** in reach: one protocol, and no `Upgrade` on other replies. |
 | [Per-address admission](../spec/CONNECTIONS.md#can-one-address-take-all-the-slots) | nginx [limits a shared key during preaccess](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L766-L772). | Optional per-listener limit on IPv4 peers and IPv6 /64s. C# and Rattle count live keys under a lock. Blood scans one cell per worker under a mutex. All release the lock before socket I/O. | Earlier coverage of idle sockets and incomplete heads. Behind nginx on key selection and sharing across processes. |
-| Idle clients on a full listener | nginx [closes the longest idle](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c#L1405-L1427), an eighth at a time. | Same idea in all three, and only once the listener is completely full. | Same. |
-| Deadlines | [Go defaults to no head deadline. Kestrel and Node enable one. nginx can rearm the body timeout.](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default) | One deadline per phase that progress cannot renew. | A fixed body deadline can reject large uploads that make steady progress. |
-| Clients that stall mid-request | nginx gives a request head [60 s](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3628-L3629). Apache gives it [20 s, up to 40 s](https://github.com/apache/httpd/blob/71d6b03b65533b8e6ac9ce75d2aa3b652cebad6f/modules/filters/mod_reqtimeout.c#L35-L40) while at least 500 bytes a second arrive, and extends a body the same way without a cap. | 10 s for a head and 30 s for a body, fixed. | **Stricter on time, behind on capacity.** A stalled client holds a slot for less time here, but we have far fewer slots, so a slow attack needs fewer connections. Freeing such slots under pressure is [#77](https://github.com/davidfowl/http11/issues/77), which neither of them does. The fixed body limit also refuses an honest upload slower than about 4 Mbit/s at the 16 MiB limit, where Apache would extend it. |
->>>>>>> origin/main
+| Idle clients on a full listener | nginx [closes the longest idle](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c#L1405-L1427), an eighth at a time. | Same idea in all three, and only once the listener is completely full. Before that, all three ask connections that finish a request to [leave with a `Connection: close`](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). [Our runs](../tests/server/admission/handover/) then lost no request, but a client silent for a second can still send as we close. | Same idle close. The warning first is ours. We have not measured how many requests each loses under the same load. |
+| Deadlines | [Go defaults to no head deadline. Kestrel and Node enable one. nginx can rearm the body timeout.](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default) Three Node.js CVEs came from a timeout that progress could renew. | One deadline per phase, with the arithmetic proved. Progress cannot renew it. Only body content moves the body deadline, by one second for every 64 KiB. | Same as the fixed versions for a head. For a body see the next row. |
+| Clients that stall mid-request | nginx gives a request head [60 s](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3628-L3629) and a body [60 s between reads](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request_body.c#L436-L439), with no total. Apache gives a head 20 s, up to 40 s, and a body [20 s plus one second for every 500 bytes](https://github.com/apache/httpd/blob/71d6b03b65533b8e6ac9ce75d2aa3b652cebad6f/modules/filters/mod_reqtimeout.c#L35-L40), with no cap. Kestrel wants an average of [240 bytes a second after 5 s](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L353-L366), with no cap. Go has one fixed total for the request, [off by default](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3258-L3266). | 10 s for a head. A body gets [30 s plus one second for every 64 KiB received](../spec/TEARDOWN.md#how-long-may-an-upload-take), so at most 286 s at the 16 MiB limit. | **Stricter on time, less tolerant of slow links, behind on capacity.** A trickled body is cut off at 30 s. The same 16 MiB can hold a connection for over nine hours in Apache and nineteen in Kestrel. In return an honest 16 MiB upload needs about 0.47 Mbit/s here, which those servers do not ask. A streaming handler in C# also stops at its own 30 s limit unless the host raises it. We have far fewer slots, so a slow attack needs fewer connections. We decided not to free such slots under pressure ([#77](https://github.com/davidfowl/wirelab/issues/77)); neither nginx nor Apache does. |
 | HTTPS, HTTP/2, compression, access logs | Built in. | None. | **Behind.** HTTPS is out of scope by the owner's decision, with a proxy in front. The rest is out of scope so far. |
 | Years of real traffic | Decades. | None. | **Behind**, and no test replaces it. |
 
@@ -156,13 +239,34 @@ What we can say about security:
 
 - The parser is stricter than the servers above on the inputs behind request smuggling. That removes a class of bug by refusing the input. It is a design choice, not a measurement.
 - The framing and reuse decisions are the same proved table in all three servers. No production server we read has that.
-- Of [24 published CVEs](../evidence/CVE-TESTS.md) we track, 22 have a test and an altered build that the test catches. None has a proof from the wire to the handler. The list was chosen by hand and is not complete. [#70](https://github.com/davidfowl/http11/issues/70) to [#74](https://github.com/davidfowl/http11/issues/74) widen it and run each test on every server.
+- Of [24 published CVEs](../evidence/CVE-TESTS.md) we track, 22 have a test and an altered build that the test catches. None has a proof from the wire to the handler. The list was chosen by hand and is not complete. [#70](https://github.com/davidfowl/wirelab/issues/70) to [#74](https://github.com/davidfowl/wirelab/issues/74) widen it and run each test on every server.
 - Small code helps. Each server is a few thousand lines with no HTTP dependency. It also means features that production servers harden for us, such as TLS, are missing.
 
 What we can say about speed:
 
 - In [matched runs](../bench/paired/reader), C# used less CPU than Kestrel in 24 of 24 pairs for small replies, and allocated about three times as many bytes. Kestrel does much more per request.
-- All other numbers are short loopback runs on one shared machine. None is beside nginx or Kestrel under the same sustained load. [#9](https://github.com/davidfowl/http11/issues/9) does that after the implementation work.
-- Rattle's thread per connection will lose to an event loop at high connection counts. We expect that and have not measured it.
+- Beside the others, on one small GET with a long warmup ([runs at 5d97877](../bench/history/RESULTS.md#2026-12-26-batch6-warm-4), medians of seven trials, four clients):
 
-The honest summary: these servers are small, strict and unusually well checked for their size. Whether that makes them safer or faster than nginx or Kestrel in production is the question the [burn-down list](https://github.com/davidfowl/http11/issues/1) exists to answer.
+  | Server | Req/s | CPU µs per GET | p99 µs | Peak MiB |
+  |---|---:|---:|---:|---:|
+  | nginx | 61,322 | 13.3 | 143 | 3.3 |
+  | Rattle | 59,481 | 17.5 | 155 | 1.4 |
+  | Blood | 59,154 | 18.5 | 163 | 3.5 |
+  | Go | 52,379 | 27.4 | 228 | 14.5 |
+  | Node | 44,868 | 22.3 | 234 | 69.1 |
+  | C# | 32,571 | 53.6 | 461 | 76.3 |
+  | Kestrel | 24,191 | 77.1 | 638 | 71.8 |
+
+  - Blood and Rattle are **the same as** nginx on throughput and **behind** it on CPU, by about a third, and slightly on p99. They are **ahead of** Go.
+  - C# is **ahead of** Kestrel and **behind** Go, at about twice Go's CPU. It took about as much memory as Kestrel. Most of that CPU is [.NET handing work between threads](../bench/csharp/threadpool). A process whose handlers never block can turn on inline completions, which brought C# to 30 µs and about 54,500 requests per second in a separate run. Kestrel was not measured that way.
+  - The clients ran on the same four CPUs, so they limit the fastest servers. CPU per request says more than requests per second. nginx answers from a configured `return`, and the others run a handler.
+- [Large replies and many connections](../bench/scale), measured on the same kind of machine:
+  - **64 KiB and 1 MiB replies:** Rattle and Blood are **the same as or slightly ahead of** nginx with four workers on throughput. Blood ties with Go at 1 MiB and is well **ahead** at 64 KiB, and so is Rattle.
+  - **1,000 open connections:** all three are **behind** nginx. Rattle needs 56 MB where nginx needs 9, and about 45% more CPU per request. Blood cannot hold more than 190 on four CPUs. This is the cost of a thread per connection. Rattle and C# still use less memory than Kestrel there.
+- Each of those runs lasted seconds, on loopback. Sustained load beside nginx and Kestrel is not measured. [#9](https://github.com/davidfowl/wirelab/issues/9) has the rest.
+- [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: Rattle 18, hyper 19, Blood 20, Go 71, C# 92, `HttpClient` 94.
+  - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies Rattle is **behind** hyper.
+  - C# is **the same as** `HttpClient` on a small GET, **ahead** on 64 KiB and **behind** on a small POST. It does less work per call, so level is not good enough.
+  - Many client connections at once are not measured.
+
+The honest summary: these servers are small, strict and unusually well checked for their size. Whether that makes them safer or faster than nginx or Kestrel in production is the question the [burn-down list](https://github.com/davidfowl/wirelab/issues/1) exists to answer.

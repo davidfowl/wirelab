@@ -25,7 +25,7 @@ def check(fault, expected, witnesses):
         shutil.copy(root / 'LiveResponses.tla', tmp)
         Path(tmp, 'LiveResponses.cfg').write_text(config.replace('"none"', f'"{fault}"'))
         result = subprocess.run(
-            ['java', '-Xmx192m', '-XX:+UseParallelGC', '-cp', str(jar), 'tlc2.TLC',
+            ['java', f'-Djava.io.tmpdir={tmp}', '-Xmx192m', '-XX:+UseParallelGC', '-cp', str(jar), 'tlc2.TLC',
              '-workers', '1', '-seed', '1', '-dump', 'states', 'LiveResponses'],
             cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         valid = fault == 'none'

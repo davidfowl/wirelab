@@ -1,8 +1,8 @@
-[Connection policy](../../../../spec/CONNECTIONS.md#what-if-input-arrives-during-idle-cancellation) / [#157](https://github.com/davidfowl/http11/issues/157)
+[Connection policy](../../../../spec/CONNECTIONS.md#what-if-input-arrives-during-idle-cancellation) / [#157](https://github.com/davidfowl/wirelab/issues/157)
 
 # Can the reader keep a GET after its idle read was cancelled?
 
-**Yes, if input is already waiting when the worker checks again.** The watcher saw an empty receive queue and claimed the idle stamp. The worker then observed cancellation. With the old [8353e96 reader](https://github.com/davidfowl/http11/blob/8353e96/src/csharp/Wire.cs) even a complete GET waiting at this point could be discarded.
+**Yes, if input is already waiting when the worker checks again.** The watcher saw an empty receive queue and claimed the idle stamp. The worker then observed cancellation. With the old [8250733 reader](https://github.com/davidfowl/wirelab/blob/8250733/src/csharp/Wire.cs) even a complete GET waiting at this point could be discarded.
 
 [Wire.Fill](../../../../src/csharp/Wire.cs) samples `NetworkStream.DataAvailable` once in the idle cancellation handler. If true, the sole reader gets one read with its **original header token**. Reusing the retired token cancels that read. Removing cancellation loses the header deadline. Both changes failed the [scripted schedules](../../simulation/ListenerSchedules.cs) in a separate checkout. The slot remains marked for retirement through a failed check or receive. A positive count clears that mark and leaves any suffix to normal parsing.
 
@@ -42,7 +42,7 @@ The scripted transport lets us delay the retry itself. At 100 ms the watcher can
 | Ordinary split | 5,248 | 0 | 0 | 191.990 | 1,601.151 |
 | Logged split | 5,248 | 0 | 0 | 222.585 | 2,134.525 |
 
-The ordinary whole run used 1.656 server CPU seconds, 6,268,824 managed bytes and 46,940,160 bytes peak RSS. The ordinary split run used 2.094 seconds, 7,257,832 managed bytes and 48,123,904 bytes peak RSS. These are separate workloads with different completed work. Two logged failures followed retirement decisions. One ordering and all three ordinary causes are unresolved. Both capture and replay failed the original check. The deliberately short timer was rejected at 16 ticks. [#4](https://github.com/davidfowl/http11/issues/4) remains open.
+The ordinary whole run used 1.656 server CPU seconds, 6,268,824 managed bytes and 46,940,160 bytes peak RSS. The ordinary split run used 2.094 seconds, 7,257,832 managed bytes and 48,123,904 bytes peak RSS. These are separate workloads with different completed work. Two logged failures followed retirement decisions. One ordering and all three ordinary causes are unresolved. Both capture and replay failed the original check. The deliberately short timer was rejected at 16 ticks. [#4](https://github.com/davidfowl/wirelab/issues/4) remains open.
 
 ## What repeated without the other test jobs?
 
@@ -83,18 +83,18 @@ python -m tests.server.admission.recheck.measure "$work/busy" > "$work/summary.j
 
 ## Does the new await allocate on ordinary reads?
 
-We built the Release [allocation probe](../../../../bench/csharp) from 8353e96 and kept its executable fixed. We swapped only Http11.dll, trying 8353e96 then 15febe6 and reversing order for the second pair. On SDK 11.0.101 with tiering disabled, all four launches reported the same managed bytes for 8,192 requests per schedule. Inline reads allocated 4,324,352 bytes. Suspending at the first read, at a field, or at both allocated 4,405,248 bytes in each case. These are in-process reads. They do not exercise the extra socket query or measure throughput.
+We built the Release [allocation probe](../../../../bench/csharp) from 8250733 and kept its executable fixed. We swapped only Http11.dll, trying 8250733 then 093d854 and reversing order for the second pair. On SDK 11.0.101 with tiering disabled, all four launches reported the same managed bytes for 8,192 requests per schedule. Inline reads allocated 4,324,352 bytes. Suspending at the first read, at a field, or at both allocated 4,405,248 bytes in each case. These are in-process reads. They do not exercise the extra socket query or measure throughput.
 
 ```sh
 source env.sh
 work=$(mktemp -d)
-for rev in 8353e96 15febe6; do
+for rev in 8250733 093d854; do
     mkdir "$work/$rev"
     git archive "$rev" global.json src/csharp bench/csharp | tar -xC "$work/$rev"
     (cd "$work/$rev" && dotnet build bench/csharp -c Release -o output)
 done
-cp -r "$work/8353e96/output" "$work/probe"
-for rev in 8353e96 15febe6 15febe6 8353e96; do
+cp -r "$work/8250733/output" "$work/probe"
+for rev in 8250733 093d854 093d854 8250733; do
     cp "$work/$rev/output/Http11.dll" "$work/probe/"
     DOTNET_TieredCompilation=0 dotnet "$work/probe/AllocationProbe.dll" --suspended-reads
 done

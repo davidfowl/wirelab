@@ -2,7 +2,7 @@
 
 # What did we save by parsing request heads as bytes?
 
-The [new reader](https://github.com/davidfowl/http11/blob/81ef173/src/csharp/Server.cs) searches the connection buffer for the two spaces, decodes just the values the application keeps and pools three internal read operations when they suspend. The [previous reader](https://github.com/davidfowl/http11/blob/0c8c107/src/csharp/Server.cs) decoded complete lines and split the request line into an array. Both return owned method, target and field strings. [The split and lifetime checks](../../../spec/START-LINES.md#how-could-the-wire-tests-miss-a-changed-splitter) test different parts of that contract.
+The [new reader](https://github.com/davidfowl/wirelab/blob/81ef173/src/csharp/Server.cs) searches the connection buffer for the two spaces, decodes just the values the application keeps and pools three internal read operations when they suspend. The [previous reader](https://github.com/davidfowl/wirelab/blob/0c8c107/src/csharp/Server.cs) decoded complete lines and split the request line into an array. Both return owned method, target and field strings. [The split and lifetime checks](../../../spec/START-LINES.md#how-could-the-wire-tests-miss-a-changed-splitter) test different parts of that contract.
 
 **The new library allocated less in all 24 loopback pairs.** On the small response, median allocation fell by 41–42% and CPU fell in 10 of 12 pairs. On the 64 KiB response CPU fell in only 5 of 12 pairs. Median p99 round-trip time rose at both concurrency levels for the larger body.
 

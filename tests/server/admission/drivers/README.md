@@ -1,8 +1,8 @@
-[Connection progress](../../../../spec/CONNECTIONS.md) / [#155](https://github.com/davidfowl/http11/issues/155)
+[Connection progress](../../../../spec/CONNECTIONS.md) / [#155](https://github.com/davidfowl/wirelab/issues/155)
 
 # Does the load generator change the result?
 
-**Two threaded runs lost a reply. All 16 event-loop runs completed.** Both failures occurred in the first capture. All four threaded whole-GET runs in the repeat also completed. The original [busy-client requirement](https://github.com/davidfowl/http11/issues/4) stays open.
+**Two threaded runs lost a reply. All 16 event-loop runs completed.** Both failures occurred in the first capture. All four threaded whole-GET runs in the repeat also completed. The original [busy-client requirement](https://github.com/davidfowl/wirelab/issues/4) stays open.
 
 Each launch runs the same public .NET 11 example, 128 persistent clients and a separate waiter. After one verified GET on each connection, every client issues 40 more, with no delay before the first follow-up and a requested 30 ms sleep after each. In the split control each write except the last includes the next GET's first byte. That gives the server active work during the pause.
 
@@ -47,7 +47,7 @@ Server CPU was higher with threads in six of eight whole-GET pairs. The two driv
 
 ## Reproduce on Linux
 
-[First launches](results/paired.jsonl) at c97fadf and [repeat](results/repeat.jsonl) at c750095 used Python 3.12.14 and .NET SDK 11.0.101. The [first](results/builds.json) and [repeat](results/repeat-builds.json) application and library hashes matched. The meter was rebuilt. The repeat included #150's optional send hook, left disabled. Each write schedule has four pairs in each capture. We balanced driver order and alternated which write schedule ran first. The client process stayed on CPU 2. Each fresh server used CPU 4. Substitute two available CPUs.
+[First launches](results/paired.jsonl) at 70014ef and [repeat](results/repeat.jsonl) at 063e0e8 used Python 3.12.14 and .NET SDK 11.0.101. The [first](results/builds.json) and [repeat](results/repeat-builds.json) application and library hashes matched. The meter was rebuilt. The repeat included #150's optional send hook, left disabled. Each write schedule has four pairs in each capture. We balanced driver order and alternated which write schedule ran first. The client process stayed on CPU 2. Each fresh server used CPU 4. Substitute two available CPUs.
 
 Run from the repository root with assertions enabled. Python 3.11 or newer is required for the event loop. The tests include changed bodies on both a busy client and the waiter, an early EOF and verification of the split GET bytes before each reply. Setup errors prevent a complete comparison. There are no retries.
 

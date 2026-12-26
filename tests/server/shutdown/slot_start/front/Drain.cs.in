@@ -1,0 +1,96 @@
+using System.Threading.Tasks.Sources;
+
+// The three workers finish in all six orders. A single consumer must
+// observe each registered outcome once even when an earlier await throws.
+int[][] orders = [[0,1,2], [0,2,1], [1,0,2], [1,2,0], [2,0,1], [2,1,0]];
+int trials = 0;
+foreach (var order in orders)
+for (int pattern = 0; pattern < 27; pattern++)
+for (int prefix = 0; prefix <= 4; prefix++)
+{
+    bool rollback = prefix < 4;
+    int count = rollback ? prefix : 3;
+    int digits = pattern;
+    var sources = new Worker[3];
+    for (int i = 0; i < sources.Length; i++, digits /= 3)
+        sources[i] = new Worker((digits % 3) switch
+        {
+            0 => null,
+            1 => new OperationCanceledException(),
+            _ => new IOException()
+        });
+    var tasks = sources.Select(w => w.Pending).ToArray();
+    Task drain = PoolJoin.Drain(tasks, count, rollback);
+    int pending = count;
+    foreach (int i in order)
+    {
+        if (pending > 0 && drain.IsCompleted)
+        {
+            Console.Error.WriteLine("returned with pending worker");
+            return 2;
+        }
+        if (i < count)
+        {
+            sources[i].Finish();
+            pending--;
+        }
+    }
+    Exception? observed = null;
+    try { await drain.WaitAsync(TimeSpan.FromSeconds(5)); }
+    catch (Exception ex) { observed = ex; }
+    for (int i = 0; i < sources.Length; i++)
+    {
+        if (sources[i].Reads != (i < count ? 1 : 0))
+            throw new InvalidDataException("wrong consumption count");
+        if (sources[i].Stale || (i >= count && sources[i].Touched))
+        {
+            Console.Error.WriteLine("touched unowned worker");
+            return 3;
+        }
+    }
+    Exception? expected = rollback ? null :
+        sources.Select(w => w.Error).OfType<IOException>().FirstOrDefault() ??
+        sources.FirstOrDefault(w => w.Error != null)?.Error;
+    if (!ReferenceEquals(observed, expected) || drain.IsCanceled != (expected is OperationCanceledException))
+        throw new InvalidDataException("wrong join outcome");
+    trials++;
+}
+Console.WriteLine($"{trials} single-consumer schedules passed");
+
+return 0;
+
+sealed class Worker(Exception? error) : IValueTaskSource
+{
+    ManualResetValueTaskSourceCore<bool> source;
+    public Exception? Error { get; } = error;
+    public int Reads { get; private set; }
+    public bool Touched { get; private set; }
+    public bool Stale { get; private set; }
+    void Observe()
+    {
+        Touched = true;
+        Stale |= Reads > 0;
+    }
+    public ValueTask Pending => new(this, source.Version);
+    public void Finish()
+    {
+        if (Error == null) source.SetResult(true);
+        else source.SetException(Error);
+    }
+    public void GetResult(short token)
+    {
+        Observe();
+        Reads++;
+        source.GetResult(token);
+    }
+    public ValueTaskSourceStatus GetStatus(short token)
+    {
+        Observe();
+        return source.GetStatus(token);
+    }
+    public void OnCompleted(Action<object?> action, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
+    {
+        Observe();
+        source.OnCompleted(action, state, token, flags);
+    }
+}

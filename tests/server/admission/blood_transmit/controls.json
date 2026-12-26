@@ -1,0 +1,164 @@
+{
+  "controls": true,
+  "settings": {
+    "revision": "0580c04de6a1dd4dbeba6a12dc873e732feffd69",
+    "builds": {
+      "ordinary": "b24c8f8b5cb7bd022116f9b206b82351ca2332d5e91b95e4e5bd7d99715a8362",
+      "logged": "c5e989f6e0ee3ba3e7e9c5a6db533e0f11bdebbb8d93bee41cc6c604d8c32742"
+    },
+    "cpus": [
+      2,
+      4
+    ],
+    "python": "3.12.14",
+    "slots": 8,
+    "rounds": 40,
+    "pause_ms": 30
+  },
+  "runs": [
+    {
+      "repeat": 0,
+      "apart": true,
+      "split": false,
+      "logged": true,
+      "hold_ms": 0,
+      "send_hold_ms": 450,
+      "replies": 288,
+      "failed": 1,
+      "unattempted": 39,
+      "waiter_ms": 98.354,
+      "waiter_error": null,
+      "server_us": 44679,
+      "peak_kib": 2376,
+      "client_ms": 97.32,
+      "sleep_late_p99_ms": 4.637,
+      "pause_max_ms": 36.369,
+      "reply_p99_ms": 451.652,
+      "starts": 288,
+      "before_suffix": 0,
+      "retired": 1,
+      "retired_before_attempt": 0,
+      "waiter_enter_ms": 98.075,
+      "enter_to_reply_ms": 0.279,
+      "before": [
+        22270948471269,
+        1798257714597929281,
+        22270948473132
+      ],
+      "after": [
+        22272663981913,
+        1798257716313439255,
+        22272663982985
+      ],
+      "losses": [
+        {
+          "index": 0,
+          "number": 1,
+          "delay": [
+            22270951028932,
+            22271401135249
+          ],
+          "previous": 22270949054089,
+          "verified": 22270949495957,
+          "attempt": 22270950920979,
+          "failed": 22271401532128,
+          "eof": true,
+          "post": 22271401301099,
+          "window": {
+            "record": [
+              73,
+              1798257715050692411
+            ],
+            "lo": 22271401235069,
+            "hi": 22271401236141,
+            "end": 22272663981913
+          },
+          "worker": {
+            "idle": 22270949217847,
+            "selected": 22271250031617,
+            "retired": 22271250060381,
+            "leave": 22271250077456
+          }
+        }
+      ],
+      "waiter_tx": true,
+      "tx_count": 289,
+      "widest_ns": 1072,
+      "after_post": 0,
+      "attempt_to_tx_ms": {
+        "50": 0.012,
+        "99": 450.88,
+        "100": 451.131
+      },
+      "tx_to_input_ms": {
+        "50": 0.054,
+        "99": 3.648,
+        "100": 4.597
+      },
+      "earlier_tx": 280,
+      "earlier_input": 0,
+      "overlap": 0,
+      "missing_input_tx": 0,
+      "duration_ns": 1716064982,
+      "server_cpu": 4,
+      "client_cpu": 2
+    },
+    {
+      "repeat": 0,
+      "apart": true,
+      "split": true,
+      "logged": true,
+      "hold_ms": 0,
+      "send_hold_ms": 450,
+      "replies": 328,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1482.335,
+      "waiter_error": null,
+      "server_us": 44112,
+      "peak_kib": 2476,
+      "client_ms": 120.757,
+      "sleep_late_p99_ms": 2.274,
+      "pause_max_ms": 33.55,
+      "reply_p99_ms": 470.438,
+      "starts": 328,
+      "before_suffix": 320,
+      "retired": 0,
+      "retired_before_attempt": 0,
+      "waiter_enter_ms": 1482.095,
+      "enter_to_reply_ms": 0.24,
+      "before": [
+        22272707534890,
+        1798257716356991941,
+        22272707535811
+      ],
+      "after": [
+        22274427387031,
+        1798257718076844102,
+        22274427387813
+      ],
+      "losses": [],
+      "waiter_tx": true,
+      "tx_count": 328,
+      "widest_ns": 762,
+      "after_post": 0,
+      "attempt_to_tx_ms": {
+        "50": 0.011,
+        "99": 469.513,
+        "100": 475.225
+      },
+      "tx_to_input_ms": {
+        "50": 0.085,
+        "99": 1.22,
+        "100": 7.777
+      },
+      "earlier_tx": 320,
+      "earlier_input": 0,
+      "overlap": 0,
+      "missing_input_tx": 0,
+      "duration_ns": 1720408001,
+      "server_cpu": 4,
+      "client_cpu": 2
+    }
+  ]
+}

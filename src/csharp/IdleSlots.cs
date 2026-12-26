@@ -11,23 +11,58 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
     // connection must have been idle before it can be closed for one.
     const int IntervalMs = 100;
     const int MaxBatch = 32;
+    // While finished requests keep making room, a peer must be silent for
+    // this long before it loses its connection without a warning (#264).
+    const int QuietMs = 1000;
     readonly Slot[] slots = new Slot[capacity];
     int taken, watching;
+
+    // #264. One claim at a time to make room for the client in the queue,
+    // by a finished reply or by the watcher. It lapses after an interval
+    // so a peer that never reads its last reply cannot hold it.
+    const long Free = -1;
+    long claim = Free, probed = Free, swept = Free;
+    int moving;
 
     // Only the watcher owns this cursor. Never retain a socket or a
     // cancellation source between polls. See #152 and lean/IdleSweep.lean.
     ((long Since, int Index) Last, long Cutoff)? continuation;
 
-    // Whole milliseconds, like the interval they are compared with.
-    static long Now(TimeProvider clock) => clock.GetTimestamp() / (clock.TimestampFrequency / 1000);
+    // All waits and scans share one epoch. Custom timestamps can start
+    // below zero, where the slot stores Busy and Retiring. Keep the system
+    // clock's absolute millisecond stamps for comparison with socket traces.
+    readonly IdleClock stamps = new(clock);
 
-    internal sealed class Slot(TimeProvider clock)
+    internal sealed class IdleClock(TimeProvider provider)
     {
+        readonly long origin = provider == TimeProvider.System ? 0 : provider.GetTimestamp();
+        readonly ulong frequency = checked((ulong)provider.TimestampFrequency);
+
+        internal long Now() => Milliseconds(provider.GetTimestamp());
+
+        internal long Milliseconds(long timestamp)
+        {
+            // Monotone ticks, including a crossing of the signed boundary.
+            ulong ticks = unchecked((ulong)(timestamp - origin));
+            if (frequency % 1000 == 0)
+                return checked((long)(ticks / (frequency / 1000)));
+            return checked((long)((UInt128)ticks * 1000 / frequency));
+        }
+    }
+
+    internal sealed class Slot(IdleClock stamps, IdleSlots? owner = null)
+    {
+        internal Slot(TimeProvider clock) : this(new IdleClock(clock)) { }
+
         const long Busy = -1;
         internal const long Retiring = -2;
         CancellationTokenSource? pending;
         internal Socket? Peer;
         long since = Busy;
+        // Only the worker that owns this slot uses these two.
+        internal long Admitted, Claim = Free;
+
+        internal bool HandOver() => owner?.HandOver(this) == true;
 
         internal long Since => Volatile.Read(ref since);
         // RFC 9112 §9.5 permits an idle close. Our first-byte policy (#119)
@@ -37,7 +72,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         {
             pending ??= CancellationTokenSource.CreateLinkedTokenSource(lifetime);
             var token = pending.Token;
-            Volatile.Write(ref since, Now(clock));
+            Volatile.Write(ref since, stamps.Now());
             return token;
         }
 
@@ -87,11 +122,12 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         }
     }
 
-    internal Slot Add(int index) => slots[index] = new(clock);
+    internal Slot Add(int index) => slots[index] = new(stamps, this);
 
     internal void Take(Slot slot, Socket peer)
     {
         slot.Peer = peer;
+        slot.Admitted = stamps.Now();
         if (Interlocked.Increment(ref taken) == capacity) Start();
     }
 
@@ -101,6 +137,44 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         // sees the cleared stamp must also recheck capacity in HasWaiter.
         Interlocked.Decrement(ref taken);
         slot.Release();
+        if (slot.Claim == Free) return;
+        // The vacancy is visible, so the next claim needs another waiter.
+        Volatile.Write(ref moving, 1);
+        Interlocked.CompareExchange(ref claim, Free, slot.Claim);
+        slot.Claim = Free;
+    }
+
+    bool TryClaim(long now)
+    {
+        long held = Volatile.Read(ref claim);
+        return (held == Free || now - held >= IntervalMs) &&
+            Interlocked.CompareExchange(ref claim, now, held) == held;
+    }
+
+    // RFC 9112 §9.6. A reply can say that it is the last one on a connection,
+    // which an idle close cannot. Ask after reading a whole request and before
+    // writing its reply. Each peer gets an interval of service first, and
+    // listeners with room or without a queue keep every connection (#264).
+    bool HandOver(Slot slot)
+    {
+        if (Volatile.Read(ref taken) != capacity) return false;
+        long now = stamps.Now();
+        if (now - slot.Admitted < IntervalMs) return false;
+        // At most one probe of the listener per millisecond.
+        long last = Volatile.Read(ref probed);
+        if (last == now || Interlocked.CompareExchange(ref probed, now, last) != last) return false;
+        try
+        {
+            // The peer may have sent its next request already. Serve it here.
+            if (!HasWaiter() || slot.Peer?.Available > 0 || !TryClaim(now)) return false;
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+            return false;
+        }
+        slot.Claim = now;
+        Volatile.Write(ref moving, 1);
+        return true;
     }
 
     void Start()
@@ -117,11 +191,25 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         {
             while (Volatile.Read(ref taken) == capacity)
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(IntervalMs), clock, accepting);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(IntervalMs), clock, accepting);
+                }
+                catch (Exception) when (!accepting.IsCancellationRequested)
+                {
+                    // Without a timer, look sooner. The first look runs on the
+                    // thread that filled the listener, so give that back (#240).
+                    await Task.Yield();
+                    Wire.TimerlessPause(TimeSpan.FromMilliseconds(IntervalMs));
+                }
                 // A readable listener has a client in its queue. Without one,
                 // idle connections cost nobody anything.
                 if (HasWaiter()) CloseLongestIdle();
-                else continuation = null;
+                else
+                {
+                    continuation = null;
+                    Volatile.Write(ref moving, 0);
+                }
             }
         }
         // The next connection to fill the listener starts another watcher.
@@ -141,12 +229,15 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
             return age != 0 ? age : a.Index.CompareTo(b.Index);
         }
 
-        long latest = Now(clock) - IntervalMs;
+        // An announced close has no race with the next request. Prefer it as
+        // long as replies finish, and still retire peers silent for a second.
+        long now = stamps.Now();
+        long latest = now - (Interlocked.Exchange(ref moving, 0) != 0 ? QuietMs : IntervalMs);
         var page = continuation;
         continuation = null;
         // Freeze the age boundary so fresh waits cannot extend a sweep.
         // Every poll still checks all slots for an outstanding retirement.
-        long cutoff = page?.Cutoff ?? latest;
+        long cutoff = Math.Min(page?.Cutoff ?? latest, latest);
         Span<(long Since, int Index)> oldest = stackalloc (long, int)[MaxBatch];
         int eligible = 0;
         for (int i = 0; i < slots.Length; i++)
@@ -168,7 +259,11 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         }
 
         // Scanning thousands of slots can outlast the queue or a busy peer.
-        if (eligible == 0 || !HasWaiter()) return;
+        // A reply that already claimed the waiter leaves nothing to do here.
+        // Any reads selected by our own last claim have settled by now.
+        Interlocked.CompareExchange(ref claim, Free, swept);
+        if (eligible == 0 || !HasWaiter() || !TryClaim(now)) return;
+        swept = now;
         int budget = Math.Clamp(eligible / 8, 1, MaxBatch);
         int count = budget;
         for (int i = 0; i < Math.Min(eligible, MaxBatch) && count > 0; i++)
@@ -177,7 +272,9 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         // A full page of readable peers must not hide a silent peer
         // forever. Resume only when every probe failed and more remain.
         // Any successful claim restores oldest-first selection (#145).
-        if (count == budget && eligible > MaxBatch)
-            continuation = (oldest[^1], cutoff);
+        if (count != budget) return;
+        // Nobody gave up a slot, so let the next finished reply do it.
+        Interlocked.CompareExchange(ref claim, Free, now);
+        if (eligible > MaxBatch) continuation = (oldest[^1], cutoff);
     }
 }

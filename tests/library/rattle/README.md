@@ -56,7 +56,7 @@ Both native builds can satisfy the [remaining-time contract](../../../src/rattle
 
 ## Recorded run
 
-The [447427d fixture and driver](https://github.com/davidfowl/http11/tree/447427d/tests/library/rattle) used the [recorded compiler](../../../evidence/native-clock.log) and an existing native dependency tree on Linux x86-64. The library and test executable were rebuilt for each row. These hashes identify the two verdicts used for replay.
+The [447427d fixture and driver](https://github.com/davidfowl/wirelab/tree/447427d/tests/library/rattle) used the [recorded compiler](../../../evidence/native-clock.log) and an existing native dependency tree on Linux x86-64. The library and test executable were rebuilt for each row. These hashes identify the two verdicts used for replay.
 
 | Sample controlling publication | Violations | Verdict SHA-256 |
 |---|---:|---|
@@ -65,7 +65,7 @@ The [447427d fixture and driver](https://github.com/davidfowl/http11/tree/447427
 
 ## Which upload operation failed?
 
-[Issue #111](https://github.com/davidfowl/http11/issues/111) started with one buffered upload that reported `TransportFailed` when we expected `BodyTimeout`. The client sent `ab` of a four-byte body and waited. The original run at e73c938 has no record of the operation, error number or remaining time. We cannot recover its cause.
+[Issue #111](https://github.com/davidfowl/wirelab/issues/111) started with one buffered upload that reported `TransportFailed` when we expected `BodyTimeout`. The client sent `ab` of a four-byte body and waited. The original run at 66de9e1 has no record of the operation, error number or remaining time. We cannot recover its cause.
 
 After the native build above, run the [driver](../../../evidence/check-rattle-errors.py) on Linux. Choose a new directory for the pair of executables.
 
@@ -87,7 +87,7 @@ We keep the current interruption policy. The idle probe can retry before it has 
 
 ### Recorded failure checks
 
-The [4d55cfc driver and fixture](https://github.com/davidfowl/http11/tree/4d55cfc/tests/library/rattle) used a previously audited build graph and existing native dependencies. Both library and test entry point were rebuilt on Linux x86-64. Both passed Rattle's theorem and verdict stages.
+The [d0a211d driver and fixture](https://github.com/davidfowl/wirelab/tree/d0a211d/tests/library/rattle) used a previously audited build graph and existing native dependencies. Both library and test entry point were rebuilt on Linux x86-64. Both passed Rattle's theorem and verdict stages.
 
 | Post-read deadline check | Wrong outcomes | Verdict SHA-256 |
 |---|---:|---|

@@ -6,13 +6,78 @@
 
 [Can a second connection finish during a paused upload?](../../spec/CONNECTIONS.md) All seven servers also passed a separate two-client schedule. It is excluded from the counts below.
 
-**595 live cases** across seven servers. Each passed 85 cases covering 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines, four trailer offer pairs, one multi-name declaration pipeline and 16 eight-request histories. The storage tests use PUT and GET on a new URL. We check response order, framing and **which version of the bytes** comes back.
+## Current store policy
+
+**595 cases passed on seven servers** in the [#184](https://github.com/davidfowl/wirelab/issues/184)
+[replay at cc5d33bd](https://github.com/davidfowl/wirelab/tree/cc5d33bd/comparison/boundary).
+Each server ran 35 sequential cases and 50 other cases. The same
+valid PUT has two expected outcomes. [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1)
+allows the chunk extension `;id=1`. The four reference stores must
+ignore it and store the three payload bytes. Our [local request
+policy](../../spec/EXTENSIONS.md) refuses every chunk extension.
+
+| Store | PUT 201 then GET 200 on one connection | Extension PUT | Other cases |
+|---|---:|---|---:|
+| Kestrel, Go, Node, nginx | 35 each | Included in the 35 | 50 each |
+| Project C#, Blood, native Rattle | 34 each | 400, EOF, fresh GET 404 | 50 each |
+
+The [driver](run.py) selects the policy before sending the PUT. After
+a refusal it must see an empty 400, then use a new connection to GET
+the same key. That response must be an empty 404. Both require a complete
+response head, a single `Connection: close`, zero Content-Length,
+no Transfer-Encoding or trailer signal, and EOF. The lookup counts as
+part of the refusal case. It checks visibility after refusal and cannot
+tell whether a handler ran. The 34 successful cases on each project
+store include 28 trailer matches and six absences.
+
+### What changed since the first replay?
+
+The old 201 expectation failed on C# and Blood. [The six-store run](https://github.com/davidfowl/wirelab/tree/a602ed34/comparison/boundary)
+completed 510 cases and stopped at the missing native Rattle binary.
+Reviewer `replay151` reproduced the 35 C# outcomes and successfully
+wrote the rejected key with a fixed-length PUT. Dropping the final blank
+line on either the 400 or the 404 passed that earlier check. The
+buffered reader now requires both terminators. The separate successful
+GET check still stops at the declared payload and can miss extra bytes.
+
+The [four policy tests](test_store_policy.py) cover the expected status,
+key, connection use and exact empty responses. Reviewer `independent_wave`
+replayed 245 synthetic cases and checked that forcing one policy on
+every engine or skipping checks for EOF, length, close or unwanted
+fields failed. A second live run on the same binaries produced identical
+output. Neither run included the optional client replay.
+
+### What did we run?
+
+We used ASP.NET Core 11.0.1, Go 1.27.5, Node 24.22.3 and nginx
+[1.31.12](https://github.com/nginx/nginx/tree/52f869bc2629281372a8cf5756881d467afec23b).
+The project stores used .NET SDK 11.0.101 in Release, Blood 0.0.19
+and native Rattle 3237c149. The [store sources](https://github.com/davidfowl/wirelab/tree/9e15a007/src)
+were unchanged. For Rattle, `native_build` replayed the audited Bazel
+actions from 828041bc with the identical Rattle source tree. The public
+library and store were rebuilt with the cached standard library and
+eight unchanged components. The executable matched its verdict byte for
+byte (SHA-256 `ab0f197fa6388fde31631184716a977e25046464f218bcd6a5331db94447e4d5`).
+A clean toolchain rebuild remains separate. The host denied network
+namespaces, so both runs used the port locks on loopback in sequence.
+
+Each store passed 16 [Lean histories](histories.py) and four [TLC
+offer pairs](../../tla/offers.py). Lean 4.19 rejected keeping the old
+value after replacement. TLC visited 1,008 states in the ordinary model.
+Reusing the first offer passed with the per-request invariant removed
+and failed with it enabled. These checks cover serial replacement and
+two-request trailer negotiation. The extension refusal is checked
+directly on the wire. No timing or release claim follows.
+
+## Historical seven-server result
+
+[The earlier comparison](https://github.com/davidfowl/wirelab/blob/9a78c6f7/comparison/boundary/README.md) recorded **595 live cases** across seven servers. Each passed 85 cases covering 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines, four trailer offer pairs, one multi-name declaration pipeline and 16 eight-request histories. The storage tests use PUT and GET on a new URL. We check response order, framing and **which version of the bytes** comes back.
 
 The [CPU and memory comparison](../../bench/LIBRARY.md) measures the same applications serving the repeated Link fields.
 
 ## What we observed
 
-The table isolates the first 35 cases. They check whether an application can distinguish an actual trailer from a similarly named initial field or an announcement.
+The table isolates the first 35 cases in that historical run. They check whether an application can distinguish an actual trailer from a similarly named initial field or an announcement.
 
 | HTTP engine | Application used | Correct payload and successor | Trailer signal from the handler |
 | --- | --- | ---: | --- |
@@ -28,19 +93,19 @@ Six handlers checked for an `X-Note` trailer with the exact value `end` **after 
 
 ## What went over the wire
 
-Each of these 35 cases uses a fresh TCP connection and two HTTP/1.1 exchanges. The [driver](run.py) waits for the first response before sending GET. It has no connection pool or reconnect logic.
+Each successful storage case uses a fresh TCP connection and two HTTP/1.1 exchanges. The [driver](run.py) waits for the first response before sending GET. It never retries a failed exchange.
 
 | Body encoding | Cases | Why include it? |
 | --- | ---: | --- |
 | `Content-Length: 3` | 1 | Establish the expected content without chunk framing. |
 | Two chunks containing `a` and `\r\n` | 1 | The entire second chunk looks like a delimiter. |
-| One chunk with a valid `;id=1` extension | 1 | Metadata must stay out of the content. |
+| One chunk with a valid `;id=1` extension | 1 | Metadata must stay out of the content. [Our servers answer 400](../../spec/NOT-SUPPORTED.md), close and store nothing. |
 | [The guide's 25 bytes](../../spec/README.md#follow-the-bytes), with `Trailer: X-Note` declared | 26 | Put the write boundary at each possible position, including before and after the body. |
 | [Header and trailer controls](../../tests/library/boundaries.py) | 6 | Two matches and four nonmatches isolate the section, name and value. |
 
 The most revealing pair swaps `end` and `begin` between a header and a trailer with the same name. The payload and next response stay identical. Only the trailer should determine the signal. The [six examples](../../spec/TRAILERS.md#what-the-handler-sees) explain why the original Blood reader missed a match.
 
-Each server must return 201 for PUT, then 200 with exactly the three content bytes for GET. Earlier runs used a POST echo for the project libraries. [The echo tests](../../tests/library/boundaries.py) still check truncated input and immediate reuse separately.
+For every successful storage case the server must return 201 for PUT, then 200 with exactly the three content bytes for GET. Earlier runs used a POST echo for the project libraries. [The echo tests](../../tests/library/boundaries.py) still check truncated input and immediate reuse separately.
 
 These observations concern valid requests in a local configuration. They say nothing about the relative speed, security, handling of malformed input or production capacity of these servers. Two writes can become one TCP read.
 
@@ -247,10 +312,11 @@ bash comparison/boundary/build-nginx.sh comparison/sources/nginx "$out/nginx"
 python comparison/boundary/run.py --go-origin "$out/origin" --nginx "$out/nginx/objs/nginx"
 ```
 
-The command above runs 65 cases per production engine. For all 595 cases, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains). The [TLA+ model](../../tla#can-the-second-get-inherit-the-first-offer) requires Java and the pinned TLC jar. The first Python command below provisions the jar and checks the base models.
+The command above runs 65 cases per production engine. For the recorded versions use Go 1.27.5, Node 24.22.3 and .NET SDK 11.0.101. For all 595 cases, keep the same shell and use the [project toolchains](../../docs/guide.md#toolchains). The [TLA+ model](../../tla#can-the-second-get-inherit-the-first-offer) requires Java and the pinned TLC jar. The first Python command below provisions the jar and checks the base models.
 
 ```sh
 source env.sh
+python -m unittest comparison.boundary.test_store_policy
 python tla/check.py
 dotnet build comparison/boundary/csharp -c Release
 (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)

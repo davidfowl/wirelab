@@ -65,7 +65,7 @@ python evidence/check-rattle-read.py
 
 Both drivers accept an existing Bazel execution root as their first argument. The default follows `src/rattle/bazel-out`. Replay regenerates the Lean input from saved binaries. It skips the build and cannot establish their origin. The last command runs a [separate instrumented experiment](../tests/library/rattle/README.md). The original passed 45 schedules. The stale version failed 22, including four where the replies alone hid the error.
 
-Two rebuilds with existing dependencies produced the same binaries from [these server sources](https://github.com/davidfowl/http11/tree/81e37f5/src/rattle). [Clean bootstrap](https://github.com/davidfowl/http11/issues/13) remains separate.
+Two rebuilds with existing dependencies produced the same binaries from [these server sources](https://github.com/davidfowl/wirelab/tree/81e37f5/src/rattle). [Clean bootstrap](https://github.com/davidfowl/wirelab/issues/14) remains separate.
 
 | Artifact | SHA-256 |
 |---|---|
@@ -76,9 +76,9 @@ Two rebuilds with existing dependencies produced the same binaries from [these s
 ## What changed with exchange reporting?
 
 Using the same pinned compiler and unchanged native dependencies, we replayed
-the audited actions for [the server with counters](https://github.com/davidfowl/http11/tree/c58b102/src/rattle)
+the audited actions for [the server with counters](https://github.com/davidfowl/wirelab/tree/a1e9263/src/rattle)
 and changed only the post-read test in the second build. Each published file
-matched its verdict. The [updated inspector](https://github.com/davidfowl/http11/blob/1438ea2/verification/refill.py)
+matched its verdict. The [updated inspector](https://github.com/davidfowl/wirelab/blob/12f3ce7/verification/refill.py)
 also replayed the older pair above. Each reader in each build still produced
 eight symbolic paths and two distinct traces. Lean accepted the original and
 found a path permitting late publication in each altered reader. The compiler
@@ -91,7 +91,7 @@ so the inspector recognizes two precise flag updates.
 | Same sources with stale guard | `fc6da0eea64d816fee5f550d72f3dea25b2583e13e24bff4359019d8c91d1e2a` |
 
 A second build of the original was byte-identical. After merging the
-[oversized chunk decision](https://github.com/davidfowl/http11/tree/2104a98/src/rattle),
+[oversized chunk decision](https://github.com/davidfowl/wirelab/tree/3b00d15/src/rattle),
 we checked both readers again in the new `hello` verdict
 (`23b1b115e16051d2f1fbf7443fe19e23d219bfc23e4177911e6c98c62631c7f1`).
 The negative control for this replay was the saved stale build above.
@@ -106,7 +106,7 @@ second read and dispatch another request.
 
 [The listener inspector](../verification/head_refill.py) starts at each
 outcome adapter callback and follows direct calls back to its worker.
-The buffered and streaming sessions in [8d14aa5](https://github.com/davidfowl/http11/tree/8d14aa5/src/rattle)
+The buffered and streaming sessions in [a5a258c](https://github.com/davidfowl/wirelab/tree/a5a258c/src/rattle)
 both reached the same socket reader. The two request-line calls, including
 the optional read after one empty line, use the same phase. The inspector
 checks the compiled result guard between the idle wait and the line parser.
@@ -133,9 +133,9 @@ dependencies. The new handler SHA-256 was
 
 ## Can a short receive extend the head deadline?
 
-[Issue #131](https://github.com/davidfowl/http11/issues/131) changes the first socket timeout for long waits. The first receive is capped at 100 ms. The head deadline stays where it was. The [Lean model](../lean/IdlePoll.lean) checks that any finite number of retries spends the original budget, given correct classification of errors and accurate elapsed times.
+[Issue #131](https://github.com/davidfowl/wirelab/issues/131) changes the first socket timeout for long waits. The first receive is capped at 100 ms. The head deadline stays where it was. The [Lean model](../lean/IdlePoll.lean) checks that any finite number of retries spends the original budget, given correct classification of errors and accurate elapsed times.
 
-At [02609af](https://github.com/davidfowl/http11/commit/02609af), the caller can reach the same refill directly or through a readiness callback. The inspector checks the compiled cutoff, the guard before polling, the successful return, the timeout and error exits, and the clearing of the probe flag on retry. It cannot identify the indirect callee. [Live observations](../tests/library/IDLE-FIN.md#one-short-receive-before-poll) exercise that path separately.
+At [f2028de](https://github.com/davidfowl/wirelab/commit/f2028de), the caller can reach the same refill directly or through a readiness callback. The inspector checks the compiled cutoff, the guard before polling, the successful return, the timeout and error exits, and the clearing of the probe flag on retry. It cannot identify the indirect callee. [Live observations](../tests/library/IDLE-FIN.md#one-short-receive-before-poll) exercise that path separately.
 
 The compiled phase uses byte 42 for the probe flag and moves the error to 43. The refill checker forbids stores to the flag on this layout. It recognizes the compiler's two forms of the timeout minimum, a call in the generic reader and a conditional move in the socket reader. Neither result can stand in for a clock sample. Both modes of the native handler at `4259cee002431a51` reached one socket reader. Its twelve paths still produced only the two expected traces.
 

@@ -1,6 +1,6 @@
 # Which part of the contract would have mattered?
 
-[Regression tests and proofs by CVE](CVE-TESTS.md) · [GitHub tracking issue](https://github.com/davidfowl/http11/issues/7)
+[Regression tests and proofs by CVE](CVE-TESTS.md) · [GitHub tracking issue](https://github.com/davidfowl/wirelab/issues/7)
 
 Twelve identifiers came from the earlier discussion before screening. Two additional cases came from the byte-range study and exposed a gap in the original vocabulary. The [handoff screen](SWITCHES.md) contributed two more. Three Node.js timeout records and one more line-ending record brought the total to twenty. The [interim response study](INTERIM.md) adds four. The RFC references use today's HTTP/1.1 rules as a design baseline. They do not assert what an older version of a product was required to implement when it shipped.
 

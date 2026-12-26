@@ -1,0 +1,51 @@
+// Separate observer assembly referenced only by fault-injection builds.
+public static class Hooks
+{
+    public static readonly List<Task> Tasks = [];
+    public static int Attempts;
+    public static CancellationToken Cleanup;
+    public static Exception Failure { get; private set; } = new InvalidOperationException();
+    static string kind = "none";
+    static int index;
+    static CancellationTokenSource? cancel;
+    static bool inject;
+    static int held = -1;
+    static TaskCompletionSource waiting = new();
+    static TaskCompletionSource release = new();
+
+    public static void Hold(int slot)
+    {
+        held = slot;
+        waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    public static Task BeforeExit(int slot)
+    {
+        if (slot != held) return Task.CompletedTask;
+        waiting.SetResult();
+        return release.Task;
+    }
+
+    public static Task Waiting => waiting.Task;
+    public static void Release() => release.SetResult();
+
+    public static void Reset(string point, int slot, CancellationTokenSource? stop = null, bool fail = true)
+    {
+        Tasks.Clear();
+        held = -1;
+        Attempts = 0;
+        Failure = new InvalidOperationException($"injected {point} {slot}");
+        kind = point;
+        index = slot;
+        cancel = stop;
+        inject = fail;
+    }
+
+    public static void Fail(string point, int slot)
+    {
+        if (point != kind || slot != index) return;
+        cancel?.Cancel();
+        if (inject) throw Failure;
+    }
+}

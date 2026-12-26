@@ -18,6 +18,20 @@ priv struct InputCursor {
     complete: bool = false,
     error: u16 = 0,
     scratch: std.bytes.Bytes = std.bytes.Bytes.new(),
+    // #101. Content received and the nanoseconds it has earned on top of
+    // the caller's deadline. A rate of zero earns nothing.
+    received: u64 = 0,
+    earned: u64 = 0,
+    rate: u64 = BODY_RATE_BYTES,
+}
+
+// #101. A body earns one second for every `rate` bytes of content, so an
+// honest slow upload can finish and a trickle gains nothing. Returns the
+// nanoseconds that `take` more bytes earn after `received`. A declared
+// length, chunk framing and trailers earn nothing.
+priv fn earned_time(received: u64, take: u64, rate: u64) -> u64 {
+    if rate == 0 { return 0 }
+    ((received + take) / rate - received / rate) * 1000000000
 }
 
 // A read can start in time and succeed too late. Check again before its
@@ -56,9 +70,11 @@ priv fn request_close(closing: bool, complete: bool) -> bool {
 }
 
 priv fn read_part(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut cursor: InputCursor,
-    mut into: std.bytes.Bytes, action: BodyRead, until: u64) -> BodyStep needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    mut into: std.bytes.Bytes, action: BodyRead, base: u64) -> BodyStep needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     if cursor.error != 0 { return .Failed }
     if cursor.complete { return .End([]) }
+    // The caller's deadline plus the time this body has earned so far.
+    let until = base + cursor.earned
     // Leave the failure latched on interruption or malformed input.
     cursor.error = 400
     let limit = match action { .Read(n) => n, .Drain => IO_BLOCK_BYTES }
@@ -78,7 +94,7 @@ priv fn read_part(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut cursor: InputCur
             if !plain_size(cursor.scratch.view_of()) { return .Failed }
             if n == 0 {
                 // Never expose fields from a partial trailer section.
-                let tail = Incoming { capture: true, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+                let tail = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
                 cursor.error = fields(Buffered { protocol: "" }, peer, mut rx, mut tail, true, until, .None)?
                 if cursor.error != 0 { return .Failed }
                 cursor.error = 400
@@ -99,6 +115,11 @@ priv fn read_part(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut cursor: InputCur
         if action is .Read(_) { into.push_bytes(rx.view_range(0, take)) }
         rx.consume(take)
         cursor.left -= take
+        // These bytes passed the clock check above, so they arrived in time.
+        let gain = earned_time(cursor.received, take, cursor.rate)
+        cursor.received += take
+        cursor.earned += gain
+        until += gain
         if action is .Read(_) {
             cursor.complete = !cursor.chunked && cursor.left == 0
             cursor.error = 0
@@ -108,15 +129,22 @@ priv fn read_part(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut cursor: InputCur
 }
 
 priv fn handle_input<H: ?Discard + Handler>(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming,
-    app: H, mut res: Response, mut cursor: InputCursor, mut exchange: Exchange) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    app: H, selection: Option<HeaderSelection>, mut res: Response, mut cursor: InputCursor, mut exchange: Exchange) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let length: Option<u64> = if req.chunked { .None } else { .Some(req.length) }
     let until = exchange.until
-    Handler.handle_stream(app, req.request, mut res, length, |mut data: std.bytes.Bytes, action: BodyRead| -> BodyStep {
+    Handler.handle_stream_selected(app, req.request, selection, mut res, length, |mut data: std.bytes.Bytes, action: BodyRead| -> BodyStep {
         match (try read_part(peer, mut rx, mut cursor, mut data, action, until)) {
             .Ok(step) => step,
-            .Err(error) => { if transport_error(error, until) { exchange.broken = true }; .Failed },
+            .Err(error) => { if transport_error(error, until + cursor.earned) { exchange.broken = true }; .Failed },
         }
     })
+    // The handler has returned. Keep the time its reads earned in the
+    // exchange deadline. A duplex reply reads on under that deadline and
+    // earns no more (#101).
+    until += cursor.earned
+    exchange.until = until
+    cursor.earned = 0
+    cursor.rate = 0
     if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
     if !res.duplex_mode { req.close = request_close(req.close, cursor.complete) }
     cursor.error

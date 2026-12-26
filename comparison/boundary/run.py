@@ -42,10 +42,16 @@ def read(peer):
         return reply.status, reply.read(), reply.getheader(MARKER)
 
 
-def check_origin(engine, port, index, fields, first, last, expect_note):
-    # Only issue GET after reading the PUT response. One socket, no automatic retries.
+def check_origin(engine, port, index, case, fields, first, last, expect_note):
+    # RFC 9112 §7.1.1 allows this extension. Project request policy is
+    # narrower. Choose the expected outcome before reading any response.
+    refused = engine in LIBRARIES and case == "extension"
+    address = ("127.0.0.1", port)
     item = f"/item{index} HTTP/1.1\r\nHost: example.org\r\n".encode("ascii")
-    with socket.create_connection(("127.0.0.1", port), TIMEOUT) as peer:
+    if refused:
+        check_refused(address, item, fields, first + last)
+        return False
+    with socket.create_connection(address, TIMEOUT) as peer:
         peer.sendall(b"PUT " + item + fields + b"\r\n" + first)
         if last:
             peer.sendall(last)
@@ -57,6 +63,19 @@ def check_origin(engine, port, index, fields, first, last, expect_note):
         peer.sendall(b"GET " + item + b"Connection: close\r\n\r\n")
         result = read(peer)[:2]
         assert result == (200, PAYLOAD), result
+        return True
+
+
+def check_refused(address, item, fields, body):
+    # Our servers refuse every chunk extension and must not store the body. See spec/NOT-SUPPORTED.md.
+    for method, framing, content, status in ((b"PUT ", fields, body, 400), (b"GET ", b"Connection: close\r\n", b"", 404)):
+        with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
+            peer.sendall(method + item + framing + b"\r\n" + content)
+            fields_out = read_head(reader, status)
+            assert fields_out.get_all("Connection") == ["close"], fields_out.items()
+            assert fields_out.get_all("Content-Length") == ["0"], fields_out.items()
+            assert "Transfer-Encoding" not in fields_out and MARKER not in fields_out
+            assert reader.read(1) == b"", f"expected EOF after {status}"
 
 
 def read_head(reader, status, *, last_field=None):
@@ -64,8 +83,8 @@ def read_head(reader, status, *, last_field=None):
     # would silently skip 100, which is one of the observations here.
     line = reader.readline()
     assert line.startswith(b"HTTP/1.1 %d " % status) and line.endswith(b"\r\n"), line
-    if last_field is None:
-        return http.client.parse_headers(reader)
+    # parse_headers also accepts EOF. Require the terminating empty line
+    # even on a response immediately followed by connection close.
     raw = []
     while True:
         field = reader.readline()
@@ -73,7 +92,8 @@ def read_head(reader, status, *, last_field=None):
         raw.append(field)
         if field == b"\r\n":
             break
-    assert raw[-2:] == [last_field, b"\r\n"], raw
+    if last_field is not None:
+        assert raw[-2:] == [last_field, b"\r\n"], raw
     return http.client.parse_headers(io.BytesIO(b"".join(raw)))
 
 
@@ -420,9 +440,10 @@ def main():
         for engine, command in commands.items():
             port = PORTS[engine]
             with server(command, port):
+                stored = 0
                 for index, (case, *parts) in enumerate(cases):
                     try:
-                        check_origin(engine, port, index, *parts)
+                        stored += check_origin(engine, port, index, case, *parts)
                     except Exception as error:
                         raise RuntimeError(f"{engine} failed {case}") from error
                 check_pipeline(engine, port)
@@ -448,7 +469,12 @@ def main():
                 replay_fields(engine, links, TIMEOUT)
                 replay_sections(engine, sections, TIMEOUT)
             note = "trailer unobserved" if engine == "nginx" else "trailer presence and absence checked"
-            print(engine, len(cases), "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
+            if engine in LIBRARIES:
+                assert stored == len(cases) - 1
+                print(engine, "1 extension PUT 400 then EOF, fresh GET 404", flush=True)
+            else:
+                assert stored == len(cases)
+            print(engine, stored, "PUT 201 then GET 200 with exact three bytes,", note, flush=True)
 
 
 if __name__ == "__main__":

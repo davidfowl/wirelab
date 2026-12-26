@@ -21,6 +21,14 @@ def prepare(work):
         file = sources / name
         imports = "".join(f"using {alias} = Simulation.{TYPES[alias]};\n" for alias in aliases)
         file.write_text(imports + file.read_text())
+    # Workers leave the startup gate in scheduler order. Let the scripted
+    # transport record which one received each peer for idle tie breaks.
+    server = sources / "Server.cs"
+    original = server.read_text()
+    call = "listener.AcceptAsync(accepting)"
+    if original.count(call) != 1:
+        raise ValueError("expected one listener accept")
+    server.write_text(original.replace(call, "listener.AcceptAsync(index, accepting)"))
     app = sources / "Http11"
     for name in ("ManualClock", "ScriptedStream", "ScheduleContext"):
         shutil.copy(ROOT / "tests/library/csharp" / f"{name}.cs", app)
@@ -70,9 +78,9 @@ CONTROLS = (
     ("IdleSlots.cs", "if (Peer?.Available > 0) return false;", "", "retired peer with readable input"),
     ("IdleSlots.cs", "if (slots[oldest[i].Index].Close(oldest[i].Since)) count--;",
      "{ slots[oldest[i].Index].Close(oldest[i].Since); count--; }", "readable candidate blocked idle peer"),
-    ("IdleSlots.cs", "continuation = (oldest[^1], cutoff);", "continuation = null;",
+    ("IdleSlots.cs", "if (eligible > MaxBatch) continuation = (oldest[^1], cutoff);", "",
      "readable batch stranded waiter at 33 slots"),
-    ("IdleSlots.cs", "long cutoff = page?.Cutoff ?? latest;", "long cutoff = latest;",
+    ("IdleSlots.cs", "long cutoff = Math.Min(page?.Cutoff ?? latest, latest);", "long cutoff = latest;",
      "fresh wait entered an unfinished sweep"),
     ("IdleSlots.cs", "int budget = Math.Clamp(eligible / 8, 1, MaxBatch);",
      "int budget = page.HasValue ? MaxBatch : Math.Clamp(eligible / 8, 1, MaxBatch);",
@@ -90,6 +98,19 @@ CONTROLS = (
     ("IdleSlots.cs", RELEASE, release_order(VACANCY, CLEAR), None),
     ("IdleSlots.cs", RELEASE, release_order(CLEAR, VACANCY),
      "repeated selection during release: 15 retired, expected 1"),
+    # #264. The rules for a last reply on a full listener.
+    ("IdleSlots.cs", "if (now - slot.Admitted < IntervalMs) return false;", "", "announced before an interval of service"),
+    ("IdleSlots.cs", "if (!HasWaiter() || slot.Peer?.Available > 0", "if (slot.Peer?.Available > 0", "announced with nobody waiting"),
+    ("IdleSlots.cs", "slot.Peer?.Available > 0 || !TryClaim(now)", "!TryClaim(now)", "announced over queued input"),
+    ("Server.cs", "pos == end && idleSlot", "idleSlot", "announced over buffered input"),
+    ("IdleSlots.cs", "(held == Free || now - held >= IntervalMs)", "(held == Free || now - held >= 0)", "two announcements for one waiter"),
+    ("IdleSlots.cs", "(held == Free || now - held >= IntervalMs)", "(held == Free)", "stuck reply held the claim"),
+    ("IdleSlots.cs", "Interlocked.CompareExchange(ref claim, Free, slot.Claim);", "", "claim survived its slot"),
+    ("IdleSlots.cs", "Interlocked.CompareExchange(ref claim, Free, now);", "", "an empty sweep kept the claim"),
+    ("IdleSlots.cs", "? QuietMs : IntervalMs", "? IntervalMs : IntervalMs", "while replies made room"),
+    ("IdleSlots.cs", "? QuietMs : IntervalMs", "? 10 * QuietMs : IntervalMs", "a silent peer kept its slot for over a second"),
+    # Keep the LastReply call and remove just the resulting announcement.
+    ("Server.cs", "head = head with { Close = true };", "{ }", "wrong announcement on the second GET"),
     ("Server.cs", "deadline.CancelAfter(settings.ShutdownTimeout);",
      "deadline.CancelAfter(settings.ShutdownTimeout + TimeSpan.FromMilliseconds(1));",
      "shutdown deadline missed"),

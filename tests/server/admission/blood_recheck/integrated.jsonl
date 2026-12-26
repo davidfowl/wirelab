@@ -1,0 +1,11 @@
+{"old": false, "short": false, "sha256": "e77ccefe218372dd39ae18e8f2ff90c3625455361d6f0cafb5ffdf5490512da5"}
+{"old": false, "count": 0, "late": false, "result": "EOF", "received": null, "idle_ns": 100247177, "selection_ns": 100156861, "waiter_ns": 100727299}
+{"old": false, "count": 1, "late": false, "result": "200", "received": 1, "idle_ns": 100266335, "selection_ns": 94427679, "waiter_ns": 136356339}
+{"old": false, "count": 37, "late": false, "result": "200", "received": 37, "idle_ns": 107338263, "selection_ns": 107268508, "waiter_ns": 108275142}
+{"old": false, "count": 37, "late": true, "result": "reset", "received": null, "idle_ns": 107778008, "selection_ns": 111268618, "waiter_ns": 126699525}
+{"old": true, "short": false, "sha256": "848b8807654b4174c58da393af67a1e685532e3dfe1538df951441d7aa20306e"}
+{"old": true, "count": 0, "late": false, "result": "EOF", "received": null, "idle_ns": 100261267, "selection_ns": 100057055, "waiter_ns": 100708987}
+{"old": true, "count": 1, "late": false, "result": "reset", "received": null, "idle_ns": 100277561, "selection_ns": 100237980, "waiter_ns": 100762129}
+{"old": true, "count": 37, "late": false, "result": "reset", "received": null, "idle_ns": 100254912, "selection_ns": 99532441, "waiter_ns": 101061402}
+{"old": false, "short": true, "sha256": "9f9de5342a8166927db01989b9700a9810b06a63cdd07a627d5acd7166da8301"}
+{"old": false, "count": 37, "late": false, "result": "200", "received": 1, "idle_ns": 100217819, "selection_ns": 99925614, "waiter_ns": 101147725}

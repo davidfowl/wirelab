@@ -1,0 +1,29 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1146,5 +1146,5 @@
+             let mut trailers = Vec::new();
+             if buffer {
+-                if !input.collect_into(&mut body, &mut trailers) {
++                if !input.collect_into(&mut body, &mut trailers, bytes) {
+                     if let Some(failure) = input.read_failure() {
+                         exchange.outcome = failure;
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -90,5 +90,15 @@
+-    pub(super) fn collect_into(&mut self, body: &mut Vec<u8>, trailers: &mut Fields) -> bool {
++    pub(super) fn collect_into(&mut self, body: &mut Vec<u8>, trailers: &mut Fields,
++                               charged: usize) -> bool {
++        // #257. Admission charged the known length or the chunked limit.
++        // RFC 9112 §7.1 permits a zero chunk as the first and last chunk.
++        // Only the first positive decoded slice requests storage.
++        let mut pending = Some(charged);
+         while !self.is_complete() {
+-            if self.step(usize::MAX, |part| body.extend_from_slice(part)).is_err() { return false; }
++            if self.step(usize::MAX, |part| {
++                if let Some(size) = pending.take() {
++                    *body = Vec::with_capacity(size);
++                }
++                body.extend_from_slice(part);
++            }).is_err() { return false; }
+         }
+         if let Some(fields) = &mut self.trailers { std::mem::swap(fields, trailers); }

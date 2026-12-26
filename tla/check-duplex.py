@@ -14,14 +14,14 @@ for fault,expect in [('none','No error has been found'),('serial','Deadlock reac
         cfg=(root/'Duplex.cfg').read_text().replace('"none"',f'"{fault}"')
         (work/'Duplex.cfg').write_text(cfg)
         print('Model source Duplex',hashlib.sha256(model.read_bytes()).hexdigest(),cfg,flush=True)
-        p=subprocess.run(['java','-Xmx256m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
+        p=subprocess.run(['java',f'-Djava.io.tmpdir={tmp}','-Xmx256m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
                           '-dump','paths','-workers','1','-seed','1','Duplex'],cwd=tmp,
                          stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=90)
         print(p.stdout,flush=True)
         if expect not in p.stdout or (p.returncode==0)!=(fault=='none'):
             raise ValueError(fault)
         if fault=='none':
-            flags=['java','-Xmx256m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
+            flags=['java',f'-Djava.io.tmpdir={work}','-Xmx256m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
                    '-dump','dot','trial','-workers','1','-seed','1','Duplex']
             subprocess.run(flags,cwd=work,check=True,timeout=90,stdout=subprocess.PIPE)
             check(work,root.parent/'lean/Duplex.lean')

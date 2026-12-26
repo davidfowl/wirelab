@@ -12,10 +12,10 @@ ROOT = Path(__file__).resolve().parents[3]
 STORE = Path("comparison/boundary/csharp")
 LIBRARY = Path("src/csharp/Http11")
 BIN = Path("bin/Release/net11.0")
-REVISION = "7331e8afd9a9faf020977e3ebae7fc5aa6798b02"
+REVISION = "8ef1c4aa0f99273f19c79beb756b446330cac6e3"
 LIBRARIES = {
-    "before": "a506c3fa90d9da128d8c1e2be594793c60313039",
-    "after": "23b5ceb2446efc3f265bd28923819e21d7a978f4",
+    "before": "b80abd67a8d256ab49adcc26fba92c28e0aee05a",
+    "after": "3fddb2856693638b6ca01138862d07c31d555574",
 }
 COMMON = ("Store.dll", "Store.deps.json", "Store.runtimeconfig.json")
 

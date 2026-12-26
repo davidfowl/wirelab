@@ -3,20 +3,17 @@ namespace wire
 @derive(Copy, std.Eq)
 priv enum Route { Trace, Options, Connect, Upgrade, Download, Echo, Live, Health, Head, Authority, NoContent, Missing, Reset }
 
+// The parser visits one direction per message. Reuse the ordered header
+// vector for client replies. Header-only consumers keep their own body path.
+@derive(Copy, std.Eq)
+priv enum Capture { None, Headers, Message }
+
 priv struct Incoming {
-    capture: bool = false,
-    collect_reply: bool = false,
-    reply_headers: Vec<Field> = [],
+    capture: Capture = .None,
     request: Request = Request {},
     max_body: u64 = MAX_BODY_BYTES,
     route: Route = .Missing,
     returned: ReturnedRange = ReturnedRange {},
-    ranges: Ranges = Ranges {},
-    ims: DateField = DateField {},
-    ius: DateField = DateField {},
-    required: Tags = Tags {},
-    excluded: Tags = Tags {},
-    bad_tags: bool = false,
     resource: u64 = 0,
     routing: u16 = 0,
     head_only: bool = false,
@@ -53,26 +50,67 @@ priv fn same(d: [u8], s: str) -> bool { std.bytes.eq_ignore_ascii_case(d, 0, d.l
 
 // The listener supplies its resource policy. Specializing the parser for
 // the public handler keeps test routes out of consumer executables.
+@derive(Copy, std.Eq)
+priv enum FieldCapture { Skip, Value, Full }
+
 priv trait RequestPolicy {
     fn offer(policy: Self) -> view str;
+    fn select_path(mut _policy: Self, _req: Request) {}
+    fn keep(_policy: Self, _name: [u8]) -> FieldCapture { .Full }
     fn option(policy: Self, name: [u8], mut req: Incoming);
     fn target(policy: Self, method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16;
-    fn header(policy: Self, name: [u8], value: [u8], mut req: Incoming);
+    fn header(mut policy: Self, name: [u8], value: [u8], mut req: Incoming);
 }
 
-@derive(Copy)
-priv struct Buffered { protocol: view str }
+priv struct Buffered {
+    protocol: view str,
+    selection: Option<HeaderSelection> = .None,
+}
 
 impl RequestPolicy for Buffered {
     fn offer(policy: Self) -> view str { policy.protocol }
+    fn select_path(mut policy: Self, req: Request) {
+        if policy.selection is .Some(key) && key.endpoints is .Some(table) {
+            let path = projected_path(req)
+            for i in 0..table.plans.len() {
+                let plan: view EndpointPlan = table.plans[i]
+                if std.bytes.eq(req.method.view_of(), plan.method) && std.bytes.eq(path, plan.path) {
+                    policy.selection = .Some(HeaderSelection { name: plan.name, endpoints: .Some(table), matched: .Some(plan) })
+                    return
+                }
+            }
+        }
+        if policy.selection is .Some(plan) && plan.paths is .Some(paths) && paths.len() != 0 {
+            let path = projected_path(req)
+            for i in 0..paths.len() {
+                if std.bytes.eq(path, paths[i].path) {
+                    policy.selection = .Some(HeaderSelection { name: paths[i].header })
+                    return
+                }
+            }
+        }
+    }
+    fn keep(policy: Self, name: [u8]) -> FieldCapture {
+        if policy.selection is .Some(key) {
+            if key.name.len != name.len || !same(name, key.name) { return .Skip }
+            // Keep Host recognizable to one_authority, including when the
+            // incoming value must be replaced by an absolute-form authority.
+            if same(name, "host") { return .Full }
+            return .Value
+        }
+        .Full
+    }
     fn option(_policy: Self, _name: [u8], mut _req: Incoming) {}
 
-    fn target(_policy: Self, _method: [u8], _raw: [u8], path: [u8], mut req: Incoming) -> u16 {
+    fn target(policy: Self, _method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16 {
+        // A projected handler can borrow the entire target if it equals
+        // the path. An absent absolute-form path still becomes "/".
+        if policy.selection is .Some(_) && path.len == raw.len { return 0 }
         if path.len == 0 { req.request.path.push_byte(47) } else { req.request.path.push_bytes(path) }
         0
     }
 
-    fn header(_policy: Self, _name: [u8], _value: [u8], mut _req: Incoming) {}
+    fn header(mut _policy: Self, _name: [u8], _value: [u8], mut _req: Incoming) {}
 }
 
 priv fn start_line<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming) -> u16 {
@@ -87,7 +125,7 @@ priv fn start_line<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming) -> u
     if j == d.len || j == i+1 { return 400 }
     let raw = d[i+1..j]
     let method = d[0..i]
-    if req.capture {
+    if req.capture == .Message {
         req.request.method.push_bytes(method)
         req.request.target.push_bytes(raw)
     }
@@ -126,11 +164,17 @@ priv fn field_name_byte(c: u8) -> u8 {
     if c >= 65 && c <= 90 { c+32 } else { c }
 }
 
-priv fn field(d: [u8], mut req: Incoming, trailer: bool) -> u16 {
-    parse_field(Buffered { protocol: "" }, d, mut req, trailer)
+// Both directions expose ordered, owned fields after the line scratch is reused.
+priv fn field_storage(name: [u8], value: [u8]) -> Field {
+    Field { name: std.bytes.Bytes.with_capacity(name.len), value: std.bytes.Bytes.with_capacity(value.len) }
 }
 
-priv fn parse_field<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming, trailer: bool) -> u16 {
+priv fn field(d: [u8], mut req: Incoming, trailer: bool) -> u16 {
+    let policy = Buffered { protocol: "" }
+    parse_field(mut policy, d, mut req, trailer)
+}
+
+priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming, trailer: bool) -> u16 {
     let i: u64 = 0
     while i < d.len && token(d[i]) { i += 1 }
     if i == 0 || i == d.len || d[i] != 58 { return 400 }
@@ -140,11 +184,15 @@ priv fn parse_field<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming, tra
     while lo < hi && whitespace(d[lo]) { lo += 1 }
     while hi > lo && whitespace(d[hi-1]) { hi -= 1 }
     let value = d[lo..hi]
-    if req.capture {
-        let f = Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
-        for c in name { f.name.push_byte(field_name_byte(c)) }
-        f.value.push_bytes(value)
-        if trailer { req.request.trailers.push(move f) } else { req.request.headers.push(move f) }
+    // Selection controls copying only. Validate every field as usual.
+    if req.capture == .Message {
+        let keep = if trailer { FieldCapture.Full } else { RequestPolicy.keep(policy, name) }
+        if keep != .Skip {
+            let f = field_storage(if keep == .Full { name } else { name[0..0] }, value)
+            if keep == .Full { for c in name { f.name.push_byte(field_name_byte(c)) } }
+            f.value.push_bytes(value)
+            if trailer { req.request.trailers.push(move f) } else { req.request.headers.push(move f) }
+        }
     }
     let length = same(name, "content-length")
     let connection = same(name, "connection")
@@ -154,7 +202,7 @@ priv fn parse_field<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming, tra
             || same(name, "te") || same(name, "trailer") || same(name, "upgrade") || same(name, "expect")
             || same(name, "authorization") || same(name, "proxy-authorization")
             || same(name, "content-type") || same(name, "content-encoding") { return 400 }
-        if req.capture { return 0 }
+        if req.capture == .Message { return 0 }
         for c in name {
             req.trailers.push_byte(field_name_byte(c))
         }
@@ -163,7 +211,7 @@ priv fn parse_field<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming, tra
         req.trailers.push_str("\r\n")
         return 0
     }
-    RequestPolicy.header(policy, name, value, mut req)
+    RequestPolicy.header(mut policy, name, value, mut req)
     if same(name, "host") {
         if req.seen_host || !valid_host(value, false) { return 400 }
         req.seen_host = true

@@ -32,6 +32,48 @@ The upload client in this schedule waits for the other response. A supervisor th
 
 [RFC 9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) governs persistence on one connection. [Section 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) governs teardown. Preserving an accept queue across a process change is an additional host policy. No HTTP rule returns an accepted socket to that queue. A successful accept can race a stop signal. The diagram excludes that race by occupying the only slot before the second client connects.
 
+## Preparing a borrowed C# listener
+
+[An accepted socket can lose its first GET](../bench/rollout/first_request/)
+even when the client finishes writing before the stop signal. The host
+can give that peer time to finish by separating two decisions. This is
+an opt-in deployment policy for buffered and streaming handlers on a
+borrowed TCP listener. The ordinary overload still stops both together.
+
+| Phase | New accepts on A | New heads on A's existing sockets | What ends this phase |
+| --- | --- | --- | --- |
+| Serving | Yes | Yes | Prepare or stop |
+| Preparing | Cancel pending accepts. An accept racing cancellation can still belong to A. | Yes, subject to all ordinary limits | Actual stop, delivery of the preparation timeout, or the last worker exiting |
+| Draining | No | No | All workers exit or the single grace deadline cancels active work |
+
+The host owns the queue. It can start B when it is willing to let A and
+B overlap. Cancelling `stopAccepting` requests cancellation and arms
+a timer. It does not acknowledge that all racing accepts have settled.
+A successful accept transfers the peer to one generation permanently.
+For an exclusive transfer, wait for A to finish before lending the
+socket to B. Budget both generations' resources during overlap.
+
+The interval is between 1 and 2,147,483,647 milliseconds inclusive.
+The listener can finish early when no peer remains. If either signal
+was already cancelled at entry, the listener returns drained without
+accepting. A host can skip or interrupt preparation with `stopping`.
+That signal and preparation expiry start ordinary shutdown at most
+once. Neither a repeated signal nor a late timer can restart grace.
+A pipelined request whose head has yet to pass admission at actual
+stop cannot run. The clock starts at the server callback, so timer
+and cancellation delivery delays still matter. A host clock that throws
+while arming preparation triggers ordinary shutdown and reports the error
+to the caller of cancellation. The ordinary shutdown machinery still
+needs a functioning grace timer. No timer can preempt synchronous handlers.
+
+[The model](../tests/server/shutdown/handover/model/) checks both
+ownership and admission. The [live schedules](../tests/server/shutdown/handover/)
+hold A's first head incomplete until B has served a queued GET.
+A finite preparation interval cannot promise delivery of every first GET.
+[Blood #275](https://github.com/davidfowl/wirelab/issues/275) and
+[native Rattle #276](https://github.com/davidfowl/wirelab/issues/276)
+still use a single stop signal.
+
 ## How does the host pass a socket?
 
 On Linux the supervisor binds and listens once, sets nonblocking mode and passes one duplicate to each child. Duplicates share the file status flags and the accept queue. Closing one descriptor leaves the others open. Changing the shared socket's state can affect all of them.
@@ -58,17 +100,23 @@ A second control changes only how Rattle acquires its shutdown descriptor. The a
 
 In [TLA+](../tla/README.md#who-serves-the-queued-request-during-a-restart) a reset is terminal. Removing just `PreserveQueue` lets that same fault satisfy the other safety and progress checks. The bounded model also checks double admission, which a wire trace alone cannot exclude. Neither Lean nor Rattle currently proves the host descriptor lifecycle.
 
-A finite backlog can fill. Client deadlines can expire. Overlapping processes need capacity for both generations. These checks use loopback, cooperative workers and a surviving supervisor. A and B identify processes running development builds. The [separate cross-version trials](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) use 24 clients and a listener backport on the older build. Overload and supervisor failure remain open.
+A finite backlog can fill. Client deadlines can expire. Overlapping processes need capacity for both generations. These checks use loopback, cooperative workers and a surviving supervisor. A and B identify processes running development builds. The [separate cross-version trials](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) use 24 clients and a listener backport on the older build. Overload and failure during an active request remain open.
+
+## What if the supervisor exits between workers?
+
+A system that promises to preserve queued connections must keep a reference to the original listening socket across the gap and pass it to the replacement. Test that promise by reading replies on the original connections without retrying. A successful connection to the same address only establishes that the new worker can accept fresh work.
+
+In the [Linux experiment](../tests/library/activation/failover), a standby kept the socket through 32 supervisor exits. Both waiting clients got replies in each run. Closing the last copy reset both clients in all 32 controls. A fresh GET succeeded in every run. The [bounded model](../tla/activation_loss) shows why holding a copy also needs a progress condition. A standby that never hands it on leaves the clients waiting.
 
 ## What did the native run cover?
 
 The [Linux replay](../tests/library/README.md#preserving-the-accept-queue) ran C#, Blood and native Rattle with each of its two handler APIs. All 16 ordered pairs passed both schedules, with and without process overlap. In a separate run each adapter handed off 20 times with eight connections queued per gap. All 640 received replies on the original connections. Deliberately closing a queued peer failed the client check on every adapter.
 
-Both Rattle modes rejected a blocking listener, released an idle slot to a waiting client and preserved the queued GET when a stalled POST exceeded its 150 ms grace. The [first implementation](https://github.com/davidfowl/http11/commit/f591d22) also exposed a different error. With no connections and one nanosecond of grace it reported a timeout in nine of ten stops. The [fix](https://github.com/davidfowl/http11/commit/7e32914) reported ten clean drains using the same adapter, five per mode. These counts illustrate a scheduling race. A polling thread can still take time to join. [The deadline concerns the last occupied slot](SHUTDOWN.md), including a slot that retires late before the monitor wakes up.
+Both Rattle modes rejected a blocking listener, released an idle slot to a waiting client and preserved the queued GET when a stalled POST exceeded its 150 ms grace. The [first implementation](https://github.com/davidfowl/wirelab/commit/baf48c0) also exposed a different error. With no connections and one nanosecond of grace it reported a timeout in nine of ten stops. The [fix](https://github.com/davidfowl/wirelab/commit/9e4358f) reported ten clean drains using the same adapter, five per mode. These counts illustrate a scheduling race. A polling thread can still take time to join. [The deadline concerns the last occupied slot](SHUTDOWN.md), including a slot that retires late before the monitor wakes up.
 
 The native run replayed audited Bazel actions for the library and probes with unchanged dependency artifacts on Linux x86-64. The published activation executable matched its verdict byte for byte. This run reused the compiler and dependency build.
 
 | Executable | SHA-256 |
 |---|---|
-| Activation at 7e32914 | `72df1bb0ed0e80ea79ae72ee38c0e9435aaa726796f9144b39e67fac21fd7291` |
+| Activation at 9e4358f | `72df1bb0ed0e80ea79ae72ee38c0e9435aaa726796f9144b39e67fac21fd7291` |
 | Shared shutdown control built using the handler target | `175d73fde03f8aefed933af5dc6a658a696688edaeb453a4a1e4e0d080a5f303` |

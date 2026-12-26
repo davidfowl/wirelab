@@ -159,7 +159,7 @@ def store(state, operand, v):
     if isinstance(key, Address):
         if key.base == "phase":
             # timed_out, saw_byte, expired and read_error. The reader at 8
-            # and budget at [16, 40) must stay intact (#14).
+            # and budget at [16, 40) must stay intact (#13).
             require(width == 1 and key.offset in (0, 40, 41, state.error_offset), "Write aliases phase budget")
         elif key.base == "reader":
             require(width == 8 and key.offset in (32, 40), "Unexpected buffer write")

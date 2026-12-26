@@ -1,0 +1,166 @@
+diff --git a/src/blood/application.blood b/src/blood/application.blood
+index f355fab..947a1f9 100644
+--- a/src/blood/application.blood
++++ b/src/blood/application.blood
+@@ -272,12 +272,17 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
+ @derive(Copy)
+ pub struct SelectedValues {
+     priv fields: [Field],
++    priv line: SelectedLine = .Absent,
+     /// The declared spelling even when absent. None without a selection.
+     pub name: Option<view str> = .None,
+ }
+
+-pub fn SelectedValues.len(values: SelectedValues) -> u64 { values.fields.len }
++pub fn SelectedValues.len(values: SelectedValues) -> u64 {
++    if values.line is .Value(_) { return 1 }
++    values.fields.len
++}
+ pub fn SelectedValues.value(values: SelectedValues, i: u64) -> [u8] {
++    if i == 0 && values.line is .Value(value) { return value }
+     values.fields[i].value.view_of()
+ }
+
+@@ -287,7 +292,7 @@ pub enum SelectedLine { Absent, Value([u8]), Repeated }
+ /// Borrow one occurrence without a second name lookup. Optional and
+ /// Required endpoints reject repeats at admission, before body processing.
+ pub fn SelectedValues.single(values: SelectedValues) -> SelectedLine {
+-    if values.len() == 0 { return .Absent }
++    if values.fields.len == 0 { return values.line }
+     if values.len() == 1 { .Value(values.value(0)) } else { .Repeated }
+ }
+
+@@ -380,6 +385,19 @@ pub struct HeaderSelection {
+     priv paths: Option<view Vec<PathHeader>> = .None,
+     priv endpoints: Option<view EndpointTable> = .None,
+     priv matched: Option<view EndpointPlan> = .None,
++    priv slot: Option<view SingleSlot> = .None,
++}
++
++priv struct SingleSlot {
++    value: std.bytes.Bytes = std.bytes.Bytes.new(),
++    count: u8 = 0,
++}
++
++priv fn chosen_headers(selection: Option<HeaderSelection>, slot: SingleSlot) -> Option<HeaderSelection> {
++    if selection is .Some(key) && slot.count != 0 {
++        return .Some(HeaderSelection { name: key.name, endpoints: key.endpoints, matched: key.matched, slot: .Some(slot) })
++    }
++    selection
+ }
+
+ impl<H: ?Discard + ProjectedHandler> Handler for Projected<H> {
+@@ -398,10 +416,16 @@ impl<H: ?Discard + ProjectedHandler> Handler for Projected<H> {
+
+ priv fn projected_request(req: Request, selection: Option<HeaderSelection>) -> ProjectedRequest {
+     let name: Option<view str> = if selection is .Some(key) && key.name.len != 0 { .Some(key.name) } else { .None }
++    let line: SelectedLine = .Absent
++    if selection is .Some(key) && key.slot is .Some(slot) {
++        if slot.count > 1 { line = .Repeated }
++        else if same(key.name, "host") { line = .Value(req.authority.view_of()) }
++        else { line = .Value(slot.value.view_of()) }
++    }
+     ProjectedRequest {
+         method: req.method.view_of(), target: req.target.view_of(),
+         path: projected_path(req), authority: req.authority.view_of(),
+-        selected: SelectedValues { fields: req.headers.view_of(), name }, trailers: req.trailers.view_of(),
++        selected: SelectedValues { fields: req.headers.view_of(), name, line }, trailers: req.trailers.view_of(),
+         body: req.body.view_of(),
+     }
+ }
+@@ -541,7 +565,9 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
+             one_authority(mut req.request)
+         }
+         // Use the very same match for capture, body limits and dispatch.
+-        let chosen = policy.selection
++        // Keep the owner separate while the body reader mutates req.
++        let single = std.mem.replace<SingleSlot>(mut req.single, SingleSlot {})
++        let chosen = chosen_headers(policy.selection, single)
+         if status == 0 { status = admit_endpoint(chosen, mut req) }
+         let admitted = status == 0
+         defer { if admitted { release_endpoint(chosen) } }
+diff --git a/src/blood/endpoints.blood b/src/blood/endpoints.blood
+index 27686fc..5ad274f 100644
+--- a/src/blood/endpoints.blood
++++ b/src/blood/endpoints.blood
+@@ -137,7 +137,7 @@ priv fn admit_endpoint(selection: Option<HeaderSelection>, mut req: Incoming) ->
+     if plan.max_body_bytes < req.max_body { req.max_body = plan.max_body_bytes }
+     if req.length > req.max_body { return 413 }
+     if plan.multiplicity != .Repeated {
+-        let count = req.request.headers.len()
++        let count = if key.slot is .Some(slot) { slot.count } else { 0 }
+         if count > 1 || (count == 0 && plan.multiplicity == .Required) { return 400 }
+     }
+     if !try_request_slot(plan.slots) { return 503 }
+diff --git a/src/blood/representation_tests.blood b/src/blood/representation_tests.blood
+index bf63054..a622789 100644
+--- a/src/blood/representation_tests.blood
++++ b/src/blood/representation_tests.blood
+@@ -258,12 +258,17 @@ test "single field policy counts initial lines before acquiring permits" {
+             release_endpoint(policy.selection)
+         }
+         assert parse_field(mut policy, b"x-a:", mut req, false) == 0
+-        assert admit_endpoint(policy.selection, mut req) == 0
+-        release_endpoint(policy.selection)
+-        assert projected_request(req.request, policy.selection).selected.single() is .Value(value) && value.len == 0
++        let first = std.mem.replace<SingleSlot>(mut req.single, SingleSlot {})
++        let selected = chosen_headers(policy.selection, first)
++        assert admit_endpoint(selected, mut req) == 0
++        release_endpoint(selected)
++        assert projected_request(req.request, selected).selected.single() is .Value(value) && value.len == 0
++        req.single = move first
+         assert parse_field(mut policy, b"X-A: more", mut req, false) == 0
+-        assert admit_endpoint(policy.selection, mut req) == 400
+-        assert projected_request(req.request, policy.selection).selected.single() is .Repeated
++        let excess = std.mem.replace<SingleSlot>(mut req.single, SingleSlot {})
++        let repeated = chosen_headers(policy.selection, excess)
++        assert admit_endpoint(repeated, mut req) == 400
++        assert projected_request(req.request, repeated).selected.single() is .Repeated
+         assert app.table.slots.gate.available_permits() == 1
+         assert app.table.plans[0].slots.gate.available_permits() == 1
+     }
+diff --git a/src/blood/request.blood b/src/blood/request.blood
+index 45188d6..703e06f 100644
+--- a/src/blood/request.blood
++++ b/src/blood/request.blood
+@@ -11,6 +11,7 @@ priv enum Capture { None, Headers, Message }
+ priv struct Incoming {
+     capture: Capture = .None,
+     request: Request = Request {},
++    single: SingleSlot = SingleSlot {},
+     max_body: u64 = MAX_BODY_BYTES,
+     route: Route = .Missing,
+     returned: ReturnedRange = ReturnedRange {},
+@@ -51,7 +52,7 @@ priv fn same(d: [u8], s: str) -> bool { std.bytes.eq_ignore_ascii_case(d, 0, d.l
+ // The listener supplies its resource policy. Specializing the parser for
+ // the public handler keeps test routes out of consumer executables.
+ @derive(Copy, std.Eq)
+-priv enum FieldCapture { Skip, Value, Full }
++priv enum FieldCapture { Skip, Single, Value, Full }
+
+ priv trait RequestPolicy {
+     fn offer(policy: Self) -> view str;
+@@ -93,6 +94,7 @@ impl RequestPolicy for Buffered {
+     fn keep(policy: Self, name: [u8]) -> FieldCapture {
+         if policy.selection is .Some(key) {
+             if key.name.len != name.len || !same(name, key.name) { return .Skip }
++            if key.matched is .Some(plan) && plan.multiplicity != .Repeated { return .Single }
+             // Keep Host recognizable to one_authority, including when the
+             // incoming value must be replaced by an absolute-form authority.
+             if same(name, "host") { return .Full }
+@@ -187,7 +189,14 @@ priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming,
+     // Selection controls copying only. Validate every field as usual.
+     if req.capture == .Message {
+         let keep = if trailer { FieldCapture.Full } else { RequestPolicy.keep(policy, name) }
+-        if keep != .Skip {
++        if keep == .Single {
++            // Excess lines still undergo all checks before admission.
++            // Host borrows the effective authority after normalization.
++            if req.single.count == 0 {
++                req.single.count = 1
++                if !same(name, "host") { req.single.value.push_bytes(value) }
++            } else { req.single.count = 2 }
++        } else if keep != .Skip {
+             let f = field_storage(if keep == .Full { name } else { name[0..0] }, value)
+             if keep == .Full { for c in name { f.name.push_byte(field_name_byte(c)) } }
+             f.value.push_bytes(value)

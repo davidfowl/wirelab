@@ -1,5 +1,6 @@
 mod pipeline;
 mod request_body;
+mod client_pool;
 mod body_budget;
 mod source;
 mod server_handoff;
@@ -7,8 +8,10 @@ mod window;
 mod handoff;
 mod eof;
 mod hints;
+mod duplex;
 mod shutdown;
 mod outcomes;
+mod upgrade_required;
 use http11::{Request, Response, Server, ServerOptions};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -128,6 +131,12 @@ fn handle(request: Request, gate: &Arc<Gate>) -> Response {
         "/coding" => ("Transfer-Encoding", "chunked"),
         "/newline" => ("X-Test", "a\r\nb"),
         "/reset" => return Response::new(205, Vec::new()),
+        // What the handler was given (#134).
+        "/authority" => return Response::new(200, request.authority.into_bytes()),
+        "/host" => {
+            let seen: Vec<&[u8]> = request.headers.iter().filter(|(name, _)| name == "host").map(|(_, value)| &value[..]).collect();
+            return Response::new(200, seen.join(&b","[..]));
+        }
         "/ok" => {
             response.body = request.body;
             ("X-Test", "yes")
@@ -147,6 +156,9 @@ fn handle(request: Request, gate: &Arc<Gate>) -> Response {
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
     let port = args.next().unwrap();
+    if port == "--upgrade-required" {
+        return upgrade_required::listen(&args.next().unwrap(), &args.next().unwrap(), &args.next().unwrap());
+    }
     if port == "--upload-upgrade" { return server_handoff::uploads(); }
     if port == "--upload-upgrade-tcp" { return server_handoff::upload_tcp(&args.next().unwrap()); }
     if port == "--server-write-budget" { return server_handoff::write_budget(); }
@@ -169,6 +181,11 @@ fn main() -> std::io::Result<()> {
         };
     }
     if port == "--pipeline-pressure" { return pipeline::pressure(&args.next().unwrap(), &args.next().unwrap()); }
+    if port == "--reuse" { return pipeline::reuse(&args.next().unwrap(), &args.next().unwrap()); }
+    if port == "--hold" { return pipeline::hold(&args.next().unwrap(), &args.next().unwrap(), &args.next().unwrap()); }
+    if port == "--pool" { return client_pool::run(&args.next().unwrap(), args.collect()); }
+    if port == "--fields" { return pipeline::fields(&args.next().unwrap()); }
+    if port == "--close" { return pipeline::close(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--pipeline-write" { return pipeline::writes(); }
     if port == "--forward" {
         return pipeline::forward(&args.next().unwrap(), &args.next().unwrap(), &args.next().unwrap(),
@@ -185,6 +202,7 @@ fn main() -> std::io::Result<()> {
     if port == "--download" { return window::run(true); }
     if port == "--window" { return window::run(false); }
     if port == "--early-hints" { return hints::run(&args.next().unwrap(), &args.next().unwrap()); }
+    if port == "--duplex" { return duplex::run(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--eof" {
         return eof::run(&args.next().unwrap(), &args.next().unwrap(), args.next().unwrap().parse().unwrap());
     }

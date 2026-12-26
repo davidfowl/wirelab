@@ -1,0 +1,20 @@
+{
+  "before": {
+    "Paired.dll": "0d6b435f5e7956d7a0c236239436f52e59cf04ac96bac25ff70e2b4fb0419648",
+    "Paired.deps.json": "76b974b09ecadd6f0e97fa892a81ad9c90ad347f1b3608e9e9f121be093448c8",
+    "Paired.runtimeconfig.json": "99a614f7ea88c04f39dbc1e38a9131f531aa787fa5eceddc567099416b405780",
+    "Http11.dll": "615e4cfee5309e714d74ba9022fa1653e270dc4486d40ea5818eb7f87e638ace"
+  },
+  "control": {
+    "Paired.dll": "0d6b435f5e7956d7a0c236239436f52e59cf04ac96bac25ff70e2b4fb0419648",
+    "Paired.deps.json": "76b974b09ecadd6f0e97fa892a81ad9c90ad347f1b3608e9e9f121be093448c8",
+    "Paired.runtimeconfig.json": "99a614f7ea88c04f39dbc1e38a9131f531aa787fa5eceddc567099416b405780",
+    "Http11.dll": "615e4cfee5309e714d74ba9022fa1653e270dc4486d40ea5818eb7f87e638ace"
+  },
+  "after": {
+    "Paired.dll": "0d6b435f5e7956d7a0c236239436f52e59cf04ac96bac25ff70e2b4fb0419648",
+    "Paired.deps.json": "76b974b09ecadd6f0e97fa892a81ad9c90ad347f1b3608e9e9f121be093448c8",
+    "Paired.runtimeconfig.json": "99a614f7ea88c04f39dbc1e38a9131f531aa787fa5eceddc567099416b405780",
+    "Http11.dll": "3e542a7bdb1991286ea3952d5d9752feb368cb9f7e70593037f588975f4f2efa"
+  }
+}

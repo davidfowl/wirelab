@@ -1,0 +1,125 @@
+using System.Buffers;
+using System.Text;
+using Http11;
+
+public static class CompletionChecks
+{
+    static readonly AsyncLocal<string?> Context = new();
+
+    public static async Task RunAsync()
+    {
+        Context.Value = "host";
+        byte[] small = "abc"u8.ToArray();
+        byte[] large = new byte[65536];
+        for (int i = 0; i < large.Length; i++) large[i] = (byte)(i % 251);
+        foreach (bool suspend in new[] { false, true })
+        {
+            await Pair(small, large, suspend);
+            await Pair(large, small, suspend);
+        }
+        Console.WriteLine("Verified 4 connections and 8 buffered replies");
+    }
+
+    static async Task Pair(byte[] first, byte[] last, bool suspend)
+    {
+        using var stream = new PairStream(suspend);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        int calls = 0;
+        string? handlerError = null;
+        ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+        {
+            ++calls;
+            if (Context.Value != "host")
+                handlerError ??= $"handler {calls} inherited AsyncLocal '{Context.Value}'";
+            if (request.Path != (calls == 1 ? "/first" : "/last"))
+                handlerError ??= $"unexpected request {request.Path}";
+            return new(new HttpResponse(200, calls == 1 ? first : last));
+        }
+
+        var serving = HttpServer.ServeConnectionAsync(stream, new ServerOptions { MaxRequests = 2 },
+                                                      Handle, stop.Token);
+        if (suspend) await stream.Drain(serving, stop.Token);
+        await serving.WaitAsync(stop.Token);
+        string schedule = $"first={first.Length}, suspended={suspend}";
+        if (handlerError != null) throw new InvalidDataException($"{schedule}: {handlerError}");
+        if (stream.WriteError != null) throw new InvalidDataException($"{schedule}: {stream.WriteError}");
+        if (Context.Value != "host" || calls != 2)
+            throw new InvalidDataException($"{schedule}: caller context or handler count changed");
+        stream.Check(first, last);
+    }
+
+    sealed class PairStream(bool suspend) : ProbeStream
+    {
+        // One combined write and a separate head and body. Each suspended
+        // write stays pending until the test explicitly releases it.
+        readonly TaskCompletionSource[] entered = Gates(), release = Gates();
+        static TaskCompletionSource[] Gates() => Enumerable.Range(0, 3)
+            .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        readonly ArrayBufferWriter<byte> output = new();
+        int offset, writes;
+        public string? WriteError { get; private set; }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            var requests = "GET /first HTTP/1.1\r\nHost: example.org\r\n\r\nGET /last HTTP/1.1\r\nHost: example.org\r\n\r\n"u8;
+            int n = Math.Min(requests.Length - offset, buffer.Length);
+            requests.Slice(offset, n).CopyTo(buffer.Span);
+            offset += n;
+            return new(n);
+        }
+
+        // Deliberately non-async: mutate the caller's execution context
+        // before returning either a complete or a pending ValueTask.
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            int i = writes++;
+            string part = bytes.Length == 65536 ? "separate body" : "head or combined response";
+            if (Context.Value != "host")
+                WriteError ??= $"write {i + 1} ({part}) inherited AsyncLocal '{Context.Value}'";
+            Context.Value = $"write {i + 1} ({part})";
+            if (suspend)
+            {
+                var pending = Finish(i, bytes, token);
+                entered[i].SetResult();
+                return pending;
+            }
+            output.Write(bytes.Span);
+            return ValueTask.CompletedTask;
+        }
+
+        async ValueTask Finish(int i, ReadOnlyMemory<byte> bytes, CancellationToken token)
+        {
+            await release[i].Task.WaitAsync(token);
+            output.Write(bytes.Span);
+        }
+
+        public async Task Drain(Task serving, CancellationToken token)
+        {
+            for (int i = 0; i < entered.Length; i++)
+            {
+                await Task.WhenAny(entered[i].Task, serving).WaitAsync(token);
+                if (serving.IsCompleted || writes != i + 1)
+                    throw new InvalidDataException($"Unexpected completion or overlap at write {i + 1}");
+                release[i].SetResult();
+            }
+        }
+
+        public void Check(byte[] first, byte[] last)
+        {
+            var rest = Reply(output.WrittenSpan, first, false);
+            if (!Reply(rest, last, true).IsEmpty || writes != 3)
+                throw new InvalidDataException("Unexpected suffix or write count");
+        }
+
+        static ReadOnlySpan<byte> Reply(ReadOnlySpan<byte> bytes, byte[] body, bool last)
+        {
+            var rest = ResponseFields(bytes, last);
+            byte[] fields = Encoding.ASCII.GetBytes($"\r\nContent-Length: {body.Length}\r\n\r\n");
+            if (!rest.StartsWith(fields) || !rest[fields.Length..].StartsWith(body))
+                throw new InvalidDataException("Incorrect fields or buffered payload");
+            return rest[(fields.Length + body.Length)..];
+        }
+    }
+}

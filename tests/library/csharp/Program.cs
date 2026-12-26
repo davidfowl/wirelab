@@ -13,6 +13,12 @@ if (args is ["--early-hints", var hintsPort])
     return;
 }
 
+if (args is ["--duplex", var duplexPort, var duplexMode])
+{
+    await DuplexHost.Listen(int.Parse(duplexPort), duplexMode);
+    return;
+}
+
 if (args is ["retirement"])
 {
     await RetirementChecks.Check();
@@ -22,6 +28,36 @@ if (args is ["retirement"])
 if (args is ["--pipeline-pressure", var peerPort, var millis, ..])
 {
     await PipelinePressure.Run(int.Parse(peerPort), int.Parse(millis), args is [_, _, _, "cancel"]);
+    return;
+}
+
+if (args is ["--pool", var poolPort, var poolMax, var poolIdle, var poolWait, .. var poolStream])
+{
+    await PoolProbe.Run(int.Parse(poolPort), int.Parse(poolMax), int.Parse(poolIdle), int.Parse(poolWait), poolStream is ["wrapped"]);
+    return;
+}
+
+if (args is ["--reuse", var reusePort, var reuseKind])
+{
+    await PipelineChecks.Reuse(int.Parse(reusePort), reuseKind);
+    return;
+}
+
+if (args is ["--hold", var holdPort, var holdKind, var holdMs])
+{
+    await PipelineChecks.Hold(int.Parse(holdPort), holdKind, int.Parse(holdMs));
+    return;
+}
+
+if (args is ["--fields", var fieldsPort])
+{
+    await PipelineChecks.Fields(int.Parse(fieldsPort));
+    return;
+}
+
+if (args is ["--close", var closePort, var closeKind])
+{
+    await PipelineChecks.Close(int.Parse(closePort), closeKind);
     return;
 }
 
@@ -46,6 +82,18 @@ if (args is ["--forward", var forwardPort, var verb, var origin, var path, var f
 if (args is ["--pipeline", var pipelinePort, var pipelineMode])
 {
     await PipelineChecks.Observe(int.Parse(pipelinePort), pipelineMode);
+    return;
+}
+
+if (args is ["listener-stop"])
+{
+    await ListenerStopChecks.Check();
+    return;
+}
+
+if (args is ["close-delimited"])
+{
+    await CloseDelimitedChecks.Check();
     return;
 }
 
@@ -99,6 +147,18 @@ if (args is ["slots", var recoveryPort, var workers, "report" or "throw"])
 if (args is ["body-budget"])
 {
     await BodyBudgetChecks.Check();
+    return;
+}
+
+if (args is ["--body-budget", var capacity, .. var ports])
+{
+    await BodyBudgetProbe.Run(long.Parse(capacity), Array.ConvertAll(ports, int.Parse));
+    return;
+}
+
+if (args is ["response-edges"])
+{
+    await Simulation.ResponseEdgeChecks.Check();
     return;
 }
 
@@ -274,6 +334,12 @@ if (args is ["stream-schedule", ..])
     return;
 }
 
+if (args is ["accept-retry", ..])
+{
+    await AcceptRetryChecks.Check(args.Length > 1 ? args[1] : "all");
+    return;
+}
+
 if (args is ["schedule", ..])
 {
     try { Simulation.ScheduleChecks.Check(args.Length > 1 ? int.Parse(args[1]) : 20000); }
@@ -331,6 +397,12 @@ if (args is ["async-response"])
     return;
 }
 
+if (args is ["--upgrade-required", var requiredPort, var requiredProtocol, var requiredMode])
+{
+    await UpgradeRequired.Listen(int.Parse(requiredPort), requiredProtocol == "-" ? null : requiredProtocol, requiredMode == "streaming");
+    return;
+}
+
 if (args is ["response-writer"])
 {
     await ResponseWriterChecks.Check();
@@ -377,6 +449,10 @@ await HttpServer.ListenAsync(options, (request, _) =>
         "/newline" => new HttpResponse(200) { Headers = { new("X-Test", "a\r\nb") } },
         "/throw" => throw new InvalidOperationException(),
         "/reset" => new HttpResponse(205),
+        // What the handler was given (#134).
+        "/authority" => new HttpResponse(200, System.Text.Encoding.ASCII.GetBytes(request.Authority)),
+        "/host" => new HttpResponse(200, System.Text.Encoding.ASCII.GetBytes(
+            string.Join(',', request.Headers.Where(field => field.Name == "host").Select(field => field.Value)))),
         "/ok" => new HttpResponse(200, request.Body) { Headers = { new("X-Test", "yes") } },
         _ => Planned(request.Path)
     };

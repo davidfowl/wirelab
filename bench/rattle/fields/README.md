@@ -2,9 +2,9 @@
 
 # How much does scanning a response field cost?
 
-**Keep the scalar writer.** The [experimental implementation](https://github.com/davidfowl/http11/blob/aab48dedff8c0848e7d5e145268108acacb56896/src/rattle/src/lib.rs#L406-L433) consistently helped very wide response fields. It also cost time on short values, even though those still used the scalar rule. The [quieter repeat](quiet4096/fields.csv) ruled out adopting this change on the evidence available. The code stays on the experiment branch.
+**Keep the scalar writer.** The [experimental implementation](https://github.com/davidfowl/wirelab/blob/175bd22c63be4ff50d7bed074c620be7ba90fbd1/src/rattle/src/lib.rs#L406-L433) consistently helped very wide response fields. It also cost time on short values, even though those still used the scalar rule. The [quieter repeat](quiet4096/fields.csv) ruled out adopting this change on the evidence available. The code stays on the experiment branch.
 
-The [baseline writer](https://github.com/davidfowl/http11/blob/df42ae043f71461bfa54ee515af94118739b4809/src/rattle/src/lib.rs#L406-L417) accepts HTAB and printable ASCII in response values. That is the project's narrower profile of [RFC 9110 §5.5](https://www.rfc-editor.org/rfc/rfc9110#section-5.5). In the candidate a vector block is valid exactly when each of its 16 lanes is 9 or in 32–126. Full blocks are disjoint. The scalar rule still covers the tail, every value shorter than 4,096 bytes and the compatibility build.
+The [baseline writer](https://github.com/davidfowl/wirelab/blob/fec3aebe3c2d8d1b248422d3e948253661d334c2/src/rattle/src/lib.rs#L406-L417) accepts HTAB and printable ASCII in response values. That is the project's narrower profile of [RFC 9110 §5.5](https://www.rfc-editor.org/rfc/rfc9110#section-5.5). In the candidate a vector block is valid exactly when each of its 16 lanes is 9 or in 32–126. Full blocks are disjoint. The scalar rule still covers the tail, every value shorter than 4,096 bytes and the compatibility build.
 
 ## Which values got faster?
 
@@ -70,8 +70,8 @@ source env.sh
 mkdir -p ../scratch
 work=$(mktemp -d ../scratch/fields.XXXXXXXX)
 for side in before after; do
-    rev=df42ae0
-    if [ "$side" = after ]; then rev=aab48de; fi
+    rev=fec3aeb
+    if [ "$side" = after ]; then rev=175bd22; fi
     mkdir "$work/$side"
     git archive "$rev" src/rattle | tar -x --strip-components=2 -C "$work/$side"
     cp bench/rattle/fields/writer.rs "$work/$side/examples/hello.rs"
@@ -85,7 +85,7 @@ To test interior positions separately, use [chunks.rs](chunks.rs) as the entry p
 
 ```sh
 mkdir "$work/markers"
-git archive aab48de src/rattle | tar -x --strip-components=2 -C "$work/markers"
+git archive 175bd22 src/rattle | tar -x --strip-components=2 -C "$work/markers"
 {
     sed -e '/^fn main()/,$d' -e 's/{Duration, Instant}/Duration/' bench/rattle/fields/writer.rs
     cat bench/rattle/fields/chunks.rs

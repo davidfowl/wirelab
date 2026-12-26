@@ -71,16 +71,17 @@ fn check(steps: &[Step], end: End) {
             workers: 1, observer: Some(metrics.clone()), ..ServerOptions::default()
         }).unwrap();
         let door = Door::new(1);
+        let queue = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         assert!(door.ready(0, &|| false));
         assert!(door.enter(&|_, _| panic!("unexpected eviction"), &|| false));
         let mut reader = BufReader::new(peer);
         let mut calls = Vec::new();
-        let result = server.session(&mut reader, true, &mut |req, _| {
+        let result = server.session(&mut reader, true, super::Capture::Full, &mut |req, _, _, _| {
             calls.push(format!("{} {}", req.method, req.path()));
-            Response::text(200, "ok")
-        }, None, Some((&door.slot(0), &|_, _| Ok(true))));
+            Some(Response::text(200, "ok"))
+        }, None, Some((&door.slot(0, &queue), &|_, _| Ok(true))));
         door.clear(0);
-        door.leave();
+        door.leave(0);
 
         let peer = reader.into_inner();
         let wire = std::str::from_utf8(&peer.wire).unwrap();
@@ -130,7 +131,8 @@ fn interrupted_read_preserves_syntax_rejection() {
 #[test]
 fn prompt_and_buffered_heads_skip_poll() {
     let door = Door::new(1);
-    let slot = door.slot(0);
+    let queue = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let slot = door.slot(0, &queue);
     let mut reader = BufReader::new(Peer::default());
     reader.get_mut().reads.push_back(Ok(b"A"));
     reader.get_mut().reads.push_back(Ok(b"BC"));
@@ -154,6 +156,7 @@ fn prompt_and_buffered_heads_skip_poll() {
 fn short_budgets_poll_before_read() {
     for limit in [PROBE / 2, PROBE] {
         let door = Door::new(1);
+        let queue = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut reader = BufReader::new(Peer::default());
         reader.get_mut().reads.push_back(NEXT);
         let mut head = Phase::new(&mut reader, limit);
@@ -163,7 +166,7 @@ fn short_budgets_poll_before_read() {
             assert!(wait.replace(left).is_zero());
             Ok(true)
         };
-        assert!(head.first_byte((&door.slot(0), &ready)).unwrap());
+        assert!(head.first_byte((&door.slot(0, &queue), &ready)).unwrap());
         let armed = reader.get_ref().armed.borrow();
         assert_eq!(armed.len(), 1);
         assert!(!armed[0].is_zero() && armed[0] <= wait.get() && wait.get() <= limit);
@@ -173,10 +176,11 @@ fn short_budgets_poll_before_read() {
 #[test]
 fn setup_failure_does_not_enter_poll() {
     let door = Door::new(1);
+    let queue = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let mut reader = BufReader::new(Peer { arm_error: Some(ErrorKind::WouldBlock), ..Peer::default() });
     reader.get_mut().reads.push_back(NEXT);
     let mut head = Phase::new(&mut reader, LONG);
-    let error = head.first_byte((&door.slot(0), &|_, _| panic!("retried failed timeout setup"))).unwrap_err();
+    let error = head.first_byte((&door.slot(0, &queue), &|_, _| panic!("retried failed timeout setup"))).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::WouldBlock);
     assert_eq!(head.read_error, Some(ErrorKind::WouldBlock));
     assert!(!head.saw_byte);
@@ -186,6 +190,7 @@ fn setup_failure_does_not_enter_poll() {
 #[test]
 fn only_the_capped_read_can_retry_would_block() {
     let door = Door::new(1);
+    let queue = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let mut reader = BufReader::new(Peer::default());
     reader.get_mut().reads.extend([BLOCKED, BLOCKED, NEXT]);
     let mut head = Phase::new(&mut reader, LONG);
@@ -194,7 +199,7 @@ fn only_the_capped_read_can_retry_would_block() {
         assert!(!polled.replace(true));
         Ok(true)
     };
-    let error = head.first_byte((&door.slot(0), &ready)).unwrap_err();
+    let error = head.first_byte((&door.slot(0, &queue), &ready)).unwrap_err();
     assert!(polled.get());
     assert_eq!(error.kind(), ErrorKind::WouldBlock);
     assert_eq!(head.read_error, Some(ErrorKind::WouldBlock));
@@ -213,7 +218,8 @@ fn readiness_retries_preserve_budget() {
 
 fn retry_after(first: Step) {
     let door = Door::new(1);
-    let slot = door.slot(0);
+    let queue = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let slot = door.slot(0, &queue);
     let mut reader = BufReader::new(Peer::default());
     reader.get_mut().reads.extend([first, NEXT]);
     let mut head = Phase::new(&mut reader, LONG);
@@ -243,10 +249,11 @@ fn retry_after(first: Step) {
 #[test]
 fn readiness_error_preserves_unread_bytes() {
     let door = Door::new(1);
+    let queue = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let mut reader = BufReader::new(Peer::default());
     reader.get_mut().reads.extend([BLOCKED, NEXT]);
     let mut head = Phase::new(&mut reader, LONG);
-    let error = head.first_byte((&door.slot(0), &|_, _| Err(ErrorKind::Other.into()))).unwrap_err();
+    let error = head.first_byte((&door.slot(0, &queue), &|_, _| Err(ErrorKind::Other.into()))).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(head.read_error, Some(ErrorKind::Other));
     assert!(!head.saw_byte);
