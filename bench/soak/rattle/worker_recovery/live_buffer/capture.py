@@ -31,20 +31,22 @@ async def query(peer, path):
     return list(map(int, values))
 
 
-def check_probe(row, build, live):
+def check_probe(row, build, live, size=run.LARGEST):
     count = SLOTS if live else 0
-    credit = 0 if live else run.BUDGET
+    credit = run.BUDGET - count * size
     require(row["count"] == row["after"] == count, "paused workers")
     require(row["credit"] == row["left"] == credit, "wrong credit")
     require(row["trim"] == int(build == ("live" if live else "free")), "wrong release")
     require(row["capacity"] == row["slots"] and
-            (row["capacity"] >= SLOTS * (run.LARGEST - 1) if live else row["capacity"] == 0),
+            (row["capacity"] >= SLOTS * (size - 1) if live else row["capacity"] == 0),
             "vector capacity")
     require(0 < row["sent"] <= row["begin"] <= row["end"] <= row["received"], "probe clocks")
 
 
-def factory(start, build, waves, uploads, gets, probes):
+def factory(start, build, waves, uploads, gets, probes, *, size=run.LARGEST):
     class Traffic(instrument(start, build, waves, uploads, gets)):
+        upload_size = size
+
         async def inspect(self, probe, live):
             proc = Path("/proc") / str(self.pid) / "smaps_rollup"
             before, = _read(proc, b"Rss")
@@ -57,7 +59,7 @@ def factory(start, build, waves, uploads, gets, probes):
                        port=probe.local, before_kib=before, after_kib=after,
                        sent=sent, received=received, **dict(zip(FIELDS, reply, strict=True)))
             probes(row)
-            check_probe(row, build, live)
+            check_probe(row, build, live, size)
             return max(before, after)
 
         async def wave(self, wave, uploads, clients, probe):
@@ -65,7 +67,8 @@ def factory(start, build, waves, uploads, gets, probes):
             self.current = wave
             self.lanes = {peer: i for i, peer in enumerate(uploads)}
             await asyncio.gather(*(self.reserve(peer) for peer in uploads))
-            await probe.get(b"/free", b"0")
+            remaining = run.BUDGET - SLOTS * size
+            await probe.get(b"/free", str(remaining).encode())
             await probe.get(b"/paused", b"0")
             prefix = memoryview(self.payload)[:-1]
             for peer in uploads:
@@ -99,7 +102,7 @@ def factory(start, build, waves, uploads, gets, probes):
             high = max(high, await self.inspect(probe, False))
             self.peak = max(self.peak, high)
             return dict(wave=wave, size=len(self.payload), grants=len(uploads), echoes=len(clients),
-                        markers=len(uploads), free_before=0, free_after=run.BUDGET,
+                        markers=len(uploads), free_before=remaining, free_after=run.BUDGET,
                         polls=polls, count=count, begin=begin, confirmed=confirmed, tails=tails,
                         checked=checked, restored=restored, high_kib=high, finish=now())
 
@@ -110,7 +113,7 @@ def factory(start, build, waves, uploads, gets, probes):
     return Traffic
 
 
-def series(binary, folder, files):
+def series(binary, folder, files, *, size=run.LARGEST):
     """Return a callable that records one fresh process at a time."""
     folder.mkdir()
 
@@ -126,7 +129,7 @@ def series(binary, folder, files):
     def record(start):
         build = ORDER[start]
         tag = dict(work=WORK, start=start, build=build)
-        plan = (factory(start, build, *logs), ROUNDS, WATCHDOG)
+        plan = (factory(start, build, *logs, size=size), ROUNDS, WATCHDOG)
         with patch.dict(run.SERVERS, Rattle=command), patch.object(run, "Peer", Peer):
             require(run.require_native() == digest, "changed executable")
             cpu, misses, over = trial(WORK, lambda row: sample(dict(**tag, **row)),
