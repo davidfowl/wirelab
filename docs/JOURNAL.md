@@ -5629,3 +5629,18 @@ request could show the difference, and the control failed on `main`.
 It now runs the clients, which still read extensions in a response.
 Only the changed C#, Blood and Rattle clients accept the open quote,
 and Lean still rejects the changed C# table (#311).
+
+## 488 · Did a missing accept mean a missing worker?
+
+In the [.NET launch comparison](../tests/server/shutdown/slot_start/front/first_accept/followers/context/),
+the simulator checked capacity as soon as its queue drained. Moving
+the owner's continuation to the thread pool left only one visible
+attempt. Pumping the queue again after publication exposed every
+slot. When followers received a false decision, the count stayed
+at one. Keep the first failure in both cases.
+
+The stored gate and captured owner each passed 1,000 listener schedules
+twice. They differed in how often an idle peer had already replied.
+All 24 stop checks distinguished the three decisions. Keep the current
+gate until [#234](https://github.com/davidfowl/wirelab/issues/234)
+has evidence for first-reply latency and progress to the last handler.
