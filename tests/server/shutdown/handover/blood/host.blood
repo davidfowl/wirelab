@@ -1,0 +1,119 @@
+namespace handover
+
+priv struct App {
+    name: str,
+    hold: bool,
+    entered: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+    release: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+    calls: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+}
+
+impl wire.Handler for App {
+    fn handle(app: App, req: wire.Request, mut res: wire.Response) {
+        let _ = app.calls.fetch_add(1, std.sync.Ordering.Relaxed)
+        let path = req.path.view_of()
+        if app.hold && std.bytes.eq(path, b"/1") {
+            app.entered.notify_all()
+            if !app.release.wait_cancel(.None) { return }
+        }
+        // Match the parent's Peer reader. Count every dispatch, even if
+        // shutdown prevents the corresponding reply from reaching it.
+        res.body.push_str(app.name)
+        res.body.push_byte(':')
+        res.body.push_bytes(path[1..path.len])
+        res.body.push_byte(':')
+        res.body.push_bytes(req.method.view_of())
+        res.body.push_byte(':')
+        res.body.push_u64(req.body.len())
+    }
+}
+
+// The parent waits for each acknowledgement before sending another command.
+priv fn command() -> str needs { std.sys.Stdio } {
+    let input = std.bytes.Bytes.new()
+    let _ = std.sys.Stdio.read_in(mut input) ?? 0
+    input.to_str_ascii() ?? ""
+}
+
+priv fn supervise(control: wire.Shutdown, app: App, direct: bool) -> bool needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("go\n") ?? ()
+    let stopping = false
+    loop {
+        let cmd = command()
+        if cmd == "held\n" && app.hold && !stopping {
+            if !app.entered.wait_cancel(.None) { return false }
+            std.sys.Stdio.write_out("entered\n") ?? ()
+            continue
+        }
+        if cmd == "release\n" && app.hold && stopping {
+            app.release.notify_all()
+            std.sys.Stdio.write_out("released\n") ?? ()
+            return true
+        }
+        if cmd == "prepare\n" && !stopping {
+            control.prepare()
+            if control.wait_prepared() {
+                if direct { return false }
+                std.sys.Stdio.write_out("prepared\n") ?? ()
+                continue
+            }
+            if !direct { return false }
+            std.sys.Stdio.write_out("unprepared\n") ?? ()
+        } else if cmd == "stop\n" {
+            control.stop()
+        } else if cmd != "expire\n" {
+            return false
+        }
+        // Expiry is solely the library's decision. The supervisor can
+        // observe it even if the last worker has already returned.
+        if !control.wait_draining() { return false }
+        std.sys.Stdio.write_out("stopping\n") ?? ()
+        if !app.hold { return true }
+        stopping = true
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() < 3 || args.len() > 4 { return 2 }
+        let fd = std.num.parse_u32(args[0]) ?? 0
+        if fd < 3 || fd > 2147483647 { return 2 }
+        let hold = args.len() == 4
+        if hold && args[3] != "hold" { return 2 }
+        let direct = args[2] == "-1"
+        let ms = std.num.parse_u64(args[2]) ?? 0
+        if !direct && ms == 0 && args[2] != "0" { return 2 }
+        let invalid = !direct && ms == 0
+        let control = if direct { wire.Shutdown.new() } else { wire.Shutdown.with_preparation(ms) }
+        let app = App { name: args[1].clone(), hold }
+        std.sys.Stdio.write_out("ready\n")?
+        let start = command()
+        if start != "go\n" && start != "go 1\n" { return 2 }
+        let options = wire.ServerOptions { port: 0, backlog: 0, workers: if start == "go 1\n" { 1 } else { 4 } }
+        let ok = false
+        scope {
+            let server = fork {
+                let listener = std.os.from_raw(fd.to_i32())
+                try wire.listen_on_gracefully(move listener, options, app, control, 10000)
+            }
+            if control.wait_bound() {
+                ok = !invalid && supervise(control, app, direct)
+            } else if invalid {
+                control.prepare()
+                ok = !control.wait_prepared() && !control.wait_draining()
+            }
+            if !ok {
+                app.release.notify_all()
+                control.stop()
+            }
+            let result = std.tasks.Task.join_ok(move server)
+            ok = ok && (if invalid { result is .Err(_) } else { result is .Ok(.Drained) })
+        }
+        if !ok { return 1 }
+        let calls = app.calls.load(std.sync.Ordering.Acquire)
+        let state = if invalid { "invalid" } else { "drained" }
+        std.sys.Stdio.write_out("$state\n{\"handlers\":$calls}\n")?
+        0
+    }
+}

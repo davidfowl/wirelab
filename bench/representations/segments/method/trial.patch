@@ -1,0 +1,37 @@
+diff --git a/src/csharp/Server.cs b/src/csharp/Server.cs
+index a7858dd..61a7454 100644
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -219,6 +219,18 @@ sealed partial class Wire
+     static readonly SearchValues<byte> TokenBytes = SearchValues.Create(Encoding.ASCII.GetBytes(TokenAlphabet));
+     static readonly SearchValues<char> TokenChars = SearchValues.Create(TokenAlphabet);
+
++    // RFC 9112 §3.2. Visible ASCII without the fragment delimiter.
++    static readonly SearchValues<byte> TargetBytes = CreateTargetBytes();
++
++    static SearchValues<byte> CreateTargetBytes()
++    {
++        Span<byte> visible = stackalloc byte['~' - '!'];
++        int i = 0;
++        for (byte c = (byte)'!'; c <= '~'; c++)
++            if (c != '#') visible[i++] = c;
++        return SearchValues.Create(visible);
++    }
++
+     static bool Token(char c) => char.IsAsciiLetterOrDigit(c) || TokenPunctuation.Contains(c);
+
+     // RFC 9110 §§5.1, 5.6.2. An exact ASCII match establishes a valid
+@@ -553,10 +565,10 @@ sealed partial class Wire
+         var method = line[..first];
+         var target = line[(first + 1)..second];
+         var version = line[(second + 1)..];
+-        foreach (byte b in method) if (!Token((char)b)) throw new InvalidDataException();
++        if (method.ContainsAnyExcept(TokenBytes)) throw new InvalidDataException();
+         // RFC 9112 §3.2. Reject a fragment or non-visible byte before
+-        // ASCII decoding could replace it. Both searches operate on the borrowed line.
+-        if (target.ContainsAnyExceptInRange((byte)'!', (byte)'~') || target.Contains((byte)'#'))
++        // ASCII decoding could replace it. Search the borrowed line once.
++        if (target.ContainsAnyExcept(TargetBytes))
+             throw new InvalidDataException();
+         Span<char> text = stackalloc char[8];
+         if (version.Length != text.Length || Ascii.ToUtf16(version, text, out _) != OperationStatus.Done)

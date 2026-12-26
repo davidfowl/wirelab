@@ -70,9 +70,41 @@ needs a functioning grace timer. No timer can preempt synchronous handlers.
 ownership and admission. The [live schedules](../tests/server/shutdown/handover/)
 hold A's first head incomplete until B has served a queued GET.
 A finite preparation interval cannot promise delivery of every first GET.
-[Blood #275](https://github.com/davidfowl/wirelab/issues/275) and
-[native Rattle #276](https://github.com/davidfowl/wirelab/issues/276)
-still use a single stop signal.
+[Native Rattle #276](https://github.com/davidfowl/wirelab/issues/276)
+still uses a single stop signal.
+
+## Preparing an inherited Blood listener
+
+Blood follows the same three phases, with an explicit acknowledgement.
+[The supervisor](../src/blood/README.md#give-established-clients-time-to-finish-a-request)
+uses a fresh `Shutdown.with_preparation(ms)` for each generation.
+Setup requires an inherited descriptor and an interval from 1 through
+2,147,483,647 ms. A failed setup releases the supplied descriptor and
+returns false to the bound, prepared and draining waiters.
+
+1. `prepare()` requests retirement. The controller starts one monotonic
+   interval when it observes that request. Removing the descriptor takes
+   the same mutex as nonblocking accept. A worker that won that race
+   owns its peer, even if the worker resumes later.
+2. The controller closes its copy and wakes accept pollers. Once
+   `wait_prepared()` returns true, the old process cannot take another
+   queued connection. The replacement can begin accepting. A peer
+   that the old process owns can still complete a head under the usual
+   admission and phase limits.
+3. Explicit stop, preparation expiry or the last worker returning ends
+   preparation. Actual stop closes request admission, wakes head and
+   idle waits and applies [ordinary grace](SHUTDOWN.md). Repeating
+   either signal cannot extend a deadline. A stop can skip preparation
+   entirely. Acknowledgement still confirms handback on an opted-in
+   listener, even if it is already draining.
+
+With `Shutdown.new()`, `prepare()` requests ordinary stop and
+`wait_prepared()` returns false. The original `stop()` and
+`wait_draining()` sequence works with either control. The
+[native tests](../tests/server/shutdown/handover/blood/) distinguish
+queue ownership, handler entry and actual replies. The
+[model](../tests/server/shutdown/handover/blood/model/) checks why
+the accept wake has to be registered before inspecting the descriptor.
 
 ## How does the host pass a socket?
 

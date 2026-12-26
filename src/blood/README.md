@@ -253,6 +253,33 @@ The host chooses the address and backlog. Blood ignores `options.port` and `opti
 
 Use `wire.listen_on(move listener, options, app)?` for continuous service. Both functions also exist on `RequestBodyBudget` for sharing capacity within one process. Separate processes need separate budgets. See the [two-generation test host](../../tests/library/activation/blood/main.blood) and [handoff schedule](../../spec/ACTIVATION.md).
 
+### Give established clients time to finish a request
+
+Pass `wire.Shutdown.with_preparation(preparation_ms)` to
+`listen_on_gracefully` when the supervisor wants a separate deadline
+for handing over the accept queue. In the supervising task, after
+`wait_bound()` succeeds and the replacement is ready to start accepting,
+use the same control to request handover.
+
+```blood
+control.prepare()
+if control.wait_prepared() {
+    start_accepting_on_replacement()
+}
+```
+
+The host supplies the replacement operation. A true result means the
+old server gave up its descriptor. It can still serve existing peers.
+Call `control.stop()` to end that window early, or wait for the interval
+to expire or all workers to finish. Join the original serving task in
+either case. The ordinary grace interval covers admitted work from
+stop onward. Budget for both intervals and both processes.
+
+The [two-process example](../../tests/server/shutdown/handover/blood/)
+shows how to keep both original sockets. See the
+[handover contract](../../spec/ACTIVATION.md#preparing-an-inherited-blood-listener)
+for races, setup errors and the fallback with `Shutdown.new()`.
+
 ## Counting how exchanges end
 
 Implement `Handler.ended` to learn why each exchange ended. [ServerMetrics](outcomes.blood) counts the outcomes. Keep one in the application, which already outlives the listener.

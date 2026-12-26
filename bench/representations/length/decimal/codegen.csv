@@ -1,0 +1,17 @@
+build,method,tier,bytes
+before,Session.MoveNext,FullOpts,10357
+before,Field,FullOpts,805
+before,Count,FullOpts,185
+before,Count,Tier1-OSR,185
+before,Count,Tier1-OSR,185
+before,Field,Tier1,1195
+before,Count,Tier1,185
+before,Session.MoveNext,Tier1,15049
+after,Session.MoveNext,FullOpts,10661
+after,Field,FullOpts,923
+after,Count[byte],FullOpts,159
+after,LongOrEmptyLength[byte],FullOpts,217
+after,Field,Tier1,1301
+after,Session.MoveNext,Tier1,14991
+after,Count[byte],Tier1,151
+after,LongOrEmptyLength[byte],Tier1,355

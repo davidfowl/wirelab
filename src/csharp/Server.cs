@@ -287,6 +287,9 @@ sealed partial class Wire
             selected = match != null;
             key ??= match;
             if (key == null) return ("", "");
+            // The length reader consumes the original bytes before the next
+            // read. Only an application that selected this field needs text.
+            if (!selected && key == "content-length") return (key, "");
         }
         // RFC 9110 §5.5. Preserve obs-text one octet per char. Neither
         // the name nor the value can reference the rented read window.
@@ -307,17 +310,38 @@ sealed partial class Wire
     // Decimal digits only. Chunk sizes have their own parser. A hexadecimal
     // branch lived here unused until fault injection found that no test
     // noticed it changing (evidence/MUTATION.md).
-    static int Count(string s)
+    static int Count(string s) => Count(s.AsSpan());
+
+    // Request bytes and owned client text use the same decimal grammar.
+    static int Count<T>(ReadOnlySpan<T> s) where T : System.Numerics.IBinaryInteger<T>
     {
-        if (s.Length == 0) throw new InvalidDataException();
+        // The 16 MiB limit fits in eight decimal digits. Any eight
+        // digits fit in int, so check the limit only after the loop.
+        if ((uint)(s.Length - 1) >= 8) return LongOrEmptyLength(s);
         int n = 0;
-        foreach (char c in s)
+        foreach (T c in s)
         {
-            if (!char.IsAsciiDigit(c)) throw new InvalidDataException();
-            if (n <= Limit) n = n * 10 + (c - '0');
+            int digit = int.CreateChecked(c) - '0';
+            if ((uint)digit > 9) throw new InvalidDataException();
+            n = n * 10 + digit;
         }
         if (n > Limit) throw new Rejection(413);
         return n;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int LongOrEmptyLength<T>(ReadOnlySpan<T> s) where T : System.Numerics.IBinaryInteger<T>
+    {
+        if (s.IsEmpty) throw new InvalidDataException();
+        int i = s.IndexOfAnyExcept(T.CreateChecked('0'));
+        if (i < 0) return 0;
+        s = s[i..];
+        // One bounded re-entry. The first byte is nonzero and s is nonempty.
+        if (s.Length <= 8) return Count(s);
+        // Nine significant digits exceed the limit. Bad syntax still wins.
+        if (s.ContainsAnyExceptInRange(T.CreateChecked('0'), T.CreateChecked('9')))
+            throw new InvalidDataException();
+        throw new Rejection(413);
     }
 
     // RFC 9112 §§7.1–7.1.1. Parse only the hex prefix as a number.
@@ -802,7 +826,8 @@ sealed partial class Wire
                         // list. One value has one reader (#104).
                         case "content-length":
                             if (length >= 0) throw new InvalidDataException();
-                            length = Count(value);
+                            // Field matched an ASCII token of exactly this width.
+                            length = selected ? Count(value) : Count(raw.Span[(name.Length + 1)..].Trim(" \t"u8));
                             break;
                         // Two sets of credentials let two readers pick different ones.
                         case "authorization":

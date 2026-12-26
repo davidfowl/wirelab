@@ -97,11 +97,12 @@ sealed partial class Wire(Stream transport, CancellationToken token,
         return SearchValues.Create(stops[..count]);
     }
 
-    // A miss leaves the cursor unchanged. The scalar path decides whether
-    // the prefix needs another read or is already impossible. See BufferedLine.lean.
-    static int BufferedLength(ReadOnlySpan<byte> available, int cap)
+    // Return the first stop even on a miss. A split line can copy the
+    // checked prefix without scanning it again. See BufferedLine.lean.
+    static int BufferedLength(ReadOnlySpan<byte> available, int cap, out int stop)
     {
         int n = available.IndexOfAny(LineStops);
+        stop = n;
         return n >= 0 && n <= cap && n + 1 < available.Length &&
             LineTable.Step(available[n], 0) == 2 && LineTable.Step(available[n + 1], 1) == 3
             ? n : -1;
@@ -110,22 +111,58 @@ sealed partial class Wire(Stream transport, CancellationToken token,
     // RFC 9112 §2.2 permits bare LF in heads. Kestrel tests both modes. We
     // require CRLF everywhere so field boundaries agree with the strict chunk
     // reader (§7.1). See CVE-2022-35256 and CVE-2025-22871 in evidence/LINES.md.
-    async ValueTask<ReadOnlyMemory<byte>> ReadLineBytes(int cap)
+    ValueTask<ReadOnlyMemory<byte>> ReadLineBytes(int cap)
     {
-        if (pos == end) await Fill();
-        int length = BufferedLength(input.AsSpan(pos, end - pos), cap);
-        if (length >= 0)
+        int stop = -1;
+        if (pos < end && TryBufferedLine(cap, out stop, out var line)) return new(line);
+        return ReadMore(cap, stop);
+    }
+
+    bool TryBufferedLine(int cap, out int stop, out ReadOnlyMemory<byte> line)
+    {
+        int length = BufferedLength(input.AsSpan(pos, end - pos), cap, out stop);
+        if (length < 0)
         {
-            var value = input.AsMemory(pos, length);
-            pos += length + 2;
-            return value;
+            line = default;
+            return false;
+        }
+        line = input.AsMemory(pos, length);
+        pos += length + 2;
+        return true;
+    }
+
+    async ValueTask<ReadOnlyMemory<byte>> ReadMore(int cap, int stop)
+    {
+        if (pos == end)
+        {
+            await Fill();
+            if (TryBufferedLine(cap, out stop, out var line)) return line;
         }
 
         int count = 0;
         int afterCR = 0;
         while (true)
         {
-            if (pos == end) await Fill();
+            if (pos == end)
+            {
+                await Fill();
+                // After CR the very next byte decides the line. A one-byte
+                // refill also goes directly through the table.
+                stop = afterCR != 0 || end - pos == 1
+                    ? 0 : input.AsSpan(pos, end - pos).IndexOfAny(LineStops);
+            }
+
+            // Copy only the run already known to be content. At the cap,
+            // leave the first excess byte to the ordinary rejection rule.
+            if (stop != 0 && count < cap)
+            {
+                int run = Math.Min(stop < 0 ? end - pos : stop, cap - count);
+                splitLine ??= ArrayPool<byte>.Shared.Rent(Http11.Limits.LineBytes);
+                input.AsSpan(pos, run).CopyTo(splitLine.AsSpan(count));
+                count += run;
+                pos += run;
+                if (pos == end) continue;
+            }
             byte b = input[pos++];
             switch (LineTable.Step(b, afterCR))
             {
@@ -133,7 +170,7 @@ sealed partial class Wire(Stream transport, CancellationToken token,
                     splitLine ??= ArrayPool<byte>.Shared.Rent(Http11.Limits.LineBytes);
                     splitLine[count++] = b;
                     break;
-                case 2: afterCR = 1; break;
+                case 2: afterCR = 1; stop = 0; break;
                 case 3: return count == 0 ? default : splitLine!.AsMemory(0, count);
                 case 1: lineOverflow = true; goto default;
                 default: throw new InvalidDataException("Invalid HTTP line");

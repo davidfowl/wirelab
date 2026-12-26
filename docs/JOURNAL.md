@@ -4633,7 +4633,158 @@ it later. Replay now checks those observations separately. It also
 rejects a Blood trace relabeled as Rattle, which used to pass because
 both examples have eight slots.
 
-## 420 · The C# library now uses .NET runtime async
+## 420 · Returning upload buffers still left quiet memory growing
+
+[Eight fixed uploads](../bench/soak/rattle/worker_recovery/live_buffer/)
+paused one byte short while 20 other clients completed their requests.
+Calling the Rattle allocator after all eight successors finished coincided
+with a 32,800 KiB drop in resident memory in every one of 36 waves.
+During the pause the median drop was 1,666 KiB in the first series and
+774 KiB in the repeat. All 12 starts exceeded the quiet growth limit.
+
+Replay used to accept a first connection timestamp of 1 ns. It now checks
+that setup, traffic and turnover fit inside the sampling interval.
+
+## 421 · Reserving once lowered peak memory in both build orders
+
+[First-byte reservation](../bench/soak/rattle/worker_recovery/live_buffer/first_slice/)
+lowered peak RSS in all 12 pairs of fixed-length Rattle uploads. With
+the buffers still live, one worker released no measurable memory in
+36 calls on the new build. With incremental growth, RSS fell in 32.
+
+After recovery and cleanup the new build ended at 4,868 KiB in all
+four starts. That was still 13.5–14.9% above the first quiet reading.
+CPU improved in five pairs at first and two on repeat. Keep the
+ordinary collector and both memory limits.
+
+## 422 · A complete report can wait in the pipe
+
+[Sixteen .NET stops](../tests/server/shutdown/mixed_clock/decision/affinity/)
+passed, eight while both native compilers advanced. All 32 resumed
+writer reports were already queued at the sample. One took a further
+10.4 ms to observe. The longest gap from the final write check to the
+application observing success came after the compilers exited in each
+series. The original second-writer mismatch remains unexplained.
+
+## 423 · Blood can hand back the queue and finish a partial GET
+
+A worker waiting for an accept needs a different wake from a worker
+waiting for the rest of a request. In [eight paired handovers](../tests/server/shutdown/handover/blood/)
+the replacement answered a queued GET before the first client finished
+its head. Direct stop left that client without a reply in every pair.
+With preparation the old server answered exactly once in every pair.
+A reviewer interrupted both waits in a disposable native build and
+the first reply disappeared again.
+
+The [accept model](../tests/server/shutdown/handover/blood/model/)
+also caught a worker registering too late to receive the last wake.
+The model assumes the poller retains a wake until the worker waits.
+Separate [full-listener trials](../tests/server/shutdown/handover/blood/admission.csv)
+lost reused GETs on both builds without any shutdown. Keep
+[#300](https://github.com/davidfowl/wirelab/issues/300) open.
+
+## 424 · Earlier acceptance still left the front GET waiting
+
+[Two .NET launch series](../tests/server/shutdown/slot_start/front/first_accept/handoff/)
+traced the slot serving the front GET. In 1,153 of 1,200 candidate
+launches the yield took more than half the interval from acceptance
+to session entry. With 128 prequeued requests the candidate accepted
+earlier in 11 of 24 comparisons. The client got its reply earlier in
+none, later in ten and within the control spread in fourteen.
+
+Removing the yield put the handler or retry timer on the launcher's
+stack in the forced schedules. Keep the shipping gate.
+
+## 425 · The idle worker and the client run on different schedules
+
+In [five failed Blood trials](../tests/server/admission/handover/clock/),
+three reused GETs went unanswered. Five peers saw EOF before sending.
+All eight workers released their slots before the clients woke. In one
+case the worker finished its last empty read before even the intended
+wake time. Client scheduling alone cannot explain the result.
+
+Lean checked both idle decisions for each peer. A longer wait after a
+handover would have ruled out all 16 decisions at those times. In the
+native experiment it also pushed a new client's wait from about 150 ms
+to over a second twice. We kept the current server and both failures
+in the [release decision](READINESS.md#why-each-server-is-still-experimental).
+
+## 426 · Blood made fewer calls than nginx on reused GETs
+
+[Server traces](../bench/blood/syscalls/) counted fewer calls in all
+27 Blood/nginx comparisons despite higher Blood CPU in the earlier
+scale trials. Blood made one send per response at both sizes. With
+100 open connections the Blood/Rattle order reversed in an independent
+capture. Keep the CPU question open in [#297](https://github.com/davidfowl/wirelab/issues/297).
+The traces cannot price a wait or see the work of copying a body.
+
+## 427 · Our Kestrel comparison ran two different garbage collectors
+
+Kestrel's project type turns on server GC and ours did not, so
+[every .NET application here now uses it](../bench/csharp/collector).
+It took 12% to 17% less memory with four connections and about 13%
+more with 1,000 open. CPU did not clearly change.
+
+The first attempt ran three comparisons at once and nearly tripled
+the CPU per request, so we threw it away. The second hinted at 19%
+more CPU with 1,000 connections, but two copies of the same setup
+differed by 11%. Ten quieter rounds put the difference at 2%.
+
+## 428 · Rattle missed recovery even with 4 KiB uploads
+
+[Two matched captures](../bench/soak/rattle/worker_recovery/live_buffer/body_size/)
+changed the size of eight paused uploads on one native diagnostic build.
+All 12 small-body starts exceeded the 10% quiet RSS limit. With cleanup
+after the replies, all four large-body starts missed too. The other eight
+large-body starts kept about 36 MiB resident after the first period.
+Their relative increases were smaller even with similar absolute growth.
+
+All 7,776 counted replies passed. Large bodies are unnecessary for this
+miss. The three periods leave the cause and longer-term behavior open.
+
+## 429 · Keeping a connection costs somebody else time
+
+In the [Blood admission experiment](../tests/server/admission/handover/window/),
+a 700 ms wait after progress kept all eight controlled reuses. When
+nobody returned, the next queued client waited 753–858 ms. Our current
+listener took 147–159 ms but lost all eight reuses. The earlier
+one-second experiment missed every queued deadline.
+
+The candidate passed 66 launches. Lean showed why the remaining
+150 ms for scheduling delays and service matters after two poll
+allowances. Native Blood agreed on 72 clock inputs and failed when
+we changed the comparison at equality.
+
+We kept the candidate out of the library. It used more CPU per reply
+in four crowded pairs with competition. In six later groups it never
+beat both baseline processes. Measure identical amounts of work next.
+
+## 430 · Equal work did not settle the Blood CPU question
+
+[All 36 launches](../tests/server/admission/handover/window/#does-it-still-cost-more-for-exactly-640-replies)
+delivered 640 verified replies each. The 700 ms candidate used 10.9%
+less CPU in the median comparison without a competitor and 22.4% more
+with one. Two launches of the current binary differed by 32.2% and
+14.3% respectively. The comparison counts actual reconnects. A close
+announced on the last reply never causes one. Keep the current listener
+while we separate worker decisions from run-to-run variation.
+
+## 431 · When does the write finish?
+
+In [two .NET shutdown runs](../tests/server/shutdown/mixed_clock/decision/affinity/completion/)
+the longest gap between the final check and application observation
+was 80.7 ms. Buffer reset accounted for 78.5 ms of elapsed time. In
+the next stop, 53.8 of 57.3 ms passed before reset began. Neither
+measurement tells us how long the thread spent on CPU.
+
+All 16 stops passed. Holding the writer after it released its buffer
+let cleanup start before the public task completed. The reader saw
+the original unexpected report even though the write later succeeded.
+Lean bounds when publication was possible. TLC shows why a producer
+waiting for the buffer may resume before the writer leaves its lock.
+We still lack a trace of the original failure under compiler load.
+
+## 432 · The C# library now uses .NET runtime async
 
 [Eight rounds](../bench/csharp/runtime_async/) on a quiet host put the
 server's CPU per GET 5 to 15% below the generated state machines, with
