@@ -5360,3 +5360,56 @@ is about 10% lower.
 One of our older checks counted workers by counting uploads in progress.
 It stopped noticing a lost worker, because the uploads no longer needed
 one. Its handler now reads the body itself.
+
+## 471 · Three ways to avoid temporary storage
+
+[The same endpoint consumers](../bench/representations/gains/) now
+exercise three smaller representations
+([#315](https://github.com/davidfowl/wirelab/issues/315)). C# saves a
+24 B string for the exact root. Blood saves a 264 B allocation when
+a single selected field is present. The Rattle compatibility build
+saves 4,122 B per exchange for a contiguous 4 KiB field, even when
+the application needs its value.
+
+The repeat with short alternating bursts lowered CPU in all six pairs
+for a small selected field in Blood and a large one in the Rattle
+compatibility build. Longer separate runs sometimes went the other way.
+The byte savings are more consistent than the timings. Native Rattle
+timing and verification are still open.
+
+## 472 · What if one upload stays charged?
+
+[Overlapping grants](../bench/soak/rattle/worker_recovery/room/eight/refund/interval/)
+kept the Rattle budget partly occupied through 21 full refunds. On
+the earlier listener a disposable counter requested cleanup after
+each eight full bodies and once on restoration. Memory before the
+final refund fell in 11 of 12 paired periods against the previous
+bit. CPU per reply rose in all four comparisons. The batch counts
+cannot separate the eighth refund from the ninth. A serial control
+observed the eighth directly.
+
+After #291 the worker receiving the body can change. The ordinary
+fc62fa15 build passed all 1,296 replies but missed quiet growth on three
+of four starts. One fixed start peaked 1,248 KiB above the smaller
+plan. The two chunked starts ended 4 KiB apart and disagreed on
+growth. Keep #257 open and follow the grant across a worker change.
+
+## 473 · Where did the slow GETs spend their time?
+
+The 512-byte C# reader moved p99 down 15.2% in one instrumented
+comparison and up 21.4% in the next. We kept the stock reader and
+[matched the timings](../bench/csharp/idle_buffers/input/adaptive/latency/)
+of each GET on both ends. Across the two series, 720,000 timed GETs
+and 468,000 warmup and follow-up requests passed.
+
+The server can resume after the client already has its answer. Including
+that continuation made 3,059 server spans longer than their exchanges
+in the first series. Stopping at write submission gives a nested span.
+A Lean proof bounds both remaining intervals assuming a constant clock
+offset. Two deliberate client pauses checked the measurement.
+
+In 14 of 18 launches in the second series, over half the slowest 1%'s
+total time passed between starting the client write and observing the
+first read. That leaves scheduling on both sides and the socket in
+scope. We still need to separate those costs before crediting a change
+to the server.

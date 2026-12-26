@@ -46,6 +46,10 @@ The exact refill test is necessary even when the replies all pass.
 
 ## How to read the latency measurements
 
+The [per-request timings](latency/) follow the slowest 1% from the
+client write through the first observed read to the checked reply.
+They bound how much time passed before the server saw any bytes.
+
 The [paired driver](../../capacity/run.py) gives four senders 1,000
 connections. Each process serves 12,000 warmup GETs and 20,000 timed
 GETs, followed by one further checked GET on every original socket.

@@ -32,7 +32,10 @@ def probe(root, output, trial):
     checks = {}
     source = PRELUDE
     selection = "let chosen = policy.selection"
-    if trial:
+    if "fn selected_headers(policy: Buffered)" in (root / "src/blood/application.blood").read_text():
+        selection = "let chosen = selected_headers(policy)"
+    elif trial:
+        # Original #282 trial kept its slot on Incoming.
         selection = """let single = std.mem.replace<SingleSlot>(mut req.single, SingleSlot {})
         let chosen = chosen_headers(policy.selection, single)"""
     for name, mode, count, size in CASES:
