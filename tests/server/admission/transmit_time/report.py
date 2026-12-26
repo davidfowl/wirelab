@@ -55,8 +55,9 @@ def followups(trace):
             # No assumption that the last byte was transmitted by sendall's
             # return. A split write can end with a byte of the next request.
             end = after[0]
-            if (not trace["split"] or number == 40) and number < len(peer["replies"]):
-                end = min(end, peer["replies"][number])
+            required = number + int(trace["split"] and number < 40)
+            if required < len(peer["replies"]):
+                end = min(end, peer["replies"][required])
             lo, hi = interval(record, offset, trace["split"], number, start, end)
             if number:
                 verified = peer["replies"][number - 1]
@@ -76,7 +77,7 @@ def stats(rows):
                 attempt_to_tx_lower_ms=progress.distribution(before),
                 tx_to_post_lower_ms=progress.distribution(after),
                 long_send=sum(t >= LIMIT for t in elapsed),
-                long_before=sum(t >= LIMIT for t in before),
+                long_before=sum(t >= LIMIT and gap >= LIMIT for t, gap in zip(before, elapsed, strict=True)),
                 long_after=sum(t >= LIMIT for t in after),
                 tx_later_than_post=sum(r["post"] < r["lo"] for r in rows),
                 widest_ns=max(r["hi"] - r["lo"] for r in rows),

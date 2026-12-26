@@ -58,6 +58,18 @@ class Report(TestCase):
         self.assertGreater(first["lo"], second["attempt"])
         self.assertLessEqual(first["hi"], second["lo"])
 
+    def test_split_stamp_after_successor_reply(self):
+        t = trace(True)
+        t["tx"]["8001"][1][1] = t["clients"][0]["replies"][2] + 103
+        with self.assertRaises(ValueError):
+            list(followups(t))
+
+    def test_late_tx_does_not_imply_long_send_sample(self):
+        result = stats([dict(attempt=0, post=10, lo=LIMIT, hi=LIMIT + 1)])
+        self.assertEqual(result["tx_later_than_post"], 1)
+        self.assertEqual(result["long_before"], 0)
+        self.assertEqual(result["crossings"], [])
+
     def test_schedule_domain(self):
         for split, number, ident in ((1, 1, 74), (0, 1, 73), (False, 41, 1553),
                                      (True, 41, 1553), (False, True, 73)):

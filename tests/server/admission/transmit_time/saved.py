@@ -1,11 +1,20 @@
 """Check the retained witnesses and summarize both sets of paired launches."""
 from collections import Counter
+import hashlib
 import json
 from statistics import median
+import re
 
 from tests.server.admission.busy_gap.report import split_wait
 from . import control
 from .report import HERE, LIMIT, interval, joined, offsets, progress, prove, schedule, unsigned
+
+
+def metadata(data):
+    if data["client"] == data["other"] or set(data["builds"]) != {"Http11.dll", "Example.dll", "Meter.dll"}:
+        raise ValueError("wrong CPUs or builds")
+    if not all(re.fullmatch("[0-9a-f]{64}", digest) for digest in data["builds"].values()):
+        raise ValueError("missing build digest")
 
 
 def validate(row, name, split, stamped):
@@ -20,6 +29,8 @@ def validate(row, name, split, stamped):
             row["replies"] + failed + row["unattempted"] != 128 * 41 or
             row["send_samples"] != row["replies"] + failed - 128):
         raise ValueError("inconsistent workload totals")
+    if not 0 <= row["long_samples"] <= row["send_samples"] or row["throttles"] != 0:
+        raise ValueError("unexpected send counts or throttling in retained capture")
     for m in missed:
         w = m["worker"]
         if (m["error"] != "AssertionError(b'')" or m["observation"] != progress.order(w) or
@@ -30,6 +41,9 @@ def validate(row, name, split, stamped):
                 not w["poll"] // 1000000 <= w["scan"] <= w["candidate"] // 1000000 or
                 any(m[k] != v for k, v in split_wait(w).items())):
             raise ValueError("inconsistent EOF witness")
+        if m["since_send_ns"] != w["follow"] - w["send"]:
+            raise ValueError("previous attempt mismatch")
+        progress.timeline.ordered(w["send"], w["read"], w["respond"], w["replied"])
         progress.timeline.ordered(*(w[k] for k in ("replied", "mark", "poll", "candidate", "decision_ns",
                                                    "read_cancel", "shutdown", "close", "release")))
         progress.timeline.ordered(w["received"], w["follow"], w["sent"], w["eof"])
@@ -55,6 +69,10 @@ def validate(row, name, split, stamped):
                                   r["end"], row["after"][0])
         if interval(r["record"], offset, split, r["number"], r["attempt"], r["end"]) != (r["lo"], r["hi"]):
             raise ValueError("incorrect clock interval")
+    if any(r["hi"] - r["lo"] > tx["widest_ns"] or
+           r["lo"] - r["attempt"] > tx["before"]["lo"] - tx["before"]["attempt"] or
+           r["post"] - r["hi"] > tx["after"]["post"] - tx["after"]["hi"] for r in samples):
+        raise ValueError("sample outside retained maxima")
     crossings = tx["crossings"]
     if (len(crossings) != tx["long_send"] or len({(r["index"], r["number"]) for r in crossings}) != len(crossings)
             or any(r["post"] - r["attempt"] < LIMIT for r in crossings)
@@ -99,5 +117,10 @@ def report(rows):
 if __name__ == "__main__":
     control.check(json.loads((HERE / "controls.json").read_text()))
     for label in ("first", "repeat"):
+        data = json.loads((HERE / f"{label}.json").read_text())
+        metadata(data)
+        raw = (HERE / f"{label}.jsonl").read_bytes()
+        if hashlib.sha256(raw).hexdigest() != data["summary_sha256"]:
+            raise ValueError("unexpected saved launch data")
         print(label)
-        report([json.loads(line) for line in (HERE / f"{label}.jsonl").read_text().splitlines()])
+        report([json.loads(line) for line in raw.splitlines()])

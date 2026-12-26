@@ -7,5 +7,6 @@
     "Meter.dll": "c92ead58e5b79a9a82716ec174e5aa67319287b64c739067bf7b3f11f4826d89"
   },
   "kernel": "6.18.64",
-  "python": "3.12.14"
+  "python": "3.12.14",
+  "summary_sha256": "e83464e1d569322f36169755c25c94c3bf86bb12bbd0b79be423206da90568c6"
 }
