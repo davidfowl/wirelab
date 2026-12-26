@@ -29,6 +29,7 @@ ROTATIONS = [("stock", "async", "async"), ("async", "stock", "async"), ("async",
 BLOCKS = [(arm, reader) for arms in ROTATIONS for reader in READERS for arm in arms]
 REPEAT = BLOCKS + BLOCKS[::-1]
 SIGNAL = [("signal" if arm == "stock" else arm, reader) for arm, reader in REPEAT]
+POOL = [("pool" if arm == "stock" else arm, reader) for arm, reader in REPEAT]
 WARMUPS, CYCLES = 5, 25
 BRACKETS = "offered armed receive sent done".split()
 PHASES = ["attempt", "accepted", "session"]
@@ -252,7 +253,7 @@ def report(rows, order, phases):
               sum(t["receive"] > 0 for t in times), sum(t["receive"] > t["write"] for t in times))
 
     summary(groups)
-    if order in (REPEAT, SIGNAL):
+    if order in (REPEAT, SIGNAL, POOL):
         print("queued reader mark | shipping later, earlier or unclear vs", order[0][0])
         for queued, reader, key, counts in compare(groups):
             print(queued, reader, key, counts["later"], counts["earlier"], counts["unclear"])
@@ -262,11 +263,12 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--replay", type=Path)
     plan = cli.add_mutually_exclusive_group()
+    plan.add_argument("--pool", action="store_true", help="compare pooled workers with two shipping runs")
     plan.add_argument("--signal", action="store_true", help="compare per-slot decisions with two shipping runs")
     plan.add_argument("--repeat", action="store_true", help="include identical binary controls")
     cli.add_argument("--phases", action="store_true", help="trace acceptance on the front socket")
     args = cli.parse_args()
-    order = SIGNAL if args.signal else REPEAT if args.repeat else ORDER
+    order = POOL if args.pool else SIGNAL if args.signal else REPEAT if args.repeat else ORDER
     if args.replay:
         report(map(json.loads, args.replay.read_text().splitlines()), order, args.phases)
     else:

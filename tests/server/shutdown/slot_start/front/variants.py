@@ -2,6 +2,7 @@
 from pathlib import Path
 import shutil
 
+from .pool import AGGREGATE, configure_pool
 from ..variant import GATE, ROOT, instrument
 
 
@@ -10,7 +11,9 @@ def configure(src, arm, measure):
     if server.resolve() == (ROOT / "src/csharp/Server.cs").resolve():
         raise ValueError("expected a disposable library")
     publish = "ready.SetResult(true);"
-    if arm == "signal":
+    if arm == "pool":
+        configure_pool(src)
+    elif arm == "signal":
         # Each parked worker owns one launch decision. No follower depends
         # on a predecessor running or completing an accept.
         slot = "internal sealed class Slot(IdleClock stamps)"
@@ -76,7 +79,7 @@ def configure(src, arm, measure):
     start = "var idle = new IdleSlots("
     changes = [(start, "Marks.Setup = Stopwatch.GetTimestamp(); " + start)]
     if arm != "stock":
-        aggregate = "pool = Task.WhenAll(slots);"
+        aggregate = AGGREGATE if arm == "pool" else "pool = Task.WhenAll(slots);"
         changes += [
             (aggregate, "Marks.Pool = Stopwatch.GetTimestamp(); " + aggregate),
             (publish, "Marks.Publish = Stopwatch.GetTimestamp(); " + publish +
