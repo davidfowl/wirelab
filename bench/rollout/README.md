@@ -2,6 +2,22 @@
 
 # Can we replace the server while clients keep sending?
 
+[The first GET during stop](first_request/) can go unanswered even if
+the client finished writing before the supervisor signalled stop. A
+[model](first_request/model/) shows how that can happen while admitted
+requests still finish.
+
+[Per-request records](receipts/) show what happened to 23,488 POST
+attempts across 120 swaps. Every recorded POST had a validated reply.
+Three runs still failed because seven ordinary new connections got no
+first GET reply. The original trials below retained only totals.
+
+[Overlapping .NET processes](overlap/) let the replacement serve a queued
+GET while the previous process finished an admitted POST. Waiting for
+exit first left that POST without a final reply in four deliberately
+dependent schedules. The [model](overlap/model/) explains why.
+The experiment below measures sustained client traffic across swaps.
+
 `run.py` builds each server twice, once from a pinned older revision and once from the working tree. It runs them in turn on one port while 24 clients send GETs, 8 MiB downloads and small uploads as fast as they can. Each swap stops the running process gracefully, waits for it to exit and starts the other build. Every second swap is a rollback.
 
 Each reply carries the name of the build that sent it. Each process prints how often its handler ran. A mismatch means the number of handler calls differs from the number of validated replies. Neither total can tell us whether a particular request took effect.
@@ -38,9 +54,9 @@ The [listener contract](../../spec/ACTIVATION.md) separates queued connections f
 | Unanswered GET / POST attempts on reused sockets during swaps | 392 / 88 | 385 / 90 | 381 / 96 |
 | Median unanswered attempts per swap | 24 | 24 | 24 |
 
-[C# and Blood samples](inherited.csv) from the [dfe14d0 runner](https://github.com/davidfowl/http11/tree/dfe14d0/bench/rollout) on shared hardware. [Rattle samples](rattle-inherited.csv) use a [different pair of revisions](#native-rattle-with-a-supervisor-owned-listener). Each row records one swap. Reply and connection counts are cumulative. Replies include the initial marker and one per swap. Ordinary connection counts exclude the markers. The `gap_connections` counter records ordinary attempts begun after process exit and before the marker reply. The two unanswered columns count attempts during each swap. `fresh_unanswered` separately tracks all missing first replies. The runner also fails on connection errors outside the swap window.
+[C# and Blood samples](inherited.csv) from the [dfe14d0 runner](https://github.com/davidfowl/wirelab/tree/dfe14d0/bench/rollout) on shared hardware. [Rattle samples](rattle-inherited.csv) use a [different pair of revisions](#native-rattle-with-a-supervisor-owned-listener). Each row records one swap. Reply and connection counts are cumulative. Replies include the initial marker and one per swap. Ordinary connection counts exclude the markers. The `gap_connections` counter records ordinary attempts begun after process exit and before the marker reply. The two unanswered columns count attempts during each swap. `fresh_unanswered` separately tracks all missing first replies. The runner also fails on connection errors outside the swap window.
 
-**C# and Blood version boundary.** The [old revision](https://github.com/davidfowl/http11/tree/4d43be2/src) predates the new API. The bind-only run uses it unchanged with the original adapter. In inherited mode [the builder](run.py) copies the listener layer from [04abc43](https://github.com/davidfowl/http11/tree/04abc43/src) into a temporary checkout of the old library. That includes C# HttpServer, ServerOptions and the listener methods before `Token` in Server.cs, plus Blood listener.blood and shutdown.blood. Both versions thus share listener fixes including worker and slot handling. The request and response implementations still differ. This tests rolling between two builds that support activation. An unmodified old release cannot inherit a socket.
+**C# and Blood version boundary.** The [old revision](https://github.com/davidfowl/wirelab/tree/4d43be2/src) predates the new API. The bind-only run uses it unchanged with the original adapter. In inherited mode [the builder](run.py) copies the listener layer from [04abc43](https://github.com/davidfowl/wirelab/tree/04abc43/src) into a temporary checkout of the old library. That includes C# HttpServer, ServerOptions and the listener methods before `Token` in Server.cs, plus Blood listener.blood and shutdown.blood. Both versions thus share listener fixes including worker and slot handling. The request and response implementations still differ. This tests rolling between two builds that support activation. An unmodified old release cannot inherit a socket.
 
 **Zero observed refusals still allowed a wait of 1,449.6 ms** for the first ordinary C# reply after one exit. A client with a shorter deadline could time out. A finite backlog, a failed supervisor or a slower replacement can still lose new work. In these runs we found no discrepancy between handler and reply totals. Those totals cannot rule out compensating errors or prove exactly-once execution. These runs are separate experiments on a shared machine. Do not compare their throughput.
 
@@ -64,7 +80,7 @@ The handler and reply totals agree even though **480 requests went unanswered**.
 
 Sum the per-row `get_unanswered`, `post_unanswered`, `connect_errors` and `refused_connections` columns separately. Refusals are a subset of errors. Connection, first-request failure, wrong-reply, handler and reply totals are cumulative. Only exited processes have reported handler counts. Compare both versions on the last row, after clients finish and the final process exits. The driver also checks each departing version during the run. A [regression test](rattle/test_accounting.py) requires an ordinary reply from the initial process. Matching zero calls to zero replies used to pass.
 
-The [builder](rattle/build.py) uses the native Rattle compiler and the audited actions for `:hello`. In temporary copies it replaces the example source with the same probe, rebuilds the changed outbound and HTTP libraries and runs the executable's Bodies, Theorem and Verdict stages. It checks the unchanged dependency sources before sharing their compiled outputs. The samples used [4d43be2](https://github.com/davidfowl/http11/tree/4d43be2/src/rattle) and [87c4c99](https://github.com/davidfowl/http11/tree/87c4c99/src/rattle), with a cached audited Bazel action graph and cached unchanged dependencies. The normal command below queries Bazel again. The [recorded driver](https://github.com/davidfowl/http11/tree/2bb458c/bench/rollout) ran locally on Linux.
+The [builder](rattle/build.py) uses the native Rattle compiler and the audited actions for `:hello`. In temporary copies it replaces the example source with the same probe, rebuilds the changed outbound and HTTP libraries and runs the executable's Bodies, Theorem and Verdict stages. It checks the unchanged dependency sources before sharing their compiled outputs. The samples used [4d43be2](https://github.com/davidfowl/wirelab/tree/4d43be2/src/rattle) and [1814877](https://github.com/davidfowl/wirelab/tree/1814877/src/rattle), with a cached audited Bazel action graph and cached unchanged dependencies. The normal command below queries Bazel again. The [recorded driver](https://github.com/davidfowl/wirelab/tree/202933d/bench/rollout) ran locally on Linux.
 
 | Native artifact | SHA-256 |
 | --- | --- |
@@ -72,22 +88,22 @@ The [builder](rattle/build.py) uses the native Rattle compiler and the audited a
 | Older executable | `f8a152c5ce01dbdf715079f56c44601c533f948606e49493025ea85149acf314` |
 | Newer executable | `d1f9d3961aaef18268395f3b6545e029e8fa350390a372ad6b1b28a7577134f9` |
 
-**After the [idle-worker change](https://github.com/davidfowl/http11/commit/6c61205)** we rebuilt the library, [sample applications](../../examples/apps) and probe using cached unchanged dependencies. Both apps passed their shared checks. A separate upgrade and rollback between 4d43be2 and 6c61205 recorded 862 older and 1,188 newer handler calls with matching reply counts. All three processes drained. There were 183 refusals and 48 unanswered attempts (37 GET, 11 POST). **One of the 48 was the first request on a new connection.** A handshake can succeed just as the process releases the port. We did not trace that socket or establish a cause. This shorter run cannot attribute the difference to the worker change. The process-owned test records these losses. The inherited test additionally requires a queued request to survive the gap.
+**After the [idle-worker change](https://github.com/davidfowl/wirelab/commit/548afb5)** we rebuilt the library, [sample applications](../../examples/apps) and probe using cached unchanged dependencies. Both apps passed their shared checks. A separate upgrade and rollback between 4d43be2 and 548afb5 recorded 862 older and 1,188 newer handler calls with matching reply counts. All three processes drained. There were 183 refusals and 48 unanswered attempts (37 GET, 11 POST). **One of the 48 was the first request on a new connection.** A handshake can succeed just as the process releases the port. We did not trace that socket or establish a cause. This shorter run cannot attribute the difference to the worker change. The process-owned test records these losses. The inherited test additionally requires a queued request to survive the gap.
 
 ### Native Rattle with a supervisor-owned listener
 
-The [first inherited listener](https://github.com/davidfowl/http11/commit/f591d22) and the [grace accounting fix](https://github.com/davidfowl/http11/commit/7e32914) both support activation without a backport. With 24 ordinary clients we alternated ten upgrades and ten rollbacks. All 21 processes reported a clean drain. The [last row](rattle-inherited.csv) includes the final stop. It records 20,378 handler calls and as many complete replies. Subtract 11 older and 10 newer readiness markers to get 20,357 ordinary replies.
+The [first inherited listener](https://github.com/davidfowl/wirelab/commit/baf48c0) and the [grace accounting fix](https://github.com/davidfowl/wirelab/commit/9e4358f) both support activation without a backport. With 24 ordinary clients we alternated ten upgrades and ten rollbacks. All 21 processes reported a clean drain. The [last row](rattle-inherited.csv) includes the final stop. It records 20,378 handler calls and as many complete replies. Subtract 11 older and 10 newer readiness markers to get 20,357 ordinary replies.
 
 Only the marker is deliberately sent before launching each replacement. Of the 507 ordinary connections, 49 began after the previous process exited and before the marker reply arrived. Some could have started after the replacement was already accepting. The first ordinary reply arrived between 18.0 and 460.4 ms after exit.
 
 **A client still lacks an answer to 96 POSTs.** All 477 unanswered attempts were on reused connections. Suppose a client submits a job and sees EOF. The listener can preserve a queued connection, but it cannot tell that client whether a worker created the job. Before retrying, the client needs evidence that the operation is safe to repeat or that it never took effect ([RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2)). Aggregate counts cannot answer that question for an individual request.
 
-The [runner at 7257213](https://github.com/davidfowl/http11/tree/7257213/bench/rollout) counts through client completion. A [deterministic test](rattle/test_accounting.py) exposed a stale final count when a gap connection finished after the last readiness check. The runner now samples again after joining the clients. For this run we supplied two prebuilt native commands to `roll`. Both used the [same probe](https://github.com/davidfowl/http11/blob/d4cd325/bench/rollout/rattle/rollout.rs) and audited `:hello` actions, rebuilding each HTTP library and reusing unchanged dependencies including outbound. Each published executable matched its native verdict. The command below rebuilds outbound and uses the current checkout for the newer library.
+The [runner at fdbe2f5](https://github.com/davidfowl/wirelab/tree/fdbe2f5/bench/rollout) counts through client completion. A [deterministic test](rattle/test_accounting.py) exposed a stale final count when a gap connection finished after the last readiness check. The runner now samples again after joining the clients. For this run we supplied two prebuilt native commands to `roll`. Both used the [same probe](https://github.com/davidfowl/wirelab/blob/a0d748b/bench/rollout/rattle/rollout.rs) and audited `:hello` actions, rebuilding each HTTP library and reusing unchanged dependencies including outbound. Each published executable matched its native verdict. The command below rebuilds outbound and uses the current checkout for the newer library.
 
 | Native rollout executable | SHA-256 |
 |---|---|
-| f591d22 | `49dbce4cea1f40596c0a0ac3295727e71245288fcdacf027e6509a5106635479` |
-| 7e32914 | `a4733e1d25613d0abd1c268d4fdc320e5756f3e34b6a55b8a31496ca32658646` |
+| baf48c0 | `49dbce4cea1f40596c0a0ac3295727e71245288fcdacf027e6509a5106635479` |
+| 9e4358f | `a4733e1d25613d0abd1c268d4fdc320e5756f3e34b6a55b8a31496ca32658646` |
 
 ## Reproduce
 

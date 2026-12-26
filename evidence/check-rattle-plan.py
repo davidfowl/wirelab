@@ -13,7 +13,7 @@ PROJECT=ROOT/'src/rattle'
 def query(project):
     return json.loads(subprocess.check_output([
         'bazel','--output_user_root='+os.environ['XDG_CACHE_HOME']+'/bazel','--batch',
-        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :activation + :store + :client_example + :handler_checks + //declaration:declaration + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //upgrade:upgrade + //reset:reset + //clock:clock'],cwd=project))
+        'aquery','--output=jsonproto','--include_artifacts=true',':wire + :hello + :activation + :store + :client_example + :handler_checks + :duplex_progress + //declaration:declaration + //outbound:outbound + :http11 + //grant:grant + //lines:lines + //framing:framing + //chain:chain + //upgrade:upgrade + //reset:reset + //clock:clock'],cwd=project))
 
 def require(ok,message):
     if not ok: raise ValueError(message)
@@ -104,13 +104,13 @@ def audit(graph,project):
                 'Unexpected proof option for declaration')
     library = stage('//:http11', 'Theorem')
     require("proofs/Lib.antt" in inputs(library), "Missing native listener proof")
-    require({'src/lib.rs', 'src/outcomes.rs', 'src/phase.rs', 'src/connection.rs', 'src/shutdown.rs', 'src/server_handoff.rs'} <= inputs(library), 'Missing shared library reader')
+    require({'src/lib.rs', 'src/outcomes.rs', 'src/phase.rs', 'src/duplex.rs', 'src/connection.rs', 'src/shutdown.rs', 'src/server_handoff.rs'} <= inputs(library), 'Missing shared library reader')
     require('src/message.rs' in inputs(library) and 'src/upgrade_table.rs' not in inputs(library),
             'Expected the native Upgrade reader')
     require('src/shutdown/linux.rs' not in inputs(library),'Compatibility listener included in library')
     require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
     for name, source in (('hello', 'examples/hello.rs'), ('store', 'examples/store.rs'),
-                         ('activation', 'checks/activation.rs'),
+                         ('activation', 'checks/activation.rs'), ('duplex_progress', 'checks/duplex_progress.rs'),
                          ('client_example', 'examples/client_example.rs'), ('handler_checks', 'checks/handler.rs')):
         example = stage('//:' + name, 'Theorem')
         linked = stage('//:' + name, 'Verdict')

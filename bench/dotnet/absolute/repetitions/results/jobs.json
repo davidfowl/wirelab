@@ -1,0 +1,48 @@
+{
+  "options": [
+    "--filter",
+    "*absolute*",
+    "*links*",
+    "*escaped*",
+    "*long-target*",
+    "--inProcess",
+    "--warmupCount",
+    "3",
+    "--iterationCount",
+    "5",
+    "--iterationTime",
+    "150",
+    "--exporters",
+    "json"
+  ],
+  "environment": {
+    "DOTNET_TieredCompilation": "0",
+    "DOTNET_PROCESSOR_COUNT": "2"
+  },
+  "jobs": [
+    {
+      "arm": "stock",
+      "sha256": "ff1c0924f76d9bbab2d61073d97d241826860a5c479b50e14a55fbe2b2118d8a",
+      "driver": "8da8bc2df2488cdb1aa95a486be7d86191dce737356cda648863b62ecfdadd51",
+      "library": "5bd5af130bafe2225b52fba29cf40bea91dfaeedf614d44319f1f08ccb5f686e"
+    },
+    {
+      "arm": "slice",
+      "sha256": "4fc25565424d184e2a97abbf9fa9faa413748ac8e711c9938ad8e4cc0913264e",
+      "driver": "8da8bc2df2488cdb1aa95a486be7d86191dce737356cda648863b62ecfdadd51",
+      "library": "517bdafacb1ac9bd5cd9b7cea6c27eb4f1cf82aa2be3d88a3679b722f8657c13"
+    },
+    {
+      "arm": "slice",
+      "sha256": "4176819a87868f1003c226a7ea4a75e54253880d0c18a8f2f29e36d6afef4bc0",
+      "driver": "8da8bc2df2488cdb1aa95a486be7d86191dce737356cda648863b62ecfdadd51",
+      "library": "517bdafacb1ac9bd5cd9b7cea6c27eb4f1cf82aa2be3d88a3679b722f8657c13"
+    },
+    {
+      "arm": "stock",
+      "sha256": "aa657a9bdd23c9b3e258aa8ca2578a1e874c88f922b15d4f189c1a55e02b1b91",
+      "driver": "8da8bc2df2488cdb1aa95a486be7d86191dce737356cda648863b62ecfdadd51",
+      "library": "5bd5af130bafe2225b52fba29cf40bea91dfaeedf614d44319f1f08ccb5f686e"
+    }
+  ]
+}

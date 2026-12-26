@@ -13,6 +13,8 @@ dotnet run -c Release -- --filter '*' --exporters json
 
 This standalone project pins BenchmarkDotNet 0.16.0-preview.2 because 0.15.8 failed to recognize .NET 11 during SDK validation. The library and the [allocation probe](../csharp) have no dependency on BenchmarkDotNet. Generated logs, CSV, Markdown and requested JSON reports go to `BenchmarkDotNet.Artifacts/` beneath the working directory.
 
+[Request header capacity](header_capacity) compares list growth with counting already buffered field lines. The [two-byte follow-up](header_capacity/single) saved about 47 bytes per GET on sockets. Four-client latency kept it out of the server.
+
 ## What counts as one operation?
 
 One invocation serves a connection with 64 serial HTTP/1.1 requests. The last response closes the connection. `OperationsPerInvoke` is 64, so **Mean** is elapsed time per request and **Allocated** is managed bytes per request from `MemoryDiagnoser`. Neither measures resident memory or CPU time. The [loopback comparison](../csharp/scans#what-happened-on-a-socket) measures server CPU, process memory and client latency separately.
@@ -35,6 +37,12 @@ The [shared transport](../csharp/Exchange.cs) prepares request and expected resp
 
 [FieldNameBenchmarks](field-names) compares common names with extension names of equal length. It includes a Host-only control and a chunked upload. Run it separately with `--filter '*FieldNameBenchmarks*'`.
 
+## Response status
+
+[One UTF-8 prefix for 200](status_prefix) checks all 400 final status
+codes through the public server and times small and large 200 responses.
+The compiled writer check covers the shared prefix in the shipping build.
+
 ## Response trailers
 
 [TrailerBenchmarks](trailers) measures the declaration and suffix with one, repeated, distinct and long names. It also checks the cost of validating trailers when the client declines them. Use the filter `'*TrailerBenchmarks*'` to run these separately.
@@ -45,7 +53,7 @@ Use the same benchmark code on both sides. To compare against the pre-scan libra
 
 ```sh
 base=$(mktemp -d)
-git archive 0c7c978 global.json src/csharp | tar -x -C "$base"
+git archive a103b53 global.json src/csharp | tar -x -C "$base"
 cd bench/dotnet
 Http11Project="$base/src/csharp/Http11/Http11.csproj" \
   dotnet run -c Release -- --filter '*' --job short --exporters json --artifacts "$base/results"
@@ -55,7 +63,7 @@ Compare the two reports by workload. Record the SDK, runtime, hardware, job and 
 
 ## First run against the scalar implementation
 
-We used the short job above with SDK 11.0.101, runtime 11.0.1 and `DOTNET_PROCESSOR_COUNT=2` on a shared Linux AMD EPYC 9V74 host. The [span library](results/97b7a97.json) ran first and the [earlier library](results/0c7c978.json) second. Each JSON export includes the individual measurements. The benchmark source was identical in both jobs.
+We used the short job above with SDK 11.0.101, runtime 11.0.1 and `DOTNET_PROCESSOR_COUNT=2` on a shared Linux AMD EPYC 9V74 host. The [span library](results/9a782ac.json) ran first and the [earlier library](results/a103b53.json) second. Each JSON export includes the individual measurements. The benchmark source was identical in both jobs.
 
 | Workload | Scalar µs | Span µs | Scalar B | Span B |
 | --- | ---: | ---: | ---: | ---: |
@@ -73,7 +81,7 @@ The times are medians of three measured iterations per workload. Several error i
 
 ## Did the two slower cases repeat?
 
-The [scalar library](results/0c7c978-repeat.json) ran first this time, followed by the [span library](results/97b7a97-repeat.json). Use the same project selection as above and run this command once per library, giving each a separate artifact directory.
+The [scalar library](results/a103b53-repeat.json) ran first this time, followed by the [span library](results/9a782ac-repeat.json). Use the same project selection as above and run this command once per library, giving each a separate artifact directory.
 
 ```sh
 out=$(mktemp -d)

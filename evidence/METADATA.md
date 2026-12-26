@@ -54,7 +54,7 @@ after commitment can only abort. [Results](metadata.log) cover [C#](../src/cshar
 
 ## Does a handler that drains still spend the same budget?
 
-Yes, in the [public server checks](../tests/library/chunk_metadata.py) at [f048c74](https://github.com/davidfowl/http11/commit/f048c74). We checked the same 128 data bytes twice on C#, Blood and native Rattle. The first handler buffers them. The second reads one byte and then asks the server to drain the rest. The peer waits for that first read before it sends the rest. It includes one trailer and a queued GET.
+Yes, in the [public server checks](../tests/library/chunk_metadata.py) at [f158c4c](https://github.com/davidfowl/wirelab/commit/f158c4c). We checked the same 128 data bytes twice on C#, Blood and native Rattle. The first handler buffers them. The second reads one byte and then asks the server to drain the rest. The peer waits for that first read before it sends the rest. It includes one trailer and a queued GET.
 
 | Framing bytes | Buffered | Read one byte and drain |
 |---:|---|---|

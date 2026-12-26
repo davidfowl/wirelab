@@ -102,13 +102,15 @@ The [Rattle test host](../src/rattle/checks/hints.rs) takes the same modes as th
 
 The same as from [C# and Blood](#what-if-the-client-cannot-receive-a-103). Rattle skips the check and the write of each hint, runs every step, and sends the final response alone with `Connection: close`. A dropped hint still spends one slot of `max_interim`, so one hint too many gets the closing 500. The steps and the final response share one write budget. The [observer](../tests/library/early_hints.py) sends `GET /hints HTTP/1.0` to all three and requires the same bytes apart from the date. The [GET, HEAD and POST cases](../tests/server/hints/run.py) with two slots and with one slot run against Blood and Rattle.
 
-The first version of this check ran before Blood had that rule and showed Blood sending both 103s to HTTP/1.0. [#110](https://github.com/davidfowl/http11/issues/110) recorded it and Blood was fixed while this work was open.
+The first version of this check ran before Blood had that rule and showed Blood sending both 103s to HTTP/1.0. [#110](https://github.com/davidfowl/wirelab/issues/110) recorded it and Blood was fixed while this work was open.
 
 ### Which altered Rattle builds does the test catch?
 
 [check-rattle-hints.py](../evidence/check-rattle-hints.py) builds the library and host with rustc, runs the test, then changes one rule at a time. The test caught all six changes: sending hints to HTTP/1.0, not counting a hint dropped for HTTP/1.0, writing a Link value without checking it, accepting any field name, removing the count limit, and giving the final response a new write budget. These builds have no native verdict. The native build passes the same test unaltered.
 
-Not covered for Rattle: there is no Lean model of the Rattle hint loop and no virtual clock. The budget case uses real waits of 400 ms against a 600 ms budget. A partial hint write is not injected. Only a failed flush is.
+The [Rattle loop model](../tests/server/hints/rattle_model/) proves that counting remaining slots gives the same decisions as counting spent slots for any finite list of hints. For validated limits from 1 through 16, the preceding 100 and callbacks together fit the limit. The runner checks six decisions in the loop and four source fragments behind the assumptions. The native compiler and transport remain outside the proof.
+
+Rattle still lacks a virtual clock for this test. The budget case uses real waits of 400 ms against a 600 ms budget. A partial hint write is not injected. Only a failed flush is.
 
 ```sh
 source env.sh
@@ -117,4 +119,5 @@ source env.sh
 dotnet build tests/library/csharp -c Release
 python -m tests.library.early_hints csharp blood rattle
 python evidence/check-rattle-hints.py
+python -m tests.server.hints.rattle_model.run
 ```

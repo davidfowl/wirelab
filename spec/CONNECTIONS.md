@@ -35,14 +35,20 @@ A slot covers a connection from acceptance through teardown, including idle read
 
 ### Must every slot start before the first handler?
 
-No. [RFC 9112 §9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2)
+**Every C# slot must register before the first accept.** The listener
+must also own a task that waits for the entire pool. If setup fails,
+the [startup rule](SHUTDOWN.md#when-is-a-listener-ready) preserves a
+borrowed backlog for the next listener. No worker has to enter the OS
+accept call before a different worker can begin serving a request.
+
+[RFC 9112 §9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2)
 orders responses on one connection. Our progress requirement also applies
 to a borrowed listener with work already queued. With two eligible peers and
 two free slots, a finite synchronous pipeline may run before the other peer.
 There is no fixed number of callbacks or milliseconds by which the second
 peer must run. If the first callback suspends asynchronously, the second
 must be able to finish while the first remains suspended. A handler that
-blocks its calling thread can prevent startup from progressing.
+blocks its calling thread can still delay other work on a saturated pool.
 
 The [startup checks](../tests/server/admission/startup) distinguish an
 attempt to send, entry to the handler and receipt of a complete reply.
@@ -85,7 +91,7 @@ A single global limit of two would keep the bound and refuse B. Counting only ac
 
 ### Which errors can a proof of the bound miss?
 
-A listener that always says no never exceeds its limit. The first [model](https://github.com/davidfowl/http11/blob/fcb3694/tla/AddressLimit.tla) required that B get in when A filled its own allowance. An independent replay found a server that still passed. It refused **every** connection from A. A reviewer changed the rule to check each refusal at the instant of the decision. At that instant the listener must already hold at least the limit for **that** key.
+A listener that always says no never exceeds its limit. The first [model](https://github.com/davidfowl/wirelab/blob/7e08bbe/tla/AddressLimit.tla) required that B get in when A filled its own allowance. An independent replay found a server that still passed. It refused **every** connection from A. A reviewer changed the rule to check each refusal at the instant of the decision. At that instant the listener must already hold at least the limit for **that** key.
 
 | Deliberate change | What detects it |
 |---|---|
@@ -113,7 +119,7 @@ python conformance/check.py --tlc ../scratch/tla2tools.jar
 
 The [shared test](../tests/library/address_limit.py) uses two loopback sources and the sequence above, then closes one socket and checks that exactly one place returns. Six competing connections to an otherwise free address must yield two usable winners. Omitting the option and setting it to zero must both admit a third connection. The [C# schedule](../tests/server/simulation/ListenerSchedules.cs) separately checks refusal before any read, IPv4-mapped peers, the /64 boundary and the final drain. IPv6 grouping was exercised with synthetic addresses. The live clients used IPv4.
 
-The [altered builds](../evidence/check-address-limit.py) admitted a third connection by moving the threshold by one in C# and Blood and bypassing refusal in native Rattle. The test requires an actual 200 for that third client to count a detection. All three changes were detected. The native Rattle run reused audited build actions and existing dependencies. The original and altered Rattle pair used [ec09e43](https://github.com/davidfowl/http11/commit/ec09e43). After merging [Early Hints](EARLY-HINTS.md), the updated Rattle example passed the address and consumer tests again. These SHA-256 values identify the tested builds.
+The [altered builds](../evidence/check-address-limit.py) admitted a third connection by moving the threshold by one in C# and Blood and bypassing refusal in native Rattle. The test requires an actual 200 for that third client to count a detection. All three changes were detected. The native Rattle run reused audited build actions and existing dependencies. The original and altered Rattle pair used [5a0a8b9](https://github.com/davidfowl/wirelab/commit/5a0a8b9). After merging [Early Hints](EARLY-HINTS.md), the updated Rattle example passed the address and consumer tests again. These SHA-256 values identify the tested builds.
 
 | Artifact | SHA-256 |
 |---|---|
@@ -122,7 +128,7 @@ The [altered builds](../evidence/check-address-limit.py) admitted a third connec
 | Blood hello | `d83f2731197ee8588297b73dc2a6078b5bf49d813ed9240803dac07a33fb8ca9` |
 | Rattle hello before Early Hints | `ae074a9a151d751a4e6453e748e2b910ab40741f2b50e94942bc459d8e25e17d` |
 | Rattle hello without refusal | `ef6996452935398f037a383c8d28d1797518b653607d623351b3cc4401c3df41` |
-| Rattle hello at [a2efb3a](https://github.com/davidfowl/http11/commit/a2efb3a) | `0c815c6afbe48a272ca0a897713fd75898f9e960bcc64edc5e57638b599f473e` |
+| Rattle hello at [5e387cb](https://github.com/davidfowl/wirelab/commit/5e387cb) | `0c815c6afbe48a272ca0a897713fd75898f9e960bcc64edc5e57638b599f473e` |
 
 ## What do production servers bound by default?
 
@@ -140,13 +146,13 @@ These are HTTP/1.1 defaults in the pinned source. A distribution, proxy or appli
 
 Two tests illustrate why a counter alone is insufficient. [Kestrel](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ConnectionLimitTests.cs#L24-L51) checks that closing a connection restores capacity. [Node](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/test/parallel/test-net-server-max-connections-close-makes-more-available.js#L27-L68) also exercises admission after close. Our [slot tests](../tests/library/idle_slots.py) check the new client's reply and continued use of other active connections.
 
-Our default per-listener budgets are 128 slots in [C#](../src/csharp/ServerOptions.cs), eight in [Blood](../src/blood/listener.blood) and eight in [Rattle](../src/rattle/src/phase.rs). Each listener defaults to 128 MiB of buffered request-body reservations. Eight 16 MiB reservations exhaust that budget even if C# has 120 slots left. Streaming bypasses that reservation. Socket buffers, application allocations, response queues and worker stacks still need their own measurements. A full listener can also stay within its memory budget while [every slot waits for a partial request](https://github.com/davidfowl/http11/issues/77).
+Our default per-listener budgets are 128 slots in [C#](../src/csharp/ServerOptions.cs), eight in [Blood](../src/blood/listener.blood) and eight in [Rattle](../src/rattle/src/phase.rs). Each listener defaults to 128 MiB of buffered request-body reservations. Eight 16 MiB reservations exhaust that budget even if C# has 120 slots left. Streaming bypasses that reservation. Socket buffers, application allocations, response queues and worker stacks still need their own measurements. A full listener can also stay within its memory budget while [every slot waits for a partial request](https://github.com/davidfowl/wirelab/issues/77).
 
 ### How should we compare servers with different compatibility requirements?
 
 A default is a policy choice. Kestrel [matches nginx for header buffers and IIS for the body limit](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L18-L30). Its [per-request test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/MaxRequestBodySizeTests.cs#L158-L201) lowers an 8 GiB server limit to 4 GiB and expects 413 for one byte over. Go [explains why handlers may need different upload deadlines](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3258-L3274). Its [header timeout test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L899-L925) expects the response to succeed beyond that deadline.
 
-Consider a 16 MiB upload taking 40 seconds at a steady rate. Our 30 second body deadline rejects it. A service that promises to support this upload must allow more time. A shorter deadline earns no performance credit for dropping required work.
+Consider a 16 MiB upload taking 40 seconds at a steady rate. A fixed 30 second body deadline rejects it, as ours did before [#101](https://github.com/davidfowl/wirelab/issues/101). [Now the body earns time](TEARDOWN.md#how-long-may-an-upload-take) and it is served. At 5 minutes it would still be refused. A service that promises to support an upload must allow enough time. A shorter deadline earns no performance credit for dropping required work.
 
 Report defaults separately. For a comparison under load, give each server the same CPU and memory, require the same successful requests and match the admission, body and timing rules where possible. Record any differences, including buffering in a proxy. Count successful replies, refusals and timeouts separately. Measure peak memory, CPU per successful reply, tail latency for a concurrent small GET and time to recover capacity after the uploads end. A comparison that changes which requests must succeed answers a different question.
 
@@ -171,13 +177,62 @@ nginx starts before it is completely full. We wait until no slot is left, so a l
 | Clients idle after a reply | 10 s | about 0.1 s |
 | Clients that never sent a byte | 10 s | about 0.1 s |
 
-In Rattle, [there is one worker more than slots](../src/rattle/src/phase.rs). A worker that accepts a client while every slot is taken holds it, closes the single connection that has waited longest, and serves the client when the slot is free. Only one worker can be holding a client, so Rattle cannot close two for one. The extra worker starts accepting only when the listener is full and a connection has been idle for 100 ms. Each connection needs a second descriptor so another worker can end its blocked read. A stop drops the held client unserved.
+In Rattle, [there is one worker more than slots](../src/rattle/src/phase.rs). A worker that accepts a client while every slot is taken holds it, closes the single connection that has waited longest, and serves the client when the slot is free. Only the client held longest can close a connection, so Rattle cannot close two for one. The extra worker starts accepting only when the listener is full and a connection has been idle for 100 ms. Each connection needs a second descriptor so another worker can end its blocked read. A stop drops the held client unserved.
 
 We first gave Rattle a single accepting thread. Throughput fell 15% with eight clients that reconnect every 100 requests, because every new connection crossed to another thread. Letting the extra worker accept all the time still cost 9%. Keeping it out of accept until it is needed left 2.5% in 16 paired runs, inside their spread.
 
 In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [each waiting worker](../src/blood/idle.blood) decides for its own connection. A connection that is already closing counts, so its neighbor does not close for the same client. The first version missed that and closed two for one client in 7 of 968 trials. The fixed one did so in 0 of 1,088.
 
-A [TLA+ model](../tla/IdleSlots.tla) of Blood's rule runs three workers and one waiting client through every order of their steps. No order closes two connections, and the client is always served unless every slot is busy. Run `python tla/check-idle-slots.py`. It also checks three altered rules, and each closes two: forgetting the closing mark, skipping the last recheck, and freeing the slot after the count instead of before. The model has one connection per worker and no clock. It doesn't show that the compiled code follows these steps.
+A [TLA+ model](../tla/IdleSlots.tla) of Blood's rule runs three workers and one waiting client through every order of their steps. No order closes two connections, and the client is always served unless every slot is busy. The model covers idle closes only, not the [last reply](#can-a-full-listener-warn-a-client-first) or the second look 50 ms later. Run `python tla/check-idle-slots.py`. It also checks three altered rules, and each closes two: forgetting the closing mark, skipping the last recheck, and freeing the slot after the count instead of before. The model has one connection per worker and no clock. It doesn't show that the compiled code follows these steps.
+
+### Can a full listener warn a client first?
+
+An idle close has a race. The client may already have sent its next request, and then it cannot tell whether the server acted on it. A reply has no such race. [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) lets the server put `Connection: close` on it, and the client then knows not to send more.
+
+All three listeners now do that first ([#264](https://github.com/davidfowl/wirelab/issues/264), [#268](https://github.com/davidfowl/wirelab/issues/268)). Just before a listener writes a reply, it gives up the connection if **all** of these hold.
+
+1. Every slot is taken and another client is in the accept queue.
+2. The connection has held its slot for at least 100 ms.
+3. No byte of a next request has arrived, in our buffer or in the socket.
+4. The request is complete and its reply has not started.
+5. Nobody else is already making room. A reply can hold that claim for at most 100 ms, so a client that never reads its last reply cannot block the queue.
+
+While replies keep making room, a silent peer keeps its slot for one second instead of 100 ms. If no reply made room in the last 100 ms, the shorter limit applies as before. Silent peers cannot hold a full listener either way.
+
+| | Who looks for a waiting client | Who gives a reply the first chance |
+|---|---|---|
+| C# | The reply polls the listener, at most once per millisecond | The [watcher](../src/csharp/IdleSlots.cs) looks every 100 ms |
+| Blood | The same | An [idle worker](../src/blood/idle.blood) that could close looks again 50 ms later |
+| Rattle | The same, or a [worker already holds the client](../src/rattle/src/phase.rs) | The holder waits 50 ms before it closes an idle peer |
+
+Without those 50 ms, Blood still closed a connection silently in 24 of 80 short runs, and Rattle lost 3 requests in one series. With them, 80 runs of each server had no silent close.
+
+**Rattle also served held clients out of order.** A worker that had just given up its slot could accept a newer client and take the slot back before the holder woke. Held clients now get slots in the order they arrived. A [unit test](../src/rattle/src/phase.rs) holds two clients and fails if a newer one overtakes them.
+
+| 160 clients on 128 slots, 10 ms each way | Before | Now |
+|---|---|---|
+| Requests lost in four runs | 109 | 0 |
+| Longest wait for a slot | 2.2 s | 1.0 s |
+
+The [measurements](../tests/server/admission/handover/) include the costs. The median wait rose, because clients now take turns instead of a few waiting much longer than the rest. A busy client on a crowded listener also reconnects more often.
+
+One arrival can now end more connections than one watcher batch in a rare case. If the selected connections take over 100 ms to leave, a finished reply may announce one more close in each further 100 ms. That peer loses its connection but no request.
+
+A peer that has been silent for a second can still send as we close.
+
+### What if the next GET arrives during selection?
+
+Consider a full Blood listener with one worker. A waiter queues a GET. The worker finds no input on its own socket, scans the idle timestamps and polls the listening socket. During that work the first client sends just the `G` of a 37-byte GET.
+
+| Event | Before #191 | [Current worker](../src/blood/idle.blood) |
+|---|---|---|
+| The worker selects itself for retirement | Closes immediately | Tries one nonblocking receive |
+| The socket has the `G` ready | Client saw a reset | Reads `G`, keeps the original deadline, then reads the other 36 bytes and returns 200 |
+| The final receive would block | No second receive | Can retire. A GET sent just after that sample still saw a reset. |
+
+The local guarantee starts at a **positive read**. A client timestamp cannot prove that the worker read anything. Compare [nginx's pressure handler](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c#L1405-L1442), which sets the close flag and calls the read handler. Its [keep-alive path](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L3573-L3656) tests that flag before receiving more input. Blood spends one extra receive on a selected worker to preserve available input.
+
+What does the waiter pay? The one-second admission check concerns silent peers. A peer that sends a prefix at each selection can keep working. In a [controlled run](../tests/server/admission/blood_recheck) the worker processed 99 more GETs and announced close on reply 100. The waiter finished after 15.53 seconds including the test pauses. The request quota bounds completed work on this connection. It gives no wall-clock guarantee. The [nginx keep-alive test](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_keepalive.t#L92-L97) also checks request counts. We reviewed the pinned sources and test without running nginx.
 
 ### When does an idle timeout become visible to the next caller?
 
@@ -196,7 +251,7 @@ Our [native Rattle listener](../src/rattle/src/phase.rs) uses one absolute deadl
 
 ### Why did one waiter displace 30 peers?
 
-One listen queue entry can make a socket readable for several polls. A poll tells us **someone is waiting**. It cannot count distinct arrivals. [#145](https://github.com/davidfowl/http11/issues/145) recorded 30 closures among 128 idle connections when only one client arrived. The test allows 16. We had no trace of those workers. We can reproduce the exact count on the [old watcher](https://github.com/davidfowl/http11/blob/d19c8ac/src/csharp/IdleSlots.cs) by holding the selected reads across the next poll.
+One listen queue entry can make a socket readable for several polls. A poll tells us **someone is waiting**. It cannot count distinct arrivals. [#145](https://github.com/davidfowl/wirelab/issues/145) recorded 30 closures among 128 idle connections when only one client arrived. The test allows 16. We had no trace of those workers. We can reproduce the exact count on the [old watcher](https://github.com/davidfowl/wirelab/blob/ec0632c/src/csharp/IdleSlots.cs) by holding the selected reads across the next poll.
 
 | Event with one waiting client | Old watcher | Current watcher |
 |---|---|---|
@@ -234,19 +289,19 @@ The [socket test](../tests/library/idle_slots.py) fills all but one slot with ha
 
 That interval includes the GET itself and the delay before we see EOF. It gives an **upper bound** on how long the server waited. Seeing EOF after 11 ms rules out a 100 ms wait. Seeing it after 101 ms cannot prove a 100 ms wait. The C# check allows one millisecond for the resolution of its tick counter. The [altered builds](../evidence/check-idle-slots.py) reduce the interval to 10 ms in each server. Both must fail specifically for early retirement.
 
-A separate check runs 40 follow-ups per client with a requested 30 ms pause. It reports the longest observed pause, including startup. On failure it gives the client, request number and time since the last reply and both sends. A scheduler can delay a client long enough for an ordinary idle close. We keep every failure visible. [The replay in #62](https://github.com/davidfowl/http11/issues/62) shows why a missing reply alone cannot tell us which side was late.
+A separate check runs 40 follow-ups per client with a requested 30 ms pause. It reports the longest observed pause, including startup. On failure it gives the client, request number and time since the last reply and both sends. A scheduler can delay a client long enough for an ordinary idle close. We keep every failure visible. [The replay in #62](https://github.com/davidfowl/wirelab/issues/62) shows why a missing reply alone cannot tell us which side was late.
 
 What this does not solve:
 
-* **A client can send as we close.** The server may have decided to close before the request arrives. We aimed requests at that moment and lost 2 of 13,375 in C# and 0 of 551 in Blood. The same race exists at any idle timeout. RFC 9112 §9.3.1 lets clients retry idempotent requests.
+* **A client can send as we close.** The server may have decided to close before the request arrives. We aimed requests at that moment and lost 2 of 13,375 in C# and 0 of 551 in Blood. That was before they learned to [warn first](#can-a-full-listener-warn-a-client-first). The same race exists at any idle timeout. RFC 9112 §9.3.1 lets clients retry idempotent requests.
 * **A client that has sent one byte keeps its slot** until the header deadline. Many of those can still fill the listener.
-* **Busy clients on every slot keep it.** In the test the new client waited until they finished.
+* **A client that always sends its next request early keeps its slot** until it reaches the request limit. Any other busy client [gives up its slot with a reply](#can-a-full-listener-warn-a-client-first).
 * **Rattle's protocol fixture still waits for the deadline.** Only its public library closes idle connections.
 * **A host that accepts its own connections** decides for itself.
 
 ### Were two Rattle connections served at once?
 
-A readiness snapshot cannot count simultaneous owners. In [#103](https://github.com/davidfowl/http11/issues/103) two writers stalled and two clients queued behind them. After releasing one writer, we found **both** queued sockets readable. That observation fits two different histories.
+A readiness snapshot cannot count simultaneous owners. In [#103](https://github.com/davidfowl/wirelab/issues/103) two writers stalled and two clients queued behind them. After releasing one writer, we found **both** queued sockets readable. That observation fits two different histories.
 
 | What happened after one writer left? | First replacement | Second replacement |
 |---|---|---|
@@ -257,9 +312,9 @@ The [timing probe](../tests/server/admission/rattle_timing.py) shares the [press
 
 [Temporary instrumentation](../tests/server/admission/rattle_probe.py) records each worker's accept with the client's TCP port, entry after taking a slot, first successful read or buffered input, idle mark, successful retirement and exit before returning the slot. We join events by worker and port, then compare timestamps on the listener's monotonic clock. A retirement must consume the current idle mark with no intervening read and at least 100 ms elapsed. This is a local policy under [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5). An accepted connection can still be waiting for a slot.
 
-The same distinction matters when a busy client sees EOF. On the uninstrumented native build at `9ff9324` under concurrent compilation, one run completed 328 exchanges. Another completed 321. Client 4 spent 131.799 ms between sending its previous request and reading the reply, then only 39.791 ms before sending again. It saw EOF on follow-up 34. The split schedule completed all 328 exchanges. Client timestamps alone cannot establish when the server began waiting or why it closed.
+The same distinction matters when a busy client sees EOF. On the uninstrumented native build at `dcbaf0c` under concurrent compilation, one run completed 328 exchanges. Another completed 321. Client 4 spent 131.799 ms between sending its previous request and reading the reply, then only 39.791 ms before sending again. It saw EOF on follow-up 34. The split schedule completed all 328 exchanges. Client timestamps alone cannot establish when the server began waiting or why it closed.
 
-An independent replay by `root` at `dac61e8` with the same public binaries also saw EOF, on client 2 at follow-up 7. With native builds paused, the replay still failed at 303 of 328 replies. Client 5 spent 136.954 ms between its previous send and reading the reply, then 32.379 ms before follow-up 16. That run passed the split schedule and both paused-writer schedules. The delayed replies were 147.475 ms apart.
+An independent replay by `root` at `676f45e` with the same public binaries also saw EOF, on client 2 at follow-up 7. With native builds paused, the replay still failed at 303 of 328 replies. Client 5 spent 136.954 ms between its previous send and reading the reply, then 32.379 ms before follow-up 16. That run passed the split schedule and both paused-writer schedules. The delayed replies were 147.475 ms apart.
 
 Here is what the **server** saw on three private native runs built from the same revision. Times are milliseconds since each listener opened, rounded to three decimals. Client ports identify this run alone.
 
@@ -273,9 +328,9 @@ All eight expected ports still owned slots at the sampled retirement, and the se
 
 The busy run **failed** at 296 of 328 replies. Client 5 attempted follow-up 9 just 38.925 ms after reading its preceding reply. The listener had observed only nine request starts including the initial GET. Its 125.877 ms wait satisfied the timer. The send itself took 32.510 ms. These separate clocks cannot tell us whether the next byte had already entered the kernel receive queue before retirement. In a separate split run the preceding write included the first byte of the next request. All 328 replies arrived.
 
-We altered the temporary builds in two ways. A 10 ms idle setting retired the observed peer after **10.475 ms** and failed the 100 ms check. A nine-slot listener served a valid ninth reply while both writers were still paused. Its trace showed **nine concurrent owners**. A later busy run with the ordinary settings still failed at 297 of 328 replies, with a 128.604 ms idle interval and 37.447 ms between reading and sending. Detecting both altered builds leaves [busy-client progress](https://github.com/davidfowl/http11/issues/4) open.
+We altered the temporary builds in two ways. A 10 ms idle setting retired the observed peer after **10.475 ms** and failed the 100 ms check. A nine-slot listener served a valid ninth reply while both writers were still paused. Its trace showed **nine concurrent owners**. A later busy run with the ordinary settings still failed at 297 of 328 replies, with a 128.604 ms idle interval and 37.447 ms between reading and sending. Detecting both altered builds leaves [busy-client progress](https://github.com/davidfowl/wirelab/issues/4) open.
 
-A second checkout at `c028e61` replayed the same four native binaries. Reviewer `root` confirmed sequential admission with 165.263 ms between observations, rejected retirement at 14.112 ms and detected the ninth owner. The split schedule passed. Busy client 2 saw EOF on follow-up 8 after a 243.610 ms client pause and 191.716 ms of server idle time. The reviewer's remaining concern is a byte queued before retirement but unread by the worker. Such a case can still pass the timing check.
+A second checkout at `73bbbb8` replayed the same four native binaries. Reviewer `root` confirmed sequential admission with 165.263 ms between observations, rejected retirement at 14.112 ms and detected the ninth owner. The split schedule passed. Busy client 2 saw EOF on follow-up 8 after a 243.610 ms client pause and 191.716 ms of server idle time. The reviewer's remaining concern is a byte queued before retirement but unread by the worker. Such a case can still pass the timing check.
 
 Build the native `:hello` and `:store` targets. Use fresh output directories. The first live command captures only wire observations. The second uses the checked Rattle build actions on disposable instrumented sources and two altered listeners. Both retain the 40 follow-ups and requested 30 ms pause. A busy-client miss fails the run and preserves the trace.
 
@@ -293,7 +348,7 @@ These samples cover public listeners using their own sockets. The first-byte eve
 
 ### Where did the second go?
 
-The C# idle test fills 128 slots with clients that have finished a GET. It then gives a new client **less than one second** from starting its connection to reading the complete, correct response. This is our service target under [RFC 9112 §9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.4). One [run took 1.1 seconds](https://github.com/davidfowl/http11/issues/114). We had only the total time. We cannot recover where that run spent it.
+The C# idle test fills 128 slots with clients that have finished a GET. It then gives a new client **less than one second** from starting its connection to reading the complete, correct response. This is our service target under [RFC 9112 §9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.4). One [run took 1.1 seconds](https://github.com/davidfowl/wirelab/issues/114). We had only the total time. We cannot recover where that run spent it.
 
 Suppose two clients in separate runs both finish connecting at tick 1, the server accepts at tick 7 and the complete reply arrives at tick 9. At tick 5 was the slot still occupied?
 
@@ -332,7 +387,7 @@ The test stops on a real miss and retains the first trace. Replay checks the JSO
 
 Yes. A client measures its pause from **verifying the last reply**. C# starts the idle clock when it **waits for the next read**. In run B, 270 ms passed between those two events. Even a 30 ms pause put the next send after the server shut down reads.
 
-The [observer](../tests/library/busy_timeline.py) keeps the earliest worker failure by monotonic timestamp. It joins the client's local TCP port to one accepted socket and follows that socket within its slot. These are the first two instrumented 128-client failures in [#115](https://github.com/davidfowl/http11/issues/115). Times in ms are relative to the idle mark. Negative times precede it.
+The [observer](../tests/library/busy_timeline.py) keeps the earliest worker failure by monotonic timestamp. It joins the client's local TCP port to one accepted socket and follows that socket within its slot. These are the first two instrumented 128-client failures in [#115](https://github.com/davidfowl/wirelab/issues/115). Times in ms are relative to the idle mark. Negative times precede it.
 
 | Observation | A · slot 33, port 36992 | B · slot 39, port 34558 |
 |---|---:|---:|
@@ -358,7 +413,7 @@ In A, starting a send tells us nothing about when the kernel accepted the data. 
 
 **What if the entire exchange takes less than 100 ms?** The original observation was 56.88 ms from starting the preceding send to seeing EOF. [Lean](../lean/BusyTimeline.lean) proves that a difference of 100 whole milliseconds requires at least 99 ms plus one nanosecond. If an eligible retirement caused that EOF, the selected wait began **before** the preceding send. The same client observations also permit a close for another reason in the event model.
 
-Three one-slot schedules in the [original private .NET build](https://github.com/davidfowl/http11/blob/b6ae27d/tests/server/admission/busy_probe.py) separated the possibilities.
+Three one-slot schedules in the [original private .NET build](https://github.com/davidfowl/wirelab/blob/d50a583/tests/server/admission/busy_probe.py) separated the possibilities.
 
 | Schedule | Where the worker is when the watcher checks the stamp | Result |
 |---|---|---|
@@ -370,7 +425,7 @@ The middle case violated our first-byte policy. RFC 9112 §9.5 sets no 100 ms mi
 
 ### Who can end a pending read?
 
-Send just the `G` of a GET while the watcher is choosing an idle connection. Let the read complete. Pause the worker before it clears the idle stamp. On the [old listener](https://github.com/davidfowl/http11/blob/b6ae27d/src/csharp/IdleSlots.cs), the watcher could shut down receive at this point. The worker parsed `G`, read EOF and sent **400 before the client sent the suffix**. A test sending the entire GET in one write missed this failure.
+Send just the `G` of a GET while the watcher is choosing an idle connection. Let the read complete. Pause the worker before it clears the idle stamp. On the [old listener](https://github.com/davidfowl/wirelab/blob/d50a583/src/csharp/IdleSlots.cs), the watcher could shut down receive at this point. The worker parsed `G`, read EOF and sent **400 before the client sent the suffix**. A test sending the entire GET in one write missed this failure.
 
 [The watcher](../src/csharp/IdleSlots.cs) now cancels the outstanding first read. [The worker](../src/csharp/Wire.cs) checks the [receive queue once more](#what-if-input-arrives-during-idle-cancellation) if that read reports idle cancellation. A positive result keeps the original connection token and head deadline for the remaining bytes. The request can finish even if the watcher selected its old stamp.
 
@@ -404,11 +459,11 @@ python -m tests.library.busy_timeline --replay ../scratch/busy
 
 Use new capture directories. The five controlled orders cover stale selection, a complete read, a late send, a split GET and deferred cancellation. The full command adds 128 clients attempting 40 follow-ups each. Replay uses saved client JSON and server logs. The full run and its replay both exit nonzero on a busy failure even if Lean verifies the timestamps.
 
-[The busy-client target remains open](https://github.com/davidfowl/http11/issues/4). In one run the client waited 266 ms after the last reply and started sending after the server closed. Protecting a completed read cannot guarantee a reply to a future send. The [admission observer](../tests/library/admission_timeline.py) also saw the same queued client on two polls before accept. It times from the first observation and still requires a unique release and accept on the replacement slot.
+[The busy-client target remains open](https://github.com/davidfowl/wirelab/issues/4). In one run the client waited 266 ms after the last reply and started sending after the server closed. Protecting a completed read cannot guarantee a reply to a future send. The [admission observer](../tests/library/admission_timeline.py) also saw the same queued client on two polls before accept. It times from the first observation and still requires a unique release and accept on the replacement slot.
 
 ### Does the server keep working when all 128 clients pause?
 
-A sleeping client can leave the server in two different states. After a complete GET the worker can wait idle. Give it the first byte of the next GET and it has a partial request to finish. [#120](https://github.com/davidfowl/http11/issues/120) compares both schedules using the same byte stream. Each client checks one initial reply and 40 follow-ups. An extra client queues after 200 ms. Every worker requests a 30 ms sleep after each follow-up, including the last.
+A sleeping client can leave the server in two different states. After a complete GET the worker can wait idle. Give it the first byte of the next GET and it has a partial request to finish. [#120](https://github.com/davidfowl/wirelab/issues/120) compares both schedules using the same byte stream. Each client checks one initial reply and 40 follow-ups. An extra client queues after 200 ms. Every worker requests a 30 ms sleep after each follow-up, including the last.
 
 | Write | Ordinary | Active |
 |---|---|---|
@@ -426,7 +481,7 @@ Here `…` includes the rest of the request through its final CRLF. The extra G 
 | Second | 5,219 / 1 / 28 | 5,248 / 0 / 0 | 5,248 / 0 / 0 | 5,248 / 0 / 0 |
 | Third | 5,228 / 1 / 19 | 5,248 / 0 / 0 | 4,947 / 12 / 289 | 5,248 / 0 / 0 |
 
-The first traced failure began after send shutdown. In the third traced run, nine local sends returned before the whole millisecond of the scan began. The preceding listener poll places two more before the scan. One returned later but before the watcher logged its candidate. In all twelve cases the worker observed a cancelled read. [#121](https://github.com/davidfowl/http11/issues/121) tests a socket with a byte already waiting. The earlier trace did not record this fact. **The cause of each ordinary DLL miss remains unknown.** A trace from a separate process cannot supply its missing events.
+The first traced failure began after send shutdown. In the third traced run, nine local sends returned before the whole millisecond of the scan began. The preceding listener poll places two more before the scan. One returned later but before the watcher logged its candidate. In all twelve cases the worker observed a cancelled read. [#121](https://github.com/davidfowl/wirelab/issues/121) tests a socket with a byte already waiting. The earlier trace did not record this fact. **The cause of each ordinary DLL miss remains unknown.** A trace from a separate process cannot supply its missing events.
 
 **What did the pause cost?** The third run used the [ordinary example](../examples/csharp) with a [startup hook](../tests/server/admission/metrics/StartupHook.cs). No HTTP method was instrumented. The hook samples the .NET global work queue with at most one outstanding callback, spaced at least 25 ms apart. Its latency includes dispatch and scheduling. It does not identify the worker that handled any GET.
 
@@ -496,7 +551,7 @@ A separate private run lost nine replies with the original writes. Six attempts 
 
 ### What if input arrives during idle cancellation?
 
-A watcher selects an idle connection. Its read is cancelled. Before the worker handles cancellation, the client sends the first byte of its next request. At [8353e96](https://github.com/davidfowl/http11/blob/8353e96/src/csharp/Wire.cs) the worker shut down receive without looking again. RFC 9112 §9.5 permits an idle close. Preserving bytes already waiting at this later point is a local C# policy.
+A watcher selects an idle connection. Its read is cancelled. Before the worker handles cancellation, the client sends the first byte of its next request. At [8250733](https://github.com/davidfowl/wirelab/blob/8250733/src/csharp/Wire.cs) the worker shut down receive without looking again. RFC 9112 §9.5 permits an idle close. Preserving bytes already waiting at this later point is a local C# policy.
 
 | Observation after the cancelled receive finishes | Worker obligation |
 |---|---|
@@ -531,7 +586,7 @@ The [TCP schedules and proofs](../tests/server/admission/recheck) distinguish th
 
 ### Can 32 readable peers hide a silent one?
 
-Yes, in [7331e8a](https://github.com/davidfowl/http11/blob/7331e8a/src/csharp/IdleSlots.cs). Fill the listener with 33 connections. Hold the first 32 readers with a byte already queued on each socket. The last connection sends nothing. Now a new client connects. The first poll correctly skips 32 readable peers. The next poll sorts the same slots and skips exactly the same peers again. The silent peer can remain out of reach as long as those completions are delayed.
+Yes, in [8ef1c4a](https://github.com/davidfowl/wirelab/blob/8ef1c4a/src/csharp/IdleSlots.cs). Fill the listener with 33 connections. Hold the first 32 readers with a byte already queued on each socket. The last connection sends nothing. Now a new client connects. The first poll correctly skips 32 readable peers. The next poll sorts the same slots and skips exactly the same peers again. The silent peer can remain out of reach as long as those completions are delayed.
 
 The [watcher](../src/csharp/IdleSlots.cs) now remembers where a failed scan stopped. It orders eligible slots by idle stamp and then by slot index. The second key matters when many workers started waiting in the same millisecond.
 
@@ -625,6 +680,10 @@ This correspondence concerns the end of a connection owner's work. It gives no b
 ## How much body data may a listener admit?
 
 A connection slot and a body reservation answer different questions. With 128 slots and a 16 MiB per-request limit, the old C# listener could accept **2 GiB** of request content. The default shared budget is now **128 MiB per public listener** in all three libraries. It can be set lower or higher, independently of slot count, but must accommodate at least one maximum-size request.
+
+An optional [endpoint plan](../docs/ARCHITECTURE.md#endpoint-plans-and-shared-admission) tightens the individual decoded limit to the lesser of the listener and endpoint limits. This is also the chunked reservation for a buffered endpoint. Never charge the listener maximum and refund the difference during decoding. A smaller final message still holds its full reservation through output. Streaming endpoints charge no buffered bytes and enforce the same decoded limit while reading or draining.
+
+A connection slot bounds accepted connections. An active request can also require a permit for its endpoint and one for the entire plan. Acquire the required permits and byte credit before Continue. On failure, return any partial grant and refuse the request without queueing. When serving several connections through a hosted API, reuse the same plan to share its in-flight counts. Distinct plans can share a byte budget without sharing request counts. The byte accounting argument below covers the chosen charge. It does not prove the concurrency gates.
 
 Consider a listener with three bytes per request and four bytes in total.
 
@@ -857,14 +916,54 @@ For the [buffered client API](../examples/client), take one request and suspend 
 | What the reader observed | Return to the caller | Permit a successor |
 | --- | --- | --- |
 | Permitted 1xx other than 101 | Keep waiting with the original method | No |
-| Complete self-delimited final response, persistent connection | Final response | Yes, if no suffix was read ahead |
+| Complete self-delimited final response, persistent connection | Final response | Yes, if no suffix was read ahead and the [socket is quiet](#what-if-the-peer-sends-a-reply-nobody-asked-for) when the next send starts |
 | Complete response with close, or body delimited by EOF | Final response | No |
+| Complete final response to a request that [said close](#how-does-a-caller-say-that-a-request-is-the-last) | Final response | No |
 | Incomplete message, invalid framing, unsupported switch or failure during I/O | Failure | No |
 | Unsolicited bytes already buffered after a complete final response | Preserve the completed response | No |
 
 [ClientReuse.exactly](../lean/ClientReuse.lean) derives the first reusable point from the [general queue machine](../lean/Outstanding.lean). Any number of accepted informational replies followed by one persistent final reply is necessary and sufficient in this model. [ClientReuse.suffix](../lean/ClientReuse.lean) excludes every extra event before a new send. A configured limit turns the first excess informational response into a fault.
 
 The event boundary is an assumption. With GET and an empty chunked 205, the reader must consume the last chunk and trailers before reporting completion. With HEAD and a length, it must stop after the head. The [wire cases](../conformance/cases.json) exercise both decisions. The [deterministic C# stream](../tests/library/csharp/ClientChecks.cs) also supplies two replies in one read for one request. Bytes that have yet to reach the reader and races with a peer closing an idle connection remain outside the proof.
+
+### What if the peer sends a reply nobody asked for?
+
+The clients read 8 KiB at a time. Suppose the first response is exactly 8192 bytes long and a second response follows it at once. The reader's buffer is empty when the first exchange ends. The extra bytes wait in the socket. Until December 2026 all three clients then sent the next request and returned the waiting bytes as its reply ([#185](https://github.com/davidfowl/wirelab/issues/185)). At 8191 or 8193 bytes the buffer held something, and they closed.
+
+Now each client also looks at the socket before every use of a connection after the first. This covers a send, a download, an upload, a pipeline, a tunnel and an upgrade. If a read would return bytes, an error or the end of the stream, the client closes the connection and sends nothing. The caller gets an error and can safely try the request on a new connection.
+
+| Client | How it looks | What the caller sees |
+| --- | --- | --- |
+| C# | `Socket.Poll` with no wait | `IOException`, and `CanSend` is false |
+| Blood | One nonblocking receive | No reply, and `can_send` is false. `HandoffResult.Refused` for a tunnel or upgrade |
+| Rattle | `poll` with no wait | `ConnectionAborted`, and `can_send` is false |
+
+The look costs one system call per request after the first. On the test machine that call took 0.13 to 0.18 microseconds on a quiet loopback socket. Over 20,000 requests we could not see a difference in client CPU time above the noise. The first use of a connection is not checked, because a server may refuse a connection with a reply before it reads anything.
+
+Some cases stay open.
+
+- **Bytes still on their way.** A reply that arrives after the look and before the real one is taken as the reply. No client can tell the two apart, since HTTP/1.1 responses carry no request identifier.
+- **An idle connection.** We look only when the next request starts. Go [keeps a read waiting on an idle connection](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport.go#L2076-L2095) and nginx [peeks when a kept connection becomes readable](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_upstream_keepalive_module.c#L414), so both can close it sooner. We read that code and did not run it.
+- **Other transports.** A C# `Stream` that is not a `NetworkStream` cannot answer the question. Only bytes already in the client's buffer then prevent reuse, as before. A Rattle `ClientTransport` can implement `unread`. Its default says no.
+
+The [public test](../tests/library/client_reuse.py) sends both responses at once at 8192, 16384 and 65536 bytes and at one byte either side. It also lets the peer act while the client is idle.
+
+### How does a caller say that a request is the last?
+
+[RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) asks a sender that intends to close to say so. Otherwise the server keeps the connection until its idle limit. The clients own the `Connection` field and refuse it among the caller's headers, so each request has an option instead.
+
+| Client | Option |
+| --- | --- |
+| C# | `new ClientRequest("GET", "/") { Close = true }` |
+| Blood | `wire.ClientRequest { method: "GET", target: "/", close: true }` |
+| Rattle | `request.close = true` |
+
+The library writes `Connection: close` after the caller's headers. It works with a send, a download, an upload and `Expect: 100-continue`. An interim response does not end the exchange. After the final response the client closes the connection and refuses another send. The response cannot change that, even if it says `keep-alive`.
+
+- **In a pipeline** the option may be set on the last request only. On any other request the whole batch is refused before a byte is written, and the connection stays usable. RFC 9112 §9.6 forbids a request after one that says close.
+- **A tunnel or an upgrade has no such option.** Those calls take no request object. An upgrade writes `Connection: Upgrade` itself, and asks to keep the connection for another protocol. Either call ends HTTP on the connection, whether the peer agrees or not.
+
+The option is a signal to the server. It does not change how a response is framed. The [public test](../tests/library/client_close.py) compares the bytes of four kinds of request on all three clients, with a peer that never closes first.
 
 ## What if the upload is still running?
 
@@ -894,7 +993,7 @@ Two questions determine different outcomes once the writer has settled.
 | Outcome | Necessary and sufficient conditions for this profile |
 | --- | --- |
 | Can the application receive the final response? | The reply is valid and complete, and either the upload succeeded or we stopped on refusal. |
-| Can the client send again? | The reply is valid and complete, the upload succeeded, no refusal stopped the writer, the peer permits persistence and there is no unsolicited buffered suffix. |
+| Can the client send again? | The reply is valid and complete, the upload succeeded, no refusal stopped the writer, the peer permits persistence and there is no unsolicited suffix in the buffer or, at the next send, in the socket. |
 
 [UploadPolicy.delivery and reuse](../lean/UploadPolicy.lean) prove the corresponding event rules. The caller must report a truthful write result and classify close and read-ahead correctly. The [compiled checks and counterexamples](../evidence/DUPLEX.md#public-client-connections) separate the stop rule from the I/O actions around it.
 
@@ -940,9 +1039,9 @@ Neither a late 100 nor a duplicate starts a second writer. Each still uses a slo
 
 ## What about a client that stalls halfway through a request?
 
-The idle rule above only closes a connection that has sent nothing of its next request. A client that sends half a head and stops keeps its slot until the head deadline, 10 s. We decided not to close such a connection early for a waiting client ([#77](https://github.com/davidfowl/http11/issues/77)).
+The idle rule above only closes a connection that has sent nothing of its next request. A client that sends half a head and stops keeps its slot until the head deadline, 10 s. We decided not to close such a connection early for a waiting client ([#77](https://github.com/davidfowl/wirelab/issues/77)).
 
 - **The time is already short.** nginx waits 60 s for a head and Apache 20 to 40 s. Cutting ours short would gain a waiting client a few seconds.
 - **It can hurt honest clients.** A client on a slow link that is halfway through its head looks the same as an attacker.
 
-What remains exposed: one address can still open every slot and stall on each. C# holds 16,384 connections, Blood and Rattle 1,024. The defense is a limit per client address, which nginx and Apache deployments use and we do not have yet ([#112](https://github.com/davidfowl/http11/issues/112)).
+What remains exposed: one address can still open every slot and stall on each. C# holds 16,384 connections, Blood and Rattle 1,024. The defense is a limit per client address, which nginx and Apache deployments use and we do not have yet ([#112](https://github.com/davidfowl/wirelab/issues/112)).

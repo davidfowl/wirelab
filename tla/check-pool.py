@@ -12,7 +12,7 @@ for fault,prop in [('none',None),('front','FrontBoundary'),('back','BackBoundary
         cfg=(root/'ExpectPool.cfg').read_text().replace('"none"',f'"{fault}"')
         (work/'ExpectPool.cfg').write_text(cfg)
         print('Model source ExpectPool',hashlib.sha256(model.read_bytes()).hexdigest()+'\n'+cfg,flush=True)
-        p=subprocess.run(['java','-Xmx256m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
+        p=subprocess.run(['java',f'-Djava.io.tmpdir={tmp}','-Xmx256m','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC',
                           '-dump','paths','-workers','1','-seed','1','ExpectPool'],cwd=tmp,
                          stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=90)
         print(p.stdout,flush=True)

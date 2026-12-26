@@ -2,6 +2,46 @@
 
 # Does the server give everything back?
 
+## Overnight CI
+
+[**Server readiness dashboard**](https://github.com/davidfowl/wirelab/tree/soak-history)
+· [Fast checks (CSV)](https://github.com/davidfowl/wirelab/blob/soak-history/checks.csv)
+· [Soak attempts (CSV)](https://github.com/davidfowl/wirelab/blob/soak-history/history.csv)
+· [Recorder status](https://github.com/davidfowl/wirelab/actions/workflows/soak-dashboard.yml)
+
+The [recorder](dashboard/) keeps validated numeric periods beyond artifact
+expiry. It shows failures, missing evidence and changes since the last
+passing attempt. The release checklist still requires a specific build
+and deployment for every criterion.
+
+[The nightly workflow](../../.github/workflows/nightly-soak.yml) requests
+a run at 03:17 UTC daily on `main`. It also accepts manual dispatch on
+`main`. It does not run on pushes or pull requests. Keep sustained
+workloads out of interactive agent turns. For a quick check use
+`python3 -B -m unittest bench.soak.test_nightly`. That replays CSV
+rows with a mock driver and opens no listeners.
+
+C# and Blood each have an independent Linux job with the pinned compiler or SDK.
+Both call the existing [soak function](run.py) with 20 periods of 30
+seconds and the same recovery checks. A failure in either lane fails
+the workflow and leaves the other lane running. No retry replaces a
+failure. The traffic step has a 20-minute timeout within a 35-minute job.
+
+Inspect the run status and the CSV artifact for each server. Artifact
+names include the commit and attempt number. For 14 days the CSV retains
+the completed periods, including those before a failure if the upload
+step could run. The job status also covers checks after the final period,
+such as clean shutdown. Missing or partial results cannot pass. No raw
+request or response data is uploaded.
+
+This is a loopback regression check on shared CI. The [native Rattle
+adapter](rattle/) runs separately on explicit request. Neither the local
+rehearsal nor these jobs establish relative speed or qualify production. [#9](https://github.com/davidfowl/wirelab/issues/9) still
+needs a dedicated load generator, deployment budgets and sustained
+per-connection progress evidence.
+
+## Workload
+
 `run.py` sends a mix of traffic to one server process for 30 seconds, disconnects every client and looks at what the server still holds. It does this 20 times without restarting the server.
 
 | Lanes | What they do |
@@ -12,7 +52,7 @@
 | 8 | Reset in the middle of an upload or a download |
 | 16 | Upload 4 MiB each at the same moment, half of them in chunks, 64 MiB against a 32 MiB budget |
 
-Each lane has a worker, so a slow reply never means waiting for a free one. [The limits](https://github.com/davidfowl/http11/issues/42) were posted before the long run. One of them changed after the first trials, and the issue says why.
+Each lane has a worker, so a slow reply never means waiting for a free one. [The limits](https://github.com/davidfowl/wirelab/issues/42) were posted before the long run. One of them changed after the first trials, and the issue says why.
 
 ## Ten minutes each at e4979c5
 
@@ -30,11 +70,11 @@ Each lane has a worker, so a slow reply never means waiting for a free one. [The
 
 [Raw samples](results.csv). C# ran with the heap limit from the [memory rule](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need), and its quiet RSS follows a forced collection.
 
-**What this does not show.** The clients, both servers and other builds shared one four-CPU machine, and clients and servers used loopback. The counts are not a speed comparison, and the C# and Blood runs did not have the same load beside them. A leak of less than 10% in five minutes would pass. The client never confirms that a stalled download was cut at the write deadline. Rattle has not run.
+**What this does not show.** The clients, both servers and other builds shared one four-CPU machine, and clients and servers used loopback. The counts are not a speed comparison, and the C# and Blood runs did not have the same load beside them. A leak of less than 10% in five minutes would pass. The client never confirms that a stalled download was cut at the write deadline. The e4979c5 run excluded Rattle.
 
 The posted limit allowed no extra thread, and this run met it. In later runs the .NET thread pool grew by one by itself, so the driver now allows C# four. #40 changed the C# library after this run. Twelve shorter periods on both builds settled at the same 83.5 to 83.7 MiB.
 
-## Again at 5829569
+## Again at ed39e85
 
 The listeners changed after that run, so we repeated it. They now [close idle connections for waiting clients](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot), and the drain after a reply has [no byte limit](../../spec/TEARDOWN.md#why-is-there-no-byte-limit).
 
@@ -46,7 +86,7 @@ The listeners changed after that run, so we repeated it. They now [close idle co
 | Peak RSS | 161 MiB | 57 MiB |
 | Quiet RSS, highest in the first and second half | 88.6, 89.3 MiB | 25.3, 25.8 MiB |
 
-Both kept every limit above. [Raw samples](results-5829569.csv). A Rattle compiler build used about two of the four CPUs throughout, so do not compare the counts with the first run. Every lane has its own worker here, so this run never needed to close an idle connection. The [idle slot test](../../tests/library/idle_slots.py) covers that.
+Both kept every limit above. [Raw samples](results-ed39e85.csv). A Rattle compiler build used about two of the four CPUs throughout, so do not compare the counts with the first run. Every lane has its own worker here, so this run never needed to close an idle connection. The [idle slot test](../../tests/library/idle_slots.py) covers that.
 
 ```sh
 source env.sh
@@ -56,4 +96,4 @@ python -m bench.soak.run
 python evidence/check-soak.py
 ```
 
-The last command makes four leaking builds and runs five short periods on each. It discards the first two, because C# takes about a minute of traffic to reach its steady memory. Three C# builds lose a budget byte per upload, keep sockets open or keep 4 KiB per connection. One Blood build loses budget bytes. Each must miss the limit we expect. One of these runs found [a lost connection slot](https://github.com/davidfowl/http11/issues/43) in the C# library itself.
+The last command makes four leaking builds and runs five short periods on each. It discards the first two, because C# takes about a minute of traffic to reach its steady memory. Three C# builds lose a budget byte per upload, keep sockets open or keep 4 KiB per connection. One Blood build loses budget bytes. Each must miss the limit we expect. One of these runs found [a lost connection slot](https://github.com/davidfowl/wirelab/issues/43) in the C# library itself.

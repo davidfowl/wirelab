@@ -1,0 +1,56 @@
+{
+  "revision": "5ff40eb27eb866ed3b8ff040e0cd53c9644cb2f8",
+  "recipeSha256": "041fba8f204c42013b6a8fa9e8b313abe90b0b372bd9e3c50d111dc20078572d",
+  "files": {
+    "Checks.deps.json": "5dc414b0237137f1f0ebfc4796c5ae3a1b44aef4ae40de599896dea1b0898a42",
+    "Checks.dll": "dfc62cf383a6ccbb0fcb4ca9c101477509ba740a4ecae4ffce0caf0bcc9587a1",
+    "Checks.pdb": "def82e2cf6573187c09e457bb525c3c5d6937ca9fbf764e9c02a95b2cc57cb26",
+    "Checks.runtimeconfig.json": "8c019e2c7c9acc0440d8b263897f7b0079b1c6895307921604be20e732900366",
+    "Example.deps.json": "65ef444aa238896d90996278a4b01c6736a2b5863226b62c0cb9b8378ca9d6f8",
+    "Example.dll": "e0a92f3bca66f33f8164b20ad8b72e6673b2d481ed9756d19c7ba2766663b052",
+    "Example.pdb": "b1036650c0270de0aaf539fa8c53188d36cff56905d006a60f3ca9e84ba61de8",
+    "Example.runtimeconfig.json": "8c019e2c7c9acc0440d8b263897f7b0079b1c6895307921604be20e732900366",
+    "Http11.deps.json": "529b5855a764570757d90348f3232e740c409d0029a1509fd3f50c360a549dee",
+    "Http11.dll": "217c00243beae07fa1f5778f0c39d57c0a9760c6d60cf6548aff5dc517c3be86",
+    "Http11.pdb": "b7d019fa7f19abd49657963c503f2810b1e82194e54839ee95ef79a1b92b4d7d",
+    "Store.deps.json": "fbfcec30b3bd28507d4c86bb139169ee723ae264e756e0e3c4266328dc7b6579",
+    "Store.dll": "8f63d7121b8482582c6425887f13094da0edc28f42c406356098e3dc10e4b875",
+    "Store.pdb": "73f993b4509da75aa658b3a302d886c85b961f756a0b6dab9b2586d0b6922e5d",
+    "Store.runtimeconfig.json": "8c019e2c7c9acc0440d8b263897f7b0079b1c6895307921604be20e732900366"
+  },
+  "differentWithoutMap": [
+    "Checks.dll",
+    "Checks.pdb",
+    "Example.dll",
+    "Example.pdb",
+    "Http11.dll",
+    "Http11.pdb",
+    "Store.dll",
+    "Store.pdb"
+  ],
+  "differentWithChangedResponse": [
+    "Example.dll",
+    "Example.pdb"
+  ],
+  "serverChecks": {
+    "schedules": {
+      "server": 297,
+      "storage": 28,
+      "stream": 11,
+      "admission": 4,
+      "pressure": 10,
+      "shutdown": 24,
+      "requestBodies": 48,
+      "serverHandoffs": 3486
+    },
+    "inputs": {
+      "project.json": "c1a14d1d42e0147398453df2fecc1a3dcd7255881209698d1753e65eaef8b3c1",
+      "cases.json": "2e0be3d32431634b5534e494e5069950956a3da7e09c22eefac52c7b1552f6a8",
+      "suite.py": "ca83923add0999f843bb5778f2b7a19246f74b5be6c461e8efc789cfa4221c57",
+      "run.py": "2c3309dd9c774c6df641e468690589f9cd1ba3e679a48b6838a09886e833f39b",
+      "request_body.py": "c37b6259c3401bcd1f367bb00c26836d16fd7e85bdfa96f31365feeecd692efb",
+      "server_handoff.py": "26f3ef4252758d01c9ff7de90eddf3291ff8db36121dfd603a1d37a1aef24a93",
+      "shutdown.py": "bab6ea0b5882fe9739f65e8b3e8f13b03ed7fe64aba62df8935b15f06515edfa"
+    }
+  }
+}

@@ -24,16 +24,16 @@ def validate_builds(builds):
         raise ValueError("expected one driver and two different libraries")
 
 
-def indexed(rows, key):
+def indexed(rows, key, expected):
     cases = {key(row): row for row in rows}
-    if len(rows) != len(CASES) or set(cases) != set(CASES):
+    if len(rows) != len(expected) or set(cases) != set(expected):
         raise ValueError("expected each workload exactly once")
     return cases
 
 
-def benchmark(path):
+def benchmark(path, expected=CASES):
     rows = json.loads(path.read_text())["Benchmarks"]
-    cases = indexed(rows, lambda row: row["Parameters"].removeprefix("Workload="))
+    cases = indexed(rows, lambda row: row["Parameters"].removeprefix("Workload="), expected)
     result = {}
     for name, case in cases.items():
         allocated = case["Memory"]["BytesAllocatedPerOperation"]
@@ -55,14 +55,14 @@ def benchmark(path):
     return result
 
 
-def processes(path):
+def processes(path, expected=CASES):
     data = {}
     order = ((p, b) for p in range(1, 9) for b in (BUILDS if p % 2 else BUILDS[::-1]))
     with path.open() as source:
         for key, row in zip(order, map(json.loads, source), strict=True):
             if type(row["pair"]) is not int or (row["pair"], row["build"]) != key:
                 raise ValueError(f"unexpected process order at {key}")
-            data[key] = indexed(row["samples"], lambda s: s["name"])
+            data[key] = indexed(row["samples"], lambda s: s["name"], expected)
             for s in data[key].values():
                 if (type(s["count"]) is not int or s["count"] != 16384 or
                         any(type(s[k]) is not int or s[k] <= 0
@@ -71,17 +71,17 @@ def processes(path):
     return data
 
 
-def report(folder):
+def report(folder, cases=CASES):
     validate_builds(json.loads((folder / "builds.json").read_text()))
     order = ("stock", "span", "span", "stock")
-    launches = [benchmark(folder / f"{i}-{b}.json") for i, b in enumerate(order, 1)]
-    data = processes(folder / "CPU.jsonl")
+    launches = [benchmark(folder / f"{i}-{b}.json", cases) for i, b in enumerate(order, 1)]
+    data = processes(folder / "CPU.jsonl", cases)
     print("BDN B/op and raw median us/op |", *order)
-    for name in CASES:
+    for name in cases:
         print(name, *(f"{r[name][0]}/{r[name][1]:.3f}" for r in launches))
 
     print("Median paired change, span vs stock | CPU | elapsed | slower on both | thread B/op stock/span")
-    for name in CASES:
+    for name in cases:
         pairs = [(data[p, "stock"][name], data[p, "span"][name]) for p in range(1, 9)]
         cpu, wall = (median(Fraction(b[k] - a[k], a[k]) for a, b in pairs)
                      for k in ("cpuTicks", "elapsedTicks"))

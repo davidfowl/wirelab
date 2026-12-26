@@ -1,10 +1,11 @@
 using System.Net;
 using System.Net.Sockets;
 using Http11;
+using Simulation;
 
 static class ProducerCloseChecks
 {
-    enum Failure { Throw, Short, Cancel }
+    enum Failure { Throw, Short, Cancel, ThrowAtDeadline }
 
     public static async Task Check()
     {
@@ -28,9 +29,11 @@ static class ProducerCloseChecks
         using var peer = client.GetStream();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var failure = new IOException("Producer stopped after its first write");
+        var clock = mode == Failure.ThrowAtDeadline ? new ManualClock { HoldTimers = true } : null;
         var metrics = new ServerMetrics();
         var options = new ServerOptions
         {
+            TimeProvider = clock ?? TimeProvider.System,
             Metrics = metrics,
             MaxConnections = 1,
             ShutdownTimeout = TimeSpan.FromSeconds(2)
@@ -43,7 +46,10 @@ static class ProducerCloseChecks
             {
                 await body.WriteAsync(1, span => { span[0] = (byte)'a'; return 1; });
                 await release.Task.WaitAsync(cancellation);
-                if (mode == Failure.Throw) throw failure;
+                // #193. The outcome changes at expiry. A delayed timer still
+                // leaves the ordinary producer exception and #53 drain intact.
+                clock?.Advance(options.WriteTimeout);
+                if (mode is Failure.Throw or Failure.ThrowAtDeadline) throw failure;
                 if (mode == Failure.Cancel) throw new OperationCanceledException();
                 // Return short of the declared length in the fixed case.
             }, chunked ? null : 3));
@@ -75,8 +81,9 @@ static class ProducerCloseChecks
             {
                 if (await peer.ReadAsync(prefix, token) != 0)
                     throw new InvalidDataException("Unexpected suffix or successor response");
-                // Leave the send side open. A listener waiting forever for peer
-                // EOF cannot finish within its own drain budget.
+                // Leave the send side open to exercise the drain budget, except
+                // when the manual clock holds every timer, including that one.
+                if (clock != null) client.Client.Shutdown(SocketShutdown.Send);
                 stop.Cancel();
                 if (await host!.WaitAsync(token) != ShutdownResult.Drained)
                     throw new InvalidOperationException("Failed to retire connection");
@@ -89,7 +96,7 @@ static class ProducerCloseChecks
                     throw new InvalidOperationException("Producer failure disappeared");
                 }
                 catch (IOException e) when (mode == Failure.Short ||
-                    (mode == Failure.Throw && ReferenceEquals(e.InnerException, failure))) { }
+                    (mode is Failure.Throw or Failure.ThrowAtDeadline && ReferenceEquals(e.InnerException, failure))) { }
                 catch (OperationCanceledException) when (mode == Failure.Cancel && !token.IsCancellationRequested) { }
                 var pending = new byte[next.Length];
                 await borrowed!.ReadExactlyAsync(pending, token);
@@ -98,8 +105,9 @@ static class ProducerCloseChecks
                 if (await peer.ReadAsync(prefix, token) != 0) throw new InvalidDataException("Unexpected suffix");
             }
             if (calls != 1) throw new InvalidOperationException("Successor ran");
+            var expected = clock == null ? ExchangeOutcome.ApplicationFailed : ExchangeOutcome.ResponseTimeout;
             foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
-                if (metrics[outcome] != (outcome == ExchangeOutcome.ApplicationFailed ? 1 : 0))
+                if (metrics[outcome] != (outcome == expected ? 1 : 0))
                     throw new InvalidOperationException($"Wrong {outcome} count");
         }
         finally

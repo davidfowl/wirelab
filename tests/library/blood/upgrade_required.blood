@@ -1,0 +1,66 @@
+namespace checks
+
+// Host for tests/library/upgrade_required.py. Every path but /other returns a 426.
+@derive(Copy)
+priv struct Required { streaming: bool }
+
+priv fn planned(mut res: wire.Response) {
+    res.status = 426
+    header(mut res, "X-Test", "planned")
+}
+
+priv fn required_reply(path: [u8], mut res: wire.Response) {
+    if std.bytes.eq(path, b"/other") { res.body.push_str("abc"); return }
+    if std.bytes.eq(path, b"/hint") { res.early_hints("</a.css>"); return }
+    res.status = 426
+    if std.bytes.eq(path, b"/named") { header(mut res, "Upgrade", "other"); return }
+    if path.len > 7 && std.bytes.eq(path[0..7], b"/count/") {
+        let n: u64 = 0
+        for c in path[7..path.len] { n = n * 10 + (c - 48).to_u64() }
+        for i in 0..n { header(mut res, "X-Pad", "x") }
+    } else { planned(mut res) }
+    if std.bytes.eq(path, b"/stream") { res.stream = .Some(wire.Stream {}) }
+    else if std.bytes.eq(path, b"/fixed") { res.stream = .Some(wire.Stream { length: .Some(3) }) }
+    else if std.bytes.eq(path, b"/duplex") { res.duplex() }
+    else { res.body.push_str("abc") }
+    if std.bytes.eq(path, b"/tail") {
+        let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        field.name.push_str("X-End")
+        field.value.push_str("yes")
+        res.trailers.push(move field)
+    }
+}
+
+impl wire.Handler for Required {
+    fn stream_request(app: Required, _req: wire.Request) -> bool { app.streaming }
+
+    fn handle(_app: Required, req: wire.Request, mut res: wire.Response) {
+        required_reply(req.path.view_of(), mut res)
+    }
+
+    fn handle_stream(_app: Required, req: wire.Request, mut res: wire.Response, _length: Option<u64>,
+        _read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        required_reply(req.path.view_of(), mut res)
+    }
+
+    fn after_hints(_app: Required, _req: wire.Request, _sent: u64, mut res: wire.Response) -> bool {
+        planned(mut res)
+        res.body.push_str("abc")
+        true
+    }
+
+    fn produce(_app: Required, _req: wire.Request, write: [u8] -> bool) -> bool { write(b"a") && write(b"bc") }
+
+    fn produce_duplex(_app: Required, _req: wire.Request,
+        transfer: (mut std.bytes.Bytes, wire.DuplexAction, [u8]) -> wire.DuplexStep) -> bool {
+        let unused = std.bytes.Bytes.new()
+        transfer(mut unused, .Drain, b"") is .End(_) && transfer(mut unused, .Write, b"abc") is .Sent
+    }
+}
+
+priv fn upgrade_required(port: u16, protocol: str, streaming: bool)
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let options = wire.ServerOptions { port, allow_duplex: streaming }
+    if protocol != "-" { options.upgrade_protocol = .Some(protocol.clone()) }
+    wire.listen(options, Required { streaming })?
+}

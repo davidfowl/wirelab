@@ -48,8 +48,7 @@ priv fn legacy_field(line: [u8]) -> u64 {
 // Whether this line is a Transfer-Encoding field with an empty list element.
 // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
 // empty element is refused. `chunked,` and an extra empty line are
-// known disguises for smuggling, and Go, nginx and h11 refuse them
-// too. Found by the differential fuzzer (#88).
+// known disguises for smuggling. Found by the differential fuzzer (#88).
 priv fn empty_coding(line: [u8]) -> bool {
     let i: u64 = 0
     while i < line.len && line[i] != 58 { i += 1 }
@@ -66,6 +65,73 @@ priv fn empty_coding(line: [u8]) -> bool {
     !seen
 }
 
+// RFC 9110 §7.4. A request for an https resource must arrive over a
+// connection secured for that origin. This listener speaks cleartext and
+// cannot tell a trusted gateway from anyone else, so it answers 421. Call
+// after start_line has accepted the whole target. See spec/TARGETS.md.
+priv fn misdirected(target: [u8]) -> bool {
+    target.len >= 8 && same(target[0..8], "https://")
+}
+
+// RFC 9112 §3, spec/START-LINES.md. What a request line over the limit gets,
+// from the bytes before the limit. 414 when a method and a space came first,
+// 501 when the method itself never ended, 400 when the line was already
+// malformed. nginx and Kestrel send 414 for an over-long target too (#133).
+priv fn overlong_status(seen: [u8]) -> u16 {
+    // Every byte up to the limit is checked below, so the reader stopped
+    // for length only if one more ordinary byte follows them.
+    if seen.len <= MAX_LINE_BYTES || line_step(seen[MAX_LINE_BYTES], false) != 1 { return 400 }
+    let i: u64 = 0
+    while i < MAX_LINE_BYTES && token(seen[i]) { i += 1 }
+    if i == MAX_LINE_BYTES { return 501 }
+    if i == 0 || seen[i] != 32 { return 400 }
+    let start = i+1
+    i = start
+    while i < MAX_LINE_BYTES && seen[i] != 32 {
+        if seen[i] < 33 || seen[i] > 126 || seen[i] == 35 { return 400 }
+        i += 1
+    }
+    if i == start { return 400 }
+    if i == MAX_LINE_BYTES { return 414 }
+    // The limit can fall inside the version of a line that is just too long.
+    let version: [u8] = b"HTTP/1."
+    let rest = MAX_LINE_BYTES-i-1
+    if rest > version.len || !std.bytes.eq(seen[i+1..MAX_LINE_BYTES], version[0..rest]) { return 400 }
+    414
+}
+
+// RFC 9110 §11.4. A comma in a credentials value may only separate
+// name=value parameters. RFC 9110 §5.3 lets anyone on the way join repeated
+// lines with a comma, which hides the repeat we refuse, so `Basic a, Basic b`
+// is refused here (#130). The rest of the grammar is not enforced: AWS
+// Signature Version 4 sends unquoted values the grammar forbids.
+priv fn one_credential(line: [u8]) -> bool {
+    let i: u64 = 0
+    while i < line.len && line[i] != 58 { i += 1 }
+    // 0 free, 1 after a comma, 2 in a name, 3 after a name, 4 after '='.
+    let state: u64 = 0
+    let quoted = false
+    i += 1
+    while i < line.len {
+        let c = line[i]
+        i += 1
+        if quoted {
+            if c == 92 { i += 1 } else if c == 34 { quoted = false }
+            continue
+        }
+        let blank = c == 32 || c == 9
+        if blank && (state == 1 || state == 3 || state == 4) { continue }
+        if (state == 1 || state == 2) && token(c) { state = 2; continue }
+        if state == 2 && blank { state = 3; continue }
+        if (state == 2 || state == 3) && c == 61 { state = 4; continue }
+        if state != 0 && state != 4 { return false }
+        if state == 4 && (c == 61 || c == 44) { return false }
+        if c == 34 { quoted = true }
+        state = if c == 44 { 1 } else { 0 }
+    }
+    state == 0 && !quoted
+}
+
 // Which once-only request field this line holds, as a bit, or 0.
 priv fn once_bit(line: [u8]) -> u64 {
     let i: u64 = 0
@@ -79,12 +145,18 @@ priv fn once_bit(line: [u8]) -> u64 {
     0
 }
 
-priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64, slot: Option<view HeadWait>) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn fields(buffered: Buffered, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64, slot: Option<view HeadWait>) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let policy = Buffered { protocol: buffered.protocol, selection: buffered.selection }
+    read_fields(mut policy, peer, mut rx, mut req, trailer, until, slot)?
+}
+
+priv fn read_fields<P: RequestPolicy>(mut policy: P, peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, trailer: bool, until: u64, slot: Option<view HeadWait>) -> u16 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let buf = std.bytes.Bytes.new()
     let budget: u64 = MAX_SECTION_BYTES
     let legacy = false
     if !trailer {
         let read = bounded_line(peer, mut rx, mut buf, until, MAX_LINE_BYTES, slot)?
+        if read == 400 { return overlong_status(rx.view_of()) }
         if read != 0 { return read }
         // RFC 9112 §2.2. Ignore one empty line before a request line. Some clients
         // send a CRLF after a body. Exactly one, so the skip is bounded
@@ -92,6 +164,7 @@ priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.B
         if buf.len() == 0 {
             budget -= 2
             let again = bounded_line(peer, mut rx, mut buf, until, MAX_LINE_BYTES, slot)?
+            if again == 400 { return overlong_status(rx.view_of()) }
             if again != 0 { return again }
         }
         budget -= buf.len()+2
@@ -108,6 +181,7 @@ priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.B
         }
         let err = start_line(policy, buf.view_of(), mut req)
         if err != 0 { return err }
+        RequestPolicy.select_path(mut policy, req.request)
         if legacy {
             if req.connect { return 400 }
             req.close = true
@@ -139,14 +213,16 @@ priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.B
         }
         if !trailer {
             // RFC 9110 §8.6 lets a server accept equal lengths in a list or
-            // on two lines. nginx and Go refuse any repeat, and so do we. Two
-            // sets of credentials are refused too: one value, one reader (#104).
+            // on two lines. nginx refuses any repeat, and so do we. Go accepts
+            // equal values on two lines and refuses a list. Two sets of
+            // credentials are refused too: one value, one reader (#104).
             if empty_coding(buf.view_of()) { return 400 }
             let single = once_bit(buf.view_of())
             if single != 0 {
                 if once / single % 2 == 1 { return 400 }
                 once += single
             }
+            if (single == 2 || single == 4) && !one_credential(buf.view_of()) { return 400 }
             if single == 1 {
                 for c in buf.view_of() { if c == 44 { return 400 } }
             }
@@ -161,7 +237,7 @@ priv fn fields<P: RequestPolicy>(policy: P, peer: std.os.Fd, mut rx: std.bytes.B
             }
         }
         if count == MAX_FIELDS { return 431 }
-        let err = parse_field(policy, buf.view_of(), mut req, trailer)
+        let err = parse_field(mut policy, buf.view_of(), mut req, trailer)
         if err != 0 { return err }
     }
     431
@@ -179,6 +255,15 @@ priv fn stage(mut body: std.bytes.Bytes, bytes: [u8]) {
 }
 
 priv fn body_to(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut staged: std.bytes.Bytes, until: u64, streaming: bool, write: [u8] -> bool) -> u16 needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let fixed = until
+    body_earning(peer, mut rx, mut req, mut staged, mut fixed, 0, streaming, write)?
+}
+
+// #101. With a rate, every `rate` bytes of content move `until` one second,
+// and the caller sees the moved deadline even when the read fails. Our
+// clients and the fixture pass zero and keep a fixed deadline.
+priv fn body_earning(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut staged: std.bytes.Bytes, mut until: u64, rate: u64, streaming: bool, write: [u8] -> bool) -> u16 needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let received: u64 = 0
     let scratch = std.bytes.Bytes.new()
     let remaining: u64 = req.max_body
     let overhead: u64 = MAX_CHUNK_OVERHEAD
@@ -209,7 +294,7 @@ priv fn body_to(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut
                 if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
                 if !write(rx.view_range(0, take)) { return 400 }
                 if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
-            } else if req.capture { stage(mut staged, rx.view_range(0, take)) } else if req.route == .Download {
+            } else if req.capture == .Message { stage(mut staged, rx.view_range(0, take)) } else if req.route == .Download {
                 std.sys.Stdio.write_out(rx.view_range(0, take))?
             } else if req.route == .Live {
                 scratch.clear()
@@ -221,6 +306,13 @@ priv fn body_to(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut
             } else if req.route == .Echo || req.route == .Trace { staged.push_bytes(rx.view_range(0, take)) }
             rx.consume(take)
             left -= take
+            let gain = earned_time(received, take, rate)
+            if gain != 0 {
+                // Bytes that arrive at or after the deadline earn nothing.
+                require_time(until)?
+                until += gain
+            }
+            received += take
         }
         if req.until_close { continue }
         if !req.chunked { return 0 }

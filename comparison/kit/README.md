@@ -36,7 +36,7 @@ The wire profiles compare status, body, completeness and closure after the first
 | nginx | `GET / ` with no version is served as HTTP/0.9, with no status line. | [RFC 9112 §3](https://www.rfc-editor.org/rfc/rfc9112#section-3) |
 | nginx | HTTP/1.11 is served. | [RFC 9112 §2.3](https://www.rfc-editor.org/rfc/rfc9112#section-2.3) |
 
-The Go, Node and nginx observations come from the [original comparison](https://github.com/davidfowl/http11/commit/c50adda). The saved records were rechecked offline when Kestrel was added.
+The Go, Node and nginx observations come from the [original comparison](https://github.com/davidfowl/wirelab/commit/a119897). The saved records were rechecked offline when Kestrel was added.
 
 **Request line policy.** Node and nginx accept repeated spaces in the request line. RFC 9112 §3 lets a recipient do that and warns that two recipients can then read the line differently. Kestrel accepted an extra space or a tab specifically between the target and version. We require single spaces.
 
@@ -64,9 +64,9 @@ Of the 24 shutdown schedules, three matched. Fourteen stopped at a reset on the 
 
 ### What changed on replay
 
-The first full replay of [5acc5bf](https://github.com/davidfowl/http11/commit/5acc5bf) failed classification on one of 410 schedules. On `requestBody: drain fixed EOF after 1`, the archived run saw EOF while reading the expected 400. The replay saw `[Errno 104] Connection reset by peer`. That message lost the step, so we could not attribute it to a status read. The only other change was which writer reported completion first in `shutdown.writers.expire`.
+The first full replay of [8ccfe7f](https://github.com/davidfowl/wirelab/commit/8ccfe7f) failed classification on one of 410 schedules. On `requestBody: drain fixed EOF after 1`, the archived run saw EOF while reading the expected 400. The replay saw `[Errno 104] Connection reset by peer`. That message lost the step, so we could not attribute it to a status read. The only other change was which writer reported completion first in `shutdown.writers.expire`.
 
-The [observer](../../conformance/request_body.py) now records a reset during the status read separately from a reset after the response. The [control](test_compare.py) requires the original unlocated reset to stay unexplained. A focused replay of all 48 streaming request schedules saw orderly EOF on all 28 truncated uploads. The new status-reset path was exercised with a test double. The [original records](https://github.com/davidfowl/http11/tree/85d2765/comparison/kit/results) preserve the first comparison.
+The [observer](../../conformance/request_body.py) now records a reset during the status read separately from a reset after the response. The [control](test_compare.py) requires the original unlocated reset to stay unexplained. A focused replay of all 48 streaming request schedules saw orderly EOF on all 28 truncated uploads. The new status-reset path was exercised with a test double. The [original records](https://github.com/davidfowl/wirelab/tree/be39f6c/comparison/kit/results) preserve the first comparison.
 
 ### Why a reset can hide a result
 

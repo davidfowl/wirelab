@@ -71,9 +71,9 @@ All three native hello executables matched their verdicts. Linux x86-64, four CP
 
 | Name | Source | SHA-256 prefix | Polls for 64 serial GETs | Reads for 64 serial GETs | Polls for 3 GETs in one read |
 | --- | --- | --- | ---: | ---: | ---: |
-| Original | [9ff9324](https://github.com/davidfowl/http11/tree/9ff9324/src/rattle) | `5612ad51ad6458f9` | 0 | 64 | 0 |
-| Poll first | [3524f3f](https://github.com/davidfowl/http11/tree/3524f3f/src/rattle) | `53ac36aab851878f` | 64 | 64 | 1 |
-| Short receive | [02609af](https://github.com/davidfowl/http11/tree/02609af/src/rattle) | `2d5cf8143c4231ee` | 0 | 64 | 0 |
+| Original | [dcbaf0c](https://github.com/davidfowl/wirelab/tree/dcbaf0c/src/rattle) | `5612ad51ad6458f9` | 0 | 64 | 0 |
+| Poll first | [72e1ab1](https://github.com/davidfowl/wirelab/tree/72e1ab1/src/rattle) | `53ac36aab851878f` | 64 | 64 | 1 |
+| Short receive | [f2028de](https://github.com/davidfowl/wirelab/tree/f2028de/src/rattle) | `2d5cf8143c4231ee` | 0 | 64 | 0 |
 
 [Trace results](results/calls.jsonl) exclude the readiness connection and teardown. No receive timer expired during these requests. The first measurement stopped the tracer too soon to see shutdown on the third binary. The [driver](calls.py) now waits for the corresponding trace records. Independent replay of the new build found the same counts. The driver checks response bodies and bytes read. Counts are observations and can change if a worker waits or a pipeline spans multiple reads.
 

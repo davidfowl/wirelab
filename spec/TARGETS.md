@@ -10,6 +10,7 @@ and ignore the supplied Host for selection. These are separate duties.
 | --- | --- | --- |
 | Origin | GET /authority?next=/x | Host |
 | Absolute | GET http://a.test/authority | a.test even with Host b.test |
+| Absolute, `https` | GET https://a.test/authority | [421 and a close](#what-does-an-https-target-get) |
 | Authority | CONNECT localhost:18094 | Explicit target and port, subject to the [local tunnel policy](HANDOFF.md) |
 | Asterisk | OPTIONS * | Host, with server-wide Allow response |
 
@@ -65,6 +66,32 @@ No. A registered name with a leading dot or two dots in a row gets 400, in the `
 
 An empty `Host` field gets 400 too. [RFC 9112 §3.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2) asks a client to send one when the target URI has no authority. An `http` or `https` URI always has a host, so no request to these servers can need it.
 
+## Can a target hold an encoded NUL?
+
+No. `%00` anywhere in a target gets 400: in the path, the query or the host, in origin and absolute form. A `Host` field follows the same rule. [RFC 3986 §7.3](https://www.rfc-editor.org/rfc/rfc3986#section-7.3) says that `%00` may need special handling, and that an application should refuse it unless it expects raw data. A zero byte can end a string early in whatever reads the path next.
+
+The servers do not decode a target. They pass every other escape on as it came, so `%2500`, `%01` and `%0a` are accepted. `%000` is `%00` and a zero, so it is refused. Our clients use the same check and refuse to send one. The [public test](../tests/library/targets.py) sends 18 refused and 8 accepted forms to all three servers ([#229](https://github.com/davidfowl/wirelab/issues/229)).
+
+## Which authority does a handler see?
+
+One. For an absolute-form target it is the host of the target, and the received `Host` has no effect. [RFC 9112 §3.2.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2.2) requires that.
+
+The public libraries give a handler two places to look: the authority of the request, and the `Host` field among its headers. In C# and Blood the second one still held the received field, so `GET http://b.test/` with `Host: a.test` showed `b.test` in one place and `a.test` in the other. Rattle already rewrote the field. Now all three do. A field that was absent, as HTTP/1.0 allows, stays absent.
+
+The [public test](../tests/library/targets.py) reads the authority and every `Host` entry from a handler on all three servers. It covers a port, an IPv6 literal, HTTP/1.0 with and without the field, and an origin-form request that follows on the same connection. The rewritten field is one entry. No second one is left.
+
+## What does an `https` target get?
+
+**421 and a close**, in any letter case of the scheme. The content is empty and no handler runs.
+
+[RFC 9110 §7.4](https://www.rfc-editor.org/rfc/rfc9110#section-7.4) says to refuse a request for an `https` resource unless the connection is secured for that origin or comes from a trusted gateway. Our listeners speak cleartext and cannot tell who is on the other end. There is no option to turn this off. If a real deployment needs a gateway that forwards `https://` targets, one can be added.
+
+It is the last refusal. A request that also has a missing `Host`, a bad host, bad framing or too large a body gets the answer for that fault.
+
+This decision comes from the text of the RFC. We take the strict reading here [as elsewhere](NOT-SUPPORTED.md). A proxy that terminates TLS is expected to send the origin form. We have not run these servers behind a proxy for this rule.
+
+The [public test](../tests/library/targets.py) sends 13 `https` targets and 13 near misses to all three servers. [Altered builds](../evidence/check-targets.py) that serve the target or compare the scheme with its case fail it.
+
 ## What the comparison sources taught us
 
 Paths use the revisions in [sources.lock](../evidence/sources.lock).
@@ -107,12 +134,13 @@ compression directly. The Rattle source uses Ipv6Addr. Raw commas in
 registered names, scoped addresses, userinfo and schemes outside HTTP(S) are
 excluded by this profile. Acceptance here establishes neither ownership
 of a domain nor authorization to serve it. No DNS connection is made.
-TLS, normalization for virtual hosts and misdirected request policy are open.
+TLS and normalization for virtual hosts are open. An `https` target is
+[refused](#what-does-an-https-target-get).
 
 ## Evidence and trust
 
 Run `python -m tests.direct_checks` after building the listeners. The
-[88 cases](../tests/framing/authority.py) per server include invalid Host with a
+[100 cases](../tests/framing/authority.py) per server include invalid Host with a
 well-formed absolute target, duplicate identical Host, port overflow,
 compressed IPv6, invalid embedded IPv4, and encoded versus literal
 delimiters. TCP tests observe the selected bytes at /authority. Two additional
@@ -159,7 +187,8 @@ dialect source, with native program verification open.
 |---|---|---|
 | Host on an ordinary request | `a:` | Accept and preserve `a:` |
 | Absolute HTTP target | `http://a:/authority` | Accept and return `a:` |
-| Absolute HTTPS target | `https://[Vf.x,y:z]:/authority` | Accept and preserve `[Vf.x,y:z]:` |
+| Absolute HTTP target | `http://[Vf.x,y:z]:/authority` | Accept and preserve `[Vf.x,y:z]:` |
+| Absolute HTTPS target | `https://[Vf.x,y:z]:/authority` | The host is valid. 421, since the connection is cleartext |
 | CONNECT destination | `a:` | 400 for missing digits |
 | CONNECT destination | `other:80` and no Host | 400 for missing Host |
 | CONNECT destination | `other:80` and Host `other:80` | 403 under local destination policy |

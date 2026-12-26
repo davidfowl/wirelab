@@ -56,7 +56,7 @@ The C# store used less median CPU per GET than Kestrel with six stalled readers 
 
 ## Reproduce on Linux
 
-Build the [three stores](../../comparison/boundary#reproduce-the-run) and Kestrel on .NET 11. The measurements used [3e2101c](https://github.com/davidfowl/http11/commit/3e2101c), .NET runtime 11.0.1, native Rattle with cached dependencies and a shared machine with a four-CPU quota. The driver verifies that the Rattle store matches its verdict. Adapt the CPU lists to your host. Omit both occurrences of the Kestrel flag for just the three libraries.
+Build the [three stores](../../comparison/boundary#reproduce-the-run) and Kestrel on .NET 11. The measurements used [3e2101c](https://github.com/davidfowl/wirelab/commit/3e2101c), .NET runtime 11.0.1, native Rattle with cached dependencies and a shared machine with a four-CPU quota. The driver verifies that the Rattle store matches its verdict. Adapt the CPU lists to your host. Omit both occurrences of the Kestrel flag for just the three libraries.
 
 ```sh
 source env.sh

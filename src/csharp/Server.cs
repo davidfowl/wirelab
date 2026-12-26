@@ -2,7 +2,6 @@ using System;
 using System.Buffers;
 using System.Buffers.Text;
 using Http11;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -23,8 +22,40 @@ sealed partial class Wire
         stop.ThrowIfCancellationRequested();
     }
 
+    // #274, spec/ACTIVATION.md. Relinquish the listen queue before closing
+    // admission on accepted peers. The host can cut preparation short at
+    // any point. Both paths converge on the same single grace deadline.
+    internal static async Task<ShutdownResult> ListenWithHandover(ServerOptions settings,
+        Func<ServerApplication> createApplication, Socket listener, CancellationToken stopAccepting,
+        TimeSpan handoverTimeout, CancellationToken stopping)
+    {
+        if (handoverTimeout.TotalMilliseconds is < 1 or > int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(handoverTimeout));
+        if (stopping.IsCancellationRequested || stopAccepting.IsCancellationRequested)
+            return ShutdownResult.Drained;
+
+        using var expiry = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);
+        using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(stopping, expiry.Token);
+        using var accepting = CancellationTokenSource.CreateLinkedTokenSource(stopAccepting, shutdown.Token);
+        // Arm the timer before the accept cancellations run. Registration
+        // is last so a large pool of pending accepts cannot postpone arming.
+        await using var prepare = stopAccepting.Register(() =>
+        {
+            try { expiry.CancelAfter(handoverTimeout); }
+            catch
+            {
+                // A host clock can refuse to arm a timer. Begin ordinary
+                // stop rather than leaving admission open indefinitely.
+                expiry.Cancel();
+                throw;
+            }
+        });
+        return await ListenGracefully(settings, createApplication, shutdown.Token, listener, accepting.Token);
+    }
+
     internal static async Task<ShutdownResult> ListenGracefully(ServerOptions settings,
-        Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed = null)
+        Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed = null,
+        CancellationToken accepting = default)
     {
         if (stopping.IsCancellationRequested) return ShutdownResult.Drained;
         using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
@@ -41,9 +72,14 @@ sealed partial class Wire
             draining.Cancel();
             owner?.Stop();
         });
-        await RunSlots(listener, settings, createApplication, draining.Token, deadline.Token, draining.Token);
+        await RunSlots(listener, settings, createApplication,
+            accepting.CanBeCanceled ? accepting : draining.Token, deadline.Token, draining.Token);
         return deadline.IsCancellationRequested ? ShutdownResult.TimedOut : ShutdownResult.Drained;
     }
+
+    // Needs no timer, but holds a pool thread. Keep it short and let the caller
+    // try again, so that a stop is seen soon and retries cannot spin.
+    internal static void TimerlessPause(TimeSpan wanted) => Thread.Sleep((int)Math.Clamp(wanted.TotalMilliseconds, 1, 10));
 
     static async Task RunSlots(Socket listener, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken accepting, CancellationToken abort, CancellationToken draining)
@@ -51,13 +87,22 @@ sealed partial class Wire
         var idle = new IdleSlots(listener, settings.MaxConnections, accepting, settings.TimeProvider);
         var addresses = settings.MaxConnectionsPerAddress == 0 ? null :
             new AddressLimit(settings.MaxConnections, settings.MaxConnectionsPerAddress);
+        // A borrowed backlog belongs to the next listener if setup fails (#233,
+        // spec/SHUTDOWN.md). Keep even a synchronously completing AcceptAsync
+        // behind one decision, and run no handler on the launcher's call stack.
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
         // RFC 9112 §9.3.2 orders one connection. Each slot awaits its own
         // socket so a slow peer holds no lock or thread while waiting for I/O.
         async Task ConnectionSlot(int index)
         {
             var slot = idle.Add(index);
+            if (!await ready.Task) return;
             while (!accepting.IsCancellationRequested)
             {
+                // Direct stop can reach the admission gate before the
+                // separate accept token. Do not rearm in that interval.
+                if (draining.IsCancellationRequested) return;
                 Socket accepted;
                 try { accepted = await listener.AcceptAsync(accepting); }
                 catch (Exception ex) when (accepting.IsCancellationRequested &&
@@ -69,6 +114,14 @@ sealed partial class Wire
                 {
                     try { await Task.Delay(settings.AcceptRetryDelay, settings.TimeProvider, accepting); }
                     catch (OperationCanceledException) when (accepting.IsCancellationRequested) { return; }
+                    catch (Exception)
+                    {
+                        // The host's clock gave no timer. An error that escaped
+                        // here would end the slot for good (#240). Pause without
+                        // one. The yield lets other work have this thread first.
+                        await Task.Yield();
+                        TimerlessPause(settings.AcceptRetryDelay);
+                    }
                     continue;
                 }
                 // An error that escaped here would end the slot, not only the
@@ -135,8 +188,28 @@ sealed partial class Wire
             }
         }
         var slots = new Task[settings.MaxConnections];
-        for (int i = 0; i < slots.Length; i++) slots[i] = ConnectionSlot(i);
-        await Task.WhenAll(slots);
+        int launched = 0;
+        Task pool;
+        try
+        {
+            for (int i = 0; i < slots.Length; i++)
+            {
+                slots[i] = ConnectionSlot(i);
+                // Setup runs synchronously to the gate. A completed task
+                // here carries a setup error, even if invocation succeeded.
+                if (slots[i].IsCompleted) await slots[i];
+                launched++;
+            }
+            pool = Task.WhenAll(slots);
+        }
+        catch
+        {
+            ready.SetResult(false);
+            for (int i = 0; i < launched; i++) await slots[i];
+            throw;
+        }
+        ready.SetResult(true);
+        await pool;
     }
 
     // RFC 9110 §5.6.2. Both wire bytes and application text must use tchar.
@@ -150,19 +223,34 @@ sealed partial class Wire
 
     // RFC 9110 §§5.1, 5.6.2. An exact ASCII match establishes a valid
     // token. Reuse only fixed literals, never intern peer-supplied names.
-    static string FieldName(ReadOnlySpan<byte> name) => name.Length switch
+    internal static bool ValidHeaderName(string? name) => !string.IsNullOrEmpty(name) &&
+        name.Length < Limits.LineBytes && !name.AsSpan().ContainsAnyExcept(TokenChars);
+
+    internal static bool ValidProjectionPath(string? path) => !string.IsNullOrEmpty(path) &&
+        path.Length <= Limits.LineBytes - "X  HTTP/1.1".Length && path[0] == '/' &&
+        !path.Contains('?') && Component(path, true);
+
+    // These names must reach the protocol switch even when not selected.
+    static string? ProtocolName(ReadOnlySpan<byte> name) => name.Length switch
     {
         2 when Ascii.EqualsIgnoreCase(name, "te"u8) => "te",
         4 when Ascii.EqualsIgnoreCase(name, "host"u8) => "host",
-        6 when Ascii.EqualsIgnoreCase(name, "accept"u8) => "accept",
         6 when Ascii.EqualsIgnoreCase(name, "expect"u8) => "expect",
         7 when Ascii.EqualsIgnoreCase(name, "upgrade"u8) => "upgrade",
         10 when Ascii.EqualsIgnoreCase(name, "connection"u8) => "connection",
-        10 when Ascii.EqualsIgnoreCase(name, "user-agent"u8) => "user-agent",
+        13 when Ascii.EqualsIgnoreCase(name, "authorization"u8) => "authorization",
         14 when Ascii.EqualsIgnoreCase(name, "content-length"u8) => "content-length",
+        17 when Ascii.EqualsIgnoreCase(name, "transfer-encoding"u8) => "transfer-encoding",
+        19 when Ascii.EqualsIgnoreCase(name, "proxy-authorization"u8) => "proxy-authorization",
+        _ => null
+    };
+
+    static string FieldName(ReadOnlySpan<byte> name) => name.Length switch
+    {
+        6 when Ascii.EqualsIgnoreCase(name, "accept"u8) => "accept",
+        10 when Ascii.EqualsIgnoreCase(name, "user-agent"u8) => "user-agent",
         15 when Ascii.EqualsIgnoreCase(name, "accept-encoding"u8) => "accept-encoding",
         15 when Ascii.EqualsIgnoreCase(name, "accept-language"u8) => "accept-language",
-        17 when Ascii.EqualsIgnoreCase(name, "transfer-encoding"u8) => "transfer-encoding",
         _ => NormalizeName(name)
     };
 
@@ -176,11 +264,26 @@ sealed partial class Wire
         });
     }
 
-    static (string, string) Field(ReadOnlySpan<byte> s)
+    static (string, string) Field(ReadOnlySpan<byte> s) => Field(null, out _, s);
+
+    static (string, string) Field(HeaderProjection? projection, out bool selected, ReadOnlySpan<byte> s)
     {
+        selected = projection == null;
         int k = s.IndexOf((byte)':');
         if (k < 1) throw new InvalidDataException();
-        string key = FieldName(s[..k]);
+        var name = s[..k];
+        var key = ProtocolName(name);
+        if (projection == null) key ??= FieldName(name);
+        else
+        {
+            // LineBytes already checked every octet of the value. Always check
+            // tchar too, even when the application does not need the field.
+            if (key == null && name.ContainsAnyExcept(TokenBytes)) throw new InvalidDataException();
+            var match = projection.Match(name);
+            selected = match != null;
+            key ??= match;
+            if (key == null) return ("", "");
+        }
         // RFC 9110 §5.5. Preserve obs-text one octet per char. Neither
         // the name nor the value can reference the rented read window.
         return (key, Encoding.Latin1.GetString(s[(k + 1)..].Trim(" \t"u8)));
@@ -238,7 +341,7 @@ sealed partial class Wire
     bool afterChunk;
     // Set once this side has read a request head. A client never sets it.
     bool servingRequest;
-    Trailer[]? payloadEnd;
+    HttpField[]? payloadEnd;
 
     void BeginPayload(Mode mode, int size)
     {
@@ -246,7 +349,9 @@ sealed partial class Wire
             throw new InvalidDataException();
         payloadMode = mode;
         payloadLeft = mode == Mode.Fixed ? size : 0;
-        payloadBudget = clientBodyLimit ?? options.MaxBodyBytes;
+        // Session already set the request's bound for admission. Both
+        // buffered and streaming readers spend that same decoded allowance.
+        if (!servingRequest) payloadBudget = clientBodyLimit ?? options.MaxBodyBytes;
         if (payloadLeft < 0 || payloadLeft > payloadBudget) throw new Rejection(413);
         chunkBudget = Limits.ChunkOverhead;
         afterChunk = false;
@@ -313,12 +418,12 @@ sealed partial class Wire
         pos += count;
         payloadLeft -= count;
         if (payloadMode == Mode.Fixed && payloadLeft == 0) payloadEnd = [];
+        if (bodyTimer != null) EarnBodyTime(count);
     }
 
     internal int? RequestLength => payloadMode == Mode.Chunks ? null : payloadLeft;
 
-    internal HttpField[]? RequestTrailers => payloadEnd == null ? null :
-        Array.ConvertAll(payloadEnd, t => new HttpField(t.Name, t.Value));
+    internal HttpField[]? RequestTrailers => payloadEnd;
 
     // RFC 9112 §9.5 leaves time limits to the host. Like Kestrel, check
     // after the await. Our local rule also covers a late timer callback
@@ -329,7 +434,37 @@ sealed partial class Wire
     bool legacyPeer;
 
     TimeSpan BodyLimit => phase == ExchangeOutcome.HandlerTimeout
-        ? options.HandlerTimeout : options.BodyTimeout;
+        ? options.HandlerTimeout : options.BodyTimeout + bodyEarned;
+
+    // #101, spec/TEARDOWN.md. A body earns one second for every 64 KiB of
+    // content that has arrived, so an honest slow upload can finish and a
+    // trickle gains nothing. Count decoded bytes as they are taken, never a
+    // declared length, chunk framing or trailers. The most a body can earn
+    // is MaxBodyBytes / BodyRateBytes seconds (lean/PhaseClock.lean).
+    long bodyReceived;
+    TimeSpan bodyEarned;
+    // A streaming handler shares the shorter of its own deadline and the
+    // body deadline. Only the body deadline moves.
+    bool bodyPulled;
+    // A duplex reply keeps the deadline it started with.
+    bool bodyFrozen;
+
+    void EarnBodyTime(int count)
+    {
+        long before = bodyReceived / Limits.BodyRateBytes;
+        bodyReceived += count;
+        long steps = bodyReceived / Limits.BodyRateBytes - before;
+        if (steps == 0 || bodyFrozen || phase != ExchangeOutcome.BodyTimeout || bodyTimer is not { } timer) return;
+        // Bytes that arrive at or after the deadline earn nothing.
+        CheckBodyClock();
+        bodyEarned += TimeSpan.FromSeconds(steps);
+        if (bodyPulled && options.HandlerTimeout < options.BodyTimeout + bodyEarned) phase = ExchangeOutcome.HandlerTimeout;
+        // The timer counts whole milliseconds. Round up, so that it never
+        // fires early. The clock check still refuses a late byte exactly.
+        long left = (BodyLimit - clock.GetElapsedTime(bodyStart)).Ticks;
+        if (left > 0) timer.CancelAfter(TimeSpan.FromMilliseconds((left + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond));
+        else CheckBodyClock();
+    }
 
     static bool WithinBodyBudget(long elapsed, long limit) => elapsed < limit;
 
@@ -370,7 +505,7 @@ sealed partial class Wire
         return 0;
     }
 
-    async Task<Trailer[]> Pump(Mode mode, int size, BodyBuffer? stage, Stream? destination = null)
+    async Task<HttpField[]> Pump(Mode mode, int size, BodyBuffer? stage, Stream? destination = null)
     {
         BeginPayload(mode, size);
         while (payloadEnd == null)
@@ -458,7 +593,121 @@ sealed partial class Wire
         {
             throw new InvalidDataException("Incomplete request head", ex);
         }
+        catch (InvalidDataException) when (first && lineOverflow)
+        {
+            throw new Rejection(OverlongStatus(splitLine.AsSpan(0, Limits.LineBytes)));
+        }
     }
+
+    // RFC 9112 §3, spec/START-LINES.md. What a request line over the limit gets,
+    // from the bytes before the limit. 414 when a method and a space came first,
+    // 501 when the method itself never ended, 400 when the line was already
+    // malformed. nginx and Kestrel send 414 for an over-long target too (#133).
+    static int OverlongStatus(ReadOnlySpan<byte> line)
+    {
+        int method = 0;
+        while (method < line.Length && Token((char)line[method])) method++;
+        if (method == line.Length) return 501;
+        if (method == 0 || line[method] != ' ') return 400;
+        var target = line[(method + 1)..];
+        // The limit can fall inside the version of a line that is just too long.
+        int end = target.IndexOf((byte)' ');
+        if (end >= 0)
+        {
+            if (!"HTTP/1."u8.StartsWith(target[(end + 1)..])) return 400;
+            target = target[..end];
+        }
+        foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+        return target.IsEmpty ? 400 : 414;
+    }
+
+    // RFC 9110 §11.4. A comma in a credentials value may only separate
+    // name=value parameters. RFC 9110 §5.3 lets anyone on the way join repeated
+    // lines with a comma, which hides the repeat we refuse, so `Basic a, Basic b`
+    // is refused here (#130). The rest of the grammar is not enforced: AWS
+    // Signature Version 4 sends unquoted values the grammar forbids.
+    static bool OneCredential(string value)
+    {
+        // 0 free, 1 after a comma, 2 in a name, 3 after a name, 4 after '='.
+        int state = 0;
+        bool quoted = false;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (quoted)
+            {
+                if (c == '\\') i++;
+                else if (c == '"') quoted = false;
+                continue;
+            }
+            bool blank = c is ' ' or '\t';
+            switch (state)
+            {
+                case 1 when blank: case 3 when blank: case 4 when blank: break;
+                case 1 or 2 when Token(c): state = 2; break;
+                case 2 when blank: state = 3; break;
+                case 2 or 3 when c == '=': state = 4; break;
+                case 4 when c is '=' or ',': return false;
+                case 0 or 4:
+                    if (c == '"') quoted = true;
+                    state = c == ',' ? 1 : 0;
+                    break;
+                default: return false;
+            }
+        }
+        return state == 0 && !quoted;
+    }
+
+    // Keep a lone Host inline. A larger section borrows scratch space only
+    // during parsing. The application may retain the exact array indefinitely.
+    struct HeaderScratch
+    {
+        HttpField first;
+        HttpField[]? more;
+        int count;
+
+        public void Add(HttpField field)
+        {
+            if (count == 0) first = field;
+            else
+            {
+                if (more == null || count > more.Length)
+                {
+                    var next = ArrayPool<HttpField>.Shared.Rent(count);
+                    if (more != null)
+                    {
+                        more.CopyTo(next, 0);
+                        ArrayPool<HttpField>.Shared.Return(more, clearArray: true);
+                    }
+                    more = next;
+                }
+                more[count - 1] = field;
+            }
+            count++;
+        }
+
+        public HttpField[] Finish()
+        {
+            if (count == 0) return [];
+            var result = new HttpField[count];
+            result[0] = first;
+            if (more != null) more.AsSpan(0, count - 1).CopyTo(result.AsSpan(1));
+            Clear();
+            return result;
+        }
+
+        public void Clear()
+        {
+            if (more != null) ArrayPool<HttpField>.Shared.Return(more, clearArray: true);
+            this = default;
+        }
+    }
+
+    // #264, spec/CONNECTIONS.md. Announce the end on this reply if a client
+    // waits for the slot. Keep a peer whose next request is already here, an
+    // upload the handler has yet to read, and a response already started.
+    bool LastReply(bool settled, bool unread) =>
+        !settled && !unread && pos == end && idleSlot?.HandOver() == true;
 
     async Task Session(CancellationTokenSource timeout, Func<ServerApplication> createApplication)
     {
@@ -466,7 +715,8 @@ sealed partial class Wire
         while (!draining.IsCancellationRequested && Quota.Admit(used))
         {
             bool committed = false;
-            BufferedApplication.Reservation reservation = default;
+            ServerApplication.Reservation reservation = default;
+            HeaderScratch fields = default;
             try
             {
                 // RFC 9112 §9.5 leaves the duration to us. Start one deadline for the
@@ -504,9 +754,12 @@ sealed partial class Wire
                 string? host = null;
                 bool close = !Quota.AllowReuse(used) || used + 1 >= options.MaxRequests || legacy;
                 var app = createApplication();
+                if (app.Endpoints is { } routes && routes.TryGetValue((method, path), out var endpoint)) app = endpoint;
+                else if (app.Paths is { } paths && paths.TryGetValue(path, out var matched)) app = matched;
                 var expectations = new Expectations();
                 used = Quota.Debit(used);
-                List<HttpField>? headers = app.CaptureHeaders ? [] : null;
+                bool capture = app.CaptureHeaders;
+                var projection = app.Projection;
                 int length = -1, budget = Limits.SectionBytes - line.Length - 2;
                 bool authorization = false, proxyAuthorization = false, coded = false;
                 var chain = new TransferChain();
@@ -518,8 +771,11 @@ sealed partial class Wire
                     if (budget < 0) throw new Rejection(431);
                     if (raw.IsEmpty) break;
                     if (count >= Limits.Fields) throw new Rejection(431);
-                    var (name, value) = Field(raw.Span);
-                    if (headers != null) headers.Add(new(name, value));
+                    var (name, value) = Field(projection, out bool selected, raw.Span);
+                    if (capture)
+                    {
+                        if (selected) fields.Add(new(name, value));
+                    }
                     else app.ObserveHeader(name, value);
                     switch (name)
                     {
@@ -538,19 +794,20 @@ sealed partial class Wire
                         case "upgrade": if (!legacy) negotiation.Upgrade(value, app.UpgradeProtocol); break;
                         case "connection": negotiation.Connection(value); break;
                         // RFC 9110 §8.6 lets a server accept equal lengths in a
-                        // list or on two lines. nginx and Go refuse any repeat, and
-                        // so do we. One value has one reader (#104).
+                        // list or on two lines. nginx refuses any repeat, and so do
+                        // we. Go accepts equal values on two lines and refuses a
+                        // list. One value has one reader (#104).
                         case "content-length":
                             if (length >= 0) throw new InvalidDataException();
                             length = Count(value);
                             break;
                         // Two sets of credentials let two readers pick different ones.
                         case "authorization":
-                            if (authorization) throw new InvalidDataException();
+                            if (authorization || !OneCredential(value)) throw new InvalidDataException();
                             authorization = true;
                             break;
                         case "proxy-authorization":
-                            if (proxyAuthorization) throw new InvalidDataException();
+                            if (proxyAuthorization || !OneCredential(value)) throw new InvalidDataException();
                             proxyAuthorization = true;
                             break;
                         // CVE-2024-1135 (evidence/CODINGS.md). A later field can change which
@@ -566,13 +823,13 @@ sealed partial class Wire
                             coded = true;
                             // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
                             // empty element is refused. `chunked,` and an extra empty line are
-                            // known disguises for smuggling, and Go, nginx and h11 refuse them
-                            // too. Found by the differential fuzzer (#88).
+                            // known disguises for smuggling. Found by the differential fuzzer (#88).
                             RequireCodingElements(value);
                             chain.Push(value);
                             break;
                     }
                 }
+                var headers = capture ? fields.Finish() : null;
                 close |= negotiation.Closing;
                 var coding = chain.Finish();
                 servingRequest = true;
@@ -587,8 +844,11 @@ sealed partial class Wire
                 if (error != 0) throw new Rejection(error);
                 if (expectations.Refused) throw new Rejection(417);
                 if (connect && app.TunnelAuthority == null) throw new Rejection(501);
-                if (length > options.MaxBodyBytes) throw new Rejection(413);
+                payloadBudget = app.BodyLimit ?? options.MaxBodyBytes;
+                if (length > payloadBudget) throw new Rejection(413);
                 if (connect && target != app.TunnelAuthority) throw new Rejection(403);
+                // The last refusal, so a request with another fault keeps that answer (#135).
+                if (Misdirected(target)) throw new Rejection(421);
                 // Retire the wakeup before sampling the admission gate. Once
                 // the sample admits a request, even 100 Continue must proceed
                 // under the ordinary budgets. Reading twice can lose that
@@ -606,8 +866,7 @@ sealed partial class Wire
                 if (connect || app.UpgradeProtocol != null)
                 {
                     // RFC 9110 §7.8 requires 100 before 101 when Expect is present.
-                    // Only the public handlers below consume a body before switching.
-                    // The fixture can hand off immediately, so keep its stricter gate.
+                    // Only applications that can finish the body may opt in.
                     bool upload = options.AllowUpgradeWithBody && !connect && (mode == Mode.Chunks || length > 0)
                         && app is BufferedApplication or StreamingApplication;
                     allowed = HandoffAllowed(connect, options.UpgradeMethods.Contains(method), close,
@@ -618,34 +877,26 @@ sealed partial class Wire
                 if (connect && !allowed) throw new InvalidDataException();
                 var head = new RequestHead(method, target, path, SelectAuthority(absolute, host),
                     close, expect, negotiation.Te, preferences.Willing, !connect && allowed ? app.UpgradeProtocol : null);
-                var handling = app.Prepare(head);
-                if (handling == BodyHandling.Handoff)
-                {
-                    if (!allowed) throw new InvalidDataException();
-                    timeout.CancelAfter(options.HandoffTimeout);
-                    committed = true;
-                    await Write(connect ? Start(200, false) + "\r\n" :
-                        $"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: {app.UpgradeProtocol}\r\n\r\n");
-                    await app.HandoffAsync(this, transport);
-                    return;
-                }
-                if (handling == BodyHandling.EarlyFinal)
-                {
-                    timeout.CancelAfter(options.WriteTimeout);
-                    committed = true;
-                    await app.RespondAsync(this, head with { Close = true }, headers, null, [], timeout);
-                    return;
-                }
+                // An unmatched endpoint never needs an upload. End HTTP before
+                // Continue, leaving no unread content on a reusable connection.
+                if (app.Endpoints != null && (mode == Mode.Chunks || length > 0)) throw new Rejection(404);
+                // Count selected initial field lines only, after the protocol
+                // checks but before reserving capacity or sending Continue.
+                if (app is BorrowedApplication borrowed && !borrowed.Field.Accepts(headers!.Length))
+                    throw new Rejection(400);
+                var (handling, sendContinue) = app.Prepare(head);
                 // Local admission policy before RFC 9110 §10.1.1 Continue. Reserve
                 // the full bound for chunks and hold through async response writes.
                 // Keep the grant and Continue in the same protected region.
                 // A nested using here creates a second resume switch before
                 // the write, obscuring the admission cut in lean/CallerIL.lean.
-                reservation = app is BufferedApplication buffered
-                    ? buffered.Reserve(this, mode == Mode.Chunks ? options.MaxBodyBytes : Math.Max(0, length))
-                    : default;
+                reservation = app.Reserve(this, mode == Mode.Chunks ? payloadBudget : Math.Max(0, length));
                 bool buffer = handling == BodyHandling.Buffer;
                 bool hasPayload = mode == Mode.Chunks || length > 0;
+                bodyReceived = 0;
+                bodyEarned = TimeSpan.Zero;
+                bodyPulled = handling == BodyHandling.Pull;
+                bodyFrozen = false;
                 phase = handling == BodyHandling.Pull && options.HandlerTimeout < options.BodyTimeout
                     ? ExchangeOutcome.HandlerTimeout : ExchangeOutcome.BodyTimeout;
                 if (hasPayload || handling == BodyHandling.Pull)
@@ -655,7 +906,7 @@ sealed partial class Wire
                 }
                 // Retire the head timer even when the request body is empty.
                 timeout.CancelAfter(BodyLimit);
-                if (expect)
+                if (sendContinue)
                 {
                     // RFC 9110 §§7.8 and 10.1.1. A buffered transport can
                     // complete the write while the peer still awaits permission
@@ -667,14 +918,7 @@ sealed partial class Wire
                     CheckBodyClock();
                 }
                 using var stage = buffer && hasPayload ? new BodyBuffer() : null;
-                Stream? destination = buffer || handling == BodyHandling.Pull ? null : Stream.Null;
-                if (handling == BodyHandling.Stream)
-                {
-                    committed = true;
-                    destination = await app.OpenBodyStreamAsync(this, head);
-                }
-                using var sink = destination;
-                Trailer[] trailers;
+                HttpField[] trailers;
                 try
                 {
                     // RFC 9112 §9.3 requires reading the whole request or closing. Even an
@@ -685,7 +929,7 @@ sealed partial class Wire
                         BeginPayload(mode, Math.Max(0, length));
                         trailers = [];
                     }
-                    else trailers = await Pump(mode, Math.Max(0, length), stage, sink);
+                    else trailers = await Pump(mode, Math.Max(0, length), stage);
                 }
                 catch (EndOfStreamException ex) when (!committed)
                 {
@@ -704,8 +948,10 @@ sealed partial class Wire
                     timeout.CancelAfter(options.WriteTimeout);
                 }
                 committed = true;
+                if (LastReply(close || allowed, hasPayload && handling == BodyHandling.Pull))
+                    head = head with { Close = true };
                 if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;
-                if (close) return;
+                if (head.Close) return;
             }
             catch (Exception ex) when (ex is InvalidDataException or Rejection)
             {
@@ -714,6 +960,7 @@ sealed partial class Wire
             }
             finally
             {
+                fields.Clear();
                 reservation.Release(PendingApplication);
                 PendingApplication = null;
             }

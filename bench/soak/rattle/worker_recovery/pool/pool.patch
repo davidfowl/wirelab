@@ -1,0 +1,139 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -713,4 +713,49 @@
+ }
+
++/// Experimental #257. A listener may keep a bounded number of empty
++/// full-size vectors. Admission credit remains a separate, active limit.
++pub struct BodyPool {
++    size: usize,
++    slots: usize,
++    state: std::sync::Mutex<PoolState>,
++}
++
++struct PoolState {
++    idle: Vec<Vec<u8>>,
++    hits: usize,
++}
++
++impl BodyPool {
++    pub fn new(size: usize, slots: usize) -> Self {
++        Self { size, slots, state: std::sync::Mutex::new(PoolState {
++            idle: Vec::new(), hits: 0,
++        }) }
++    }
++
++    fn take(&self) -> Vec<u8> {
++        {
++            let mut state = self.state.lock().unwrap();
++            if let Some(body) = state.idle.pop() {
++                state.hits = state.hits.saturating_add(1);
++                return body;
++            }
++        }
++        // No allocation of the payload, socket work or user code under the lock.
++        Vec::with_capacity(self.size)
++    }
++
++    fn give(&self, mut body: Vec<u8>) {
++        if body.len() != self.size || body.capacity() != self.size { return; }
++        body.clear();
++        let mut state = self.state.lock().unwrap();
++        if state.idle.len() < self.slots { state.idle.push(body); }
++    }
++
++    pub fn counts(&self) -> (usize, usize) {
++        let state = self.state.lock().unwrap();
++        (state.idle.len(), state.hits)
++    }
++}
++
+ pub struct ServerOptions {
+     /// Optional concurrent reports, one per request that started. No idle events.
+@@ -836,4 +881,5 @@
+ /// or an application supplying its own duplex transports.
+ pub struct ServerProtocol {
++    recycle: Option<Arc<BodyPool>>,
+     private_available: AtomicUsize,
+     options: ServerOptions,
+@@ -934,5 +980,5 @@
+         options.validate()?;
+         let private_available = AtomicUsize::new(options.max_buffered_body_bytes);
+-        Ok(Self { options, private_available })
++        Ok(Self { options, private_available, recycle: None })
+     }
+
+@@ -1146,5 +1192,6 @@
+             let mut trailers = Vec::new();
+             if buffer {
+-                if !input.collect_into(&mut body, &mut trailers) {
++                let pool = self.recycle.as_deref().filter(|pool| bytes == pool.size);
++                if !input.collect_into(&mut body, &mut trailers, pool) {
+                     if let Some(failure) = input.read_failure() {
+                         exchange.outcome = failure;
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -88,7 +88,13 @@
+     }
+
+-    pub(super) fn collect_into(&mut self, body: &mut Vec<u8>, trailers: &mut Fields) -> bool {
++    pub(super) fn collect_into(&mut self, body: &mut Vec<u8>, trailers: &mut Fields,
++                               mut pool: Option<&crate::BodyPool>) -> bool {
+         while !self.is_complete() {
+-            if self.step(usize::MAX, |part| body.extend_from_slice(part)).is_err() { return false; }
++            // RFC 9112 §6.3. A chunked upload may end before any data.
++            // Only a positive decoded slice can take a vector, once.
++            if self.step(usize::MAX, |part| {
++                if let Some(cache) = pool.take() { *body = cache.take(); }
++                body.extend_from_slice(part);
++            }).is_err() { return false; }
+         }
+         if let Some(fields) = &mut self.trailers { std::mem::swap(fields, trailers); }
+--- a/src/rattle/src/shutdown.rs
++++ b/src/rattle/src/shutdown.rs
+@@ -316,4 +316,19 @@
+     }
+
++    /// This handler borrows a complete request. It cannot keep the body
++    /// in a returned producer. The admission charge lasts through output.
++    pub fn serve_borrowing(mut self, pool: Arc<super::BodyPool>, handler: impl Fn(&Request) -> Response + Sync)
++        -> io::Result<ShutdownResult> {
++        if pool.size == 0 || pool.size != self.server.protocol.options.max_body_bytes {
++            return Err(io::ErrorKind::InvalidInput.into());
++        }
++        self.server.protocol.recycle = Some(pool.clone());
++        self.run(true, |request, _| {
++            let response = handler(&request);
++            pool.give(request.body);
++            response
++        })
++    }
++
+     pub fn serve_streaming(self, handler: impl Fn(Request, &mut RequestBody<'_>) -> Response + Sync)
+         -> io::Result<ShutdownResult> {
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -22,5 +22,5 @@
+ }
+
+-fn handle(request: Request, budget: &RequestBodyBudget) -> Response {
++fn handle(request: &Request, budget: &RequestBodyBudget) -> Response {
+     let path = request.path();
+     if path == "/free" {
+@@ -55,8 +55,15 @@
+         ..ServerOptions::default()
+     };
++    let pool = std::sync::Arc::new(http11::BodyPool::new(options.max_body_bytes, 2));
+     let server = Server::bind(&format!("127.0.0.1:{port}"), options)?.graceful(brief)?;
+     let control = server.shutdown_handle();
+     std::thread::scope(|scope| {
+-        let serving = scope.spawn(|| server.serve(|request| handle(request, &budget)));
++        let serving = scope.spawn(|| server.serve_borrowing(pool.clone(), |request| {
++            if request.target == "/pool" {
++                let (idle, hits) = pool.counts();
++                return Response::text(200, &format!("{idle} {hits}"));
++            }
++            handle(request, &budget)
++        }));
+         let read = io::copy(&mut io::stdin(), &mut io::sink());
+         control.stop()?;

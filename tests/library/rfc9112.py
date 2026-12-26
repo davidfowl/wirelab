@@ -6,8 +6,9 @@ test on the public servers got a case here. Each case names its section, the
 request and every reply we expect. All three servers must give the same
 answer. RULES are checks made on every reply of every case. SWITCHES go to the
 handler test applications, which accept one Upgrade protocol and one CONNECT
-destination. GAPS and HANDLER_GAPS record requirements the servers do not
-meet yet, each with its issue.
+destination. HANDLER_CASES go to them too, for replies only a handler can
+start. GAPS records requirements the servers do not meet yet, each with its
+issue.
 
 Run `python -m tests.library.rfc9112 [csharp|blood|rattle]`. Add `--record` to
 print each server's answers without judging them, and `--self-test` to check
@@ -135,6 +136,9 @@ CASES = [
     ("9112 §3.2.2", "an absolute target and no Host", get(target=b"http://x/", host=b""), BAD),
     ("9112 §3.2.2", "an absolute target and an invalid Host", get(target=b"http://x/", host=b"Host: x y\r\n"), BAD),
     ("9112 §3.2.2", "an absolute target with userinfo", get(target=b"http://u@x/"), BAD),
+    # RFC 9110 §7.4. An https target is refused on a connection that is not secured, unless a
+    # trusted gateway sent it. The servers cannot tell. More forms in targets.py.
+    ("9110 §7.4", "an https target on a cleartext connection", get(target=b"https://x/"), [(421, None)]),
     ("9112 §3.2.3", "host and port as the target of a GET", get(target=b"x:80"), BAD),
     ("9112 §3.2.3", "CONNECT with a path as its target", get(method=b"CONNECT"), BAD),
     ("9112 §3.2.4", "an asterisk as the target of a GET", get(target=b"*"), BAD),
@@ -234,19 +238,15 @@ CASES = [
     ("9110 §7.8", "Upgrade on HTTP/1.0 is ignored",
      b"GET / HTTP/1.0\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: totally-made-up/1.0\r\n\r\n", ALONE),
     ("9110 §7.8", "Upgrade without its connection option", get(b"Upgrade: totally-made-up/1.0\r\n"), SERVED),
+    # RFC 9112 §3. 414 for a target too long to parse, 501 for a method too long (#133).
+    ("9112 §3", "a request line of 8193 bytes", line(8193), [(414, None)]),
+    ("9112 §3", "a method longer than a line", get(method=b"M" * 9000), [(501, None)]),
 ]
 
 # Requirements the three servers do not meet: (section, what, request, the answer the RFC
 # asks for, the answer all three give today, the issue). The test requires today's answer,
 # so the row must move to CASES when the servers change.
-GAPS = [
-    # RFC 9112 §3: 414 for a target too long to parse, 501 for a method too long. Both get 400.
-    ("9112 §3", "a request line of 8193 bytes", line(8193), [(414, None)], BAD, 133),
-    ("9112 §3", "a method longer than a line", get(method=b"M" * 9000), [(501, None)], BAD, 133),
-    # RFC 9110 §7.4: an https target must be refused on a connection that is not secured,
-    # unless a trusted gateway sent it. The servers cannot tell and serve it.
-    ("9110 §7.4", "an https target on a cleartext connection", get(target=b"https://x/"), [(421, None)], SERVED, 135),
-]
+GAPS = []
 
 PING = b"ping\x00\xff"
 PORT = b"{port}"
@@ -280,13 +280,14 @@ SWITCHES = [
     ("9110 §9.3.6", "CONNECT under HTTP/1.0", tunnel(version=b"HTTP/1.0"), 400),
 ]
 
-# Gaps that need a handler: (section, what, target, check of today's answer, the issue).
-# RFC 9110 §7.8: a 426 must carry Upgrade. A handler can return 426, and the writer
-# refuses the Upgrade field it would need.
-HANDLER_GAPS = [
-    ("9110 §7.8", "a handler's 426 goes out with no Upgrade field", b"/426",
-     lambda reply: reply.status == 426 and not reply.values(b"upgrade"), 136),
-    ("9110 §7.8", "a handler that adds Upgrade gets a 500", b"/name/Upgrade", lambda reply: reply.status == 500, 136),
+# Cases that need a handler: (section, what, target, check of the reply).
+# RFC 9110 §7.8: a 426 must carry Upgrade. The library writes it from the configured
+# protocol (upgrade_required.py). This listener has none, so there is no valid 426.
+HANDLER_CASES = [
+    ("9110 §7.8", "a handler's 426 with no protocol configured becomes a 500", b"/426",
+     lambda reply: reply.status == 500 and not reply.values(b"upgrade")),
+    ("9110 §7.8", "a handler that adds Upgrade gets a 500", b"/name/Upgrade",
+     lambda reply: reply.status == 500 and not reply.values(b"upgrade")),
 ]
 
 IMF = re.compile(rb"(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT")
@@ -538,7 +539,7 @@ def switch_case(port, request, status):
         assert rest == b"" and reply.values(b"content-length") == [b"0"], f"after the refusal {rest[:40]!r}"
 
 
-def handler_gap(port, target):
+def handler_case(port, target):
     received = converse(port, [b"GET " + target + b" HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"])
     got = replies(received)
     assert len(got) == 1, f"{len(got)} replies"
@@ -569,8 +570,8 @@ def record(name):
             print(f"{name:7} {section:14} {what}: {shown}", flush=True)
     command, port = APPS[name]
     with server(command + [str(port)], port):
-        for section, what, target, today, issue in HANDLER_GAPS:
-            reply = handler_gap(port, target)
+        for section, what, target, accept in HANDLER_CASES:
+            reply = handler_case(port, target)
             print(f"{name:7} {section:14} {what}: {reply.status} {reply.lines}", flush=True)
 
 
@@ -601,16 +602,17 @@ def check(name):
                 failures.append(f"{name}, RFC {section}, {what}: {error}")
     command, port = APPS[name]
     with server(command + [str(port)], port):
-        for section, what, target, today, issue in HANDLER_GAPS:
+        for section, what, target, accept in HANDLER_CASES:
             try:
-                assert today(handler_gap(port, target)), "a different answer"
+                reply = handler_case(port, target)
+                assert accept(reply), f"status {reply.status}, fields {reply.lines}"
             except (AssertionError, OSError) as error:
-                failures.append(f"{name}, RFC {section}, {what}: no longer the answer recorded in #{issue}: {error}")
+                failures.append(f"{name}, RFC {section}, {what}: {error}")
     assert not failures, "\n".join(failures)
     refused = sum(expected[-1][1] is None for _, _, _, expected in CASES)
     print(name, f"{len(CASES)} requests for {len({section for section, *_ in CASES})} sections: {refused} refused with one empty reply and a close,",
           f"{len(CASES) - refused} served. {len(SWITCHES)} Upgrade and CONNECT requests: {sum(status in (101, 200) for *_, status in SWITCHES)} switched and echoed.",
-          f"{len(RULES)} rules held on every reply. {len(GAPS) + len(HANDLER_GAPS)} recorded gaps gave today's answer.", flush=True)
+          f"{len(RULES)} rules held on every reply. {len(HANDLER_CASES)} handler replies were refused. {len(GAPS)} recorded gaps gave today's answer.", flush=True)
 
 
 def self_test():
@@ -644,7 +646,7 @@ def self_test():
 def names():
     """Every name evidence/RFC9112.md may cite from this file."""
     return ({what for _, what, *_ in CASES} | {what for _, what, *_ in GAPS} | {what for _, what, *_ in SWITCHES}
-            | {what for _, what, *_ in HANDLER_GAPS} | set(RULES) | set(ENDINGS))
+            | {what for _, what, *_ in HANDLER_CASES} | set(RULES) | set(ENDINGS))
 
 
 if __name__ == "__main__":
@@ -657,7 +659,7 @@ if __name__ == "__main__":
         for name in arguments or EXAMPLES:
             record(name)
     else:
-        every = [what for table in (CASES, GAPS, SWITCHES, HANDLER_GAPS) for _, what, *_ in table]
+        every = [what for table in (CASES, GAPS, SWITCHES, HANDLER_CASES) for _, what, *_ in table]
         assert len(set(every)) == len(every), "two cases with one name"
         self_test()
         for name in arguments or EXAMPLES:

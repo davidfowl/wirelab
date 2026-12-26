@@ -1,229 +1,266 @@
-line,fault,outcome,source
-20,statement removed,does not compile,"RunSessionAsync(stream, settings, createApplication, cancellation, default, slot: null);"
-25,statement removed,does not compile,"RunSessionAsync(stream, settings, createApplication, cancellation, draining, slot);"
-37,statement removed,simulation 500,"await connection.Session(lifetime, createApplication);"
-40,statement removed,SURVIVED,connection.Settle(ExchangeOutcome.Rejected);
-45,statement removed,read-publication,connection.Settle(outcome);
-49,== to !=,SURVIVED,bool producerFailed = outcome == ExchangeOutcome.ApplicationFailed &&
-51,!= to ==,async-response,if (slot != null && (producerFailed || ex is HttpRequestBody.ReadFailure)) return;
-51,&& to ||,async-response,if (slot != null && (producerFailed || ex is HttpRequestBody.ReadFailure)) return;
-51,|| to &&,SURVIVED,if (slot != null && (producerFailed || ex is HttpRequestBody.ReadFailure)) return;
-56,|| to &&,read-publication,"static bool CloseAfterRequest(bool closing, bool complete) => closing || !complete;"
-64,true to false,schedule 3000,bool allowErrorResponse = true;
-65,false to true,simulation 500,bool hintBudgetStarted = false;
-72,== to !=,does not compile,if (reader == null)
-75,statement removed,schedule 3000,lifetime.CancelAfter(options.HandlerTimeout);
-98,statement removed,read-publication,"await body.EndAsync(this, lifetime);"
-99,statement removed,SURVIVED,CheckBodyClock();
-102,!= to ==,stream-schedule 3000,if (response.DuplexWriter != null)
-106,|| to &&,SURVIVED,"if (request.Method is ""HEAD"" or ""CONNECT"" || !response.Body.IsEmpty ||"
-107,< to <=,SURVIVED,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
-107,> to >=,SURVIVED,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
-107,200 to 201,SURVIVED,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
-107,599 to 600,SURVIVED,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
-107,204 to 205,SURVIVED,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
-107,205 to 206,SURVIVED,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
-107,304 to 305,SURVIVED,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
-108,throw removed,does not compile,throw new InvalidDataException();
-110,!= to ==,SURVIVED,"bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, nominated, willing, response.Trailers.Count != 0);"
-110,&& to ||,SURVIVED,"bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, nominated, willing, response.Trailers.Count != 0);"
-110,0 to 1,SURVIVED,"bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, nominated, willing, response.Trailers.Count != 0);"
-112,false to true,SURVIVED,allowErrorResponse = false;
-113,statement removed,SURVIVED,"await DuplexAsync(response, body, headStart, lifetime);"
-124,!= to ==,does not compile,while (legacyPeer && response.AfterHints != null) response = await response.AfterHints(token);
-124,&& to ||,does not compile,while (legacyPeer && response.AfterHints != null) response = await response.AfterHints(token);
-125,!= to ==,server-handoff-lifetime,if (response.AfterHints != null)
-129,== to !=,SURVIVED,"if (request.Method == ""CONNECT"") throw new InvalidDataException();"
-132,true to false,SURVIVED,hintBudgetStarted = true;
-133,- to +,SURVIVED,int remaining = options.MaxInterim - (continued ? 1 : 0);
-133,1 to 2,SURVIVED,int remaining = options.MaxInterim - (continued ? 1 : 0);
-133,0 to 1,SURVIVED,int remaining = options.MaxInterim - (continued ? 1 : 0);
-134,!= to ==,does not compile,while (response.AfterHints != null)
-136,== to !=,SURVIVED,"if (remaining-- == 0) throw new InvalidDataException(""Too many interim responses"");"
-136,0 to 1,SURVIVED,"if (remaining-- == 0) throw new InvalidDataException(""Too many interim responses"");"
-137,statement removed,SURVIVED,SerializeHints(response);
-140,false to true,SURVIVED,allowErrorResponse = false;
-141,statement removed,SURVIVED,"await deadline.WriteAsync(transport, output.Written);"
-142,statement removed,SURVIVED,await transport.FlushAsync(token);
-143,statement removed,SURVIVED,deadline.Check();
-144,statement removed,SURVIVED,output.Reset();
-145,true to false,SURVIVED,allowErrorResponse = true;
-155,statement removed,SURVIVED,deadline.Check();
-157,!= to ==,SURVIVED,if (response.Handoff != null) throw new InvalidDataException();
-159,!= to ==,simulation 500,if (response.DuplexWriter != null) throw new InvalidDataException();
-162,statement removed,server-handoff-lifetime,"PrepareHandoff(request, response, handoff, close);"
-165,false to true,server-handoff-lifetime,allowErrorResponse = false;
-167,statement removed,server-handoff-lifetime,lifetime.CancelAfter(options.HandoffTimeout);
-168,statement removed,server-handoff-lifetime,"await RunHandoffAsync(handoff.Handler, lifetime);"
-169,statement removed,SURVIVED,Settle(ExchangeOutcome.Completed);
-170,false to true,SURVIVED,return false;
-174,== to !=,simulation 500,"if (request.Method == ""CONNECT"")"
-176,< to <=,SURVIVED,if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
-176,>= to >,server-handoff-lifetime,if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
-176,200 to 201,server-handoff-lifetime,if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
-176,300 to 301,SURVIVED,if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
-177,true to false,SURVIVED,close = true;
-180,&& to ||,schedule 3000,if (response.GeneratesBody && !data.IsEmpty) throw new InvalidDataException();
-182,&& to ||,simulation 500,if (response.ContentLength is null && response.StatusCode is 204 or 205 or 304)
-182,204 to 205,async-response,if (response.ContentLength is null && response.StatusCode is 204 or 205 or 304)
-182,205 to 206,async-response,if (response.ContentLength is null && response.StatusCode is 204 or 205 or 304)
-182,304 to 305,async-response,if (response.ContentLength is null && response.StatusCode is 204 or 205 or 304)
-183,throw removed,does not compile,throw new InvalidDataException();
-184,== to !=,schedule 3000,"var plan = PlanResponse(response.StatusCode, response.ContentLength.GetValueOrDefault(), request.Method == ""HEAD"");"
-185,== to !=,simulation 500,if (plan == BodyPlan.Reject)
-186,throw removed,does not compile,throw new InvalidDataException();
-189,!= to ==,response-deadline,"bool trailers = !legacyPeer && UseTrailers(plan, nominated, willing, response.Trailers.Count != 0);"
-189,&& to ||,schedule 3000,"bool trailers = !legacyPeer && UseTrailers(plan, nominated, willing, response.Trailers.Count != 0);"
-189,0 to 1,response-deadline,"bool trailers = !legacyPeer && UseTrailers(plan, nominated, willing, response.Trailers.Count != 0);"
-190,== to !=,stream-schedule 3000,chunked = trailers || (!legacyPeer && plan == BodyPlan.Content && response.ContentLength is null);
-190,&& to ||,schedule 3000,chunked = trailers || (!legacyPeer && plan == BodyPlan.Content && response.ContentLength is null);
-190,&& to ||,schedule 3000,chunked = trailers || (!legacyPeer && plan == BodyPlan.Content && response.ContentLength is null);
-190,|| to &&,stream-schedule 3000,chunked = trailers || (!legacyPeer && plan == BodyPlan.Content && response.ContentLength is null);
-195,!= to ==,schedule 3000,if (response.Producer != null)
-197,== to !=,stream-schedule 3000,if (plan == BodyPlan.Content) streaming = response;
-204,== to !=,response-writer,if (plan == BodyPlan.Content) output.Generate(response);
-210,== to !=,schedule 3000,if (placement == BodyWrite.Combined) output.Append(data.Span);
-215,statement removed,read-publication,token.ThrowIfCancellationRequested();
-219,statement removed,SURVIVED,Settle(HandlerFailure(error));
-220,500 to 501,async-response,int status = error is HttpRequestBody.ReadFailure failure ? failure.Status : 500;
-221,+ to -,does not compile,"await Write(Start(status, true) + ""Content-Length: 0\r\n\r\n"");"
-221,true to false,response-writer,"await Write(Start(status, true) + ""Content-Length: 0\r\n\r\n"");"
-221,0 to 1,response-writer,"await Write(Start(status, true) + ""Content-Length: 0\r\n\r\n"");"
-221,statement removed,async-response,"await Write(Start(status, true) + ""Content-Length: 0\r\n\r\n"");"
-223,false to true,schedule 3000,return false;
-228,statement removed,simulation 500,"await deadline.WriteAsync(transport, output.Written[headStart..]);"
-229,!= to ==,does not compile,if (streaming != null)
-234,statement removed,stream-schedule 3000,"await body.ProduceAsync(streaming, this, lifetime);"
-236,== to !=,schedule 3000,"if (placement == BodyWrite.Separate) await deadline.WriteAsync(transport, data);"
-237,!= to ==,stream-schedule 3000,"if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);"
-237,0 to 1,SURVIVED,"if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);"
-238,statement removed,schedule 3000,output.Reset();
-239,statement removed,read-publication,Settle(ExchangeOutcome.Completed);
-252,< to <=,SURVIVED,"bool writeFirst = options.WriteTimeout < BodyLimit - clock.GetElapsedTime(bodyStart, start);"
-252,- to +,SURVIVED,"bool writeFirst = options.WriteTimeout < BodyLimit - clock.GetElapsedTime(bodyStart, start);"
-260,statement removed,SURVIVED,"await deadline.WriteAsync(transport, output.Written[headStart..]);"
-261,statement removed,SURVIVED,await transport.FlushAsync(token);
-262,statement removed,SURVIVED,deadline.Check();
-265,statement removed,SURVIVED,"await writer.ProduceAsync(response, this, lifetime, input);"
-268,statement removed,SURVIVED,"await deadline.WriteAsync(transport, output.Written[..headStart]);"
-269,statement removed,SURVIVED,await transport.FlushAsync(token);
-270,statement removed,SURVIVED,deadline.Check();
-279,statement removed,SURVIVED,output.Reset();
-280,statement removed,SURVIVED,Settle(ExchangeOutcome.Completed);
-287,!= to ==,SURVIVED,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.Trailers.Count != 0 ||
-287,!= to ==,SURVIVED,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.Trailers.Count != 0 ||
-287,|| to &&,SURVIVED,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.Trailers.Count != 0 ||
-287,|| to &&,SURVIVED,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.Trailers.Count != 0 ||
-287,103 to 104,SURVIVED,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.Trailers.Count != 0 ||
-287,0 to 1,SURVIVED,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.Trailers.Count != 0 ||
-288,> to >=,SURVIVED,response.Headers.Count is 0 or > Limits.Fields) throw new InvalidDataException();
-288,0 to 1,SURVIVED,response.Headers.Count is 0 or > Limits.Fields) throw new InvalidDataException();
-289,103 to 104,SURVIVED,"output.Append(""HTTP/1.1 103 Early Hints\r\n""u8);"
-289,statement removed,SURVIVED,"output.Append(""HTTP/1.1 103 Early Hints\r\n""u8);"
-292,|| to &&,SURVIVED,"if (!string.Equals(name, ""Link"", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(value))"
-293,throw removed,does not compile,throw new InvalidDataException();
-294,0 to 1,SURVIVED,"output.Field(""Link"", value, 0);"
-294,statement removed,SURVIVED,"output.Field(""Link"", value, 0);"
-296,statement removed,SURVIVED,"output.Append(""\r\n""u8);"
-297,> to >=,SURVIVED,if (output.Count > Limits.SectionBytes) throw new InvalidDataException();
-304,== to !=,schedule 3000,if (plan != BodyPlan.Content || size == 0) return BodyWrite.Omit;
-304,!= to ==,schedule 3000,if (plan != BodyPlan.Content || size == 0) return BodyWrite.Omit;
-304,|| to &&,SURVIVED,if (plan != BodyPlan.Content || size == 0) return BodyWrite.Omit;
-304,0 to 1,schedule 3000,if (plan != BodyPlan.Content || size == 0) return BodyWrite.Omit;
-305,<= to <,SURVIVED,return !chunked && size <= free ? BodyWrite.Combined : BodyWrite.Separate;
-305,&& to ||,response-deadline,return !chunked && size <= free ? BodyWrite.Combined : BodyWrite.Separate;
-314,< to <=,schedule 3000,if (status < 200 || status > 599)
-314,> to >=,SURVIVED,if (status < 200 || status > 599)
-314,|| to &&,SURVIVED,if (status < 200 || status > 599)
-314,200 to 201,schedule 3000,if (status < 200 || status > 599)
-314,599 to 600,SURVIVED,if (status < 200 || status > 599)
-316,== to !=,schedule 3000,if (status == 204 || status == 304)
-316,== to !=,schedule 3000,if (status == 204 || status == 304)
-316,|| to &&,read-publication,if (status == 204 || status == 304)
-316,204 to 205,read-publication,if (status == 204 || status == 304)
-316,304 to 305,response-writer,if (status == 204 || status == 304)
-317,== to !=,simulation 500,return size == 0 ? BodyPlan.NoLength : BodyPlan.Reject;
-317,0 to 1,simulation 500,return size == 0 ? BodyPlan.NoLength : BodyPlan.Reject;
-318,== to !=,schedule 3000,if (status == 205)
-318,205 to 206,response-writer,if (status == 205)
-319,== to !=,response-writer,return size == 0 ? BodyPlan.LengthOnly : BodyPlan.Reject;
-319,0 to 1,response-writer,return size == 0 ? BodyPlan.LengthOnly : BodyPlan.Reject;
-326,- to +,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
-326,- to +,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
-326,- to +,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
-326,1 to 2,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
-326,1 to 2,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
-326,0 to 1,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
-326,1 to 2,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
-326,0 to 1,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
-331,<= to <,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
-331,<= to <,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
-331,> to >=,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
-331,&& to ||,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
-331,&& to ||,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
-331,- to +,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
-331,- to +,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
-331,- to +,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
-331,0 to 1,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
-331,2 to 3,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
-331,2 to 3,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
-336,== to !=,response-deadline,plan == BodyPlan.Content && nominated && willing && supplied;
-336,&& to ||,schedule 3000,plan == BodyPlan.Content && nominated && willing && supplied;
-336,&& to ||,async-response,plan == BodyPlan.Content && nominated && willing && supplied;
-336,&& to ||,async-response,plan == BodyPlan.Content && nominated && willing && supplied;
-346,|| to &&,does not compile,"if (name is null || value is null || !FieldFits(name.Length, value.Length))"
-346,|| to &&,does not compile,"if (name is null || value is null || !FieldFits(name.Length, value.Length))"
-347,throw removed,does not compile,throw new InvalidDataException();
-351,< to <=,SURVIVED,if (c != '\t' && (c < ' ' || c > '~')) throw new InvalidDataException();
-351,> to >=,SURVIVED,if (c != '\t' && (c < ' ' || c > '~')) throw new InvalidDataException();
-351,!= to ==,SURVIVED,if (c != '\t' && (c < ' ' || c > '~')) throw new InvalidDataException();
-351,&& to ||,chunk-line,if (c != '\t' && (c < ' ' || c > '~')) throw new InvalidDataException();
-351,|| to &&,SURVIVED,if (c != '\t' && (c < ' ' || c > '~')) throw new InvalidDataException();
-358,> to >=,async-response,"if (declaration.Length > 0) declaration.Append("", "");"
-358,0 to 1,SURVIVED,"if (declaration.Length > 0) declaration.Append("", "");"
-359,statement removed,async-response,declaration.Append(name);
-366,> to >=,SURVIVED,if (trailers.Count > Limits.Fields) throw new InvalidDataException();
-372,statement removed,async-response,"output.Field(name, value, start);"
-373,> to >=,SURVIVED,"if (!(name.Length > 2 && name.StartsWith(""x-"", StringComparison.OrdinalIgnoreCase)) &&"
-373,&& to ||,SURVIVED,"if (!(name.Length > 2 && name.StartsWith(""x-"", StringComparison.OrdinalIgnoreCase)) &&"
-373,2 to 3,SURVIVED,"if (!(name.Length > 2 && name.StartsWith(""x-"", StringComparison.OrdinalIgnoreCase)) &&"
-375,throw removed,does not compile,throw new InvalidDataException();
-378,statement removed,async-response,"output.Append(""\r\n""u8);"
-379,> to >=,SURVIVED,"if (!FieldFits(""Trailer"".Length, declaration.Length) || output.Count - start > Limits.SectionBytes)"
-379,|| to &&,SURVIVED,"if (!FieldFits(""Trailer"".Length, declaration.Length) || output.Count - start > Limits.SectionBytes)"
-379,- to +,SURVIVED,"if (!FieldFits(""Trailer"".Length, declaration.Length) || output.Count - start > Limits.SectionBytes)"
-380,throw removed,does not compile,throw new InvalidDataException();
-389,== to !=,schedule 3000,bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
-389,&& to ||,read-publication,bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
-389,|| to &&,SURVIVED,bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
-389,|| to &&,SURVIVED,bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
-390,== to !=,read-publication,|| (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
-390,&& to ||,read-publication,|| (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
-390,|| to &&,schedule 3000,|| (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
-391,- to +,SURVIVED,"int slots = ResponseCapacity(close, length) - (trailers ? 1 : 0);"
-391,1 to 2,SURVIVED,"int slots = ResponseCapacity(close, length) - (trailers ? 1 : 0);"
-391,0 to 1,SURVIVED,"int slots = ResponseCapacity(close, length) - (trailers ? 1 : 0);"
-392,> to >=,SURVIVED,if (response.Headers.Count > slots) throw new InvalidDataException();
-398,== to !=,response-writer,"output.Append(size == 0 || response.Producer != null ? ""0\r\n""u8 : ""\r\n0\r\n""u8);"
-398,!= to ==,async-response,"output.Append(size == 0 || response.Producer != null ? ""0\r\n""u8 : ""\r\n0\r\n""u8);"
-398,|| to &&,async-response,"output.Append(size == 0 || response.Producer != null ? ""0\r\n""u8 : ""\r\n0\r\n""u8);"
-398,0 to 1,SURVIVED,"output.Append(size == 0 || response.Producer != null ? ""0\r\n""u8 : ""\r\n0\r\n""u8);"
-398,statement removed,stream-schedule 3000,"output.Append(size == 0 || response.Producer != null ? ""0\r\n""u8 : ""\r\n0\r\n""u8);"
-401,!= to ==,async-response,if (response.Trailers.Count != 0)
-401,0 to 1,async-response,if (response.Trailers.Count != 0)
-408,statement removed,simulation 500,"output.Start(response.StatusCode, close);"
-411,statement removed,SURVIVED,"output.Field(name, value, start);"
-416,statement removed,stream-schedule 3000,"output.Append(""Transfer-Encoding: chunked\r\n""u8);"
-421,statement removed,schedule 3000,"output.Append(""Content-Length: ""u8);"
-422,statement removed,schedule 3000,output.Number(size);
-423,statement removed,schedule 3000,"output.Append(""\r\n""u8);"
-425,statement removed,schedule 3000,"output.Append(""\r\n""u8);"
-426,> to >=,SURVIVED,if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException();
-426,- to +,SURVIVED,if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException();
-428,> to >=,SURVIVED,if (chunked && size > 0 && response.Producer == null)
-428,== to !=,async-response,if (chunked && size > 0 && response.Producer == null)
-428,&& to ||,schedule 3000,if (chunked && size > 0 && response.Producer == null)
-428,&& to ||,schedule 3000,if (chunked && size > 0 && response.Producer == null)
-428,0 to 1,SURVIVED,if (chunked && size > 0 && response.Producer == null)
-430,statement removed,response-writer,"output.Number(size, 'x');"
-431,statement removed,response-writer,"output.Append(""\r\n""u8);"
+line,column,fault,outcome,source
+21,0,statement removed,does not compile,"RunSessionAsync(stream, settings, createApplication, cancellation, default, slot: null);"
+26,0,statement removed,does not compile,"RunSessionAsync(stream, settings, createApplication, cancellation, draining, slot);"
+38,0,statement removed,simulation 500,"await connection.Session(lifetime, createApplication);"
+41,0,statement removed,metrics,connection.Settle(ExchangeOutcome.Rejected);
+46,0,statement removed,simulation 500,connection.Settle(outcome);
+52,42,== to !=,producer-close,bool producerFailed = (outcome == ExchangeOutcome.ApplicationFailed || ex is ApplicationFailure) &&
+52,79,|| to &&,producer-close,bool producerFailed = (outcome == ExchangeOutcome.ApplicationFailed || ex is ApplicationFailure) &&
+54,20,!= to ==,async-response,if (slot != null && (producerFailed || ex is HttpRequestBody.ReadFailure)) return;
+54,28,&& to ||,async-response,if (slot != null && (producerFailed || ex is HttpRequestBody.ReadFailure)) return;
+54,47,|| to &&,producer-close,if (slot != null && (producerFailed || ex is HttpRequestBody.ReadFailure)) return;
+59,73,|| to &&,exchange-schedule 1000,"static bool CloseAfterRequest(bool closing, bool complete) => closing || !complete;"
+68,34,true to false,span-checks,bool allowErrorResponse = true;
+69,33,false to true,simulation 500,bool hintBudgetStarted = false;
+77,43,== to !=,chunk-line,HttpRequest? request = borrowed == null
+81,24,!= to ==,does not compile,if (borrowed != null)
+86,0,statement removed,response-edges,lifetime.CancelAfter(options.HandlerTimeout);
+92,0,statement removed,schedule 3000,lifetime.CancelAfter(options.HandlerTimeout);
+122,0,statement removed,read-publication,"await body.EndAsync(this, lifetime);"
+123,0,statement removed,response-edges,CheckBodyClock();
+126,41,!= to ==,simulation 500,if (response.DuplexWriter != null)
+130,58,|| to &&,SURVIVED,"if (head.Method is ""HEAD"" or ""CONNECT"" || !response.Body.IsEmpty ||"
+131,46,< to <=,simulation 500,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
+131,49,200 to 201,simulation 500,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
+131,55,> to >=,response-edges,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
+131,58,599 to 600,response-edges,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
+131,65,204 to 205,response-edges,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
+131,72,205 to 206,response-edges,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
+131,79,304 to 305,response-edges,response.StatusCode is < 200 or > 599 or 204 or 205 or 304)
+132,0,throw removed,does not compile,throw new InvalidDataException();
+134,46,&& to ||,SURVIVED,"bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, head.Te, head.Willing, response.TrailerCount != 0);"
+134,124,!= to ==,SURVIVED,"bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, head.Te, head.Willing, response.TrailerCount != 0);"
+134,128,0 to 1,SURVIVED,"bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, head.Te, head.Willing, response.TrailerCount != 0);"
+136,41,false to true,exchange-schedule 1000,allowErrorResponse = false;
+137,0,statement removed,simulation 500,"await DuplexAsync(response, body, headStart, lifetime);"
+146,35,!= to ==,simulation 500,if (response.AfterHints != null)
+150,31,== to !=,simulation 500,"if (head.Method == ""CONNECT"") throw new InvalidDataException();"
+153,36,true to false,early-hints,hintBudgetStarted = true;
+154,50,- to +,exchange-schedule 1000,int remaining = options.MaxInterim - (head.Continue ? 1 : 0);
+154,70,1 to 2,exchange-schedule 1000,int remaining = options.MaxInterim - (head.Continue ? 1 : 0);
+154,74,0 to 1,exchange-schedule 1000,int remaining = options.MaxInterim - (head.Continue ? 1 : 0);
+155,42,!= to ==,does not compile,while (response.AfterHints != null)
+157,35,== to !=,simulation 500,"if (remaining-- == 0) throw new InvalidDataException(""Too many interim responses"");"
+157,39,0 to 1,exchange-schedule 1000,"if (remaining-- == 0) throw new InvalidDataException(""Too many interim responses"");"
+163,0,statement removed,simulation 500,SerializeHints(response);
+166,45,false to true,early-hints,allowErrorResponse = false;
+167,0,statement removed,simulation 500,"await deadline.WriteAsync(transport, output.Written);"
+168,0,statement removed,exchange-schedule 1000,await transport.FlushAsync(token);
+169,0,statement removed,early-hints,deadline.Check();
+170,0,statement removed,exchange-schedule 1000,output.Reset();
+171,45,true to false,exchange-schedule 1000,allowErrorResponse = true;
+182,0,statement removed,SURVIVED,deadline.Check();
+184,36,!= to ==,simulation 500,if (response.Handoff != null) throw new InvalidDataException();
+186,37,!= to ==,simulation 500,if (response.DuplexWriter != null) throw new InvalidDataException();
+189,27,== to !=,does not compile,if (request == null) throw new InvalidDataException();
+190,0,statement removed,server-handoff-lifetime,"PrepareHandoff(request, response, handoff, close);"
+193,37,false to true,server-handoff-lifetime,allowErrorResponse = false;
+195,0,statement removed,server-handoff-lifetime,"await RunHandoffAsync(handoff.Handler, lifetime);"
+196,0,statement removed,exchange-schedule 1000,Settle(ExchangeOutcome.Completed);
+197,23,false to true,exchange-schedule 1000,return false;
+201,27,== to !=,simulation 500,"if (head.Method == ""CONNECT"")"
+203,42,>= to >,server-handoff-lifetime,if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
+203,46,200 to 201,server-handoff-lifetime,if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
+203,53,< to <=,response-edges,if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
+203,56,300 to 301,response-edges,if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
+204,24,true to false,response-edges,close = true;
+207,38,&& to ||,schedule 3000,if (response.GeneratesBody && !data.IsEmpty) throw new InvalidDataException();
+209,46,&& to ||,simulation 500,if (response.ContentLength is null && response.StatusCode is 204 or 205 or 304)
+209,73,204 to 205,async-response,if (response.ContentLength is null && response.StatusCode is 204 or 205 or 304)
+209,80,205 to 206,async-response,if (response.ContentLength is null && response.StatusCode is 204 or 205 or 304)
+209,87,304 to 305,async-response,if (response.ContentLength is null && response.StatusCode is 204 or 205 or 304)
+210,0,throw removed,does not compile,throw new InvalidDataException();
+211,112,== to !=,schedule 3000,"var plan = PlanResponse(response.StatusCode, response.ContentLength.GetValueOrDefault(), head.Method == ""HEAD"");"
+212,20,== to !=,simulation 500,if (plan == BodyPlan.Reject)
+213,0,throw removed,does not compile,throw new InvalidDataException();
+216,39,&& to ||,chunk-line,"bool trailers = !legacyPeer && UseTrailers(plan, head.Te, head.Willing, response.TrailerCount != 0);"
+216,105,!= to ==,async-response,"bool trailers = !legacyPeer && UseTrailers(plan, head.Te, head.Willing, response.TrailerCount != 0);"
+216,109,0 to 1,async-response,"bool trailers = !legacyPeer && UseTrailers(plan, head.Te, head.Willing, response.TrailerCount != 0);"
+217,30,|| to &&,stream-schedule 3000,chunked = trailers || (!legacyPeer && plan == BodyPlan.Content && response.ContentLength is null);
+217,46,&& to ||,chunk-line,chunked = trailers || (!legacyPeer && plan == BodyPlan.Content && response.ContentLength is null);
+217,54,== to !=,stream-schedule 3000,chunked = trailers || (!legacyPeer && plan == BodyPlan.Content && response.ContentLength is null);
+217,74,&& to ||,span-checks,chunked = trailers || (!legacyPeer && plan == BodyPlan.Content && response.ContentLength is null);
+222,33,!= to ==,span-checks,if (response.Producer != null)
+224,24,== to !=,stream-schedule 3000,if (plan == BodyPlan.Content) streaming = response;
+231,24,== to !=,response-writer,if (plan == BodyPlan.Content) output.Generate(response);
+237,29,== to !=,schedule 3000,if (placement == BodyWrite.Combined) output.Append(data.Span);
+242,0,statement removed,simulation 500,token.ThrowIfCancellationRequested();
+246,0,statement removed,exchange-schedule 1000,Settle(HandlerFailure(error));
+247,89,500 to 501,span-checks,int status = error is HttpRequestBody.ReadFailure failure ? failure.Status : 500;
+248,0,statement removed,span-checks,await WriteError(status);
+250,19,false to true,schedule 3000,return false;
+255,0,statement removed,simulation 500,"await deadline.WriteAsync(transport, output.Written[headStart..]);"
+256,21,!= to ==,does not compile,if (streaming != null)
+261,0,statement removed,stream-schedule 3000,"await body.ProduceAsync(streaming, this, lifetime);"
+263,21,== to !=,schedule 3000,"if (placement == BodyWrite.Separate) await deadline.WriteAsync(transport, data);"
+264,21,!= to ==,stream-schedule 3000,"if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);"
+264,25,0 to 1,SURVIVED,"if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);"
+265,0,statement removed,chunk-line,output.Reset();
+266,0,statement removed,exchange-schedule 1000,Settle(ExchangeOutcome.Completed);
+279,21,true to false,simulation 500,bodyFrozen = true;
+281,46,< to <=,SURVIVED,"bool writeFirst = options.WriteTimeout < BodyLimit - clock.GetElapsedTime(bodyStart, start);"
+281,58,- to +,response-edges,"bool writeFirst = options.WriteTimeout < BodyLimit - clock.GetElapsedTime(bodyStart, start);"
+289,0,statement removed,exchange-schedule 1000,"await deadline.WriteAsync(transport, output.Written[headStart..]);"
+290,0,statement removed,exchange-schedule 1000,await transport.FlushAsync(token);
+291,0,statement removed,SURVIVED,deadline.Check();
+294,0,statement removed,simulation 500,"await writer.ProduceAsync(response, this, lifetime, input);"
+297,0,statement removed,exchange-schedule 1000,"await deadline.WriteAsync(transport, output.Written[..headStart]);"
+298,0,statement removed,exchange-schedule 1000,await transport.FlushAsync(token);
+299,0,statement removed,response-edges,deadline.Check();
+308,0,statement removed,exchange-schedule 1000,output.Reset();
+309,0,statement removed,exchange-schedule 1000,Settle(ExchangeOutcome.Completed);
+316,31,!= to ==,simulation 500,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.TrailerCount != 0 ||
+316,35,103 to 104,simulation 500,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.TrailerCount != 0 ||
+316,38,|| to &&,early-hints,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.TrailerCount != 0 ||
+316,64,|| to &&,early-hints,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.TrailerCount != 0 ||
+316,89,!= to ==,simulation 500,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.TrailerCount != 0 ||
+316,93,0 to 1,simulation 500,if (response.StatusCode != 103 || !response.Body.IsEmpty || response.TrailerCount != 0 ||
+317,36,0 to 1,simulation 500,response.HeaderCount is 0 or > Limits.Fields) throw new InvalidDataException();
+317,40,> to >=,response-edges,response.HeaderCount is 0 or > Limits.Fields) throw new InvalidDataException();
+318,0,statement removed,simulation 500,"output.Append(""HTTP/1.1 103 Early Hints\r\n""u8);"
+318,32,103 to 104,simulation 500,"output.Append(""HTTP/1.1 103 Early Hints\r\n""u8);"
+321,80,|| to &&,early-hints,"if (!string.Equals(name, ""Link"", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(value))"
+322,0,throw removed,does not compile,throw new InvalidDataException();
+323,0,statement removed,simulation 500,"output.Field(""Link"", value, 0);"
+323,40,0 to 1,SURVIVED,"output.Field(""Link"", value, 0);"
+325,0,statement removed,simulation 500,"output.Append(""\r\n""u8);"
+326,24,> to >=,response-edges,if (output.Count > Limits.SectionBytes) throw new InvalidDataException();
+333,16,!= to ==,schedule 3000,if (plan != BodyPlan.Content || size == 0) return BodyWrite.Omit;
+333,36,|| to &&,SURVIVED,if (plan != BodyPlan.Content || size == 0) return BodyWrite.Omit;
+333,44,== to !=,schedule 3000,if (plan != BodyPlan.Content || size == 0) return BodyWrite.Omit;
+333,48,0 to 1,schedule 3000,if (plan != BodyPlan.Content || size == 0) return BodyWrite.Omit;
+334,23,&& to ||,write-lifetime,return !chunked && size <= free ? BodyWrite.Combined : BodyWrite.Separate;
+334,31,<= to <,SURVIVED,return !chunked && size <= free ? BodyWrite.Combined : BodyWrite.Separate;
+343,18,< to <=,span-checks,if (status < 200 || status > 599)
+343,21,200 to 201,span-checks,if (status < 200 || status > 599)
+343,24,|| to &&,early-hints,if (status < 200 || status > 599)
+343,34,> to >=,SURVIVED,if (status < 200 || status > 599)
+343,37,599 to 600,SURVIVED,if (status < 200 || status > 599)
+345,18,== to !=,span-checks,if (status == 204 || status == 304)
+345,22,204 to 205,exchange-schedule 1000,if (status == 204 || status == 304)
+345,25,|| to &&,exchange-schedule 1000,if (status == 204 || status == 304)
+345,35,== to !=,span-checks,if (status == 204 || status == 304)
+345,39,304 to 305,response-writer,if (status == 204 || status == 304)
+346,23,== to !=,simulation 500,return size == 0 ? BodyPlan.NoLength : BodyPlan.Reject;
+346,27,0 to 1,simulation 500,return size == 0 ? BodyPlan.NoLength : BodyPlan.Reject;
+347,18,== to !=,schedule 3000,if (status == 205)
+347,22,205 to 206,response-writer,if (status == 205)
+348,23,== to !=,response-writer,return size == 0 ? BodyPlan.LengthOnly : BodyPlan.Reject;
+348,27,0 to 1,response-writer,return size == 0 ? BodyPlan.LengthOnly : BodyPlan.Reject;
+355,21,- to +,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,24,1 to 2,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,25,- to +,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,37,1 to 2,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,41,0 to 1,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,43,- to +,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,56,1 to 2,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,60,0 to 1,SURVIVED,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+360,12,> to >=,span-checks,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,15,0 to 1,span-checks,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,16,&& to ||,span-checks,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,24,<= to <,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,44,- to +,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,47,2 to 3,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,48,&& to ||,span-checks,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,57,<= to <,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,77,- to +,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,80,2 to 3,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,81,- to +,early-hints,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+365,12,== to !=,async-response,plan == BodyPlan.Content && nominated && willing && supplied;
+365,32,&& to ||,span-checks,plan == BodyPlan.Content && nominated && willing && supplied;
+365,45,&& to ||,async-response,plan == BodyPlan.Content && nominated && willing && supplied;
+365,56,&& to ||,async-response,plan == BodyPlan.Content && nominated && willing && supplied;
+379,48,- to +,span-checks,Span<char> allowed = stackalloc char['~' - ' ' + 2];
+379,54,+ to -,simulation 500,Span<char> allowed = stackalloc char['~' - ' ' + 2];
+379,57,2 to 3,span-checks,Span<char> allowed = stackalloc char['~' - ' ' + 2];
+380,16,0 to 1,span-checks,allowed[0] = '\t';
+381,28,<= to <,span-checks,for (char c = ' '; c <= '~'; c++) allowed[1 + c - ' '] = c;
+381,50,1 to 2,simulation 500,for (char c = ' '; c <= '~'; c++) allowed[1 + c - ' '] = c;
+381,51,+ to -,simulation 500,for (char c = ' '; c <= '~'; c++) allowed[1 + c - ' '] = c;
+381,55,- to +,simulation 500,for (char c = ' '; c <= '~'; c++) allowed[1 + c - ' '] = c;
+387,24,|| to &&,does not compile,"if (name is null || value is null || !FieldFits(name.Length, value.Length) ||"
+387,41,|| to &&,does not compile,"if (name is null || value is null || !FieldFits(name.Length, value.Length) ||"
+388,55,|| to &&,span-checks,name.AsSpan().ContainsAnyExcept(TokenChars) || value.AsSpan().ContainsAnyExcept(FieldText))
+389,0,throw removed,does not compile,throw new InvalidDataException();
+396,29,> to >=,async-response,"if (declaration.Count > start) declaration.Append("", ""u8);"
+397,0,statement removed,async-response,declaration.AsciiText(name);
+404,24,== to !=,response-edges,if (fields.Count == 1) return false;
+404,28,1 to 2,response-edges,if (fields.Count == 1) return false;
+404,38,false to true,async-response,if (fields.Count == 1) return false;
+407,21,0 to 1,SURVIVED,int offset = 0;
+408,21,< to <=,SURVIVED,while (offset < index)
+411,21,< to <=,SURVIVED,if (match < 0) break;
+411,24,0 to 1,SURVIVED,if (match < 0) break;
+413,74,true to false,SURVIVED,"if (Ascii.EqualsIgnoreCase(fields[offset].Name, name)) return true;"
+416,15,false to true,SURVIVED,return false;
+426,21,0 to 1,SURVIVED,"int length = 0, sectionBytes = 2, index = 0;"
+426,39,2 to 3,SURVIVED,"int length = 0, sectionBytes = 2, index = 0;"
+426,50,0 to 1,SURVIVED,"int length = 0, sectionBytes = 2, index = 0;"
+431,0,statement removed,SURVIVED,"ValidateField(name, value);"
+432,43,+ to -,SURVIVED,sectionBytes += name.Length + value.Length + 4;
+432,58,+ to -,SURVIVED,sectionBytes += name.Length + value.Length + 4;
+432,61,4 to 5,SURVIVED,sectionBytes += name.Length + value.Length + 4;
+433,32,> to >=,SURVIVED,if (sectionBytes > Limits.SectionBytes) throw new InvalidDataException();
+438,30,> to >=,response-edges,"if (!(token.Length > 2 && Ascii.EqualsIgnoreCase(token[..2], ""x-""u8) &&"
+438,33,2 to 3,response-edges,"if (!(token.Length > 2 && Ascii.EqualsIgnoreCase(token[..2], ""x-""u8) &&"
+438,34,&& to ||,response-edges,"if (!(token.Length > 2 && Ascii.EqualsIgnoreCase(token[..2], ""x-""u8) &&"
+443,0,throw removed,does not compile,throw new InvalidDataException();
+445,29,== to !=,SURVIVED,length += (length == 0 ? 0 : 2) + name.Length;
+445,33,0 to 1,SURVIVED,length += (length == 0 ? 0 : 2) + name.Length;
+445,37,0 to 1,SURVIVED,length += (length == 0 ? 0 : 2) + name.Length;
+445,41,2 to 3,SURVIVED,length += (length == 0 ? 0 : 2) + name.Length;
+445,43,+ to -,SURVIVED,length += (length == 0 ? 0 : 2) + name.Length;
+457,27,== to !=,span-checks,bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
+457,47,&& to ||,exchange-schedule 1000,bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
+457,59,|| to &&,SURVIVED,bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
+457,94,|| to &&,SURVIVED,bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
+458,11,|| to &&,span-checks,|| (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
+458,20,== to !=,exchange-schedule 1000,|| (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
+458,43,&& to ||,exchange-schedule 1000,|| (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
+462,46,== to !=,simulation 500,string? required = response.StatusCode == 426
+462,50,426 to 427,SURVIVED,string? required = response.StatusCode == 426
+464,42,|| to &&,SURVIVED,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,54,!= to ==,SURVIVED,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,71,- to +,SURVIVED,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,86,1 to 2,SURVIVED,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,90,0 to 1,SURVIVED,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,92,- to +,SURVIVED,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,104,!= to ==,SURVIVED,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,115,1 to 2,SURVIVED,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,119,0 to 1,SURVIVED,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+465,32,> to >=,SURVIVED,if (response.HeaderCount > slots) throw new InvalidDataException();
+466,33,> to >=,SURVIVED,if (response.TrailerCount > Limits.Fields) throw new InvalidDataException();
+471,0,statement removed,stream-schedule 3000,"output.Append(size == 0 || response.Producer != null ? ""0\r\n""u8 : ""\r\n0\r\n""u8);"
+471,30,== to !=,exchange-schedule 1000,"output.Append(size == 0 || response.Producer != null ? ""0\r\n""u8 : ""\r\n0\r\n""u8);"
+471,34,0 to 1,exchange-schedule 1000,"output.Append(size == 0 || response.Producer != null ? ""0\r\n""u8 : ""\r\n0\r\n""u8);"
+471,35,|| to &&,exchange-schedule 1000,"output.Append(size == 0 || response.Producer != null ? ""0\r\n""u8 : ""\r\n0\r\n""u8);"
+471,56,!= to ==,async-response,"output.Append(size == 0 || response.Producer != null ? ""0\r\n""u8 : ""\r\n0\r\n""u8);"
+478,0,statement removed,async-response,"output.Field(name, value, suffix);"
+479,0,statement removed,async-response,"output.Append(""\r\n""u8);"
+480,28,- to +,SURVIVED,if (output.Count - suffix > Limits.SectionBytes) throw new InvalidDataException();
+480,37,> to >=,SURVIVED,if (output.Count - suffix > Limits.SectionBytes) throw new InvalidDataException();
+483,0,statement removed,simulation 500,"output.Start(response.StatusCode, close && required == null);"
+483,47,&& to ||,exchange-schedule 1000,"output.Start(response.StatusCode, close && required == null);"
+483,59,== to !=,simulation 500,"output.Start(response.StatusCode, close && required == null);"
+484,20,!= to ==,does not compile,if (required != null)
+486,0,statement removed,SURVIVED,"output.Append(close ? ""Connection: close, Upgrade\r\n""u8 : ""Connection: Upgrade\r\n""u8);"
+487,0,statement removed,SURVIVED,"output.Field(""Upgrade"", required, start);"
+489,32,!= to ==,span-checks,if (response.HeaderCount != 0)
+489,36,0 to 1,span-checks,if (response.HeaderCount != 0)
+493,0,statement removed,span-checks,"output.Field(name, value, start);"
+499,0,statement removed,stream-schedule 3000,"output.Append(""Transfer-Encoding: chunked\r\n""u8);"
+503,0,statement removed,span-checks,"output.Append(""Content-Length: ""u8);"
+504,0,statement removed,span-checks,output.Number(size);
+505,0,statement removed,span-checks,"output.Append(""\r\n""u8);"
+507,33,!= to ==,async-response,"if (response.TrailerCount != 0) SerializeTrailers(response.Trailers, trailers);"
+507,37,0 to 1,async-response,"if (response.TrailerCount != 0) SerializeTrailers(response.Trailers, trailers);"
+508,0,statement removed,chunk-line,"output.Append(""\r\n""u8);"
+509,24,- to +,SURVIVED,if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException();
+509,32,> to >=,SURVIVED,if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException();
+511,19,&& to ||,schedule 3000,if (chunked && size > 0 && response.Producer == null)
+511,27,> to >=,exchange-schedule 1000,if (chunked && size > 0 && response.Producer == null)
+511,30,0 to 1,SURVIVED,if (chunked && size > 0 && response.Producer == null)
+511,31,&& to ||,chunk-line,if (chunked && size > 0 && response.Producer == null)
+511,52,== to !=,async-response,if (chunked && size > 0 && response.Producer == null)
+513,0,statement removed,response-writer,"output.Number(size, 'x');"
+514,0,statement removed,response-writer,"output.Append(""\r\n""u8);"

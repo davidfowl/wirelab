@@ -37,3 +37,9 @@ src/blood/wire
 # BenchmarkDotNet generated measurements and logs
 BenchmarkDotNet.Artifacts/
 /bench/dotnet/.bdn/
+
+# Unpublished drafts and local conformance exports
+/docs/private/
+/private/
+/coverage.json
+/http11-kit.zip

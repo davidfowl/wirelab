@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 from comparison.boundary import run
 
 REJECT = b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
-ABSENT = b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
+ABSENT = b"HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
 CREATED = b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n"
 FOUND = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\na\r\n"
 
@@ -48,9 +48,21 @@ class StorePolicy(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     exercise(engine, peer(REJECT), peer(ABSENT), index=1)
 
+    def test_empty_response_fields(self):
+        for extra in (b"Transfer-Encoding: chunked", b"X-Observed-Note: yes",
+                      b"Content-Length: 0", b"Connection: close"):
+            for index in (0, 1):
+                replies = [REJECT, ABSENT]
+                replies[index] = replies[index][:-2] + extra + b"\r\n\r\n"
+                with self.subTest(index=index, extra=extra), self.assertRaises(AssertionError):
+                    exercise("Blood", peer(replies[0]), peer(replies[1]))
+
     def test_refusal_requires_close_and_absence(self):
         for first, second in ((REJECT + b"x", ABSENT), (REJECT, FOUND),
                               (REJECT.replace(b"close", b"keep-alive"), ABSENT),
+                              (REJECT, ABSENT.replace(b"close", b"keep-alive")),
+                              (REJECT.replace(b"Length: 0", b"Length: 1"), ABSENT),
+                              (REJECT, ABSENT.replace(b"Length: 0", b"Length: 1")),
                               (REJECT[:-2], ABSENT), (REJECT, ABSENT[:-2]),
                               (REJECT, ABSENT + b"x")):
             with self.subTest(first=first, second=second), self.assertRaises(AssertionError):

@@ -35,7 +35,7 @@ ENTRY = """bb_0:
   br label %bb_1
 """
 RESET = """bb_0:
-  %gep_f_0 = getelementptr inbounds i8, ptr %arg_2, i64 480
+  %gep_f_0 = getelementptr inbounds i8, ptr %arg_2, i64 360
   store i64 0, ptr %gep_f_0, align 8
   store i64 0, ptr %slot_3, align 8
   br label %bb_1

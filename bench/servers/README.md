@@ -2,7 +2,9 @@
 
 # What changes when four clients share the work?
 
-Across 802,816 measured responses, **Blood had the highest median throughput, nginx used the least CPU per request and native Rattle had the smallest peak resident set** in both configurations. The CPU ranges of those three overlap. Blood beat nginx on throughput in three of seven corresponding single-client trials and all seven four-client trials. With four clients, Blood served 18,027 requests/s to nginx’s 13,782 and used 58.6 µs of CPU per request to nginx’s 43.4 µs. Which one wins depends on what the deployment runs out of first.
+[Compare this run with other revisions](../history/RESULTS.md) · [Save a new measurement](../history#add-a-run)
+
+The following results use the [recorded builds](artifacts.txt) at 3f14bd89. Across 802,816 measured responses, **Blood had the highest median throughput, nginx used the least CPU per request and native Rattle had the smallest peak resident set** in both configurations. The CPU ranges of those three overlap. Blood beat nginx on throughput in three of seven corresponding single-client trials and all seven four-client trials. With four clients, Blood served 18,027 requests/s to nginx’s 13,782 and used 58.6 µs of CPU per request to nginx’s 43.4 µs. Which one wins depends on what the deployment runs out of first.
 
 The C# application used less CPU per request than the Kestrel application at both medians. With four clients C# used about twice the CPU per request of Go. The wide ranges, shared host and different handlers limit what these numbers tell us about the libraries themselves.
 
@@ -50,7 +52,7 @@ Both runs request `/control/links`. The driver checks status, Date, two ordered 
 
 ## What did the servers agree on?
 
-All seven passed the [65 base cases](../../comparison/boundary) each. For 35 different PUTs the next GET always returned the exact stored bytes. In two of the four upload pipelines the client waited for 100 Continue. The replacement cases checked that a second GET saw the new value. The nginx WebDAV fixture cannot tell us whether the application saw a request trailer. The other six checked its presence and absence.
+At that revision all seven passed the [65 base cases](../../comparison/boundary) each. For 35 different PUTs the next GET always returned the exact stored bytes. In two of the four upload pipelines the client waited for 100 Continue. The replacement cases checked that a second GET saw the new value. The nginx WebDAV fixture cannot tell us whether the application saw a request trailer. The other six checked its presence and absence.
 
 **The same successful GET can still expose different metadata.** With and without an offer of `TE: trailers`, the [response trailer fixture](../../comparison/boundary/sections.py) checks the next GET on the same connection. Every successor was intact.
 
@@ -64,7 +66,9 @@ The Kestrel handler reported its HTTP/1.1 trailer API unavailable. The three pro
 
 ## Reproduce
 
-Build the [seven stores](../../comparison/boundary#reproduce-the-run) and keep the same shell with `out` set. Run on a quiet host with the ports free. The recorded native Rattle run reused build dependencies and checked the store against its verdict. The [clean bootstrap](https://github.com/davidfowl/http11/issues/13) is tracked separately.
+The current project policy rejects request chunk extensions. The historical PUT comparison still expects 201 for that case ([#184](https://github.com/davidfowl/wirelab/issues/184)). Record that mismatch independently of the GET timings.
+
+Build the [seven stores](../../comparison/boundary#reproduce-the-run) and keep the same shell with `out` set. Run on a quiet host with the ports free. The recorded native Rattle run reused build dependencies and checked the store against its verdict. The [clean bootstrap](https://github.com/davidfowl/wirelab/issues/14) is tracked separately.
 
 ```sh
 python -m unittest bench.test_library

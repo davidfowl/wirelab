@@ -1,12 +1,12 @@
 # Can the C# reader avoid checking twice when input is ready?
 
-The [earlier experiment](../pulls/README.md) found that CPU increased with the number of application reads, even when the transport supplied the same nine reads every time. We changed [one branch in the reader](https://github.com/davidfowl/http11/compare/777702d...9426e13). It keeps the publication check and skips the earlier clock sample only when fixed-length bytes are already available. The [decision table](../../../../spec/TEARDOWN.md#which-clock-check-can-the-c-reader-skip) explains why a chunk boundary is different.
+The [earlier experiment](../pulls/README.md) found that CPU increased with the number of application reads, even when the transport supplied the same nine reads every time. We changed [one branch in the reader](https://github.com/davidfowl/wirelab/compare/777702d...9426e13). It keeps the publication check and skips the earlier clock sample only when fixed-length bytes are already available. The [decision table](../../../../spec/TEARDOWN.md#which-clock-check-can-the-c-reader-skip) explains why a chunk boundary is different.
 
 **The change saved CPU on small streaming reads.** With default tiering the median saving for the 256 B handler was 9.08 µs per 64 KiB request. Only three of eight groups beat both repeat gaps for that single width. The stronger evidence comes from comparing the small and large reads within each process, where fixed costs cancel.
 
 ## How much CPU did we save?
 
-The [primary comparison](https://github.com/davidfowl/http11/issues/33#issuecomment-8051670896) subtracts the 8 KiB cost from the 256 B cost within each process. Divide by the 248 additional data reads. Compare the average of two parent launches with two candidate launches in each group. Positive numbers mean **parent minus candidate**, in ns per extra data read.
+The [primary comparison](https://github.com/davidfowl/wirelab/issues/33#issuecomment-8051670896) subtracts the 8 KiB cost from the 256 B cost within each process. Divide by the 248 additional data reads. Compare the average of two parent launches with two candidate launches in each group. Positive numbers mean **parent minus candidate**, in ns per extra data read.
 
 | Tiering | Median saving | Candidate repeat gap | Parent repeat gap | Groups saving CPU | Above both gaps |
 |---|---:|---:|---:|---:|---:|
@@ -24,9 +24,9 @@ The threshold chosen before timing required a majority above both repeat gaps in
 
 These are medians of paired changes over the final 12 trials. The buffered control rose in four of eight groups in each mode. The 8 KiB differences were smaller than typical variation. With 1 KiB versus 8 KiB the secondary comparison saved 32.835 and 53.798 ns per additional read.
 
-**Warmup matters.** The selected window still recorded compilation activity in 11 of 32 default processes and zero with tiering off. Including [all 6,144 intervals](samples.csv) lowered the primary savings to 21.948 and 64.147 ns per additional read. Under default tiering the full-run buffered control used more CPU in seven groups, with a median increase of 3.751 µs/request. Only two increases exceeded both repeat gaps. At 8 KiB the full run showed seven increases too, only one above both gaps. [#34](https://github.com/davidfowl/http11/issues/34) tracks the startup question. The observed savings apply to the selected window and workload. We cannot assume they persist across runtimes or startup conditions.
+**Warmup matters.** The selected window still recorded compilation activity in 11 of 32 default processes and zero with tiering off. Including [all 6,144 intervals](samples.csv) lowered the primary savings to 21.948 and 64.147 ns per additional read. Under default tiering the full-run buffered control used more CPU in seven groups, with a median increase of 3.751 µs/request. Only two increases exceeded both repeat gaps. At 8 KiB the full run showed seven increases too, only one above both gaps. [#34](https://github.com/davidfowl/wirelab/issues/34) tracks the startup question. The observed savings apply to the selected window and workload. We cannot assume they persist across runtimes or startup conditions.
 
-Both pinned builds predate the shared request-body budget in [#28](https://github.com/davidfowl/http11/issues/28). The [separate lifetime measurement](https://github.com/davidfowl/http11/issues/36) after integration used two requests per connection. Do not carry the allocation numbers above over to that build.
+Both pinned builds predate the shared request-body budget in [#28](https://github.com/davidfowl/wirelab/issues/28). The [separate lifetime measurement](https://github.com/davidfowl/wirelab/issues/36) after integration used two requests per connection. Do not carry the allocation numbers above over to that build.
 
 ## What changed inside a request?
 
@@ -43,7 +43,7 @@ The first transport read returns the request head and the start of the body. Eig
 
 ## Reproduce
 
-Use a checkout containing the [pinned revisions](compare.py) and a .NET 11 SDK. The [driver](compare.py) uses the [same harness, workload, order and window as the previous comparison](../pulls/README.md#how-we-isolate-the-cost). It builds a single application, validates every response and checks the counts in separate instrumented copies. The original application build is a source for the harness only. The measured libraries are [parent](https://github.com/davidfowl/http11/tree/777702d/src/csharp) and [candidate](https://github.com/davidfowl/http11/tree/9426e13/src/csharp). Repeats reuse the identical binaries. Stop other builds and benchmarks.
+Use a checkout containing the [pinned revisions](compare.py) and a .NET 11 SDK. The [driver](compare.py) uses the [same harness, workload, order and window as the previous comparison](../pulls/README.md#how-we-isolate-the-cost). It builds a single application, validates every response and checks the counts in separate instrumented copies. The original application build is a source for the harness only. The measured libraries are [parent](https://github.com/davidfowl/wirelab/tree/777702d/src/csharp) and [candidate](https://github.com/davidfowl/wirelab/tree/9426e13/src/csharp). Repeats reuse the identical binaries. Stop other builds and benchmarks.
 
 ```sh
 source env.sh

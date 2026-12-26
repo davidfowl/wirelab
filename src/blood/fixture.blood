@@ -5,8 +5,17 @@ priv const FIXTURE_EXCHANGE_MS: u64 = 30000
 
 // Loopback-only origin used by the protocol tests. Consumers supply their
 // own handler and never dispatch through this resource table.
-@derive(Copy)
-priv struct Fixture { now: std.time.Timestamp }
+// Only the fixture interprets ranges, dates and entity tags. Keep its
+// accumulators off the public request and client reply paths.
+priv struct Fixture {
+    now: std.time.Timestamp,
+    ranges: Ranges = Ranges {},
+    ims: DateField = DateField {},
+    ius: DateField = DateField {},
+    required: Tags = Tags {},
+    excluded: Tags = Tags {},
+    bad_tags: bool = false,
+}
 
 impl RequestPolicy for Fixture {
     fn offer(_policy: Self) -> view str { "fixture/1" }
@@ -19,8 +28,8 @@ impl RequestPolicy for Fixture {
         fixture_target(method, raw, path, mut req)
     }
 
-    fn header(policy: Self, name: [u8], value: [u8], mut req: Incoming) {
-        fixture_header(policy.now, name, value, mut req)
+    fn header(mut policy: Self, name: [u8], value: [u8], mut req: Incoming) {
+        fixture_header(mut policy, name, value, req)
     }
 }
 
@@ -57,25 +66,28 @@ priv fn fixture_target(method: [u8], raw: [u8], path: [u8], mut req: Incoming) -
     if req.routing == 0 {
         req.route = if req.head_only && route == .Health { .Head } else { route }
     }
+    // Refused once the whole head is valid, below.
+    if misdirected(raw) { req.routing = 421 }
     0
 }
 
-priv fn fixture_header(now: std.time.Timestamp, name: [u8], value: [u8], mut req: Incoming) {
+priv fn fixture_header(mut fixture: Fixture, name: [u8], value: [u8], req: Incoming) {
+    let now = fixture.now
     if req.route == .Health && same(name, "range") {
-        let plan: u64 = if req.ranges.seen { 0 } else { range_plan(value, 3, mut req.ranges) }
-        req.ranges.plan = plan
-        req.ranges.seen = true
+        let plan: u64 = if fixture.ranges.seen { 0 } else { range_plan(value, 3, mut fixture.ranges) }
+        fixture.ranges.plan = plan
+        fixture.ranges.seen = true
     } else if req.route == .Health && same(name, "if-range") {
-        req.ranges.enabled = !req.ranges.guarded && (std.bytes.eq(value, b"\"ok,v1\"") || read_date(value, now) == 20000229123456)
-        req.ranges.guarded = true
+        fixture.ranges.enabled = !fixture.ranges.guarded && (std.bytes.eq(value, b"\"ok,v1\"") || read_date(value, now) == 20000229123456)
+        fixture.ranges.guarded = true
     } else if req.resource == 1 && same(name, "if-modified-since") {
-        date_line(value, mut req.ims, now)
+        date_line(value, mut fixture.ims, now)
     } else if req.resource == 1 && same(name, "if-unmodified-since") {
-        date_line(value, mut req.ius, now)
+        date_line(value, mut fixture.ius, now)
     } else if req.resource != 0 && same(name, "if-match") {
-        if !tag_line(value, true, mut req.required) { req.bad_tags = true }
+        if !tag_line(value, true, mut fixture.required) { fixture.bad_tags = true }
     } else if req.resource != 0 && same(name, "if-none-match") {
-        if !tag_line(value, false, mut req.excluded) { req.bad_tags = true }
+        if !tag_line(value, false, mut fixture.excluded) { fixture.bad_tags = true }
     }
 }
 
@@ -86,10 +98,12 @@ priv fn session(peer: std.os.Fd, options: ServerOptions) needs { std.sys.Stdio, 
         let req = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), close: index+1 == options.max_requests }
         let staged = std.bytes.Bytes.new()
         let head_deadline = deadline(options.header_timeout_ms)
-        let status = fields(Fixture { now: std.sys.Clock.wall() }, peer, mut rx, mut req, false, head_deadline, .None)?
+        let fixture = Fixture { now: std.sys.Clock.wall() }
+        let status = read_fields(mut fixture, peer, mut rx, mut req, false, head_deadline, .None)?
         if status == 1 { return }
         // Validate Host before applying the destination allowlist (spec/TARGETS.md).
         if status == 0 && req.connect && !req.tunnel_allowed { status = 403 }
+        if status == 0 && req.routing == 421 { status = 421 }
         let until = deadline(options.body_timeout_ms)
         if status == 0 && (req.route == .Connect || req.route == .Upgrade) {
             let tunnel = req.route == .Connect
@@ -102,10 +116,10 @@ priv fn session(peer: std.os.Fd, options: ServerOptions) needs { std.sys.Stdio, 
                 return
             }
         }
-        if status == 0 { status = evaluate_tags(mut req) }
+        if status == 0 { status = evaluate_tags(mut req, fixture) }
         if status == 0 && (req.routing == 304 || req.routing >= 400) && req.expect && (req.chunked || req.length > 0) {
             req.close = true
-            reply(mut tx, req, staged, 0)
+            reply(mut tx, req, fixture.ranges, staged, 0)
             transmit(peer, tx, until)?
             return
         }
@@ -127,7 +141,7 @@ priv fn session(peer: std.os.Fd, options: ServerOptions) needs { std.sys.Stdio, 
             if status != 0 { return }
             tx.clear()
             tx.push_str("0\r\n\r\n")
-        } else { reply(mut tx, req, staged, status) }
+        } else { reply(mut tx, req, fixture.ranges, staged, status) }
         transmit(peer, tx, until)?
         if status != 0 || req.close { return }
     }

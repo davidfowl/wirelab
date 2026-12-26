@@ -1,6 +1,6 @@
 # Can a complete GET be waiting when the server shuts down receiving?
 
-**Yes, even when the worker followed the idle policy.** A GET sent after the worker observed cancellation can reach the socket before the worker calls receive shutdown. That worker has already left the HTTP read path. The original client sees EOF and the waiter receives its reply. This is a controlled example for [#151](https://github.com/davidfowl/http11/issues/151). It cannot identify what happened in the ordinary [#150 runs](https://github.com/davidfowl/http11/issues/150).
+**Yes, even when the worker followed the idle policy.** A GET sent after the worker observed cancellation can reach the socket before the worker calls receive shutdown. That worker has already left the HTTP read path. The original client sees EOF and the waiter receives its reply. This is a controlled example for [#151](https://github.com/davidfowl/wirelab/issues/151). It cannot identify what happened in the ordinary [#150 runs](https://github.com/davidfowl/wirelab/issues/150).
 
 Since [#157](../recheck), the C# worker checks the receive queue once after idle cancellation. This experiment still holds the worker **after its final empty sample**, just before receive shutdown. In fresh traces `read_cancel` marks that branch. The original captures predate the extra check. Run [the complementary schedule](../recheck) to send a GET before the worker samples the queue.
 
@@ -14,7 +14,7 @@ The [driver](run.py) compiles a private copy of the C# example with one slot. Ea
 | [After cancelled read](fixtures/window) | The watcher saw zero bytes and claimed the wait at 162 ticks. The worker peeks all 37 bytes before shutdown. | One reply, then EOF. The waiter completes in 171.232 ms. |
 | [After send shutdown](fixtures/late) | The worker retired after 157 ticks. The client waits for its close marker before writing. | One reply, then EOF. The waiter completes in 164.156 ms. |
 
-The retained captures use c02c0ac. The repeat at 7331e8a served the waiter in 180.982 ms and 176.327 ms for the last two cases. These runs measure deliberately controlled schedules. They give no estimate of how often a production listener encounters them.
+The retained captures use 62a6b57. The repeat at 8ef1c4a served the waiter in 180.982 ms and 176.327 ms for the last two cases. These runs measure deliberately controlled schedules. They give no estimate of how often a production listener encounters them.
 
 ## What the observations establish
 
@@ -51,11 +51,11 @@ python tools/netns.py python -m "$pkg.run" --keep ../scratch/fresh-window
 python -m "$pkg.proof" ../scratch/fresh-window
 ```
 
-The replay of the first-byte case checks server events. The fresh run also verifies the actual reply bytes. The late and cancellation cases retain client clocks and enforce the original one-second idle admission limit. The 128-client workload remains a separate open gate under [#4](https://github.com/davidfowl/http11/issues/4).
+The replay of the first-byte case checks server events. The fresh run also verifies the actual reply bytes. The late and cancellation cases retain client clocks and enforce the original one-second idle admission limit. The 128-client workload remains a separate open gate under [#4](https://github.com/davidfowl/wirelab/issues/4).
 
 ## Can the server see the GET before sendall returns?
 
-Reviewer `replay151` repeated the experiment at 32f6615 in a separate checkout. In the [retained trace](reviewer/window) the server logged the matching bytes **4.293 ms before** the client recorded send completion. The slot had already been released by that client timestamp. The waiter completed in 203.944 ms. Requiring send completion before the peek would reject a real execution.
+Reviewer `replay151` repeated the experiment at bee838b in a separate checkout. In the [retained trace](reviewer/window) the server logged the matching bytes **4.293 ms before** the client recorded send completion. The slot had already been released by that client timestamp. The waiter completed in 203.944 ms. Requiring send completion before the peek would reject a real execution.
 
 The first replay accepted an early waiter release, an extra EOF, an impossible 999-byte first read and a ready control missing all waiter events. The [regressions](test_validate.py) require an initial successful read of at most the request size followed by dispatch and a reply. A short first read is possible. The observer logs only the first read that ends the idle wait.
 

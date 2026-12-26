@@ -1,0 +1,63 @@
+using Http11;
+using System.Net;
+using System.Net.Sockets;
+
+// A new process provides a dedicated entry thread and the default scheduler.
+LaunchProbe.Skip = args[0] == "skip";
+LaunchProbe.Retry = args[1] == "retry";
+bool graceful = args[2] == "graceful";
+using var stop = new CancellationTokenSource();
+using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+listener.Listen(1);
+using var peer = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+peer.Connect(listener.LocalEndPoint!);
+using var stream = new NetworkStream(peer) { ReadTimeout = 10000 };
+stream.Write("GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
+var clock = new RetryClock();
+var options = new ServerOptions { MaxConnections = 1, TimeProvider = clock, AcceptRetryDelay = RetryClock.Delay };
+bool? inlineHandler = null;
+RequestHandler handle = (_, _) =>
+{
+    inlineHandler = LaunchProbe.InCall;
+    return new(new HttpResponse(200, "ok"u8.ToArray()));
+};
+
+LaunchProbe.InCall = true;
+Task serving = graceful ? HttpServer.ListenGracefullyAsync(listener, options, handle, stop.Token)
+                        : HttpServer.ListenAsync(listener, options, handle, stop.Token);
+LaunchProbe.InCall = false;
+
+ReadOnlySpan<byte> prefix = "HTTP/1.1 200 OK\r\nDate: "u8;
+ReadOnlySpan<byte> suffix = "\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok"u8;
+var reply = new byte[prefix.Length + 29 + suffix.Length];
+stream.ReadExactly(reply);
+peer.Shutdown(SocketShutdown.Send);
+if (!reply.AsSpan().StartsWith(prefix) || !reply.AsSpan().EndsWith(suffix) || stream.ReadByte() != -1)
+    throw new InvalidDataException("wrong response");
+stop.Cancel();
+try
+{
+    serving.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+    if (!graceful || ((Task<ShutdownResult>)serving).Result != ShutdownResult.Drained)
+        throw new InvalidDataException("wrong stop");
+}
+catch (OperationCanceledException) when (!graceful && serving.IsCanceled) { }
+
+if (!LaunchProbe.InlineAttempt || inlineHandler is null ||
+    LaunchProbe.Admission != (LaunchProbe.Skip && !LaunchProbe.Retry) ||
+    clock.Inline != (LaunchProbe.Retry ? LaunchProbe.Skip : (bool?)null) ||
+    (!LaunchProbe.Skip && inlineHandler.Value))
+    throw new InvalidDataException("unexpected launch path");
+Console.WriteLine($"{string.Join(' ', args)} inline admission={LaunchProbe.Admission} timer={clock.Inline} handler={inlineHandler}");
+
+sealed class RetryClock : TimeProvider
+{
+    public static readonly TimeSpan Delay = TimeSpan.FromMilliseconds(17);
+    public bool? Inline;
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan due, TimeSpan period)
+    {
+        if (due == Delay) Inline = LaunchProbe.InCall;
+        return base.CreateTimer(callback, state, due, period);
+    }
+}

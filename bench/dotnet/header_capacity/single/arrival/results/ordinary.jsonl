@@ -1,0 +1,8 @@
+{"trial": 1, "requests": 4096, "cpu_ns": 350926803, "allocated_bytes": 2817384, "wall_ns": 359641212, "peak_kib": 55316, "p50_ns": 133762, "p99_ns": 2992628}
+{"trial": 2, "requests": 4096, "cpu_ns": 437624711, "allocated_bytes": 2814432, "wall_ns": 413170032, "peak_kib": 55436, "p50_ns": 225319, "p99_ns": 2733667}
+{"trial": 3, "requests": 4096, "cpu_ns": 324134069, "allocated_bytes": 2814984, "wall_ns": 323968858, "peak_kib": 55392, "p50_ns": 121603, "p99_ns": 2678804}
+{"trial": 4, "requests": 4096, "cpu_ns": 416618502, "allocated_bytes": 2817792, "wall_ns": 470065290, "peak_kib": 55276, "p50_ns": 236997, "p99_ns": 3409376}
+{"trial": 5, "requests": 4096, "cpu_ns": 294492618, "allocated_bytes": 2818608, "wall_ns": 271367153, "peak_kib": 55472, "p50_ns": 134983, "p99_ns": 1619410}
+{"trial": 6, "requests": 4096, "cpu_ns": 368875102, "allocated_bytes": 2816840, "wall_ns": 344134416, "peak_kib": 55472, "p50_ns": 150196, "p99_ns": 2446815}
+{"trial": 7, "requests": 4096, "cpu_ns": 556338538, "allocated_bytes": 2816928, "wall_ns": 514053889, "peak_kib": 55492, "p50_ns": 307391, "p99_ns": 2825819}
+{"trial": 8, "requests": 4096, "cpu_ns": 309952860, "allocated_bytes": 2816880, "wall_ns": 271958458, "peak_kib": 55452, "p50_ns": 151268, "p99_ns": 1511896}

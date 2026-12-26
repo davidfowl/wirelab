@@ -1,4 +1,4 @@
-[.NET server benchmarks](..) / [#180](https://github.com/davidfowl/http11/issues/180)
+[.NET server benchmarks](..) / [#180](https://github.com/davidfowl/wirelab/issues/180)
 
 # Can we remove a temporary string without changing what the handler sees?
 
@@ -38,11 +38,11 @@ The [process comparison](results/CPU.jsonl) disabled tiering and alternated the 
 
 Median process peak working set moved from 69.82 to 69.93 MiB including startup. No row reached the [earlier threshold](../field-names) of seven slower pairs on both metrics and both increases above 5%. All four medians moved against the change. Repeat with less contention and an identical-binary control before a production decision. The other three workloads exercise the same code with an offset of zero. They control for allocation and can still see real CPU changes. No sockets, tail latency or speed ranking here. The target decisions under #134 and #135 remain separate.
 
-Reviewer `observer_review` independently recomputed all 16 BenchmarkDotNet cells and the paired results from the raw files at [1f20f6a](https://github.com/davidfowl/http11/commit/1f20f6a). A follow-up should preserve the queryless origin-form fast path and compare the baseline with an identical copy.
+Reviewer `observer_review` independently recomputed all 16 BenchmarkDotNet cells and the paired results from the raw files at [a22a2e0](https://github.com/davidfowl/wirelab/commit/a22a2e0). A follow-up should preserve the queryless origin-form fast path and compare the baseline with an identical copy.
 
 ## Replay
 
-Capture at [517efc4](https://github.com/davidfowl/http11/commit/517efc4), Linux, SDK 11.0.101, runtime 11.0.1, shared host with concurrent builds and proofs. From the repository root, select an available CPU for the last command.
+Capture at [eb3ba83](https://github.com/davidfowl/wirelab/commit/eb3ba83), Linux, SDK 11.0.101, runtime 11.0.1, shared host with concurrent builds and proofs. From the repository root, select an available CPU for the last command.
 
 ```sh
 source env.sh

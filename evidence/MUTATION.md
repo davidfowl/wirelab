@@ -2,44 +2,136 @@
 
 `python evidence/mutate.py FILE` changes one small thing in a C# source file, builds, and runs the tests. It repeats for every fault it can make: a flipped comparison, `&&` for `||`, a number raised by one, `true` for `false`, a removed call, a removed `throw`. A fault that no test notices is a missing test, or code that does nothing.
 
-This is [#89](https://github.com/davidfowl/http11/issues/89). **It is not finished.** The numbers below use only the checks that need no socket. The suites that start servers have seen only a few of the survivors.
+This is [#89](https://github.com/davidfowl/wirelab/issues/89). It covers `Server.cs`, `HttpRequestBody.cs` and `Application.cs`, which hold the connection loop, the request body and the response writer. Every survivor in them has a reason. The other C# files have not been tried.
 
-## First stage: checks with no socket
+We also [remove named rules by hand](#altered-builds-in-three-languages), in C#, Blood and Rattle.
 
-Fifteen checks, including the [simulation](../tests/library/csharp/SimulationChecks.cs) and both [seeded schedules](../tests/library/csharp/ScheduleChecks.cs). Run on 25 December 2026.
+## Results
+
+Run on 26 December 2026. `Server.cs` and `HttpRequestBody.cs` are the source at [817c5c1](https://github.com/davidfowl/wirelab/tree/817c5c151105d0c7b69832fb8fc608558b0a1f0b/src/csharp), and `Application.cs` is the source at [5884d05](https://github.com/davidfowl/wirelab/tree/5884d0579a7fc6e4da0b1f078a3055500c4904d8/src/csharp). Line numbers in the reports refer to those commits, and lines added later were not tried. Rows for lines of `Application.cs` that did not change between the two commits were kept from a run on the older one.
 
 | File | Faults | Did not compile | Caught | Survived | Rows |
 |---|---:|---:|---:|---:|---|
-| `src/csharp/Server.cs` | 321 | 15 | 138 | 168 | [server-socket-free.csv](mutation/server-socket-free.csv) |
-| `src/csharp/HttpRequestBody.cs` | 19 | 5 | 9 | 5 | [request-body-socket-free.csv](mutation/request-body-socket-free.csv) |
-| `src/csharp/Application.cs` | 228 | 17 | 97 | 114 | [application-socket-free.csv](mutation/application-socket-free.csv) |
+| `src/csharp/Server.cs` | 440 | 19 | 343 | 78 | [stage 1](mutation/server-socket-free.csv), [stage 2](mutation/server-sockets.csv), [stage 3](mutation/server-slow.csv), [survivors](mutation/server-survivors.csv) |
+| `src/csharp/HttpRequestBody.cs` | 19 | 5 | 14 | 0 | [stage 1](mutation/request-body-socket-free.csv) |
+| `src/csharp/Application.cs` | 265 | 15 | 242 | 8 | [stage 1](mutation/application-socket-free.csv), [stage 2](mutation/application-sockets.csv), [survivors](mutation/application-survivors.csv) |
 
-What caught the 138 in `Server.cs`: the simulation 64, the chunk line check 23, the handoff lifetime check 10, the request line check 9, the buffered schedule 8, and others 24. In `HttpRequestBody.cs` the streaming schedule caught 7 of the 9. In `Application.cs`, which writes responses, the buffered schedule caught 29 of the 97, the asynchronous response check 18, and the simulation, the read publication check and the response writer check 10 each. That run used sixteen checks, with the streaming schedule added.
+| Stage for `Server.cs` | Tried | Caught |
+|---|---:|---:|
+| 1. C# checks that call the library in process | 421 | 232 |
+| 2. Fast public tests that start a server, then the [fuzzer](../tests/fuzz/README.md) | 189 | 102 |
+| 3. The switch program, the fixture tests, the server gate, the idle slot and deadline tests | 30 | 9 |
 
-The 168 survivors are **not** 168 missing tests. This stage never starts a listener, so all 21 faults in the listener code survive it. It never runs the client paths that share this file, and it does not include the conformance gate. By area: listener 21 of 22 survive, parser helpers 39 of 93, body reads 18 of 44, the request line 12 of 23, the request loop 78 of 139.
+In stage 1 the simulation caught 130 of the 232. In stage 2 [framing_edges.py](../tests/library/framing_edges.py) caught 76 of the 102. Stage 3 takes two to three minutes for each survivor. It ran on 30 of the 87 left after stage 2. For the other 57 we relied on reading the code.
 
-## Second stage: suites that start servers
+In `Application.cs` stage 1 caught 183 faults and stage 2 caught 59. Stage 3 was not run on the last 8.
 
-`--again REPORT --sockets` retries the survivors with the framing test, the consumer, teardown and idle tests, the .NET 11 server gate and the deadline test. It takes about a minute per fault and needs the fixed ports to itself.
+A failure counts only if it repeats and an unchanged copy then passes the same check twice. A check that runs out of time gets a third run with three times the limit. One fault in `Server.cs` and one in `HttpRequestBody.cs` were caught only that way, and the report says "(hung)". Both make a loop that never ends.
 
-It was stopped after the first 25 or so survivors, to free the ports for other work. In that stretch the server gate and the teardown test caught most of the listener faults. Eleven survived both stages:
+## Why 86 faults survive
 
-| Line | Fault | Reading |
-|---|---|---|
-| `idle.Take(slot, accepted);` | removed | **Missing test in the gate.** The idle watcher never learns of the connection. The idle slot test catches this, and the tool's socket list now includes it. |
-| `socket.NoDelay = true;` | `false` | **No test.** A performance setting. |
-| `if (k < 1) throw` in the field parser | `k <= 1`, `k < 2` | **Missing test.** A field name of one letter would be refused and nothing notices. |
-| The hex digit bounds in `Count` | three faults | Probably dead code. Chunk sizes moved to another parser, and lengths are decimal. To confirm. |
-| `stop.ThrowIfCancellationRequested();` | removed | Repeats a check made just before it. |
-| `socket.Blocking = true`, the start of the discard window, clearing the rented buffer | three faults | No visible difference, or a hygiene setting no test can see. |
+Each row of [server-survivors.csv](mutation/server-survivors.csv) and [application-survivors.csv](mutation/application-survivors.csv) has a verdict and a reason. The verdicts come from reading the code. No proof backs them. All 8 in `Application.cs` behave the same. These are the 78 in `Server.cs`:
 
-## What this run taught us
+| Verdict | Faults | Meaning |
+|---|---:|---|
+| Same behaviour | 60 | The altered server does the same thing. 19 of them only skip a cached name, and the general path makes the same string. Others remove a check that runs again before anything is published |
+| Fixture only | 10 | Only [the test fixture](../src/csharp/FixtureApplication.cs) reaches this code. The public API never does |
+| Hygiene | 4 | A rented array goes back without being cleared, or does not go back after a refusal |
+| Other test | 3 | A slot that fails to start, and the outcome when a stop wins a race. [The startup experiment](../tests/server/shutdown/slot_start/) and [check-stop-window.py](check-stop-window.py) look at them with their own builds. We did not run those on these faults |
+| No test | 1 | `NoDelay` set to `false`. It is a performance setting |
+
+The ten fixture rows are paths in the shipped library that only our tests use: a direct switch, an early final reply, and a body that is drained or copied to a stream. Removing them is a change to the server and is left for another commit.
+
+## Tests added because of survivors
+
+| Fault that survived | New check |
+|---|---|
+| A stop no longer ends the listener call with a cancellation | [listener-stop](../tests/library/csharp/ListenerStopChecks.cs) |
+| A reply that ends at the close is read wrongly | [close-delimited](../tests/library/csharp/CloseDelimitedChecks.cs) |
+| Bytes that arrive exactly at the body deadline reach a streaming handler | A case in the [simulation](../tests/library/csharp/SimulationChecks.cs) |
+| A length or chunk of exactly 16 MiB, or one byte more | Edges and [chunk-line](../tests/library/csharp/ChunkLineChecks.cs) |
+| `Content-Length: 0` followed by a second, different length | Edges |
+| A request line past the limit gets the wrong status when it also has a bad byte | Edges |
+| A method with no target | Edges |
+| One `Proxy-Authorization` field, or two blanks around a parameter, is refused | Edges |
+| A duplex reply with a 204, 205, 304 or 600 | [response-edges](../tests/library/csharp/ResponseEdgeChecks.cs) |
+| The connection stays open after a refused `CONNECT` | response-edges |
+| A 103 with exactly 100 fields or 65,536 bytes is refused | response-edges |
+| A trailer named `x-` is accepted, or one of two trailers is declared twice | response-edges |
+| A duplex reply outlives the upload deadline, or a late reply still leaves | response-edges |
+| A borrowed handler has no time limit of its own | response-edges |
+
+"Edges" is [framing_edges.py](../tests/library/framing_edges.py). It runs on all three servers, and they agreed on every new case. None of the new checks found a bug in a server.
+
+## What the blind faults taught us
 
 - With equal time limits, a server with no handler timer passed every schedule, because the body timer was still running and cut the handler off at the same moment. The schedules now use four different limits and require each cut at its own.
-- A fault can survive because the test is missing, because the code is unreachable, or because two different programs behave the same. Only the first is a gap. Sorting the survivors is the remaining work.
+- A fault can survive because the test is missing, because the code is unreachable, or because two different programs behave the same. Only the first is a gap.
+- Most framing faults that no in-process check noticed were caught by one public test. The two kinds of test cover each other.
+- `python evidence/mutate.py` can keep rows for lines that did not change: `--resume --carry COMMIT`. `--minutes N` stops after a while, and `--resume` goes on from there.
+
+## Altered builds in three languages
+
+The runs above make faults blindly. This part removes one named rule at a time, from C#, Blood and Rattle alike ([#124](https://github.com/davidfowl/wirelab/issues/124)). [altered.py](altered.py) holds every edit. It copies one library and its hello example, makes the edit in the copy and builds it. Then a public test or the [differential fuzzer](../tests/fuzz/README.md) must fail, for the reason listed. The unaltered copy of each language must pass.
+
+**Rattle is built with rustc here, not with the native compiler.** Its altered builds carry no verdict.
+
+| Rule | Alteration, C# / Blood / Rattle | Caught by |
+|---|---|---|
+| A line ends in CR LF | A bare LF ends a line. Same edit in all three, where the caller uses the line table | Edges: a bare LF before a request. CVE: 9 rows. Fuzzer |
+| CR LF follows chunk data | Any two bytes are skipped. Same in all three | CVE: 4 rows. Fuzzer |
+| `chunked` is the last coding, once | Codings after `chunked` are ignored. Same in all three | CVE: 3 rows. Fuzzer |
+| No field line starts with a space or tab | The space is trimmed. Same in all three | CVE: a fold that hides a length. Fuzzer |
+| A body ends at the empty line after the trailers | It ends at the last chunk size. Same in all three | CVE: 32 rows. Fuzzer |
+| One `Transfer-Encoding` line | The check is off. C# and Rattle drop a flag, Blood drops the name from its table of single fields | CVE: `gzip`, then `chunked` on a second line, gets 501 and not 400. Fuzzer |
+| No empty `Transfer-Encoding` element | The check is off. Same in all three | Edges: a comma after `chunked`. CVE: 1 row. Fuzzer |
+| No chunk extension in a request | A well-formed extension is read and dropped, as our clients do. Same in all three | CVE: 11 rows. Fuzzer |
+| No repeated `Content-Length` | C# and Rattle need two builds: the first value of `5, 6` counts, and a second line is accepted. Blood has one check: equal lengths are accepted, in a list or on two lines | Edges: two lengths in one field, or the same length on two lines. Fuzzer, run on the first C# and Rattle builds and the one Blood build |
+| 431 for more than 100 field lines, in a head or a trailer section | 400 instead. C# has one function for a head and one for trailers, so two builds. Blood and Rattle read both with one function | Edges: 101 field lines. CVE: 101 trailer lines |
+| 431 for a field section past 64 KiB, in a head or a trailer section | 400 instead. Split the same way | Edges: a head of 65,537 bytes. CVE: a trailer section of 65,537 bytes |
+| A 505 says why in a short text | The body is empty. Same in all three | Edges: `HTTP/2.0` gets a short text. Fuzzer |
+| No empty label in a host name | The check is off. Same in all three | Edges: `Host: .` |
+| 414 for a request line past 8,192 bytes ([#133](https://github.com/davidfowl/wirelab/issues/133)) | 400 instead. C# and Rattle change the last line of the status function. Blood has two ways to a 414 there, so its call is removed | Edges: a request line of 8,193 bytes. Fuzzer |
+| 501 when the method never ends (#133) | 414 instead. Same in all three | Edges: a method of 9,000 bytes |
+| One set of credentials in a field ([#130](https://github.com/davidfowl/wirelab/issues/130)) | The check is off. C# calls it once for each of the two fields, and only the `Authorization` call is removed. Blood and Rattle have one call | Edges: two `Basic` values joined with a comma. Fuzzer |
+| A quoted comma in credentials is data (#130) | Quotes are ignored. Same in all three | Edges: a `Digest` value with a quoted comma gets 400. Fuzzer |
+| A lone CR does not end a line | CR and any other byte end the line, and that byte starts the next one. Same in all three | CVE: 2 rows |
+| A trailer section holds at most 64 KiB | No limit on its size. Same in all three | CVE: a trailer section of 65,537 bytes is served |
+| A trailer section holds at most 100 lines | No limit on its lines. C# and Blood lift it for trailers only. Rattle lifts it for a head too, which it reads with the same function | CVE: 101 trailer lines are served |
+| A chunk extension is read before it is refused | The size line is cut at the first `;`. Same in all three | CVE: 14 rows in Blood and Rattle |
+| `chunked` together with a length is refused | `chunked` erases a length that came before it. Same in all three | CVE: 2 rows |
+| The connection closes after a refused request | It stays open. C# and Blood keep it after every refusal in the request loop. Rattle returns from many places, so only a refused buffered body keeps it | CVE: the bytes after a broken body get a reply of their own |
+| A body cut short gets an error, also when the handler ignores it | The end of the stream ends the body, and the handler runs. In Blood and Rattle the edit does not reach a body cut in its chunk framing | CVE: an unused body cut short of its length, or inside a chunk |
+| No space inside `Content-Length` | Spaces are dropped. Same in all three | Edges: `1 0` counts as 10 |
+| A chunk size does not wrap at 32 bits | It wraps. Same in all three | Edges: `100000005` counts as 5 |
+| One empty line before a request is skipped, and only one | Two builds: every empty line is skipped, or none. Same in all three | Edges: two empty lines, or one |
+| One `Authorization` field | A second one is accepted, and each value is still checked. Same in all three | Edges: two `Authorization` fields |
+| An HTTP/1.0 connection closes after its reply | It stays open. Same in all three | Edges: a request without `Host` gets no close in 5 s |
+| An HTTP/1.0 client gets no 100 | `Expect` counts. Same in all three | Edges: two replies |
+| A field name of one letter is accepted | It is refused. Same in all three | Edges: `X: 1` gets 400 |
+| An error reply has no body | It has three bytes. Same in all three | Edges: a space inside `Content-Length` |
+
+"Edges" is [framing_edges.py](../tests/library/framing_edges.py), which stops at its first failure. "CVE" is [cve_public.py](../tests/library/cve_public.py), which lists every row that fails. The counts leave out rows that failed on a timeout, because a slow machine can cause one. For the fuzzer, the altered server must be the odd one out and the shortened input must break the rule that was removed.
+
+[check-targets.py](check-targets.py) uses the same helper for eight more rules on `https` targets, the host a handler sees and the `Upgrade` line of a 426. It names each rule and the message its build must cause, for all three languages.
+
+### What the altered builds taught us
+
+- **No test of the public servers compared the text of a 505.** Only the protocol fixtures and the fuzzer did. The framing edge test now has a row for it, and one for `HEAD`.
+- **The fuzzer alone does not reach every rule.** Its grammar makes no empty host label, no field section over the limit and no method of 8,192 bytes. The framing edge test catches those builds in all three languages.
+- **One check had gone stale.** The altered C# build that keeps the connection after a refused request now sends three replies, not two, so `check-cve-public.py` stopped with an error on `main`. The build was still caught. The expected row is corrected.
+- **A timeout is weak evidence.** The build in which a lone CR ends a line failed two of its three required rows only by waiting. It now has to fail on two rows with an extra reply.
+- **A server that keeps a refused connection does different things in each language.** After a broken chunked body, C# sends three replies where Blood and Rattle send two, because each stops reading at another byte. After a refused head, Blood does not consume the bad line, so it refuses the same bytes until its limit of 100 requests. The test expects one reply and a close, so it catches all of them. The checker names the replies for each language ([#138](https://github.com/davidfowl/wirelab/issues/138)).
+- **The same edit is not always possible.** Without its `Content-Length` check, Blood still compares the two values, so `5, 6` stays refused. C# and Rattle have no second comparison, so their altered builds take the first value. Without the one-line rule for `Transfer-Encoding`, all three still join the lines into one list, so two `chunked` lines are refused anyway. A coding we do not know, then `chunked`, is what shows the missing rule.
+
+### Running them
+
+`verify.sh` runs all four: `python evidence/check-fuzz.py`, `check-framing-edges.py`, `check-cve-public.py` and `check-targets.py`. The first three take a language and rule names to run only those, such as `python evidence/check-fuzz.py blood "accept a bare LF as a line end"`; `check-targets.py` takes a language only.
+
+On 26 December 2026, on four CPUs shared with other work, they took 229 s, 142 s, 460 s and 196 s, about 17 minutes in all. They tested 95 different alterations, some of them in more than one checker, in 144 runs. The Blood and Rattle builds added since ([#138](https://github.com/davidfowl/wirelab/issues/138)) make that 125 alterations in 174 runs. The framing edge and CVE checkers were rerun in full and caught their 113. The other two did not change. Some altered builds in the CVE test make the server wait, and each such row runs into its 5 second limit.
 
 ## Not done
 
-- The second stage over all 168 survivors, and over the other C# files.
-- Blood and Rattle. Their builds are slower, so this needs a smaller set of faults.
-- Sorting survivors into missing test, dead code and no difference.
+- The other C# files, among them the client, the switch and the duplex code.
+- Lines of `Server.cs` changed since 817c5c1, such as the header selection of [#251](https://github.com/davidfowl/wirelab/issues/251).
+- `mutate.py` for Blood and Rattle. It only knows C#. The altered builds in the section above are chosen by hand.

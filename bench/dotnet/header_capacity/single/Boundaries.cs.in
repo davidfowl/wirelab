@@ -1,0 +1,76 @@
+using System.Text;
+using Http11;
+
+internal static class Boundaries
+{
+    public static async Task CheckAsync(bool optimized)
+    {
+        const string host = "first.test";
+        // Cuts are relative to the end of the Host line, including its CRLF.
+        // A split inside Host refills before Add, leaving the blank line buffered.
+        (string Host, int? Cut, bool Extra, bool Hint)[] cases =
+        [
+            (host, -4, false, true),
+            (host, -1, false, true),
+            (host,  0, false, false),
+            (host,  1, false, false),
+            (host,  2, false, true),
+            (host, null, false, true),
+            (host, null, true, false),
+            (new string('a', 4096), null, false, true)
+        ];
+        var options = new ServerOptions { MaxRequests = 2 };
+        foreach (var test in cases)
+        {
+            string prefix = $"GET /first HTTP/1.1\r\nHost: {test.Host}\r\n";
+            string extra = test.Extra ? "X: second\r\n" : "";
+            byte[] input = Encoding.ASCII.GetBytes(prefix + extra + "\r\nGET /next HTTP/1.1\r\nHost: next.test\r\n\r\n");
+            int cut = test.Cut is int delta ? prefix.Length + delta : input.Length;
+            using var stream = new CutStream(input, cut);
+            var requests = new List<HttpRequest>();
+            await HttpServer.ServeConnectionAsync(stream, options, (request, _) =>
+            {
+                requests.Add(request);
+                return ValueTask.FromResult(new HttpResponse(200));
+            });
+            if (!stream.Complete || requests.Count != 2)
+                throw new InvalidDataException($"Incomplete pair at cut {cut}");
+            Check(requests[0], test.Host, test.Extra, test.Hint);
+            Check(requests[1], "next.test", false, true);
+
+            // List capacity is a private .NET 11 allocation probe, not an API guarantee.
+            void Check(HttpRequest request, string authority, bool secondField, bool hint)
+            {
+                int capacity = optimized && hint ? 1 : 4;
+                if (request.Headers is not List<HttpField> fields || fields.Capacity != capacity ||
+                    fields.Count != (secondField ? 2 : 1) || fields[0] != new HttpField("host", authority) ||
+                    (secondField && fields[1] != new HttpField("x", "second")))
+                    throw new InvalidDataException($"{request.Target} at cut {cut}, expected capacity {capacity}");
+            }
+        }
+        Console.WriteLine($"Verified {cases.Length} header boundaries, {2 * cases.Length} replies, optimized={optimized}");
+    }
+
+    sealed class CutStream(byte[] input, int cut) : ProbeStream
+    {
+        int offset, replies;
+        public bool Complete => offset == input.Length && replies == 2;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            int count = offset == 0 ? cut : input.Length - offset;
+            input.AsSpan(offset, count).CopyTo(buffer.Span);
+            offset += count;
+            return new(count);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!ResponseFields(buffer.Span, ++replies == 2).SequenceEqual("\r\nContent-Length: 0\r\n\r\n"u8))
+                throw new InvalidDataException("Unexpected response framing");
+            return ValueTask.CompletedTask;
+        }
+    }
+}

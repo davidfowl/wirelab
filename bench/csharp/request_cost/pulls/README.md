@@ -39,15 +39,15 @@ A handler reads a 64 KiB POST from the same in-memory transport in each run. Cha
 | 1 KiB | 65 | 1 | 9 | 1 | 132 |
 | 256 B | 257 | 1 | 9 | 1 | 516 |
 
-These are [measured counts](counts.csv) per request in a separate build of [Clock](https://github.com/davidfowl/http11/tree/b0b11ad/src/csharp). Each CSV row totals 16 requests. [Signal](https://github.com/davidfowl/http11/tree/c1c3f12/src/csharp) had identical read counts and no body clock observations. Both use timer cancellation.
+These are [measured counts](counts.csv) per request in a separate build of [Clock](https://github.com/davidfowl/wirelab/tree/b0b11ad/src/csharp). Each CSV row totals 16 requests. [Signal](https://github.com/davidfowl/wirelab/tree/c1c3f12/src/csharp) had identical read counts and no body clock observations. Both use timer cancellation.
 
-[The wire reader](https://github.com/davidfowl/http11/blob/b0b11ad/src/csharp/Server.cs#L241-L271) checks time before and after asking for available payload, even if the relevant bytes are already buffered. Two more checks surround [handler dispatch](https://github.com/davidfowl/http11/blob/b0b11ad/src/csharp/Server.cs#L542-L554) and [completion](https://github.com/davidfowl/http11/blob/b0b11ad/src/csharp/Application.cs#L66-L77). The [final zero](https://github.com/davidfowl/http11/blob/b0b11ad/src/csharp/HttpRequestBody.cs#L48-L64) uses the known end of a fixed-length body. It never reaches the wire reader.
+[The wire reader](https://github.com/davidfowl/wirelab/blob/b0b11ad/src/csharp/Server.cs#L241-L271) checks time before and after asking for available payload, even if the relevant bytes are already buffered. Two more checks surround [handler dispatch](https://github.com/davidfowl/wirelab/blob/b0b11ad/src/csharp/Server.cs#L542-L554) and [completion](https://github.com/davidfowl/wirelab/blob/b0b11ad/src/csharp/Application.cs#L66-L77). The [final zero](https://github.com/davidfowl/wirelab/blob/b0b11ad/src/csharp/HttpRequestBody.cs#L48-L64) uses the known end of a fixed-length body. It never reaches the wire reader.
 
 ## How we isolate the cost
 
 The driver builds the [same application](../run.py) once for all timed runs. It checks the hashes of the application and runtime files and swaps in each pinned library. For counters it compiles separate copies. During timing, the application validates every byte, checks the empty 200 response and releases the next request only after that response. Reads finish inline. Each interval serves 64 connections of 16 requests, or 64 MiB. Neither connection count nor transport read count depends on the destination slice.
 
-The [plan recorded before timing](https://github.com/davidfowl/http11/issues/26#issuecomment-8051461400) compares the extra CPU for 248 additional data reads. An additive cost per connection or per request cancels in the first subtraction.
+The [plan recorded before timing](https://github.com/davidfowl/wirelab/issues/26#issuecomment-8051461400) compares the extra CPU for 248 additional data reads. An additive cost per connection or per request cancels in the first subtraction.
 
 1. For each process and width, take median CPU per request over the final 12 trials. Compute CPU in microseconds as `cpu_ticks / (10 × requests)`.
 2. Within the same process subtract the 8 KiB result from the 256 B result. Divide by 248. Repeat with 1 KiB and 56 extra reads as a secondary check.

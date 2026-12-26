@@ -8,7 +8,7 @@ We read the source and tests at `5d7ae8cad659`. We did not run the upstream test
 
 ## How long should a progressing upload get?
 
-A fixed 30-second budget for 16 MiB requires about 4.47 Mbit/s of body data. [Issue #101](https://github.com/davidfowl/http11/issues/101) asks how to support slower clients while bounding the time a request can occupy a slot.
+A fixed 30-second budget for 16 MiB requires about 4.47 Mbit/s of body data. [Issue #101](https://github.com/davidfowl/wirelab/issues/101) asks how to support slower clients while bounding the time a request can occupy a slot.
 
 Caddy [installs a reader around the request body](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/server.go#L644-L672). Its [deadline calculation](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/idletimeout.go#L67-L82) and [byte counter](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/idletimeout.go#L244-L266) distinguish three policies.
 
@@ -18,13 +18,13 @@ Caddy [installs a reader around the request body](https://github.com/caddyserver
 | Positive minimum rate | Original start plus the allowance plus time earned by bytes already read | [A sustained transfer at the configured rate](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/idletimeout_test.go#L608-L642) |
 | Optional hard deadline | Earlier of the calculated deadline and the cap | [Short gaps still run into the total cap](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/idletimeout_test.go#L532-L566) |
 
-For example, with a 2-second allowance and 1,000 bytes/s, reading 3,000 bytes earns a deadline 5 seconds after the start. A 4-second cap cuts it back to 4 seconds. Splitting the same 3,000 bytes into more reads earns no extra credit. These are illustrative values. The project’s [current phase clock](../lean/PhaseClock.lean) keeps a fixed deadline. A rate-based alternative would need separate proofs that credit tracks bytes exactly once, segmentation preserves credit, and no update exceeds the cap.
+For example, with a 2-second allowance and 1,000 bytes/s, reading 3,000 bytes earns a deadline 5 seconds after the start. A 4-second cap cuts it back to 4 seconds. Splitting the same 3,000 bytes into more reads earns no extra credit. These are illustrative values. Our servers now use [a rate of the second kind](../spec/TEARDOWN.md#how-long-may-an-upload-take), with the body size limit as the cap. The [phase clock](../lean/PhaseClock.lean) proves that splitting a read preserves the credit and that no body exceeds the cap.
 
 ## What survives a reload?
 
 Caddy [creates a grace context](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/app.go#L756-L772) and [tracks prior configurations still shutting down](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/app.go#L870-L902). The [first test](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/app_test.go#L34-L72) pauses a response, reloads and starts final shutdown. Releasing the old handler lets the client finish reading. The [bounded variant](https://github.com/caddyserver/caddy/blob/5d7ae8cad6598afddddab8fe68dcae058d67b0d6/modules/caddyhttp/app_test.go#L74-L100) allows shutdown to return when grace expires, before releasing that handler.
 
-For [our shutdown checks](../conformance#graceful-shutdown-adapter), keep three observations separate. Did the old handler finish? Did its client receive the complete response? Did the host drain before the deadline? [The Kestrel comparison](../comparison/kit#what-happened-on-the-active-connection) illustrates why one answer cannot stand in for another. Caddy adds a useful future case for [#10](https://github.com/davidfowl/http11/issues/10) where a request belongs to a previous configuration.
+For [our shutdown checks](../conformance#graceful-shutdown-adapter), keep three observations separate. Did the old handler finish? Did its client receive the complete response? Did the host drain before the deadline? [The Kestrel comparison](../comparison/kit#what-happened-on-the-active-connection) illustrates why one answer cannot stand in for another. Caddy adds a useful future case for [#10](https://github.com/davidfowl/wirelab/issues/10) where a request belongs to a previous configuration.
 
 ## When can a proxy publish trailers?
 

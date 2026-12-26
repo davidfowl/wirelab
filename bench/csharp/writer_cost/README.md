@@ -6,7 +6,7 @@ The [first experiment](../../WRITERS.md#native-servers-on-loopback) saw higher C
 
 ## Separate the handler from the library
 
-We rebuilt [5f8e1da](https://github.com/davidfowl/http11/commit/5f8e1da) and [e479c1f](https://github.com/davidfowl/http11/commit/e479c1f) with SDK 11.0.101, runtime 11.0.1, Release. Each block rotates four processes through every position. Each build follows every other build once in a block. The bridge runs the original application binary with just the new library substituted. The repeat launches the exact same files as the revised process.
+We rebuilt [5f8e1da](https://github.com/davidfowl/wirelab/commit/5f8e1da) and [e479c1f](https://github.com/davidfowl/wirelab/commit/e479c1f) with SDK 11.0.101, runtime 11.0.1, Release. Each block rotates four processes through every position. Each build follows every other build once in a block. The bridge runs the original application binary with just the new library substituted. The repeat launches the exact same files as the revised process.
 
 | Build | Application | Library | Median CPU, 3 B (µs/req) | Median CPU, 64 KiB (µs/req) |
 | --- | --- | --- | ---: | ---: |
@@ -34,7 +34,7 @@ The library change costs 24 managed bytes per request with the original handler.
 
 ## Change one runtime setting on the current build
 
-We alternated the same [060183a](https://github.com/davidfowl/http11/commit/060183a) store binary with default dispatch and with `DOTNET_SYSTEM_NET_SOCKETS_INLINE_COMPLETIONS=1` on the server alone. In [all 16 pairs](current.csv) inline used less CPU. The counters below are medians of eight processes per cell on shared Linux with a four-CPU quota. Peak RSS includes runtime memory. CPU includes user and kernel time on all server threads. Voluntary switch counts sum live threads in Linux /proc on either side of measurement and may miss retired threads.
+We alternated the same [060183a](https://github.com/davidfowl/wirelab/commit/060183a) store binary with default dispatch and with `DOTNET_SYSTEM_NET_SOCKETS_INLINE_COMPLETIONS=1` on the server alone. In [all 16 pairs](current.csv) inline used less CPU. The counters below are medians of eight processes per cell on shared Linux with a four-CPU quota. Peak RSS includes runtime memory. CPU includes user and kernel time on all server threads. Voluntary switch counts sum live threads in Linux /proc on either side of measurement and may miss retired threads.
 
 | Body | Dispatch | CPU µs/req | Voluntary switches/req | Peak MiB | p99 µs |
 | --- | --- | ---: | ---: | ---: | ---: |

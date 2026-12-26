@@ -3,6 +3,7 @@
 Each case came from a published CVE in another server. All three servers must
 give the same answer, send one reply and never repeat request bytes in an
 error. See evidence/cves and spec/FRAMING.md."""
+import re
 import socket
 import sys
 import time
@@ -32,6 +33,16 @@ def head(lines=0, size=0):
     return start + (b"X:" + b"a" * 7996 + b"\r\n") * 8 + b"X:" + b"a" * (rest - 4) + b"\r\n\r\n"
 
 
+def request_line(start, size):
+    """A request line of this many bytes, padded with `a` after its start."""
+    end = b" HTTP/1.1"
+    return (start + b"a" * (size - len(start) - len(end)) + end + b"\r\nHost: x\r\nConnection: close\r\n\r\n")
+
+
+def credentials(field, value):
+    return b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n" + field + b": " + value + b"\r\n\r\n"
+
+
 # (what, CVE that prompted it, request bytes, status, echoed body or None)
 CASES = [
     # A space inside the number once made "1 0" count as 10 (CVE-2018-7159).
@@ -44,11 +55,17 @@ CASES = [
     # refuse any repeat, and so do we (#104).
     ("the same length twice in one field", "RFC 9110 §8.6", post(b"Content-Length: 5,5\r\n", BODY), 400, None),
     ("the same length on two lines", "RFC 9110 §8.6", post(b"Content-Length: 5\r\nContent-Length: 5\r\n", BODY), 400, None),
+    ("a length of zero, then another length", "RFC 9110 §8.6", post(b"Content-Length: 0\r\nContent-Length: 5\r\n", BODY), 400, None),
     ("the same length spelled 5 and 05", "RFC 9110 §8.6", post(b"Content-Length: 5\r\ncontent-length: 05\r\n", BODY), 400, None),
     ("a leading zero in one length", "RFC 9110 §8.6", post(b"Content-Length: 05\r\n", BODY), 200, BODY),
     ("two Authorization fields", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: a " + MARK + b"\r\nAuthorization: b\r\n\r\n", 400, None),
     ("two Proxy-Authorization fields", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nProxy-Authorization: a\r\nproxy-authorization: a\r\n\r\n", 400, None),
     ("one Authorization field", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: a\r\n\r\n", 200, b"Hello World!"),
+    ("one Proxy-Authorization field", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nProxy-Authorization: a\r\n\r\n", 200, b"Hello World!"),
+    # Above the body limit of 16 MiB. The last one is the limit with one more
+    # digit. A parser that stops counting at the limit reads it as the limit (#89).
+    ("a length one above the body limit", "RFC 9110 §8.6", post(b"Content-Length: 16777217\r\n", BODY), 413, None),
+    ("the body limit with a zero added", "RFC 9110 §8.6", post(b"Content-Length: 167772160\r\n", BODY), 413, None),
     # Optional white space around a value is not part of it (CVE-2019-15606).
     ("space after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5 \r\n", BODY), 200, BODY),
     ("tab after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5\t\r\n", BODY), 200, BODY),
@@ -102,6 +119,10 @@ CASES = [
     ("a field name of one letter", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nX: 1\r\n\r\n", 200, b"Hello World!"),
     ("a field with no name", "evidence/MUTATION.md", b"GET / HTTP/1.1\r\nHost: x\r\n: 1\r\n\r\n", 400, None),
     ("HTTP/1.0 spelled in lower case", "RFC 9112 §2.3", b"GET / http/1.0\r\n\r\n", 400, None),
+    # A major version we do not speak gets 505 and a short text that says why, the same
+    # from all three servers. No test of the public servers compared it before (#88, #124).
+    ("HTTP/2.0 gets a short text", "RFC 9110 §15.6.6", b"GET / HTTP/2.0\r\nHost: x\r\n\r\n", 505, b"HTTP/1.1 required\n"),
+    ("HEAD with HTTP/2.0", "RFC 9110 §15.6.6", b"HEAD / HTTP/2.0\r\nHost: x\r\n\r\n", 505, None),
     # A head past 100 field lines or 64 KiB gets 431 from all three servers.
     # One line past 8 KiB is a 400. Found by the public CVE test (#109).
     ("100 field lines", "RFC 6585 §5", head(lines=100), 200, b"Hello World!"),
@@ -109,6 +130,37 @@ CASES = [
     ("a head of 65536 bytes", "RFC 6585 §5", head(size=65536), 200, b"Hello World!"),
     ("a head of 65537 bytes", "RFC 6585 §5", head(size=65537), 431, None),
     ("one field line of 8193 bytes", "RFC 6585 §5", b"GET / HTTP/1.1\r\nHost: x\r\nX:" + b"a" * 8191 + b"\r\n\r\n", 400, None),
+    # A request line past 8,192 bytes. 414 when the target is too long, 501
+    # when the method never ends, 400 when it was malformed already (#133).
+    ("a request line of 8192 bytes", "RFC 9112 §3", request_line(b"GET /?", 8192), 200, b"Hello World!"),
+    ("a request line of 8193 bytes", "RFC 9112 §3", request_line(b"GET /?", 8193), 414, None),
+    *[(f"a request line of {size} bytes", "RFC 9112 §3", request_line(b"GET /?", size), 414, None) for size in range(8194, 8203)],
+    ("a long line with two spaces before the version", "RFC 9112 §3", request_line(b"GET /", 8190).replace(b" HTTP", b"  HTTP", 1).replace(b"/1.1", b"/1.1aaa", 1), 400, None),
+    ("a long line with no target", "RFC 9112 §3", b"GET  " + b"a" * 9000 + b" HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
+    ("a target of 20000 bytes", "RFC 9112 §3", request_line(b"GET /?", 20000), 414, None),
+    ("a long target after an empty line", "RFC 9112 §3", b"\r\n" + request_line(b"GET /?", 9000), 414, None),
+    ("a method of 9000 bytes", "RFC 9112 §3", request_line(b"M", 9000), 501, None),
+    ("a long line that starts with a space", "RFC 9112 §3", request_line(b" /", 9000), 400, None),
+    ("a long line with a control byte in the target", "RFC 9112 §3", request_line(b"GET /\x01", 9000), 400, None),
+    ("a long line with a fragment", "RFC 9112 §3", request_line(b"GET /#", 9000), 400, None),
+    ("a long version", "RFC 9112 §3", request_line(b"GET / HTTP/1.1", 9000), 400, None),
+    # Fault injection showed these untested on an over-long line (#89).
+    ("a long line with a bad first byte", "RFC 9112 §3", request_line(b"@ET /?", 9000), 400, None),
+    ("a long line with a tab in the target", "RFC 9112 §3", request_line(b"GET /\t", 9000), 400, None),
+    ("a long line with a byte above ASCII in the target", "RFC 9112 §3", request_line(b"GET /\x80", 9000), 400, None),
+    ("a long target with the first and last visible bytes", "RFC 9112 §3", request_line(b"GET /?!~", 9000), 414, None),
+    ("a method that ends at the limit", "RFC 9112 §3", request_line(b"M" * 8191 + b" /", 9000), 400, None),
+    # Two spaces in a row are malformed before the version is looked at.
+    ("no target, and a version we do not serve", "RFC 9112 §3", b"GET  HTTP/2.0\r\nHost: x\r\n\r\n", 400, None),
+    # Repeated lines may arrive joined with a comma (RFC 9110 §5.3, #130).
+    *[(f"{field.decode()}: {value.decode()}", "RFC 9110 §11.4", credentials(field, value), 400, None)
+      for field in (b"Authorization", b"Proxy-Authorization")
+      for value in (b"Basic YTpi, Basic YTpj", b"Basic YTpi,Basic YTpj", b"abc, def", b"Basic YTpi,", b"Negotiate YQ==, YTpj==",
+                    b'Digest a="b, Basic YTpj', b'Digest a="b", Basic YTpj', b"Basic YTpi, , a=b")],
+    *[(f"Authorization: {value.decode()}", "RFC 9110 §11.4", credentials(b"Authorization", value), 200, b"Hello World!")
+      for value in (b"Basic YTpi", b"Bearer a.b-c_d~e+f/g==", b"abc", b'Digest username="a, Basic b", realm="x\\", y", nc=1 , qop = auth',
+                    b'Digest a=b,  nc  =  1',
+                    b"AWS4-HMAC-SHA256 Credential=AK/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;range, Signature=fe5f80")],
     # No label of a host name may be empty. nginx refuses two dots in a row
     # (http_host.t). We refuse a leading dot too, and keep one trailing dot (#107).
     *[(f"Host: {host.decode()}", "nginx http_host.t", b"GET / HTTP/1.1\r\nHost: " + host + b"\r\nConnection: close\r\n\r\n", 400, None)
@@ -121,7 +173,7 @@ CASES = [
     # (CVE-2012-0053, CVE-2007-6203, CVE-2006-3918).
     ("control byte in the target", "CVE-2007-6203", b"GET /<" + MARK + b">\x01 HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
     ("space in a field name", "CVE-2012-0053", b"GET / HTTP/1.1\r\nHost: x\r\nBad " + MARK + b": 1\r\n\r\n", 400, None),
-    ("target longer than a line", "CVE-2012-0053", b"GET /" + MARK + b"a" * 9000 + b" HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
+    ("target longer than a line", "CVE-2012-0053", b"GET /" + MARK + b"a" * 9000 + b" HTTP/1.1\r\nHost: x\r\n\r\n", 414, None),
     ("field longer than a line", "CVE-2012-0053", b"GET / HTTP/1.1\r\nHost: x\r\nCookie: " + MARK + b"a" * 9000 + b"\r\n\r\n", 400, None),
     ("Expect value that is not a token", "CVE-2006-3918", b"GET / HTTP/1.1\r\nHost: x\r\nExpect: <" + MARK + b">\r\n\r\n", 400, None),
     ("Expect value we do not support", "CVE-2006-3918", b"GET / HTTP/1.1\r\nHost: x\r\nExpect: " + MARK + b"\r\n\r\n", 417, None),
@@ -155,7 +207,9 @@ def check_case(name, port, what, data, status, body, replies=1):
         raise AssertionError(f"{where}: no reply and no close in 5 s") from None
     took = time.monotonic() - start
     assert took < 3, f"{where}: took {took:.1f} s"
-    assert reply.count(b"HTTP/1.1 ") == replies, f"{where}: {reply.count(b'HTTP/1.1 ')} replies"
+    # Count status lines. The text of a 505 also holds "HTTP/1.1 ".
+    count = len(re.findall(rb"HTTP/1\.1 \d{3} ", reply))
+    assert count == replies, f"{where}: {count} replies"
     head, _, content = reply.partition(b"\r\n\r\n")
     got = int(head.split(b" ", 2)[1])
     assert got == status, f"{where}: status {got}, expected {status}"

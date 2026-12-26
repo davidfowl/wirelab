@@ -21,12 +21,12 @@ The six `mixed` fields include repeated names with different casing. Digest valu
 
 ## Reproduce
 
-Use the harness at a506c3f for both libraries. From the repository root, run the following with SDK 11.0.101 and runtime 11.0.1. Use a separate artifact directory for each launch and repeat in reverse order. The recorded runs used normal scheduling priority.
+Use the harness at b80abd6 for both libraries. From the repository root, run the following with SDK 11.0.101 and runtime 11.0.1. Use a separate artifact directory for each launch and repeat in reverse order. The recorded runs used normal scheduling priority.
 
 ```sh
 source env.sh
 base=$(mktemp -d)
-git archive a40e526 src/csharp | tar -x -C "$base"
+git archive c5cd175 src/csharp | tar -x -C "$base"
 cd bench/dotnet
 for project in "$base/src/csharp/Http11" "$PWD/../../src/csharp/Http11"
 do
@@ -38,4 +38,4 @@ do
 done
 ```
 
-Reports in launch order are [a40e526](a40e526.json), [a506c3f](a506c3f.json), [a506c3f repeat](a506c3f-repeat.json) and [a40e526 repeat](a40e526-repeat.json).
+Reports in launch order are [c5cd175](c5cd175.json), [b80abd6](b80abd6.json), [b80abd6 repeat](b80abd6-repeat.json) and [c5cd175 repeat](c5cd175-repeat.json).

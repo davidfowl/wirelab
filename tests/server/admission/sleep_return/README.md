@@ -1,4 +1,4 @@
-[Connection progress](../../../../spec/CONNECTIONS.md) / [#171](https://github.com/davidfowl/http11/issues/171) / [Receive timestamps](../receive_stamps)
+[Connection progress](../../../../spec/CONNECTIONS.md) / [#171](https://github.com/davidfowl/wirelab/issues/171) / [Receive timestamps](../receive_stamps)
 
 # Where did the 30 ms sleep spend its time?
 
@@ -51,13 +51,13 @@ Each capture comprises four pairs per write pattern. Both sleep orders occur twi
 | Repeat | Split | Python | 20,992 | 0 | 0 | 3,240 | 131.31 / 23.76 | 912 / 604 | 7.40 / 44.72 |
 | Repeat | Split | C | 20,992 | 0 | 0 | 3,106 | 105.94 / 44.32 | 873 / 500 | 7.40 / 44.78 |
 
-The original sleep arm has 27 losses without a native marker. They cannot be assigned to an interval above. All 32 waiters got replies in 449–1,733 ms. The separate one-second target for idle slots is unchanged. The custom call can alter scheduling. The rates moved in opposite directions across the two whole-GET comparisons and losses clustered in five launches. These results do not justify changing the server's idle floor or attributing earlier [#4](https://github.com/davidfowl/http11/issues/4) failures to the client.
+The original sleep arm has 27 losses without a native marker. They cannot be assigned to an interval above. All 32 waiters got replies in 449–1,733 ms. The separate one-second target for idle slots is unchanged. The custom call can alter scheduling. The rates moved in opposite directions across the two whole-GET comparisons and losses clustered in five launches. These results do not justify changing the server's idle floor or attributing earlier [#4](https://github.com/davidfowl/wirelab/issues/4) failures to the client.
 
 CPU 2 ran the driver, CPU 4 the server. Both were shared with other work including compiler bootstrap. The cgroup recorded 15 and 26 throttles in repeat split launches 1 and 2 with the native helper. All other measured windows had zero. The [first](first.json) and [repeat](repeat.json) hashes for the application, HTTP library, helper and original driver match. Each capture compiled its own meter in a temporary directory. The meter hashes differ. Server allocations and CPU include observation costs, and peak RSS includes startup.
 
 ## Reproduce on Linux x86-64
 
-At b663259 with Python 3.12.14, SDK 11.0.101, Lean 4.19.0, a C11 compiler and GNU linker:
+At 1544938 with Python 3.12.14, SDK 11.0.101, Lean 4.19.0, a C11 compiler and GNU linker:
 
 ```sh
 source env.sh
@@ -72,11 +72,11 @@ python -m "$pkg.run" --replay "$work/pairs" > "$work/result.jsonl"
 
 Choose distinct CPUs in the allowed affinity mask. If namespaces are unavailable, coordinate exclusive use of port 18096 and omit the launcher. Keep a fresh directory per capture. Raw replay reports losses with exit 1. All three saved histories have losses. [Summary validation](summary.py) checks the retained examples and counts, and accepts a faithful record of failure. The saved JSONL files cannot reconstruct every raw timestamp.
 
-At 99ca0ff reviewer `native` reproduced both raw replays and the build metadata in a detached checkout. The reviewer showed that a summary could claim zero long Python sleeps while retaining a 382 ms sleep for a failed attempt. Validation now compares retained failures and percentile ranks to the counts, requires all five hash fields and compares the four common build identities across captures. These checks cannot authenticate the original binaries or recover unretained samples. Both raw replays still match the saved JSONL files byte for byte.
+At b27b969 reviewer `native` reproduced both raw replays and the build metadata in a detached checkout. The reviewer showed that a summary could claim zero long Python sleeps while retaining a 382 ms sleep for a failed attempt. Validation now compares retained failures and percentile ranks to the counts, requires all five hash fields and compares the four common build identities across captures. These checks cannot authenticate the original binaries or recover unretained samples. Both raw replays still match the saved JSONL files byte for byte.
 
 ## A loss after a short sleep
 
-A [third capture](integration.jsonl) on 9454157 retained eight EOFs. In
+A [third capture](integration.jsonl) on bfa2efe retained eight EOFs. In
 `3-ordinary-native`, [client 18](client18.json) started follow-up 28 just 30.193 ms after the
 previous attempt. Its sleep took 30.031 ms and the pause after verifying the
 previous reply took 30.033 ms. Reviewer `review139` traced a further
@@ -100,7 +100,7 @@ cgroup throttle. The [build record](integration.json) matches the earlier
 helper and driver hashes. The application, library and meter hashes differ.
 Keep this comparison separate from the first two captures.
 
-At 9454157 reviewer `review139` found three changes that passed validation.
+At bfa2efe reviewer `review139` found three changes that passed validation.
 A summary could report 117 crossings from C entry despite a maximum
 overshoot below 28 ms, put p99 above the maximum, or replace an EOF with
 a timeout. The summary now checks those constraints. Raw replay still

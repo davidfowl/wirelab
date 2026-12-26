@@ -1,0 +1,147 @@
+namespace checks
+
+// #101. A body earns one second for every 64 KiB of content received. Time
+// is virtual here. In a paced schedule the read that brings the head takes
+// no time and every later read takes late_ns, so the script sets how fast
+// the upload arrives.
+priv layer PacedClock(state: std.sync.Shared<std.sync.Mutex<Script>>): std.sys.Clock {
+    fn now() -> u64 {
+        std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
+            if s.late_from is .Some(from) && s.fetched > from { (s.fetched - from) / s.width * s.late_ns } else { 0 }
+        })
+    }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) { assert false }
+}
+
+@derive(Copy)
+priv struct RateApp { state: view std.sync.Shared<std.sync.Mutex<Script>> }
+
+priv fn noted(app: RateApp, what: str) {
+    let line = what.clone()
+    std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| { let seen = s.events.mode.clone(); s.events.mode = "$seen$line " })
+}
+
+impl wire.Handler for RateApp {
+    fn ended(app: RateApp, outcome: wire.ExchangeOutcome) {
+        std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| { s.events.outcomes.push(outcome) })
+    }
+    fn stream_request(_app: RateApp, req: wire.Request) -> bool { !on(req, "/buffer") }
+    fn handle(app: RateApp, _req: wire.Request, mut _res: wire.Response) { noted(app, "dispatched") }
+    fn handle_stream(app: RateApp, req: wire.Request, mut res: wire.Response, _length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        if on(req, "/duplex") {
+            // Take the 64 KiB that earn one second, then reply while the
+            // rest of the upload arrives.
+            let data = std.bytes.Bytes.new()
+            while data.len() < 65536 {
+                if !(read(mut data, .Read(65536 - data.len())) is .Data(_)) { noted(app, "short"); return }
+            }
+            res.duplex()
+            return
+        }
+        loop {
+            let data = std.bytes.Bytes.new()
+            let step = read(mut data, if on(req, "/drain") { .Drain } else { .Read(8192) })
+            let line = match step { .Data(_) => "data", .End(_) => "end", .Failed => "failed" }
+            if line != "data" { noted(app, line); return }
+        }
+    }
+    fn produce_duplex(app: RateApp, _req: wire.Request,
+        transfer: (mut std.bytes.Bytes, wire.DuplexAction, [u8]) -> wire.DuplexStep) -> bool {
+        loop {
+            let data = std.bytes.Bytes.new()
+            match transfer(mut data, .Read(8192), b"") {
+                .Data(_) => {},
+                .End(_) => { noted(app, "end"); return true },
+                _ => { noted(app, "failed"); return false },
+            }
+        }
+    }
+}
+
+priv fn serve_rate(server: wire.ServerProtocol, state: std.sync.Shared<std.sync.Mutex<Script>>, paced: bool) needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    if paced {
+        provide { WindowNet(false, state), PacedClock(state) } {
+            let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+            server.serve_connection(move peer, RateApp { state }) { true }?
+        }
+    } else {
+        provide { WindowNet(false, state), LateClock(state) } {
+            let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+            server.serve_connection(move peer, RateApp { state }) { true }?
+        }
+    }
+}
+
+// The body timeout is one second. Without `paced`, the first `early` bytes
+// of content arrive at time zero and the rest at late_ns. With it, every
+// read of `width` bytes takes late_ns. `size` is the length in hex.
+priv fn rate_case(path: str, chunked: bool, paced: bool, width: u64, total: u64, size: str, early: u64, late_ns: u64, served: bool) -> bool
+    needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let framing = if chunked { "Transfer-Encoding: chunked" } else { "Content-Length: $total" }
+    let start = if chunked { "$size\r\n" } else { "" }
+    let data = std.bytes.of_str("POST /$path HTTP/1.1\r\nHost: a\r\n$framing\r\n\r\n$start")
+    let from = data.len() + early
+    for _ in 0..total { data.push(97) }
+    if chunked { for c in std.bytes.of_str("\r\n0\r\n\r\n") { data.push(c) } }
+    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width, late_from: .Some(from), late_ns })
+    defer std.sync.Shared.release_mutex<Script>(state)
+    let server = wire.ServerProtocol.new(wire.ServerOptions { max_requests: 1, body_timeout_ms: 1000, allow_duplex: path == "duplex" })?
+    scope {
+        let serving = fork { serve_rate(server, state, paced) ?? () }
+        std.tasks.Task.join_ok(move serving)
+    }
+    let seen = std.sync.Shared.with_mutex<Script, str>(state, |mut s: Script| -> str {
+        let wanted = if served { if path == "buffer" { "dispatched " } else { "end " } }
+            else if path == "buffer" { "" } else { "failed " }
+        let outcome: wire.ExchangeOutcome = if served { .Completed } else { .BodyTimeout }
+        if s.events.mode == wanted && s.events.outcomes.len() == 1 && s.events.outcomes[0] == outcome { return "" }
+        let events = s.events.mode.clone()
+        let ended = s.events.outcomes.len()
+        "'$events' and $ended outcomes"
+    })
+    if seen == "" { return true }
+    let kind = if paced { "paced" } else { "split" }
+    std.sys.Stdio.write_out("body rate: /$path chunked=$chunked $kind width=$width total=$total early=$early at=$late_ns expected served=$served, saw $seen\n")?
+    false
+}
+
+priv fn body_rates() -> u8 needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let second: u64 = 1000000000
+    let count: u64 = 0
+    let ok = true
+    for path in ["buffer", "read", "drain"] {
+        for chunked in [false, true] {
+            // One byte a second gains nothing. Four bytes take 1.2 s.
+            ok = rate_case(path, chunked, true, 1, 8, "8", 0, 300000000, false)? && ok
+            // 64 KiB earns exactly one second. The rest is served one tick
+            // before the moved deadline and refused on it.
+            ok = rate_case(path, chunked, false, 1, 65540, "10004", 65536, 2 * second - 1, true)? && ok
+            ok = rate_case(path, chunked, false, 1, 65540, "10004", 65536, 2 * second, false)? && ok
+            // One byte short earns nothing, whatever length was declared.
+            ok = rate_case(path, chunked, false, 1, 65540, "10004", 65535, second - 1, true)? && ok
+            ok = rate_case(path, chunked, false, 1, 65540, "10004", 65535, second, false)? && ok
+            // The 64 KiB itself must arrive before the first deadline.
+            ok = rate_case(path, chunked, false, 1, 131072, "20000", 1, second, false)? && ok
+            ok = rate_case(path, chunked, false, 1, 131076, "20004", 131072, 3 * second - 1, true)? && ok
+            ok = rate_case(path, chunked, false, 1, 131076, "20004", 131072, 3 * second, false)? && ok
+            // 256 KiB at 80 KiB a second takes 3.2 s and is served. At
+            // 63 KiB a second the first 64 KiB is late by 40 ms.
+            ok = rate_case(path, chunked, true, 8192, 262144, "40000", 0, 100000000, true)? && ok
+            ok = rate_case(path, chunked, true, 8192, 262144, "40000", 0, 130000000, false)? && ok
+            count += 10
+        }
+    }
+    // A duplex reply keeps the deadline the upload had earned when the reply
+    // started, 2 s here. The 64 KiB that arrives after that earns nothing.
+    for chunked in [false, true] {
+        ok = rate_case("duplex", chunked, false, 1, 131076, "20004", 131072, 2 * second - 1, true)? && ok
+        ok = rate_case("duplex", chunked, false, 1, 131076, "20004", 131072, 2 * second, false)? && ok
+        count += 2
+    }
+    if !ok { return 1 }
+    std.sys.Stdio.write_out("$count body rate schedules passed\n")?
+    0
+}

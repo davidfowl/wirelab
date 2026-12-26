@@ -82,16 +82,32 @@ Several published bugs came from a server reading a value more generously than i
 | `Content-Length: 1 0`, `1<tab>0`, `+5`, `0x5`, `5, 6` | 400, close | Node once read `1 0` as 10 (CVE-2018-7159). Only digits count. |
 | `Content-Length: 5,5`, or `Content-Length: 5` on two lines | 400, close | [RFC 9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110#section-8.6) lets a recipient accept equal lengths. nginx and Go refuse any repeat, and so do we. One value has one reader. A single `05` is still 5. |
 | `Authorization` or `Proxy-Authorization` twice | 400, close | Two sets of credentials let two readers pick different ones. nginx refuses this too. |
+| One such field holding two credentials, as in `Basic YTpi, Basic YTpj` | 400, close | [RFC 9110 §5.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.3) lets a recipient on the way join repeated lines with a comma, so the rule above may never see them. After a comma outside quotes, only a `name=value` parameter may follow. We do not enforce the rest of the [RFC 9110 §11.4](https://www.rfc-editor.org/rfc/rfc9110#section-11.4) grammar, because AWS Signature Version 4 sends values it forbids. |
 | A space or tab after `Content-Length: 5` or `Transfer-Encoding: chunked` | Accepted | Optional white space around a value is not part of it (CVE-2019-15606). |
 | A vertical tab after `chunked`, a space before the colon, `chunked` together with a length | 400, close | Each lets two servers disagree about the body. |
 | A second `Transfer-Encoding` line, whatever it holds | 400, close | Go and nginx take one line. Codings spread over lines are a way to show two servers two framings. |
 | A chunk extension in a request, such as `5;a=b`, also when well formed | 400, close | [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) says to ignore an unknown extension. Kestrel skipped them carelessly once (CVE-2025-55315) and now [refuses them all](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L345-L362) unless a switch is set. No client we know sends one, and we have no old clients to keep working. Our own clients still read them in a response ([EXTENSIONS.md](EXTENSIONS.md)). |
-| `Transfer-Encoding: chunked,` or `,chunked`, or an extra empty `Transfer-Encoding:` line | 400, close | [RFC 9110 §5.6.1](https://www.rfc-editor.org/rfc/rfc9110#section-5.6.1) lets a recipient skip empty list elements, and we did until the [differential fuzzer](../tests/fuzz/differential.py) showed it. A neighbor that does not skip them sees an unknown coding and may fall back to the length. [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer.go#L634-L646), [nginx](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L2057-L2059) and [h11](https://github.com/python-hyper/h11/blob/db194cfc436a6f803cc5f0640029f5453d025f0e/h11/_headers.py#L190-L200) take only the one word. |
+| `Transfer-Encoding: chunked,` or `,chunked`, or an extra empty `Transfer-Encoding:` line | 400, close | [RFC 9110 §5.6.1](https://www.rfc-editor.org/rfc/rfc9110#section-5.6.1) lets a recipient skip empty list elements, and we did until December 2026. A neighbor that does not skip them sees an unknown coding and may fall back to the length. [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer.go#L634-L646) and [nginx](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L2057-L2059) take only the one word. |
 | NUL, a lone CR or any other control byte except a tab, in a field value | 400, close | [RFC 9110 §5.5](https://www.rfc-editor.org/rfc/rfc9110#section-5.5) requires this or a space for CR, LF and NUL. It lets a recipient keep the others in a safe context. We cannot know the context, so we refuse them. |
 | A chunk size above the body limit, including one too long for 64 bits | 413, close | A size that wraps to a small number hides the rest of the stream (CVE-2013-2028, CVE-2015-3183). Leading zeros are accepted within the 8 KiB line. |
 | A space after a chunk size, or a negative size | 400, close | |
 | One empty line (CRLF) before a request line | Skipped | See below. |
 | Two or more empty lines, or a bare LF, before a request line | 400, close | See below. |
+
+### The same rule for responses
+
+Our three clients read `Content-Length` and `Transfer-Encoding` in a response as strictly as our servers read them in a request. They used to take the lenient reading. Since December 2026 each of these ends the exchange with an error, and the connection is not used again. All three close it.
+
+| Field lines in a response | Answer |
+|---|---|
+| `Transfer-Encoding: chunked,` or `,chunked` | Refused |
+| Two `Transfer-Encoding` lines, whatever they hold | Refused |
+| `Content-Length: 1, 1` | Refused |
+| Two `Content-Length` lines, also with equal values such as `1` and `01` | Refused |
+
+[RFC 9110 §5.6.1](https://www.rfc-editor.org/rfc/rfc9110#section-5.6.1.2) says a recipient must skip a few empty list elements, so refusing one is an exception we make on purpose. [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) lets a recipient use one of several equal lengths, or refuse them. Where a value can be read in two ways, two programs on one connection can disagree about where a body ends. We have no old servers to keep working, so we take the strict reading. The cost is that a sloppy but harmless server is refused.
+
+The rule also holds for a reply to HEAD and for a 304, which have no body. A single `01` is still 1, and white space around a value is still not part of it. Our clients still read [chunk extensions](EXTENSIONS.md) in a response. The [client test](../tests/library/client_framing.py) sends every row to all three.
 
 ### Why skip exactly one empty line before a request?
 

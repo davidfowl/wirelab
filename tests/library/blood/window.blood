@@ -4,12 +4,16 @@ namespace checks
 // descriptor, buffering, framing, publication and decision to allow a send.
 priv struct Script {
     input: Vec<u8>,
+    // Offer nothing to read while no byte has been sent past this count.
+    quiet_at: Option<u64> = .None,
     events: SwitchEvents = SwitchEvents {},
     width: u64,
     fetched: u64 = 0,
     sent: u64 = 0,
     write_width: u64 = 0,
     write_cut: Option<u64> = .None,
+    // Accept this many bytes, then hold the send result until cancellation.
+    cancel_send: Option<u64> = .None,
     // Report the cut as a kernel timeout, before any deadline of ours.
     host_timeout: bool = false,
     // Reads past this offset finish late, or wait until the task is cancelled.
@@ -49,6 +53,8 @@ priv fn write_room(s: Script, length: u64) -> u64 {
 
 priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>): std.sys.Net {
     fn recv_upto(_fd: std.os.Fd, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { std.sys.IoError } {
+        let quiet = std.sync.Shared.with_mutex<Script, bool>(state, |mut s: Script| -> bool { s.quiet_at is .Some(sent) && sent == s.sent })
+        if quiet { fail std.sys.io_of(std.os.EAGAIN, "scripted read") }
         let n = std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
             let left = s.input.len() - s.fetched
             let count = if left < s.width { left } else { s.width }
@@ -79,8 +85,19 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
             s.sent += n
             s.writes.push_bytes(head[0..prefix])
             s.writes.push_bytes(body[0..n-prefix])
+            if s.cancel_send is .Some(stop) && s.sent == stop { s.cancelling = true }
             n
         })
+        if cancelling(state) {
+            let idle = std.sync.WaitFlag.new()
+            while !std.tasks.scope_cancelled() { let _ = idle.wait_cancel(.Some(1000000)) }
+            // Cleanup can read with cancellation masked. Consume this
+            // one-shot hold before returning the accepted byte count.
+            std.sync.Shared.with_mutex<Script, ()>(state, |mut s: Script| {
+                s.cancelling = false
+                s.cancel_send = .None
+            })
+        }
         if count == 0 && timed_out(state) { fail std.sys.io_of(std.os.ETIMEDOUT, "scripted write") }
         count
     }
@@ -186,6 +203,9 @@ priv fn window_row(row: str, download: bool) needs { std.sys.Stdio, std.sys.Cloc
         let before = sent_bytes(state)
         if before == 0 { fail unused() }
         let ready = wire.ClientConnection.can_send(client)
+        // The connection closes itself when it may not send again. The deferred close must not repeat it.
+        let closed = std.sync.Shared.with_mutex<Script, bool>(state, |mut s: Script| -> bool { s.closed })
+        if closed == ready { fail unused() }
         if !ready {
             let next = wire.ClientRequest { method: "GET", target: "/2" }
             if wire.ClientConnection.send(mut client, next)? is .Some(_) || wire.ClientConnection.can_send(client) || sent_bytes(state) != before { fail unused() }

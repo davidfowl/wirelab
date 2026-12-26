@@ -1,0 +1,1404 @@
+{
+  "settings": {
+    "client": 2,
+    "other": 4,
+    "python": "3.12.14",
+    "builds": {
+      "Example.dll": "c9fea4a0f432e20a81999dbd80058ca97747064690788fa4469241cd75284456",
+      "Http11.dll": "056fd038d0fbdd13c3d6ad451d68af8715d0156051f4bbd6170c2df42366a233",
+      "Meter.dll": "9a72d708067de3135d3a07e7cc5172e25d9d8894893c47f0a664ece92e47103f",
+      "idle_slots.py": "57e3cba4fb0d67adf77b2ec6d06156f2ce8b9783ed784360574e41f2a1112386",
+      "event_loop.py": "73e8bd371bf354438bdc26de12efd17029bef8ab319b5b9cb52fba548f3b986a"
+    },
+    "drain_ms": 1000
+  },
+  "launches": [
+    {
+      "replies": 5243,
+      "failed": 1,
+      "unattempted": 4,
+      "waiter_ms": 1015.804,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.194,
+        "99": 149.672,
+        "100": 172.459
+      },
+      "pauses_at_least_100ms": 119,
+      "sleep_overshoot_ms": {
+        "50": 0.19,
+        "99": 119.534,
+        "100": 142.447
+      },
+      "reply_ms": {
+        "50": 0.371,
+        "99": 12.418,
+        "100": 148.031
+      },
+      "client_cpu_ns": 727665674,
+      "exception": true,
+      "misses": [
+        {
+          "index": 3,
+          "number": 36,
+          "failed": 21778011610852,
+          "error": "EOF",
+          "pause_ns": 30108743,
+          "since_send_ns": 178139623,
+          "observation": "after send shutdown",
+          "before_verify_ns": 147597238,
+          "after_verify_ns": 20558438,
+          "ticks": 162,
+          "decision_before_send": true,
+          "lower_ns": 68891258,
+          "worker": {
+            "mode": "busy",
+            "index": 3,
+            "number": 36,
+            "port": 37472,
+            "slot": 4,
+            "mark": 21777833610455,
+            "stamp": 21777833,
+            "poll": 21777995534052,
+            "scan": 21777995,
+            "candidate": 21778001766131,
+            "decision": "retire",
+            "observed": 21777833,
+            "decision_ns": 21778001858020,
+            "send": 21777833176813,
+            "read": 21777833585777,
+            "resume": 21777833590084,
+            "respond": 21777833594821,
+            "replied": 21777833605066,
+            "received": 21777981207693,
+            "follow": 21778011316436,
+            "close": 21778006586522,
+            "release": 21778012611508,
+            "waiter_accept": 21778012862408,
+            "sent": 21778011469408,
+            "read_cancel": 21778004618541,
+            "shutdown": 21778004922431,
+            "eof": 21778011610852
+          }
+        }
+      ],
+      "pressure": {
+        "poll_ns": 21777061202779,
+        "accept_ns": 21778012862408,
+        "slot": 4,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1010.640423,
+      "poll_to_accept_ms": 951.659629,
+      "accept_to_reply_ms": 5.163741,
+      "name": "1-ordinary-threads",
+      "driver": "tests.library.idle_slots",
+      "split": false,
+      "server": {
+        "start_ns": 21776670068966,
+        "end_ns": 21778202354275,
+        "cpu_ns": 592283000,
+        "allocated_bytes": 9218008,
+        "rss_bytes": 47038464,
+        "peak_rss_bytes": 47038464,
+        "workers_start_ns": 21776668778571,
+        "workers_end_ns": 21778203743164,
+        "process_wait_ns": 306662950,
+        "threads_lost": 0,
+        "workers": 2,
+        "workers_lost": 0,
+        "worker_wait_ns": 155549312,
+        "max_worker_wait_ns": 98427403,
+        "pool_probes": 57,
+        "pool_max_ns": 68843412,
+        "pool_total_ns": 109010251,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 1,
+      "waiter_offset_ns": 224726444,
+      "launch_spread_ns": 23748149,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 924,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 119
+      }
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1110.914,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.804,
+        "99": 40.529,
+        "100": 42.088
+      },
+      "pauses_at_least_100ms": 0,
+      "sleep_overshoot_ms": {
+        "50": 0.793,
+        "99": 10.445,
+        "100": 12.082
+      },
+      "reply_ms": {
+        "50": 1.028,
+        "99": 7.913,
+        "100": 15.631
+      },
+      "client_cpu_ns": 621906420,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21778726094561,
+        "accept_ns": 21779765607905,
+        "slot": 34,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1108.872772,
+      "poll_to_accept_ms": 1039.513344,
+      "accept_to_reply_ms": 2.041311,
+      "name": "1-ordinary-loop",
+      "driver": "tests.server.admission.drivers.event_loop",
+      "split": false,
+      "server": {
+        "start_ns": 21778338242995,
+        "end_ns": 21779792475689,
+        "cpu_ns": 444031000,
+        "allocated_bytes": 9218008,
+        "rss_bytes": 46895104,
+        "peak_rss_bytes": 46895104,
+        "workers_start_ns": 21778337433734,
+        "workers_end_ns": 21779793398197,
+        "process_wait_ns": 281205321,
+        "threads_lost": 0,
+        "workers": 2,
+        "workers_lost": 0,
+        "worker_wait_ns": 130558834,
+        "max_worker_wait_ns": 67092529,
+        "pool_probes": 54,
+        "pool_max_ns": 65351242,
+        "pool_total_ns": 85974537,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 201429754,
+      "launch_spread_ns": 3443747,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 792,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 0
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1672.745,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 31.928,
+        "99": 223.617,
+        "100": 274.98
+      },
+      "pauses_at_least_100ms": 246,
+      "sleep_overshoot_ms": {
+        "50": 1.837,
+        "99": 191.296,
+        "100": 232.736
+      },
+      "reply_ms": {
+        "50": 1.995,
+        "99": 110.175,
+        "100": 238.873
+      },
+      "client_cpu_ns": 1715445776,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21780647198413,
+        "accept_ns": 21782205952446,
+        "slot": 1,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1648.804423,
+      "poll_to_accept_ms": 1558.754033,
+      "accept_to_reply_ms": 23.940212,
+      "name": "1-active-threads",
+      "driver": "tests.library.idle_slots",
+      "split": true,
+      "server": {
+        "start_ns": 21779924064653,
+        "end_ns": 21782526974659,
+        "cpu_ns": 1404027000,
+        "allocated_bytes": 8654992,
+        "rss_bytes": 46821376,
+        "peak_rss_bytes": 46821376,
+        "workers_start_ns": 21779922358608,
+        "workers_end_ns": 21782527873686,
+        "process_wait_ns": 1449706511,
+        "threads_lost": 0,
+        "workers": 3,
+        "workers_lost": 0,
+        "worker_wait_ns": 848802438,
+        "max_worker_wait_ns": 395057084,
+        "pool_probes": 84,
+        "pool_max_ns": 137736864,
+        "pool_total_ns": 495991847,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 7,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 472124103,
+      "launch_spread_ns": 130278884,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 349,
+      "overlap": {
+        "before": 39,
+        "after": 0,
+        "partial": 77,
+        "at_least_100ms": 130
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1459.993,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 31.275,
+        "99": 121.064,
+        "100": 128.602
+      },
+      "pauses_at_least_100ms": 98,
+      "sleep_overshoot_ms": {
+        "50": 1.262,
+        "99": 91.053,
+        "100": 98.594
+      },
+      "reply_ms": {
+        "50": 2.637,
+        "99": 76.449,
+        "100": 97.644
+      },
+      "client_cpu_ns": 1153629803,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21783105900709,
+        "accept_ns": 21784463440561,
+        "slot": 54,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1457.706174,
+      "poll_to_accept_ms": 1357.539852,
+      "accept_to_reply_ms": 2.286491,
+      "name": "1-active-loop",
+      "driver": "tests.server.admission.drivers.event_loop",
+      "split": true,
+      "server": {
+        "start_ns": 21782656530457,
+        "end_ns": 21784581375342,
+        "cpu_ns": 958287000,
+        "allocated_bytes": 8656824,
+        "rss_bytes": 46501888,
+        "peak_rss_bytes": 46501888,
+        "workers_start_ns": 21782655251141,
+        "workers_end_ns": 21784605193833,
+        "process_wait_ns": 907110219,
+        "threads_lost": 0,
+        "workers": 4,
+        "workers_lost": 0,
+        "worker_wait_ns": 573993071,
+        "max_worker_wait_ns": 214283801,
+        "pool_probes": 69,
+        "pool_max_ns": 57673462,
+        "pool_total_ns": 275297665,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 215135972,
+      "launch_spread_ns": 2426522,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 396,
+      "overlap": {
+        "before": 86,
+        "after": 0,
+        "partial": 12,
+        "at_least_100ms": 0
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1266.528,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.989,
+        "99": 131.314,
+        "100": 132.242
+      },
+      "pauses_at_least_100ms": 128,
+      "sleep_overshoot_ms": {
+        "50": 0.954,
+        "99": 101.268,
+        "100": 102.233
+      },
+      "reply_ms": {
+        "50": 1.357,
+        "99": 23.016,
+        "100": 31.236
+      },
+      "client_cpu_ns": 831951629,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21785242894604,
+        "accept_ns": 21786446139443,
+        "slot": 44,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1266.010334,
+      "poll_to_accept_ms": 1203.244839,
+      "accept_to_reply_ms": 0.518041,
+      "name": "2-active-loop",
+      "driver": "tests.server.admission.drivers.event_loop",
+      "split": true,
+      "server": {
+        "start_ns": 21784776614060,
+        "end_ns": 21786485349641,
+        "cpu_ns": 644013000,
+        "allocated_bytes": 8654952,
+        "rss_bytes": 47083520,
+        "peak_rss_bytes": 47083520,
+        "workers_start_ns": 21784759359855,
+        "workers_end_ns": 21786486324816,
+        "process_wait_ns": 489931218,
+        "threads_lost": 0,
+        "workers": 3,
+        "workers_lost": 0,
+        "worker_wait_ns": 278298556,
+        "max_worker_wait_ns": 157270764,
+        "pool_probes": 60,
+        "pool_max_ns": 124105925,
+        "pool_total_ns": 207316157,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 200799600,
+      "launch_spread_ns": 4271786,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 774,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 128
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1013.077,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.187,
+        "99": 101.619,
+        "100": 125.711
+      },
+      "pauses_at_least_100ms": 53,
+      "sleep_overshoot_ms": {
+        "50": 0.181,
+        "99": 70.39,
+        "100": 95.71
+      },
+      "reply_ms": {
+        "50": 0.419,
+        "99": 9.22,
+        "100": 93.338
+      },
+      "client_cpu_ns": 859651002,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21787154347611,
+        "accept_ns": 21788129137416,
+        "slot": 10,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1009.305015,
+      "poll_to_accept_ms": 974.789805,
+      "accept_to_reply_ms": 3.771691,
+      "name": "2-active-threads",
+      "driver": "tests.library.idle_slots",
+      "split": true,
+      "server": {
+        "start_ns": 21786618628342,
+        "end_ns": 21788273334656,
+        "cpu_ns": 711476000,
+        "allocated_bytes": 8658840,
+        "rss_bytes": 46166016,
+        "peak_rss_bytes": 46166016,
+        "workers_start_ns": 21786617911784,
+        "workers_end_ns": 21788274093076,
+        "process_wait_ns": 326466526,
+        "threads_lost": 0,
+        "workers": 2,
+        "workers_lost": 0,
+        "worker_wait_ns": 160620826,
+        "max_worker_wait_ns": 100623956,
+        "pool_probes": 61,
+        "pool_max_ns": 110659231,
+        "pool_total_ns": 145938648,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 316045925,
+      "launch_spread_ns": 113927953,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 1122,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 53
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1221.74,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.932,
+        "99": 86.738,
+        "100": 89.882
+      },
+      "pauses_at_least_100ms": 0,
+      "sleep_overshoot_ms": {
+        "50": 0.925,
+        "99": 56.719,
+        "100": 59.869
+      },
+      "reply_ms": {
+        "50": 1.459,
+        "99": 20.657,
+        "100": 63.438
+      },
+      "client_cpu_ns": 704966505,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21788917594384,
+        "accept_ns": 21790049723537,
+        "slot": 46,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1219.532709,
+      "poll_to_accept_ms": 1132.129153,
+      "accept_to_reply_ms": 2.207273,
+      "name": "2-ordinary-loop",
+      "driver": "tests.server.admission.drivers.event_loop",
+      "split": false,
+      "server": {
+        "start_ns": 21788397174356,
+        "end_ns": 21790098751371,
+        "cpu_ns": 582214000,
+        "allocated_bytes": 9207368,
+        "rss_bytes": 46809088,
+        "peak_rss_bytes": 46809088,
+        "workers_start_ns": 21788395262819,
+        "workers_end_ns": 21790099635216,
+        "process_wait_ns": 296825331,
+        "threads_lost": 0,
+        "workers": 2,
+        "workers_lost": 0,
+        "worker_wait_ns": 128598457,
+        "max_worker_wait_ns": 76833196,
+        "pool_probes": 60,
+        "pool_max_ns": 155977220,
+        "pool_total_ns": 219052722,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 201669203,
+      "launch_spread_ns": 2633177,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 819,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 0
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1021.876,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.243,
+        "99": 39.502,
+        "100": 48.816
+      },
+      "pauses_at_least_100ms": 0,
+      "sleep_overshoot_ms": {
+        "50": 0.233,
+        "99": 9.397,
+        "100": 18.816
+      },
+      "reply_ms": {
+        "50": 0.527,
+        "99": 10.095,
+        "100": 21.734
+      },
+      "client_cpu_ns": 695097802,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21790726646235,
+        "accept_ns": 21791654265720,
+        "slot": 1,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1021.524531,
+      "poll_to_accept_ms": 927.619485,
+      "accept_to_reply_ms": 0.351025,
+      "name": "2-ordinary-threads",
+      "driver": "tests.library.idle_slots",
+      "split": false,
+      "server": {
+        "start_ns": 21790228422524,
+        "end_ns": 21791740570542,
+        "cpu_ns": 578337000,
+        "allocated_bytes": 9221536,
+        "rss_bytes": 46747648,
+        "peak_rss_bytes": 46747648,
+        "workers_start_ns": 21790226559219,
+        "workers_end_ns": 21791741152016,
+        "process_wait_ns": 376443750,
+        "threads_lost": 0,
+        "workers": 2,
+        "workers_lost": 1,
+        "worker_wait_ns": 162330771,
+        "max_worker_wait_ns": 89543861,
+        "pool_probes": 57,
+        "pool_max_ns": 74752691,
+        "pool_total_ns": 77102999,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 1,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 235562966,
+      "launch_spread_ns": 29366991,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 843,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 0
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1093.342,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.754,
+        "99": 40.641,
+        "100": 42.204
+      },
+      "pauses_at_least_100ms": 0,
+      "sleep_overshoot_ms": {
+        "50": 0.741,
+        "99": 10.627,
+        "100": 12.196
+      },
+      "reply_ms": {
+        "50": 0.954,
+        "99": 8.64,
+        "100": 12.996
+      },
+      "client_cpu_ns": 774761771,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21792765676364,
+        "accept_ns": 21793797658160,
+        "slot": 5,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1092.997522,
+      "poll_to_accept_ms": 1031.981796,
+      "accept_to_reply_ms": 0.344551,
+      "name": "3-ordinary-loop",
+      "driver": "tests.server.admission.drivers.event_loop",
+      "split": false,
+      "server": {
+        "start_ns": 21792055698807,
+        "end_ns": 21793839558049,
+        "cpu_ns": 773907000,
+        "allocated_bytes": 9212368,
+        "rss_bytes": 47386624,
+        "peak_rss_bytes": 47386624,
+        "workers_start_ns": 21792052618901,
+        "workers_end_ns": 21793840332009,
+        "process_wait_ns": 482465642,
+        "threads_lost": 0,
+        "workers": 2,
+        "workers_lost": 0,
+        "worker_wait_ns": 248959666,
+        "max_worker_wait_ns": 162858942,
+        "pool_probes": 56,
+        "pool_max_ns": 254323966,
+        "pool_total_ns": 259351305,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 202457034,
+      "launch_spread_ns": 3252496,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 853,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 0
+      },
+      "exception": false
+    },
+    {
+      "replies": 5191,
+      "failed": 2,
+      "unattempted": 55,
+      "waiter_ms": 458.027,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.138,
+        "99": 200.6,
+        "100": 222.304
+      },
+      "pauses_at_least_100ms": 114,
+      "sleep_overshoot_ms": {
+        "50": 0.137,
+        "99": 169.51,
+        "100": 192.304
+      },
+      "reply_ms": {
+        "50": 0.288,
+        "99": 69.561,
+        "100": 193.228
+      },
+      "client_cpu_ns": 943521723,
+      "exception": true,
+      "misses": [
+        {
+          "index": 10,
+          "number": 13,
+          "failed": 21794730239555,
+          "error": "EOF",
+          "pause_ns": 124576108,
+          "since_send_ns": 266160874,
+          "observation": "after retirement decision",
+          "before_verify_ns": 302272,
+          "after_verify_ns": 112237063,
+          "ticks": 111,
+          "decision_before_send": true,
+          "lower_ns": 0,
+          "worker": {
+            "mode": "busy",
+            "index": 10,
+            "number": 13,
+            "port": 48784,
+            "slot": 11,
+            "mark": 21794591384150,
+            "stamp": 21794591,
+            "poll": 21794702490630,
+            "scan": 21794702,
+            "candidate": 21794703923485,
+            "decision": "retire",
+            "observed": 21794591,
+            "decision_ns": 21794703930135,
+            "send": 21794450101656,
+            "read": 21794591332932,
+            "resume": 21794591334865,
+            "respond": 21794591352071,
+            "replied": 21794591381976,
+            "received": 21794591686422,
+            "follow": 21794716262530,
+            "close": 21794729545992,
+            "release": 21794778141210,
+            "waiter_accept": 21794779912257,
+            "sent": 21794716412116,
+            "read_cancel": 21794712812280,
+            "shutdown": 21794721481292,
+            "eof": 21794730239555
+          }
+        },
+        {
+          "index": 72,
+          "number": 12,
+          "failed": 21794769822262,
+          "error": "EOF",
+          "pause_ns": 138921139,
+          "since_send_ns": 202662009,
+          "observation": "after receive shutdown",
+          "before_verify_ns": 151855,
+          "after_verify_ns": 121060619,
+          "ticks": 111,
+          "decision_before_send": true,
+          "lower_ns": 0,
+          "worker": {
+            "mode": "busy",
+            "index": 72,
+            "number": 12,
+            "port": 49374,
+            "slot": 73,
+            "mark": 21794591991127,
+            "stamp": 21794591,
+            "poll": 21794702490630,
+            "scan": 21794702,
+            "candidate": 21794713203601,
+            "decision": "retire",
+            "observed": 21794591,
+            "decision_ns": 21794713206716,
+            "send": 21794528402112,
+            "read": 21794591944366,
+            "resume": 21794591946640,
+            "respond": 21794591955914,
+            "replied": 21794591987622,
+            "received": 21794592142982,
+            "follow": 21794731064121,
+            "close": 21794769536555,
+            "release": 21794790407750,
+            "waiter_accept": 21794779912257,
+            "sent": 21794731076881,
+            "read_cancel": 21794713544737,
+            "shutdown": 21794721354901,
+            "eof": 21794769822262
+          }
+        }
+      ],
+      "pressure": {
+        "poll_ns": 21794354683384,
+        "accept_ns": 21794779912257,
+        "slot": 11,
+        "slots": 128
+      },
+      "start_to_accept_ms": 453.32302,
+      "poll_to_accept_ms": 425.228873,
+      "accept_to_reply_ms": 4.703785,
+      "name": "3-ordinary-threads",
+      "driver": "tests.library.idle_slots",
+      "split": false,
+      "server": {
+        "start_ns": 21793960207062,
+        "end_ns": 21795717439437,
+        "cpu_ns": 876751000,
+        "allocated_bytes": 9161848,
+        "rss_bytes": 47194112,
+        "peak_rss_bytes": 47194112,
+        "workers_start_ns": 21793959483543,
+        "workers_end_ns": 21795718158174,
+        "process_wait_ns": 642608642,
+        "threads_lost": 0,
+        "workers": 3,
+        "workers_lost": 0,
+        "worker_wait_ns": 392061231,
+        "max_worker_wait_ns": 200137166,
+        "pool_probes": 60,
+        "pool_max_ns": 141348258,
+        "pool_total_ns": 335894297,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [
+        {
+          "index": 67,
+          "number": 10,
+          "port": 49314,
+          "slot": 68,
+          "stamp": 21794360,
+          "observed": 21794360,
+          "mark": 21794360510311,
+          "scan": 21794516,
+          "poll": 21794516949016,
+          "candidate": 21794575263675,
+          "decision_ns": 21794576234352,
+          "cancelled": 21794583805435,
+          "replied": 21794360508558,
+          "received": 21794360530626,
+          "follow": 21794571308793,
+          "read": 21794593592327,
+          "resume": 21794593594390,
+          "respond": 21794593607450,
+          "verified": 21794594285861,
+          "recheck": true,
+          "recheck_read": 21794593586498
+        }
+      ],
+      "retirements": 3,
+      "waiter_offset_ns": 257103154,
+      "launch_spread_ns": 56433065,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 994,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 114
+      }
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1200.149,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.885,
+        "99": 85.308,
+        "100": 92.602
+      },
+      "pauses_at_least_100ms": 0,
+      "sleep_overshoot_ms": {
+        "50": 0.881,
+        "99": 54.987,
+        "100": 62.593
+      },
+      "reply_ms": {
+        "50": 1.116,
+        "99": 40.212,
+        "100": 70.219
+      },
+      "client_cpu_ns": 649959636,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21796228433502,
+        "accept_ns": 21797349805657,
+        "slot": 76,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1199.734418,
+      "poll_to_accept_ms": 1121.372155,
+      "accept_to_reply_ms": 0.414812,
+      "name": "3-active-loop",
+      "driver": "tests.server.admission.drivers.event_loop",
+      "split": true,
+      "server": {
+        "start_ns": 21795841583537,
+        "end_ns": 21797411536433,
+        "cpu_ns": 538515000,
+        "allocated_bytes": 8661072,
+        "rss_bytes": 46260224,
+        "peak_rss_bytes": 46260224,
+        "workers_start_ns": 21795840704999,
+        "workers_end_ns": 21797412926103,
+        "process_wait_ns": 299103160,
+        "threads_lost": 0,
+        "workers": 2,
+        "workers_lost": 0,
+        "worker_wait_ns": 152185817,
+        "max_worker_wait_ns": 85708373,
+        "pool_probes": 57,
+        "pool_max_ns": 62452577,
+        "pool_total_ns": 158401905,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 202941983,
+      "launch_spread_ns": 3208689,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 896,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 0
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 998.511,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.265,
+        "99": 114.326,
+        "100": 141.383
+      },
+      "pauses_at_least_100ms": 94,
+      "sleep_overshoot_ms": {
+        "50": 0.255,
+        "99": 83.425,
+        "100": 111.382
+      },
+      "reply_ms": {
+        "50": 0.466,
+        "99": 18.041,
+        "100": 104.585
+      },
+      "client_cpu_ns": 1032731212,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21798396457821,
+        "accept_ns": 21799390994672,
+        "slot": 1,
+        "slots": 128
+      },
+      "start_to_accept_ms": 998.068239,
+      "poll_to_accept_ms": 994.536851,
+      "accept_to_reply_ms": 0.442755,
+      "name": "3-active-threads",
+      "driver": "tests.library.idle_slots",
+      "split": true,
+      "server": {
+        "start_ns": 21797656461840,
+        "end_ns": 21799578891334,
+        "cpu_ns": 926646000,
+        "allocated_bytes": 8658904,
+        "rss_bytes": 46612480,
+        "peak_rss_bytes": 46612480,
+        "workers_start_ns": 21797648780260,
+        "workers_end_ns": 21799579954892,
+        "process_wait_ns": 612910147,
+        "threads_lost": 0,
+        "workers": 2,
+        "workers_lost": 0,
+        "worker_wait_ns": 337207699,
+        "max_worker_wait_ns": 191827976,
+        "pool_probes": 65,
+        "pool_max_ns": 214351386,
+        "pool_total_ns": 279963874,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 363594687,
+      "launch_spread_ns": 160191538,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 1185,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 94
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1065.122,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.32,
+        "99": 63.218,
+        "100": 74.862
+      },
+      "pauses_at_least_100ms": 0,
+      "sleep_overshoot_ms": {
+        "50": 0.317,
+        "99": 32.936,
+        "100": 44.861
+      },
+      "reply_ms": {
+        "50": 0.644,
+        "99": 12.184,
+        "100": 50.716
+      },
+      "client_cpu_ns": 916322514,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21800085659804,
+        "accept_ns": 21801107207534,
+        "slot": 18,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1061.323544,
+      "poll_to_accept_ms": 1021.54773,
+      "accept_to_reply_ms": 3.798004,
+      "name": "4-active-threads",
+      "driver": "tests.library.idle_slots",
+      "split": true,
+      "server": {
+        "start_ns": 21799714932100,
+        "end_ns": 21801283564488,
+        "cpu_ns": 662580000,
+        "allocated_bytes": 8650864,
+        "rss_bytes": 46231552,
+        "peak_rss_bytes": 46231552,
+        "workers_start_ns": 21799709930781,
+        "workers_end_ns": 21801284947064,
+        "process_wait_ns": 518119894,
+        "threads_lost": 0,
+        "workers": 2,
+        "workers_lost": 0,
+        "worker_wait_ns": 272564357,
+        "max_worker_wait_ns": 147727243,
+        "pool_probes": 60,
+        "pool_max_ns": 45421647,
+        "pool_total_ns": 56175405,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 2,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 236685558,
+      "launch_spread_ns": 31227348,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 954,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 0
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1157.88,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.991,
+        "99": 36.456,
+        "100": 38.138
+      },
+      "pauses_at_least_100ms": 0,
+      "sleep_overshoot_ms": {
+        "50": 0.971,
+        "99": 6.432,
+        "100": 8.128
+      },
+      "reply_ms": {
+        "50": 1.467,
+        "99": 26.674,
+        "100": 27.528
+      },
+      "client_cpu_ns": 778040922,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21802205009233,
+        "accept_ns": 21803268309769,
+        "slot": 58,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1157.613149,
+      "poll_to_accept_ms": 1063.300536,
+      "accept_to_reply_ms": 0.266433,
+      "name": "4-active-loop",
+      "driver": "tests.server.admission.drivers.event_loop",
+      "split": true,
+      "server": {
+        "start_ns": 21801469727079,
+        "end_ns": 21803309149792,
+        "cpu_ns": 789615000,
+        "allocated_bytes": 8692528,
+        "rss_bytes": 46784512,
+        "peak_rss_bytes": 46784512,
+        "workers_start_ns": 21801466485823,
+        "workers_end_ns": 21803309997098,
+        "process_wait_ns": 924419373,
+        "threads_lost": 0,
+        "workers": 3,
+        "workers_lost": 0,
+        "worker_wait_ns": 363957806,
+        "max_worker_wait_ns": 205498683,
+        "pool_probes": 63,
+        "pool_max_ns": 187715119,
+        "pool_total_ns": 217981591,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 200925105,
+      "launch_spread_ns": 25977383,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 706,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 0
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1042.26,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.248,
+        "99": 66.812,
+        "100": 92.029
+      },
+      "pauses_at_least_100ms": 0,
+      "sleep_overshoot_ms": {
+        "50": 0.241,
+        "99": 35.565,
+        "100": 62.028
+      },
+      "reply_ms": {
+        "50": 0.543,
+        "99": 24.651,
+        "100": 79.488
+      },
+      "client_cpu_ns": 888926603,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21803899802750,
+        "accept_ns": 21804937291139,
+        "slot": 46,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1041.96919,
+      "poll_to_accept_ms": 1037.488389,
+      "accept_to_reply_ms": 0.290413,
+      "name": "4-ordinary-threads",
+      "driver": "tests.library.idle_slots",
+      "split": false,
+      "server": {
+        "start_ns": 21803464788345,
+        "end_ns": 21805073474201,
+        "cpu_ns": 747293000,
+        "allocated_bytes": 9251088,
+        "rss_bytes": 47067136,
+        "peak_rss_bytes": 47067136,
+        "workers_start_ns": 21803461591736,
+        "workers_end_ns": 21805074123469,
+        "process_wait_ns": 458181298,
+        "threads_lost": 0,
+        "workers": 3,
+        "workers_lost": 0,
+        "worker_wait_ns": 243629866,
+        "max_worker_wait_ns": 107570968,
+        "pool_probes": 62,
+        "pool_max_ns": 23210729,
+        "pool_total_ns": 52912101,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 286168979,
+      "launch_spread_ns": 31359501,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 1019,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 0
+      },
+      "exception": false
+    },
+    {
+      "replies": 5248,
+      "failed": 0,
+      "unattempted": 0,
+      "waiter_ms": 1243.906,
+      "waiter_error": null,
+      "pause_ms": {
+        "50": 30.835,
+        "99": 131.546,
+        "100": 136.919
+      },
+      "pauses_at_least_100ms": 70,
+      "sleep_overshoot_ms": {
+        "50": 0.825,
+        "99": 100.848,
+        "100": 106.912
+      },
+      "reply_ms": {
+        "50": 1.262,
+        "99": 38.428,
+        "100": 123.288
+      },
+      "client_cpu_ns": 848718135,
+      "misses": [],
+      "pressure": {
+        "poll_ns": 21805641538004,
+        "accept_ns": 21806801735940,
+        "slot": 16,
+        "slots": 128
+      },
+      "start_to_accept_ms": 1242.830802,
+      "poll_to_accept_ms": 1160.197936,
+      "accept_to_reply_ms": 1.074784,
+      "name": "4-ordinary-loop",
+      "driver": "tests.server.admission.drivers.event_loop",
+      "split": false,
+      "server": {
+        "start_ns": 21805214307516,
+        "end_ns": 21806839955600,
+        "cpu_ns": 672322000,
+        "allocated_bytes": 9206592,
+        "rss_bytes": 46804992,
+        "peak_rss_bytes": 46804992,
+        "workers_start_ns": 21805212117150,
+        "workers_end_ns": 21806840782244,
+        "process_wait_ns": 528557600,
+        "threads_lost": 0,
+        "workers": 2,
+        "workers_lost": 0,
+        "worker_wait_ns": 309332737,
+        "max_worker_wait_ns": 170251893,
+        "pool_probes": 57,
+        "pool_max_ns": 78521527,
+        "pool_total_ns": 162388083,
+        "pool_pending_ns": 0
+      },
+      "client_cpus": [
+        2
+      ],
+      "server_cpus": [
+        4
+      ],
+      "throttles": 0,
+      "survivors": [],
+      "retirements": 0,
+      "waiter_offset_ns": 201503908,
+      "launch_spread_ns": 2379165,
+      "started_by_waiter": 128,
+      "attempts_by_waiter": 807,
+      "overlap": {
+        "before": 0,
+        "after": 0,
+        "partial": 0,
+        "at_least_100ms": 70
+      },
+      "exception": false
+    }
+  ]
+}

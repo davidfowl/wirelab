@@ -82,7 +82,7 @@ priv fn server_handoff_ready(closing: bool, tunnel: bool, connect: bool, selecte
 
 priv fn prepare_switch(mut tx: std.bytes.Bytes, req: Incoming, res: Response, kind: ServerSwitch) -> bool needs { std.sys.Clock } {
     if !server_handoff_ready(req.close, kind is .Tunnel, req.connect, req.request.upgrade_protocol is .Some(_)) { return false }
-    if res.body.len() != 0 || res.stream is .Some(_) || res.trailers.len() != 0 { return false }
+    if res.body.len() != 0 || res.text.len != 0 || res.stream is .Some(_) || res.trailers.len() != 0 { return false }
     match kind {
         .Tunnel => {
             if res.status != 200 || res.headers.len() > MAX_FIELDS - 1 { return false }

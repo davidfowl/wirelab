@@ -124,6 +124,9 @@ pub(super) fn wait_peer(socket: &TcpStream, left: Duration) -> io::Result<bool> 
     Err(error)
 }
 
+/// Whether a client is in the accept queue now. Never waits.
+pub(super) fn queued(listener: &TcpListener) -> bool { poll_read(listener.as_raw_fd(), 0) > 0 }
+
 impl GracefulServer {
     /// Take a dedicated duplicate of a supervisor's listening TCP socket.
     /// The host must keep it nonblocking for the lifetime of every generation.
@@ -273,13 +276,13 @@ impl Worker<'_> {
                         open
                     };
                     if admitted {
-                        let _ = server.drive(socket, buffer, handler, Some(self), Some(&shared.door.slot(self.index)));
+                        let _ = server.drive(socket, buffer, handler, Some(self), Some(&shared.door.slot(self.index, &server.listener)));
                         let mut state = shared.state.lock().unwrap();
                         state.retire(self.index);
                         shared.door.clear(self.index);
                     }
                     drop(lease);
-                    shared.door.leave();
+                    shared.door.leave(self.index);
                     if shared.accept_turn.is_some() {
                         let _state = shared.state.lock().unwrap();
                         shared.changed.notify_all();

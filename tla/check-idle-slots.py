@@ -10,7 +10,7 @@ def check(fault):
     with tempfile.TemporaryDirectory() as tmp:
         shutil.copy(root/'IdleSlots.tla',tmp)
         Path(tmp,'IdleSlots.cfg').write_text((root/'IdleSlots.cfg').read_text().replace('"none"',f'"{fault}"'))
-        p=subprocess.run(['java','-Xmx1g','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC','-workers','1','IdleSlots'],
+        p=subprocess.run(['java',f'-Djava.io.tmpdir={tmp}','-Xmx1g','-XX:+UseParallelGC','-cp',str(jar),'tlc2.TLC','-workers','1','IdleSlots'],
                          cwd=tmp,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=300)
     expect='No error has been found' if fault=='none' else 'Invariant OnePerClient is violated'
     if expect not in p.stdout or (p.returncode==0)!=(fault=='none'): raise ValueError(fault+'\n'+p.stdout[-2000:])

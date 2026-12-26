@@ -1,0 +1,460 @@
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [28.5, 43.9], "grace_ms": 998.722}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [25.8, 38.9], "grace_ms": 998.607}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [37.8, 71.1], "grace_ms": 1005.705}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [27.3, 40.9], "grace_ms": 1005.658}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [26.6, 40.3], "grace_ms": 1004.509}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [90.9, 132.2], "grace_ms": 1003.956}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [139.4, 185.2], "grace_ms": 1003.679}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [319.3, 413.8], "grace_ms": 1002.11}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [131.5, 203.5], "grace_ms": 1001.751}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [270.7, 380.1], "grace_ms": 1004.441}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [288.0, 434.2], "grace_ms": 1010.146}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [314.2, 482.3], "grace_ms": 1002.254}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [408.1, 551.3], "grace_ms": 999.818}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [396.2, 551.8], "grace_ms": 999.81}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [298.9, 471.4], "grace_ms": 1000.312}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [633.4, 836.5], "grace_ms": 998.569}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [499.8, 711.0], "grace_ms": 1002.502}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [499.5, 767.5], "grace_ms": 1008.054}
+{"cpus": 4, "builds": 16, "error": "readable peers did not finish during grace"}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [441.4, 566.9], "grace_ms": 1001.901}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [32.6, 49.8], "grace_ms": 1002.239}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [43.2, 58.3], "grace_ms": 1003.255}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [22.4, 39.3], "grace_ms": 1001.612}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [19.2, 28.2], "grace_ms": 1000.615}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [62.6, 98.6], "grace_ms": 1002.744}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [158.8, 211.9], "grace_ms": 1000.071}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [220.1, 305.3], "grace_ms": 1001.978}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [245.9, 347.3], "grace_ms": 1001.619}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [108.0, 188.8], "grace_ms": 1001.399}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [167.8, 223.5], "grace_ms": 1001.644}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [302.7, 455.4], "grace_ms": 1003.194}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [279.2, 347.8], "grace_ms": 998.626}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [295.7, 464.3], "grace_ms": 1002.433}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [391.8, 535.9], "grace_ms": 1000.694}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [369.9, 569.8], "grace_ms": 1005.254}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [611.2, 850.3], "grace_ms": 1001.605}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [545.3, 793.8], "grace_ms": 1000.613}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [446.6, 704.6], "grace_ms": 1001.056}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [500.3, 912.5], "grace_ms": 1006.084}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [385.9, 585.9], "grace_ms": 999.384}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [31.5, 46.5], "grace_ms": 1004.865}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [26.0, 37.5], "grace_ms": 1003.139}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [23.8, 35.4], "grace_ms": 1003.436}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [18.8, 27.5], "grace_ms": 997.119}
+{"cpus": 4, "builds": 0, "error": null, "reader_eof_ms": [16.6, 25.0], "grace_ms": 1002.371}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [360.3, 436.7], "grace_ms": 997.606}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [176.0, 237.6], "grace_ms": 999.957}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [224.0, 287.7], "grace_ms": 1002.536}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [186.6, 234.2], "grace_ms": 1003.546}
+{"cpus": 4, "builds": 4, "error": null, "reader_eof_ms": [296.7, 425.2], "grace_ms": 1000.658}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [255.8, 441.2], "grace_ms": 1000.626}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [323.7, 451.7], "grace_ms": 1001.158}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [310.5, 454.7], "grace_ms": 999.876}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [276.5, 391.8], "grace_ms": 1008.081}
+{"cpus": 4, "builds": 8, "error": null, "reader_eof_ms": [281.5, 345.9], "grace_ms": 1014.925}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [647.8, 871.8], "grace_ms": 1002.641}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [579.9, 775.9], "grace_ms": 1002.193}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [484.5, 749.7], "grace_ms": 1001.122}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [520.0, 794.9], "grace_ms": 1012.045}
+{"cpus": 4, "builds": 16, "error": null, "reader_eof_ms": [647.8, 968.7], "grace_ms": 1005.348}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [436.0, 593.6], "grace_ms": 999.759}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [352.7, 598.3], "grace_ms": 1005.043}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [279.5, 448.2], "grace_ms": 1006.0}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [656.8, 949.0], "grace_ms": 1014.447}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [509.5, 736.7], "grace_ms": 999.864}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [740.4, 974.4], "grace_ms": 1000.711}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [390.6, 596.4], "grace_ms": 1005.772}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [395.5, 659.1], "grace_ms": 1000.86}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [663.9, 976.1], "grace_ms": 1007.64}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [781.0, 988.9], "grace_ms": 1002.872}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [316.7, 528.4], "grace_ms": 1004.623}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [314.3, 424.3], "grace_ms": 1002.055}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [261.6, 363.9], "grace_ms": 1001.315}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [289.4, 412.8], "grace_ms": 1007.541}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [300.4, 404.9], "grace_ms": 1007.234}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [346.3, 468.7], "grace_ms": 1000.761}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [333.8, 456.5], "grace_ms": 1006.137}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [606.6, 802.6], "grace_ms": 999.293}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [659.2, 925.2], "grace_ms": 1007.953}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [394.4, 599.6], "grace_ms": 1001.07}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [401.3, 502.1], "grace_ms": 1002.405}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [275.8, 488.4], "grace_ms": 1001.121}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [508.3, 741.2], "grace_ms": 1003.26}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [479.0, 662.7], "grace_ms": 1006.597}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [456.6, 642.6], "grace_ms": 1002.339}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [494.4, 681.4], "grace_ms": 1005.535}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [653.5, 967.2], "grace_ms": 1005.413}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [528.7, 712.1], "grace_ms": 1000.233}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [604.4, 854.7], "grace_ms": 1003.113}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [547.8, 762.4], "grace_ms": 1001.918}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [330.1, 463.6], "grace_ms": 1010.609}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [252.9, 317.5], "grace_ms": 1003.945}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [298.5, 429.5], "grace_ms": 1001.398}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [240.6, 346.6], "grace_ms": 1003.845}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [262.9, 363.1], "grace_ms": 1001.598}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [459.4, 703.6], "grace_ms": 999.268}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [491.6, 807.5], "grace_ms": 1000.157}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [527.6, 707.5], "grace_ms": 1002.146}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [529.1, 757.2], "grace_ms": 998.131}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [573.6, 843.7], "grace_ms": 1004.413}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [335.3, 467.7], "grace_ms": 998.192}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [382.6, 550.0], "grace_ms": 999.973}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [339.8, 494.0], "grace_ms": 1003.733}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [558.6, 777.3], "grace_ms": 1004.891}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [312.3, 526.6], "grace_ms": 1005.479}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [712.7, 942.6], "grace_ms": 1001.327}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [635.8, 934.2], "grace_ms": 1001.578}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [455.9, 680.0], "grace_ms": 1003.442}
+{"cpus": 2, "builds": 12, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [572.7, 805.4], "grace_ms": 1001.037}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [308.2, 534.7], "grace_ms": 997.808}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [257.3, 333.3], "grace_ms": 1006.101}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [312.0, 471.9], "grace_ms": 1002.043}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [328.4, 474.0], "grace_ms": 999.06}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [311.7, 435.4], "grace_ms": 999.081}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [371.8, 511.9], "grace_ms": 1007.685}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [265.3, 390.6], "grace_ms": 997.699}
+{"cpus": 2, "builds": 12, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 12, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [683.5, 837.9], "grace_ms": 1000.91}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [269.6, 444.0], "grace_ms": 1001.116}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [455.1, 563.3], "grace_ms": 1002.759}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [303.9, 504.9], "grace_ms": 1006.854}
+{"cpus": 2, "builds": 8, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [460.2, 623.8], "grace_ms": 1000.054}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [533.1, 811.9], "grace_ms": 1002.698}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [522.8, 742.0], "grace_ms": 1007.286}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [548.7, 803.2], "grace_ms": 1005.161}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [594.5, 887.7], "grace_ms": 1004.917}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [573.6, 835.4], "grace_ms": 1003.986}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [407.6, 606.2], "grace_ms": 1003.08}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [199.9, 315.3], "grace_ms": 1000.866}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [319.9, 454.7], "grace_ms": 1003.916}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [334.9, 484.1], "grace_ms": 999.23}
+{"cpus": 2, "builds": 8, "error": null, "reader_eof_ms": [222.4, 311.8], "grace_ms": 1002.41}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [728.0, 959.6], "grace_ms": 999.727}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [509.2, 730.2], "grace_ms": 998.603}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [491.2, 688.5], "grace_ms": 1000.339}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [722.3, 982.5], "grace_ms": 1002.542}
+{"cpus": 2, "builds": 12, "error": null, "reader_eof_ms": [480.1, 712.2], "grace_ms": 998.162}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [446.2, 757.9], "grace_ms": 1010.881}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [337.6, 482.6], "grace_ms": 1004.904}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [238.3, 390.0], "grace_ms": 999.072}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [522.2, 727.2], "grace_ms": 1003.935}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 11436032", "observation": {"writer": 3, "received_bytes": 11436032, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 291.9, "resume_ms": 975.2, "eof_ms": 1447.0}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 9502720", "observation": {"writer": 3, "received_bytes": 9502720, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 252.8, "resume_ms": 1010.3, "eof_ms": 1369.7}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 8781824", "observation": {"writer": 3, "received_bytes": 8781824, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 226.0, "resume_ms": 958.0, "eof_ms": 1373.6}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 2539520", "observation": {"writer": 3, "received_bytes": 2539520, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 315.5, "resume_ms": 1233.2, "eof_ms": 1436.1}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 2539520", "observation": {"writer": 3, "received_bytes": 2539520, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 229.3, "resume_ms": 1270.9, "eof_ms": 1498.1}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 13369344", "observation": {"writer": 3, "received_bytes": 13369344, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 339.9, "resume_ms": 1172.3, "eof_ms": 1587.8}}
+{"cpus": 2, "builds": 16, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [458.9, 698.0], "grace_ms": 1006.438}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [448.3, 611.7], "grace_ms": 1000.047}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [499.3, 726.0], "grace_ms": 1002.419}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 16695296", "observation": {"writer": 3, "received_bytes": 16695296, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 246.2, "resume_ms": 794.6, "eof_ms": 1357.3}}
+{"cpus": 2, "builds": 22, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 15122432", "observation": {"writer": 3, "received_bytes": 15122432, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 314.0, "resume_ms": 1000.7, "eof_ms": 1359.8}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 9420800", "observation": {"writer": 3, "received_bytes": 9420800, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 207.6, "resume_ms": 928.2, "eof_ms": 1251.9}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 4194304", "observation": {"writer": 3, "received_bytes": 4194304, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 267.7, "resume_ms": 1122.3, "eof_ms": 1509.7}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 13320192", "observation": {"writer": 3, "received_bytes": 13320192, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 298.4, "resume_ms": 949.3, "eof_ms": 1388.3}}
+{"cpus": 2, "builds": 16, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [694.3, 910.4], "grace_ms": 997.534}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [428.9, 607.8], "grace_ms": 1011.744}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 9240576", "observation": {"writer": 3, "received_bytes": 9240576, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 343.7, "resume_ms": 1220.6, "eof_ms": 1631.4}}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 8568832", "observation": {"writer": 3, "received_bytes": 8568832, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 190.6, "resume_ms": 1036.6, "eof_ms": 1356.6}}
+{"cpus": 2, "builds": 22, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 22, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 13582336", "observation": {"writer": 3, "received_bytes": 13582336, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 213.9, "resume_ms": 988.4, "eof_ms": 1332.1}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 14204928", "observation": {"writer": 3, "received_bytes": 14204928, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 262.2, "resume_ms": 1030.6, "eof_ms": 1422.3}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 6684672", "observation": {"writer": 3, "received_bytes": 6684672, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 390.1, "resume_ms": 1283.3, "eof_ms": 1732.4}}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [391.0, 544.5], "grace_ms": 1005.132}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [365.3, 591.1], "grace_ms": 1005.751}
+{"cpus": 2, "builds": 16, "error": "host control expected b'written 3', got b'interrupted 1'", "row": {"verdict": {"error": "host control expected b'written 3', got b'interrupted 1'", "type": "WriterMismatch"}, "observation": {"writer": 3, "received_bytes": 16777216, "eof_ms": 1143.7, "grace_ms": 1000, "reports": [["interrupted 1", 1144.1], ["written 3", 1144.2], ["stopped TimedOut 0", 1397.5]]}}}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 15843328", "observation": {"writer": 3, "received_bytes": 15843328, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 364.4, "resume_ms": 1096.8, "eof_ms": 1504.3}}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 15876096", "observation": {"writer": 3, "received_bytes": 15876096, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 173.4, "resume_ms": 765.5, "eof_ms": 1210.9}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 9191424", "observation": {"writer": 3, "received_bytes": 9191424, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 336.9, "resume_ms": 1204.7, "eof_ms": 1415.9}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 10829824", "observation": {"writer": 3, "received_bytes": 10829824, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 235.9, "resume_ms": 1041.2, "eof_ms": 1354.0}}
+{"cpus": 2, "builds": 22, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 22, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 9912320", "observation": {"writer": 3, "received_bytes": 9912320, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 221.7, "resume_ms": 868.6, "eof_ms": 1296.1}}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [531.9, 768.8], "grace_ms": 1001.009}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [333.6, 510.6], "grace_ms": 1001.694}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [352.1, 493.3], "grace_ms": 1007.097}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 6717440", "observation": {"writer": 3, "received_bytes": 6717440, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 160.9, "resume_ms": 983.3, "eof_ms": 1295.8}}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 9846784", "observation": {"writer": 3, "received_bytes": 9846784, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 215.9, "resume_ms": 1053.1, "eof_ms": 1307.7}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 13287424", "observation": {"writer": 3, "received_bytes": 13287424, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 233.1, "resume_ms": 884.3, "eof_ms": 1321.9}}
+{"cpus": 2, "builds": 22, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 12009472", "observation": {"writer": 3, "received_bytes": 12009472, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 302.7, "resume_ms": 1068.5, "eof_ms": 1410.8}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 10829824", "observation": {"writer": 3, "received_bytes": 10829824, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 233.3, "resume_ms": 969.0, "eof_ms": 1374.3}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 2506752", "observation": {"writer": 3, "received_bytes": 2506752, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 396.7, "resume_ms": 1296.6, "eof_ms": 1502.3}}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [608.2, 809.4], "grace_ms": 1028.756}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [478.5, 714.3], "grace_ms": 1005.758}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [386.8, 565.5], "grace_ms": 999.625}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [452.0, 693.9], "grace_ms": 1004.258}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 6340608", "observation": {"writer": 3, "received_bytes": 6340608, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 375.3, "resume_ms": 1196.9, "eof_ms": 1483.9}}
+{"cpus": 2, "builds": 22, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 22, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 3391488", "observation": {"writer": 3, "received_bytes": 3391488, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 389.9, "resume_ms": 1306.0, "eof_ms": 1644.7}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 10076160", "observation": {"writer": 3, "received_bytes": 10076160, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 225.7, "resume_ms": 915.1, "eof_ms": 1423.0}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 7487488", "observation": {"writer": 3, "received_bytes": 7487488, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 286.0, "resume_ms": 1127.2, "eof_ms": 1522.8}}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [511.6, 772.4], "grace_ms": 1006.607}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [546.4, 711.7], "grace_ms": 1005.022}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [653.7, 954.8], "grace_ms": 1002.63}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 14270464", "observation": {"writer": 3, "received_bytes": 14270464, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 245.8, "resume_ms": 1018.3, "eof_ms": 1348.3}}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 14811136", "observation": {"writer": 3, "received_bytes": 14811136, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 207.7, "resume_ms": 829.3, "eof_ms": 1364.8}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 15777792", "observation": {"writer": 3, "received_bytes": 15777792, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 197.6, "resume_ms": 851.7, "eof_ms": 1294.9}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 10305536", "observation": {"writer": 3, "received_bytes": 10305536, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 168.8, "resume_ms": 934.3, "eof_ms": 1374.7}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 15335424", "observation": {"writer": 3, "received_bytes": 15335424, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 211.9, "resume_ms": 849.0, "eof_ms": 1296.5}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 11452416", "observation": {"writer": 3, "received_bytes": 11452416, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 277.9, "resume_ms": 1022.3, "eof_ms": 1480.0}}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 14188544", "observation": {"writer": 3, "received_bytes": 14188544, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 307.9, "resume_ms": 1019.9, "eof_ms": 1448.5}}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [327.4, 442.1], "grace_ms": 1001.231}
+{"cpus": 2, "builds": 16, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 16, "error": null, "reader_eof_ms": [671.3, 914.7], "grace_ms": 1007.604}
+{"cpus": 2, "builds": 16, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 16, "error": "graceful write length expected 16777216, got 10321920", "observation": {"writer": 3, "received_bytes": 10321920, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 262.9, "resume_ms": 1032.5, "eof_ms": 1387.6}}
+{"cpus": 2, "builds": 22, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 22, "error": "graceful write length expected 16777216, got 16089088", "observation": {"writer": 3, "received_bytes": 16089088, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 264.1, "resume_ms": 951.6, "eof_ms": 1407.1}}
+{"cpus": 2, "builds": 22, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 22, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 22, "error": null, "reader_eof_ms": [710.0, 954.9], "grace_ms": 1004.335}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [651.9, 904.0], "grace_ms": 997.395}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [697.7, 896.2], "grace_ms": 1010.112}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [576.2, 905.2], "grace_ms": 1006.671}
+{"cpus": 2, "builds": 14, "error": "graceful write length expected 16777216, got 10829824", "observation": {"writer": 3, "received_bytes": 10829824, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 191.0, "resume_ms": 1015.4, "eof_ms": 1368.0}}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [398.8, 601.4], "grace_ms": 1003.216}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [648.2, 878.6], "grace_ms": 1006.402}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [380.1, 570.8], "grace_ms": 1000.015}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [418.7, 580.1], "grace_ms": 1019.832}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [432.0, 785.1], "grace_ms": 999.339}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [563.8, 799.6], "grace_ms": 1004.479}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [481.0, 640.0], "grace_ms": 1003.305}
+{"cpus": 2, "builds": 18, "error": "host control expected b'written 3', got b'interrupted 1'", "grace_ms": 1001.92, "row": {"start": 9189931518301, "clock": {"frequency": 1000000000, "arm": 9190104097796, "armed": 9190104113209, "callback": 9191106018180}, "writers": [{"transport": 9191107106237, "sent": 0, "returning": 9191107106774, "cancelled": 1, "observed": 9191111445630, "written": 0, "printing": 9191111451074, "printed": 9191111671595}, {"transport": 9190454503185, "sent": 1, "returning": 9190454507983, "cancelled": 0, "observed": 9190566343042, "written": 1, "printing": 9190566348661, "printed": 9190566684058}, {"transport": 9191081337738, "sent": 1, "returning": 9191081339704, "cancelled": 0, "observed": 9191129414752, "written": 1, "printing": 9191129418522, "printed": 9191129466958}], "reads": {"2": {"resume": 9190116658077, "first": 9190117018420, "last": 9190449932915, "eof": 9190647816465, "bytes": 16777216}, "3": {"resume": 9190648235322, "first": 9190648451533, "last": 9191140784088, "eof": 9191208148375, "bytes": 16777216}}, "lines": [["draining", 9190116318463], ["written 2", 9190648229816], ["interrupted 1", 9191209014856], ["written 3", 9191209232216], ["stopped TimedOut 0", 9191380750809]], "verdict": {"error": "host control expected b'written 3', got b'interrupted 1'"}, "observation": {"writer": 3, "received_bytes": 16777216, "eof_ms": 1276.7, "grace_ms": 1000, "reports": [["interrupted 1", 1277.6], ["written 3", 1277.7], ["stopped TimedOut 0", 1449.2]]}}}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [584.8, 759.0], "grace_ms": 1006.389}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [381.5, 534.3], "grace_ms": 1002.995}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [483.7, 664.2], "grace_ms": 1002.975}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [537.5, 770.6], "grace_ms": 1003.523}
+{"cpus": 2, "builds": 14, "error": "graceful write length expected 16777216, got 9666560", "observation": {"writer": 3, "received_bytes": 9666560, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 288.8, "resume_ms": 1052.1, "eof_ms": 1465.2}}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [685.8, 930.4], "grace_ms": 1056.046}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 16138240", "observation": {"writer": 3, "received_bytes": 16138240, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 288.2, "resume_ms": 960.7, "eof_ms": 1324.7}}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [294.2, 419.5], "grace_ms": 1005.71}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [447.5, 661.7], "grace_ms": 1004.301}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [398.9, 584.2], "grace_ms": 1003.061}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [723.6, 987.0], "grace_ms": 1001.481}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 16662528", "observation": {"writer": 3, "received_bytes": 16662528, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 305.3, "resume_ms": 1037.8, "eof_ms": 1469.6}}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [716.1, 988.0], "grace_ms": 1002.568}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [677.4, 979.9], "grace_ms": 1002.576}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [435.3, 594.6], "grace_ms": 999.854}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [410.7, 576.1], "grace_ms": 1010.465}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [337.2, 565.3], "grace_ms": 1004.019}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [439.0, 647.7], "grace_ms": 1003.696}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [590.0, 832.5], "grace_ms": 1012.637}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [400.4, 508.5], "grace_ms": 1001.897}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [287.7, 509.0], "grace_ms": 1010.753}
+{"cpus": 2, "builds": 14, "error": "graceful write length expected 16777216, got 11878400", "observation": {"writer": 3, "received_bytes": 11878400, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 303.8, "resume_ms": 1101.1, "eof_ms": 1455.7}}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 16039936", "observation": {"writer": 3, "received_bytes": 16039936, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 213.2, "resume_ms": 796.4, "eof_ms": 1239.2}}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [623.8, 845.2], "grace_ms": 1001.414}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [464.2, 647.0], "grace_ms": 1006.128}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 8339456", "observation": {"writer": 3, "received_bytes": 8339456, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 252.4, "resume_ms": 1100.5, "eof_ms": 1451.6}}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 10027008", "observation": {"writer": 3, "received_bytes": 10027008, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 170.7, "resume_ms": 933.3, "eof_ms": 1314.6}}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [693.9, 990.6], "grace_ms": 1023.138}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [559.8, 761.1], "grace_ms": 1007.279}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [390.8, 544.5], "grace_ms": 1005.917}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 15106048", "observation": {"writer": 3, "received_bytes": 15106048, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 244.6, "resume_ms": 978.8, "eof_ms": 1335.7}}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [460.5, 660.7], "grace_ms": 1002.436}
+{"cpus": 2, "builds": 18, "error": "host control expected b'written 3', got b'interrupted 1'", "grace_ms": 1003.606, "row": {"start": 9553696303351, "clock": {"frequency": 1000000000, "arm": 9553952343203, "armed": 9553952358291, "callback": 9554955949232}, "writers": [{"transport": 9554956539935, "sent": 0, "returning": 9554956540127, "cancelled": 1, "observed": 9554957010564, "written": 0, "printing": 9554957013122, "printed": 9554957086120}, {"transport": 9554366040420, "sent": 1, "returning": 9554366047235, "cancelled": 0, "observed": 9554494341486, "written": 1, "printing": 9554494348090, "printed": 9554494671291}, {"transport": 9554946645234, "sent": 1, "returning": 9554946647654, "cancelled": 0, "observed": 9555013871889, "written": 1, "printing": 9555013877449, "printed": 9555013999255}], "reads": {"2": {"resume": 9553956645394, "first": 9553956920093, "last": 9554400607018, "eof": 9554690890071, "bytes": 16777216}, "3": {"resume": 9554691339051, "first": 9554691599067, "last": 9555024861005, "eof": 9555132109529, "bytes": 16777216}}, "lines": [["draining", 9553956364882], ["written 2", 9554691333111], ["interrupted 1", 9555132632062], ["written 3", 9555132783439], ["stopped TimedOut 0", 9555463351111]], "verdict": {"error": "host control expected b'written 3', got b'interrupted 1'"}, "observation": {"writer": 3, "received_bytes": 16777216, "eof_ms": 1435.8, "grace_ms": 1000, "reports": [["interrupted 1", 1436.4], ["written 3", 1436.5], ["stopped TimedOut 0", 1767.1]]}}}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 5423104", "observation": {"writer": 3, "received_bytes": 5423104, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 257.3, "resume_ms": 1137.9, "eof_ms": 1415.8}}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [618.6, 838.7], "grace_ms": 1005.602}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [471.4, 835.4], "grace_ms": 1003.438}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [396.9, 538.9], "grace_ms": 999.741}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [615.9, 911.9], "grace_ms": 1002.772}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [633.6, 989.8], "grace_ms": 1017.509}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 14942208", "observation": {"writer": 3, "received_bytes": 14942208, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 310.2, "resume_ms": 1058.3, "eof_ms": 1478.0}}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 14745600", "observation": {"writer": 3, "received_bytes": 14745600, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 438.1, "resume_ms": 1114.0, "eof_ms": 1449.6}}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 8323072", "observation": {"writer": 3, "received_bytes": 8323072, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 344.9, "resume_ms": 1224.3, "eof_ms": 1459.5}}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [305.0, 497.6], "grace_ms": 1003.396}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [612.0, 811.7], "grace_ms": 999.239}
+{"cpus": 2, "builds": 14, "error": "graceful write length expected 16777216, got 14204928", "observation": {"writer": 3, "received_bytes": 14204928, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 300.0, "resume_ms": 1076.5, "eof_ms": 1484.5}}
+{"cpus": 2, "builds": 14, "error": "graceful write length expected 16777216, got 16056320", "observation": {"writer": 3, "received_bytes": 16056320, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 169.9, "resume_ms": 804.3, "eof_ms": 1313.9}}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [440.0, 585.4], "grace_ms": 1004.981}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [536.2, 792.8], "grace_ms": 999.551}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 9502720", "observation": {"writer": 3, "received_bytes": 9502720, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 101.4, "resume_ms": 735.6, "eof_ms": 1398.0}}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [619.9, 832.4], "grace_ms": 1006.911}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [614.8, 904.1], "grace_ms": 1005.288}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [522.7, 686.6], "grace_ms": 1006.502}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [590.9, 817.6], "grace_ms": 1004.267}
+{"cpus": 2, "builds": 14, "error": "graceful write length expected 16777216, got 16302080", "observation": {"writer": 3, "received_bytes": 16302080, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 205.5, "resume_ms": 948.8, "eof_ms": 1339.6}}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [727.0, 975.7], "grace_ms": 1001.773}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [449.2, 889.1], "grace_ms": 1014.656}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [514.8, 756.0], "grace_ms": 1005.088}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 15630336", "observation": {"writer": 3, "received_bytes": 15630336, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 201.9, "resume_ms": 703.6, "eof_ms": 1322.6}}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [384.1, 544.9], "grace_ms": 1033.434}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [553.1, 728.1], "grace_ms": 1009.914}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [540.0, 748.0], "grace_ms": 1004.782}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [612.5, 830.2], "grace_ms": 1012.033}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [538.5, 698.0], "grace_ms": 1001.229}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [501.1, 723.7], "grace_ms": 1001.727}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [422.6, 615.2], "grace_ms": 1001.069}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [497.7, 676.0], "grace_ms": 1001.494}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [506.3, 747.1], "grace_ms": 1000.373}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [555.7, 804.0], "grace_ms": 1007.355}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [268.1, 401.5], "grace_ms": 1002.267}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [341.1, 496.3], "grace_ms": 998.537}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [390.3, 552.6], "grace_ms": 1000.385}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [394.5, 596.3], "grace_ms": 1006.746}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [423.6, 660.3], "grace_ms": 1000.513}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [379.1, 549.8], "grace_ms": 999.761}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [441.6, 611.9], "grace_ms": 1000.472}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [359.0, 508.5], "grace_ms": 1001.39}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [444.2, 717.0], "grace_ms": 1001.997}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [603.0, 851.0], "grace_ms": 1007.284}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [449.1, 656.9], "grace_ms": 1007.252}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [613.2, 823.9], "grace_ms": 1009.97}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [600.8, 834.7], "grace_ms": 1003.472}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [455.3, 653.4], "grace_ms": 1001.529}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [551.2, 854.2], "grace_ms": 999.783}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [624.0, 924.4], "grace_ms": 1002.974}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 13156352", "observation": {"writer": 3, "received_bytes": 13156352, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 166.1, "resume_ms": 865.9, "eof_ms": 1297.1}}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [461.2, 670.0], "grace_ms": 1000.171}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [389.3, 646.9], "grace_ms": 1010.613}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [511.3, 680.8], "grace_ms": 1000.939}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [510.9, 693.5], "grace_ms": 1005.285}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [524.9, 723.8], "grace_ms": 1007.945}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [677.7, 949.0], "grace_ms": 1005.064}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [516.5, 739.5], "grace_ms": 1001.109}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [362.1, 540.7], "grace_ms": 1006.192}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [384.7, 700.7], "grace_ms": 1004.761}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [455.3, 747.2], "grace_ms": 997.198}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [665.8, 868.0], "grace_ms": 1005.072}
+{"cpus": 2, "builds": 14, "error": "graceful write length expected 16777216, got 2506752", "observation": {"writer": 3, "received_bytes": 2506752, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 319.9, "resume_ms": 1348.6, "eof_ms": 1531.9}}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [425.3, 673.0], "grace_ms": 1001.428}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [372.2, 569.9], "grace_ms": 1001.625}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [339.9, 554.2], "grace_ms": 1001.477}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [476.7, 655.0], "grace_ms": 1002.587}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [587.5, 836.7], "grace_ms": 1001.575}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [652.3, 916.2], "grace_ms": 999.88}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [637.5, 949.7], "grace_ms": 1023.235}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [406.9, 568.5], "grace_ms": 1004.763}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [380.1, 538.0], "grace_ms": 999.977}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [341.2, 490.9], "grace_ms": 998.42}
+{"cpus": 2, "builds": 14, "error": "graceful write length expected 16777216, got 2506752", "observation": {"writer": 3, "received_bytes": 2506752, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 291.0, "resume_ms": 1300.5, "eof_ms": 1448.0}}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [720.1, 944.0], "grace_ms": 1000.5}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [570.6, 837.5], "grace_ms": 1005.431}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [500.4, 738.3], "grace_ms": 1011.132}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [650.7, 960.0], "grace_ms": 1005.806}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [382.6, 551.4], "grace_ms": 1010.319}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [369.8, 493.9], "grace_ms": 1002.209}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [555.9, 773.0], "grace_ms": 997.667}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [531.1, 754.5], "grace_ms": 1000.471}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 13320192", "observation": {"writer": 3, "received_bytes": 13320192, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 281.6, "resume_ms": 1000.8, "eof_ms": 1409.7}}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [518.9, 731.3], "grace_ms": 1003.754}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [550.0, 826.7], "grace_ms": 1002.893}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [362.0, 514.1], "grace_ms": 999.706}
+{"cpus": 2, "builds": 14, "error": "graceful write length expected 16777216, got 6488064", "observation": {"writer": 3, "received_bytes": 6488064, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 190.9, "resume_ms": 1041.5, "eof_ms": 1413.8}}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [583.3, 955.9], "grace_ms": 1004.072}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [617.0, 847.2], "grace_ms": 1003.247}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 16564224", "observation": {"writer": 3, "received_bytes": 16564224, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 201.6, "resume_ms": 880.6, "eof_ms": 1315.8}}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [504.7, 729.6], "grace_ms": 1003.826}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 5832704", "observation": {"writer": 3, "received_bytes": 5832704, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 203.6, "resume_ms": 1136.3, "eof_ms": 1443.8}}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [634.8, 884.4], "grace_ms": 1001.536}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [549.6, 829.3], "grace_ms": 1010.158}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [336.6, 531.5], "grace_ms": 1003.828}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [656.2, 985.7], "grace_ms": 1005.669}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [547.5, 858.5], "grace_ms": 1010.252}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [509.7, 799.1], "grace_ms": 1015.695}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [462.4, 631.8], "grace_ms": 1009.078}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 14843904", "observation": {"writer": 3, "received_bytes": 14843904, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 240.0, "resume_ms": 888.9, "eof_ms": 1360.1}}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 5881856", "observation": {"writer": 3, "received_bytes": 5881856, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 332.1, "resume_ms": 1219.4, "eof_ms": 1448.3}}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [623.8, 905.3], "grace_ms": 1000.214}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [325.4, 452.9], "grace_ms": 997.345}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [559.9, 693.6], "grace_ms": 1011.011}
+{"cpus": 2, "builds": 14, "error": "graceful write length expected 16777216, got 15384576", "observation": {"writer": 3, "received_bytes": 15384576, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 197.5, "resume_ms": 914.2, "eof_ms": 1315.7}}
+{"cpus": 2, "builds": 14, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [464.0, 672.4], "grace_ms": 1004.297}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 14581760", "observation": {"writer": 3, "received_bytes": 14581760, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 248.6, "resume_ms": 873.5, "eof_ms": 1365.5}}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 14499840", "observation": {"writer": 3, "received_bytes": 14499840, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 192.9, "resume_ms": 814.6, "eof_ms": 1268.5}}
+{"cpus": 2, "builds": 18, "error": "graceful write length expected 16777216, got 13352960", "observation": {"writer": 3, "received_bytes": 13352960, "expected_bytes": 16777216, "grace_ms": 1000, "draining_ms": 253.7, "resume_ms": 1017.6, "eof_ms": 1282.6}}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [646.2, 906.5], "grace_ms": 999.48}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [555.4, 787.9], "grace_ms": 1005.111}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [576.1, 879.7], "grace_ms": 1005.237}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [557.6, 856.5], "grace_ms": 1001.608}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [661.1, 994.0], "grace_ms": 1001.224}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [672.7, 995.6], "grace_ms": 1002.948}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [650.3, 838.1], "grace_ms": 1009.929}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [601.3, 813.8], "grace_ms": 1008.686}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 18, "error": "readable peers did not finish during grace"}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [466.6, 622.9], "grace_ms": 1001.268}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [623.9, 860.1], "grace_ms": 1004.462}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [412.6, 674.5], "grace_ms": 999.967}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [440.4, 632.9], "grace_ms": 1006.775}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [388.2, 612.4], "grace_ms": 1001.751}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [456.0, 730.1], "grace_ms": 1000.649}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [489.8, 714.3], "grace_ms": 1000.417}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [495.1, 671.6], "grace_ms": 1002.2}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [539.6, 751.0], "grace_ms": 1001.138}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [521.8, 739.7], "grace_ms": 999.095}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [332.7, 504.8], "grace_ms": 999.669}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [352.6, 581.7], "grace_ms": 1004.806}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [315.9, 450.4], "grace_ms": 1001.595}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [492.1, 670.8], "grace_ms": 1000.661}
+{"cpus": 2, "builds": 14, "error": null, "reader_eof_ms": [349.4, 497.6], "grace_ms": 1000.339}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [370.9, 587.7], "grace_ms": 1002.489}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [411.1, 621.1], "grace_ms": 1001.599}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [372.9, 528.7], "grace_ms": 999.48}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [618.5, 883.3], "grace_ms": 998.309}
+{"cpus": 2, "builds": 18, "error": null, "reader_eof_ms": [606.1, 989.1], "grace_ms": 1005.053}

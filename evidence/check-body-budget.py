@@ -35,7 +35,7 @@ CHANGES = {
     "return a charge twice": (BUDGET, "Interlocked.Add(ref _available, bytes);",
                               "Interlocked.Add(ref _available, bytes * 2);",
                               "More bytes free than the budget holds"),
-    "forget a running handler": (*forget("handler!(request, token)"),
+    "forget a running handler": (*forget("buffered.Handler(request!, token)"),
                                  "kept by a handler: 4 bytes free, expected 1"),
     "forget an Early Hints continuation": (*forget("response.AfterHints(token)"),
                                            "Retained body released early"),

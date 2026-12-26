@@ -1,5 +1,5 @@
 //! One exchange or bounded request pipeline at a time on an owned transport.
-use crate::{client_handoff, message, phase, target, ClientHandoff, Fields, Response};
+use crate::{client_handoff, message, phase, shutdown, target, ClientHandoff, Fields, Response};
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
 use std::io::{self, BufRead, BufReader, Write};
@@ -73,14 +73,21 @@ pub struct ClientRequest<'a> {
     pub headers: Fields,
     pub body: &'a [u8],
     pub expect_continue: bool,
+    /// Send Connection: close. The client closes the connection after the
+    /// final response to this request and refuses another send, whatever the
+    /// response says. In a pipeline, set it on the last request only.
+    pub close: bool,
 }
 
 impl<'a> ClientRequest<'a> {
     pub fn new(method: &'a str, target: &'a str) -> Self {
-        Self { method, target, forward_authority: None, headers: Vec::new(), body: &[], expect_continue: false }
+        Self { method, target, forward_authority: None, headers: Vec::new(), body: &[], expect_continue: false, close: false }
     }
 
-    fn encode(&self, authority: &str, upload: Option<&ClientUpload<'_>>, limit: usize) -> Option<Vec<u8>> {
+    // The caller owns the entire uncommitted batch. An error discards it
+    // before the transport is touched, even after a partially encoded field.
+    fn encode_into(&self, head: &mut Vec<u8>, authority: &str, upload: Option<&ClientUpload<'_>>,
+                   limit: usize) -> Option<()> {
         let length = match upload {
             Some(source) if self.body.is_empty() => source.length,
             Some(_) => return None,
@@ -97,7 +104,7 @@ impl<'a> ClientRequest<'a> {
         if path != "*" && !target::origin(path) { return None; }
         if self.expect_continue && !content { return None; }
         let sized = upload.is_some() || content || matches!(method, "POST" | "PUT" | "PATCH");
-        if self.headers.len() > message::MAX_FIELDS - 1 - sized as usize - self.expect_continue as usize { return None; }
+        if self.headers.len() > message::MAX_FIELDS - 1 - sized as usize - self.expect_continue as usize - self.close as usize { return None; }
         // RFC 9112 §§3.2.2, 3.2.4. Bind Host and absolute-form to one origin.
         // An empty path lets the last proxy restore server-wide OPTIONS *.
         let form = outbound::target_form(self.forward_authority.is_some(), path == "*", method == "OPTIONS");
@@ -112,32 +119,37 @@ impl<'a> ClientRequest<'a> {
         };
         let line = method.len() + prefix.len() + origin.len() + path.len() + b"  HTTP/1.1\r\n".len();
         if line > message::LINE_WIRE { return None; }
-        let mut head = Vec::with_capacity(line + authority.len() + b"Host: \r\n\r\n".len());
+        let base = line + authority.len() + b"Host: \r\n\r\n".len();
+        if base > message::SECTION - head.len() { return None; }
+        head.reserve(base);
         head.extend_from_slice(method.as_bytes());
         head.push(b' ');
         head.extend_from_slice(prefix.as_bytes());
         head.extend_from_slice(origin.as_bytes());
         head.extend_from_slice(path.as_bytes());
         head.extend_from_slice(b" HTTP/1.1\r\n");
-        Response::append_field(&mut head, "Host", authority.as_bytes(), 0)?;
+        Response::append_field(head, "Host", authority.as_bytes(), 0)?;
         for (name, value) in &self.headers {
             if ["host", "content-length", "transfer-encoding", "connection", "te", "trailer",
                 "expect", "upgrade", "keep-alive", "proxy-connection"].iter()
                 .any(|owned| name.eq_ignore_ascii_case(owned)) { return None; }
-            Response::append_field(&mut head, name, value, 0)?;
+            Response::append_field(head, name, value, 0)?;
+        }
+        if self.close {
+            Response::append_field(head, "Connection", b"close", 0)?;
         }
         if self.expect_continue {
-            Response::append_field(&mut head, "Expect", b"100-continue", 0)?;
+            Response::append_field(head, "Expect", b"100-continue", 0)?;
         }
         if sized {
             match length {
-                Some(n) => Response::append_field(&mut head, "Content-Length", n.to_string().as_bytes(), 0)?,
-                None => Response::append_field(&mut head, "Transfer-Encoding", b"chunked", 0)?,
+                Some(n) => Response::append_field(head, "Content-Length", n.to_string().as_bytes(), 0)?,
+                None => Response::append_field(head, "Transfer-Encoding", b"chunked", 0)?,
             }
         }
         head.extend_from_slice(b"\r\n");
         if head.len() > message::SECTION { return None; }
-        Some(head)
+        Some(())
     }
 }
 
@@ -153,6 +165,11 @@ pub trait ClientTransport: phase::TimedRead + Write {
     /// Try one nonblocking upload write. Return zero if it would block.
     fn try_upload(&mut self, bytes: &[u8]) -> io::Result<usize>;
     fn upload_writer(&self) -> io::Result<Self::Writer>;
+    /// Without waiting, say whether a read would return bytes, an error or
+    /// the end of the stream. Asked before a connection carries another
+    /// request. A transport that cannot tell returns false, and then only
+    /// bytes already read into the client's buffer prevent reuse.
+    fn unread(&self) -> io::Result<bool> { Ok(false) }
     fn shutdown_write(&self) -> io::Result<()>;
     /// On a local producer failure, wake a concurrent response read.
     /// Transports without a wakeup rely on the configured read deadline.
@@ -183,6 +200,7 @@ impl ClientTransport for TcpStream {
 
     fn abort_upload(writer: &TcpStream) { let _ = writer.shutdown(Shutdown::Both); }
     fn upload_writer(&self) -> io::Result<TcpStream> { self.try_clone() }
+    fn unread(&self) -> io::Result<bool> { shutdown::wait_peer(self, Duration::ZERO) }
     fn shutdown_write(&self) -> io::Result<()> { self.shutdown(Shutdown::Write) }
 }
 
@@ -218,6 +236,7 @@ pub struct ClientConnection<T = TcpStream> {
     reader: Option<BufReader<T>>,
     authority: String,
     options: ClientOptions,
+    used: bool,
 }
 
 impl<T: ClientTransport> ClientConnection<T> {
@@ -229,7 +248,21 @@ impl<T: ClientTransport> ClientConnection<T> {
             || options.continue_timeout.is_zero()
         { return Err(io::ErrorKind::InvalidInput.into()); }
         socket.configure(options.write_timeout)?;
-        Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options })
+        Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options, used: false })
+    }
+
+    // RFC 9112 §9.2. No request is outstanding here, so nothing the peer has
+    // already sent can answer the next one. The reader's buffer was empty when
+    // the last exchange ended, but the socket may hold more, or the end of the
+    // stream (#185). Bytes still on their way cannot be seen. On an error the
+    // reader is dropped, which closes the connection. Nothing was sent.
+    fn take_reader(&mut self) -> io::Result<BufReader<T>> {
+        let reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
+        if self.used && reader.get_ref().unread()? {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        self.used = true;
+        Ok(reader)
     }
 
     pub fn can_send(&self) -> bool { self.reader.is_some() }
@@ -255,7 +288,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         let request = request.ok_or(io::ErrorKind::InvalidInput)?;
         // After preflight the reader leaves HTTP permanently. Failure drops
         // it. Success transfers the very same buffer to the protocol owner.
-        let reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
+        let reader = self.take_reader()?;
         client_handoff::exchange(reader, request, self.options)
     }
 
@@ -275,20 +308,20 @@ impl<T: ClientTransport> ClientConnection<T> {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut heads = Vec::new();
-        for request in requests {
+        for (i, request) in requests.iter().enumerate() {
+            // RFC 9112 §9.6. Nothing may follow a request that says close.
+            if request.close && i + 1 < requests.len() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
             if !matches!(request.method, "GET" | "HEAD" | "OPTIONS") {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
-            let head = request.encode(&self.authority, None, self.options.max_request_body_bytes)
+            request.encode_into(&mut heads, &self.authority, None, self.options.max_request_body_bytes)
                 .ok_or(io::ErrorKind::InvalidInput)?;
-            if head.len() > message::SECTION - heads.len() {
-                return Err(io::ErrorKind::InvalidInput.into());
-            }
-            heads.extend_from_slice(&head);
         }
         // Local validation leaves the transport untouched. From this point
         // only a successfully drained queue can restore the idle reader.
-        let mut reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
+        let mut reader = self.take_reader()?;
         write_heads(reader.get_mut(), &heads, self.options.write_timeout)?;
         let start = Instant::now();
         for (i, request) in requests.iter().enumerate() {
@@ -307,7 +340,11 @@ impl<T: ClientTransport> ClientConnection<T> {
             match outbound::pipeline_action(close, more, !reader.buffer().is_empty()) {
                 2 => continue,
                 3 => return Err(io::ErrorKind::UnexpectedEof.into()),
-                1 => { self.reader = Some(reader); return Ok(()); }
+                1 => {
+                    // Without the reader the connection closes here.
+                    if !request.close { self.reader = Some(reader); }
+                    return Ok(());
+                }
                 _ => return Ok(()),
             }
         }
@@ -339,10 +376,12 @@ impl<T: ClientTransport> ClientConnection<T> {
     }
 
     fn deliver(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, out: &mut Delivery<'_>) -> io::Result<ClientDownload> {
-        let head = request.encode(&self.authority, upload.as_ref(), self.options.max_request_body_bytes).ok_or(io::ErrorKind::InvalidInput)?;
+        let mut head = Vec::new();
+        request.encode_into(&mut head, &self.authority, upload.as_ref(), self.options.max_request_body_bytes)
+            .ok_or(io::ErrorKind::InvalidInput)?;
         // Take before writing. Every failure drops the socket, including a
         // partial write, an incomplete trailer or unexpected 101 (RFC 9112 §8).
-        let mut reader = self.reader.take().ok_or(io::ErrorKind::NotConnected)?;
+        let mut reader = self.take_reader()?;
         write_heads(reader.get_mut(), &head, self.options.write_timeout)?;
         let mut options = self.options;
         if request.expect_continue {
@@ -358,7 +397,8 @@ impl<T: ClientTransport> ClientConnection<T> {
         };
         // RFC 9112 §9.2. With no outstanding successor, read-ahead has
         // no owner. Never assign it to a request that has yet to be sent.
-        if outbound::client_reuse(close, reader.buffer().len()) == 1 {
+        // RFC 9112 §9.6. After a request that said close nothing may follow.
+        if !request.close && outbound::client_reuse(close, reader.buffer().len()) == 1 {
             self.reader = Some(reader);
         }
         Ok(response)

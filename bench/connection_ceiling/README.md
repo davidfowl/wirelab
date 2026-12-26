@@ -17,7 +17,7 @@ The states with fields run twice, with 96 short fields and with 15 long ones. `h
 
 [results.csv](results.csv) has five trials on a shared four-CPU Linux machine with glibc 2.39. `--report bench/connection_ceiling/results.csv` prints the medians.
 
-Two results led to other work. A Blood worker kept its largest body until [#39](https://github.com/davidfowl/http11/issues/39). It still keeps 1.1 MiB in `downloaded`, because the handler builds that body itself. The run stops at 160 connections because Blood [refuses more than 190 workers](../../src/blood/README.md#how-many-workers-can-i-ask-for) on this machine. Every connection has received a reply or reached its handler before we measure, so none is still waiting to be accepted.
+Two results led to other work. A Blood worker kept its largest body until [#39](https://github.com/davidfowl/wirelab/issues/39). It still keeps 1.1 MiB in `downloaded`, because the handler builds that body itself. The run stops at 160 connections because Blood [refuses more than 190 workers](../../src/blood/README.md#how-many-workers-can-i-ask-for) on this machine. Every connection has received a reply or reached its handler before we measure, so none is still waiting to be accepted.
 
 ```sh
 source env.sh
@@ -28,7 +28,7 @@ python -m bench.connection_ceiling.run --csv scratch.csv
 
 ## How much do 10,000 idle connections cost?
 
-We ran [the C# probe](csharp/Program.cs) built with .NET SDK 11.0.101 and running on .NET 11.0.1 at [0546783](https://github.com/davidfowl/http11/commit/0546783) in three fresh processes on Linux. The probe uses one-hour phase deadlines and a one-byte body limit. Each client must receive a complete HTTP response, stay connected for a quiet second at capacity and successfully reuse its socket. All 10,000 did so in every run. Merely connecting would count clients still in the kernel queue.
+We ran [the C# probe](csharp/Program.cs) built with .NET SDK 11.0.101 and running on .NET 11.0.1 at [885d3ef](https://github.com/davidfowl/wirelab/commit/885d3ef) in three fresh processes on Linux. The probe uses one-hour phase deadlines and a one-byte body limit. Each client must receive a complete HTTP response, stay connected for a quiet second at capacity and successfully reuse its socket. All 10,000 did so in every run. Merely connecting would count clients still in the kernel queue.
 
 | Median of three runs | 128 acknowledged | 10,000 acknowledged | Increase per occupied slot |
 |---|---:|---:|---:|

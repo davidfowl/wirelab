@@ -1,0 +1,68 @@
+line,column,fault,outcome,source
+130,58,|| to &&,tests.library.duplex csharp,"if (head.Method is ""HEAD"" or ""CONNECT"" || !response.Body.IsEmpty ||"
+134,46,&& to ||,tests.library.duplex csharp,"bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, head.Te, head.Willing, response.TrailerCount != 0);"
+134,124,!= to ==,tests.library.duplex csharp,"bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, head.Te, head.Willing, response.TrailerCount != 0);"
+134,128,0 to 1,tests.library.duplex csharp,"bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, head.Te, head.Willing, response.TrailerCount != 0);"
+182,0,statement removed,SURVIVED,deadline.Check();
+264,25,0 to 1,SURVIVED,"if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);"
+281,46,< to <=,SURVIVED,"bool writeFirst = options.WriteTimeout < BodyLimit - clock.GetElapsedTime(bodyStart, start);"
+291,0,statement removed,SURVIVED,deadline.Check();
+323,40,0 to 1,SURVIVED,"output.Field(""Link"", value, 0);"
+333,36,|| to &&,tests.library.upgrade_required csharp,if (plan != BodyPlan.Content || size == 0) return BodyWrite.Omit;
+334,31,<= to <,SURVIVED,return !chunked && size <= free ? BodyWrite.Combined : BodyWrite.Separate;
+343,34,> to >=,tests.library.handlers csharp,if (status < 200 || status > 599)
+343,37,599 to 600,tests.library.handlers csharp,if (status < 200 || status > 599)
+355,21,- to +,tests.library.upgrade_required csharp,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,24,1 to 2,tests.library.upgrade_required csharp,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,25,- to +,tests.library.upgrade_required csharp,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,37,1 to 2,tests.library.upgrade_required csharp,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,41,0 to 1,tests.library.response_limits csharp,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,43,- to +,tests.library.upgrade_required csharp,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,56,1 to 2,tests.library.upgrade_required csharp,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+355,60,0 to 1,tests.library.response_limits csharp,Limits.Fields - 1 - (close ? 1 : 0) - (length ? 1 : 0);
+360,24,<= to <,tests.library.response_fields csharp,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,44,- to +,SURVIVED,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,47,2 to 3,tests.library.response_fields csharp,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,57,<= to <,tests.library.response_fields csharp,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,77,- to +,tests.library.response_fields csharp,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+360,80,2 to 3,tests.library.response_fields csharp,name > 0 && name <= Limits.LineBytes - 2 && value <= Limits.LineBytes - 2 - name;
+407,21,0 to 1,tests.library.response_trailers csharp,int offset = 0;
+408,21,< to <=,SURVIVED,while (offset < index)
+411,21,< to <=,tests.library.response_trailers csharp,if (match < 0) break;
+411,24,0 to 1,tests.library.response_trailers csharp,if (match < 0) break;
+413,74,true to false,tests.library.response_trailers csharp,"if (Ascii.EqualsIgnoreCase(fields[offset].Name, name)) return true;"
+416,15,false to true,tests.library.response_trailers csharp,return false;
+426,21,0 to 1,tests.library.response_trailers csharp,"int length = 0, sectionBytes = 2, index = 0;"
+426,39,2 to 3,tests.library.response_trailers csharp,"int length = 0, sectionBytes = 2, index = 0;"
+426,50,0 to 1,tests.library.response_trailers csharp,"int length = 0, sectionBytes = 2, index = 0;"
+431,0,statement removed,tests.library.response_trailers csharp,"ValidateField(name, value);"
+432,43,+ to -,tests.library.response_trailers csharp,sectionBytes += name.Length + value.Length + 4;
+432,58,+ to -,tests.library.response_trailers csharp,sectionBytes += name.Length + value.Length + 4;
+432,61,4 to 5,tests.library.response_trailers csharp,sectionBytes += name.Length + value.Length + 4;
+433,32,> to >=,tests.library.response_trailers csharp,if (sectionBytes > Limits.SectionBytes) throw new InvalidDataException();
+445,29,== to !=,tests.library.response_trailers csharp,length += (length == 0 ? 0 : 2) + name.Length;
+445,33,0 to 1,tests.library.response_trailers csharp,length += (length == 0 ? 0 : 2) + name.Length;
+445,37,0 to 1,tests.library.response_trailers csharp,length += (length == 0 ? 0 : 2) + name.Length;
+445,41,2 to 3,tests.library.response_trailers csharp,length += (length == 0 ? 0 : 2) + name.Length;
+445,43,+ to -,tests.library.response_trailers csharp,length += (length == 0 ? 0 : 2) + name.Length;
+457,59,|| to &&,tests.library.legacy csharp,bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
+457,94,|| to &&,tests.library.legacy csharp,bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
+462,50,426 to 427,tests.library.upgrade_required csharp,string? required = response.StatusCode == 426
+464,42,|| to &&,tests.library.upgrade_required csharp,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,54,!= to ==,tests.library.upgrade_required csharp,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,71,- to +,tests.library.response_trailers csharp,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,86,1 to 2,tests.library.response_trailers csharp,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,90,0 to 1,tests.library.upgrade_required csharp,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,92,- to +,tests.library.upgrade_required csharp,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,104,!= to ==,tests.library.upgrade_required csharp,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,115,1 to 2,tests.library.upgrade_required csharp,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+464,119,0 to 1,tests.library.response_limits csharp,"int slots = ResponseCapacity(close || required != null, length) - (trailers ? 1 : 0) - (required != null ? 1 : 0);"
+465,32,> to >=,tests.library.upgrade_required csharp,if (response.HeaderCount > slots) throw new InvalidDataException();
+466,33,> to >=,tests.library.response_trailers csharp,if (response.TrailerCount > Limits.Fields) throw new InvalidDataException();
+480,28,- to +,tests.library.response_trailers csharp,if (output.Count - suffix > Limits.SectionBytes) throw new InvalidDataException();
+480,37,> to >=,tests.library.response_trailers csharp,if (output.Count - suffix > Limits.SectionBytes) throw new InvalidDataException();
+486,0,statement removed,tests.library.upgrade_required csharp,"output.Append(close ? ""Connection: close, Upgrade\r\n""u8 : ""Connection: Upgrade\r\n""u8);"
+487,0,statement removed,tests.library.upgrade_required csharp,"output.Field(""Upgrade"", required, start);"
+509,24,- to +,tests.library.response_trailers csharp,if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException();
+509,32,> to >=,tests.library.response_limits csharp,if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException();
+511,30,0 to 1,tests.library.response_trailers csharp,if (chunked && size > 0 && response.Producer == null)

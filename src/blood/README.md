@@ -82,7 +82,7 @@ fn handle_stream(_app: App, _req: wire.Request, mut res: wire.Response, _length:
 
 The [callback](request_body.blood) appends to the destination. Supply a positive limit and clear or consume the buffer between reads to bound application memory. Drain skips bytes and validates framing. The first `.End(fields)` transfers any trailers. A failed read remains failed. [See the executable handler](../../tests/library/blood/request_body.blood).
 
-The server checks the original body deadline and cancellation before a read, again after it succeeds, and after this callback returns. A read that finishes too late fails without publishing its bytes or trailers, and a buffered handler does not run. [How this is checked](../../tests/library/README.md#late-body-reads-in-blood). Application work must cooperate. The library reserves no buffered body capacity on this path. [Why returning early closes the connection](../../spec/REQUEST-END.md).
+The server checks the body deadline and cancellation before a read, again after it succeeds, and after this callback returns. A read that finishes too late fails without publishing its bytes or trailers, and a buffered handler does not run. [How this is checked](../../tests/library/README.md#late-body-reads-in-blood). Every 64 KiB of content received [moves the body deadline one second](../../spec/TEARDOWN.md#how-long-may-an-upload-take). Application work must cooperate. The library reserves no buffered body capacity on this path. [Why returning early closes the connection](../../spec/REQUEST-END.md).
 
 ## Streaming a response
 

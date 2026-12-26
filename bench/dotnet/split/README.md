@@ -2,7 +2,7 @@
 
 # Does the span change slow down one-byte reads?
 
-The [first two jobs](../README.md#did-the-two-slower-cases-repeat) each ran a single process per build for this workload. [#144](https://github.com/davidfowl/http11/issues/144) asked whether the result holds across launches. Both workloads issue the same GET, return two Link fields and check the same response bytes. The stream returns one byte per read for `split` and the full request for `links`. Every read completes inline. The [C# changes](https://github.com/davidfowl/http11/commit/40287e1) concern complete request lines and fields, target parsing and response writing. The difference between workloads includes the cost of calling the test stream more often.
+The [first two jobs](../README.md#did-the-two-slower-cases-repeat) each ran a single process per build for this workload. [#144](https://github.com/davidfowl/wirelab/issues/144) asked whether the result holds across launches. Both workloads issue the same GET, return two Link fields and check the same response bytes. The stream returns one byte per read for `split` and the full request for `links`. Every read completes inline. The [C# changes](https://github.com/davidfowl/wirelab/commit/df51c33) concern complete request lines and fields, target parsing and response writing. The difference between workloads includes the cost of calling the test stream more often.
 
 ## What happened across launches?
 
@@ -31,13 +31,13 @@ The span build in default pair 2 had a 10.779 µs split mean. A build ran on ano
 
 ## Quiet control
 
-We [scheduled a separate repeat](https://github.com/davidfowl/http11/issues/144#issuecomment-8075796134) with competing project builds paused and no observed quota throttling. For each tiering mode the scalar build ran first, then the span build twice, then scalar again. The two builds each lost one default-tiering split pair on both metrics. Median elapsed time was 3.971 → 3.838 µs and CPU was 4.145 → 4.018 µs. With tiering disabled the span build took longer in both elapsed comparisons (median 4.549 → 4.988 µs), with higher CPU in one pair and equal CPU ticks in the other.
+We [scheduled a separate repeat](https://github.com/davidfowl/wirelab/issues/144#issuecomment-8075796134) with competing project builds paused and no observed quota throttling. For each tiering mode the scalar build ran first, then the span build twice, then scalar again. The two builds each lost one default-tiering split pair on both metrics. Median elapsed time was 3.971 → 3.838 µs and CPU was 4.145 → 4.018 µs. With tiering disabled the span build took longer in both elapsed comparisons (median 4.549 → 4.988 µs), with higher CPU in one pair and equal CPU ticks in the other.
 
 This small repeat reversed both elapsed median directions from the larger run. It gives little reason to change the implementation on its own. The [raw control data](control.csv) remain separate from the original eight pairs.
 
 ## Method
 
-The [launcher](run.py) runs the same [BenchmarkDotNet method](../Program.cs) from d19c8ac against the scalar library from 0c7c978 and the span library from 97b7a97. It launches 32 fresh processes. Within a pair the two builds run consecutively. The next pair reverses their order. After every two pairs the two tiering modes swap places. Each combination of build and tiering runs first four times and second four times within its pairs.
+The [launcher](run.py) runs the same [BenchmarkDotNet method](../Program.cs) from ec0632c against the scalar library from a103b53 and the span library from 9a782ac. It launches 32 fresh processes. Within a pair the two builds run consecutively. The next pair reverses their order. After every two pairs the two tiering modes swap places. Each combination of build and tiering runs first four times and second four times within its pairs.
 
 Each child uses BenchmarkDotNet's in-process toolchain so its process CPU clock covers the benchmark. The driver runs `links` then `split` in that order in every process. That shares JIT history within a build, and makes the difference sensitive to workload order. A comparison between builds uses the same order. BenchmarkDotNet warms up four times and measures six times per case. Each iteration serves 512 connections with 64 requests each. The main run covers 12,582,912 timed requests. A separate control uses the first two pairs of the same schedule, adding 3,145,728 timed requests. We kept all measured iterations. Fixing the count gives each build the same amount of work. A short iteration can have a large timing error.
 
@@ -45,7 +45,7 @@ Each child uses BenchmarkDotNet's in-process toolchain so its process CPU clock 
 * **CPU** is an estimate. Linux process user and system ticks are sampled from `/proc/<pid>/stat` as the observer receives the last warmup line and the sixth measurement line. This includes inter-iteration work, background compilation and GC. Observer scheduling can shift either boundary. At 100 ticks/s a tick is about 0.051 µs per request across the six iterations. The raw observer interval is included for comparison.
 * **Difference** subtracts the two workload means within a process. It cannot isolate a particular server method. A nonpositive scalar difference makes the relative change undefined.
 
-The [rule recorded before timing](https://github.com/davidfowl/http11/issues/144#issuecomment-8075743411) flags a mode if at least seven of eight pairs lose on both split metrics and both median paired increases exceed 5%. It can miss small changes. Passing this screen does not establish equivalent performance.
+The [rule recorded before timing](https://github.com/davidfowl/wirelab/issues/144#issuecomment-8075743411) flags a mode if at least seven of eight pairs lose on both split metrics and both median paired increases exceed 5%. It can miss small changes. Passing this screen does not establish equivalent performance.
 
 ## Reproduce on Linux with cgroup v2
 
@@ -56,10 +56,10 @@ set -eu
 source env.sh
 repo=$PWD
 work=$(mktemp -d)
-git archive 0c7c978 global.json src/csharp | tar -x -C "$work"
+git archive a103b53 global.json src/csharp | tar -x -C "$work"
 dotnet build "$work/src/csharp/Http11" -c Release -p:AllowUnsafeBlocks=false
 mkdir "$work/current"
-git archive d19c8ac global.json src/csharp bench/csharp/Exchange.cs bench/dotnet | tar -x -C "$work/current"
+git archive ec0632c global.json src/csharp bench/csharp/Exchange.cs bench/dotnet | tar -x -C "$work/current"
 dotnet build "$work/current/bench/dotnet" -c Release -p:AllowUnsafeBlocks=false
 cp -r "$work/current/bench/dotnet/bin/Release/net11.0" "$work/span"
 cp -r "$work/span" "$work/scalar"

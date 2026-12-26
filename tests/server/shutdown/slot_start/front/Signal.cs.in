@@ -1,0 +1,11 @@
+// This private build has one launch decision for the lifetime of a slot.
+        // Never reset or re-use it for a later connection on the same slot.
+        ManualResetValueTaskSourceCore<bool> decision = new() { RunContinuationsAsynchronously = true };
+
+        internal ValueTask<bool> Ready => new(this, decision.Version);
+        internal void Publish(bool start) => decision.SetResult(start);
+
+        bool IValueTaskSource<bool>.GetResult(short token) => decision.GetResult(token);
+        ValueTaskSourceStatus IValueTaskSource<bool>.GetStatus(short token) => decision.GetStatus(token);
+        void IValueTaskSource<bool>.OnCompleted(Action<object?> callback, object? state, short token,
+            ValueTaskSourceOnCompletedFlags flags) => decision.OnCompleted(callback, state, token, flags);

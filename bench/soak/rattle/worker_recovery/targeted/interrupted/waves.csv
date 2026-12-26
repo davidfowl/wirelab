@@ -1,0 +1,8 @@
+work,start,build,period,wave,size,grants,echoes,markers,free_before,free_after,held,returned,polls,held_kib,after_kib,elapsed_ns,same,stable,replaced,idle,hits
+fixed_keep,0,baseline,0,0,4194304,8,20,8,0,33554432,-1,-1,0,0,21608,92726316,29,21,0,-1,-1
+fixed_keep,0,baseline,0,1,4194304,8,20,8,0,33554432,-1,-1,0,0,25972,42382641,29,21,0,-1,-1
+fixed_keep,0,baseline,0,2,4194304,8,20,8,0,33554432,-1,-1,0,0,27504,38607895,29,21,0,-1,-1
+fixed_keep,0,baseline,1,0,4194304,8,20,8,0,33554432,-1,-1,0,0,37016,820257665,29,21,0,-1,-1
+fixed_keep,0,baseline,1,1,4194304,8,20,8,0,33554432,-1,-1,0,0,40864,185118717,29,21,0,-1,-1
+fixed_keep,0,baseline,1,2,4194304,8,20,8,0,33554432,-1,-1,0,0,40872,48174260,29,21,0,-1,-1
+fixed_keep,0,baseline,2,0,4194304,8,20,8,0,33554432,-1,-1,0,0,44564,1708341291,29,21,0,-1,-1

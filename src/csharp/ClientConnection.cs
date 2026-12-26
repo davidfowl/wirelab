@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -29,6 +30,10 @@ public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<
     /// <summary>For cleartext HTTP through a forward proxy, set the origin host[:port] for this request.</summary>
     public string? ForwardAuthority { get; init; }
     public bool ExpectContinue { get; init; }
+    /// <summary>Send Connection: close. The client closes the connection after the final response to
+    /// this request and refuses another send, whatever the response says. In a pipeline, set it on
+    /// the last request only.</summary>
+    public bool Close { get; init; }
     public List<HttpField> Headers { get; } = [];
 }
 
@@ -39,7 +44,9 @@ public sealed record ClientResponse(int StatusCode, IReadOnlyList<HttpField> Hea
     public int? StreamedBytes { get; internal init; }
 }
 
-/// <summary>Owns an already connected duplex stream. Send one request or bounded pipeline at a time.</summary>
+/// <summary>Owns an already connected duplex stream. Send one request or bounded pipeline at a time.
+/// Before each use after the first, a NetworkStream is checked for unrequested bytes or an end of
+/// stream. Any other stream is not, so its owner must not offer it for reuse if it may hold either.</summary>
 public sealed partial class ClientConnection : IAsyncDisposable
 {
     const int Ready = 0, Busy = 1, Closed = 2;
@@ -47,6 +54,7 @@ public sealed partial class ClientConnection : IAsyncDisposable
     readonly string authority;
     readonly ClientOptions options;
     int state;
+    bool used;
 
     public ClientConnection(Stream transport, string authority, ClientOptions? options = null)
     {
@@ -99,9 +107,11 @@ public sealed partial class ClientConnection : IAsyncDisposable
             // From the first attempted write through complete framing, every
             // failure is terminal. Never replay a request on an uncertain stream.
             reusable = false;
+            CheckUnread();
             var (response, keep) = await wire.ExchangeAsync(request, options, timeout);
             timeout.Token.ThrowIfCancellationRequested();
-            reusable = keep;
+            // RFC 9112 §9.6. We said this is the last request, so it is.
+            reusable = keep && !request.Close;
             return response;
         }
         catch (Wire.Rejection ex)
@@ -126,6 +136,28 @@ public sealed partial class ClientConnection : IAsyncDisposable
     {
         try { await DisposeAsync(); }
         catch (Exception error) { RetirementError = error; }
+    }
+
+    // True only after CheckUnread refused a request. ClientPool may then send it elsewhere.
+    internal bool Unsent { get; private set; }
+
+    // RFC 9112 §9.2. No request is outstanding here, so nothing the peer has
+    // already sent can answer the next one. The wire's own buffer was empty
+    // when the last exchange ended, but the socket may hold more, or the end
+    // of the stream (#185). Bytes still on their way cannot be seen. Another
+    // kind of stream has no such question to ask, so only its buffer counted.
+    // The caller owns the state. Nothing of this request has been sent.
+    void CheckUnread()
+    {
+        bool first = !used;
+        used = true;
+        if (first || transport is not NetworkStream network) return;
+        Unsent = true;
+        bool waiting;
+        try { waiting = network.Socket.Poll(0, SelectMode.SelectRead); }
+        catch (SocketException error) { throw new IOException("The connection failed before the request was sent", error); }
+        if (waiting) throw new IOException("The peer sent unrequested bytes or closed the connection. The request was not sent");
+        Unsent = false;
     }
 
     public ValueTask DisposeAsync() =>

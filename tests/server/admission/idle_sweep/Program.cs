@@ -5,6 +5,14 @@ using Simulation;
 // #152. Exercise the production watcher's Poll, Available and cancellation
 // against TCP. Hold the first reads before issuing Receive, so the queued
 // bytes cannot migrate into user buffers while the watcher scans.
+// IdleSlots.cs calls this from Server.cs, which this program does not compile.
+// Only a timer that throws reaches it, and ManualClock never throws.
+static class Wire
+{
+    internal static void TimerlessPause(TimeSpan wanted) =>
+        throw new InvalidOperationException($"The watcher lost its timer for {wanted}");
+}
+
 static class Program
 {
     static readonly TimeSpan Guard = TimeSpan.FromSeconds(5);

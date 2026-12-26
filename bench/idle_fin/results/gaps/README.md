@@ -1,10 +1,10 @@
-[Idle experiments](../..) / [#146](https://github.com/davidfowl/http11/issues/146)
+[Idle experiments](../..) / [#146](https://github.com/davidfowl/wirelab/issues/146)
 
 # What does a pause between requests cost?
 
 **Keep the current short receive for now.** For ordinary unfragmented requests on the default native Rattle hello server, budget one initial timed receive and at most one expiry of that short timer per empty head. A prompt request can finish in one read. After the short timer expires, wait on readiness using the time left on the original head deadline. Reject a repeating short timer. Preserve zero polls on the 64 prompt GET control and on already buffered successors. Signals, errors, very long deadlines and multi-read heads have [separate rules](../../../../tests/library/IDLE-FIN.md).
 
-This is a local decision about calls and wakeups. It leaves a measurable cost for quiet workloads. Returning to the original long socket timeout failed five of six late proxy POSTs in this replay. Polling first would add a syscall to every prompt GET. Before making the choice permanent, [#9](https://github.com/davidfowl/http11/issues/9) needs the intended deployment's distribution of reuse intervals and CPU and tail latency budgets.
+This is a local decision about calls and wakeups. It leaves a measurable cost for quiet workloads. Returning to the original long socket timeout failed five of six late proxy POSTs in this replay. Polling first would add a syscall to every prompt GET. Before making the choice permanent, [#9](https://github.com/davidfowl/wirelab/issues/9) needs the intended deployment's distribution of reuse intervals and CPU and tail latency budgets.
 
 ### What did the worker do?
 
@@ -16,7 +16,7 @@ This is a local decision about calls and wakeups. It leaves a measurable cost fo
 | Poll first | All polled | 21 | 21 | 21 |
 | Short receive | 12 direct, 9 after a timeout | 30 | 30 | 9 |
 
-At 0, 40, 90 and 100 ms the short build took the direct path each time. At 110, 160 and 300 ms every short timer expired. An [independent replay](review.jsonl) from a separate checkout at 5c652aa agreed. In the [ordered check](short_check.jsonl) one 100 ms target took 115.4902 ms and used the fallback. The other two took about 100.17 ms and went directly through. A [second ordered run](short_replay.jsonl) had 12 direct reads and nine fallbacks. No exact client-side cutoff follows.
+At 0, 40, 90 and 100 ms the short build took the direct path each time. At 110, 160 and 300 ms every short timer expired. An [independent replay](review.jsonl) from a separate checkout at 37a5a1d agreed. In the [ordered check](short_check.jsonl) one 100 ms target took 115.4902 ms and used the fallback. The other two took about 100.17 ms and went directly through. A [second ordered run](short_replay.jsonl) had 12 direct reads and nine fallbacks. No exact client-side cutoff follows.
 
 **Call-count crossover.** Counting just these three kinds of syscall, polling first costs three per request. The short path costs two plus three times the fraction of gaps that expire the timer. They tie at one in three. At nine expiries in 21 requests the short build took 69 calls against 63. These calls have different CPU costs.
 

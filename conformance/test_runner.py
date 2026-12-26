@@ -481,6 +481,37 @@ class ObserverTests(unittest.TestCase):
             result = shutdown.read_writer(io.BytesIO(b"2222"), 2, False, 10, 1000, .015)
         self.assertEqual(result, (4, 250.0))
 
+    def test_mixed_mismatch_keeps_later_outcome(self):
+        case = self.cases["shutdown.mixed.expire"]
+        for second in (b"written 2", b"interrupted 2"):
+            lines = [b"interrupted 3", b"interrupted 1", second, b"stopped TimedOut 0"]
+            with patch.object(shutdown, "control_line", side_effect=lines) as read, patch(
+                    "shutdown.time.monotonic", return_value=11.1):
+                with self.assertRaises(shutdown.WriterMismatch) as mismatch:
+                    shutdown.mixed_report(None, 2, {2: shutdown.LENGTH}, {2: 1090.0}, 10, 1000)
+            self.assertEqual([call.kwargs for call in read.call_args_list],
+                             [{}] + [{"deadline": 12}] * 3)
+            with patch("shutdown.schedule", side_effect=mismatch.exception):
+                [failure] = shutdown.observe_cases([case], ["host"], 0)
+            self.assertFalse(failure["passed"])
+            self.assertEqual(failure["error"], "host control expected b'written 2', got b'interrupted 3'")
+            self.assertEqual(failure["received_bytes"], shutdown.LENGTH)
+            self.assertEqual(failure["eof_ms"], 1090.0)
+            self.assertEqual(failure["reports"], [[line.decode(), 1100.0] for line in lines])
+
+    def test_mixed_failed_diagnostics_never_mask_first_error(self):
+        for extra in (TimeoutError(), ValueError(), b"unknown", b"interrupted 3"):
+            with patch.object(shutdown, "control_line", side_effect=[b"interrupted 3", extra]), patch(
+                    "shutdown.time.monotonic", return_value=11):
+                with self.assertRaisesRegex(shutdown.WriterMismatch, "got b'interrupted 3'") as failed:
+                    shutdown.mixed_report(None, 2, {2: 4}, {2: 990.0}, 10, 1000)
+            self.assertEqual(failed.exception.observation["reports"], [["interrupted 3", 1000]])
+        with patch.object(shutdown, "control_line", return_value=b"interrupted 3") as read, patch(
+                "shutdown.time.monotonic", return_value=12):
+            with self.assertRaises(shutdown.WriterMismatch):
+                shutdown.mixed_report(None, 2, {2: 4}, {2: 990.0}, 10, 1000)
+            read.assert_called_once()
+
     def test_shutdown_writer_events(self):
         with patch.object(shutdown, "control_line", side_effect=[
                 b"interrupted 2", b"interrupted 3", b"interrupted 1"]):

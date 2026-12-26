@@ -163,7 +163,7 @@ static class ListenerSchedules
 
     // #121. Queue G in the receive buffer, then delay delivery across a poll.
     // With a second idle peer the waiter should get its slot at that poll.
-    // Otherwise the waiter needs a fresh idle interval after the second GET.
+    // Otherwise the second GET ends the connection with a warning (#264).
     static void Readable(bool spare)
     {
         var clock = new ManualClock { HoldTimers = false };
@@ -215,19 +215,164 @@ static class ListenerSchedules
         if (peer.Available != 0 || peer.ReadAttempts != 3 || peer.Retirements != 0 || listener.Queued != queued)
             throw new InvalidDataException("lost partial request after delivery");
         Step(() => peer.Stream.Feed("ET /next HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+        if (LastReplySaysClose(peer) == spare || !peer.Stream.Written.AsSpan().EndsWith("\r\n\r\n/next"u8))
+            throw new InvalidDataException("wrong announcement on the second GET");
         Advance(99);
-        if (peer.Retirements != 0 || listener.Queued != queued || !peer.Stream.Written.AsSpan().EndsWith("\r\n\r\n/next"u8))
-            throw new InvalidDataException("fresh idle interval lost");
-        Advance(1);
-        if (spare) Step(peer.Stream.End);
+        if (peer.Retirements != 0 || listener.Queued != queued)
+            throw new InvalidDataException("lost a peer that finished its request");
+        Step(peer.Stream.End);
         string[] expected = spare ? ["/warm", "/waiting", "/next"] : ["/warm", "/next", "/waiting"];
-        if (peer.Retirements != (spare ? 0 : 1) || peer.Disposals != 1 || waiting.Disposals != 1 ||
+        if (peer.Retirements != 0 || peer.Disposals != 1 || waiting.Disposals != 1 ||
             !waiting.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8) ||
             !paths.SequenceEqual(expected))
-            throw new InvalidDataException("waiting client did not progress after idle interval");
+            throw new InvalidDataException("waiting client did not progress after the last reply");
         Step(stop.Cancel);
         if (!result.IsCompletedSuccessfully || result.Result != ShutdownResult.Drained)
             throw new InvalidDataException("readable schedule did not drain");
+    }
+
+    static bool LastReplySaysClose(ScriptedSocket peer)
+    {
+        string text = Encoding.ASCII.GetString(peer.Stream.Written);
+        return text[text.LastIndexOf("HTTP/1.1 ")..].Contains("\r\nConnection: close\r\n");
+    }
+
+    // #264. A finished reply can give up a slot without a race. Each case
+    // fails if one condition in IdleSlots.HandOver or Server.LastReply goes.
+    static void Announced()
+    {
+        var clock = new ManualClock { HoldTimers = false };
+        var context = new ScheduleContext();
+        var random = new Random(264);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        var options = new ServerOptions { MaxConnections = 4, TimeProvider = clock, DrainTimeout = TimeSpan.FromSeconds(5) };
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        void Advance(int ms) => Step(() => clock.Advance(TimeSpan.FromMilliseconds(ms)));
+        static void Get(ScriptedSocket peer) => peer.Stream.Feed("GET /x HTTP/1.1\r\nHost: a\r\n\r\n"u8);
+        static void Require(bool ok, string rule) { if (!ok) throw new InvalidDataException(rule); }
+
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
+            (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        ScriptedSocket Admit()
+        {
+            ScriptedSocket peer = null!;
+            Step(() => peer = listener.Connect());
+            Step(() => Get(peer));
+            Require(!LastReplySaysClose(peer), "announced before an interval of service");
+            return peer;
+        }
+
+        var a = Admit();
+        var b = Admit();
+        var c = Admit();
+        Advance(150);
+        Step(() => Get(a));
+        Require(!LastReplySaysClose(a), "announced with a free slot");
+        var d = Admit();
+        Advance(150);
+        Step(() => Get(a));
+        Require(!LastReplySaysClose(a), "announced with nobody waiting");
+
+        // One waiter, and a peer that has sent its next request already.
+        var first = listener.Connect();
+        Advance(1);
+        a.QueueInput("G"u8);
+        Step(() => Get(a));
+        Require(!LastReplySaysClose(a), "announced over queued input");
+        Step(a.DeliverInput);
+        Step(() => a.Stream.Feed("ET /x HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+        Advance(1);
+        Step(() => b.Stream.Feed("GET /x HTTP/1.1\r\nHost: a\r\n\r\nG"u8));
+        Require(!LastReplySaysClose(b), "announced over buffered input");
+        Step(() => b.Stream.Feed("ET /x HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+
+        // The first eligible reply takes the claim. The others keep going.
+        // b announced on its last GET because a waiter was queued.
+        Require(LastReplySaysClose(b), "no announcement for the waiting client");
+        Advance(1);
+        Step(() => Get(a));
+        Step(() => Get(c));
+        Require(!LastReplySaysClose(a) && !LastReplySaysClose(c), "two announcements for one waiter");
+        Require(listener.Queued == 1, "admitted before the slot was free");
+        Step(b.Stream.End);
+        Require(listener.Queued == 0 && b.Disposals == 1, "slot not reused after the last reply");
+
+        // The next waiter gets a new claim at once. Its slot stays occupied
+        // because this peer never ends its input, so the claim must lapse.
+        var second = listener.Connect();
+        Advance(1);
+        Step(() => Get(first));
+        Require(!LastReplySaysClose(first), "announced before an interval of service");
+        Advance(1);
+        Step(() => Get(a));
+        Require(LastReplySaysClose(a), "claim survived its slot");
+        Require(new[] { a, b, c, d, first }.All(p => p.Retirements == 0), "retired a quiet peer while replies made room");
+        Advance(99);
+        Step(() => Get(c));
+        Require(!LastReplySaysClose(c), "claim lapsed early");
+        Advance(1);
+        Step(() => Get(c));
+        Require(LastReplySaysClose(c), "stuck reply held the claim");
+        Step(c.Stream.End);
+        Step(a.Stream.End);
+        Require(listener.Queued == 0 && a.Disposals == 1 && c.Disposals == 1, "waiter stranded behind a stuck reply");
+        // The peer a left a free slot. Only d ever fell silent.
+        Require(d.Retirements == 0, "retired a quiet peer while replies made room");
+        Step(() => { foreach (var peer in new[] { d, first, second }) peer.Stream.End(); });
+        Step(stop.Cancel);
+        Require(result.IsCompletedSuccessfully && result.Result == ShutdownResult.Drained, "handover schedule did not drain");
+    }
+
+    // #264. One busy peer makes room again and again. A peer silent for less
+    // than a second keeps its connection. After a second it loses it.
+    static void Quiet()
+    {
+        var clock = new ManualClock { HoldTimers = false };
+        var context = new ScheduleContext();
+        var random = new Random(264);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener,
+            new ServerOptions { MaxConnections = 2, TimeProvider = clock },
+            (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        ScriptedSocket silent = null!, busy = null!;
+        Step(() => { silent = listener.Connect(); busy = listener.Connect(); });
+        // Give the busy peer its interval of service before anybody waits.
+        Step(() => clock.Advance(TimeSpan.FromMilliseconds(100)));
+        var next = listener.Connect();
+        var after = listener.Connect();
+        int elapsed = 100;
+        while (silent.Retirements == 0)
+        {
+            if (elapsed > 1200) throw new InvalidDataException("a silent peer kept its slot for over a second");
+            // A tick sees a waiter that arrived behind the last handover.
+            Step(() => clock.Advance(TimeSpan.FromMilliseconds(50)));
+            elapsed += 50;
+            Step(() => busy.Stream.Feed("GET /x HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+            if (!LastReplySaysClose(busy)) continue;
+            Step(busy.Stream.End);
+            (busy, next, after) = (next, after, listener.Connect());
+        }
+        if (elapsed < 1000) throw new InvalidDataException($"retired a peer after {elapsed} ms while replies made room");
+        Step(() => { busy.Stream.End(); next.Stream.End(); after.Stream.End(); });
+        Step(stop.Cancel);
+        if (!result.IsCompletedSuccessfully) throw new InvalidDataException("quiet schedule did not drain");
     }
 
     enum Recovery { Whole, Split, Deadline, Stop }
@@ -303,8 +448,14 @@ static class ListenerSchedules
             Advance(99);
             if (!peer.Stream.Written.AsSpan().EndsWith("\r\n\r\n/next"u8) || listener.Queued != 1)
                 throw new InvalidDataException("missing recovered reply or new idle interval");
+            // #264. The whole GET finishes while the watcher still holds the
+            // claim that selected this peer. The split GET finishes later
+            // and gives up the slot with its reply.
+            bool announced = mode == Recovery.Split;
+            if (LastReplySaysClose(peer) != announced)
+                throw new InvalidDataException("wrong announcement after recovery");
             Advance(1);
-            if (peer.Retirements != 1 || peer.Disposals != 1 || peer.WorkerChecks != 2)
+            if (peer.Retirements != (announced ? 0 : 1) || peer.Disposals != 1 || peer.WorkerChecks != (announced ? 1 : 2))
                 throw new InvalidDataException("idle worker did not release after recovery");
         }
         if (mode != Recovery.Stop &&
@@ -381,6 +532,15 @@ static class ListenerSchedules
             throw new InvalidDataException("address ownership survived shutdown");
     }
 
+    // Equal idle timestamps are ordered by slot. The scheduler chooses
+    // which worker accepts first after the launch gate opens (#233).
+    static void OrderBySlot(ScriptedSocket[] peers)
+    {
+        Array.Sort(peers, (a, b) => a.Slot.CompareTo(b.Slot));
+        for (int i = 0; i < peers.Length; i++)
+            if (peers[i].Slot != i) throw new InvalidDataException("missing or duplicate slot");
+    }
+
     // #145. Give the first selected reads and the socket drains separate
     // gates. A second scan must not spend another batch on the same arrival.
     static void DelayedBatch(int slots, int batch, int readsWon)
@@ -391,11 +551,7 @@ static class ListenerSchedules
         using var stop = new CancellationTokenSource();
         var listener = new ScriptedSocket();
         var peers = Enumerable.Range(0, slots).Select(_ => listener.Connect()).ToArray();
-        foreach (var peer in peers.Take(batch))
-        {
-            peer.HeldRead = new();
-            peer.HoldDrain = true;
-        }
+        foreach (var peer in peers) peer.HoldFirstSlots = batch;
         var options = new ServerOptions
         {
             MaxConnections = slots, TimeProvider = clock, DrainTimeout = TimeSpan.FromSeconds(1)
@@ -413,6 +569,7 @@ static class ListenerSchedules
         Task<ShutdownResult> result = null!;
         Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
             (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        OrderBySlot(peers);
         var waiting = listener.Connect();
         waiting.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
         waiting.Stream.End();
@@ -460,7 +617,7 @@ static class ListenerSchedules
 
     // #152. Hold queued GETs across watcher polls. With a prefilled backlog
     // each slot accepts synchronously in index order at the same clock stamp.
-    static void ReadableSweep(int slots, int silent = 1, bool warmFirst = false)
+    static void ReadableSweep(int slots, int silent = 1, bool warmFirst = false, bool announce = false)
     {
         const int probes = 32;
         var clock = new ManualClock();
@@ -482,6 +639,7 @@ static class ListenerSchedules
         Task<ShutdownResult> result = null!;
         Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
             (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        OrderBySlot(peers);
         if (peers.Any(p => p.ReadAttempts != 1)) throw new InvalidDataException("missing pending reads");
         bool allReadable = silent == 0;
         var spare = warmFirst || allReadable ? peers[0] : peers[^silent];
@@ -513,7 +671,16 @@ static class ListenerSchedules
                 // In the all-readable case, let the first peer finish its
                 // GET. Its next wait will be 100 ms old at the next poll,
                 // but only the next sweep may count this newer stamp.
-                if (!expectAdmission && offset == 0) Step(spare.DeliverInput);
+                if (!expectAdmission && offset == 0)
+                {
+                    // Without this the reply itself would admit the waiter.
+                    listener.SampledEarly = !announce;
+                    Step(spare.DeliverInput);
+                    listener.SampledEarly = false;
+                    if (LastReplySaysClose(spare) != announce)
+                        throw new InvalidDataException("an empty sweep kept the claim");
+                    if (announce) return;
+                }
             }
             if (expectAdmission && (listener.Accepts != slots + 1 || waiting.Disposals != 1 ||
                 !waiting.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8) || spare.Retirements != 1))
@@ -535,6 +702,16 @@ static class ListenerSchedules
         {
             if (!spare.Stream.Written.AsSpan().EndsWith("\r\n\r\n/held"u8))
                 throw new InvalidDataException("delayed GET did not complete");
+            if (announce)
+            {
+                Step(spare.Stream.End);
+                if (listener.Queued != 0 || waiting.Disposals != 1 || peers.Any(p => p.Retirements != 0))
+                    throw new InvalidDataException("last reply did not admit the waiter");
+                Step(() => { foreach (var peer in peers.Skip(1)) { peer.DeliverInput(); peer.Stream.End(); } });
+                Step(stop.Cancel);
+                if (!result.IsCompletedSuccessfully) throw new InvalidDataException("announced sweep did not drain");
+                return;
+            }
             foreach (var peer in peers) peer.AvailabilityChecks = 0;
             Sweep(true);
         }
@@ -567,6 +744,8 @@ static class ListenerSchedules
             Addresses();
             Readable(spare: false);
             Readable(spare: true);
+            Announced();
+            Quiet();
             DelayedBatch(128, 16, 0);
             DelayedBatch(128, 16, 13); // TLC counterexample when drain forgets its selection.
             DelayedBatch(128, 16, 15);
@@ -579,6 +758,7 @@ static class ListenerSchedules
             ReadableSweep(34, warmFirst: true);
             ReadableSweep(33, silent: 0);
             ReadableSweep(64, silent: 0);
+            ReadableSweep(33, silent: 0, announce: true);
             if (count >= 100 && (totals.Retired != count || totals.Drained == 0 || totals.Forced == 0 ||
                 totals.Retried == 0 || totals.Reused == 0 || totals.Borrowed == count))
                 throw new InvalidDataException("incomplete listener coverage");

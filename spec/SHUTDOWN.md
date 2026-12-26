@@ -33,6 +33,51 @@ In [Rattle](../src/rattle/src/phase.rs) the ordinary caller is the worker beyond
 
 [Lean](../lean/Pressure.lean) specifies the two caller roles for arbitrary positive pool sizes. After any number of successful launches followed by failure, the modeled sequence unlocks false and joins exactly those children before returning the error. A prematurely true flag makes the error unreachable with nonreturning workers and no external stop. The sequence puts the caller first on success for presentation. [TLC](../tla/Startup.tla) explores competing callback orders for both modes and one to eight slots. With weak fairness on the finite startup steps it visited 8,226 distinct states, 31,353 generated, depth 24. Premature entry violates `Ready`, skipping joins violates `Joined` and holding the lock during joins deadlocks. Removing `Joined` lets the premature return pass in 14,714 distinct states. Neither model proves the executable or OS scheduler. Both describe the earlier pool, which had no worker beyond the slot count. The launch gate they check is unchanged.
 
+### Who owns a queued GET if C# startup fails?
+
+A host lends a listening socket with one GET already queued. Slot 0
+registers. Slot 1 fails. Returning the error while slot 0 is accepting
+would let the failed generation compete with its replacement. Waiting
+for slot 0 without first telling it to stop can strand the caller.
+
+The [C# listener](../src/csharp/Server.cs) makes one decision for the
+whole pool. Each slot registers synchronously and waits before its first
+accept. The launcher checks for a faulted task after each call and creates
+the aggregate wait before giving permission to accept.
+
+| Outcome before permission | Required behavior on a borrowed socket |
+|---|---|
+| Invocation, setup or aggregate creation fails | Release earlier workers with a refusal, wait for them to exit, return the original error |
+| Stop completes before permission and setup succeeds | Enter no accepts. Ordinary mode reports cancellation. Graceful mode drains within its grace period or reports expiry |
+| Stop and a setup error both occur | Preserve the setup error after cleanup |
+
+All three outcomes leave the queued request available to the next owner.
+After permission, stop can race an outstanding accept. The ordinary
+[handover rules](ACTIVATION.md) apply then. These obligations assume
+the runtime can resume waiting workers and execute cleanup.
+
+[Held-worker tests](../tests/server/shutdown/slot_start/) distinguish
+a worker that happens to finish from a caller that waits for it.
+[Lean](../tests/server/shutdown/slot_start/Gate.lean) checks the failure
+trace for any pool size. [TLC](../tests/server/shutdown/slot_start/Startup.tla)
+checks interleavings before publication for up to three slots.
+
+### What if permitting workers takes several steps?
+
+A worker responsible for waking the next group must finish that duty
+before it can leave on stop. [A two-slot model](../tests/server/shutdown/slot_start/front/model/)
+shows the first worker exiting on cancellation with the second still
+waiting for permission. The [compiled control](../tests/server/shutdown/slot_start/front/Wave.cs.in)
+checks that the second decision is present and has the right value when
+the first worker exits. Waiting only for zero accepts misses this error.
+
+The shipping C# launcher signals one shared decision. The [grouped
+experiment](../tests/server/shutdown/slot_start/front/) did not consistently
+reduce the first reply delay. The observer measures permission, handler
+entry, transport write and client read separately. The first handler may
+run while the launcher is still signalling, and the full response can reach
+the client before the server resumes from the write.
+
 ### What does joining a thread actually guarantee?
 
 During a native run we saw three workers launch before a fourth stack reservation failed. Two workers called `exit(0)`. Then the host entered `exit_group(1)` before we observed the third worker's exit. Explicit joins still allowed that ordering. Rattle's [join implementation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/lang/rust/thread.rt#L65-L78) waits for [thread-local cleanup](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/thread/ending.rt#L24-L32). Its [scoped callback](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/thread/scoped.rt#L275-L296) signals completion before returning to the runtime. In our model `Exit` ends the callback. Linux can still be retiring the task.
@@ -160,9 +205,45 @@ One Linux loopback replay of `shutdown.mixed.expire` gave the following observat
 
 All three send queues were nonempty before stop and again after drain began in each numbered case. Queue sizes and prefix lengths depend on buffering and timing. They are observations, never expected constants. Two snapshots cannot prove continuous blockage. The temporary shared-lock control runs without queue sampling so the observer must detect serialization through the mixed response itself.
 
+### Does a complete body and EOF establish writer success?
+
+No. Keep the receiver's byte count, the transport result, the application
+write result and the host report separate. When cancellation races a final
+write, [C#](../src/csharp/HttpResponseBody.cs) checks the token after the
+transport returns. The listener joins an outstanding buffer lease before
+closing the socket. It can stop waiting for a producer whose report is
+still pending.
+
+In [two controlled schedules](../tests/server/shutdown/mixed_clock/) reader 2
+got all 16 MiB and EOF, then saw `interrupted 3`. One task succeeded and
+reported late. The other observed cancellation after sending. Both fail
+the mixed progress rule because reader 3 needs the previous report to resume.
+The [bounded model](../tests/server/shutdown/mixed_clock/model/) admits both
+orders. Neither identifies the cause of the concurrent-build failure.
+
+The [portable observer](../conformance/shutdown.py) now keeps the first
+status mismatch as a failure. It records the writer, body byte count,
+EOF time and any subsequent reports it can read within the original stop
+allowance. Each report pairs a line with elapsed client milliseconds since
+stop. A later success cannot turn the failure into a pass. Missing reports
+leave the writer outcome unknown. The observer never resumes another reader
+after the mismatch.
+
+[Two matched build runs](../tests/server/shutdown/mixed_clock/BUILD-LOAD.md)
+passed all 32 schedules. Runnable delay on the client increased during
+compilation. The latest observed EOF came after the builds. This evidence
+does not explain the earlier failed schedule.
+
+[Heavier contention](../tests/server/shutdown/mixed_clock/CONTENTION.md) failed
+151 of 460 stops at the original limits, all at writer 3 or later. In two
+traced failures writer 3 succeeded before cancellation and reported after
+writer 1. No response ended before 1,000 ms. Run qualification on CPUs that
+are not shared with builds. Keep any failure, and treat an EOF inside the
+grace as unexplained.
+
 ### Did the server cancel a readable writer early?
 
-One [native Rattle run](https://github.com/davidfowl/http11/issues/97) at [7e32914](https://github.com/davidfowl/http11/commit/7e32914) received 8,847,360 bytes on a connection that should have received 16,777,216. The old observer discarded the reader ID and timing on failure. A short body alone cannot tell us whether the server cancelled before grace, the reader resumed too late or progress was too slow.
+One [native Rattle run](https://github.com/davidfowl/wirelab/issues/97) at [9e4358f](https://github.com/davidfowl/wirelab/commit/9e4358f) received 8,847,360 bytes on a connection that should have received 16,777,216. The old observer discarded the reader ID and timing on failure. A short body alone cannot tell us whether the server cancelled before grace, the reader resumed too late or progress was too slow.
 
 The [portable observer](../conformance/README.md#graceful-shutdown-adapter) now records which writer fell short, when reading resumed and when the reader saw EOF. On Linux, trace only the local test adapter's shutdown calls to compare the client observations with the host's actions. Run the schedule alone. The tracer can change timing.
 
@@ -194,7 +275,7 @@ python -m tests.server.shutdown.rattle_pairs
 python -m tests.server.shutdown.rattle_pairs --traces ../scratch/mixed-pairs
 ```
 
-All 32 trials passed on shared Linux x86-64, CPU 0, four-CPU quota. The native verdict matched the adapter (SHA-256 `4c64fcca0a3ee320b530cee69dd1b3edfec722d0d3abb255fbbfcb29102f2cf7`) built at `9ff9324`. The library and handler sources were unchanged at `44ac3dc`. Each row shows the range in milliseconds across four trials at `7a830b3` and four more after sharing the CPU driver with the C# probe. Both EOF columns start at the observer's stop command. The last column measures the interval from the first listener `SHUT_RD` to the first `SHUT_RDWR` in that trial.
+All 32 trials passed on shared Linux x86-64, CPU 0, four-CPU quota. The native verdict matched the adapter (SHA-256 `4c64fcca0a3ee320b530cee69dd1b3edfec722d0d3abb255fbbfcb29102f2cf7`) built at `dcbaf0c`. The library and handler sources were unchanged at `aaecd69`. Each row shows the range in milliseconds across four trials at `720ccb7` and four more after sharing the CPU driver with the C# probe. Both EOF columns start at the observer's stop command. The last column measures the interval from the first listener `SHUT_RD` to the first `SHUT_RDWR` in that trial.
 
 | Trace | Competitor | Reader 2 EOF | Reader 3 EOF | Interruption interval |
 | --- | --- | ---: | ---: | ---: |
@@ -203,13 +284,13 @@ All 32 trials passed on shared Linux x86-64, CPU 0, four-CPU quota. The native v
 | On | Off | 21.1–39.0 | 45.9–67.3 | 995.793–1,002.565 |
 | On | On | 41.6–129.7 | 80.7–176.8 | 1,000.075–1,128.027 |
 
-[The Rattle stop path](../src/rattle/src/shutdown.rs) starts its timer before shutting down the listener. An observed interval below 1,000 ms can omit time already charged. The trace does not timestamp the timer's origin. The short body in [#97](https://github.com/davidfowl/http11/issues/97) remains unexplained. The next experiment records both observations in failing trials.
+[The Rattle stop path](../src/rattle/src/shutdown.rs) starts its timer before shutting down the listener. An observed interval below 1,000 ms can omit time already charged. The trace does not timestamp the timer's origin. The short body in [#97](https://github.com/davidfowl/wirelab/issues/97) remains unexplained. The next experiment records both observations in failing trials.
 
 Review found two ways the observer could mislead us. A missing trace or malformed timestamp could hide a short write. A wall clock that moved backward on restart could make the restarted listener look first. The [observer tests](../tests/server/shutdown/rattle_pairs_test.py) check that we keep the original result, report trace errors separately, use the first calls in file order and reject reversed timestamps. Reprocessing the 16 saved traces left every interval above unchanged. All 16 fresh trials passed. The slowest readable peer took 468.1 ms without tracing or an added competitor. The eight new traces measured 999.760–1,010.710 ms.
 
 ### Can the client run often enough to finish two reads?
 
-**A reader can start promptly and still spend nearly the entire grace period waiting for CPU.** On the original [#97](https://github.com/davidfowl/http11/issues/97) binary, reader 2 resumed at 22.3 ms and received 11,108,352 of 16,777,216 bytes. Its own socket received `SHUT_RDWR` 1,000.604 ms after listener shutdown. The reader saw EOF at 1,416.6 ms. These observations rule out early interruption of that socket in this trial, within trace precision. The original 8,847,360-byte failure had no such trace.
+**A reader can start promptly and still spend nearly the entire grace period waiting for CPU.** On the original [#97](https://github.com/davidfowl/wirelab/issues/97) binary, reader 2 resumed at 22.3 ms and received 11,108,352 of 16,777,216 bytes. Its own socket received `SHUT_RDWR` 1,000.604 ms after listener shutdown. The reader saw EOF at 1,416.6 ms. These observations rule out early interruption of that socket in this trial, within trace precision. The original 8,847,360-byte failure had no such trace.
 
 The [driver](../tests/server/shutdown/mixed.py) runs the portable mixed schedule with a one-second grace period. Reader 1 stays paused. Readers 2 and 3 share one thread and drain in order. Only after all three responses have started do we lower the priority of that thread. When enabled, one normal-priority competitor shares the **client** CPU. The server stays at normal priority on another CPU. No sleeps or smaller payloads.
 
@@ -232,7 +313,7 @@ In the inconclusive trial the observer did not reach the first read before expir
 
 #### Repeat on Linux
 
-The [two blocks and extra nice-19 controls](../tests/server/shutdown/results/mixed) came from [86fdf8a](https://github.com/davidfowl/http11/commit/86fdf8a) on Linux 6.18.64 x86-64 with a four-CPU quota. The native adapters from [7e32914](https://github.com/davidfowl/http11/tree/7e32914) and [9ff9324](https://github.com/davidfowl/http11/tree/9ff9324) matched their verdict files. The latter's library and handler sources match [8024af2](https://github.com/davidfowl/http11/tree/8024af2). No fresh compilation. Each profile ran twice per build with tracing and twice without. The second block reversed the order. The nice-19 runs without competition were added separately in both orders.
+The [two blocks and extra nice-19 controls](../tests/server/shutdown/results/mixed) came from [1a12655](https://github.com/davidfowl/wirelab/commit/1a12655) on Linux 6.18.64 x86-64 with a four-CPU quota. The native adapters from [9e4358f](https://github.com/davidfowl/wirelab/tree/9e4358f) and [dcbaf0c](https://github.com/davidfowl/wirelab/tree/dcbaf0c) matched their verdict files. The latter's library and handler sources match [7fd0494](https://github.com/davidfowl/wirelab/tree/7fd0494). No fresh compilation. Each profile ran twice per build with tracing and twice without. The second block reversed the order. The nice-19 runs without competition were added separately in both orders.
 
 ```sh
 source env.sh

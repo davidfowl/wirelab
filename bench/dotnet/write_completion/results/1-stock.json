@@ -1,0 +1,180 @@
+{
+  "Benchmarks": [
+    {
+      "Method": "ServeConnection",
+      "Parameters": "Workload=links",
+      "Memory": {
+        "BytesAllocatedPerOperation": 672
+      },
+      "Measurements": [
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 1,
+          "Operations": 106496,
+          "Nanoseconds": 243853569
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 2,
+          "Operations": 106496,
+          "Nanoseconds": 148957207
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 3,
+          "Operations": 106496,
+          "Nanoseconds": 149975792
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 4,
+          "Operations": 106496,
+          "Nanoseconds": 149688760
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 5,
+          "Operations": 106496,
+          "Nanoseconds": 148864157
+        }
+      ]
+    },
+    {
+      "Method": "ServeConnection",
+      "Parameters": "Workload=many",
+      "Memory": {
+        "BytesAllocatedPerOperation": 6288
+      },
+      "Measurements": [
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 1,
+          "Operations": 18432,
+          "Nanoseconds": 191393776
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 2,
+          "Operations": 18432,
+          "Nanoseconds": 212222754
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 3,
+          "Operations": 18432,
+          "Nanoseconds": 188651270
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 4,
+          "Operations": 18432,
+          "Nanoseconds": 178811184
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 5,
+          "Operations": 18432,
+          "Nanoseconds": 179437197
+        }
+      ]
+    },
+    {
+      "Method": "ServeConnection",
+      "Parameters": "Workload=split",
+      "Memory": {
+        "BytesAllocatedPerOperation": 672
+      },
+      "Measurements": [
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 1,
+          "Operations": 44032,
+          "Nanoseconds": 112720348
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 2,
+          "Operations": 44032,
+          "Nanoseconds": 107404826
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 3,
+          "Operations": 44032,
+          "Nanoseconds": 148339258
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 4,
+          "Operations": 44032,
+          "Nanoseconds": 149256445
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 5,
+          "Operations": 44032,
+          "Nanoseconds": 150003003
+        }
+      ]
+    },
+    {
+      "Method": "ServeConnection",
+      "Parameters": "Workload=wide",
+      "Memory": {
+        "BytesAllocatedPerOperation": 8920
+      },
+      "Measurements": [
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 1,
+          "Operations": 37888,
+          "Nanoseconds": 136232747
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 2,
+          "Operations": 37888,
+          "Nanoseconds": 143159528
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 3,
+          "Operations": 37888,
+          "Nanoseconds": 144828836
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 4,
+          "Operations": 37888,
+          "Nanoseconds": 398716090
+        },
+        {
+          "IterationMode": "Workload",
+          "IterationStage": "Actual",
+          "IterationIndex": 5,
+          "Operations": 37888,
+          "Nanoseconds": 435472289
+        }
+      ]
+    }
+  ]
+}

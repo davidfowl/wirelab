@@ -1,0 +1,100 @@
+using System.Globalization;
+using System.Text;
+using Http11;
+
+for (int mask = 0; mask < 16; mask++)
+{
+    using var peer = new Peer(mask);
+    var serving = HttpServer.ServeConnectionAsync(peer, new ServerOptions(), peer.Handle);
+    peer.Drain(serving);
+    Console.WriteLine($"{mask} {string.Join(' ', peer.Events)}");
+}
+
+sealed class Peer(int mask) : MemoryStream(
+    "GET /one HTTP/1.1\r\nHost: test\r\n\r\nGET /two HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"u8.ToArray())
+{
+    readonly Queue<Action> releases = new();
+    public readonly List<string> Events = [];
+    int requests, writes, flushes;
+
+    public ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+    {
+        if (request.Method != "GET" || request.Target != (++requests == 1 ? "/one" : "/two"))
+            throw new InvalidDataException("Unexpected request");
+        if (requests == 2)
+        {
+            Events.Add("next");
+            return new(new HttpResponse(200, "two"u8.ToArray()));
+        }
+        return new(HttpResponse.EarlyHints("</a>; rel=preload", _ =>
+        {
+            Events.Add("c1");
+            return new(HttpResponse.EarlyHints("</b>; rel=preload", _ =>
+            {
+                Events.Add("c2");
+                return new(new HttpResponse(200, "one"u8.ToArray()));
+            }));
+        }));
+    }
+
+    // Input, handlers and final writes run synchronously. Release pending
+    // operations FIFO after the current stack unwinds. Inline continuations
+    // run up to the next suspension or return. Drain even after server
+    // completion to expose abandoned operations.
+    Task Gate(int bit, string start, string finish)
+    {
+        Events.Add(start);
+        if ((mask & (1 << bit)) == 0)
+        {
+            Events.Add(finish);
+            return Task.CompletedTask;
+        }
+        var pending = new TaskCompletionSource();
+        releases.Enqueue(() =>
+        {
+            Events.Add(finish);
+            pending.SetResult();
+        });
+        return pending.Task;
+    }
+
+    public void Drain(Task serving)
+    {
+        while (releases.TryDequeue(out var release)) release();
+        if (!serving.IsCompleted) throw new InvalidOperationException("Unexpected suspension");
+        serving.GetAwaiter().GetResult();
+        if (requests != 2 || writes != 4 || flushes != 2)
+            throw new InvalidDataException("Incomplete exchange");
+    }
+
+    public override Task FlushAsync(CancellationToken token)
+    {
+        int n = ++flushes;
+        return Gate(2 * n - 1, $"f{n}", $"F{n}");
+    }
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken token = default)
+    {
+        // Check bytes at invocation, before a mutant can reuse its buffer.
+        string wire = Encoding.Latin1.GetString(data.Span);
+        int n = ++writes;
+        if (n <= 2)
+        {
+            string path = n == 1 ? "a" : "b";
+            if (wire != $"HTTP/1.1 103 Early Hints\r\nLink: </{path}>; rel=preload\r\n\r\n")
+                throw new InvalidDataException("Unexpected hint");
+            return new(Gate(2 * n - 2, $"w{n}", $"W{n}"));
+        }
+        const string prefix = "HTTP/1.1 200 OK\r\nDate: ";
+        string suffix = n == 3 ? "\r\nContent-Length: 3\r\n\r\none"
+                               : "\r\nConnection: close\r\nContent-Length: 3\r\n\r\ntwo";
+        if (wire.Length != prefix.Length + 29 + suffix.Length ||
+            !wire.StartsWith(prefix, StringComparison.Ordinal) ||
+            !DateTime.TryParseExact(wire.AsSpan(prefix.Length, 29), "R", CultureInfo.InvariantCulture,
+                                    DateTimeStyles.None, out _) ||
+            !wire.EndsWith(suffix, StringComparison.Ordinal))
+            throw new InvalidDataException("Unexpected final response");
+        Events.Add(n == 3 ? "end" : "done");
+        return ValueTask.CompletedTask;
+    }
+}

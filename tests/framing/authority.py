@@ -15,7 +15,15 @@ def check_authority(port, *, direct=False):
     ]
     if direct:
         cases.extend([
-            ("GET HtTpS://A%2Fb:00443/authority?x=/? HTTP/1.1", ["ignored"],200,b"A%2Fb:00443"),
+            ("GET HtTp://A%2Fb:00443/authority?x=/? HTTP/1.1", ["ignored"],200,b"A%2Fb:00443"),
+            # RFC 9110 §7.4. No https resource over cleartext, and only after
+            # the rest of the head is valid (spec/TARGETS.md, #135).
+            ("GET HtTpS://A%2Fb:00443/authority?x=/? HTTP/1.1", ["ignored"],421,b""),
+            ("HEAD https://abc/health HTTP/1.1", ["abc"],421,b""),
+            ("POST https://abc/echo HTTP/1.1", ["abc"],421,b""),
+            ("GET https://abc/handoff HTTP/1.1", ["abc"],421,b""),
+            ("GET https://abc/authority HTTP/1.1", [],400,None),
+            ("GET https://abc/authority HTTP/1.1", ["a","b"],400,None),
             ("GET http://abc?x HTTP/1.1", ["ignored"],404,b""),
             ("GET /authority%3Fx HTTP/1.1", ["abc"],404,b""),
             ("GET /authority?x=%23 HTTP/1.1", ["abc"],200,b"abc"),
@@ -36,7 +44,8 @@ def check_authority(port, *, direct=False):
         for host in ("a:", "[::1]:", "[v0.!]", "[Vf.x,y:z]:", "[v1..]:00443",
                      "[v0123456789aBcDeF.!$&'()*+,;=-._~AbCdEfGhIjKlMnOpQrStUvWxYz0123456789:]"):
             cases.append(("GET /authority HTTP/1.1",[host],200,host.encode()))
-            cases.append((f"GET https://{host}/authority HTTP/1.1",["unused"],200,host.encode()))
+            cases.append((f"GET http://{host}/authority HTTP/1.1",["unused"],200,host.encode()))
+            cases.append((f"GET https://{host}/authority HTTP/1.1",["unused"],421,b""))
         for host in ("[v.abc]", "[V0.]", "[v01]", "[v0.%20]", "[vG.x]", "[v1.a@b]",
                      "[v1.a]x", "[v1.a]:65536", "[v1.x]::", "[v1.a", "[]"):
             cases.append(("GET http://good/authority HTTP/1.1",[host],400,None))

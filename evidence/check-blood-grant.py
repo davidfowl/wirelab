@@ -59,7 +59,7 @@ def check(tmp):
             print(result.stdout,end='')
     check_count(folder,False)
     path=project(folder)
-    for args in ('i64 %r_223, i64 %r_224', 'i64 %r_102, i64 %r_103', 'i64 %r_502, i64 %r_503'):
+    for args in ('i64 %r_197, i64 %r_198', 'i64 %r_76, i64 %r_77', 'i64 %r_476, i64 %r_477'):
         if path.count(args)!=1: raise ValueError('Missing operand pair '+args)
         swapped=', '.join(reversed(args.split(', ')))
         try: saved_count(path.replace(args,swapped))

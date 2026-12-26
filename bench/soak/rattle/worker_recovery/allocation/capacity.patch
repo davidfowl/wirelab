@@ -1,0 +1,7 @@
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -33,3 +33,3 @@
+         }
+-        return Response::text(200, &format!("{} {sum}", request.body.len()));
++        return Response::text(200, &format!("{} {sum} {}", request.body.len(), request.body.capacity()));
+     }

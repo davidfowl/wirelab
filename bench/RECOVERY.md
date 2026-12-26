@@ -46,7 +46,7 @@ RSS samples use `smaps_rollup`. The high-water mark is the largest
 `VmHWM` recorded across the process. C# went from 31.2 MiB resident before
 the first trial to 124.5 MiB after the eighth. These samples cannot separate
 live objects from runtime or allocator retention. The process memory
-budget is still [open](https://github.com/davidfowl/http11/issues/4).
+budget is still [open](https://github.com/davidfowl/wirelab/issues/4).
 
 ## Reproduce
 

@@ -1,0 +1,14 @@
+{
+  "client": 2,
+  "other": 4,
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.14",
+  "builds": {
+    "Example.dll": "e63c190b112d741bc58bea54667f4b3d893680257b78308dceaaedb4b04056ca",
+    "Http11.dll": "be69873ff8add9073d444af0f10003696ff6f8b9f6c73b45d77af88f55a787ee",
+    "Meter.dll": "6a7417ebd51630d8f2b78005a88338b1bcd08a146c04fbb9428701ae8b3fb187",
+    "sleep_return.so": "21690c0152d1b07bbaaae929b08672dcca053fdb618c0c817d921e62cd1bc360",
+    "restore.so": "66bf405192e1c4f582d158864bfe40ddc976ef34f2ba1e03300f3c59ec71ee22",
+    "idle_slots.py": "57e3cba4fb0d67adf77b2ec6d06156f2ce8b9783ed784360574e41f2a1112386"
+  }
+}

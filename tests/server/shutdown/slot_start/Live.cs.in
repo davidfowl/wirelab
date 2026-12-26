@@ -1,0 +1,161 @@
+using System.Net;
+using System.Net.Sockets;
+using Http11;
+
+static class Live
+{
+    const int Slots = 3;
+    static ReadOnlySpan<byte> Prefix => "HTTP/1.1 200 OK\r\nDate: "u8;
+    static ReadOnlySpan<byte> Suffix => "\r\nConnection: close\r\nContent-Length: 5\r\n\r\nfresh"u8;
+
+    static async Task Main(string[] args)
+    {
+        bool hold = args is [_, "Join"];
+        bool skip = args[0].EndsWith("-skip", StringComparison.Ordinal);
+        bool skipOne = args[0] == "inline-skip-one";
+        int count = 0;
+        foreach (bool graceful in new[] { false, true })
+        foreach (string kind in new[] { "invoke", "setup" })
+        for (int index = 0; index < Slots; index++)
+        foreach (int prior in hold ? Enumerable.Range(0, index) : [-1])
+        {
+            bool early = skip || (skipOne && index == 1);
+            await Check(graceful, kind, index, prior, early).WaitAsync(TimeSpan.FromSeconds(15));
+            count++;
+        }
+        if (count != 12) throw new InvalidDataException("incomplete schedules");
+        Console.WriteLine($"{count} loopback startup failures and {count} replacement generations passed");
+        if (hold)
+        {
+            // A failed WhenAll construction leaves every slot to join.
+            foreach (bool graceful in new[] { false, true })
+            for (int prior = 0; prior < Slots; prior++)
+                await Check(graceful, "aggregate", Slots, prior, skip)
+                    .WaitAsync(TimeSpan.FromSeconds(15));
+            Console.WriteLine("6 held aggregate failures and 6 replacement generations passed");
+            return;
+        }
+
+        // Publication is the last deterministic point before slots race
+        // with cancellation. Beyond it a worker may already be accepting.
+        foreach (bool graceful in new[] { false, true })
+        {
+            await Check(graceful, "aggregate", Slots, -1, false).WaitAsync(TimeSpan.FromSeconds(15));
+            foreach (bool fail in new[] { false, true })
+            {
+                foreach (string kind in new[] { "invoke", "setup" })
+                for (int index = 0; index < Slots; index++)
+                    await Check(graceful, kind, index, -1, false, stop: true, fail: fail)
+                        .WaitAsync(TimeSpan.FromSeconds(15));
+                await Check(graceful, "aggregate", Slots, -1, false, stop: true, fail: fail)
+                    .WaitAsync(TimeSpan.FromSeconds(15));
+            }
+            await Check(graceful, "publish", Slots, -1, false, stop: true, fail: false)
+                .WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        Console.WriteLine("2 aggregate failures and 30 stop schedules with queued replacements passed");
+    }
+
+    static async Task Check(bool graceful, string kind, int index, int held, bool skip,
+        bool stop = false, bool fail = true)
+    {
+        string label = $"graceful={graceful} kind={kind} index={index} held={held} stop={stop} fail={fail}";
+        void Require(bool ok, string detail)
+        {
+            if (!ok) throw new InvalidDataException($"{label}: {detail}");
+        }
+
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        listener.Listen(4);
+        using var client = new TcpClient(AddressFamily.InterNetwork);
+        await client.ConnectAsync((IPEndPoint)listener.LocalEndPoint!, limit.Token);
+        using var stream = client.GetStream();
+        await stream.WriteAsync("GET /queued HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"u8.ToArray(), limit.Token);
+        client.Client.Shutdown(SocketShutdown.Send);
+        Require(listener.Poll(0, SelectMode.SelectRead), "no queued connection");
+
+        var options = new ServerOptions { MaxConnections = Slots };
+        int prior = 0, fresh = 0;
+        Task Start(RequestHandler handle, CancellationToken stop) => graceful
+            ? HttpServer.ListenGracefullyAsync(listener, options, handle, stop)
+            : HttpServer.ListenAsync(listener, options, handle, stop);
+
+        using var launching = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+        Hooks.Reset(kind, index, stop ? launching : null, fail);
+        if (held >= 0) Hooks.Hold(held);
+        var failed = Start((_, _) =>
+        {
+            Interlocked.Increment(ref prior);
+            return new(new HttpResponse(500));
+        }, launching.Token);
+        if (held >= 0)
+        {
+            try
+            {
+                await Hooks.Waiting.WaitAsync(limit.Token);
+                Require(!Hooks.Tasks[held].IsCompleted, "held slot exited");
+                Require(Hooks.Attempts == 0 && listener.Poll(0, SelectMode.SelectRead), "queue changed");
+                // A skipped join must expose the error with this slot still
+                // held. A timeout or a different exception cannot pass.
+                Require(failed.IsCompleted == skip, skip ? "missed skipped join" : "early return");
+            }
+            finally { Hooks.Release(); }
+        }
+        async Task CheckStop(Task generation)
+        {
+            if (graceful)
+                Require(await ((Task<ShutdownResult>)generation).WaitAsync(limit.Token) == ShutdownResult.Drained,
+                    "listener failed to drain");
+            else
+            {
+                try { await generation.WaitAsync(limit.Token); }
+                catch (OperationCanceledException) when (generation.IsCanceled && !limit.IsCancellationRequested) { }
+                Require(generation.IsCanceled, "listener did not observe stop");
+            }
+        }
+
+        if (fail)
+        {
+            try
+            {
+                await failed.WaitAsync(limit.Token);
+                throw new InvalidDataException($"{label}: startup unexpectedly succeeded");
+            }
+            catch (Exception error) when (ReferenceEquals(error, Hooks.Failure)) { }
+        }
+        else await CheckStop(failed);
+        Require(!limit.IsCancellationRequested && launching.IsCancellationRequested == stop, "unexpected stop");
+
+        int created = Hooks.Tasks.Count;
+        int expected = fail ? index + (kind == "setup" ? 1 : 0) : Slots;
+        Require(created == expected, $"unexpected task count {created}");
+        // Only the deliberately broken build needs cleanup by the host.
+        if (skip) await Task.WhenAll(Hooks.Tasks.Take(index)).WaitAsync(limit.Token);
+        Require(Hooks.Tasks.All(t => t.IsCompleted), "unjoined slot");
+        Require(Hooks.Attempts == 0 && Volatile.Read(ref prior) == 0, "failed generation attempted service");
+        Require(listener.Poll(0, SelectMode.SelectRead), "lost backlog");
+
+        // No cleanup cancellation here. It could mask an orphaned accept.
+        Hooks.Reset("none", -1);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+        var serving = Start((request, _) =>
+        {
+            Interlocked.Increment(ref fresh);
+            Require(request.Method == "GET" && request.Target == "/queued", "wrong request");
+            return new(new HttpResponse(200, "fresh"u8.ToArray()));
+        }, stopping.Token);
+
+        var wire = new byte[Prefix.Length + 29 + Suffix.Length];
+        await stream.ReadExactlyAsync(wire, limit.Token);
+        Require(wire.AsSpan().StartsWith(Prefix) && wire.AsSpan().EndsWith(Suffix) &&
+            await stream.ReadAsync(wire, limit.Token) == 0, "expected one replacement response");
+
+        stopping.Cancel();
+        await CheckStop(serving);
+        Require(Hooks.Tasks.Count == Slots && Hooks.Tasks.All(t => t.IsCompleted), "unjoined replacement");
+        Require(prior == 0 && fresh == 1, "wrong handler counts");
+        Console.WriteLine($"{label} early={skip} settled={created} attempts=0 handlers={prior} replacementHandlers={fresh}");
+    }
+}

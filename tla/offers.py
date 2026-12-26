@@ -53,7 +53,7 @@ def run(fault, expected=None, weak=False):
             cfg = cfg.replace(" PerRequest", "")
         (work / "TrailerOffers.cfg").write_text(cfg)
         proc = subprocess.run(
-            ["java", "-Xmx128m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
+            ["java", f"-Djava.io.tmpdir={work}", "-Xmx128m", "-XX:+UseParallelGC", "-cp", str(JAR), "tlc2.TLC",
              "-workers", "1", "-seed", "1", "-dump", "paths", "TrailerOffers"],
             cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         log = proc.stdout

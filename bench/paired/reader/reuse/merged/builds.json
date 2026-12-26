@@ -1,0 +1,21 @@
+{
+  "sdk": "11.0.101",
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpus": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "builds": {
+    "pooled": {
+      "Paired.dll": "f43d804095703ac4bf355fa1ff765153563d4c641aeca56501361d06aa5f3643",
+      "Http11.dll": "e07c749dc69af7da5c05268efc15f8840a8aa144e8e7a912f2efd97debee46b4"
+    },
+    "default": {
+      "Paired.dll": "a7b62ca33e3907179d3b75157dcd74e24969fdcd545ebed7f5192e2585b8949c",
+      "Http11.dll": "3a30e9c15605a5c0a1294c242dab6c6c3565bae0f22cd77f9f2cc8c3fe11bd31"
+    }
+  }
+}

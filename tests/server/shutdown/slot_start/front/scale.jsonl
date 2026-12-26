@@ -1,0 +1,14 @@
+{"arm": "async", "slots": 1, "samples": [280, 280, 280, 280, 280]}
+{"arm": "async", "slots": 2, "samples": [648, 648, 648, 648, 648]}
+{"arm": "async", "slots": 3, "samples": [928, 928, 928, 928, 928]}
+{"arm": "async", "slots": 8, "samples": [2416, 2416, 2416, 2416, 2416]}
+{"arm": "async", "slots": 32, "samples": [9568, 9568, 9568, 9568, 9568]}
+{"arm": "async", "slots": 128, "samples": [38032, 38032, 38032, 38032, 38032]}
+{"arm": "async", "slots": 512, "samples": [151744, 151744, 151744, 151744, 151744]}
+{"arm": "lift", "slots": 1, "samples": [240, 240, 240, 240, 240]}
+{"arm": "lift", "slots": 2, "samples": [568, 568, 568, 568, 568]}
+{"arm": "lift", "slots": 3, "samples": [808, 808, 808, 808, 808]}
+{"arm": "lift", "slots": 8, "samples": [2096, 2096, 2096, 2096, 2096]}
+{"arm": "lift", "slots": 32, "samples": [8288, 8288, 8288, 8288, 8288]}
+{"arm": "lift", "slots": 128, "samples": [32912, 32912, 32912, 32912, 32912]}
+{"arm": "lift", "slots": 512, "samples": [131264, 131264, 131264, 131264, 131264]}

@@ -148,6 +148,17 @@ impl wire.Handler for App {
         else if std.bytes.eq(path, b"/coding") { header(mut res, "Transfer-Encoding", "chunked") }
         else if std.bytes.eq(path, b"/newline") { header(mut res, "X-Test", "a\r\nb") }
         else if std.bytes.eq(path, b"/reset") { res.status = 205 }
+        // What the handler was given (#134).
+        else if std.bytes.eq(path, b"/authority") { res.body.push_bytes(req.authority.view_of()) }
+        else if std.bytes.eq(path, b"/host") {
+            let seen = false
+            for i in 0..req.headers.len() {
+                if !std.bytes.eq(req.headers[i].name.view_of(), b"host") { continue }
+                if seen { res.body.push_byte(44) }
+                seen = true
+                res.body.push_bytes(req.headers[i].value.view_of())
+            }
+        }
         else if std.bytes.eq(path, b"/ok") {
             header(mut res, "X-Test", "yes")
             res.body.push_bytes(req.body.view_of())
@@ -170,6 +181,11 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             pipeline_pressure(port, std.num.parse_u64(args[2]) ?? 0)?
             return 0
         }
+        if args.len() == 4 && args[0] == "--upgrade-required" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            upgrade_required(port, args[2], args[3] == "streaming")?
+            return 0
+        }
         if args.len() == 1 && args[0] == "--response-writes" { response_writes()?; return 0 }
         if args.len() == 8 && args[0] == "--body-budget" {
             let ports: Vec<u16> = []
@@ -179,7 +195,42 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             }
             return budget_probe(std.num.parse_u64(args[1]) ?? 0, ports.view_of())
         }
+        // --pool PORT MAX IDLE_MS WAIT_MS
+        if args.len() == 5 && args[0] == "--pool" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            pool_probe(port, wire.ClientPoolOptions {
+                max_connections: std.num.parse_u64(args[2]) ?? 0, idle_timeout_ms: std.num.parse_u64(args[3]) ?? 0,
+                wait_timeout_ms: std.num.parse_u64(args[4]) ?? 0, client: wire.ClientOptions { exchange_timeout_ms: 2000 },
+            })?
+            return 0
+        }
         if args.len() == 1 && args[0] == "--late-reads" { late_reads()?; return 0 }
+        if args.len() == 4 && args[0] == "--hold" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            hold_probe(port, args[2], std.num.parse_u64(args[3]) ?? 0)?
+            return 0
+        }
+        if args.len() == 2 && args[0] == "--fields" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            field_probe(port)?
+            return 0
+        }
+        if args.len() == 3 && args[0] == "--reuse" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            reuse_probe(port, args[2])?
+            return 0
+        }
+        if args.len() == 3 && args[0] == "--close" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            close_probe(port, args[2])?
+            return 0
+        }
+        if args.len() == 3 && args[0] == "--duplex" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            duplex_host(port, args[2])?
+            return 0
+        }
+        if args.len() == 1 && args[0] == "--body-rate" { return body_rates()? }
         if args.len() == 1 && args[0] == "--pipeline-write" { pipeline_writes()?; return 0 }
         if args.len() == 6 && args[0] == "--forward" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }

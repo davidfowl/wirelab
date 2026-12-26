@@ -124,7 +124,7 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
                 Some(true) => {}
                 None if head.timed_out => return None,
                 None => {
-                    return crate::date::reject(stream.get_mut(), "400 Bad Request");
+                    return crate::date::reject(stream.get_mut(), message::overlong_status(&line));
                 }
             }
             if attempt == 1 || !line.is_empty() { break; }
@@ -135,15 +135,11 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
             let response = format!("{head}Connection: close\r\nContent-Type: text/plain\r\nContent-Length: 18\r\n\r\n{body}");
             return stream.get_mut().write_all(response.as_bytes()).ok();
         }
-        let mut over = false;
-        let Some(h) = message::read_head_reporting(&mut head, &line, None, Some(handoff::PROTOCOL), &mut over) else {
+        let mut refusal = "400 Bad Request";
+        let Some(h) = message::read_head_reporting(&mut head, &line, None, Some(handoff::PROTOCOL), &mut refusal) else {
             if head.timed_out { return None; }
-            if over { return crate::date::reject(stream.get_mut(), "431 Request Header Fields Too Large"); }
-            return crate::date::reject(stream.get_mut(), "400 Bad Request");
+            return crate::date::reject(stream.get_mut(), refusal);
         };
-        if h.too_large {
-            return crate::date::reject(stream.get_mut(), "413 Content Too Large");
-        }
         let error = capability::request_error(h.mode, h.unsupported);
         if error == 400 {
             return crate::date::reject(stream.get_mut(), "400 Bad Request");
@@ -153,6 +149,9 @@ fn session(mut stream: &mut BufReader<TcpStream>) -> Option<()> {
         }
         if h.refused_expectation {
             return crate::date::reject(stream.get_mut(), "417 Expectation Failed");
+        }
+        if h.misdirected {
+            return crate::date::reject(stream.get_mut(), "421 Misdirected Request");
         }
         let path = h.target.split('?').next()?;
         if h.method == "CONNECT" || (h.method == "GET" && path == "/handoff") {

@@ -12,7 +12,7 @@ One fresh URL, one TCP connection, no competing writers. The client sends a PUT 
 | Sent GET immediately after the PUT body | 201 Created | **404 Not Found** |
 | Used the same pipeline after the handler fix | 201 Created | 200 with `a\r\n` |
 
-We observed this in our [original Node application](https://github.com/davidfowl/http11/blob/9e289fc/comparison/boundary/origin.mjs). Both responses were framed correctly and arrived in request order. Logging the handlers showed a different order for the work inside them.
+We observed this in our [original Node application](https://github.com/davidfowl/wirelab/blob/9e289fc/comparison/boundary/origin.mjs). Both responses were framed correctly and arrived in request order. Logging the handlers showed a different order for the work inside them.
 
 ```mermaid
 sequenceDiagram

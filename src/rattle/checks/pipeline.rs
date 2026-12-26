@@ -1,4 +1,4 @@
-use http11::{ClientConnection, ClientOptions, ClientRequest};
+use http11::{ClientConnection, ClientOptions, ClientRequest, ClientUpload};
 use super::window::Trace;
 use std::io::{self, BufRead, Write};
 use std::net::TcpStream;
@@ -30,6 +30,109 @@ pub fn forward(port: &str, method: &str, host: &str, path: &str, mode: &str) -> 
     assert_eq!(client.send(&ClientRequest::new("GET", "/next"))?.status, 204);
     assert!(!client.can_send());
     println!("{count}");
+    Ok(())
+}
+
+// One reply, then a second use of the connection once the test says so.
+pub fn reuse(port: &str, kind: &str) -> io::Result<()> {
+    let authority = format!("127.0.0.1:{port}");
+    let mut client = ClientConnection::new(TcpStream::connect(&authority)?, &authority, ClientOptions::default())?;
+    println!("{}", client.send(&ClientRequest::new("GET", "/1"))?.status);
+    io::stdin().lock().read_line(&mut String::new())?;
+    let next = ClientRequest::new("GET", "/2");
+    let mut status = 0;
+    let sent = match kind {
+        "pipeline" => client.pipeline(&[next], |reply| { status = reply.status; Ok(()) }),
+        "upgrade" => client.upgrade("/2", "chat").map(|owner| status = owner.status),
+        _ => client.send(&next).map(|reply| status = reply.status),
+    };
+    match sent {
+        Ok(()) => println!("{status}"),
+        Err(_) => println!("refused {}", client.can_send() as u8),
+    }
+    Ok(())
+}
+
+// One exchange, then keep the client alive and never drop it. Only the library can close.
+pub fn hold(port: &str, kind: &str, limit: &str) -> io::Result<()> {
+    let authority = format!("127.0.0.1:{port}");
+    let options = ClientOptions { read_timeout: Duration::from_millis(limit.parse().unwrap()), ..ClientOptions::default() };
+    let mut client = ClientConnection::new(TcpStream::connect(&authority)?, &authority, options)?;
+    let request = ClientRequest::new("GET", "/1");
+    let _ = if kind == "pipeline" { client.pipeline(&[request], |_| Ok(())) } else { client.send(&request).map(|_| ()) };
+    println!("{}", if client.can_send() { "ready" } else { "closed" });
+    if kind == "again" {
+        io::stdin().lock().read_line(&mut String::new())?;
+        match client.send(&ClientRequest::new("GET", "/2")) {
+            Ok(reply) => println!("{}", reply.status),
+            Err(_) => println!("refused"),
+        }
+    }
+    std::thread::sleep(Duration::from_secs(30));
+    drop(client);
+    Ok(())
+}
+
+// Fields that would break the head are refused before a byte is sent. A sound one then goes out.
+pub fn fields(port: &str) -> io::Result<()> {
+    let authority = format!("127.0.0.1:{port}");
+    let mut client = ClientConnection::new(TcpStream::connect(&authority)?, &authority, ClientOptions::default())?;
+    let with = |name: &str, value: &[u8]| {
+        let mut request = ClientRequest::new("GET", "/1");
+        request.headers.push((name.to_owned(), value.to_vec()));
+        request
+    };
+    for value in ["a\r\nb", "a\rb", "a\nb", "a\r\n b", "a\0b"] {
+        assert!(client.send(&with("X-A", value.as_bytes())).is_err() && client.can_send());
+    }
+    for name in ["X A", "X-A\r\n", "", "Transfer-Encoding", "Content-Length", "TE", "Connection", "Host", "Expect", "Upgrade", "Trailer", "Keep-Alive", "Proxy-Connection"] {
+        assert!(client.send(&with(name, b"1")).is_err() && client.can_send());
+    }
+    let mut head = ClientRequest::new("HEAD", "/1");
+    head.body = b"ok";
+    assert!(client.send(&head).is_err() && client.can_send());
+    assert!(client.send(&ClientRequest::new("GET", &authority)).is_err() && client.can_send());
+    println!("{}", client.send(&with("X-A", b"one\ttwo"))?.status);
+    println!("{}", client.send(&ClientRequest::new("POST", "/2"))?.status);
+    Ok(())
+}
+
+// One use of the connection that says close, then an attempt at another send.
+pub fn close(port: &str, kind: &str) -> io::Result<()> {
+    let authority = format!("127.0.0.1:{port}");
+    let mut client = ClientConnection::new(TcpStream::connect(&authority)?, &authority, ClientOptions::default())?;
+    let mut first = ClientRequest::new("GET", "/1");
+    let mut second = ClientRequest::new("GET", "/2");
+    let mut seen = String::new();
+    let sent = match kind {
+        "pipeline" | "middle" => {
+            if kind == "middle" { first.close = true; } else { second.close = true; }
+            client.pipeline(&[first, second], |reply| { seen += &format!("{} ", reply.status); Ok(()) })
+        }
+        "upload" => {
+            first.method = "POST";
+            first.close = true;
+            let mut source: &[u8] = b"a";
+            client.upload(&first, ClientUpload { source: &mut source, length: None }, &mut Vec::new())
+                .map(|reply| seen = format!("{} ", reply.status))
+        }
+        _ => {
+            first.close = true;
+            if kind == "expect" {
+                first.method = "POST";
+                first.body = b"a";
+                first.expect_continue = true;
+            } else { first.headers.push(("X-Test".into(), b"one".to_vec())); }
+            client.send(&first).map(|reply| seen = format!("{} ", reply.status))
+        }
+    };
+    if sent.is_err() { seen = "invalid ".into(); }
+    println!("{seen}{}", client.can_send() as u8);
+    io::stdin().lock().read_line(&mut String::new())?;
+    match client.send(&ClientRequest::new("GET", "/3")) {
+        Ok(reply) => println!("{}", reply.status),
+        Err(_) => println!("refused"),
+    }
     Ok(())
 }
 

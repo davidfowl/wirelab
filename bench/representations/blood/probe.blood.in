@@ -1,0 +1,53 @@
+namespace wire
+
+priv fn pipeline_head(requests: Vec<ClientRequest>) -> u64 {
+@PIPELINE@
+    batch.len()
+}
+
+pub fn bench_pipeline(mut b: std.perf.Bencher) -> u64 {
+    let batch: Vec<ClientRequest> = []
+    for _i in 0..16 { batch.push(ClientRequest { method: "GET", target: "/index.html" }) }
+    let n: u64 = 0
+    while b.step() {
+        n = pipeline_head(batch).black_box()
+    }
+    n
+}
+
+priv fn server_head(fields: u64) -> u64 {
+    let req = Incoming { @REQUEST@, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    if start_line(Buffered { protocol: "" }, b"GET /index.html HTTP/1.1", mut req) != 0 { return 0 }
+    if field(b"Host: example.org", mut req, false) != 0 { return 0 }
+    for _i in 0..fields {
+        if field(b"X-Trace: abcdefghijklmnopqrstuvwxyz", mut req, false) != 0 { return 0 }
+    }
+    @AUTHORITY@
+    one_authority(mut req.request)
+    req.request.headers.len() + req.request.authority.len() + req.request.path.len() + req.request.method.len()
+}
+
+pub fn bench_get(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 0
+    while b.step() { n = server_head(0).black_box() }
+    n
+}
+
+pub fn bench_fields(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 0
+    while b.step() { n = server_head(32).black_box() }
+    n
+}
+
+pub fn bench_reply(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 0
+    while b.step() {
+        let msg = Incoming { @REPLY@, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+        let digits = std.bytes.Bytes.new()
+        for _i in 0..32 {
+            if !reply_field(b"X-Trace: abcdefghijklmnopqrstuvwxyz", mut msg, mut digits) { return 0 }
+        }
+        n = msg.@HEADERS@.len().black_box()
+    }
+    n
+}

@@ -31,7 +31,7 @@ def native(graph, base, work, destination, *, before_activation=False):
     if before_activation:
         # The original public API cannot compile the additional constructor.
         probe = subprocess.check_output(
-            ["git", "show", "d32eb5e5af07196156039cb37a548524b8586fe6:bench/rollout/rattle/rollout.rs"],
+            ["git", "show", "b91278523871c30091aa310094b5aa7488057766:bench/rollout/rattle/rollout.rs"],
             cwd=ROOT)
         (work / "examples/hello.rs").write_bytes(probe)
     else:

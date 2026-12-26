@@ -48,24 +48,13 @@ def check_origin(engine, port, index, case, fields, first, last, expect_note):
     refused = engine in LIBRARIES and case == "extension"
     address = ("127.0.0.1", port)
     item = f"/item{index} HTTP/1.1\r\nHost: example.org\r\n".encode("ascii")
+    if refused:
+        check_refused(address, item, fields, first + last)
+        return False
     with socket.create_connection(address, TIMEOUT) as peer:
         peer.sendall(b"PUT " + item + fields + b"\r\n" + first)
         if last:
             peer.sendall(last)
-        if refused:
-            with peer.makefile("rb") as reader:
-                fields = read_head(reader, 400)
-                assert fields.get_all("Content-Length") == ["0"], fields
-                assert "Transfer-Encoding" not in fields and MARKER not in fields
-                assert fields.get_all("Connection") == ["close"], fields
-                assert reader.read(1) == b"", "expected EOF after extension refusal"
-            # The original connection is gone. Probe the same key on a new
-            # connection to distinguish refusal from storing and then failing.
-            with socket.create_connection(address, TIMEOUT) as probe, probe.makefile("rb") as reader:
-                probe.sendall(b"GET " + item + b"Connection: close\r\n\r\n")
-                assert receive(reader, 404, b"") == []
-                assert reader.read(1) == b""
-            return False
         status, _, observed = read(peer)
         assert status == 201, status
         if engine != "nginx":
@@ -75,6 +64,18 @@ def check_origin(engine, port, index, case, fields, first, last, expect_note):
         result = read(peer)[:2]
         assert result == (200, PAYLOAD), result
         return True
+
+
+def check_refused(address, item, fields, body):
+    # Our servers refuse every chunk extension and must not store the body. See spec/NOT-SUPPORTED.md.
+    for method, framing, content, status in ((b"PUT ", fields, body, 400), (b"GET ", b"Connection: close\r\n", b"", 404)):
+        with socket.create_connection(address, TIMEOUT) as peer, peer.makefile("rb") as reader:
+            peer.sendall(method + item + framing + b"\r\n" + content)
+            fields_out = read_head(reader, status)
+            assert fields_out.get_all("Connection") == ["close"], fields_out.items()
+            assert fields_out.get_all("Content-Length") == ["0"], fields_out.items()
+            assert "Transfer-Encoding" not in fields_out and MARKER not in fields_out
+            assert reader.read(1) == b"", f"expected EOF after {status}"
 
 
 def read_head(reader, status, *, last_field=None):

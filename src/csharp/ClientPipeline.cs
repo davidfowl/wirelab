@@ -31,17 +31,23 @@ namespace Http11
                 // Snapshot the method with its serialized head. The caller may
                 // change the list during an awaited callback (RFC 9112 §9.2).
                 var methods = new string[count];
+                bool closing = false;
                 for (int i = 0; i < count; i++)
                 {
                     var request = requests[i];
                     if (request?.Method is not ("GET" or "HEAD" or "OPTIONS") || request.Upload != null)
                         throw new InvalidDataException("Expected a bodyless GET, HEAD or OPTIONS request");
+                    // RFC 9112 §9.6. Nothing may follow a request that says close.
+                    if (request.Close && i + 1 < count)
+                        throw new InvalidDataException("Only the last request of a pipeline can close the connection");
+                    closing = request.Close;
                     wire.PrepareRequest(authority, request, 0);
                     methods[i] = request.Method;
                 }
                 timeout.Token.ThrowIfCancellationRequested();
                 reusable = false;
-                reusable = await wire.PipelineAsync(methods, options.MaxInterim, deliver);
+                CheckUnread();
+                reusable = await wire.PipelineAsync(methods, options.MaxInterim, deliver) && !closing;
             }
             catch (Wire.Rejection ex)
             {

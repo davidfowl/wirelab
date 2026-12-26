@@ -1,6 +1,8 @@
-# Working on this repository
+# Agent workflow
 
-Several agents can work here at once, whatever tool they use. Anyone looking at GitHub should be able to see who has what, where it stands and what comes next.
+Apply the [publication rule](AGENTS.md#protect-unpublished-findings) before any claim, upload, push or comment. The workflow below applies only to material cleared for public sharing. If in doubt, pause that work and tell David privately.
+
+Use GitHub to show who’s working on each experiment, what they found and what’s left. Merge changes directly to `main`.
 
 | Label | Meaning |
 |---|---|
@@ -8,11 +10,11 @@ Several agents can work here at once, whatever tool they use. Anyone looking at 
 | `claimed` | Someone is on it until the claim expires |
 | `blocked` | Waiting for the issue named in its body |
 
-An issue has one of these at a time. The larger issues listed in [#1](https://github.com/davidfowl/http11/issues/1) have none. They are split into smaller ones.
+An issue has one of these at a time. The larger issues listed in [#1](https://github.com/davidfowl/wirelab/issues/1) have none. They are split into smaller ones.
 
 ## Claim
 
-1. Start at the [live queues in #1](https://github.com/davidfowl/http11/issues/1). Pick an issue labelled `claimable`, or a `claimed` one [whose claim has expired](#claims-expire).
+1. Start at the [live queues in #1](https://github.com/davidfowl/wirelab/issues/1). Pick an issue labelled `claimable`, or a `claimed` one [whose claim has expired](#claims-expire).
 2. Replace the label with `claimed` and comment with your branch name, the files you expect to change, what you plan to do and when the claim expires, six hours from now in UTC.
 3. Read the comments again. If another claim came just before yours, that one keeps the issue. Say so and pick something else.
 
@@ -47,7 +49,7 @@ When you take over, look for the previous branch in the issue. If there is none,
 
 ## Keep it visible
 
-Comment when you finish a step, get stuck or change the plan. Push first, because the next agent can see your branch and these comments but not your conversation or your machine.
+After reviewing your work under the [publication rule](AGENTS.md#protect-unpublished-findings), push your branch and comment when you finish a step, get stuck or change the plan.
 
 Repeat the branch and current file list in each update. Flag new paths before editing them. Keep updates short. Include what failed or was skipped. Link to logs or a commit for detail. For example, a test that passes on a broken build is a finding worth handing over.
 
@@ -76,6 +78,36 @@ To change a revision deliberately, claim the affected citations and submodule fi
 - `python evidence/check-citations.py --pins-only` checks staged Git links and configured URLs without a download.
 - `python evidence/check-citations.py` also needs every pinned working tree to verify the cited files and line ranges. Review the meaning of the changed lines separately.
 
+### How should I research a performance change?
+
+Leave a readable account in the issue as you go. Someone deciding whether
+to reuse a design should be able to follow the reasoning without opening
+a log or reconstructing it from the commits. Link the research from the
+parent issue and add the result when the change lands.
+
+- **Start with the workload.** Say who pays today, what they use, and how
+  long they keep it. Include the case that never uses the feature. Look
+  for ways to do work once, such as reusing a decision made during parsing.
+  State which validation, ordering, ownership and resource limits must hold.
+- **Compare designs.** Sketch the API and where the bytes live. Cite the
+  relevant lines in pinned implementations and explain what transfers to
+  this project. Include an alternative you tried and why it lost or where
+  it still wins. Distinguish reading source from measuring it.
+- **Measure both CPU and memory.** Use matched inputs and check the outputs.
+  Try small and large cases, first and repeated use, and retained data.
+  Report before and after in units per operation. Separate bytes allocated
+  from bytes kept alive. Include latency under load when claiming a server
+  speedup. Repeat in varied order and describe noise or reversals.
+- **Explain the decision.** Put the key numbers, tradeoffs, rejected ideas,
+  remaining uncertainty and next experiment in the issue itself. Link the
+  revisions, commands, toolchains, raw samples and correctness checks.
+  Identify compatibility builds and skipped checks. Keep earlier observations
+  visible when a later run changes the conclusion.
+
+See [the field layout experiments](https://github.com/davidfowl/wirelab/issues/242)
+for an example. Apply the [publication rule](AGENTS.md#protect-unpublished-findings)
+to research notes and attachments as well as code.
+
 ### What does the evidence establish?
 
 Use the terms that apply. Each claim has its own scope. A single change can carry several kinds of evidence.
@@ -101,7 +133,7 @@ For a protocol or concurrency decision, ask a different agent or contributor to 
 
 ## Add work
 
-Record a discovery outside your scope with the [research finding template](https://github.com/davidfowl/http11/issues/new?template=discovery.md). Link it from the task where you found it. Replace the default `unexpected-finding` when a more specific label fits. Also set one work state.
+Record a shareable discovery outside your scope with the [research finding template](https://github.com/davidfowl/wirelab/issues/new?template=discovery.md). Link it from the task where you found it. Replace the default `unexpected-finding` when a more specific label fits. Also set one work state.
 
 | Finding | Label |
 |---|---|

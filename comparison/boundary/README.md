@@ -8,7 +8,8 @@
 
 ## Current store policy
 
-[The #184 replay](https://github.com/davidfowl/http11/issues/184) completed **510 cases across six servers** with the [driver at ae965f0](https://github.com/davidfowl/http11/commit/ae965f0) and stores from 0c84e27. The seventh launch stopped because the native Rattle store was missing during compiler bootstrap. Its current result is unknown. The complete command below still requires all seven.
+[Issue #184](https://github.com/davidfowl/wirelab/issues/184) separates what a successful PUT must store from what a refused PUT must leave absent.
+[The earlier six-store run](https://github.com/davidfowl/wirelab/tree/a602ed34/comparison/boundary) completed 510 cases and stopped at the missing native Rattle binary. The full command below requires all seven.
 
 | Store | PUT 201 then GET 200 on one connection | Extension PUT | Other cases |
 |---|---:|---|---:|
@@ -20,11 +21,11 @@
 
 The [policy tests](test_store_policy.py) feed synthetic replies to the driver. They reject a reference returning 400, a project store accepting the extension, an ordinary chunked PUT returning 400, extra bytes after refusal, truncated response heads and a key visible after rejection. They do not qualify a live server.
 
-Reviewer `replay151` independently reproduced all 35 C# outcomes at 61aae54. A fresh fixed-length PUT on the rejected key succeeded. The reviewer also found that dropping the final blank line on either the 400 or the 404 passed. The buffered reader now requires that line. Both controls failed as expected and all six available servers passed again. The older successful GET check still stops after the declared payload. It does not check for extra bytes after that response.
+Reviewer `replay151` independently reproduced all 35 C# outcomes in the earlier run. A fresh fixed-length PUT on the rejected key succeeded. The reviewer also found that dropping the final blank line on either the 400 or the 404 passed. The buffered reader now requires that line. Both controls failed as expected and all six available servers passed again. The older successful GET check still stops after the declared payload. It does not check for extra bytes after that response.
 
 ## Historical seven-server result
 
-[The earlier comparison](https://github.com/davidfowl/http11/blob/d65d32d/comparison/boundary/README.md) recorded **595 live cases** across seven servers. Each passed 85 cases covering 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines, four trailer offer pairs, one multi-name declaration pipeline and 16 eight-request histories. The storage tests use PUT and GET on a new URL. We check response order, framing and **which version of the bytes** comes back.
+[The earlier comparison](https://github.com/davidfowl/wirelab/blob/9a78c6f7/comparison/boundary/README.md) recorded **595 live cases** across seven servers. Each passed 85 cases covering 35 sequential exchanges, four two-request pipelines, two replacement pipelines, three HEAD and 304 pipelines, 12 length pipelines, two empty chunked PUTs, two repeated-field pipelines, four response trailer pipelines, four trailer offer pairs, one multi-name declaration pipeline and 16 eight-request histories. The storage tests use PUT and GET on a new URL. We check response order, framing and **which version of the bytes** comes back.
 
 The [CPU and memory comparison](../../bench/LIBRARY.md) measures the same applications serving the repeated Link fields.
 
@@ -52,7 +53,7 @@ Each successful storage case uses a fresh TCP connection and two HTTP/1.1 exchan
 | --- | ---: | --- |
 | `Content-Length: 3` | 1 | Establish the expected content without chunk framing. |
 | Two chunks containing `a` and `\r\n` | 1 | The entire second chunk looks like a delimiter. |
-| One chunk with a valid `;id=1` extension | 1 | Metadata must stay out of the content. |
+| One chunk with a valid `;id=1` extension | 1 | Metadata must stay out of the content. [Our servers answer 400](../../spec/NOT-SUPPORTED.md), close and store nothing. |
 | [The guide's 25 bytes](../../spec/README.md#follow-the-bytes), with `Trailer: X-Note` declared | 26 | Put the write boundary at each possible position, including before and after the body. |
 | [Header and trailer controls](../../tests/library/boundaries.py) | 6 | Two matches and four nonmatches isolate the section, name and value. |
 

@@ -1,6 +1,6 @@
 # go cases replayed against blood
 
-Run on 2026-12-25 17:52 UTC at commit `de0dd5f4a78eeb5676e4164dfab243332ce2f016` with `examples/blood/hello 18097`.
+Run on 2026-12-26 06:20 UTC at commit `e05dd8730941b42f7e38917c705e5a36a1e59526` with `examples/blood/hello 18097`.
 
 202 cases: 148 agree, 43 differ, 11 unknown. A differ is a difference to explain, not yet a bug.
 

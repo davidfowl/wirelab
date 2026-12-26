@@ -69,6 +69,108 @@ theorem lateCompletion :
     finishWrite 10 [3, 4] 3 false = false ∧
     finishWrite 10 [3, 4] 2 true = false := by decide
 
+-- #101. A request body earns `unit` more time for every `rate` bytes of
+-- content received. An event is a gap and the bytes it brought. Its bytes
+-- count only if it came before the deadline that earlier bytes had earned.
+-- The state is the time spent and the bytes received so far.
+def body (limit rate unit : Nat) : Nat → Nat → List (Nat × Nat) → Option (Nat × Nat)
+  | spent, received, [] => some (spent, received)
+  | spent, received, (gap, bytes) :: later =>
+    if spent + gap < limit + received / rate * unit
+    then body limit rate unit (spent + gap) (received + bytes) later else none
+
+theorem moreSteps {a b : Nat} (rate : Nat) (more : a ≤ b) : a / rate ≤ b / rate := by
+  cases rate with
+  | zero => simp
+  | succ n =>
+    exact (Nat.le_div_iff_mul_le (by omega)).2 (Nat.le_trans (Nat.div_mul_le_self ..) more)
+
+-- More bytes never bring the deadline closer.
+theorem bodyMonotone (limit rate unit received bytes : Nat) :
+    limit + received / rate * unit ≤ limit + (received + bytes) / rate * unit :=
+  Nat.add_le_add_left (Nat.mul_le_mul_right _ (moreSteps rate (by omega))) _
+
+theorem bodyBefore (limit rate unit : Nat) (events : List (Nat × Nat)) (spent received t r : Nat)
+    (live : spent < limit + received / rate * unit)
+    (done : body limit rate unit spent received events = some (t, r)) :
+    t < limit + r / rate * unit := by
+  induction events generalizing spent received with
+  | nil => simp [body] at done; obtain ⟨rfl, rfl⟩ := done; exact live
+  | cons e es ih =>
+    obtain ⟨gap, bytes⟩ := e
+    rw [body] at done
+    split at done
+    case isTrue h => exact ih _ _ (Nat.lt_of_lt_of_le h (bodyMonotone ..)) done
+    case isFalse => contradiction
+
+-- However the bytes arrive, a body that is still admitted has used less
+-- than the timeout plus what the body limit can earn.
+theorem bodyBound (limit rate unit cap : Nat) (positive : 0 < limit) (events : List (Nat × Nat))
+    (t r : Nat) (done : body limit rate unit 0 0 events = some (t, r)) (fits : r ≤ cap) :
+    t < limit + cap / rate * unit :=
+  Nat.lt_of_lt_of_le (bodyBefore _ _ _ _ _ _ _ _ (by omega) done)
+    (Nat.add_le_add_left (Nat.mul_le_mul_right _ (moreSteps rate fits)) _)
+
+-- A body that never reaches one step has the fixed deadline of a head,
+-- however many events bring its bytes.
+theorem bodyTrickle (limit rate unit : Nat) (events : List (Nat × Nat)) (spent received : Nat)
+    (live : spent < limit) (few : received + (events.map (·.2)).sum < rate) :
+    (body limit rate unit spent received events).isSome =
+      (remaining (limit - spent) (events.map (·.1))).isSome := by
+  induction events generalizing spent received with
+  | nil => simp [body, remaining]
+  | cons e es ih =>
+    obtain ⟨gap, bytes⟩ := e
+    simp only [List.map_cons, List.sum_cons] at few ⊢
+    have few' : received / rate = 0 := Nat.div_eq_of_lt (by omega)
+    rw [body, remaining, few']
+    by_cases h : spent + gap < limit
+    · rw [if_pos (by omega), if_pos (by omega), ih _ _ h (by omega), Nat.sub_sub]
+    · rw [if_neg (by omega), if_neg (by omega)]; rfl
+
+-- The same bytes at the same time earn the same in one read or in two.
+theorem bodyPieces (limit rate unit spent received gap a b : Nat) (later : List (Nat × Nat)) :
+    body limit rate unit spent received ((gap, a) :: (0, b) :: later) =
+      body limit rate unit spent received ((gap, a + b) :: later) := by
+  have more := bodyMonotone limit rate unit received a
+  simp only [body, Nat.add_zero]
+  by_cases h : spent + gap < limit + received / rate * unit
+  · rw [if_pos h, if_pos (by omega), if_pos h, Nat.add_assoc]
+  · rw [if_neg h, if_neg h]
+
+-- A client that sends at least `rate` bytes in every `unit` always finishes.
+theorem bodySteady (limit rate unit : Nat) (positive : 0 < rate) (events : List (Nat × Nat))
+    (steady : ∀ e ∈ events, e.1 ≤ unit ∧ rate ≤ e.2) (spent received : Nat)
+    (live : spent + unit < limit + received / rate * unit) :
+    (body limit rate unit spent received events).isSome := by
+  induction events generalizing spent received with
+  | nil => simp [body]
+  | cons e es ih =>
+    obtain ⟨gap, bytes⟩ := e
+    have ⟨quick, full⟩ := steady (gap, bytes) (by simp)
+    simp only at quick full
+    rw [body, if_pos (by omega)]
+    apply ih (fun e h => steady e (by simp [h]))
+    have step : received / rate + 1 ≤ (received + bytes) / rate := by
+      rw [← Nat.add_div_right received positive]
+      exact moreSteps rate (by omega)
+    have := Nat.mul_le_mul_right unit step
+    rw [Nat.add_mul] at this
+    omega
+
+-- The defaults in milliseconds. 16 MiB can hold a connection for less than
+-- 286 s. One byte a second is refused at 30 s.
+theorem bodyDefaults :
+    30000 + 16 * 1024 * 1024 / 65536 * 1000 = 286000 ∧
+    (body 30000 65536 1000 0 0 (List.replicate 29 (1000, 1))).isSome = true ∧
+    body 30000 65536 1000 0 0 (List.replicate 30 (1000, 1)) = none := by decide
+
+#print axioms bodyMonotone
+#print axioms bodyBound
+#print axioms bodyTrickle
+#print axioms bodyPieces
+#print axioms bodySteady
+#print axioms bodyDefaults
 #print axioms finishWrite_iff
 #print axioms lateCompletion
 #print axioms absolute
