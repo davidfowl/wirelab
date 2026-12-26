@@ -140,11 +140,8 @@ def exercise(name, args, fill):
                 with ExitStack() as drop:
                     events(drop, connect).event()
                 result["poll_ms"] = check_poll(connect, args.poll_ms)
-                if name != "rattle":
-                    check_duplex(connect)
-                    result["duplex"] = "passed"
-                else:
-                    result["duplex"] = "unsupported (#83)"
+                check_duplex(connect)
+                result["duplex"] = "passed"
                 result["stalled"] = sample(server.pid)
 
         # Leave one reader a full interval behind, then require it to catch up.

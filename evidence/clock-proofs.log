@@ -1,3 +1,9 @@
+'PhaseClock.bodyMonotone' depends on axioms: [propext, Quot.sound]
+'PhaseClock.bodyBound' depends on axioms: [propext, Quot.sound]
+'PhaseClock.bodyTrickle' depends on axioms: [propext, Quot.sound]
+'PhaseClock.bodyPieces' depends on axioms: [propext, Quot.sound]
+'PhaseClock.bodySteady' depends on axioms: [propext, Quot.sound]
+'PhaseClock.bodyDefaults' does not depend on any axioms
 'PhaseClock.finishWrite_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
 'PhaseClock.lateCompletion' does not depend on any axioms
 'PhaseClock.absolute' depends on axioms: [propext, Quot.sound]
@@ -5,5 +11,8 @@
 'PhaseClock.samePhase' depends on axioms: [propext, Quot.sound]
 'PhaseClock.persistent' depends on axioms: [propext, Quot.sound]
 Lean rejected the writer that only checks time before the last call.
+Lean rejected the clock that renews a body deadline on any progress (bodyTrickle).
+Lean rejected the clock that gives every read of a body one step (bodyTrickle).
+Lean rejected the clock that never moves a body deadline (bodySteady).
 Lean rejected the renewed timer and checked the two-gap witness.
 'PhaseClock.idle' does not depend on any axioms
