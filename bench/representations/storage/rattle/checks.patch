@@ -1,0 +1,56 @@
+diff --git a/src/rattle/compat_tests.rs b/src/rattle/compat_tests.rs
+index fb05cc4..af90eeb 100644
+--- a/src/rattle/compat_tests.rs
++++ b/src/rattle/compat_tests.rs
+@@ -308,5 +308,51 @@ fn upload_action_across_status_and_credit() {
+                 assert_eq!(gate::step(sent,status,before),expected,"{before} {status} {sent}");
+             }
+         }
+     }
+ }
++
++#[test]
++fn selected_fields_survive_refill_and_the_next_message() {
++    for n in [31, 32, 33] {
++        let name = "A".repeat(n);
++        let key = name.to_ascii_lowercase();
++        let selected = message::HeaderNames::new(&[&name]).unwrap();
++        let wire = format!("Host: one\r\n{name}: first\r\nX-Skip: x\r\n{key}:\r\n\
++                            Transfer-Encoding: chunked\r\n\r\n0\r\n{name}: last\r\n\r\n\
++                            GET /next HTTP/1.1\r\nHost: two\r\n{name}: next\r\n\r\n");
++        for width in 1..=wire.len() {
++            let mut reader = BufReader::with_capacity(width, Cursor::new(wire.as_bytes()));
++            let first = message::read_head_capturing(&mut reader, b"POST / HTTP/1.1", None,
++                None, &mut "", &mut message::Slot::Empty, |_, _| Some(&selected)).unwrap();
++            let trailers = message::pump(&mut reader, &first, &mut Vec::new()).unwrap();
++            let mut line = Vec::new();
++            assert_eq!(message::line(&mut reader, &mut line, message::LINE_WIRE), Some(true));
++            let next = message::read_head(&mut reader, &line, None).unwrap();
++            assert_eq!(next.target, "/next");
++            assert_eq!(next.fields[1].1, b"next");
++            assert_eq!(first.fields, [(key.clone(), b"first".to_vec()), (key.clone(), Vec::new())]);
++            assert_eq!(trailers, [(key.clone(), b"last".to_vec())]);
++            assert_eq!(reader.stream_position().unwrap(), wire.len() as u64);
++        }
++    }
++}
++
++#[test]
++fn skipped_field_checks_line_limit_across_refills() {
++    let selected = message::HeaderNames::empty();
++    for n in [4096, 8192, 8193] {
++        let wire = format!("Host: one\r\nX: {}\r\n\r\n", "a".repeat(n - 3));
++        for width in [1, 4096, 8192, wire.len() - 3, wire.len()] {
++            let mut reader = BufReader::with_capacity(width, Cursor::new(wire.as_bytes()));
++            let mut refusal = "400 Bad Request";
++            let head = message::read_head_capturing(&mut reader, b"GET / HTTP/1.1", None,
++                None, &mut refusal, &mut message::Slot::Empty, |_, _| Some(&selected));
++            if n <= 8192 {
++                assert!(head.unwrap().fields.is_empty());
++            } else {
++                assert!(head.is_none());
++                assert_eq!(refusal, "400 Bad Request");
++            }
++        }
++    }
++}

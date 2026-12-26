@@ -1,0 +1,89 @@
+using Http11;
+using Simulation;
+using System.Net;
+using System.Net.Sockets;
+
+// Stop after the first publication, before running any worker. Cancellation
+// alone would hide the difference between a true and false launch decision.
+var scheduler = new ScheduleContext();
+SynchronizationContext.SetSynchronizationContext(scheduler);
+foreach (int n in new[] { 1, 7, 8, 9, 16, 17, 128 })
+foreach (bool graceful in new[] { false, true })
+foreach (string mode in new[] { "stop", "aggregate", "falseLast", "skipLast", "skipRollback", "swap" })
+{
+    int lastGroup = (n - 1) / 8;
+    if (lastGroup == 0 && mode is not ("stop" or "aggregate")) continue;
+    if (lastGroup < 2 && mode == "swap") continue;
+    bool fail = mode is "aggregate" or "skipRollback";
+    GroupLog.Gates = [];
+    GroupLog.Selected = new TaskCompletionSource<bool>[n];
+    GroupLog.Swap = mode == "swap";
+    GroupLog.Results = new bool?[n];
+    GroupLog.SkipLast = mode is "skipLast" or "skipRollback";
+    GroupLog.FalseLast = mode == "falseLast";
+    using var stop = new CancellationTokenSource();
+    int releasedAtStop = 0;
+    using var registration = stop.Token.Register(() =>
+        releasedAtStop = GroupLog.Gates.Count(g => g.Task.IsCompletedSuccessfully));
+    if (fail) Hooks.Reset("aggregate", n);
+    else Hooks.Reset("between", 0, stop, fail: false);
+
+    using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+    socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+    socket.Listen(4);
+    var options = new ServerOptions { MaxConnections = n };
+    RequestHandler handler = (_, _) => throw new InvalidOperationException("unexpected request");
+    Task listener = graceful
+        ? HttpServer.ListenGracefullyAsync(socket, options, handler, stop.Token)
+        : HttpServer.ListenAsync(socket, options, handler, stop.Token);
+    if (releasedAtStop != (fail ? 0 : 1) || stop.IsCancellationRequested == fail ||
+        GroupLog.Gates.Length != lastGroup + 1 || Hooks.Tasks.Count != n ||
+        listener.IsCompleted || GroupLog.Results.Any(r => r.HasValue))
+        throw new InvalidDataException("unexpected publication state");
+
+    // Swapping two full groups preserves every decision, cancellation
+    // result and final suffix. Check the actual awaited object as well.
+    for (int i = 0; i < n; i++)
+    {
+        int selected = Array.IndexOf(GroupLog.Gates, GroupLog.Selected[i]);
+        bool inRange = selected >= 0 && selected * 8 <= i && i < (selected + 1) * 8;
+        if (selected < 0 || inRange == (GroupLog.Swap && i < 16))
+            throw new InvalidDataException($"unexpected group for slot {i}");
+    }
+
+    var random = new Random(n);
+    scheduler.Drain(random);
+    if (GroupLog.SkipLast)
+    {
+        // Distinguish an omitted release from a slow continuation. Only
+        // the final group can still be pending once the scheduler is empty.
+        var omitted = GroupLog.Gates[^1];
+        if (listener.IsCompleted || omitted.Task.IsCompleted)
+            throw new InvalidDataException("unexpected completion with an omitted group");
+        for (int i = 0; i < n; i++)
+        {
+            bool missing = i / 8 == lastGroup;
+            if (Hooks.Tasks[i].IsCompleted == missing || GroupLog.Results[i].HasValue == missing)
+                throw new InvalidDataException("wrong workers stranded");
+        }
+        omitted.SetResult(!fail);
+        scheduler.Drain(random);
+    }
+
+    if (!listener.IsCompleted || Hooks.Attempts != 0 || Hooks.Tasks.Any(t => !t.IsCompletedSuccessfully))
+        throw new InvalidDataException("incomplete cleanup or unexpected accept");
+    for (int i = 0; i < n; i++)
+    {
+        bool expected = !fail && !(GroupLog.FalseLast && i / 8 == lastGroup);
+        if (GroupLog.Results[i] != expected)
+            throw new InvalidDataException($"wrong launch decision for slot {i}");
+    }
+    if (fail)
+    {
+        if (listener.Exception?.InnerException != Hooks.Failure)
+            throw new InvalidDataException("lost aggregate failure");
+    }
+    else if (graceful ? ((Task<ShutdownResult>)listener).Result != ShutdownResult.Drained : !listener.IsCanceled)
+        throw new InvalidDataException("unexpected stop outcome");
+    Console.WriteLine($"slots={n} graceful={graceful} mode={mode}");
+}

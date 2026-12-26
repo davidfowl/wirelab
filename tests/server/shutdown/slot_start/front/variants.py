@@ -47,6 +47,23 @@ def configure(src, arm, measure):
             (publish, "first.SetResult(true); " + publish),
         ])
         publish = "first.SetResult(true); " + publish
+    elif arm == "groups":
+        # The launcher owns every decision. A blocked handler in one
+        # group cannot prevent publication to a subsequent group.
+        instrument(server, [
+            (GATE, """const int GroupSize = 8;
+        var groups = new TaskCompletionSource<bool>[(settings.MaxConnections + GroupSize - 1) / GroupSize];
+        for (int i = 0; i < groups.Length; i++)
+            groups[i] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Publish(bool start)
+        {
+            foreach (var group in groups) group.SetResult(start);
+        }"""),
+            ("!await ready.Task", "!await groups[index / GroupSize].Task"),
+            ("ready.SetResult(false);", "Publish(false);"),
+            (publish, "Publish(true);"),
+        ])
+        publish = "Publish(true);"
     elif arm == "wave":
         # Groups of 1, 2, 4, ... . The first index in each group signals
         # the next even when stop raced publication. Failure sets all

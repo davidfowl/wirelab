@@ -4577,3 +4577,17 @@ in the independent repeat. The reviewer found that swapping two waves
 let replay miscount overlaps. The new check orders grants and steady
 replies across waves. [#257](https://github.com/davidfowl/wirelab/issues/257)
 remains open, including the earlier EOF and peak misses.
+
+## 416 · Two clocks disagreed on a shutdown deadline
+
+[The mixed writer check](../tests/server/shutdown/mixed_clock/BUILD-LOAD.md#how-can-we-check-a-copied-eof-when-the-rounded-ranges-overlap)
+now keeps the exact portable clock readings. A reviewer moved a report
+to one nanosecond before the trace deadline. It passed despite arriving
+18,186 ns after the portable deadline. Replay now rejects that change
+and a 0.1 ms edit that fits the older rounded ranges.
+
+All 16 .NET stops and restarts passed. Eight ran during simultaneous
+native Rattle and Blood builds. Both compiler counters advanced around
+each resumed read. The latest loaded EOF took 736.3 ms of the original
+1,000 ms. [#235](https://github.com/davidfowl/wirelab/issues/235)
+remains open because the original interruption did not recur.

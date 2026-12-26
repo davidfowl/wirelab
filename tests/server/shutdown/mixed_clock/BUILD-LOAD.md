@@ -199,3 +199,110 @@ only 98,168 ns separated the two client sampling windows. Replacing the
 second EOF time with the third one's 203.4 ms still admits a common
 start within the rounding allowance. The archived times are 117.0 and
 203.4 ms. This mutation illustrates why the independent trace matters.
+
+## How can we check a copied EOF when the rounded ranges overlap?
+
+Local policy for [#235](https://github.com/davidfowl/wirelab/issues/235)
+keeps one portable stop origin for all three reads. Require the actual
+two clock samples used by each call to read_writer, including the paused
+prefix after stop. Replay must reproduce each displayed elapsed time with
+the same rounding. A missing clock must leave a new episode incomplete.
+Keep older observations with their original precision.
+
+The two resumed readers must finish during the original one-second grace.
+A successful restart cannot excuse a missed read. Record each build's
+CPU counters around each resumed read separately from the client's CPU
+and runnable wait. No change to conformance or to the ordinary server.
+
+The [fourth episode](origin_load.jsonl) passed all 16 stops and
+restarts. The largest third EOF was 736.3 ms during compilation. The
+longest stop was 1,285.4 ms afterwards. **The original writer two
+mismatch remains unexplained.** The two native builds provided load
+for the .NET adapter. This experiment makes no claim about either
+native server's shutdown.
+
+### What the new clocks buy
+
+[read_writer](../../../../conformance/shutdown.py#L53-L64) receives
+the schedule's original stop time. During this synchronous call the
+[driver](build_load.py) forwards both monotonic clock reads and retains
+the returned floats. [Replay](load_results.py) repeats the same
+subtraction and rounding. It checks all three reads against one start
+and the original displayed times. The closing clock measures the
+client checking EOF, after reading the body. It cannot time a server
+syscall. Older records still use the common range check.
+
+* [Lean](Origin.lean) proves a limit on that range check. Two equal
+  displays require the earlier window to end at most 100,002 ns before
+  the later one begins. The two windows from repeat_load.jsonl line 5
+  admit the copied value. In origin_load.jsonl line 1 the gap is
+  131,044 ns, already enough to rule out equal displays. These integer
+  examples assume 50,001 ns tolerance per observation. They do not
+  verify Python float arithmetic or recover missing clocks.
+* Changing the first ordinary EOF from 56.7 to 56.6 ms passed the
+  range checks. It fails with the retained samples. A coordinated edit
+  of samples and displayed values can still be internally consistent.
+* At 963ee9d1 reviewer `independent_wave` moved the second successful
+  report (`written 3`) to one nanosecond before the trace deadline.
+  It passed despite being 18,186 ns late on the portable clock.
+  [The new control](test_load.py) failed until we required receipt
+  before the portable deadline. The ordinary adapter does not record
+  this receipt time.
+
+### Where did the reader spend its time?
+
+In [traced pair 3](origin_load.jsonl#L6) times in ms use the portable
+origin. CPU and runnable wait measure just the indicated read. The two
+compiler columns show CPU tick deltas around that read at 100 Hz.
+
+| Reader | Client CPU | Client queued | Transport returned | Task observed | EOF | Report received | Rattle | Blood |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 31.0 | 129.0 | 267.8 | 316.3 | 335.3 | 336.5 | 81 | 25 |
+| 3 | 45.6 | 236.9 | 725.9 | 726.8 | 736.3 | 736.7 | 105 | 38 |
+
+Both compiler counters advanced around each of the 16 resumed reads
+during the two builds. The counters include waited children and can
+advance on several CPUs. Sampling brackets the client observations,
+including the cost of instrumentation. Equal ticks would leave progress
+unconfirmed at this resolution. These counters do not prove contention
+at any specific send or callback. Keep the loaded trials together as
+one build episode.
+
+### Repeat the checks
+
+```sh
+dir=tests/server/shutdown/mixed_clock
+pkg=tests.server.shutdown.mixed_clock
+lean -DwarningAsError=true "$dir/Origin.lean"
+python -B -m unittest "$pkg.test_load" "$pkg.test_contended" "$pkg.test_stop_results" "$pkg.test_drain" "$pkg.test_replay"
+python -B -m "$pkg.load_results" --writers "$dir"/*load.jsonl
+python -B -m "$pkg.model.check"
+```
+
+For new captures use the [build procedure](#recorded-builds). This
+episode used sources at 828041bc with the observer from 963ee9d1, Linux
+6.18.64 x86-64, a shared four-CPU quota, .NET SDK 11.0.101, runtime
+11.0.1 and DOTNET_PROCESSOR_COUNT=2. The host denied namespace creation.
+We used ephemeral loopback ports. Rattle 3237c149 reused six unchanged
+components, rebuilt grant and ran the wire theorem action alongside
+Blood 0.0.19 compiling checks. The published wire matched its verdict.
+The ordinary .NET adapter build emitted 18 nullable annotation warnings.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Rattle wire | `12fdcdf2935064550901629037ac45bf8aeabb41061c49ab44cf5f6c3c07a469` |
+| Blood checks | `b0875a3e33193996d50a2f09222d6377cea32ee47589271a6a4630c632a1d508` |
+| Ordinary .NET Checks.dll | `629b7a26f2467e5c0ac1ac98dfa6a2b242530a177f0d004fbc3bfa362d32a962` |
+
+The reviewer replayed 128 writer records and ran 43 tests at 963ee9d1
+in a separate checkout. Fresh ordinary and traced .NET stops passed
+with reader two EOF at 76.4 and 108.4 ms respectively. This reproduced
+the observer without the concurrent builds. The [TLC model](model/)
+still permits opposite outcomes for writer two after the same unexpected
+report. It imposes no bound on host scheduling.
+
+After the builds, a separate ordinary Release build at 963ee9d1
+passed 374 server schedules including 24 shutdown cases, 48 request
+body checks and 3,486 server handoffs. It used the same server sources.
+The command was `python -B conformance/suite.py conformance/project.json --servers-only ".NET 11"`
+after the three Release builds described above. Client profiles were skipped.

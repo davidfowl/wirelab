@@ -41,6 +41,7 @@ lean -DwarningAsError=true tests/server/shutdown/reader_clock/grace/Grace.lean
 python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
+lean -DwarningAsError=true tests/server/shutdown/slot_start/front/groups/Groups.lean
 python -u -m tests.server.shutdown.slot_start.model
 python -u -m tests.server.shutdown.slot_start.front.model.check
 python -m unittest tests.server.shutdown.slot_start.front.test_report tests.server.shutdown.slot_start.front.test_placement
@@ -204,6 +205,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.shutdown.slot_start.run Live
   python -u -m tests.server.shutdown.slot_start.run Join
   python -u -m tests.server.shutdown.slot_start.front.check --fanout
+  python -u -m tests.server.shutdown.slot_start.front.groups.check
   python -u -m tests.server.admission.handover.check csharp blood rattle --controls
   python -u -m tests.server.admission.startup.run --live
   python -u -m tests.server.admission.startup.control

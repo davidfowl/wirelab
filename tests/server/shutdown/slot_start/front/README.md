@@ -4,7 +4,7 @@
 client. Across 24 comparisons it always shortened the client wait and
 never clearly reduced total time from process launch to first reply.
 
-**Keep the current C# gate.** None of the three experiments reduced front
+**Keep the current C# gate.** None of the experiments reduced front
 latency consistently across both orders and readers. The [earlier delay](../#repeat-without-other-project-jobs)
 remains open in [#234](https://github.com/davidfowl/wirelab/issues/234).
 These are listener startup costs. They do not measure steady-state throughput.
@@ -28,6 +28,11 @@ explicitly saved 40 bytes per worker at startup. Across two series
 with 128 queued requests it never clearly improved front reply time.
 An [ownership check](identity/) also caught the wrong slot and index
 even when both arguments agreed with each other.
+
+[Groups of eight](groups/) · Releasing 16 groups from the launcher
+improved three of 24 full-queue reply comparisons and regressed five.
+Swapping two groups exposed a gap in tests that checked only the final
+decision. We now check which signal each worker awaited.
 
 ## A write and a read can finish in either order
 
