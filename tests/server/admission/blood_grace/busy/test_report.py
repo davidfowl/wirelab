@@ -91,3 +91,10 @@ class Replay(unittest.TestCase):
     def test_inconsistent_maximum(self):
         self.rows[23]["pause_max_ms"] = 31
         self.rejects(23)
+
+    def test_earlier_sleeps(self):
+        i, loss = next((i, loss) for i, row in enumerate(self.rows)
+                       for loss in row["losses"] if loss["number"] == 40)
+        loss["ns"][:3] = [1, 2, 30_000_002]
+        with self.assertRaisesRegex(ValueError, "missing earlier client sleeps"):
+            report.validate(self.rows[i], self.cases[i], self.header)

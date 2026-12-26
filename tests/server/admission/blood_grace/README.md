@@ -18,8 +18,9 @@ rank brought this back to about 86 ms.
 [Build](build.py) copies the public example and library at 2009547 into
 temporary trees. All use the [worker events](../blood_timing/probe.py)
 and eight slots. All keep the 100 ms poll interval, first-request floor,
-final receive check and release counter. The listener gives up at most
-one slot per stable selection snapshot with eight workers.
+final receive check and release counter. With eight workers the share is one. In a stable snapshot with
+distinct eligible start times at most one worker ranks first. The
+strict age comparison alone does not break ties.
 
 * **stock** uses the current 100 ms floor for every wait.
 * **age** requires 300 ms after a response. An older waiting peer still

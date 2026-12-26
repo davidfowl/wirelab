@@ -140,6 +140,10 @@ def validate(row, case, header):
         ordered(prev, verified, attempt, sent, failed, row["elapsed_ns"])
         ordered(200 * MS, waiter, waiter + row["waiter_ns"], row["elapsed_ns"])
         if m["number"] > 1:
+            # Before the previous attempt, follow-up 1 has its optional
+            # hold and each further follow-up requires a 30 ms sleep.
+            minimum = (row["hold_ms"] + (m["number"] - 2) * 30) * MS
+            require(prev >= minimum, "missing earlier client sleeps")
             # The capture rounds maximum client pauses to a microsecond.
             upper = round(row["pause_max_ms"] * MS) + 500
             require(30 * MS <= attempt - verified <= upper, "impossible client pause")

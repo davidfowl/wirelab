@@ -3661,3 +3661,15 @@ positive limit matters.
 The original source check missed four changes outside the loop. It now
 checks the corresponding assumptions. Resetting the budget in the final
 writer still passes this proof. The compatibility test catches it.
+
+## 339 · One waiter, two decisions
+
+[The Blood grace experiment](../tests/server/admission/blood_grace)
+gave answered peers more time. Excluding protected peers from the
+rank helped a waiter in one stable snapshot. When two scans overlapped,
+the experimental policy closed two connections for one waiter in all
+four controlled trials. Keep the shipping policy unchanged.
+
+The saved busy traces also caught a limitation of the replay. Checking
+just the final pause left no time for 38 earlier sleeps in a changed
+record. Replay now checks that lower bound. The original losses remain.

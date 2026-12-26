@@ -114,3 +114,10 @@ The revised replay checks requested pauses, the rounded maximum, waiter
 start and retirement accounting. The additional after_last counter
 distinguishes retirements with no further send attempt.
 Keep [#4](https://github.com/davidfowl/wirelab/issues/4) open.
+
+Reviewer `review139` replayed the saved observations at abbdc7d. A
+changed follow-up 40 still passed with its previous attempt one
+nanosecond after launch. This changed whether retirement could precede
+the attempt. Replay now requires room for 38 earlier 30 ms sleeps in
+that case, and accounts for the first hold in control launches. This
+lower bound cannot reconstruct the omitted client timestamps.
