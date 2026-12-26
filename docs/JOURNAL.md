@@ -4149,3 +4149,23 @@ With 160 clients on 128 slots and 10 ms of delay each way, the C# listener [lost
 A reply can carry the warning that an idle close cannot. A full listener with a client waiting now puts `Connection: close` on the next finished reply and gives up that slot ([#264](https://github.com/davidfowl/wirelab/issues/264)). The same runs lost none, and the longest wait fell from 2.2 s to 1.0 s. The median wait rose, because clients now take turns.
 
 Three socket tests had assumed that a full server never ends a working connection. One is our portable pressure profile, which other servers can run. It passed twice before we noticed that it was running an old build of the store. It now accepts a close that was announced while someone waits, and still fails a silent one.
+
+## 393 · Can a body be free and still count against the limit?
+
+Yes. With the [experimental Rattle handler](../bench/soak/rattle/worker_recovery/pool/),
+the application borrows a request. The server can take the vector back
+when the callback returns. It still owes the client a response. In three
+native runs we paused after 16 KiB of a 16 MiB reply. A separate connection
+saw the 4 MiB vector in the pool and the full charge on the ledger.
+The next marker showed full credit again. Adding these counts would
+count the same reservation twice.
+
+[Lean and TLC](../bench/soak/rattle/worker_recovery/pool/MODEL.md) separate
+the two lifetimes. Removing the idle cap left three vectors where two
+were allowed. Refunding at callback return broke the credit invariant.
+Neither model tells us how many pages remain resident.
+
+The pool build missed memory targets on four of twelve starts. The
+ordinary build missed on ten. Full uploads improved, but tiny chunked
+uploads still exceeded the growth threshold even with short replies.
+The patch stays outside the public library.

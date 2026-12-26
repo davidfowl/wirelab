@@ -14,6 +14,9 @@ has a zero-byte grant. No scheduler, application or allocator changes.
 [Follow-up](../fixed_length/) waits for the first fixed-length byte,
 keeps incremental chunked growth and repeats with the sampler off.
 
+The [borrowing handler](../pool/) tests a separate two-slot pool
+and checks admission credit during output.
+
 ## Decision
 
 Keep the patch experimental. Four full-size trials passed the 10%
