@@ -132,3 +132,38 @@ parent, candidate, candidate, parent sequence passed except for client 8
 in the first candidate run. This small sample leaves the [#4](https://github.com/davidfowl/http11/issues/4)
 progress question open. No timeout or success criterion changed. These
 checks do not clear the full cross-language or release gates.
+
+### Can a wrong operation count halve the reported time?
+
+The pinned in-process job uses the same operation count for all five
+actual measurements and the memory sample of one case. Each operation
+is one request. At c6d2884 doubling all five counts for a case still
+passed divisibility by 16 and halved its median without changing any
+clock sample. Check each denominator against the memory record and
+the reported allocation against the separate allocated-memory metric.
+These are consistency checks within one export. Changing matching
+fields together can still pass.
+
+### Does the result repeat on the integrated writer?
+
+At [c6d2884](https://github.com/davidfowl/http11/commit/c6d2884), a
+second [32-process capture](integration/process.jsonl) and four new
+BenchmarkDotNet launches ran on CPU 2 alongside compilation and server
+checks. Replay with `python bench/dotnet/chunk_reserve/report.py bench/dotnet/chunk_reserve/integration`.
+
+| Payload B | Same CPU | Same elapsed | Aligned CPU | Aligned elapsed | Both slower |
+|---:|---:|---:|---:|---:|---:|
+| 3 | −4.1% | +8.7% | +3.8% | −3.6% | 4/8 |
+| 1,024 | −4.4% | −15.6% | +13.6% | +7.5% | 4/8 |
+| 65,528 | −15.0% | −14.4% | −3.2% | −31.7% | 1/8 |
+| 65,529 | +28.6% | +16.8% | −39.7% | −39.2% | 0/8 |
+| 65,530 | −8.3% | −16.5% | −25.1% | −45.1% | 1/8 |
+| 65,531 | −4.7% | −5.2% | −12.4% | −26.1% | 2/8 |
+
+The paired CPU and elapsed medians rose again at 1 KiB. Four pairs
+slowed on both clocks, below the unchanged seven-pair criterion.
+The same-build pair at 65,529 varied by +28.6% CPU. At that payload,
+BenchmarkDotNet reported 8.576 and 8.312 µs/request for stock and
+5.078 and 5.790 for aligned. All 24 cells again reported 696 B/request.
+Only the held-write observations isolate the avoided pool rental.
+The measurements do not establish a general throughput improvement.

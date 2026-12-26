@@ -23,6 +23,10 @@ static async Task Check(int length)
     try { await body.ProduceAsync(response, wire, lifetime); }
     catch (ApplicationFailure ex) when (ex.InnerException is OverflowException) { overflow = true; }
 
+    catch (ApplicationFailure ex) when (ex.InnerException is InvalidDataException { Message: "prefix" })
+    {
+        throw new InvalidDataException("Wrong prefix overflow exception");
+    }
     pool.CheckReleased();
     if (length == 3)
     {
@@ -38,8 +42,11 @@ static async Task Check(int length)
 try
 {
     await Check(3);
-    if (args is ["production"])
+    if (args is ["production"] or ["prefix"])
     {
+        // Eight hex digits plus CRLF already occupy ten bytes.
+        // The payload plus its suffix fits, but the full chunk is one byte over.
+        await Check(int.MaxValue - 11);
         await Check(int.MaxValue - 1);
         await Check(int.MaxValue);
     }

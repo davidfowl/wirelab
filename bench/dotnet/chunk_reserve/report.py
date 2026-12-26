@@ -46,6 +46,10 @@ def benchmark(rows):
     for row in rows:
         size = int(row["Parameters"].removeprefix("Payload="))
         allocated = row["Memory"]["BytesAllocatedPerOperation"]
+        operations = row["Memory"]["TotalOperations"]
+        metrics = [m["Value"] for m in row["Metrics"] if m["Descriptor"]["Id"] == "Allocated Memory"]
+        if type(operations) is not int or metrics != [allocated]:
+            raise ValueError("inconsistent memory measurement")
         if (size in cases or row["Type"] != "ChunkReserveBenchmarks"
                 or row["Parameters"] != f"Payload={size}" or row["Method"] != "ServeConnection"
                 or type(allocated) is not int or allocated <= 0):
@@ -58,7 +62,7 @@ def benchmark(rows):
         for m in actual:
             ns, count = m["Nanoseconds"], m["Operations"]
             if (type(ns) not in (float, int) or not math.isfinite(ns) or ns <= 0 or
-                    type(count) is not int or count <= 0 or count % 16):
+                    type(count) is not int or count != operations or count <= 0 or count % 16):
                 raise ValueError("invalid time or count")
             times.append(ns / count / 1000)
         cases[size] = median(times), allocated

@@ -8,7 +8,7 @@ import tempfile
 from .run import HERE, ROOT, change
 
 
-def check(work, expose):
+def check(work, mode):
     shutil.copy(ROOT / "global.json", work)
     lib = work / "src/csharp"
     shutil.copytree(ROOT / "src/csharp", lib, ignore=shutil.ignore_patterns("bin", "obj"))
@@ -19,24 +19,28 @@ def check(work, expose):
     reserve = "Reserve(checked(length + (chunked ? 2 : 0)))"
     # Only run the extreme lengths on the checked production expression.
     # The private suffix mutant receives a three-byte payload only.
-    if expose:
+    if mode == "expose":
         change(source, reserve + "[..length]", reserve)
     elif source.read_text().count(reserve + "[..length]") != 1:
         raise ValueError("Expected checked chunk reservation")
+    if mode == "prefix":
+        change(source, "checked(Count + length)",
+               '((long)Count + length > int.MaxValue ? throw new InvalidDataException("prefix") '
+               ': checked(Count + length))')
     subprocess.run(["dotnet", "build", "-c", "Release", "-v:q", "-p:OutputType=Exe",
                     "-p:ImplicitUsings=enable", f"-p:PathMap={work}=/src"],
                    cwd=app, check=True, timeout=180)
-    mode = "expose" if expose else "production"
     result = subprocess.run(["dotnet", "bin/Release/net11.0/Http11.dll", mode], cwd=app,
                             env=dict(os.environ, DOTNET_GCHeapHardLimit="4000000"),
                             capture_output=True, text=True, timeout=30)
-    expected = (2, "Generator saw 5 bytes for 3\n") if expose else (0, "")
-    if (result.returncode, result.stderr) != expected:
+    expected = {"production": (0, ""), "expose": (2, "Generator saw 5 bytes for 3\n"),
+                "prefix": (2, "Wrong prefix overflow exception\n")}
+    if (result.returncode, result.stderr) != expected[mode]:
         raise AssertionError(result.stdout + result.stderr)
-    print("Caught exposed CRLF" if expose else "Exact three-byte span and both checked overflows passed")
+    print(mode, "checked")
 
 
 if __name__ == "__main__":
-    for expose in (False, True):
+    for mode in ("production", "expose", "prefix"):
         with tempfile.TemporaryDirectory() as folder:
-            check(Path(folder), expose)
+            check(Path(folder), mode)

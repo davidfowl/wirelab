@@ -60,3 +60,27 @@ class Replay(unittest.TestCase):
         self.assertFalse(signal(6, 106, 106))
         self.assertFalse(signal(8, 105, 106))
         self.assertFalse(signal(8, 106, 105))
+
+    def test_mismatched_denominator(self):
+        row = self.bdn[0]
+        original = benchmark(self.bdn)[3][0]
+        for m in row["Measurements"]:
+            if (m["IterationMode"], m["IterationStage"]) == ("Workload", "Actual"):
+                m["Operations"] *= 2
+        with self.assertRaises(ValueError):
+            benchmark(self.bdn)
+        row["Memory"]["TotalOperations"] *= 2
+        self.assertEqual(benchmark(self.bdn)[3][0], original / 2)
+
+    def test_allocation_metric(self):
+        self.bdn[0]["Memory"]["BytesAllocatedPerOperation"] += 1
+        with self.assertRaises(ValueError):
+            benchmark(self.bdn)
+
+    def test_both_captures(self):
+        for folder in (SAVED, SAVED.parent / "integration"):
+            with self.subTest(folder=folder):
+                with (folder / "process.jsonl").open() as log:
+                    processes(json.loads((folder / "builds.json").read_text()), map(json.loads, log))
+                for i, arm in enumerate(("stock", "aligned", "aligned", "stock"), 1):
+                    benchmark(json.loads((folder / f"{i}-{arm}.json").read_text())["Benchmarks"])

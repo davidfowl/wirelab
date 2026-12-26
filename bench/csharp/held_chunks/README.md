@@ -56,8 +56,10 @@ python -m bench.csharp.held_chunks.controls
 ```
 
 The direct producer check exercises three bytes and two lengths where
-adding the final CRLF would overflow a signed 32-bit integer. Both extreme
-lengths fail before the payload callback, a large rental or a transport
+adding the final CRLF would overflow a signed 32-bit integer. Reviewer `review139`
+noted that neither reaches the separate addition of the prefix. At
+`int.MaxValue - 11` the payload and final CRLF fit, but the eight hex
+digits and first CRLF take the total one byte over. All three lengths fail before the payload callback, a large rental or a transport
 write. The size line can still use a small buffer. A separate build omits
 the slice limiting the callback to the payload. Its three-byte generator
 sees five bytes and the check rejects it.
@@ -142,3 +144,9 @@ at 65,536 bytes. Eight fixed writes held 512 KiB in production and 1 MiB
 with the unconditional reservation. Both treatments returned all leases
 and had eight successors on success and zero on cancellation. This extra
 case is a runtime observation outside the four-size Lean proof.
+
+Reviewer `review139` independently reproduced both replays and the
+65,536-byte fixed control at c6d2884. Changing the prefix addition to
+throw a different exception on overflow passed the two original
+extreme lengths. The new one-byte-over case detects it. The private
+control still guards the addition before any large rental.
