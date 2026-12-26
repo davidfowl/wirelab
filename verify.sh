@@ -470,7 +470,7 @@ python -u -m tests.framing.section_checks
 python -u -m tests.server.field_wire_checks
 python -u -m tests.framing.line_checks
 python -u -m tests.framing.extension_checks
-python -u evidence/check-ext.py "${1:-native}"
+python -u evidence/check-ext.py
 python -u evidence/check-chunk-caller.py
 python -u -m tests.server.version_checks
 python -u -m tests.server.method_checks

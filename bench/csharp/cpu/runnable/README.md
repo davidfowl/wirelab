@@ -9,6 +9,10 @@ every round. Both four-sender runs also delivered more GETs per second,
 had higher p99 latency and accumulated more client runnable wait per GET.
 The server binary and its runtime settings stayed fixed.
 
+The [matched streaming measurements](tail/) follow the same slow GETs
+through both processes. In 34 of 36 windows, more than half of their
+combined time elapsed before the server observed the first read.
+
 ## Keep the connections and change the load
 
 A [checked Go client](build.py) rotates through 1,000 persistent connections.
