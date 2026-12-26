@@ -51,7 +51,9 @@ def extract(root):
 
 def loss(miss):
     t = miss["worker"]
-    if (miss["error"] != "EOF" or t["decision"] != "retire" or t["mode"] != "busy"
+    if ("verified" in t or type(t["slot"]) is not int or not 0 <= t["slot"] < SLOTS
+            or type(t["port"]) is not int or not 0 < t["port"] <= 65535
+            or miss["error"] != "EOF" or t["decision"] != "retire" or t["mode"] != "busy"
             or (t["index"], t["number"], t["eof"]) != (miss["index"], miss["number"], miss["failed"])
             or t["mark"] // MS != t["stamp"] or t["observed"] != t["stamp"]
             or not t["poll"] // MS <= t["scan"] <= t["candidate"] // MS
@@ -67,6 +69,68 @@ def loss(miss):
     return t
 
 
+def check_waiter(row):
+    meter = row["server"]
+    duration = meter["end_ns"] - meter["start_ns"]
+    if (not 200 * MS <= row["waiter_offset_ns"] <= duration
+            or not 0 <= row["launch_spread_ns"] <= duration):
+        raise ValueError("client timing outside launch")
+    if row["waiter_error"] is not None:
+        if row["waiter_error"] != "failed" or row["waiter_ms"] is not None:
+            raise ValueError("inconsistent waiter failure")
+        return
+
+    # Each incumbent attempts the initial GET and an unslept follow-up.
+    pauses = row["replies"] + row["failed"] - 2 * SLOTS
+    overlap = row["overlap"]
+    if (not 0 < row["waiter_ms"] <= round((duration - row["waiter_offset_ns"]) / MS, 3)
+            or set(overlap) != {"before", "partial", "after", "at_least_100ms"}
+            or any(type(n) is not int or n < 0 for n in overlap.values())
+            or not sum(overlap.values()) == row["pauses_at_least_100ms"] <= pauses):
+        raise ValueError("inconsistent waiter or pause count")
+    if "inconclusive" in row:
+        return
+
+    # Queue delays retain nanosecond precision. Only waiter_ms is rounded.
+    p = row["pressure"]
+    start = p["accept_ns"] - round(row["start_to_accept_ms"] * MS)
+    end = p["accept_ns"] + round(row["accept_to_reply_ms"] * MS)
+    if (p["slots"] != SLOTS or type(p["slot"]) is not int or not 0 <= p["slot"] < SLOTS
+            or p["accept_ns"] <= p["poll_ns"]
+            or (p["accept_ns"] - p["poll_ns"]) / MS != row["poll_to_accept_ms"]
+            or round((end - start) / MS, 3) != row["waiter_ms"]):
+        raise ValueError("inconsistent pressure")
+    timeline.ordered(meter["start_ns"] + row["waiter_offset_ns"], start, p["poll_ns"],
+                     p["accept_ns"], end, meter["end_ns"])
+
+
+def check_workers(row, workers):
+    # Raw replay requires one decision per selected socket. Under confirmed
+    # pressure all incumbents also owned distinct slots at the first poll.
+    keys = ("port", "index", "slot") if "pressure" in row else ("port", "index")
+    if (len(workers) > row["retirements"]
+            or any(len({t[k] for t in workers}) != len(workers) for k in keys)):
+        raise ValueError("retirement counted twice")
+    start, end = row["server"]["start_ns"], row["server"]["end_ns"]
+    for t in workers:
+        timeline.ordered(start, t["replied"], t["mark"], t["poll"], t["decision_ns"], end)
+        if "previous_send" in t:
+            timeline.ordered(start, t["previous_send"])
+        if "eof" in t:
+            timeline.ordered(start, t["send"])
+        timeline.ordered(start, t["received"], t["follow"],
+                         t["eof"] if "eof" in t else t["verified"], end)
+        if "pressure" in row:
+            p = row["pressure"]
+            timeline.ordered(p["poll_ns"], t["poll"], p["accept_ns"])
+            if "eof" in t:
+                if t["waiter_accept"] != p["accept_ns"]:
+                    raise ValueError("different waiter acceptance")
+                # A different slot can still be draining when this one accepts.
+                if t["slot"] == p["slot"]:
+                    timeline.ordered(t["release"], p["accept_ns"])
+
+
 def check(row, info, name, case, driver):
     expected = drivers.idle_slots if driver == "threads" else drivers.event_loop
     if (row["name"] != name or row["split"] is not (case == "pipelined")
@@ -78,34 +142,20 @@ def check(row, info, name, case, driver):
             or any(not 0 <= m["index"] < SLOTS or not 1 <= m["number"] <= ROUNDS for m in misses)
             or row["unattempted"] != sum(ROUNDS - m["number"] for m in misses)
             or row["replies"] + len(misses) + row["unattempted"] != SLOTS * (ROUNDS + 1)
-            or row["waiter_offset_ns"] < 200 * MS
             or not 0 <= row["started_by_waiter"] <= SLOTS
             or not row["started_by_waiter"] <= row["attempts_by_waiter"] <= SLOTS * ROUNDS - row["unattempted"]):
         raise ValueError("inconsistent workload")
-    if row["waiter_error"] is None:
-        if (row["waiter_ms"] <= 0 or min(row["overlap"].values()) < 0
-                or sum(row["overlap"].values()) != row["pauses_at_least_100ms"]):
-            raise ValueError("inconsistent waiter or pause count")
-        if "inconclusive" not in row:
-            p = row["pressure"]
-            if (p["slots"] != SLOTS or not 0 <= p["slot"] < SLOTS or p["accept_ns"] <= p["poll_ns"]
-                    or (p["accept_ns"] - p["poll_ns"]) / MS != row["poll_to_accept_ms"]
-                    or row["start_to_accept_ms"] < row["poll_to_accept_ms"] or row["accept_to_reply_ms"] < 0
-                    or not math.isclose(row["start_to_accept_ms"] + row["accept_to_reply_ms"],
-                                        row["waiter_ms"], abs_tol=0.000500001)):
-                raise ValueError("inconsistent pressure")
+    check_waiter(row)
+    for miss in misses:
+        if "worker" not in miss and miss.get("observation", "unknown") != "unknown":
+            raise ValueError("unmatched failure has an attributed cause")
     workers = [loss(m) for m in misses if "worker" in m]
     for t in row["survivors"]:
-        survivors.check(t)
-        if any(m["index"] == t["index"] and m["number"] <= t["number"] for m in misses):
+        survivors.check(t, row["split"])
+        if "eof" in t or any(m["index"] == t["index"] and m["number"] <= t["number"] for m in misses):
             raise ValueError("unverified survivor")
         workers.append(t)
-    if len(workers) > row["retirements"] or len({(t["port"], t["decision_ns"]) for t in workers}) != len(workers):
-        raise ValueError("retirement counted twice")
-    for t in workers:
-        timeline.ordered(row["server"]["start_ns"], t["poll"], t["decision_ns"], row["server"]["end_ns"])
-        if "pressure" in row:
-            timeline.ordered(row["pressure"]["poll_ns"], t["poll"], row["pressure"]["accept_ns"])
+    check_workers(row, workers)
     return workers
 
 
@@ -173,6 +223,10 @@ def summarize(rows):
                 for m in r["misses"]:
                     print(r["name"], "loss", m["index"], m["number"],
                           order.classify(m["worker"]) if "worker" in m else "unknown")
+                    if "worker" in m and "pressure" in r:
+                        t, p = m["worker"], r["pressure"]
+                        print("retired and accepted slots", t["slot"], p["slot"],
+                              "accept minus release ns", p["accept_ns"] - t["release"])
 
 
 def incomplete(row):
@@ -184,7 +238,11 @@ def incomplete(row):
 def replay(path, export=None):
     data = extract(path) if path.is_dir() else json.loads(path.read_text())
     workers = validate(data)
-    print("Lean checked", order.prove(workers), "retirement intervals")
+    triples = {r["name"]: triple for r in data["launches"] if (triple := order.counterexample(r))}
+    print("Lean checked", order.prove(workers, triples.values()), "retirement intervals")
+    for name, triple in triples.items():
+        print(name, "no single pause cutoff, verified / EOF / verified (client, ns)",
+              [(t["index"], t["follow"] - t["received"]) for t in triple])
     if workers:
         print("Lean checked", prove_overlap(workers), "pre-attempt overlap bounds")
     summarize(data["launches"])

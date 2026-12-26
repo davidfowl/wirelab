@@ -42,5 +42,23 @@ theorem checked (verified attempt lo hi : Nat) (label : Label)
   · exact ⟨verified, h, by omega, Or.inl rfl⟩
   · exact ⟨attempt, by omega, by omega, Or.inr rfl⟩
 
+-- A threshold on the client pause has at most one change of outcome.
+-- Allow either direction and either convention for a tie at the cutoff.
+def SingleCut (reply : Nat → Bool) : Prop :=
+  (∀ a b, a ≤ b → reply a = true → reply b = true) ∨
+  (∀ a b, a ≤ b → reply b = true → reply a = true)
+
+def NoCut (short lost long : Nat) : Prop :=
+  ¬ ∃ reply : Nat → Bool, SingleCut reply ∧
+    reply short = true ∧ reply lost = false ∧ reply long = true
+
+-- Replay supplies two verified replies and an EOF from the same scan.
+theorem noCut (short lost long : Nat) (left : short < lost) (right : lost < long) :
+    NoCut short lost long := by
+  rintro ⟨reply, inc | dec, a, b, c⟩
+  · exact Bool.noConfusion (b.symm.trans (inc short lost (Nat.le_of_lt left) a))
+  · exact Bool.noConfusion (b.symm.trans (dec lost long (Nat.le_of_lt right) c))
+
+#print axioms noCut
 #print axioms checked
 end Retirement

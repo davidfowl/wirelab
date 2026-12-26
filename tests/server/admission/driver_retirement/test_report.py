@@ -84,3 +84,73 @@ class Paired(unittest.TestCase):
         self.rows[0]["pause_ms"]["99"] = float("nan")
         with self.assertRaises(ValueError):
             report.validate(self.data)
+
+    def test_counted_pauses(self):
+        r = self.rows[0]
+        # No requested pause before the initial GET or first follow-up.
+        excess = r["replies"] - 2 * report.SLOTS + 1
+        for change in (dict(launch_spread_ns=-1), dict(waiter_offset_ns=10**12),
+                       dict(overlap={"other": r["pauses_at_least_100ms"]}),
+                       dict(pauses_at_least_100ms=excess,
+                            overlap=dict(before=excess, after=0, partial=0, at_least_100ms=0))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                report.validate(dict(self.data, launches=[{**r, **change}, *self.rows[1:]]))
+
+    def test_pressure_outside_launch(self):
+        r = next(r for r in self.rows if not r["retirements"] and "pressure" in r)
+        # Preserve the elapsed duration while shifting both observations.
+        for key in ("poll_ns", "accept_ns"):
+            r["pressure"][key] += 10**12
+        with self.assertRaises(ValueError):
+            report.validate(self.data)
+
+    def test_two_losses_one_waiter(self):
+        data = json.loads((HERE / "confirm.json").read_text())
+        r = next(r for r in data["launches"] if r["failed"] == 2)
+        first, second = (m["worker"] for m in r["misses"])
+        p = r["pressure"]
+        self.assertEqual(first["slot"], p["slot"])
+        self.assertLess(first["release"], p["accept_ns"])
+        self.assertLess(p["accept_ns"], second["release"])
+        report.validate(data)
+        # The second release can follow acceptance only on a different slot.
+        for record, key, bad in ((p, "slot", second["slot"]),
+                                  (first, "waiter_accept", p["accept_ns"] + 1),
+                                  (first, "slot", report.SLOTS), (first, "port", 0),
+                                  (second, "port", first["port"]),
+                                  (second, "slot", first["slot"])):
+            original = record[key]
+            with self.subTest(key=key, bad=bad), self.assertRaises(ValueError):
+                record[key] = bad
+                report.validate(data)
+            record[key] = original
+
+    def test_same_scan_counterexample(self):
+        data = json.loads((HERE / "paired.json").read_text())
+        workers = report.validate(data)
+        rows = data["launches"]
+        self.assertEqual(len(workers), 28)
+        self.assertEqual(sum(r["failed"] for r in rows), 19)
+        self.assertEqual(sum(r["unattempted"] for r in rows), 181)
+        row = next(r for r in rows if r["name"] == "3-ordinary-threads")
+        short, lost, long = report.order.counterexample(row)
+        self.assertEqual([t["index"] for t in (short, lost, long)], [84, 123, 51])
+        self.assertIn("verified", short)
+        self.assertIn("eof", lost)
+        self.assertIn("verified", long)
+        # Mixing scans or ordinals would no longer support the same claim.
+        for key in ("poll", "scan", "number"):
+            with self.subTest(key=key):
+                other = {**long, key: long[key] + 1}
+                self.assertIsNone(report.order.counterexample(dict(row, survivors=[short, other])))
+
+    def test_unattributed_eof(self):
+        data = json.loads((HERE / "drained.json").read_text())
+        row = next(r for r in data["launches"] if r["failed"])
+        miss, = row["misses"]
+        del miss["worker"]
+        with self.assertRaises(ValueError):
+            report.validate(data)
+        miss["observation"] = "unknown"
+        self.assertEqual(report.validate(data), [])
+        self.assertTrue(report.incomplete(row))

@@ -56,3 +56,9 @@ class RetirementOrder(TestCase):
         with patch.object(order, "classify", return_value="between"):
             with self.assertRaisesRegex(ValueError, r"classify 2 5 3 5 = Label\.between\s+is false"):
                 order.prove([worker(2, 5, 3, 5)])
+
+    def test_no_cut_requires_strictly_ordered_pauses(self):
+        samples = [worker(2, a, 3, 4) for a in (5, 6, 7)]
+        self.assertEqual(order.prove(samples, [samples]), 3)
+        with self.assertRaisesRegex(ValueError, "is false"):
+            order.prove(samples, [samples[::-1]])
