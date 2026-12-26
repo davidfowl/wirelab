@@ -18,6 +18,8 @@ public sealed class ScriptedSocket : IDisposable
     internal bool HoldDrain;
     internal int Attempts, Accepts, Disposals, Retirements, Fin, ReadAttempts;
     internal int Queued => backlog.Count;
+    // A reply can sample the queue just before the waiting client arrives.
+    internal bool SampledEarly;
 
     // #121. Bytes can be queued on the socket while the outstanding read
     // still awaits completion. Deliver exactly those bytes when scheduled.
@@ -97,7 +99,7 @@ public sealed class ScriptedSocket : IDisposable
     }
 
     public bool Poll(int microseconds, SelectMode mode) =>
-        mode == SelectMode.SelectRead && microseconds == 0 ? Queued > 0 : throw new NotSupportedException();
+        mode == SelectMode.SelectRead && microseconds == 0 ? Queued > 0 && !SampledEarly : throw new NotSupportedException();
 
     public void Shutdown(SocketShutdown how)
     {

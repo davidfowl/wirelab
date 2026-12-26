@@ -655,6 +655,12 @@ sealed partial class Wire
         }
     }
 
+    // #264, spec/CONNECTIONS.md. Announce the end on this reply if a client
+    // waits for the slot. Keep a peer whose next request is already here, an
+    // upload the handler has yet to read, and a response already started.
+    bool LastReply(bool settled, bool unread, BodyHandling handling) =>
+        !settled && !unread && handling != BodyHandling.Stream && pos == end && idleSlot?.HandOver() == true;
+
     async Task Session(CancellationTokenSource timeout, Func<ServerApplication> createApplication)
     {
         uint used = 0;
@@ -915,6 +921,11 @@ sealed partial class Wire
                     timeout.CancelAfter(options.WriteTimeout);
                 }
                 committed = true;
+                if (LastReply(close || allowed, hasPayload && handling == BodyHandling.Pull, handling))
+                {
+                    close = true;
+                    head = head with { Close = true };
+                }
                 if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;
                 if (close) return;
             }

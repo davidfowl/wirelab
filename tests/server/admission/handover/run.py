@@ -1,0 +1,141 @@
+"""Count requests that a full C# listener drops without telling the client.
+
+More clients than slots. Every client honours Connection: close, looks for EOF
+before it sends, and never sends early. A request is lost if its connection
+ends before the first byte of a reply that nobody announced as the last.
+"""
+import argparse
+import asyncio
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import random
+import socket
+import subprocess
+import sys
+import time
+
+GET = b"GET / HTTP/1.1\r\nHost: local\r\n\r\n"
+
+
+@contextmanager
+def listener(dll):
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    process = subprocess.Popen(["dotnet", str(dll), str(port)], stdout=subprocess.DEVNULL)
+    try:
+        for _ in range(200):
+            try:
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                break
+            except OSError:
+                time.sleep(.05)
+        time.sleep(.3)
+        yield process, port
+    finally:
+        process.kill()
+        process.wait()
+
+
+def cpu(pid):
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) / 100
+
+
+async def client(port, rng, until, slow, tally):
+    """One closed loop. Pause 30 ms, or 100 to 400 ms with probability slow."""
+    done = 0
+    reader = writer = None
+    try:
+        while time.monotonic() < until:
+            if writer is None or reader.at_eof():
+                if writer is not None:
+                    tally["noticed"] += 1
+                    writer.close()
+                begin = time.monotonic()
+                reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                fresh = True
+            sent = time.monotonic()
+            try:
+                writer.write(GET)
+                head = await reader.readuntil(b"\r\n\r\n")
+            except (asyncio.IncompleteReadError, ConnectionError) as error:
+                if getattr(error, "partial", b""):
+                    raise AssertionError(f"truncated head {error.partial!r}") from error
+                tally["lost_new" if fresh else "lost"] += 1
+                writer.close()
+                writer = None
+                continue
+            head = head.lower()
+            assert head.startswith(b"http/1.1 200 "), head
+            length = int(head.split(b"content-length: ")[1].split(b"\r\n")[0])
+            assert await reader.readexactly(length) == b"Hello World!"
+            now = time.monotonic()
+            (tally["admission"] if fresh else tally["reply"]).append((now - (begin if fresh else sent)) * 1000)
+            fresh = False
+            done += 1
+            if b"\r\nconnection: close\r\n" in head:
+                tally["announced"] += 1
+                writer.close()
+                writer = None
+            if slow is not None:
+                await asyncio.sleep(rng.uniform(.1, .4) if rng.random() < slow else .03)
+    finally:
+        tally["done"].append(done)
+        if writer is not None:
+            writer.close()
+
+
+def percentile(values, q):
+    values = sorted(values)
+    return round(values[min(len(values) - 1, int(len(values) * q))], 2) if values else None
+
+
+async def drive(port, clients, seconds, slow, seed):
+    tally = dict(lost=0, lost_new=0, noticed=0, announced=0, admission=[], reply=[], done=[])
+    until = time.monotonic() + seconds
+    # A connection that waits past the end of the run is not a loss.
+    jobs = [asyncio.create_task(client(port, random.Random(seed * 1000 + i), until, slow, tally))
+            for i in range(clients)]
+    finished, waiting = await asyncio.wait(jobs, timeout=seconds + 1)
+    for job in waiting:
+        job.cancel()
+    await asyncio.gather(*waiting, return_exceptions=True)
+    for job in finished:
+        job.result()
+    return tally
+
+
+def trial(dll, clients, seconds, slow, seed):
+    with listener(dll) as (process, port):
+        before, start = cpu(process.pid), time.monotonic()
+        tally = asyncio.run(drive(port, clients, seconds, slow, seed))
+        used, elapsed = cpu(process.pid) - before, time.monotonic() - start
+    replies = sum(tally["done"])
+    return dict(clients=clients, slow=slow, seed=seed, replies=replies, per_second=round(replies / elapsed),
+                cpu_us=round(used * 1e6 / max(1, replies), 1), lost=tally["lost"], lost_new=tally["lost_new"],
+                noticed=tally["noticed"], announced=tally["announced"],
+                least=min(tally["done"]), most=max(tally["done"]),
+                admission_ms=[percentile(tally["admission"], q) for q in (.5, .99, 1)],
+                reply_ms=[percentile(tally["reply"], q) for q in (.5, .99, 1)])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dll", nargs="+", help="name=path of each server to compare")
+    parser.add_argument("--clients", type=int, default=160)
+    parser.add_argument("--seconds", type=float, default=5)
+    parser.add_argument("--pairs", type=int, default=3)
+    parser.add_argument("--slow", type=float, default=.05, help="share of pauses from 100 to 400 ms")
+    parser.add_argument("--no-pause", action="store_true", help="send the next request at once")
+    args = parser.parse_args()
+    servers = [item.split("=", 1) for item in args.dll]
+    for pair in range(args.pairs):
+        for name, dll in servers if pair % 2 == 0 else reversed(servers):
+            row = trial(dll, args.clients, args.seconds, None if args.no_pause else args.slow, pair + 1)
+            print(json.dumps(dict(build=name, pair=pair + 1, **row)), flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
