@@ -28,11 +28,14 @@ After those fixes, 15,000 inputs from each of seeds 1 and 2 gave no difference.
 
 ## Does it catch a broken parser?
 
-`python evidence/check-fuzz.py` builds seven C# libraries with one parsing rule loosened in each: a bare LF as a line end, any two bytes after chunk data, codings after `chunked` ignored, a field line that starts with a space, an empty `Transfer-Encoding` element, a repeated `Content-Length`, and a body that ends at the last chunk size. The fuzzer reports each within 4,000 inputs of seed 1, and reports nothing for the unchanged copy.
+`python evidence/check-fuzz.py` removes one parsing rule from a copy of one library, builds it, and runs the fuzzer against that build and the two unaltered servers. It does this for 13 rules in each of C#, Blood and Rattle: a bare LF as a line end, any two bytes after chunk data, codings after `chunked` ignored, a field line that starts with a space, a body that ends at the last chunk size, a second `Transfer-Encoding` line, an empty `Transfer-Encoding` element, a chunk extension, a repeated `Content-Length`, a 505 with no text, 400 for a target that is too long, two credentials in one field, and quotes ignored in credentials.
+
+The fuzzer reports each of the 39 within 4,000 inputs of seed 1. For each one the checker requires that the altered server is the odd one out, and that the shortened input breaks the rule that was removed. The unaltered copy of each language gives no difference. [The table](../../evidence/MUTATION.md#altered-builds-in-three-languages) lists every altered build and what caught it.
 
 ## What this does not show
 
-- **The altered builds are C# only.** A fault in Blood or Rattle shows as the same kind of difference, but we did not build one.
+- **Some rules are out of its reach.** The grammar never writes an empty host label, 101 field lines, 64 KiB of them, or a method of 8,192 bytes. The [framing edge test](../library/framing_edges.py) catches those altered builds in all three languages.
+- **The altered Rattle builds come from rustc**, not from the native compiler, so they carry no verdict.
 - **A mistake all three share is not found.** The servers are compared only with each other. The [RFC tests](../library/rfc9112.py) and the [CVE tests](../library/cve_public.py) hold them to an outside standard.
 - **The grammar is ours.** Inputs it cannot make are not tried. It has no coverage feedback.
 
