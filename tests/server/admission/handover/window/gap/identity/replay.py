@@ -84,7 +84,9 @@ def workers(r):
         elif k == 9:
             ordered([r["resume_ns"], admits[0], r["checked"][0]])
         elif k == 10:
-            ordered([admits[0], r["received_ns"]])
+            # admitted() samples connected before calling sendall. A
+            # handler can run before the call returns on the client.
+            ordered([r["connected_ns"], admits[0], r["received_ns"]])
         if 2 <= k <= 8:
             start = next(i for i, e in enumerate(rows) if e[3] == "reply") + 1
             t, _, _, event, value = rows[start]

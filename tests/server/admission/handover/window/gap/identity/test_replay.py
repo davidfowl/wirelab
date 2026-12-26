@@ -23,7 +23,7 @@ class Identity(unittest.TestCase):
             ("shifted", "current", 550, 0): 8, ("shifted", "current", 550, 200): 8,
             ("shifted", "gap", 550, 0): 8,
         })
-        late_idle = 0
+        late_idle = early_client_read = 0
         for _, policy, r in rows:
             if not r["passed"]:
                 self.assertLess(r["received_ns"], r["target_ns"])
@@ -33,6 +33,7 @@ class Identity(unittest.TestCase):
             def stamps(role, event):
                 return [t for t, _, k, n, _ in r["events"] if k == role and n == event]
 
+            early_client_read += r["received_ns"] < stamps(10, "reply")[0]
             low, high = stamps(1, "reply")[-1], stamps(1, "leave")[0]
             late_idle += any(
                 low < t < stamps(8, "admit")[1] for t in stamps(8, "idle"))
@@ -49,6 +50,21 @@ class Identity(unittest.TestCase):
                 else:
                     self.assertGreaterEqual(now, high + 400 * MS)
         self.assertEqual(late_idle, 9)
+        self.assertEqual(early_client_read, 17)
+
+    def test_send_and_admission(self):
+        r = records(HERE, "identity")[1]["waves"][1]
+        [admit] = [t for t, _, role, name, _ in r["events"] if role == 10 and name == "admit"]
+        # A preempted sender can finish sendall after the handler runs.
+        r["sent_ns"] = admit + 20
+        clients(r)
+        workers(r)
+        # The client has yet to start sendall. Client timestamps alone
+        # look fine, but the two actors cannot have produced this trace.
+        r["connected_ns"] = admit + 10
+        clients(r)
+        with self.assertRaisesRegex(ValueError, "unordered clock"):
+            workers(r)
 
     def test_wrong_connection(self):
         original = records(HERE, "identity")[1]["waves"][1]
