@@ -3641,3 +3641,9 @@ always uses one counter and every grant charges it correctly. The
 469-state admission model already assumes a common counter. It can
 check interleavings under that assumption and still miss a host
 wiring the library to a different one.
+
+## 340 · How long may an honest upload take?
+
+A fixed 30 seconds for 16 MiB refused any client below about 4.5 Mbit/s ([#101](https://github.com/davidfowl/wirelab/issues/101)). Now [a body earns one second for every 64 KiB that arrives](../spec/TEARDOWN.md#how-long-may-an-upload-take). One byte a second still ends at 30 seconds, and no 16 MiB body can hold a connection longer than 286. Apache and Kestrel use much lower rates without a cap, so slower clients finish there and not here.
+
+The same 60 schedules run against Blood and Rattle, and the C# simulation covers the same rule. Altered builds that renew the deadline, never move it or trust the declared length all fail. Lean proves the bound for the rule as we wrote it. A streaming handler in C# still stops at its own 30 seconds unless the host raises that limit.
