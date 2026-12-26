@@ -1,0 +1,71 @@
+import csv
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+import tempfile
+import unittest
+
+from .sockets import COLUMNS, capture, report
+
+
+def samples():
+    for lanes in (1, 4):
+        for size in (3, 65536):
+            for trial in range(1, 9):
+                for server in (("before", "after") if trial % 2 else ("after", "before")):
+                    yield dict(lanes=lanes, body_bytes=size, trial=trial, server=server,
+                               warmup=2048, requests=4096, cpu_ns=100000, allocated_bytes=409600,
+                               wall_ns=200000, peak_kib=50000, p50_ns=500, p99_ns=1000)
+
+
+def write(path, rows):
+    with path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+class SocketReport(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+
+    def test_independent_controls_and_boundaries(self):
+        write(self.folder / "aa.csv", samples())
+        rows = list(samples())
+        for r in rows:
+            if r["server"] == "after":
+                # Seven increases each, but one case has only six joint increases.
+                if r["trial"] != 8:
+                    r.update(cpu_ns=106000, p99_ns=1050 if r["body_bytes"] == 3 else 1060)
+                if r["trial"] != (8 if r["lanes"] == 1 else 7):
+                    r["wall_ns"] = 212000
+                r["allocated_bytes"] -= 193536
+        write(self.folder / "ab.csv", rows)
+        with redirect_stdout(StringIO()) as text:
+            result = report(self.folder)
+        self.assertEqual([r["flags"] for r in result],
+                         ["—"] * 4 + ["CPU+wall", "CPU+wall, p99", "—", "p99"])
+        self.assertIn("| AA | 1 | 3 | +0.00% | +0.00% | +0.00% | 0 | 0 | 0 | 0 | +0.00 | 0 |", text.getvalue())
+        self.assertIn("| AB | 4 | 3 | +6.00% | +6.00% | +5.00% | 7 | 7 | 6 | 7 | +47.25 | 8 |", text.getvalue())
+
+    def test_exact_cpu_limit_and_six_tail_increases(self):
+        path = self.folder / "ab.csv"
+        rows = list(samples())
+        for r in rows:
+            if r["server"] == "after":
+                r.update(cpu_ns=105000, wall_ns=230000, p99_ns=1200 if r["trial"] <= 6 else 900)
+        write(path, rows)
+        for row in capture(path):
+            self.assertEqual((row["flags"], row["p99"], row["p99_up"]), ("—", 20, 6))
+
+    def test_missing_or_invalid_pairs(self):
+        path = self.folder / "ab.csv"
+        rows = list(samples())
+        for bad in (rows[1:], rows + rows[:1], [rows[1], rows[0], *rows[2:]],
+                    [r for r in rows if r["trial"] <= 6], [dict(r, warmup=1024) for r in rows],
+                    [dict(r, requests=8192) for r in rows], [dict(rows[0], p99_ns=0), *rows[1:]]):
+            write(path, bad)
+            with self.subTest(count=len(bad)), self.assertRaises(ValueError):
+                list(capture(path))
