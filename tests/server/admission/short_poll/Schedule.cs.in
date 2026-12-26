@@ -1,0 +1,117 @@
+using Http11;
+using Simulation;
+
+static class Schedule
+{
+    static void Main()
+    {
+        foreach (int size in new[] { 1, 2, 16, 17 }) Run("burst", 128, size);
+        foreach (string name in new[] { "negative", "age99", "age100" }) Run(name, 2, 2);
+        // Complete the first drain *after* callbacks for the named tick.
+        foreach (int tick in new[] { 111, 109, 110, 199, 200, 209, 210, 299, 300 })
+            Run("drain", 2, 2, tick);
+        Console.WriteLine("16 listener schedules passed for @ARM@");
+    }
+
+    static void Run(string name, int slots, int size, int drainEnd = 0)
+    {
+        bool fast = "@ARM@" == "short";
+        var clock = new ManualClock { HoldTimers = false };
+        var context = new ScheduleContext();
+        var random = new Random(228);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        var peers = Enumerable.Range(0, slots).Select(_ => listener.Connect()).ToArray();
+        var arrivals = new List<ScriptedSocket>();
+        Exception? error = null;
+        var options = new ServerOptions
+        {
+            MaxConnections = slots, TimeProvider = clock, ConnectionError = ex => error = ex,
+            DrainTimeout = TimeSpan.FromSeconds(1)
+        };
+        void Require(bool ok, string rule)
+        {
+            if (!ok || error != null)
+                throw new InvalidDataException($"@ARM@ {name} size={size} {clock.Elapsed}: {rule}", error);
+        }
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        // Keep replacements active until the last admission has been checked.
+        void Queue()
+        {
+            var peer = listener.Connect();
+            peer.Stream.Feed("G"u8);
+            arrivals.Add(peer);
+        }
+
+        if (name == "drain") peers[0].HoldDrain = true;
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
+            (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        Require(peers.All(p => p.ReadAttempts == 1), "missing idle reads");
+        for (int i = 0; i < (name == "negative" ? 1 : size); i++) Queue();
+
+        // Two-slot controls give both policies a first budget of one. At
+        // 110 the short poll sees no backlog, age 99, age 100 or a pending
+        // retirement. Only age 100 can take the second slot on that scan.
+        int second = !fast ? 200 : name == "age100" ? 110 : 210;
+        // A pending retirement keeps both slots occupied. Once the first
+        // claim resolves, the next poll can claim the second idle peer.
+        if (name == "drain")
+        {
+            second = fast ? 110 : 200;
+            while (second <= drainEnd) second += 100;
+        }
+        var times = new List<int>();
+        for (int ms = 0; ms <= Math.Max(300, second); ms++)
+        {
+            if (ms > 0) Step(() => clock.Advance(TimeSpan.FromMilliseconds(1)));
+            if ((ms == 10 && name == "age100") || (ms == 11 && name == "age99"))
+            {
+                Step(() => peers[1].Stream.Feed("GET /warm HTTP/1.1\r\nHost: a\r\n\r\n"u8));
+                Require(peers[1].Stream.Written.AsSpan().EndsWith("\r\n\r\n/warm"u8), "lost warmup reply");
+            }
+            if (ms == 111 && name == "negative") Queue();
+            if (ms == drainEnd && name == "drain") Step(peers[0].Stream.End);
+
+            int retired = ms < 100 ? 0 : ms < second ? 1 : 2;
+            if (name == "burst")
+            {
+                if (fast) retired = ms < 100 ? 0 : Math.Min(size, 1 + (ms - 100) / 10);
+                else retired = ms < 100 ? 0 : size == 17 && ms >= 200 ? 30 : 16;
+            }
+            int released = name == "drain" && ms < drainEnd ? 0 : retired;
+            int admitted = Math.Min(released, arrivals.Count);
+            Require(peers.Sum(p => p.Retirements) == retired &&
+                peers.Count(p => p.Disposals == 1) == released, $"expected {retired} retired, {released} released");
+            Require(listener.Accepts == slots + admitted && listener.Queued == arrivals.Count - admitted &&
+                arrivals.Take(admitted).All(p => p.ReadAttempts == 2 && p.Disposals == 0) &&
+                arrivals.Skip(admitted).All(p => p.ReadAttempts == 0), $"expected {admitted} admitted");
+            while (times.Count < listener.Accepts - slots) times.Add(ms);
+        }
+        Console.WriteLine($"@ARM@ {name} size={size} admitted ms=[{string.Join(",", times)}]" +
+            $" retired={peers.Sum(p => p.Retirements)}");
+
+        if (name == "drain")
+            Console.WriteLine($"@ARM@ visible={drainEnd + 1} admitted={times[1]}");
+
+        Step(() =>
+        {
+            foreach (var peer in arrivals)
+            {
+                peer.Stream.Feed("ET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
+                peer.Stream.End();
+            }
+            foreach (var peer in peers.Where(p => p.Disposals == 0)) peer.Stream.End();
+        });
+        Require(arrivals.All(p => p.Disposals == 1 && p.Retirements == 0 &&
+            p.Stream.Written.AsSpan().EndsWith("\r\n\r\n/waiting"u8)), "lost a waiting GET");
+        Step(stop.Cancel);
+        Require(result.IsCompletedSuccessfully && result.Result == ShutdownResult.Drained, "failed to drain");
+    }
+}
