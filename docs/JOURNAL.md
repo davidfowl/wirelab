@@ -3899,3 +3899,16 @@ The [readiness dashboard](https://github.com/davidfowl/wirelab/tree/soak-history
 The [per-slot startup experiment](../tests/server/shutdown/slot_start/front/SIGNAL.md) failed its performance test. In twelve full-queue groups it never clearly improved front handler entry and delayed the last handler in six. The C# listener keeps the shared decision.
 
 A clean shutdown hid a wrong decision in an altered build. The last worker saw rejection while the others saw success followed by stop. Every worker exited. [TLC](../tests/server/shutdown/slot_start/front/model/Fanout.tla) caught this only after we required agreement. Independent review then removed the stop guard and the checks still passed. The model now checks each attempt after stop. The compiled regression counts calls even when the cancelled accept yields no socket. [#234](https://github.com/davidfowl/wirelab/issues/234) remains open.
+
+## 373 · Did every busy client finish and every shared charge return?
+
+The [manual check](../tests/server/admission/qualification/README.md) keeps client
+pauses separate from worker decisions. Replaying whole requests still fails
+six C# and three Blood launches. Four have no worker trace to explain the loss.
+
+In a separate eight-byte experiment, two queued connections took over on
+different hosts. Stopping one listener and finishing the survivors returned
+all eight bytes on .NET 11, Blood and Rattle source compatibility. Lean
+matched seven balances. TLC showed how a signed sum can still balance
+when nine bytes are live. These checks leave [#4](https://github.com/davidfowl/wirelab/issues/4)
+open.
