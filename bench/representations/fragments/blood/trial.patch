@@ -1,0 +1,141 @@
+diff --git a/src/blood/application.blood b/src/blood/application.blood
+index f355fab..4770550 100644
+--- a/src/blood/application.blood
++++ b/src/blood/application.blood
+@@ -196,7 +196,8 @@ priv fn advertise_upgrade(mut tx: std.bytes.Bytes, close: bool, protocol: view s
+     tx.push_str("\r\n")
+ }
+
+-priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool, protocol: view str) -> EncodedResponse needs { std.sys.Clock } {
++priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, ordinary: Response, prepared: Option<view PreparedReply>, head: bool, close: bool, nominated: bool, willing: bool, protocol: view str) -> EncodedResponse needs { std.sys.Clock } {
++    let res: view Response = if prepared is .Some(reply) { reply.response } else { ordinary }
+     let code = res.status
+     let size = res.body.len()
+     if res.text.len != 0 {
+@@ -244,6 +245,7 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
+     }
+     if !chunked && length {
+         if unknown { tx.push_str("Transfer-Encoding: chunked\r\n") }
++        else if prepared is .Some(reply) { tx.push_bytes(reply.length_line.view_of()) }
+         else { tx.push_str("Content-Length: $size\r\n") }
+     }
+     tx.push_str("\r\n")
+@@ -632,12 +634,11 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
+             }
+             if status == 0 {
+                 let tail = std.bytes.Bytes.new()
+-                let output: view Response = if prepared is .Some(reply) { reply } else { res }
+                 // Another client may be waiting for this slot. Say so here.
+                 if !req.close && !res.duplex_mode && listener is .Some(full) {
+                     req.close = hand_over(full, index, began, peer, mut rx)
+                 }
+-                let encoded = encode_response(mut tx, mut tail, output, req.head_only, req.close, req.te, req.willing, configured_protocol(options))
++                let encoded = encode_response(mut tx, mut tail, res, prepared, req.head_only, req.close, req.te, req.willing, configured_protocol(options))
+                 // RFC 9112 §6.1. An HTTP/1.0 client cannot read chunks. A
+                 // stream of unknown length ends when we close. Take the
+                 // framing back out of the encoded head, so the writer sends
+@@ -664,7 +665,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
+                         // Materialize text only when it cannot fit into the
+                         // reusable head buffer. Keep the paired write deadline.
+                         if res.text.len != 0 { res.body.push_str(res.text) }
+-                        if prepared is .Some(reply) { transmit_pair(peer, tx.view_of(), reply.body, until)? }
++                        if prepared is .Some(reply) { transmit_pair(peer, tx.view_of(), reply.response.body, until)? }
+                         else { transmit_pair(peer, tx.view_of(), res.body, until)? }
+                         transmit(peer, tail, until)?
+                     },
+diff --git a/src/blood/endpoints.blood b/src/blood/endpoints.blood
+index 27686fc..c2e5e5b 100644
+--- a/src/blood/endpoints.blood
++++ b/src/blood/endpoints.blood
+@@ -30,9 +30,16 @@ priv struct EndpointPlan {
+     index: u64,
+ }
+
++// Bind the fragment to the body that determined its byte count.
++// Neither is mutable after registration or supplied as wire bytes.
++priv struct PreparedReply {
++    response: Response,
++    length_line: std.bytes.Bytes,
++}
++
+ priv struct EndpointTable {
+     plans: Vec<EndpointPlan>,
+-    replies: Vec<Response>,
++    replies: Vec<PreparedReply>,
+     slots: RequestSlots,
+ }
+
+@@ -57,7 +64,7 @@ priv fn request_slots(limit: u64) -> RequestSlots {
+ /// concurrency limit holds a permit through completion of output.
+ pub fn endpoints<H: ProjectedHandler>(move entries: Vec<Endpoint<H>>, max_concurrent: u64) -> Option<Endpoints<H>> {
+     let plans: Vec<EndpointPlan> = []
+-    let replies: Vec<Response> = []
++    let replies: Vec<PreparedReply> = []
+     let handlers: Vec<H> = []
+     for entry in move entries {
+         if !send_token(entry.method) || entry.method == "CONNECT" || !projection_path(entry.path) ||
+@@ -73,7 +80,10 @@ pub fn endpoints<H: ProjectedHandler>(move entries: Vec<Endpoint<H>>, max_concur
+             prepared = .Some(replies.len())
+             let body = std.bytes.Bytes.with_capacity(text.len)
+             body.push_str(text)
+-            replies.push(Response { body: move body })
++            let size = body.len()
++            let length_line = std.bytes.Bytes.with_capacity(b"Content-Length: ".len + 20 + 2)
++            length_line.push_str("Content-Length: $size\r\n")
++            replies.push(PreparedReply { response: Response { body: move body }, length_line: move length_line })
+         }
+         let Endpoint { method, path, header, multiplicity, max_body_bytes, streaming, max_concurrent: limit, handler } = move entry
+         plans.push(EndpointPlan {
+@@ -112,7 +122,7 @@ impl<H: ?Discard + ProjectedHandler> Handler for Endpoints<H> {
+
+ // Keep the response owned by the application, including for a large
+ // vectored write. The normal writer still decides framing for each request.
+-priv fn prepared_reply(selection: Option<HeaderSelection>) -> Option<view Response> {
++priv fn prepared_reply(selection: Option<HeaderSelection>) -> Option<view PreparedReply> {
+     if selection is .Some(key) && key.matched is .Some(plan) &&
+         plan.prepared is .Some(index) && key.endpoints is .Some(table) {
+         return .Some(table.replies[index])
+diff --git a/src/blood/representation_tests.blood b/src/blood/representation_tests.blood
+index bf63054..403e475 100644
+--- a/src/blood/representation_tests.blood
++++ b/src/blood/representation_tests.blood
+@@ -96,16 +96,16 @@ test "message text shares body validation and HEAD suppression" {
+         let res = Response { text: "hello" }
+         let tx = std.bytes.Bytes.with_capacity(1024)
+         let tail = std.bytes.Bytes.new()
+-        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Buffered
++        assert encode_response(mut tx, mut tail, res, .None, false, false, false, false, "") is .Buffered
+         assert std.bytes.eq(tx.view_range(tx.len() - 5, tx.len()), b"hello")
+         let total = tx.len()
+-        assert encode_response(mut tx, mut tail, res, true, false, false, false, "") is .Buffered
++        assert encode_response(mut tx, mut tail, res, .None, true, false, false, false, "") is .Buffered
+         assert tx.len() + 5 == total
+         res.status = 204
+-        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Invalid
++        assert encode_response(mut tx, mut tail, res, .None, false, false, false, false, "") is .Invalid
+         res.status = 200
+         res.body.push_str("second")
+-        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Invalid
++        assert encode_response(mut tx, mut tail, res, .None, false, false, false, false, "") is .Invalid
+     }
+ }
+
+@@ -291,12 +291,15 @@ test "prepared response uses the same writer and keeps HEAD content off the wire
+         RequestPolicy.select_path(mut policy, req.request)
+         assert projected_request(req.request, policy.selection).raw_query() is .Some(query) && query.len == 0
+         let .Some(reply) = prepared_reply(policy.selection) else { assert false; return }
+-        assert std.bytes.eq(reply.body.view_of(), b"ready")
++        assert std.bytes.eq(reply.response.body.view_of(), b"ready")
++        assert std.bytes.eq(reply.length_line.view_of(), b"Content-Length: 5\r\n")
+         let tx = std.bytes.Bytes.with_capacity(1024)
+         let tail = std.bytes.Bytes.new()
+-        assert encode_response(mut tx, mut tail, reply, req.head_only, false, false, false, "") is .Buffered
++        assert encode_response(mut tx, mut tail, Response {}, .Some(reply), req.head_only, false, false, false, "") is .Buffered
+         let size = tx.len()
+-        assert encode_response(mut tx, mut tail, reply, false, false, false, false, "") is .Buffered
++        let suffix = b"Content-Length: 5\r\n\r\n"
++        assert size >= suffix.len && std.bytes.eq(tx.view_range(size-suffix.len, size), suffix)
++        assert encode_response(mut tx, mut tail, Response {}, .Some(reply), false, false, false, false, "") is .Buffered
+         assert tx.len() == size + 5 && std.bytes.eq(tx.view_range(size, tx.len()), b"ready")
+     }
+ }

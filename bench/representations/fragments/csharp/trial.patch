@@ -1,0 +1,18 @@
+diff --git a/src/csharp/ResponseBuffer.cs b/src/csharp/ResponseBuffer.cs
+index 077a430..9c498ce 100644
+--- a/src/csharp/ResponseBuffer.cs
++++ b/src/csharp/ResponseBuffer.cs
+@@ -61,6 +61,13 @@ sealed partial class Wire
+             // RFC 9112 §5. Count ": " and CRLF before reserving room.
+             int size = name.Length + value.Length + 4;
+             if (Count - sectionStart + size > Limits.SectionBytes) throw new InvalidDataException();
++            // FixedText and Text reuse these exact literals. Equal strings
++            // from other sources can take the ordinary encoding path.
++            if (ReferenceEquals(name, "Content-Type") && ReferenceEquals(value, "text/plain; charset=utf-8"))
++            {
++                Append("Content-Type: text/plain; charset=utf-8\r\n"u8);
++                return;
++            }
+             var line = Reserve(size);
+             if (Ascii.FromUtf16(name, line, out _) != OperationStatus.Done ||
+                 Ascii.FromUtf16(value, line[(name.Length + 2)..], out _) != OperationStatus.Done)
