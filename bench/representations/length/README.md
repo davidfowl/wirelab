@@ -6,8 +6,10 @@
 An echo endpoint reads two ordered X-Trace lines and returns three bytes.
 The parser needs the body length. The handler has no use for the decimal text.
 Compare the same consumer on public main `cdbdca5` and the reader changes in
-this directory's commit. The server and consumer sources were unchanged through
-`acf8a6e`. No endpoint declaration changed.
+`578731c`. No endpoint declaration changed. The C# measurements below
+describe that first byte reader. [The later C# comparison](decimal/)
+measures the guarded implementation merged in `0429345`, including
+selected fields and controlled endpoint calls.
 
 * C# used to decode the length even when no handler selected it. Parse the
   bytes before the next read. When the application needs text, parse that
@@ -20,10 +22,10 @@ this directory's commit. The server and consumer sources were unchanged through
   valid oversized metadata, including on HEAD and 304. Capture the original
   spelling independently when required.
 
-The readers stop arithmetic above the 16 MiB body cap. They continue checking
-syntax. A later non-digit still means 400. Well-formed oversized request
-lengths still mean 413. These changes do not fuse line framing with numeric
-parsing. No receive-buffer reference survives the read.
+In these versions the readers stop updating the accumulator above the
+16 MiB body cap. They continue checking syntax. A later non-digit still
+means 400. Well-formed oversized request lengths still mean 413. These
+changes do not fuse line framing with numeric parsing. No receive-buffer reference survives the read.
 
 ## Results
 
@@ -63,7 +65,7 @@ carry no native Rattle verdict.
 
 ## Reproduce
 
-Run from the candidate checkout with a clean sibling baseline and the
+Run from the `578731c` checkout with a clean sibling baseline and the
 [repository tools](../../../scripts/setup-toolchains.sh). Choose available CPUs
 and keep loopback ports exclusive. The consumer checks compare response bytes,
 framing, Date, ordered values, trailers, admission and connection reuse.
