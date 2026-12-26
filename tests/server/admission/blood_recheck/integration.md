@@ -2,7 +2,7 @@
 
 # What happened outside the one-worker probe?
 
-The eight-worker example lost a busy follow-up in two builds. We have no worker events for either connection. A pause longer than the 100 ms idle floor can overlap a legitimate retirement. It cannot establish that retirement happened. [#194](https://github.com/davidfowl/http11/issues/194) tracks the missing evidence.
+The eight-worker example lost a busy follow-up in two builds. We have no worker events for the failed connections. A pause longer than the 100 ms idle floor can overlap a legitimate retirement. It cannot establish that retirement happened. The [#194 observer experiment](../blood_timing) shows how a separate schedule can distinguish the possible causes.
 
 ## Busy clients
 
@@ -17,12 +17,15 @@ Run `python -m tests.library.idle_slots blood` for the example or `python -u evi
 | [b6132cb](https://github.com/davidfowl/http11/commit/b6132cb) | Blood after merging #188 | 2 / 7 | 141.12 | 254.75 | 480.64 | EOF |
 | b6132cb | Blood repeat | 6 / 35 | 93.25 | 3.50 | 151.35 | EOF |
 | b6132cb | C# repeat | 12 / 23 | 190.13 | 1.67 | 195.22 | EOF |
+| b6132cb | C# after the module run | 12 / 28 | 128.09 | 0.03 | 160.77 | EOF |
 
 The 93.25 ms interval starts at the client, potentially after the worker has been idle for some time. Native Rattle completed this separate run, including all eight busy clients and a longest pause of 159.74 ms.
 
 A separate a729e94 Blood example run passed, including a 159.97 ms longest client pause. The silent groups waited 16 and 101 ms. All seven partial requests finished and the silent client saw EOF by 110.49 ms. The eight busy clients finished and their waiter took 1,013 ms. Only the silent checks require admission in less than a second.
 
 Both full altered runs stopped at slow close after detecting the four preceding changes. Rerunning the last three entries of the same script with the same assertions passed slow close and rejected both remaining faults. Forgetting existing retirements closed three peers for one client. Leaking pollers left 352 extra descriptors after the connection loop. None of these results erases an earlier failure.
+
+After the other module checks released their ports, the same b6132cb Blood listener completed all eight busy clients with a longest pause of 45.44 ms. Native Rattle also completed, with a longest pause of 100.55 ms. C# again lost a follow-up. Builds continued on the shared host.
 
 ## Pressure
 
@@ -44,3 +47,11 @@ Two independent full-workspace Blood builds at a729e94 produced identical 533,06
 The [producer checks](../../segment_deadline) at b6132cb passed 36 response writes, 36 late reads and 54 exchange outcomes. The separate Lean, TLC and five-definition IR checks passed their expected controls. A buffered GET does not exercise that producer.
 
 The three-language run used a fresh .NET 11 build. The six cached native Rattle binaries from [#131](https://github.com/davidfowl/http11/issues/131) matched their verdicts, recorded artifact hashes and 60 checked source inputs. We reused the dependencies. This is a development run on a shared Linux host. No release qualification follows.
+
+## Wider checks
+
+At a729e94 we attempted 93 of the 96 Python module invocations in `verify.sh`. The first pass completed 85. The remaining eight included the idle failure above, missing Lean outputs and a missing comparison executable. Restoring the comparison fixture and Lean dependencies allowed the stream, chunk, deadline, response, download and upload checks to pass separately. An intervening retry collided with port 18093. The final three client checks ran after the other modules exited.
+
+The restored comparison executable matched a fresh build. The interoperability run still failed on [#139](https://github.com/davidfowl/http11/issues/139). Native Rattle returned 400 where the test expected 501. Both the busy-client failures and the mismatch remain visible. The separate security workstream owns `tests.library.cve_public`, `tests.library.response_injection` and `tests.fuzz.differential`. We skipped those three here. This was a selection of module checks and targeted reruns across revisions, with no full `verify.sh` verdict.
+
+After merging [#190](https://github.com/davidfowl/http11/issues/190) at [67f5fce](https://github.com/davidfowl/http11/commit/67f5fce), the .NET 11 repeat passed all 3,908 selected server cases, eleven writer and lifecycle check modes and the separate 128-client idle run. The longest client pause was 364.52 ms. No extra descriptors remained after 6,400 waits and 2,560 connections. This repeat used a different build from the C# failures above. There is no causal attribution to the chunk change.

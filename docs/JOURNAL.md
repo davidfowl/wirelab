@@ -3352,3 +3352,29 @@ held at 65,536. The fixed control caught it.
 At 1 KiB both timing medians rose again. Four of eight pairs slowed
 on both clocks. The wider run lost a busy reply after a 31.23 ms pause.
 An isolated repeat passed. The idle decision time remains unknown.
+
+## 318 · Can a worker miss a GET while choosing who should leave?
+
+[Blood now samples input again](../tests/server/admission/blood_recheck)
+after selecting an idle slot. In the old control a single G sent during
+selection got a reset. The new worker read it and kept the original
+deadline. The other 36 bytes completed the GET. A send after the last
+empty read can still lose.
+
+A queued waiter eventually getting service was too weak a test. Closing
+on reply 2 satisfied it. Checking the close decision still let a worker
+spend too many requests at once. TLC now checks each debit separately.
+With a new prefix on every turn the live probe closed at reply 100.
+The waiter took 15.53 seconds to verify its reply, including test pauses.
+
+## 319 · Two replies can outlive one slot
+
+[Two clients became readable](../tests/server/admission/blood_timing)
+after we released one writer. Worker 3 served them in turn. The first
+reply was still unread when the server retired that connection after
+100.242 ms idle. A separate nine-worker control recorded real overlap.
+
+A retirement timestamp alone missed a selection made too early. Replay
+now checks both timestamps. The original pressure failure and separate
+busy-client losses have no worker traces. Keep them in the
+[integration record](../tests/server/admission/blood_recheck/integration.md).
