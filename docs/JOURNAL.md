@@ -5238,3 +5238,13 @@ the listener had already returned at 1,143 and 1,245 ms.
 All 16 unforced stops passed around native compiler work. The earlier
 230 ms before the first sample did not recur. Keep the original writer
 2 mismatch and the 2,787.8 ms timeout open under #235.
+
+## 463 · Was the reader already waiting?
+
+[Waiting for the front receive](../tests/server/shutdown/slot_start/front/first_accept/followers/reader/wait/)
+before launching the .NET listener removed 45 late receive entries
+in 450 shared-CPU launches with 128 queued GETs. The candidate
+accepted earlier in eight of twelve comparisons. Complete front
+replies improved in two and regressed in two. Client CPU also rose
+with the helper. Keep the current gate and the original reader order
+as a control.
