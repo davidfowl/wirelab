@@ -38,11 +38,16 @@ sealed class FieldNameChecks(byte[] bytes, int width) : TestConnection(bytes, wi
     {
         // RFC 9110 §§5.1, 5.5. A common name and a token that happens to
         // share its length or prefix must both reach the handler intact.
+        HttpField[] content =
+        [
+            chunked ? new("tRaNsFeR-EnCoDiNg", "chunked") : new("cOnTeNt-LeNgTh", "3"),
+            new("cOnTeNt-TyPe", "text/plain; charset=UTF-8"), new("Content-TypX", "Az\u00ff")
+        ];
         HttpField[] fields =
         [
             new("hOsT", "Example.org"), new("cOnNeCtIoN", "TE, Upgrade"),
             new("tE", "trailers"), new("UpGrAde", "Example/1"), new("exPeCt", "100-continue"),
-            chunked ? new("tRaNsFeR-EnCoDiNg", "chunked") : new("cOnTeNt-LeNgTh", "3"),
+            ..content,
             new("aCcEpT", "text/plain"), new("uSeR-aGeNt", "Sample/1"),
             new("aCcEpT-eNcOdInG", "gzip"), new("AcCePt-LaNgUaGe", "en-US"),
             new("HoSX", "A"), new("TeX", "B"), new("ConnectioX", "C"),
@@ -51,21 +56,28 @@ sealed class FieldNameChecks(byte[] bytes, int width) : TestConnection(bytes, wi
             new("User-AgenX", "I"), new("Accept-EncodinX", "J"), new("Accept-LanguagX", "K"),
             new("X-MiXeD", "Az\u0080\u00ff"), new("x-Mixed", "B")
         ];
-        string head = string.Concat(fields.Select(f => $"{f.Name}: \t{f.Value} \r\n"));
+        static string Lines(HttpField[] headers) => string.Concat(headers.Select(f => $"{f.Name}: \t{f.Value} \r\n"));
+        static IEnumerable<HttpField> Expected(HttpField[] headers) =>
+            headers.Select(f => new HttpField(f.Name.ToLowerInvariant(), f.Value));
         string body = chunked ? "3\r\nabc\r\n0\r\n\r\n" : "abc";
-        var input = Encoding.Latin1.GetBytes($"POST / HTTP/1.1\r\n{head}\r\n{body}");
+        var input = Encoding.Latin1.GetBytes($"POST / HTTP/1.1\r\n{Lines(fields)}\r\n{body}");
         using var server = new FieldNameChecks(input, width);
-        var expected = fields.Select(f => new HttpField(f.Name.ToLowerInvariant(), f.Value));
         bool received = false;
         await HttpServer.ServeConnectionAsync(server, new() { MaxRequests = 1 }, (request, _) =>
         {
-            received = request.Authority == "Example.org" && request.Headers.SequenceEqual(expected) &&
+            received = request.Authority == "Example.org" && request.Headers.SequenceEqual(Expected(fields)) &&
                 request.Body.Span.SequenceEqual("abc"u8);
             return ValueTask.FromResult(new HttpResponse(204));
         });
         if (!received ||
             !server.output.WrittenSpan.StartsWith("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 204 "u8))
             throw new InvalidDataException($"Changed request fields or framing at width {width}, chunked={chunked}");
+
+        var reply = Encoding.Latin1.GetBytes($"HTTP/1.1 200 OK\r\n{Lines(content)}\r\n{body}");
+        await using var client = new ClientConnection(new TestConnection(reply, width), "example.org");
+        var response = await client.SendAsync(new ClientRequest("GET", "/"));
+        if (!response.Headers.SequenceEqual(Expected(content)) || !response.Body.Span.SequenceEqual("abc"u8))
+            throw new InvalidDataException($"Changed response fields or framing at width {width}, chunked={chunked}");
     }
 
     static async Task CheckRetention(int width)
