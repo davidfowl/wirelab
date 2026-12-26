@@ -5124,3 +5124,17 @@ it to six. All three additional wins came from the repeat.
 This calculation holds later costs and client scheduling fixed.
 Measure the reader and transport separately before changing startup.
 Keep the gate and the earlier last-handler regressions.
+
+## 455 · Can one worker return memory after a burst?
+
+[Two native Rattle comparisons](../bench/soak/rattle/worker_recovery/room/eight/refund/)
+checked 12,960 replies. Both settings returned all credit in 360 waves.
+With capped collection, one cleanup at the final full refund lowered
+final RSS in 16 of 16 pairs. All 16 passed the memory limits. Without
+cleanup ten missed quiet growth. Server CPU per reply rose 4% in the
+first series and 31% on repeat. No one-byte upload triggered cleanup.
+
+Counting calls alone accepts cleanup by the first worker. Checking the
+old balance from the atomic refund distinguishes the last worker. A new
+charge can still arrive before cleanup runs. Compare overlapping arrivals
+and the ordinary server before changing the allocator policy.

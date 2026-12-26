@@ -1,10 +1,13 @@
 """Mutations of worker-local snapshots, including one the totals cannot detect."""
+from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
 from bench.soak import run
 from ...measure import schedule
+from ...replay import data, verify
 from . import counts
+from .compare import compare
 
 
 def sample(period, *, trim=True, tiny=False):
@@ -55,3 +58,28 @@ class Refund(TestCase):
             row["released_0"] = row["last_0"]
             with self.assertRaisesRegex(ValueError, "release count"):
                 counts.check([row], mode, work)
+
+    def test_recorded_limits(self):
+        root = Path(__file__).parent
+        digest = (root / "sha256").read_text().strip()
+        rows = {(r["work"], r["mode"]): r for r in compare(root / "records", digest)}
+        self.assertEqual(rows["full", "keep"]["growth_misses"], 5)
+        self.assertEqual(rows["full", "keep"]["over_plan"], 1)
+        self.assertEqual(rows["full", "trim"]["growth_misses"], 0)
+        for mode in counts.ARMS:
+            self.assertEqual(rows["full", mode]["served"], 2592)
+            self.assertEqual(rows["tiny", mode]["served"], 648)
+        with self.assertRaisesRegex(ValueError, "wrong binary"):
+            list(compare(root / "records", "0" * 64))
+
+    def test_counts_alone_cannot_identify_the_caller(self):
+        root = Path(__file__).parent
+        digest = (root / "sha256").read_text().strip()
+        records = data(root / "records")
+        expected = verify(*records, digest, eight=True, refund=True)
+        for row in records[1]:
+            rotated = {f"{k}_{(i + 1) % counts.SLOTS}": row[f"{k}_{i}"]
+                       for k in ("last", "released") for i in range(counts.SLOTS)}
+            self.assertNotEqual(row, row | rotated)
+            row.update(rotated)
+        self.assertEqual(verify(*records, digest, eight=True, refund=True), expected)

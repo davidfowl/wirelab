@@ -20,13 +20,22 @@ With the pinned jar in `TLC_JAR`, run from the root.
 python -B -m bench.soak.rattle.worker_recovery.room.eight.refund.model.check
 ```
 
-TLC explored 85 distinct states per passing configuration. It checked
+TLC explored 85 distinct states for each original passing configuration. It checked
 credit conservation, eventual completion and one cleanup per enabled
 full wave, zero for tiny bodies or disabled cleanup. The [checker](check.py)
 also requires these counterexamples.
 
+Reviewer independent_wave challenged the identity of the worker making
+the call. The `first` control chooses the refund whose old balance was
+zero. The checker first requires this change to pass `Ledger`, `PerWave`
+and progress across 135 distinct states. It then requires `LastOnly` to reject the same change.
+At each cleanup, `Finish` checks the caller's saved old value plus the
+charge against capacity. A delayed first caller could observe all credit
+free after the second refund. Only the saved result identifies its refund.
+
 | Change | Witness |
 | --- | --- |
+| Select the first refund | One call per full wave passes the count check with the wrong owner. |
 | Load available credit separately | Both refunds finish before either load. Both workers call cleanup. |
 | Use the grant size in place of decoded length | A one-byte wave triggers cleanup. |
 | Allow bodies before all grants | The first refund precedes the second grant. Both refunds restore capacity. |

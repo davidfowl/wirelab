@@ -1,4 +1,4 @@
-"""Require the refund counts and four distinct counterexamples."""
+"""Require the refund counts, cleanup ownership and five counterexamples."""
 import hashlib
 from pathlib import Path
 import re
@@ -9,13 +9,12 @@ import tempfile
 from ...model.check import JAR, PIN
 
 
-def check(mode, full=True, violation="", *witness):
-    invariant = violation or "PerWave NoNewCharge"
+def check(mode, full=True, violation="", *witness, invariants="PerWave NoNewCharge LastOnly"):
     with tempfile.TemporaryDirectory() as work:
         shutil.copy(Path(__file__).with_name("FinalRefund.tla"), work)
         Path(work, "FinalRefund.cfg").write_text(f"""SPECIFICATION Spec
 CONSTANTS Full = {str(full).upper()} Mode = "{mode}"
-INVARIANTS Ledger {invariant}
+INVARIANTS Ledger {violation or invariants}
 PROPERTY Progress
 """)
         run = subprocess.run(
@@ -43,6 +42,9 @@ if __name__ == "__main__":
     check("atomic")
     check("atomic", False)
     check("disabled")
+    # Counts alone accept a call by the first worker to refund.
+    check("first", invariants="PerWave")
+    check("first", True, "LastOnly", "calls = <<1, 0>>", "wrongOwner = TRUE")
     check("load", True, "PerWave", "calls = <<2, 0>>")
     check("charge", False, "PerWave", "calls = <<1, 0>>")
     check("early", True, "PerWave", "calls = <<2, 0>>", "prior = <<1, 1>>")
