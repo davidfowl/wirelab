@@ -122,9 +122,15 @@ python -m tests.server.abandoned_write.token_model
 
 The [control](token_control.py) needs Git history through 6958d01. It
 samples the manual clock while time is frozen, then reads the single
-published counter. Of ten cases the previous build missed six, a strict
-greater-than comparison missed four and relying on token identity missed
-two. [Lean](Token.lean) checks all forty observations, including the
+published counter. Reviewer `blood` reproduced the original ten schedules at cf02668.
+Ignoring token identity still passed all 62 metrics schedules. Six more
+schedules now throw with a different cancelled token. Four catch that
+change. At the same three offsets the distinct token must preserve the
+application outcome and the original exception.
+
+Across sixteen cases the previous build missed six, a strict greater-than
+comparison missed four, relying on token identity missed two, and relying
+on the clock missed four. [Lean](Token.lean) checks all eighty observations, including the
 disagreements, and proves the sampled decision survives finite sequences
 of stop, timer and cleanup events. The existing IL proof covers the normal
 exit only. The exceptional path is connected by executing these builds.

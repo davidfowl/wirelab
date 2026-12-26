@@ -125,7 +125,10 @@ static class MetricsChecks
         foreach (var later in new[] { ExchangeOutcome.Cancelled, ExchangeOutcome.ResponseTimeout })
         {
             foreach (int offset in new[] { -1, 0, 1 })
+            {
                 yield return BlockedWrite(later, abandon: true, elapsedOffset: offset);
+                yield return BlockedWrite(later, abandon: true, elapsedOffset: offset, foreign: true);
+            }
             foreach (int offset in new[] { 0, 1 })
                 yield return BlockedWrite(later, abandon: true, elapsedOffset: offset, checkDeadline: true);
         }
@@ -156,9 +159,9 @@ static class MetricsChecks
 
     internal static async Task BlockedWrite(ExchangeOutcome cause, bool abandon,
         bool beforeReturn = false, bool swallow = false, bool cancelProducer = false, bool asynchronous = false,
-        int? elapsedOffset = null, bool checkDeadline = false)
+        int? elapsedOffset = null, bool checkDeadline = false, bool foreign = false)
     {
-        string name = $"blocked write {cause}, abandon={abandon}, beforeReturn={beforeReturn}, swallow={swallow}, cancelProducer={cancelProducer}, asynchronous={asynchronous}, offset={elapsedOffset}, checkDeadline={checkDeadline}";
+        string name = $"blocked write {cause}, abandon={abandon}, beforeReturn={beforeReturn}, swallow={swallow}, cancelProducer={cancelProducer}, asynchronous={asynchronous}, offset={elapsedOffset}, checkDeadline={checkDeadline}, foreign={foreign}";
         var clock = new Simulation.ManualClock();
         var metrics = new ServerMetrics();
         using var stop = new CancellationTokenSource();
@@ -196,7 +199,7 @@ static class MetricsChecks
                         throw new InvalidDataException("Expected a live response token");
                     // A normal return runs ResponseDeadline.Check in ProduceAsync.
                     if (checkDeadline) return ValueTask.CompletedTask;
-                    original = new OperationCanceledException(token);
+                    original = new OperationCanceledException(foreign ? new CancellationToken(true) : token);
                     throw original;
                 }
                 if (beforeReturn) Interrupt();
@@ -227,7 +230,7 @@ static class MetricsChecks
         try { await serving.WaitAsync(TimeSpan.FromSeconds(10)); }
         catch (OperationCanceledException error) when (elapsedOffset != null)
         {
-            if (error.CancellationToken != supplied || (original != null && error != original))
+            if (error.CancellationToken != (original?.CancellationToken ?? supplied) || (original != null && error != original))
                 throw new InvalidDataException("Replaced producer exception");
         }
         catch (Exception error) when (error is IOException or OperationCanceledException) { }
@@ -236,7 +239,7 @@ static class MetricsChecks
         if (write.IsCompletedSuccessfully || serving.IsCompletedSuccessfully || !stream.LeaseIntact ||
             calls != 1 || stream.Writes != 2)
             throw new InvalidDataException($"{name}: premature reuse, missing failure or successor");
-        Equal(name, metrics, elapsedOffset is >= 0 ? ExchangeOutcome.ResponseTimeout :
+        Equal(name, metrics, elapsedOffset is >= 0 && !foreign ? ExchangeOutcome.ResponseTimeout :
             abandon && !beforeReturn ? ExchangeOutcome.ApplicationFailed : cause);
     }
 

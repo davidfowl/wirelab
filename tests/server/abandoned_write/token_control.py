@@ -11,13 +11,14 @@ from tests.server.admission.probe import ROOT, instrument
 HERE = Path(__file__).resolve().parent
 DRIVER = """using Http11;
 foreach (var later in new[] { ExchangeOutcome.Cancelled, ExchangeOutcome.ResponseTimeout })
-foreach (bool check in new[] { false, true })
+foreach (string mode in new[] { "same", "foreign", "clock" })
 foreach (int offset in new[] { -1, 0, 1 })
 {
-    if (check && offset < 0) continue;
+    if (mode == "clock" && offset < 0) continue;
     try
     {
-        await MetricsChecks.BlockedWrite(later, true, elapsedOffset: offset, checkDeadline: check);
+        await MetricsChecks.BlockedWrite(later, true, elapsedOffset: offset,
+            checkDeadline: mode == "clock", foreign: mode == "foreign");
     }
     catch (InvalidDataException error) when (error.Message.Contains(". All: "))
     {
@@ -40,7 +41,7 @@ def capture(work, variant):
         clock.HoldTimers = false;"""),
         ("        Equal(name, metrics, elapsedOffset", """        var actual = Enum.GetValues<ExchangeOutcome>().Single(o => metrics[o] != 0);
         if (metrics[actual] != 1) throw new InvalidDataException("duplicate count");
-        Console.WriteLine($"{cause} {checkDeadline} {sampled} {Short.Ticks} {actual}");
+        Console.WriteLine($"{cause} {checkDeadline} {original == null || original.CancellationToken == supplied} {sampled} {Short.Ticks} {actual}");
         Equal(name, metrics, elapsedOffset"""),
     ])
     source = work / "src/csharp/HttpResponseBody.cs"
@@ -53,6 +54,10 @@ def capture(work, variant):
     internal bool Expired =>""")])
     elif variant == "token":
         instrument(source, [("&& deadline.Expired;", ";")])
+    elif variant == "clock":
+        instrument(source, [("error.CancellationToken == deadline.Token && deadline.Expired;", "deadline.Expired;"),
+                            ("catch (OperationCanceledException error) when (input == null",
+                             "catch (OperationCanceledException) when (input == null")])
     subprocess.run(["dotnet", "build", "-c", "Release", "-v:q", "--disable-build-servers"],
                    cwd=project, text=True, check=True, timeout=180)
     out = project / "bin/Release/net11.0"
@@ -62,32 +67,34 @@ def capture(work, variant):
 
 
 def main():
-    cases = [(later, check, offset) for later in ("Cancelled", "ResponseTimeout")
-             for check in ("False", "True") for offset in (-1, 0, 1)
-             if check == "False" or offset >= 0]
+    cases = [(later, mode, offset) for later in ("Cancelled", "ResponseTimeout")
+             for mode in ("same", "foreign", "clock") for offset in (-1, 0, 1)
+             if mode != "clock" or offset >= 0]
     proof = ["import Token"]
-    for variant in ("current", "previous", "strict", "token"):
+    for variant in ("current", "previous", "strict", "token", "clock"):
         with tempfile.TemporaryDirectory() as tmp:
             lines = capture(Path(tmp), variant)
         misses = 0
-        for case, line in zip(cases, lines, strict=True):
-            later, check, offset = case
-            cause, internal, elapsed, limit, observed = line.split()
-            if (cause, internal, int(elapsed), int(limit)) != (later, check, 1500000 + offset, 1500000):
+        for (later, mode, offset), line in zip(cases, lines, strict=True):
+            cause, internal, match, elapsed, limit, observed = line.split()
+            same = mode != "foreign"
+            if (cause, internal, match, int(elapsed), int(limit)) != (
+                    later, str(mode == "clock"), str(same), 1500000 + offset, 1500000):
                 raise ValueError(line)
-            expected = "ResponseTimeout" if offset >= 0 else "ApplicationFailed"
-            if variant == "previous":
+            decision = "ResponseTimeout" if same and offset >= 0 else "ApplicationFailed"
+            expected = decision
+            if variant == "previous" and same:
                 expected = later
             elif variant == "strict" and offset == 0:
                 expected = "ApplicationFailed"
-            elif variant == "token":
+            elif (variant == "token" and same) or (variant == "clock" and offset >= 0):
                 expected = "ResponseTimeout"
             if observed != expected:
                 raise ValueError(f"{variant}: {line}, expected {expected}")
-            wrong = (observed != ("ResponseTimeout" if offset >= 0 else "ApplicationFailed"))
+            wrong = observed != decision
             misses += wrong
             negate = "¬ " if wrong else ""
-            proof.append(f"example : {negate}Token.Observed true {elapsed} {limit} .{observed} := by decide")
+            proof.append(f"example : {negate}Token.Observed {match.lower()} {elapsed} {limit} .{observed} := by decide")
         print(variant, "disagreements", misses, flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         shutil.copy(HERE / "Token.lean", tmp)
