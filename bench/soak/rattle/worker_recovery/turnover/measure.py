@@ -16,6 +16,7 @@ from ..report import require
 
 CAP = 2
 ORDER = ("baseline", "pool", "pool", "baseline")
+CONTROL = ("zero", "pool", "pool", "zero")
 GATED = ("held", "pooled", "pooled", "held")
 PLAN = {f"{framing}_{mode}": (kind, ROUNDS, WATCHDOG)
         for framing, kind in (("fixed", Fixed), ("chunks", Chunks))
@@ -106,7 +107,7 @@ def prepare(work, start, build, scenario, emit):
     class Uploads(Turnover, kind):
         chunked = kind is Chunks
         rotate = work.endswith("_rotate")
-        pooled = build in ("pool", "pooled")
+        pooled = build in ("pool", "pooled", "zero")
         diagnostic = build in ("held", "pooled")
 
         def __init__(self, port, period):
@@ -120,7 +121,7 @@ def prepare(work, start, build, scenario, emit):
 
 
 def preflight(build):
-    if build in ("pool", "baseline"):
+    if build in ("pool", "baseline", "zero"):
         routes.main()
         return
     # A single caller cannot satisfy the eight-handler rendezvous.
@@ -132,9 +133,9 @@ def preflight(build):
     require(not misses, f"{build} preflight failed {misses}")
 
 
-def main(baseline, pool, output, held=False):
+def main(baseline, pool, output, held=False, control=False):
     payloads()
-    order = GATED if held else ORDER
+    order = CONTROL if control else GATED if held else ORDER
     with ExitStack() as files:
         writer = stream = None
 
@@ -157,6 +158,8 @@ if __name__ == "__main__":
     parser.add_argument("baseline", type=Path)
     parser.add_argument("pool", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--held", action="store_true", help="use both diagnostic adapters")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--control", action="store_true", help="compare zero and two idle slots")
+    mode.add_argument("--held", action="store_true", help="use both diagnostic adapters")
     args = parser.parse_args()
-    raise SystemExit(main(args.baseline, args.pool, args.output, args.held))
+    raise SystemExit(main(args.baseline, args.pool, args.output, args.held, args.control))

@@ -80,3 +80,22 @@ class Saved(TestCase):
                 waves[0]["hits"] = 0
                 with self.assertRaisesRegex(ValueError, "unexpected pool counters"):
                     summarize(attempts, samples, waves, held)
+
+    def test_allocation_control(self):
+        from .compare import records, compare, pairs
+        root = Path(__file__).parent
+        folder = root / "control"
+        ordinary = records(root)
+        control = records(folder, control=True)
+        compare(ordinary, control)
+        self.assertEqual([(a["start"], b["start"]) for a, b in pairs(control)], [(0, 1), (3, 2)] * 4)
+        self.assertTrue(all(a["hits"] == 0 for a, _ in pairs(control)))
+        control[1]["digest"] = control[0]["digest"]
+        with self.assertRaisesRegex(ValueError, "pool binary changed"):
+            compare(ordinary, control)
+        attempts, samples, waves = (list(read(folder, name))
+                                    for name in ("attempts.csv", "samples.csv", "waves.csv"))
+        for key in ("idle", "hits"):
+            corrupt = [dict(waves[0], **{key: 1}), *waves[1:]]
+            with self.assertRaisesRegex(ValueError, "zero-slot retention"):
+                summarize(attempts, samples, corrupt, control=True)
