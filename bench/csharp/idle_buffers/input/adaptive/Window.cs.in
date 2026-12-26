@@ -1,0 +1,37 @@
+// Force exact offsets. Client writes cannot force a full read on TCP.
+public static class ProbeWindow
+{
+    public static async Task Check()
+    {
+        await Wire.WindowCheck(511);
+        await Wire.WindowCheck(512);
+    }
+}
+
+sealed partial class Wire
+{
+    internal static async Task WindowCheck(int used)
+    {
+        using var wire = new Wire(Stream.Null, default, new Http11.ServerOptions(), default, 512);
+        if (wire.ReadWindow.Length != 512)
+            throw new InvalidOperationException("expected a 512-byte bucket for this probe");
+        wire.end = used;
+        wire.pos = used - 1;
+        wire.input[wire.pos] = (byte)'G';
+        await wire.Fill();
+        if (wire.ReadWindow.Length != 512 || wire.input[wire.pos] != (byte)'G')
+            throw new InvalidOperationException("suffix lost");
+
+        // Consume the last byte. Stream.Null reports EOF on refill.
+        wire.pos++;
+        try
+        {
+            await wire.Fill();
+            throw new InvalidOperationException("missing EOF");
+        }
+        catch (EndOfStreamException) { }
+        int expected = used == 512 ? Http11.Limits.ReadBufferBytes : 512;
+        Console.WriteLine($"{used} {wire.ReadWindow.Length}");
+        if (wire.ReadWindow.Length != expected) Environment.ExitCode = 1;
+    }
+}

@@ -1,24 +1,24 @@
 """Reject missing launches and impossible clocks before summarizing each burst."""
+import argparse
 import csv
 from itertools import permutations
 from pathlib import Path
 from statistics import median
-import sys
 
 from .burst import CLOCKS, PEERS, builds
 
-KINDS = builds("wait")
 SCALES = dict(cpu_ns=1000*PEERS, allocated=PEERS, before_pss=1024, after_pss=1024,
               before_hwm=1024, after_hwm=1024, lag99=1e6, exchange99=1e6, finish99=1e6, finish_max=1e6)
 
 
-def read(lines):
+def read(lines, *, candidate="wait"):
+    kinds = builds(candidate)
     rows = {}
     for fields in csv.DictReader(lines):
         kind = fields.pop("kind")
         row = {k: int(v) for k, v in fields.items()}
         block = rows.setdefault(row["round"], {})
-        if kind not in KINDS or kind in block:
+        if kind not in kinds or kind in block:
             raise ValueError("unknown or repeated server")
         if row["requests"] != PEERS or row["final_sweep"] != PEERS:
             raise ValueError("incomplete burst or socket sweep")
@@ -40,7 +40,7 @@ def read(lines):
                                  row["exchange99"] + row["lag_max"]):
             raise ValueError("impossible completion percentile")
         block[kind] = row
-    expected = set(permutations(KINDS))
+    expected = set(permutations(kinds))
     if set(rows) != set(range(1, len(expected)+1)):
         raise ValueError("incomplete rounds")
     orders = set()
@@ -54,15 +54,20 @@ def read(lines):
     return list(rows.values())
 
 
-def report(rows):
-    print("metric (µs/GET, B/GET, MiB, ms), stock, repeat, wait, paired change, below both")
+def report(rows, *, candidate="wait"):
+    kinds = builds(candidate)
+    print(f"metric (µs/GET, B/GET, MiB, ms), stock, repeat, {candidate}, paired change, below both")
     for key, divisor in SCALES.items():
-        values = [median(r[k][key] for r in rows)/divisor for k in KINDS]
-        ratios = [r["wait"][key]/median([r["stock"][key], r["repeat"][key]]) for r in rows]
-        wins = sum(r["wait"][key] < min(r["stock"][key], r["repeat"][key]) for r in rows)
+        values = [median(r[k][key] for r in rows)/divisor for k in kinds]
+        ratios = [r[candidate][key]/median([r["stock"][key], r["repeat"][key]]) for r in rows]
+        wins = sum(r[candidate][key] < min(r["stock"][key], r["repeat"][key]) for r in rows)
         print(key, *(f"{v:.2f}" for v in values), f"{median(ratios)-1:+.1%}", wins)
 
 
 if __name__ == "__main__":
-    with Path(sys.argv[1]).open() as stream:
-        report(read(stream))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("path", type=Path)
+    parser.add_argument("--candidate", choices=("wait", "adaptive"), default="wait")
+    args = parser.parse_args()
+    with args.path.open() as stream:
+        report(read(stream, candidate=args.candidate), candidate=args.candidate)

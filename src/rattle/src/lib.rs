@@ -34,7 +34,8 @@ mod server_handoff;
 pub use server_handoff::{ServerHandoff, ServerTransport};
 pub use shutdown::{GracefulServer, ShutdownHandle, ShutdownResult};
 use phase::{Phase, MAX_REQUESTS};
-use room::{Room, Rules};
+use request_body::Cursor;
+use room::{Intake, Room, Rules};
 mod policy;
 mod target;
 #[cfg(feature = "contracts")]
@@ -833,6 +834,11 @@ impl<'a> Reservation<'a> {
         }
         Some(Self { available, bytes })
     }
+
+    // Capacity that outlives its worker. Exactly one `resume` gets it back.
+    fn keep(self) { std::mem::forget(self); }
+
+    fn resume(available: &'a AtomicUsize, bytes: usize) -> Self { Self { available, bytes } }
 }
 
 impl Drop for Reservation<'_> {
@@ -909,14 +915,15 @@ impl Server {
             });
         phase::start_workers(self.protocol.options.workers, || Ok(std::thread::Builder::new()), run, || {
             if let Err(error) = room.open(&self.listener) { room.ring(); return Err(error); }
-            loop { room.keep(&self.listener, None); }
+            let report = |outcome| self.protocol.report(outcome);
+            loop { room.keep(&self.listener, None, &report); }
         })?
     }
 
     fn rules(&self) -> Rules {
         let options = &self.protocol.options;
         Rules {
-            connections: options.max_connections, header_timeout: options.header_timeout,
+            connections: options.max_connections, header_timeout: options.header_timeout, body_timeout: options.body_timeout,
             drain_timeout: options.drain_timeout, retry_delay: options.accept_retry_delay,
         }
     }
@@ -997,13 +1004,19 @@ impl ServerProtocol {
             &mut |request, body, _, _| Some(handler(request, body)), None, None)
     }
 
-    fn reserve(&self, bytes: usize) -> Option<Reservation<'_>> {
+    // For a request head that ended while no worker had it.
+    fn report(&self, outcome: ExchangeOutcome) {
+        if let Some(observer) = self.options.observer.as_deref() { observer.ended(outcome); }
+    }
+
+    fn reserve(&self, bytes: usize, held: bool) -> Option<Reservation<'_>> {
         // Borrow the exact counter that Drop must refund. The private path
         // needs no heap allocation and a shared handle is cloned only at setup.
         let available = match &self.options.body_budget {
             Some(budget) => &budget.shared.available,
             None => &self.private_available,
         };
+        if held { return Some(Reservation::resume(available, bytes)); }
         Reservation::take(available, bytes)
     }
 
@@ -1052,16 +1065,17 @@ impl ServerProtocol {
         let supported = self.options.upgrade_protocol.as_deref().and_then(|s| message::protocol(s.as_bytes()));
         let mut line = Vec::new();
         let served = idle.map_or(0, |(slot, _)| slot.used());
+        // The first request here can be one whose body another worker began.
+        // It was admitted then, so a stop no longer turns it away.
+        let mut upload = idle.and_then(|(slot, _)| slot.upload());
         for index in served..self.options.max_requests {
-            if let Some(slot) = worker { slot.phase(false)?; }
-            let mut head = Phase::new(reader, self.options.header_timeout);
+            let mut upload = upload.take().map(|it| *it);
+            if let (Some(slot), None) = (worker, &upload) { slot.phase(false)?; }
+            let again = upload.as_mut().map(|it| std::mem::take(&mut it.head));
+            let mut head = Intake::head(Phase::new(reader, self.options.header_timeout), idle, again);
             // A failed idle read ends this request attempt. In particular,
             // bytes buffered by a late refill must never reach the parser.
-            let ready = match idle {
-                Some((slot, _)) => head.first_byte(slot),
-                None => Ok(true),
-            };
-            let mut first = match ready {
+            let mut first = match head.begin(upload.is_some()) {
                 Ok(true) => message::line(&mut head, &mut line, message::LINE_WIRE),
                 Ok(false) => return Some(()),
                 Err(_) if idle.is_some_and(|(slot, _)| slot.parted(index)) => return None,
@@ -1073,9 +1087,11 @@ impl ServerProtocol {
             if first == Some(true) && line.is_empty() {
                 first = message::line(&mut head, &mut line, message::LINE_WIRE);
             }
+            // The rest of the head is slow. Another worker continues.
+            if first.is_none() && idle.is_some_and(|(slot, _)| slot.parted(index)) { return None; }
             if first == Some(false) { return Some(()); }
             let mut exchange = outcomes::Exchange {
-                observer: if head.saw_byte { self.options.observer.as_deref() } else { None },
+                observer: if head.phase.saw_byte { self.options.observer.as_deref() } else { None },
                 worker,
                 outcome: ExchangeOutcome::Rejected,
             };
@@ -1084,7 +1100,7 @@ impl ServerProtocol {
                     exchange.outcome = ExchangeOutcome::Cancelled;
                     return None;
                 }
-                if let Some(failure) = head.read_failure(ExchangeOutcome::HeaderTimeout) {
+                if let Some(failure) = head.phase.read_failure(ExchangeOutcome::HeaderTimeout) {
                     exchange.outcome = failure;
                     return None;
                 }
@@ -1106,16 +1122,22 @@ impl ServerProtocol {
                 matched = capture.resolve(method, target);
                 matched.names()
             }) else {
+                if idle.is_some_and(|(slot, _)| slot.parted(index)) {
+                    // The exchange goes on elsewhere and ends once.
+                    exchange.observer = None;
+                    return None;
+                }
                 if worker.is_some_and(|slot| slot.stopping()) {
                     exchange.outcome = ExchangeOutcome::Cancelled;
                     return None;
                 }
-                if let Some(failure) = head.read_failure(ExchangeOutcome::HeaderTimeout) {
+                if let Some(failure) = head.phase.read_failure(ExchangeOutcome::HeaderTimeout) {
                     exchange.outcome = failure;
                     return None;
                 }
                 return self.reject(reader.get_mut(), refusal);
             };
+            let whole = head.finish();
             match capability::request_error(h.mode, h.unsupported) {
                 0 => {}
                 501 => return self.reject(reader.get_mut(), "501 Not Implemented"),
@@ -1149,23 +1171,23 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), "400 Bad Request");
             }
             // Stop must honor any 100 Continue granted beyond this point.
-            if let Some(slot) = worker {
+            if let (Some(slot), None) = (worker, &upload) {
                 exchange.outcome = ExchangeOutcome::Cancelled;
                 slot.phase(true)?;
                 exchange.outcome = ExchangeOutcome::Rejected;
             }
             // Local admission policy before RFC 9110 §10.1.1 Continue. Chunk
             // sizes are unknown until decoding. Hold capacity through output.
-            let Some(_permits) = matched.admit() else {
+            let Some(permits) = matched.admit(upload.is_some()) else {
                 exchange.outcome = ExchangeOutcome::Overloaded;
                 return self.reject(reader.get_mut(), "503 Service Unavailable");
             };
             let bytes = if !buffer { 0 } else if h.mode == policy::Mode::Chunks { limit } else { h.size };
-            let Some(_reservation) = self.reserve(bytes) else {
+            let Some(reservation) = self.reserve(bytes, upload.is_some()) else {
                 exchange.outcome = ExchangeOutcome::Overloaded;
                 return self.reject(reader.get_mut(), "503 Service Unavailable");
             };
-            if h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
+            if upload.is_none() && h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
                 // RFC 9110 §10.1.1. The peer may be waiting for the grant
                 // before sending a body. See spec/HANDOFF.md and #66.
                 let mut grant = Output::new(reader.get_mut(), self.options.write_timeout);
@@ -1178,18 +1200,35 @@ impl ServerProtocol {
             let head_only = h.method == "HEAD";
             let nominated = h.nominates(b"te");
             let payload = Phase::new(reader, self.options.body_timeout);
-            let mut input = RequestBody::new(payload, &h, limit);
-            let mut body = Vec::new();
             let mut trailers = Vec::new();
-            if buffer {
-                if !input.collect_into(&mut body, &mut trailers) {
-                    if let Some(failure) = input.read_failure() {
+            let (mut body, cursor, partial) = match upload {
+                Some(it) => (it.body, it.state.cursor, Some(it.state.partial)),
+                None => (Vec::new(), Cursor::new(&h, limit), None),
+            };
+            let mut input = RequestBody::new(payload, cursor);
+            if buffer && !input.is_complete() {
+                let (payload, mut cursor) = input.parts();
+                let mut source = Intake::body(payload, idle, partial);
+                if cursor.collect_into(&mut source, &mut body) {
+                    cursor.swap_trailers(&mut trailers);
+                    input = RequestBody::new(source.done(), cursor);
+                } else {
+                    if let Some((slot, _)) = idle.filter(|(slot, _)| slot.parted(index)) {
+                        // The rest is slow. Everything this request holds goes
+                        // with it, and the exchange ends once, elsewhere.
+                        slot.keep_upload(room::Upload { head: whole, body, state: cursor.pause(source.partial()) });
+                        endpoints::keep(permits);
+                        reservation.keep();
+                        exchange.observer = None;
+                        return None;
+                    }
+                    if let Some(failure) = source.phase.read_failure(ExchangeOutcome::BodyTimeout) {
                         exchange.outcome = failure;
                         return None;
                     }
                     // RFC 9110 §15.5.14. Preserve the chunk reader's 413
                     // on the buffered path as well as the streaming path.
-                    let status = input.failure().unwrap_or("400 Bad Request");
+                    let status = cursor.failure().unwrap_or("400 Bad Request");
                     return self.reject(reader.get_mut(), status);
                 }
                 if worker.is_some_and(|slot| slot.cancelled()) { return None; }
@@ -1309,7 +1348,7 @@ impl ServerProtocol {
             }
             // Another client may be waiting for this slot. Say so here.
             let close = close || stopping || tunnel || idle.is_some_and(|(slot, ready)| {
-                slot.hand_over(|| reader.buffer().is_empty() && !ready(reader.get_ref()))
+                slot.hand_over(|| reader.buffer().is_empty() && !ready(reader.get_ref(), 0))
             });
             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy,
                                                     self.options.upgrade_protocol.as_deref()) else {

@@ -37,23 +37,24 @@ def run(file=None, original=None, replacement=None, failures=()):
 
 if __name__ == "__main__":
     run()
-    run("lib.rs", "Some((slot, _)) => head.first_byte(slot),",
-        "Some((slot, _)) => { let _ = head.first_byte(slot); Ok::<bool, io::Error>(true) },",
+    run("room.rs", "{ return self.phase.first_byte(slot); }",
+        "{ let _ = self.phase.first_byte(slot); return Ok(true); }",
         ("eof_ends_session", "read_error_ends_session", "host_timeout_ends_session"))
     run("room.rs", "if error.kind() == io::ErrorKind::Interrupted {\n                self.read_error = None;",
         "if error.kind() == io::ErrorKind::Interrupted {",
         ("interrupted_read_preserves_syntax_rejection", "a_moved_wait_keeps_its_deadline"))
-    run("room.rs", "if error.kind() == io::ErrorKind::Interrupted {", "if false {",
+    run("room.rs", "if error.kind() == io::ErrorKind::Interrupted {\n                self.read_error = None;",
+        "if false {\n                self.read_error = None;",
         ("interrupted_read_retries", "repeated_interrupts_retry",
          "interrupted_read_preserves_syntax_rejection", "a_moved_wait_keeps_its_deadline"))
     run("room.rs", "Some(earlier) => { *budget = earlier; true }", "Some(_) => true,",
         ("a_moved_wait_keeps_its_deadline",))
     run("room.rs", "if !self.reader.buffer().is_empty() { return Ok(true); }", "",
         ("prompt_and_buffered_heads_stay",))
-    run("room.rs", "slot.alone() ||", "", ("parts_before_reading",))
+    run("room.rs", "!resumed && (slot.alone() ||", "!resumed && (", ("parts_before_reading",))
     run("room.rs", "self.budget.limit <= PROMPT_NANOS", "self.budget.limit < PROMPT_NANOS",
         ("parts_before_reading",))
     run("room.rs", "if self.timed_out && !self.expired", "if !self.expired",
         ("setup_failure_does_not_part",))
-    run("phase.rs", "left.min(PROMPT_NANOS)", "left",
+    run("phase.rs", "left.min(self.patience)", "left",
         ("prompt_and_buffered_heads_stay", "a_moved_wait_keeps_its_deadline"))

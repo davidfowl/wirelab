@@ -43,6 +43,9 @@ impl TimedRead for TcpStream {
     }
 }
 
+/// How to take bytes from the reader: into its buffer, or past it.
+pub(super) type Input<'a, T> = &'a mut dyn FnMut(&mut BufReader<T>) -> io::Result<usize>;
+
 pub struct Phase<'a, T = TcpStream> {
     pub(super) reader: &'a mut BufReader<T>,
     pub(super) budget: Budget,
@@ -51,7 +54,11 @@ pub struct Phase<'a, T = TcpStream> {
     // appends anything. An idle EOF, reset or timer does not start a request.
     pub(super) saw_byte: bool,
     pub(super) expired: bool,
-    pub(super) probing: bool,
+    pub(super) patience: u64,
+    // Bytes are known to be there, so the next read needs no new timeout.
+    // The first read of a phase always sets one.
+    pub(super) ready: bool,
+    armed: bool,
     // The framing parser returns Option. Preserve a transport failure
     // separately so a reset cannot become a syntactic rejection.
     pub(super) read_error: Option<io::ErrorKind>,
@@ -62,7 +69,7 @@ impl<'a, T: TimedRead> Phase<'a, T> {
 
     pub fn new(reader: &'a mut BufReader<T>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
-        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, probing: false, read_error: None }
+        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, patience: u64::MAX, ready: false, armed: false, read_error: None }
     }
 
     /// #101. Move the deadline of a body that has earned time. Call only
@@ -130,6 +137,14 @@ impl<T: TimedRead> BufRead for Phase<'_, T> {
     fn consume(&mut self, count: usize) { self.reader.consume(count); }
 
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        self.input(&mut |reader| reader.fill_buf().map(|data| data.len()))?;
+        Ok(self.reader.buffer())
+    }
+}
+
+impl<T: TimedRead> Phase<'_, T> {
+    /// One read under this phase's deadline. Returns the bytes at hand.
+    pub(super) fn input(&mut self, read: Input<'_, T>) -> io::Result<usize> {
         // RFC 9112 §9.5 leaves duration and policy local. A fresh timeout
         // per refill lets a slow peer renew the budget indefinitely.
         // CVE-2018-12122, evidence/CASES.md and lean/PhaseClock.lean.
@@ -139,15 +154,17 @@ impl<T: TimedRead> BufRead for Phase<'_, T> {
             self.timed_out = true;
             return Err(io::ErrorKind::TimedOut.into());
         }
-        if self.reader.buffer().is_empty() {
-            let wait = if self.probing { left.min(PROMPT_NANOS) } else { left };
+        let known = std::mem::take(&mut self.ready) && self.armed;
+        if self.reader.buffer().is_empty() && !known {
+            let wait = left.min(self.patience);
             if let Err(error) = self.reader.get_ref().read_timeout(Duration::from_nanos(wait)) {
                 self.read_error = Some(error.kind());
                 return Err(error);
             }
+            self.armed = true;
         }
-        let result = self.reader.fill_buf();
-        if let Ok(data) = &result { self.saw_byte |= !data.is_empty(); }
+        let result = read(self.reader);
+        if let Ok(count) = &result { self.saw_byte |= *count != 0; }
         // The OS can round socket timeouts up. A successful late refill
         // must not release bytes to the parser, even at exact equality.
         if self.budget.remaining() == 0 {

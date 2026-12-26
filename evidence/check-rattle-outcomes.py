@@ -19,8 +19,8 @@ def mutate(work):
     # Leave the 503 on the wire, but label the refusal as a normal reply.
     server = work / "src/lib.rs"
     server.write_text(replace(server.read_text(),
-                              "self.reserve(bytes) else {\n                exchange.outcome = ExchangeOutcome::Overloaded;",
-                              "self.reserve(bytes) else {\n                exchange.outcome = ExchangeOutcome::Completed;"))
+                              "self.reserve(bytes, upload.is_some()) else {\n                exchange.outcome = ExchangeOutcome::Overloaded;",
+                              "self.reserve(bytes, upload.is_some()) else {\n                exchange.outcome = ExchangeOutcome::Completed;"))
     # Restore the original misclassification when a valid Upgrade
     # decision arrives after stop. The response remains 500.
     server.write_text(replace(server.read_text(),
