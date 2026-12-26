@@ -97,3 +97,13 @@ work=$(mktemp -d)
 python tools/netns.py python -m "$pkg.run" --keep "$work/new.jsonl"
 python tools/netns.py python -m "$pkg.control"
 ```
+
+## Independent reproduction
+
+At 5d69626, `blood`, the C# probe author, replayed the Python checks in a
+separate checkout. All 48 fresh rows passed, both assembly hashes matched
+in each arm, and the Lean, TLC and extra-worker controls reproduced. Slot
+one took B on every traced run in that repeat. Review exposed two replay
+gaps. A reader could appear before connection and a slot could accept
+another peer inside a callback. The revised replay rejects both altered
+records and accepts the original, integration and reviewer captures.

@@ -57,3 +57,24 @@ class StartupTests(unittest.TestCase):
         row["events"][-1]["tick"] = 0
         with self.assertRaisesRegex(ValueError, "clock"):
             check(row, False)
+
+    def test_reader_before_connect(self):
+        row = rows()[0]
+        events = row["events"]
+        read = next(e for e in events if e["kind"] == "read" and e["id"] == "b")
+        events.remove(read)
+        read["tick"] = events[0]["tick"]
+        events.insert(0, read)
+        with self.assertRaisesRegex(ValueError, "client lifetime"):
+            check(row, False)
+
+    def test_second_accept_inside_callback(self):
+        row = rows()[24]
+        events = row["events"]
+        accept = next(e for e in events if e["kind"] == "accept" and e["id"] == "b0")
+        events.remove(accept)
+        pos = next(i for i, e in enumerate(events) if e["kind"] == "exit")
+        accept["tick"] = events[pos]["tick"]
+        events.insert(pos, accept)
+        with self.assertRaisesRegex(ValueError, "slot still serving"):
+            check(row, True)

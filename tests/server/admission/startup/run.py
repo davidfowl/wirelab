@@ -59,7 +59,7 @@ def check(row, traced):
         require(Counter(seen) == Counter(admitted), "wrong dispatch or reply set")
         require([p for p in seen if p.startswith("a")] == ids, "pipeline reordered")
     for peer in serving:
-        require(at("read", peer) < call and at("eof", peer) < stopped, "client lifetime")
+        require(at("sent", peers[-1]) < at("read", peer) < call and at("eof", peer) < stopped, "client lifetime")
     for req in admitted:
         require(call < at("enter", req) < at("exit", req) < at("reply", req)
                 < at("eof", req[0]), "response order")
@@ -108,11 +108,15 @@ def check(row, traced):
             require(stop < second, "stop after second slot")
         result.update(atSlot=prefix(second), startup_ms=ms(call, second))
         owners = {}
+        available = {"0": first, "1": second}
         for pos, (kind, identity) in enumerate(keys):
             if kind == "accept":
                 peer, slot = identity
                 require(peer in serving and peer not in owners and slot in ("0", "1")
                         and at("slot", slot) < pos < at("enter", peer + "1"), "unexpected accept")
+                require(available[slot] < pos, "held slot reused" if mode in ("held", "slots")
+                        else "slot still serving previous peer")
+                available[slot] = at("exit", ids[-1] if peer == "a" else "b1")
                 owners[peer] = slot
                 if peer == "b":
                     result.update(bSlot=slot, accepted_ms=ms(call, pos), handler_ms=ms(pos, b))
