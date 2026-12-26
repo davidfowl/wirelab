@@ -62,6 +62,36 @@ class Evidence(unittest.TestCase):
         self.assertEqual(reasons, ["peak RSS"])
         self.assertEqual(metrics["peak"], first["quiet_kib"] / 1024)
 
+    def test_early_growth_can_exceed_half_run_growth(self):
+        # Local Rattle echo run at 5104d581, fixed_length/longer/samples.csv.
+        # Twelve rounds illustrate the comparison, never a hosted result.
+        quiet = [3884, 4936, 5032, 5072, 5112, 5152, 5176, 5224, 5248, 5256, 5264, 5280]
+        first, high, change, excess = report.early_growth(quiet)
+        self.assertEqual((first, high, round(change, 1), excess), (3884, 5032, 29.6, True))
+        self.assertEqual(round(100 * (max(quiet[6:]) / max(quiet[:6]) - 1), 1), 2.5)
+        self.assertEqual(report.early_growth([3884] * 12), (3884, 3884, 0, False))
+
+    def test_early_warning_keeps_the_job_verdict(self):
+        lane = replay()
+        rows = lane["rows"]
+        for row in rows:
+            row["quiet_kib"] = 80000
+        for high, flag in ((88000, "No"), (88001, "**Yes**")):
+            rows[1]["quiet_kib"] = rows[11]["quiet_kib"] = high
+            lane["metrics"], reasons = record.measure("C#", rows)
+            self.assertEqual(reasons, [])
+            before = json.dumps(lane)
+            self.assertEqual(report.quiet_cells(lane), f"80,000 | {high:,} | +10.00% | {flag} | +0.00%")
+            self.assertEqual(json.dumps(lane), before)
+
+    def test_missing_early_evidence(self):
+        for lane in (replay(count=3), dict(replay(), status="incomplete")):
+            self.assertIn("Unavailable", report.quiet_cells(lane))
+        for changes in (dict(period=1), dict(quiet_kib=0), dict(quiet_kib=None)):
+            lane = replay()
+            lane["rows"][0].update(changes)
+            self.assertIn("Unavailable", report.quiet_cells(lane))
+
     def test_missing_or_malformed(self):
         for changes in (dict(count=1), dict(server="Blood"), dict(period=0),
                         dict(slowest_ms="nan"), dict(free="-1"), dict(errors="text"),
@@ -113,7 +143,9 @@ class Evidence(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, patch.object(record, "profile", return_value=record.REVIEWED):
             root = Path(temp)
             record.collect(root / "runs", api)
-            report.build(root)
+            header = report.build(root)
+            self.assertIn("Quiet memory after traffic", header)
+            self.assertIn("| C# | 83,972 | 84,876 | +1.08% | No | -0.07% |", header)
             before = {p.name: p.read_bytes() for p in root.rglob("*") if p.is_file()}
             record.collect(root / "runs", api)
             report.build(root)
@@ -122,6 +154,8 @@ class Evidence(unittest.TestCase):
                 rows = list(csv.DictReader(stream))
             self.assertEqual([r["status"] for r in rows], ["fail", "incomplete", "pass", "incomplete"])
             page = (root / "README.md").read_text()
+            self.assertEqual(page.count("| C# | 83,972 | 84,876 |"), 2)
+            self.assertEqual(page.count("| Blood | Unavailable |"), 2)
             for text in ("17-1", "17-2", "All seven criteria remain open", "missing or expired CSV"):
                 self.assertIn(text, page)
             self.assertIn(f"| Native Rattle | [Local runs only]({report.BASE}/tree/main/bench/soak/rattle)"

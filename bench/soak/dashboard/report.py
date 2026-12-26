@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from . import chart, fast
-from .record import LANES, REPO
+from .record import LANES, PERIODS, REPO
 
 BASE = f"https://github.com/{REPO}"
 HOME = BASE + "/tree/soak-history"
@@ -23,6 +23,35 @@ def stem(item):
 def verdict(lane):
     detail = ", ".join(lane["reasons"])
     return f'**{lane["status"].upper()}**' + (f" · {detail}" if detail else "")
+
+
+def early_growth(quiet):
+    first, second, third = quiet[:3]
+    high = max(second, third)
+    # Compare integer KiB before rounding. A one-KiB excess can display as +10.00%.
+    return first, high, 100 * (high - first) / first, 10 * high > 11 * first
+
+
+def quiet_cells(lane):
+    rows = lane["rows"]
+    quiet = [r.get("quiet_kib") for r in rows[:3]]
+    if (lane["status"] not in ("pass", "fail") or not lane["metrics"] or len(rows) != PERIODS
+            or any(row.get("period") != i for i, row in enumerate(rows))
+            or any(type(value) is not int or value <= 0 for value in quiet)):
+        return "Unavailable | — | — | — | —"
+    first, high, change, excess = early_growth(quiet)
+    flag = "**Yes**" if excess else "No"
+    return f'{first:,} | {high:,} | {change:+.2f}% | {flag} | {lane["metrics"]["growth"]:+.2f}%'
+
+
+def quiet_table(items):
+    lines = ["| Attempt | Server | First (KiB) | Max 2–3 (KiB) | Early growth | Early >10% | Half-to-half |",
+             "|---|---|---:|---:|---:|---|---:|"]
+    for item in items:
+        for key, name in LANES.items():
+            cells = quiet_cells(item["lanes"][key])
+            lines.append(f'| [{stem(item)}]({link(item)}) | {name} | {cells} |')
+    return lines + [""]
 
 
 def movement(series):
@@ -124,6 +153,11 @@ def build(folder):
                "Each job runs 20 × 30 s on loopback. A pass requires all checks including shutdown. "
                "Wrong replies, any unrecovered request credit, a small GET over 2 s or quiet RSS growth "
                "above 10% fail the check. Missing evidence cannot pass.", ""]
+    header += ["### Quiet memory after traffic", "",
+               "Early growth compares the first reading with the higher of periods 2 and 3. "
+               "The flag uses exact KiB. Only the comparison of the two half-run maxima "
+               "counts toward the job’s growth verdict.", ""]
+    header += quiet_table([latest])
     header += fast_panel(fast.history(folder))
     lines = header + [Path(__file__).with_name("gates.md").read_text().strip(), "",
                       "## Changes over time", "",
@@ -150,5 +184,9 @@ def build(folder):
         statuses = " | ".join(verdict(i["lanes"][key]) for key in LANES)
         lines.append(f'| {i["started"][:16].replace("T", " ")} | [`{i["sha"][:8]}`]({BASE}/commit/{i["sha"]}) '
                      f'| [{stem(i)}]({link(i)}) | {statuses} | [JSON](runs/{stem(i)}.json) |')
+    if len(items) > 1:
+        lines += ["", "<details><summary>Quiet memory for previous attempts in this table</summary>", ""]
+        lines += quiet_table(reversed(items[-WINDOW:-1]))
+        lines += ["</details>"]
     (folder / "README.md").write_text("\n".join(lines) + "\n")
     return "\n".join(header)
