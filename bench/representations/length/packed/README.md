@@ -124,6 +124,29 @@ Two samples per build and case use reversed order. Each covers
 and runtime activity. The conversion itself allocates nothing in the
 isolated loops.
 
+### What about runtime async?
+
+The [runtime async comparison](runtime/serial.csv) at c123372 repeated
+all 60 measurements on the same host with the same settings, followed
+by a [separate meter pass](runtime/alloc.csv). CPU, RSS and p99 use
+median within-pair changes. Allocation uses the median bytes per
+exchange in each build over two runs.
+
+| Request | CPU | CPU wins | RSS | p99 | Allocated B before → after |
+|---|---:|---:|---:|---:|---:|
+| Length 3 | +5.7% | 3/6 | −0.2% | +1.8% | 599.55 → 599.36 |
+| Seven zeroes then 3 | +34.9% | 2/6 | −0.1% | −5.7% | 532.77 → 579.22 |
+| 1,024 zeroes then 3 | −4.7% | 3/6 | 0.0% | −0.1% | 582.96 → 580.36 |
+| GET / | −9.0% | 3/6 | −0.1% | −6.6% | 320.24 → 317.03 |
+| Chunked echo | +7.1% | 2/6 | −0.2% | +15.8% | 935.77 → 960.96 |
+
+There is no repeatable advantage here. Large changes on controls and
+reversals across builds make it difficult to attribute the socket results
+to decimal parsing. The application, listener and scheduling also
+contribute to the allocation counts. Comparing the two tables does
+not isolate the cost of runtime async. That would need an interleaved
+experiment on otherwise identical sources.
+
 ## Reproduce
 
 Use the pinned tools and this study directory on top of 95e1c67

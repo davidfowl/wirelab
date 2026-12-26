@@ -42,6 +42,11 @@ class PackedTests(unittest.TestCase):
         from .socket_report import check
         with redirect_stdout(StringIO()):
             check(HERE)
+            check(HERE / "runtime")
+        with (HERE / "serial.csv").open() as a, (HERE / "runtime/serial.csv").open() as b:
+            keys = ("case", "pair", "build", "n", "signature")
+            self.assertEqual([tuple(r[k] for k in keys) for r in csv.DictReader(a)],
+                             [tuple(r[k] for k in keys) for r in csv.DictReader(b)])
 
     def test_session_and_length_codegen(self):
         for directory, session in ((HERE, "Session.MoveNext"), (HERE / "runtime", "Session")):
