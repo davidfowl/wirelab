@@ -48,8 +48,7 @@ priv fn legacy_field(line: [u8]) -> u64 {
 // Whether this line is a Transfer-Encoding field with an empty list element.
 // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
 // empty element is refused. `chunked,` and an extra empty line are
-// known disguises for smuggling, and Go, nginx and h11 refuse them
-// too. Found by the differential fuzzer (#88).
+// known disguises for smuggling. Found by the differential fuzzer (#88).
 priv fn empty_coding(line: [u8]) -> bool {
     let i: u64 = 0
     while i < line.len && line[i] != 58 { i += 1 }

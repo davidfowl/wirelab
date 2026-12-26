@@ -41,7 +41,7 @@ These are supported, within bounds that do not stretch for a slow or large clien
 
 One trailing dot in a host name, one empty line before a request, optional white space around a value, `chunked` in any letter case, trailers, `Expect: 100-continue`, pipelining, and HTTP/1.0 requests with one reply per connection. [FRAMING](FRAMING.md) and [START-LINES](START-LINES.md) have the details.
 
-Our clients still read chunk extensions in a response.
+Our clients read responses by [the same strict rule](FRAMING.md#the-same-rule-for-responses) for `Transfer-Encoding` and `Content-Length`. They still read chunk extensions in a response.
 
 ## What this does not claim
 

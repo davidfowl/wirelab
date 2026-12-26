@@ -58,22 +58,22 @@ def listener(port):
     print(port,count,'coding chains with Expect, final status, close or exact reuse')
 
 def client(listener,cmd):
-    for code,headers in [(200,fields([EXT,CHUNK])),(304,fields([b'gzip']))]:
+    for code,headers in [(200,fields([EXT+b', '+CHUNK])),(304,fields([b'gzip']))]:
         method='HEAD' if code==200 else 'GET'
         with process(cmd,[method,'GET']) as p,peer(listener) as (s,r):
             request(r,method,1)
             request(r,'GET',2)
             s.sendall(b'HTTP/1.1 %d ok\r\n'%code+headers+b'\r\n'+EMPTY)
             result(p,b'%d 0\n204 0\n'%code)
-    for method,lines in [('GET',[EXT,CHUNK]),('GET',[b'gzip']),('GET',[CHUNK,b'gzip']),
-                         ('HEAD',[CHUNK,CHUNK]),('HEAD',[b'x;a=,chunked'])]:
+    for method,lines in [('GET',[EXT+b', '+CHUNK]),('GET',[b'gzip']),('GET',[CHUNK,b'gzip']),
+                         ('HEAD',[CHUNK,CHUNK]),('HEAD',[b'x;a=,chunked']),('HEAD',[EXT,CHUNK]),('HEAD',[CHUNK+b','])]:
         with process(cmd,['GET',method]) as p,peer(listener) as (s,r):
             request(r,'GET',1)
             request(r,method,2)
             s.sendall(EMPTY+OK+fields(lines)+b'\r\n1\r\nx\r\n0\r\n\r\n')
             s.shutdown(socket.SHUT_WR)
             result(p,b'204 0\n',1)
-    print(cmd,'preserved two metadata boundaries and rejected five invalid or undecodable replies')
+    print(cmd,'preserved two metadata boundaries and rejected seven invalid or undecodable replies')
 
 if __name__=='__main__':
     for cmd,port in DIRECT:

@@ -84,6 +84,25 @@ static class PipelineChecks
         Console.WriteLine(count);
     }
 
+    // One reply, then a second use of the connection once the test says so.
+    public static async Task Reuse(int port, string kind)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", port);
+        await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}");
+        Console.WriteLine((await client.SendAsync(new("GET", "/1"))).StatusCode);
+        Console.ReadLine();
+        int status = 0;
+        try
+        {
+            if (kind == "pipeline") await client.PipelineAsync([new("GET", "/2")], (reply, _) => { status = reply.StatusCode; return default; });
+            else if (kind == "upgrade") { await using var owner = await client.UpgradeAsync("/2", "chat"); status = owner.StatusCode; }
+            else status = (await client.SendAsync(new("GET", "/2"))).StatusCode;
+            Console.WriteLine(status);
+        }
+        catch (IOException) { Console.WriteLine($"refused {(client.CanSend ? 1 : 0)}"); }
+    }
+
     public static async Task Observe(int port, string mode)
     {
         using var socket = new TcpClient();

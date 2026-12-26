@@ -95,8 +95,8 @@ def check(work):
         compile_lean(work, "ClientPipelineNative", reject)
 
     run(source, modules, code)
-    wrong_queue = {path: text.replace("%r_140 = icmp ult i64 %r_137, %r_139",
-                                      "%r_140 = icmp ule i64 %r_137, %r_139")
+    shift = "|".join(rf"%r_{140 + n} = icmp ult i64 %r_{137 + n}, %r_{139 + n}\b" for n in range(40))
+    wrong_queue = {path: re.sub(shift, lambda line: line[0].replace("ult", "ule"), text)
                    for path, text in modules.items()}
     try:
         blood(wrong_queue)

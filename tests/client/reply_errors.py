@@ -8,6 +8,8 @@ BAD = [
     b"HTTP/1.1 204 No Content\r\nTransfer-Encoding: chunked\r\n\r\n",
     OK+b"Content-Length: +1\r\n\r\na",
     OK+b"Content-Length: 0, 2\r\n\r\n",
+    OK+b"Content-Length: 1, 1\r\n\r\na",
+    OK+b"Transfer-Encoding: chunked,\r\n\r\n0\r\n\r\n",
     OK+b"Transfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n0\r\n\r\n",
     OK+b"Transfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\nContent-Length: 1\r\n\r\n",
     OK+b"Transfer-Encoding: chunked\r\n\r\n1\r\na!\r\n0\r\n\r\n",
@@ -28,6 +30,6 @@ if __name__=="__main__":
                     result(p,b"204 0\n",1)
             with process(cmd,["GET"]) as p, peer(listener) as (s,r):
                 request(r,"GET",1)
-                s.sendall(HINT*16+OK+b"Content-Length: 01, 1\r\n\r\na")
+                s.sendall(HINT*16+OK+b"Content-Length: 01\r\n\r\na")
                 result(p,b"200 1\na")
             print(cmd,"kept exactly the complete prefix for",len(BAD),"rejected replies and accepted 16 hints")

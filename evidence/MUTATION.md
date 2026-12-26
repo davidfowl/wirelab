@@ -56,7 +56,7 @@ The runs above make faults blindly. This part removes one named rule at a time, 
 | One `Transfer-Encoding` line | The check is off. C# and Rattle drop a flag, Blood drops the name from its table of single fields | CVE: `gzip`, then `chunked` on a second line, gets 501 and not 400. Fuzzer |
 | No empty `Transfer-Encoding` element | The check is off. Same in all three | Edges: a comma after `chunked`. CVE: 1 row. Fuzzer |
 | No chunk extension in a request | A well-formed extension is read and dropped, as our clients do. Same in all three | CVE: 11 rows. Fuzzer |
-| No repeated `Content-Length` | C# has two checks and needs two builds: the first of `5, 6` counts, and a second line is accepted. Blood and Rattle have one: equal lengths are accepted, in a list or on two lines | Edges: two lengths in one field, or the same length on two lines. Fuzzer, for all but the second C# build |
+| No repeated `Content-Length` | C# and Rattle need two builds: the first value of `5, 6` counts, and a second line is accepted. Blood has one check: equal lengths are accepted, in a list or on two lines | Edges: two lengths in one field, or the same length on two lines. Fuzzer, run on the first C# and Rattle builds and the one Blood build |
 | 431 for more than 100 field lines, in a head or a trailer section | 400 instead. C# has one function for a head and one for trailers, so two builds. Blood and Rattle read both with one function | Edges: 101 field lines. CVE: 101 trailer lines |
 | 431 for a field section past 64 KiB, in a head or a trailer section | 400 instead. Split the same way | Edges: a head of 65,537 bytes. CVE: a trailer section of 65,537 bytes |
 | A 505 says why in a short text | The body is empty. Same in all three | Edges: `HTTP/2.0` gets a short text. Fuzzer |
@@ -76,7 +76,7 @@ The runs above make faults blindly. This part removes one named rule at a time, 
 - **The fuzzer alone does not reach every rule.** Its grammar makes no empty host label, no field section over the limit and no method of 8,192 bytes. The framing edge test catches those builds in all three languages.
 - **One check had gone stale.** The altered C# build that keeps the connection after a refused request now sends three replies, not two, so `check-cve-public.py` stopped with an error on `main`. The build was still caught. The expected row is corrected.
 - **A timeout is weak evidence.** The build in which a lone CR ends a line failed two of its three required rows only by waiting. It now has to fail on two rows with an extra reply.
-- **The same edit is not always possible.** Without its `Content-Length` check, Blood and Rattle still compare the two values, so `5, 6` stays refused. C# has no second comparison, so its altered build takes the first value. Without the one-line rule for `Transfer-Encoding`, all three still join the lines into one list, so two `chunked` lines are refused anyway. A coding we do not know, then `chunked`, is what shows the missing rule.
+- **The same edit is not always possible.** Without its `Content-Length` check, Blood still compares the two values, so `5, 6` stays refused. C# and Rattle have no second comparison, so their altered builds take the first value. Without the one-line rule for `Transfer-Encoding`, all three still join the lines into one list, so two `chunked` lines are refused anyway. A coding we do not know, then `chunked`, is what shows the missing rule.
 
 ### C# only
 

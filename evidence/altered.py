@@ -100,14 +100,14 @@ EDITS = {
         "csharp": (CS_SERVER, "                            if (coded) throw new InvalidDataException();\n",
                    "                            if (coded && value.Length > 99) throw new InvalidDataException();\n"),
         "blood": (BLOOD + "server.blood", "    if same(name, \"transfer-encoding\") { return 8 }\n", ""),
-        "rattle": (RATTLE + "message.rs", "                if response_to.is_none() && coded { return None; }\n", ""),
+        "rattle": (RATTLE + "message.rs", "                if coded { return None; }\n", ""),
     },
     # No empty list element in Transfer-Encoding (#88).
     "accept an empty Transfer-Encoding element": {
         "csharp": (CS_SERVER, "            if (value[range].Trim(\" \\t\").IsEmpty) throw new InvalidDataException();\n",
                    "            if (value[range].Length > 99) throw new InvalidDataException();\n"),
         "blood": (BLOOD + "server.blood", "            if empty_coding(buf.view_of()) { return 400 }\n", ""),
-        "rattle": (RATTLE + "message.rs", "                if response_to.is_none() && value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {\n",
+        "rattle": (RATTLE + "message.rs", "                if value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {\n",
                    "                if false && value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {\n"),
     },
     # A request may not carry a chunk extension (#74, CVE-2025-55315).
@@ -119,15 +119,18 @@ EDITS = {
         "rattle": (RATTLE + "message.rs", "        if self.plain && !self.raw.iter().all(u8::is_ascii_hexdigit) { return None; }\n", ""),
     },
     # A request with a repeated Content-Length is refused, also when the values agree (#104).
-    # C# has two lines for this rule. The second one is "accept the same length twice" below.
+    # C# and Rattle refuse a list and a second line apart. The second line is "accept the same
+    # length twice" below. Blood has one check for both.
     "accept a repeated Content-Length": {
         "csharp": (CS_SERVER, "                            length = Count(value);", "                            length = Count(value.Split(',')[0]);"),
         "blood": (BLOOD + "server.blood", "    if same(name, \"content-length\") { return 1 }\n", ""),
-        "rattle": (RATTLE + "message.rs",
-                   "                if response_to.is_none() && (canonical.is_some() || value.contains(&b',')) { return None; }\n", ""),
+        "rattle": (RATTLE + "message.rs", "                if canonical.is_some() || value.is_empty()",
+                   "                let value = &value[..value.iter().position(|&c| c == b',').unwrap_or(value.len())];\n"
+                   "                if canonical.is_some() || value.is_empty()"),
     },
     "accept the same length twice": {
         "csharp": (CS_SERVER, "                            if (length >= 0) throw new InvalidDataException();\n", ""),
+        "rattle": (RATTLE + "message.rs", "if canonical.is_some() || value.is_empty()", "if value.is_empty()"),
     },
     # A field section past 100 lines or 64 KiB gets 431, not 400 (#109). Blood and
     # Rattle read a head and a trailer section with one function. C# has two.
