@@ -5522,3 +5522,11 @@ during the pause. After release each disconnect counted once as a
 transport failure and each application cancellation once as an
 application failure. Neither became a successful response or a host
 cancellation. The shipping defaults remain unchanged.
+
+## 480 · What did the executive review cover?
+
+The [26 December review](reports/2026-12-26/) preserves the animated
+HTML and 17-page PDF at the time of the assessment. Its source snapshot
+was c1233729. Later entries record further shutdown and memory misses.
+Use the [current criteria](READINESS.md#production-exit-criteria) for
+a release decision. The report adds no scheduled build.
