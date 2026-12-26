@@ -2,10 +2,12 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"io"
 	"net"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -124,5 +126,64 @@ func TestControl(t *testing.T) {
 		if control(bufio.NewReader(strings.NewReader(bad)), "go\n") == nil {
 			t.Errorf("accepted %q", bad)
 		}
+	}
+}
+
+func TestWarmLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := make(chan int, 6)
+		release := make(chan struct{})
+		done := make(chan error, 1)
+		go func() {
+			done <- warm(6, 2, func(i int) error { started <- i; <-release; return nil })
+		}()
+		seen := map[int]bool{}
+		for range 3 {
+			synctest.Wait()
+			if len(started) != 2 {
+				t.Fatalf("started %d in parallel", len(started))
+			}
+			seen[<-started] = true
+			seen[<-started] = true
+			release <- struct{}{}
+			release <- struct{}{}
+		}
+		if err := <-done; err != nil || len(seen) != 6 {
+			t.Fatalf("warmup: %v %v", seen, err)
+		}
+	})
+}
+
+func TestWarmFailure(t *testing.T) {
+	calls := 0
+	err := warm(5, 1, func(i int) error {
+		calls++
+		if i == 1 {
+			return io.EOF
+		}
+		return nil
+	})
+	if calls != 2 || err == nil || !strings.Contains(err.Error(), "warm peer 2") {
+		t.Fatalf("calls %d error %v", calls, err)
+	}
+	for _, limit := range []string{"0", "65", "no"} {
+		err := run([]string{"1", "2", "3", limit}, strings.NewReader(""), io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "warmers") {
+			t.Fatalf("accepted %q", limit)
+		}
+	}
+}
+
+func TestFirstWriteGaps(t *testing.T) {
+	start := time.Now()
+	data := result{origin: start.Add(100 * time.Nanosecond), Waves: [][]timing{{{10, 20, 30}, {5, 12, 17}}}}
+	original, err := json.Marshal(data)
+	if err != nil || strings.Contains(string(original), "gap_ns") {
+		t.Fatalf("serial shape %s", original)
+	}
+	data.gaps(start, []int64{80, 25})
+	body, err := json.Marshal(data)
+	if err != nil || !strings.Contains(string(body), `"gap_ns":[30,80]`) {
+		t.Fatalf("parallel shape %s", body)
 	}
 }
