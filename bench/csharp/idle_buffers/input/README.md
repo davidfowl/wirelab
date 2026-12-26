@@ -55,8 +55,9 @@ read or cancellation under a single-reader model. It shows what breaks
 when release precedes the suffix check or rent is skipped on cancellation.
 It assumes a non-consuming readiness wait, successful pool operations
 and no concurrent disposal. It does not verify the compiled reader.
-A failed replacement rent would leave an empty field, which Dispose
-currently treats as already cleaned up. Resolve that before integration.
+The [failed-rent regression](cleanup/) caught disposal skipping two
+other arrays. The disposable build now releases them independently.
+The recorded timings used the earlier cleanup at c426d95a.
 
 ## What did the next GET cost?
 
