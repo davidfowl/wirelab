@@ -1,0 +1,145 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Running;
+using Http11;
+
+if (args is ["sample"] or ["check"])
+{
+    using var process = Process.GetCurrentProcess();
+    foreach (int payload in ChunkReserveBenchmarks.Lengths)
+    {
+        var driver = new ChunkReserveBenchmarks { Payload = payload };
+        driver.Setup();
+        if (args[0] == "sample")
+        {
+            int batches = payload <= 1024 ? 2048 : 512;
+            for (int i = 0; i < batches / 4; i++) driver.ServeConnection();
+
+            var cpu = process.TotalProcessorTime;
+            long start = Stopwatch.GetTimestamp();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < batches; i++) driver.ServeConnection();
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            long elapsedTicks = Stopwatch.GetElapsedTime(start).Ticks;
+            long cpuTicks = (process.TotalProcessorTime - cpu).Ticks;
+            process.Refresh();
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                payload, count = batches * ChunkReserveBenchmarks.Batch, cpuTicks, elapsedTicks,
+                bytes, peakBytes = process.PeakWorkingSet64
+            }));
+        }
+        driver.Cleanup();
+    }
+    if (args[0] == "check") Console.WriteLine("Verified 6 payloads, 96 replies");
+    return 0;
+}
+
+var reports = BenchmarkSwitcher.FromAssembly(typeof(ChunkReserveBenchmarks).Assembly).Run(args);
+return reports.Any(s => s.HasCriticalValidationErrors || s.Reports.Any(r => !r.Success)) ? 1 : 0;
+
+[MemoryDiagnoser]
+public class ChunkReserveBenchmarks
+{
+    public const int Batch = 16;
+    public static IEnumerable<int> Lengths => [3, 1024, 65528, 65529, 65530, 65531];
+
+    [ParamsSource(nameof(Lengths))]
+    public int Payload { get; set; }
+
+    ChunkStream stream = null!;
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        stream = new ChunkStream(Payload);
+        stream.Run(validate: true);
+    }
+
+    [Benchmark(OperationsPerInvoke = Batch)]
+    public void ServeConnection() => stream.Run(validate: false);
+
+    [GlobalCleanup]
+    public void Cleanup() => stream.Dispose();
+}
+
+sealed class ChunkStream : ProbeStream
+{
+    const int Batch = ChunkReserveBenchmarks.Batch;
+    readonly ServerOptions options = new() { MaxRequests = Batch };
+    readonly RequestHandler handler;
+    readonly AsyncResponseBodyWriter produce;
+    readonly ResponseBodyWriter fill;
+    readonly int length;
+    readonly byte[] prefix;
+    int reads, fills, writes;
+    bool validating;
+
+    public ChunkStream(int payload)
+    {
+        length = payload;
+        prefix = Encoding.ASCII.GetBytes(payload.ToString("x", CultureInfo.InvariantCulture) + "\r\n");
+        fill = Fill;
+        produce = (body, _) => body.WriteAsync(length, fill);
+        handler = (_, _) => new(HttpResponse.Stream(produce));
+    }
+
+    public void Run(bool validate)
+    {
+        validating = validate;
+        reads = fills = writes = 0;
+        Task task = HttpServer.ServeConnectionAsync(this, options, handler);
+        if (!task.IsCompleted) throw new InvalidOperationException("Asynchronous transport");
+        task.GetAwaiter().GetResult();
+        if (reads != Batch || fills != Batch || writes != 3 * Batch)
+            throw new InvalidDataException("Incomplete connection");
+    }
+
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (reads == Batch || writes != reads * 3) throw new InvalidDataException("Unexpected read");
+        var request = "GET / HTTP/1.1\r\nHost: example.org\r\n\r\n"u8;
+        request.CopyTo(buffer.Span);
+        reads++;
+        return new(request.Length);
+    }
+
+    int Fill(Span<byte> destination)
+    {
+        if (validating && (destination.Length != length || destination.ContainsAnyExcept((byte)0)))
+            throw new InvalidDataException("Expected an exact cleared segment");
+        destination.Fill((byte)++fills);
+        return destination.Length;
+    }
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (validating) Verify(buffer.Span);
+        writes++;
+        return ValueTask.CompletedTask;
+    }
+
+    void Verify(ReadOnlySpan<byte> bytes)
+    {
+        switch (writes % 3)
+        {
+            case 0:
+                if (!ResponseFields(bytes, reads == Batch).SequenceEqual("\r\nTransfer-Encoding: chunked\r\n\r\n"u8))
+                    throw new InvalidDataException("Unexpected response head");
+                break;
+            case 1:
+                if (bytes.Length != prefix.Length + length + 2 || !bytes.StartsWith(prefix) ||
+                    bytes.Slice(prefix.Length, length).ContainsAnyExcept((byte)reads) || !bytes.EndsWith("\r\n"u8))
+                    throw new InvalidDataException("Unexpected generated chunk");
+                break;
+            case 2:
+                if (!bytes.SequenceEqual("0\r\n\r\n"u8)) throw new InvalidDataException("Unexpected terminal chunk");
+                break;
+        }
+    }
+}
