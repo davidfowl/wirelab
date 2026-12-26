@@ -55,6 +55,10 @@ CASES = [
     ("two Authorization fields", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: a " + MARK + b"\r\nAuthorization: b\r\n\r\n", 400, None),
     ("two Proxy-Authorization fields", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nProxy-Authorization: a\r\nproxy-authorization: a\r\n\r\n", 400, None),
     ("one Authorization field", "nginx http_headers_multi.t", b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: a\r\n\r\n", 200, b"Hello World!"),
+    # Above the body limit of 16 MiB. The last one is the limit with one more
+    # digit. A parser that stops counting at the limit reads it as the limit (#89).
+    ("a length one above the body limit", "RFC 9110 §8.6", post(b"Content-Length: 16777217\r\n", BODY), 413, None),
+    ("the body limit with a zero added", "RFC 9110 §8.6", post(b"Content-Length: 167772160\r\n", BODY), 413, None),
     # Optional white space around a value is not part of it (CVE-2019-15606).
     ("space after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5 \r\n", BODY), 200, BODY),
     ("tab after Content-Length", "CVE-2019-15606", post(b"Content-Length: 5\t\r\n", BODY), 200, BODY),

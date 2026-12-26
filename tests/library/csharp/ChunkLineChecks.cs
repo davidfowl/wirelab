@@ -40,6 +40,21 @@ sealed class ChunkLineChecks(byte[] bytes, int width) : TestConnection(bytes, wi
             throw new InvalidDataException("Changed content or trailer");
     }
 
+    static async Task LargestChunk()
+    {
+        const int size = 16 * 1024 * 1024;
+        byte[] wire = [.. Encoding.ASCII.GetBytes(Upload + "1000000\r\n"), .. new byte[size], .. "\r\n0\r\n\r\n"u8];
+        using var peer = new ChunkLineChecks(wire, int.MaxValue);
+        int received = -1;
+        await HttpServer.ServeConnectionAsync(peer, new(), (request, _) =>
+        {
+            received = request.Body.Length;
+            return ValueTask.FromResult(new HttpResponse(204));
+        });
+        if (received != size || !peer.output.WrittenSpan.StartsWith("HTTP/1.1 204 "u8))
+            throw new InvalidDataException($"A chunk of the body limit gave the handler {received} bytes");
+    }
+
     public static async Task Check()
     {
         // The second size fills the full line, including leading zeros.
@@ -75,6 +90,8 @@ sealed class ChunkLineChecks(byte[] bytes, int width) : TestConnection(bytes, wi
             foreach (string line in new[] { "1000001", "ffffffff", "100000000", new string('F', 8192) })
                 await UploadCheck(line + "\r\n", width, 413);
         }
-        Console.WriteLine("Chunk lines passed 63 uploads and 12 downloads at three read widths.");
+        // One chunk of exactly the body limit is served. One byte more is refused above.
+        await LargestChunk();
+        Console.WriteLine("Chunk lines passed 64 uploads and 12 downloads at three read widths.");
     }
 }

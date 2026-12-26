@@ -8,3 +8,51 @@ line,column,fault,outcome,source
 104,42,false to true,SURVIVED,socket.Blocking = false;
 105,46,503 to 504,tests.library.address_limit csharp,"socket.Send(""HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n""u8,"
 105,110,0 to 1,tests.library.address_limit csharp,"socket.Send(""HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n""u8,"
+109,0,statement removed,tests.library.address_limit csharp,"idle.Take(slot, accepted);"
+112,60,true to false,SURVIVED,if (!socket.Blocking) socket.Blocking = true;
+113,37,true to false,SURVIVED,socket.NoDelay = true;
+126,54,0 to 1,tests.fuzz.differential csharp,"var window = discard.AsMemory(0, Limits.ReadBufferBytes);"
+130,97,!= to ==,tests.library.framing_edges csharp,"while (await socket.ReceiveAsync(window, SocketFlags.None, closing.Token) != 0);"
+132,81,true to false,SURVIVED,"finally { ArrayPool<byte>.Shared.Return(discard, clearArray: true); }"
+155,8,2 to 3,SURVIVED,"2 when Ascii.EqualsIgnoreCase(name, ""te""u8) => ""te"","
+156,8,4 to 5,SURVIVED,"4 when Ascii.EqualsIgnoreCase(name, ""host""u8) => ""host"","
+157,8,6 to 7,SURVIVED,"6 when Ascii.EqualsIgnoreCase(name, ""accept""u8) => ""accept"","
+158,8,6 to 7,SURVIVED,"6 when Ascii.EqualsIgnoreCase(name, ""expect""u8) => ""expect"","
+159,8,7 to 8,SURVIVED,"7 when Ascii.EqualsIgnoreCase(name, ""upgrade""u8) => ""upgrade"","
+160,8,10 to 11,SURVIVED,"10 when Ascii.EqualsIgnoreCase(name, ""connection""u8) => ""connection"","
+161,8,10 to 11,SURVIVED,"10 when Ascii.EqualsIgnoreCase(name, ""user-agent""u8) => ""user-agent"","
+162,8,14 to 15,SURVIVED,"14 when Ascii.EqualsIgnoreCase(name, ""content-length""u8) => ""content-length"","
+163,8,15 to 16,SURVIVED,"15 when Ascii.EqualsIgnoreCase(name, ""accept-encoding""u8) => ""accept-encoding"","
+164,8,15 to 16,SURVIVED,"15 when Ascii.EqualsIgnoreCase(name, ""accept-language""u8) => ""accept-language"","
+165,8,17 to 18,SURVIVED,"17 when Ascii.EqualsIgnoreCase(name, ""transfer-encoding""u8) => ""transfer-encoding"","
+182,13,< to <=,tests.library.framing_edges csharp,if (k < 1) throw new InvalidDataException();
+182,16,1 to 2,tests.library.framing_edges csharp,if (k < 1) throw new InvalidDataException();
+186,54,1 to 2,tests.library.framing_edges csharp,"return (key, Encoding.Latin1.GetString(s[(k + 1)..].Trim("" \t""u8)));"
+210,17,<= to <,SURVIVED,if (n <= Limit) n = n * 10 + (c - '0');
+212,43,413 to 414,tests.library.rfc9112 csharp,if (n > Limit) throw new Rejection(413);
+222,68,> to >=,SURVIVED,"if (!Utf8Parser.TryParse(s, out uint n, out int i, 'X') || n > Limit) throw new Rejection(413);"
+228,25,9 to 10,SURVIVED,if (state == 9) throw new InvalidDataException();
+250,80,413 to 414,SURVIVED,if (payloadLeft < 0 || payloadLeft > payloadBudget) throw new Rejection(413);
+260,39,0 to 1,SURVIVED,if (payloadEnd != null) return 0;
+265,48,0 to 1,tests.library.cve_public csharp,if (afterChunk) await ReadLineBytes(0);
+269,38,+ to -,tests.library.chunk_metadata csharp,chunkBudget -= line.Length + 4;
+269,41,4 to 5,tests.library.chunk_metadata csharp,chunkBudget -= line.Length + 4;
+270,27,< to <=,tests.library.chunk_metadata csharp,if (chunkBudget < 0) throw new InvalidDataException();
+270,30,0 to 1,tests.library.chunk_metadata csharp,if (chunkBudget < 0) throw new InvalidDataException();
+291,35,&& to ||,SURVIVED,if (payloadMode == Mode.Eof && payloadLeft == 0)
+295,22,0 to 1,SURVIVED,pos = 0;
+300,27,0 to 1,SURVIVED,return 0;
+303,29,- to +,SURVIVED,payloadLeft = end - pos;
+304,27,> to >=,SURVIVED,if (payloadLeft > payloadBudget) throw new Rejection(413);
+304,65,413 to 414,SURVIVED,if (payloadLeft > payloadBudget) throw new Rejection(413);
+361,16,> to >=,SURVIVED,if (left > 0) timer.CancelAfter(TimeSpan.FromMilliseconds((left + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond));
+361,19,0 to 1,SURVIVED,if (left > 0) timer.CancelAfter(TimeSpan.FromMilliseconds((left + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond));
+361,105,1 to 2,SURVIVED,if (left > 0) timer.CancelAfter(TimeSpan.FromMilliseconds((left + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond));
+382,0,statement removed,SURVIVED,token.ThrowIfCancellationRequested();
+386,48,>= to >,SURVIVED,if (payloadMode != Mode.Fixed || pos >= end) CheckBodyClock();
+386,27,!= to ==,SURVIVED,if (payloadMode != Mode.Fixed || pos >= end) CheckBodyClock();
+386,41,|| to &&,SURVIVED,if (payloadMode != Mode.Fixed || pos >= end) CheckBodyClock();
+391,0,statement removed,SURVIVED,CheckBodyClock();
+401,15,0 to 1,SURVIVED,return 0;
+415,0,statement removed,SURVIVED,token.ThrowIfCancellationRequested();
+420,75,== to !=,SURVIVED,"else if (stage != null) stage.Append(input.AsSpan(pos, n), mode == Mode.Fixed ? size : 0);"
