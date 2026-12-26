@@ -110,7 +110,7 @@ def run(tmp):
     ignore = shutil.ignore_patterns("bin", "obj")
     shutil.copytree(root / "verification/inspect", tmp / "inspect", ignore=ignore)
     eof_path.INSPECT = compile_project(tmp / "inspect") / "Inspect.dll"
-    for module in ("Chunks", "Writes", "ChunkStream"):
+    for module in ("LocalIL", "Chunks", "Writes", "ChunkStream"):
         require_proof(tmp, module)
     for name in ("baseline", *CONTROLS):
         work = tmp / name

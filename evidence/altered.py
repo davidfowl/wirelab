@@ -82,12 +82,12 @@ EDITS = {
     },
     # CVE-2022-32215. A line that starts with a space or a tab is refused, not folded or trimmed.
     "accept a field line that starts with a space": {
-        "csharp": (CS_SERVER, "        int k = s.IndexOf((byte)':');\n", "        s = s.TrimStart(\" \\t\"u8); int k = s.IndexOf((byte)':');\n"),
+        "csharp": (CS_SERVER, "var raw = await RequestLine(false);\n", "var raw = (await RequestLine(false)).TrimStart(\" \\t\"u8);\n"),
         "blood": (BLOOD + "server.blood", "        if !trailer {\n            // RFC 9110 §8.6 lets a server accept equal lengths",
                   "        while buf.len() > 0 && whitespace(buf.view_of()[0]) { buf.consume(1) }\n"
                   "        if !trailer {\n            // RFC 9110 §8.6 lets a server accept equal lengths"),
         "rattle": (RATTLE + "message.rs", "        let colon = raw.iter().position(|&c| c == b':')?;\n",
-                   "        while !raw.is_empty() && (raw[0] == 32 || raw[0] == 9) { raw.remove(0); }\n        let colon = raw.iter().position(|&c| c == b':')?;\n"),
+                   "        let mut raw = raw; while !raw.is_empty() && (raw[0] == 32 || raw[0] == 9) { raw = &raw[1..]; }\n        let colon = raw.iter().position(|&c| c == b':')?;\n"),
     },
     # CVE-2023-46589. A chunked body ends at the empty line after the trailers, not at the last chunk size.
     "finish a body at the last chunk size": {

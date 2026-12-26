@@ -38,13 +38,13 @@ def command(root, name, port, limit, work):
 
 
 @contextmanager
-def listener(root, name, limit):
+def listener(root, name, limit, *, output=subprocess.DEVNULL):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     with tempfile.TemporaryDirectory() as tmp:
         cmd = command(root, name, port, limit, Path(tmp))
-        with subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
+        with subprocess.Popen(cmd, stdout=output, stderr=subprocess.DEVNULL) as proc:
             try:
                 for _ in range(200):
                     if proc.poll() is not None:
@@ -95,7 +95,7 @@ async def receive(reader):
         return "partial" if started else "empty"
 
 
-async def client(port, rng, start, stop, counts, times, held):
+async def client(port, rng, start, stop, counts, times, held, *, trace=None, delay=DELAY):
     loop = asyncio.get_running_loop()
     reader = writer = None
     done = 0
@@ -113,33 +113,56 @@ async def client(port, rng, start, stop, counts, times, held):
                 fresh = writer is None
                 phase = "fresh" if fresh else "reuse"
                 counts[phase] += 1
+                if trace is not None:
+                    attempt = dict(phase=phase, begin=time.monotonic_ns())
+                    trace.append(attempt)
                 if fresh:
                     try:
                         reader, writer = await asyncio.open_connection("127.0.0.1", port)
                     except (ConnectionRefusedError, ConnectionResetError):
+                        if trace is not None:
+                            attempt.update(result="refused", end=time.monotonic_ns())
                         counts["refused"] += 1
                         phase = None
-                        await asyncio.sleep(2 * DELAY)
+                        await asyncio.sleep(2 * delay)
                         continue
 
                 # The client has committed to this GET. Do not reconsider the
                 # socket if it closes during simulated outbound travel.
-                due = loop.time() + DELAY
-                await asyncio.sleep(DELAY)
+                due = loop.time() + delay
+                if trace is not None:
+                    if fresh:
+                        attempt["port"] = writer.get_extra_info("sockname")[1]
+                    attempt["due"] = round(due * 1e9)
+                if delay:
+                    await asyncio.sleep(delay)
                 times["dispatch"].append((loop.time() - due) * 1000)
                 sent = loop.time()
                 try:
+                    if trace is not None:
+                        attempt["write"] = time.monotonic_ns()
                     writer.write(GET)
+                    if trace is not None:
+                        attempt["queued"] = time.monotonic_ns()
                     await writer.drain()
+                    if trace is not None:
+                        attempt["drained"] = time.monotonic_ns()
                     outcome = await receive(reader)
                 except ConnectionError:
                     outcome = "empty"
                 received = loop.time()
+                if trace is not None:
+                    attempt["observed"] = time.monotonic_ns()
                 # The cutoff bounds the wait for an outcome. Finish simulated
                 # return travel once the server's outcome is already known.
                 budget.reschedule(None)
-                await asyncio.sleep(DELAY)
+                if delay:
+                    await asyncio.sleep(delay)
                 now = loop.time()
+                if trace is not None:
+                    # #309. Share the first_ms clock sample. A second read can
+                    # be delayed by scheduling after a complete GET.
+                    attempt.update(result=outcome, end=round(now * 1e9))
                 counts[phase + "_" + outcome] += 1
                 if outcome != "reply":
                     writer.close()
@@ -159,6 +182,8 @@ async def client(port, rng, start, stop, counts, times, held):
         if not budget.expired():
             raise
         if phase:
+            if trace is not None:
+                attempt.update(result="pending", end=time.monotonic_ns())
             counts[phase + "_pending"] += 1
     finally:
         # Finishing clients must not free slots for waiters during the
@@ -168,16 +193,21 @@ async def client(port, rng, start, stop, counts, times, held):
     return done, first_ms
 
 
-async def drive(pid, port, clients, seconds, seed):
+async def drive(pid, port, clients, seconds, seed, *, trace=None, delay=DELAY):
     counts = Counter()
     times = {k: [] for k in ("fresh", "reuse", "dispatch", "wire")}
     held = []
     clock = process_clock(pid)
     before = clock()
     start = asyncio.get_running_loop().time()
+    if trace is not None:
+        trace.update(start=round(start * 1e9), attempts=[[] for _ in range(clients)])
     async with asyncio.TaskGroup() as group:
         jobs = [group.create_task(client(port, random.Random(seed*1000+i), start,
-                                         start+seconds, counts, times, held)) for i in range(clients)]
+                                         start+seconds, counts, times, held,
+                                         trace=trace["attempts"][i] if trace is not None else None,
+                                         delay=delay))
+                for i in range(clients)]
         await asyncio.sleep(seconds / 2)
         rss = memory(pid, "smaps_rollup", "Rss")
         pss = memory(pid, "smaps_rollup", "Pss")

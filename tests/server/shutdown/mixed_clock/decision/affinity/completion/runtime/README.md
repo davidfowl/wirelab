@@ -17,6 +17,21 @@ control should require 20 ms of CPU. Preserve the unforced verdict
 even if a clock is inconclusive. Do not infer time blocked, a GC pause
 or the source of the historical mismatch from missing CPU alone.
 
+## What if reading the scheduler changes the observation?
+
+[Two new series and one late stop](cost/) compare the modes on the
+same assembly. The 2,787.8 ms failure has no worker clocks. A separate
+observer control now preserves the dump while retaining the failure.
+
+Use one instrumented .NET build in two modes. Keep the thread CPU call,
+its narrow bracket and every portable check. In CPU-only mode skip
+the scheduler file entirely. Omit its counters from the trace. A missing
+wait must never be read as a zero wait. Expect shorter probe intervals
+if the file reads account for the difference. Compare elapsed time in
+the probe separately from time in the reset, client runnable delay
+and compiler advances. Keep each order failure and each inconclusive
+overlap even when the other mode passes. Neither mode is uninstrumented.
+
 ## One different failure before compilation
 
 In [stop 2 of the fresh repeat](repeat.jsonl#L2), the client finished
@@ -156,7 +171,7 @@ uncertainty. The new sleep took 23.184 ms with 3.084–3.740 ms CPU.
 The spin took 24.052 ms with 24.049–24.052 ms CPU. All four forced
 mismatches recurred. This comparison tests observability. It cannot
 attribute the earlier failure to the intervening C# change or establish
-precision under build load. No unforced series used the revised probe.
+precision under build load. The original three unforced series predate the revised probe.
 
 ## Reproduction and limits
 

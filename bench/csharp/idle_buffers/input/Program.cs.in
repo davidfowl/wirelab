@@ -1,0 +1,19 @@
+using System.Net;
+using System.Net.Sockets;
+using Http11;
+
+using var listener = new TcpListener(IPAddress.Loopback, 0);
+listener.Start();
+using var stop = new CancellationTokenSource();
+var settings = new ServerOptions { MaxConnections = int.Parse(args[0]) };
+var response = new HttpResponse(200, new byte[] { 0, 1, 2 });
+var serving = HttpServer.ListenGracefullyAsync(listener.Server, settings, Handle, stop.Token);
+Console.WriteLine(((IPEndPoint)listener.LocalEndpoint).Port);
+while (Console.ReadLine() is string count)
+    Console.WriteLine(Leases.Sample(int.Parse(count)));
+stop.Cancel();
+if (await serving != ShutdownResult.Drained) throw new InvalidOperationException("drain failed");
+Console.WriteLine(Leases.Sample(0));
+
+ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken cancellation) =>
+    ValueTask.FromResult(response);

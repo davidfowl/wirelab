@@ -1,0 +1,23 @@
+        // RFC 9110 §§5.6.7 and 6.6.1. Sample UTC for every response.
+        // Reuse just the formatting, and only on the same managed thread.
+        [System.Runtime.CompilerServices.InlineArray(29)]
+        struct DateBytes { byte first; }
+
+        [ThreadStatic] static long previousKey;
+        [ThreadStatic] static DateBytes previousDate;
+
+        static void CopyDate(DateTime now, Span<byte> destination)
+        {
+            // Zero means empty, even for the first second of year 1.
+            long key = now.Ticks / TimeSpan.TicksPerSecond + 1;
+            if (previousKey != key)
+            {
+                DateBytes fresh = default;
+                if (!Utf8Formatter.TryFormat(now, fresh, out int written, 'R') || written != 29)
+                    throw new InvalidDataException();
+                previousDate = fresh;
+                previousKey = key;
+            }
+            ReadOnlySpan<byte> bytes = previousDate;
+            bytes.CopyTo(destination);
+        }

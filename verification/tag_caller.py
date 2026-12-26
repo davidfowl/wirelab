@@ -41,10 +41,9 @@ def extract(dll,path):
     if name==value: raise ValueError('aliased locals')
     # Follow the exact normalized pair across the new application boundary.
     call=unique('ServerApplication::Void ObserveHeader(System.String, System.String)')
-    receiver,field,key,arg,invoke=rows[call-4:call+1]
-    straight([field,key,arg,invoke],receiver['start'])
-    if (receiver['name']!='ldarg.0' or field['name']!='ldfld' or
-        '::ServerApplication <app>5__' not in field['symbol'] or
+    receiver,key,arg,invoke=rows[call-3:call+1]
+    straight([key,arg,invoke],receiver['start'])
+    if (receiver['name']!='ldloc.s' or receiver['slot']!='ServerApplication app' or
         code(key)!=bytes([17,name]) or code(arg)!=bytes([17,value]) or invoke['name']!='callvirt'):
         raise ValueError('Unexpected header forwarding')
     forward=list(code(key)+code(arg))

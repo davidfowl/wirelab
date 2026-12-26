@@ -91,13 +91,17 @@ sealed partial class Wire
         // spec/SHUTDOWN.md). Keep even a synchronously completing AcceptAsync
         // behind one decision, and run no handler on the launcher's call stack.
         var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Each slot awaits this captured task. With runtime async, awaiting the
+        // property itself reaches a caller's SynchronizationContext through the
+        // thread pool, which loses the order that context would give (#283).
+        var launch = ready.Task;
 
         // RFC 9112 §9.3.2 orders one connection. Each slot awaits its own
         // socket so a slow peer holds no lock or thread while waiting for I/O.
         async Task ConnectionSlot(int index)
         {
             var slot = idle.Add(index);
-            if (!await ready.Task) return;
+            if (!await launch) return;
             while (!accepting.IsCancellationRequested)
             {
                 // Direct stop can reach the admission gate before the
@@ -601,10 +605,11 @@ sealed partial class Wire
             5 when method.SequenceEqual("TRACE"u8) => "TRACE",
             _ => Encoding.ASCII.GetString(method)
         };
-        return (verb, Encoding.ASCII.GetString(target), error);
+        // Only the exact root shares a literal. Preserve the complete raw
+        // target for queries, absolute form and every other path.
+        return (verb, target.SequenceEqual("/"u8) ? "/" : Encoding.ASCII.GetString(target), error);
     }
 
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     async ValueTask<ReadOnlyMemory<byte>> RequestLine(bool first)
     {
         // Only EOF before the first byte of a new request is an idle close.

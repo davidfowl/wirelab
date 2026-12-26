@@ -9,7 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from conformance import handoff, tunnel
-from verification.switch_path import INSPECT
+from verification.body import INSPECT, Body
 from verification.blood_handoff import compile_lean
 
 PROJECT = Path("tests/library/csharp")
@@ -24,12 +24,16 @@ def extract(assembly):
     if ([r["name"] for r in public] != "ldarg.1 ldstr call ldarg.0 ldarg.1 ldnull ldarg.2 call ret".split()
             or " HandoffAsync(" not in public[-2]["symbol"]):
         raise ValueError("unexpected CONNECT entry point")
-    rows = inspect("HandoffAsync")["rows"]
-    i, = [i for i, r in enumerate(rows) if (r["symbol"] or "").startswith("Wire::Void PrepareSwitch(")]
-    inputs = rows[i-6:i]
-    if ([r["name"] for r in inputs] != "ldloc.1 ldfld ldarg.0 ldfld ldarg.0 ldfld".split()
-            or [r["symbol"].split("::")[-1] for r in inputs[1::2]] !=
-            ["System.String authority", "System.String target", "System.String protocol"]):
+    caller = Body(assembly, "HandoffAsync")
+    prepare = "Wire::Void PrepareSwitch(System.String, System.String, System.String)"
+    caller.match(caller.only(prepare) - 5, f"""
+        ldloc Wire wire
+        ldarg this
+        ldfld Http11.ClientConnection::System.String authority
+        ldarg System.String target
+        ldarg System.String protocol
+        callvirt {prepare}""")
+    if caller.writes("System.String target") or caller.writes("System.String protocol"):
         raise ValueError("unexpected PrepareSwitch arguments")
 
     method = inspect("PrepareSwitch")

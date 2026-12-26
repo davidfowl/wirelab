@@ -28,6 +28,13 @@ on:
       - 'lean/BodyBudget.lean'
       - 'tla/Admission.cfg'
       - 'tla/Admission.tla'
+      - '.github/workflows/nightly-soak.yml'
+      - 'bench/library.py'
+      - 'bench/soak/*.py'
+      - 'bench/soak/results.csv'
+      - 'bench/soak/blood/**'
+      - 'bench/soak/csharp/**'
+      - 'bench/soak/dashboard/**'
       - '!**/*.md'
 
 permissions:
@@ -117,3 +124,7 @@ jobs:
         run: |
           scripts/ci/tools.sh tlc
           python3 -B -m scripts.ci.admission tlc
+
+      - name: Soak recorder · reviewed workload
+        if: "!cancelled()"
+        run: python3 -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast

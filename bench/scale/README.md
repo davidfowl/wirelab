@@ -2,7 +2,45 @@
 
 # What happens with large replies and many connections?
 
-**Large replies: Rattle and Blood keep up with nginx. Many connections: Rattle now does too.** Blood cannot hold 1,000 on four CPUs.
+**How many clients are asking for a reply?** The tables below keep
+four GETs in flight. The [active-client comparison](active/) releases
+100 or 1,000 clients together on warmed sockets. It checked 890,000
+replies. Repeating the same nginx build reversed the throughput
+comparison with C# and Rattle at 1,000 clients. Blood cannot hold
+1,000 connections on four CPUs.
+
+[What does an idle connection cost?](idle/) compares an empty
+listener, a pause on up to 10,000 warmed sockets and the next
+GET on each. After a separate 100-client burst we sampled memory
+at 1, 10 and 60 seconds and checked a fresh GET.
+
+[Can the next GET return a stale value?](requests/) checks every
+byte after 4,050 fixed or chunked uploads. It also compares one
+field with 50 and times a fresh connection through EOF.
+
+## Replay the scale comparisons
+
+From the repository root, `python -m bench.scale.matrix` checks the
+tracked active, idle, recovery and request series. It reports all four
+even if one fails. The historical four-sender results below use
+different concurrency and clock boundaries and stay separate.
+
+For fresh measurements, follow the [build steps](active/#reproduce)
+through the native store build. Use a new output directory. Capture
+runs each series in sequence for five rounds. The multi-server series repeat
+four-worker nginx as a control. Capture ends with replay. The checked-in
+series were captured individually. Allow time for the quiet periods
+and 60-second recovery samples.
+
+```sh
+python tools/netns.py python -m bench.scale.matrix --capture "$job/results" --go-origin "$job/go-origin" --nginx "$job/nginx-build/objs/nginx"
+python -m bench.scale.matrix --replay "$job/results"
+```
+
+A successful replay validates the records. It leaves unsupported
+workloads visible, including Blood at 1,000 connections. See the
+[release criteria](../../docs/READINESS.md#production-exit-criteria)
+for the additional deployment evidence.
 
 ## Rattle since quiet connections need no thread
 
@@ -25,7 +63,7 @@
 
 A second run compared the last thread-per-connection build with the new one, eight rounds each. With 1,000 open connections it went from 54,039 to 75,494 requests per second, from 23.0 to 10.1 µs and from 56.1 to 1.6 MB. With four connections it went from 83,100 to 88,011, which is close to a tie.
 
-These connections rest for some milliseconds between requests and then send whole ones. A slow upload or a slow reader still holds one of the 8 workers. nginx has no such limit, and this benchmark does not show it.
+These connections rest for some milliseconds between requests and then send whole ones. A slow reader still holds one of the 8 workers. nginx has no such limit, and this benchmark does not show it.
 
 ## All servers, before that change
 

@@ -12,6 +12,7 @@ from ..capture import affinity, build, decisions, instrument
 
 HERE = Path(__file__).parent
 FIELDS = "worker begin cpu charged wait slices end cpuBegin cpuEnd".split()
+SCHEDULER = {"charged", "wait", "slices"}
 POINTS = ("check", "before", "after")
 DELAYS = ("sleep", "cpu")
 
@@ -51,12 +52,14 @@ def observe(app, mode, delay="none"):
         with patch.dict(os.environ, WORKER_TRACE=str(path), RESET_DELAY=delay):
             row = parent.observe(app, mode)
         if path.exists():
-            observed, *samples = path.read_text().splitlines()
-            if observed != delay or len(samples) != 6:
+            clock, observed, *samples = path.read_text().splitlines()
+            if clock != os.getenv("WORKER_CLOCK", "both") or observed != delay or len(samples) != 6:
                 raise ValueError("wrong clock trace")
+            row["worker_clock"] = clock
+            fields = set(FIELDS) - SCHEDULER if clock == "cpu" else FIELDS
             row["delay"] = observed
             it = iter(samples)
-            row["runtime"] = {key: {k: decisions.record(next(it), k, FIELDS) for k in POINTS}
+            row["runtime"] = {key: {k: decisions.record(next(it), k, fields) for k in POINTS}
                               for key in ("2", "3")}
         return row
 
@@ -65,11 +68,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
     parser.add_argument("--native", action="store_true", help="use a fresh tree and graph in work")
+    parser.add_argument("--cpu-only", action="store_true", help="omit worker scheduler reads")
+    parser.add_argument("--app", type=Path, help="reuse this instrumented build")
     args = parser.parse_args()
+    os.environ["WORKER_CLOCK"] = "cpu" if args.cpu_only else "both"
     if os.getenv("DOTNET_PROCESSOR_COUNT") != "2" or len(os.sched_getaffinity(0)) < 2:
         parser.error("use DOTNET_PROCESSOR_COUNT=2 and at least two CPUs")
     work = args.work.resolve()
-    app = build(work / "probe", instrument_copy=instrument_copy)
+    app = args.app.resolve() if args.app else build(work / "probe", instrument_copy=instrument_copy)
     cfg = json.loads(app.with_suffix(".runtimeconfig.json").read_text())
     if cfg["runtimeOptions"]["configProperties"]["System.GC.Server"] is not True:
         raise ValueError("server GC missing")

@@ -19,7 +19,7 @@ The [driver](../resident/measure.py) waits for all eight grants and a
 separate GET confirming zero free credit **before** sending any body.
 An unfinished buffered upload still occupies a worker. Compare the
 original 64 with nine, the least that can accommodate this ordering.
-The eight-worker default needs a different test. Keep the 32 MiB charge
+See the [separate eight-worker schedule](eight/) for the default pool. Keep the 32 MiB charge
 even for eight one-byte chunked bodies. Every wave must return all credit.
 
 Use three cold periods of three waves each per process. Keep or replace

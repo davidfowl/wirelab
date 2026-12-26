@@ -4,16 +4,18 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-INSPECT = ROOT / "verification/inspect/bin/Release/net11.0/Inspect.dll"
+sys.path.insert(0, str(ROOT))
+from verification.body import AWAIT, INSPECT, TASK, Body
+
 OUTPUT = Path("tests/library/csharp/bin/Release/net11.0")
 STATE = "Http11.ClientConnection::Int32 state"
 CAS = "System.Threading.Interlocked::Int32 CompareExchange(Int32 ByRef, Int32, Int32)"
-GET = "System.Runtime.CompilerServices.TaskAwaiter`1[Http11.ClientHandoff]::Http11.ClientHandoff GetResult()"
 
 
 def inspect(name, assembly):
@@ -42,31 +44,37 @@ def extract(assembly):
         or r[5]["targets"] != [r[10]["start"]] or bytes.fromhex(release["bytes"])[r[10]["end"]-1] != 0):
         raise ValueError("unexpected disposal branch")
 
-    handoff = inspect("HandoffAsync", assembly)
-    rows, code = handoff["rows"], bytes.fromhex(handoff["bytes"])
-    start, = [i for i, row in enumerate(rows) if row["symbol"] == GET]
-    b = rows[start:start+21]
-    entries = handoff["roots"] + [t for row in rows for t in row["targets"]]
+    handoff = Body(assembly, "HandoffAsync")
+    start, = [i for i, row in enumerate(handoff.rows) if (row["symbol"] or "").startswith(AWAIT)
+              and row["symbol"].endswith(f"({TASK}`1[Http11.ClientHandoff])")]
     # A branch into the middle of this block could bypass the token sample
-    # or overwrite the handoff slot even when the exchange lost ownership.
-    names = [i["name"] for i in b]
-    for i in (10, 11, 13):
-        names[i] = "constant"
-    if names != ("call stloc.3 ldarg.0 ldfld callvirt stloc.s ldloca.s call ldloc.1 ldflda "
-                 "constant constant call constant beq.s ldstr newobj throw ldarg.0 ldloc.3 stfld").split():
-        raise ValueError("missing handoff checkpoint")
-    if (not re.fullmatch(r"Http11\.ClientConnection\+<HandoffAsync>d__\d+::System.Threading.CancellationTokenSource <timeout>5__\d+", b[3]["symbol"])
-            or b[4]["symbol"] != "System.Threading.CancellationTokenSource::System.Threading.CancellationToken get_Token()"
-            or code[b[5]["end"]-1] != code[b[6]["end"]-1]
-            or b[7]["symbol"] != "System.Threading.CancellationToken::Void ThrowIfCancellationRequested()"
-            or b[9]["symbol"] != STATE or b[12]["symbol"] != CAS
-            or b[14]["targets"] != [b[18]["start"]]
-            or b[16]["symbol"] != "System.ObjectDisposedException::Void .ctor(System.String)"
-            or not re.fullmatch(r"Http11\.ClientConnection\+<HandoffAsync>d__\d+::Http11.ClientHandoff <>7__wrap\d+", b[20]["symbol"])
-            or any(b[0]["start"] <= t < b[18]["start"] or b[18]["start"] < t < b[-1]["end"] for t in entries)
-            or entries.count(b[18]["start"]) != 1):
+    # or keep the handoff even when the exchange lost ownership. The handoff
+    # stays on the evaluation stack until the last instruction stores it.
+    try:
+        block = handoff.match(start, f"""
+            await {TASK}`1[Http11.ClientHandoff]
+            ldloc System.Threading.CancellationTokenSource timeout
+            callvirt System.Threading.CancellationTokenSource::System.Threading.CancellationToken get_Token()
+            stloc
+            ldloca
+            call System.Threading.CancellationToken::Void ThrowIfCancellationRequested()
+            ldarg this
+            ldflda {STATE}
+            ldc
+            ldc
+            call {CAS}
+            ldc
+            beq.s
+            ldstr
+            newobj System.ObjectDisposedException::Void .ctor(System.String)
+            throw
+            stloc""")
+    except ValueError as error:
+        raise ValueError("missing handoff checkpoint") from error
+    entries = sum(row["targets"].count(block[16]["start"]) for row in handoff.rows)
+    if block[3]["slot"] != block[4]["slot"] or block[12]["targets"] != [block[16]["start"]] or entries != 1:
         raise ValueError("unexpected handoff control flow")
-    return dispose, skip, number(b[10]), number(b[11]), number(b[13])
+    return dispose, skip, *(handoff.number(start + i) for i in (8, 9, 11))
 
 
 def prove(work, params, reject=False):

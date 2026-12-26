@@ -272,12 +272,17 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
 @derive(Copy)
 pub struct SelectedValues {
     priv fields: [Field],
+    priv line: SelectedLine = .Absent,
     /// The declared spelling even when absent. None without a selection.
     pub name: Option<view str> = .None,
 }
 
-pub fn SelectedValues.len(values: SelectedValues) -> u64 { values.fields.len }
+pub fn SelectedValues.len(values: SelectedValues) -> u64 {
+    if values.line is .Value(_) { return 1 }
+    values.fields.len
+}
 pub fn SelectedValues.value(values: SelectedValues, i: u64) -> [u8] {
+    if i == 0 && values.line is .Value(value) { return value }
     values.fields[i].value.view_of()
 }
 
@@ -287,7 +292,7 @@ pub enum SelectedLine { Absent, Value([u8]), Repeated }
 /// Borrow one occurrence without a second name lookup. Optional and
 /// Required endpoints reject repeats at admission, before body processing.
 pub fn SelectedValues.single(values: SelectedValues) -> SelectedLine {
-    if values.len() == 0 { return .Absent }
+    if values.fields.len == 0 { return values.line }
     if values.len() == 1 { .Value(values.value(0)) } else { .Repeated }
 }
 
@@ -373,18 +378,23 @@ priv fn projection_path(path: str) -> bool {
     true
 }
 
+// Path-only lookup and a matched endpoint's single value never coexist.
+// Borrow either in the same space. The owner stays with the current head.
+@derive(Copy)
+priv enum SelectionExtra { None, Paths(view Vec<PathHeader>), Single(view SingleSlot) }
+
 /// Only the projected adapters construct a selection.
 @derive(Copy)
 pub struct HeaderSelection {
     priv name: view str,
-    priv paths: Option<view Vec<PathHeader>> = .None,
+    priv extra: SelectionExtra = .None,
     priv endpoints: Option<view EndpointTable> = .None,
     priv matched: Option<view EndpointPlan> = .None,
 }
 
 impl<H: ?Discard + ProjectedHandler> Handler for Projected<H> {
     fn projection(app: Self) -> Option<HeaderSelection> {
-        .Some(HeaderSelection { name: app.header, paths: .Some(app.paths) })
+        .Some(HeaderSelection { name: app.header, extra: .Paths(app.paths) })
     }
     fn handle(app: Self, req: Request, mut res: Response) {
         let policy = Buffered { protocol: "", selection: Handler.projection(app) }
@@ -396,12 +406,26 @@ impl<H: ?Discard + ProjectedHandler> Handler for Projected<H> {
     }
 }
 
+priv fn selected_headers(policy: Buffered) -> Option<HeaderSelection> {
+    if policy.single.count != 0 && policy.selection is .Some(key) {
+        return .Some(HeaderSelection { name: key.name, endpoints: key.endpoints, matched: key.matched,
+            extra: .Single(policy.single) })
+    }
+    policy.selection
+}
+
 priv fn projected_request(req: Request, selection: Option<HeaderSelection>) -> ProjectedRequest {
     let name: Option<view str> = if selection is .Some(key) && key.name.len != 0 { .Some(key.name) } else { .None }
+    let line: SelectedLine = .Absent
+    if selection is .Some(key) && key.extra is .Single(slot) {
+        if slot.count > 1 { line = .Repeated }
+        else if same(key.name, "host") { line = .Value(req.authority.view_of()) }
+        else { line = .Value(slot.value.view_of()) }
+    }
     ProjectedRequest {
         method: req.method.view_of(), target: req.target.view_of(),
         path: projected_path(req), authority: req.authority.view_of(),
-        selected: SelectedValues { fields: req.headers.view_of(), name }, trailers: req.trailers.view_of(),
+        selected: SelectedValues { fields: req.headers.view_of(), name, line }, trailers: req.trailers.view_of(),
         body: req.body.view_of(),
     }
 }
@@ -541,7 +565,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             one_authority(mut req.request)
         }
         // Use the very same match for capture, body limits and dispatch.
-        let chosen = policy.selection
+        let chosen = selected_headers(policy)
         if status == 0 { status = admit_endpoint(chosen, mut req) }
         let admitted = status == 0
         defer { if admitted { release_endpoint(chosen) } }

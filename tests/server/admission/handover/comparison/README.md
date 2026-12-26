@@ -42,6 +42,12 @@ not locate the two losses inside the server. Outbound scheduling lag
 at p99 reached 49.67 ms on the first Rattle trial and 119.75 ms on
 nginx. Keep the misses and repeat with separate machines.
 
+[Later native traces](trace/) recorded five more empty reuses.
+In all five, the listener chose to retire the socket before the
+client started writing. A separate fresh GET reached dispatch
+4.25 ms after its client stopped waiting. These later observations
+leave the two original losses unexplained.
+
 ### What changes at the defaults?
 
 No recorded attempt ended empty in these trials. That observation alone

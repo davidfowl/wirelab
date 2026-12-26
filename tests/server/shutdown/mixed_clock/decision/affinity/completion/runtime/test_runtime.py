@@ -133,3 +133,44 @@ class Clocks(unittest.TestCase):
         after["cpuBegin"] = after["begin"] - 1
         with self.assertRaisesRegex(ValueError, "unordered"):
             check(rows[0], [])
+
+
+class CpuOnly(unittest.TestCase):
+    def setUp(self):
+        self.records = load("narrow.jsonl")
+        for row in self.records:
+            row["worker_clock"] = "cpu"
+            for writer in row["runtime"].values():
+                for sample in writer.values():
+                    for key in ("wait", "charged", "slices"):
+                        del sample[key]
+
+    def test_absent_is_unknown(self):
+        results = replay(self.records, controls=True)
+        reset = results[0]["2"][1]
+        self.assertIsNone(reset["wait"])
+        self.assertIsNone(reset["charged"])
+        self.assertIsNotNone(reset["cpu"])
+
+    def test_no_fabricated_zeroes(self):
+        self.records[0]["runtime"]["2"]["check"]["wait"] = 0
+        with self.assertRaisesRegex(ValueError, "clock fields"):
+            check(self.records[0], [])
+
+    def test_strict_mode(self):
+        self.records[0] = load("narrow.jsonl")[0]
+        with self.assertRaisesRegex(ValueError, "mixed clock modes"):
+            clocks(self.records, controls=True)
+        with self.assertRaisesRegex(ValueError, "mixed clock modes"):
+            replay(self.records, controls=True)
+
+    def test_missing_scheduler_does_not_relax_cpu(self):
+        self.records[0]["runtime"]["2"]["after"]["cpu"] += 1_000_000_000
+        with self.assertRaisesRegex(ValueError, "impossible CPU"):
+            check(self.records[0], [])
+
+    def test_tagged_scheduler_requires_narrow_brackets(self):
+        old = load("controls.jsonl")[0]
+        old["worker_clock"] = "both"
+        with self.assertRaisesRegex(ValueError, "missing narrow CPU bracket"):
+            check(old, [])

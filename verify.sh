@@ -20,8 +20,11 @@ test -x "$root/.tools/rattle/rattle/build/cargo/release/antt" || {
 }
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
 python -m bench.history.report
+# The recorder refuses a soak workload that nobody reviewed. It reads the commit, not uncommitted edits.
+python -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast
 python -m unittest bench.csharp.runtime_async.test_report
 python -m bench.csharp.runtime_async.report
+python -m bench.csharp.runtime_async.report bench/csharp/runtime_async/repeat.jsonl
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
@@ -403,6 +406,9 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-idle-slots.py
   python -u -m tests.library.quiet_connections
   python -u evidence/check-quiet-connections.py
+  python -u -m tests.library.slow_heads
+  python -u -m tests.library.slow_bodies
+  python -u evidence/check-slow-requests.py
   python -u -m bench.recovery --trials 1
   python -u -m tests.library.boundaries
   python -u -m tests.library.chunk_metadata

@@ -8,6 +8,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from verification.body import Body
 from verification.request_line import read, translate, check_caller
 
 CHECKS = Path("tests/library/csharp")
@@ -31,7 +32,7 @@ def lean(work, module, reject=False):
 
 def verify(work, dll, expected=None):
     values = translate(read(dll, "RequestSeparators"))
-    check_caller(read(dll, "ParseRequestLine"), read(dll))
+    check_caller(read(dll, "ParseRequestLine"), Body(dll))
     if expected is not None and values != expected:
         raise ValueError(values)
     print(dll.name, "search bytes and suffix guard", values)
@@ -85,7 +86,7 @@ def check(work):
     path.write_text(source.replace(skip, skip.replace("line.IsEmpty", "!line.IsEmpty")))
     subprocess.run(["dotnet", "build", CHECKS, "-c", "Release"], cwd=work, check=True, timeout=180)
     try:
-        check_caller(read(work / library, "ParseRequestLine"), read(work / library))
+        check_caller(read(work / library, "ParseRequestLine"), Body(work / library))
     except ValueError as error:
         if not str(error).startswith("Unrecognized request-line instructions"):
             raise

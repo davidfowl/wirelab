@@ -519,3 +519,86 @@ fn fixed_text_uses_normal_head_and_connection_policy() {
     assert_eq!(wire.matches("hello").count(), 1);
     assert!(wire.ends_with("\r\n\r\nhello"));
 }
+
+// Limit one transport read without changing the reader's actual capacity.
+// Width one splits every CRLF. A full-width read also contains a successor.
+struct Fragmented<'a> {
+    peer: Peer<'a>,
+    width: usize,
+}
+
+impl Read for Fragmented<'_> {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        let n = dst.len().min(self.width);
+        self.peer.read(&mut dst[..n])
+    }
+}
+
+impl Write for Fragmented<'_> {
+    fn write(&mut self, src: &[u8]) -> io::Result<usize> { self.peer.write(src) }
+    fn flush(&mut self) -> io::Result<()> { self.peer.flush() }
+}
+
+impl TimedRead for Fragmented<'_> {
+    fn read_timeout(&self, _: Duration) -> io::Result<()> { Ok(()) }
+}
+
+impl ServerTransport for Fragmented<'_> {
+    fn write_timeout(&self, _: Duration) -> io::Result<()> { Ok(()) }
+}
+
+#[test]
+fn field_names_values_and_trailers_survive_refills() {
+    let protocol = server();
+    // Exercise both sides of the fixed name buffer, including reuse after
+    // a longer name and a trailer from a distinct message section.
+    for n in [31, 32, 33] {
+        let name = "A".repeat(n);
+        let lower = name.to_ascii_lowercase();
+        let plan = http11::HeaderSelection::new(&[&name]).unwrap();
+        let input = format!("POST / HTTP/1.1\r\nHost: one\r\n{name}: first\r\n{}: ignored\r\n{lower}:\r\n\
+                             Transfer-Encoding: chunked\r\n\r\n0\r\n{name}: last\r\n\r\n\
+                             GET /next HTTP/1.1\r\nHost: two\r\n{name}: next\r\nConnection: close\r\n\r\n",
+                            "Z".repeat(40));
+        for width in 1..=input.len() {
+            let mut wire = Vec::new();
+            let mut saved = Vec::new();
+            let peer = Peer { input: input.as_bytes(), wire: &mut wire };
+            protocol.serve_transport_selected(Fragmented { peer, width }, &plan, |req| {
+                if saved.is_empty() {
+                    assert_eq!(req.trailers, [(lower.clone(), b"last".to_vec())]);
+                } else {
+                    assert_eq!(req.path(), "/next");
+                    assert!(req.trailers.is_empty());
+                }
+                saved.push(req.into_selected());
+                Response::static_text(200, "ok")
+            }).unwrap();
+            assert_eq!(saved.len(), 2);
+            assert_eq!(saved[0], [(lower.clone(), b"first".to_vec()), (lower.clone(), Vec::new())]);
+            assert_eq!(saved[1], [(lower.clone(), b"next".to_vec())]);
+        }
+    }
+}
+
+#[test]
+fn ignored_field_still_uses_the_wire_line_limit() {
+    let protocol = server();
+    let plan = http11::HeaderSelection::none();
+    for n in [4096, 8192, 8193] {
+        let input = format!("GET / HTTP/1.1\r\nHost: one\r\nX: {}\r\nConnection: close\r\n\r\n", "a".repeat(n - 3));
+        for width in [1, 4096, 8192, input.len()] {
+            let mut wire = Vec::new();
+            let mut called = false;
+            let peer = Peer { input: input.as_bytes(), wire: &mut wire };
+            protocol.serve_transport_selected(Fragmented { peer, width }, &plan, |req| {
+                called = true;
+                assert!(req.into_selected().is_empty());
+                Response::static_text(200, "ok")
+            });
+            assert_eq!(called, n <= 8192);
+            let status = if called { "200" } else { "400" };
+            assert!(wire.starts_with(format!("HTTP/1.1 {status} ").as_bytes()));
+        }
+    }
+}

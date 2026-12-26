@@ -12,7 +12,15 @@ import sys
 from bench.library import memory, process_clock
 from ..run import answer
 
-KINDS = ("stock", "repeat", "grow")
+CANDIDATES = ("grow", "wait", "adaptive")
+
+
+def builds(candidate):
+    if candidate not in CANDIDATES:
+        raise ValueError("unknown candidate")
+    return ("stock", "repeat", candidate)
+
+
 SIZES = (3, 1024)
 PEERS, SENDERS = 1000, 4
 WARM, MEASURE = 12000, 20000
@@ -75,13 +83,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--candidate", choices=CANDIDATES, default="grow")
     args = parser.parse_args()
     cpus = sorted(os.sched_getaffinity(0))[:4]
     if len(cpus) < 4:
         raise ValueError("need four CPUs")
     print(f"client {cpus[:2]}, server {cpus[2:]}", file=sys.stderr)
     rng = random.Random(296)
-    orders = list(permutations(KINDS))
+    orders = list(permutations(builds(args.candidate)))
     rng.shuffle(orders)
     writer = None
     for number, order in enumerate(orders[:1] if args.smoke else orders, 1):

@@ -8,7 +8,7 @@ mkdir "$tmp/lean" "$tmp/csharp"
 # Keep the generated sources and control logs, discard only disposable Lean objects.
 trap 'find "$tmp/lean" -maxdepth 1 -type f -name "*.olean" -delete' EXIT
 cp global.json "$tmp/"
-cp lean/{GrantBridge,Chunks,ChunkSafety,Writes,Trailers,TrailerPairs,TrailerBody,InterruptedUpload,InterruptedTrailers,SegmentedTrailers,SourceEnd,CloseUpload,CloseIL,NoticeIL,ReaderIL,DispatchIL,OrdinaryIL,Handoff,SwitchBoundary,Upgrade,UpgradeIL,SwitchIL,Port,Literal,EmitLiteral,LiteralIL,CallerIL,ByteRanges,RangeGateIL,DateGate,DateGateIL,TagSyntax,TagSyntaxIL,Conditions,ConditionsIL,Methods,MethodsIL,StartLine,StartLineIL,StrictLine,StrictLineIL,LineBridge,FramingBridge,ChainBridge,ChunkExt,ChunkPrefix,ChunkExtIL,ChunkCaller,RetryIL,RetryPlan,Outstanding,Capability,CapabilityIL,Admission,Invitation,InvitationIL,Codings,CodingIL,Authority,AuthorityIL,Policy,Selector,Expect,GateIL,BudgetGateIL,ReplyGuard,GuardIL,Cycle,Quota}.lean "$tmp/lean/"
+cp lean/{LocalIL,GrantBridge,Chunks,ChunkSafety,Writes,Trailers,TrailerPairs,TrailerBody,InterruptedUpload,InterruptedTrailers,SegmentedTrailers,SourceEnd,CloseUpload,CloseIL,NoticeIL,ReaderIL,DispatchIL,OrdinaryIL,Handoff,SwitchBoundary,Upgrade,UpgradeIL,SwitchIL,Port,Literal,EmitLiteral,LiteralIL,CallerIL,ByteRanges,RangeGateIL,DateGate,DateGateIL,TagSyntax,TagSyntaxIL,Conditions,ConditionsIL,Methods,MethodsIL,StartLine,StartLineIL,StrictLine,StrictLineIL,LineBridge,FramingBridge,ChainBridge,ChunkExt,ChunkPrefix,ChunkExtIL,ChunkCaller,RetryIL,RetryPlan,Outstanding,Capability,CapabilityIL,Admission,Invitation,InvitationIL,Codings,CodingIL,Authority,AuthorityIL,Policy,Selector,Expect,GateIL,BudgetGateIL,ReplyGuard,GuardIL,Cycle,Quota}.lean "$tmp/lean/"
 cp src/csharp/*.cs src/csharp/*.csproj "$tmp/csharp/"
 # Restoring or copying sources can preserve timestamps older than a stale DLL.
 dotnet build src/csharp -c Release -t:Rebuild
@@ -36,7 +36,7 @@ export LEAN_PATH="$PWD/lean"
 python "$project/tools/cil.py" "$project/src/csharp/bin/Release/net11.0/Direct.dll"
 (
     cd lean
-    for mod in Authority AuthorityBytes Policy Selector Upgrade UpgradeBytes SwitchBytes OrdinaryBytes DispatchBytes ReaderBytes NoticeBytes CloseBytes Literal EmitLiteral LiteralBytes TagSyntax TagBytes Conditions ConditionBytes ByteRanges RangeGateBytes DateGate DateGateBytes Methods MethodBytes StartLine VersionBytes StatusBytes StrictLine LineBytes ChunkExt ChunkPrefix ExtClassBytes ExtensionBytes ChunkBytes RetryBytes Invitation InvitationBytes Codings CodingBytes Capability CapabilityBytes CallerBytes Cycle QuotaBytes Expect GateBytes BudgetGateBytes ReplyGuard GuardBytes; do
+    for mod in LocalIL Authority AuthorityBytes Policy Selector Upgrade UpgradeBytes SwitchBytes OrdinaryBytes DispatchBytes ReaderBytes NoticeBytes CloseBytes Literal EmitLiteral LiteralBytes TagSyntax TagBytes Conditions ConditionBytes ByteRanges RangeGateBytes DateGate DateGateBytes Methods MethodBytes StartLine VersionBytes StatusBytes StrictLine LineBytes ChunkExt ChunkPrefix ExtClassBytes ExtensionBytes ChunkBytes RetryBytes Invitation InvitationBytes Codings CodingBytes Capability CapabilityBytes CallerBytes Cycle QuotaBytes Expect GateBytes BudgetGateBytes ReplyGuard GuardBytes; do
         lean -o "$mod.olean" "$mod.lean"
     done
     lean -o Observed.olean Observed.lean

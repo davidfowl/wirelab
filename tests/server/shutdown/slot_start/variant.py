@@ -5,7 +5,8 @@ LOOP = """for (int i = 0; i < slots.Length; i++) slots[i] = ConnectionSlot(i);
         await Task.WhenAll(slots);"""
 
 GATE = "var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);"
-WAIT = "if (!await ready.Task) return;"
+LAUNCH = "var launch = ready.Task;"
+WAIT = "if (!await launch) return;"
 
 
 def apply(path, arm, hooks):
@@ -14,12 +15,12 @@ def apply(path, arm, hooks):
     if arm not in ("stock", "inline", "async"):
         raise ValueError("unexpected launch policy")
     source = path.read_text()
-    if source.count(GATE) != 1 or source.count(WAIT) != 1:
+    if any(source.count(text) != 1 for text in (GATE, LAUNCH, WAIT)):
         raise ValueError("expected one shipping gate")
     if arm == "stock":
         start = source.index("int launched = 0;")
         end = source.index("await pool;", start) + len("await pool;")
-        instrument(path, [(GATE, ""), (WAIT, ""), (source[start:end], LOOP)])
+        instrument(path, [(GATE, ""), (LAUNCH, ""), (WAIT, ""), (source[start:end], LOOP)])
     elif arm == "inline":
         instrument(path, [(GATE, "var ready = new TaskCompletionSource<bool>();")])
     if hooks:

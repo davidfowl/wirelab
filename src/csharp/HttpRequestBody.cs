@@ -55,7 +55,6 @@ public sealed class HttpRequestBody
 
     // One handler owns this operation. Reuse its async state after GetResult,
     // including on the path where a refill suspends for every block (#56).
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     async ValueTask<int> ConsumeAsync(Memory<byte> destination, bool discard)
     {
         Wire wire;

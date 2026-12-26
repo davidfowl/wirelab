@@ -10,6 +10,7 @@ sealed partial class Wire
 {
     public static bool RequestFields(uint extra, bool length) => extra <= (length ? 97u : 98u);
 
+    [System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(false)]
     public static async Task<int> RequestOnce(string[] args)
     {
         if (args.Length is < 4 or > 200 || args.Length % 2 != 0) return 2;
@@ -63,6 +64,7 @@ sealed partial class Wire
         catch (SocketException) { } // The peer may already have closed.
     }
 
+    [System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(false)]
     async Task<int> Duplex(Socket socket, string method, BodyBuffer body, Stream output)
     {
         using var stage = new BodyBuffer();

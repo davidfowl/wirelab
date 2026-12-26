@@ -1,0 +1,86 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -726,2 +726,4 @@
+     pub fn diagnostic(capacity: usize, workers: usize, trim: bool) -> Self {
++        // Disposable adapter only. Reserve the low bit of the balance.
++        assert!(capacity <= usize::MAX / 2);
+         let mut visits = Vec::new();
+@@ -734,3 +736,3 @@
+         }
+-        Self { shared: Arc::new(BodyBalance { visits, trim, capacity, available: AtomicUsize::new(capacity) }) }
++        Self { shared: Arc::new(BodyBalance { visits, trim, capacity, available: AtomicUsize::new(2 * capacity) }) }
+     }
+@@ -754,3 +756,3 @@
+     /// A snapshot for diagnostics. Only the atomic reservation grants space.
+-    pub fn available(&self) -> usize { self.shared.available.load(Ordering::Relaxed) }
++    pub fn available(&self) -> usize { self.shared.available.load(Ordering::Relaxed) / 2 }
+ }
+@@ -863,3 +865,4 @@
+     bytes: usize,
+-    visit: Option<(&'a RefundVisit, usize, bool)>,
++    packed: Option<usize>,
++    visit: Option<(&'a RefundVisit, bool)>,
+ }
+@@ -868,7 +871,15 @@
+     fn take(available: &'a AtomicUsize, bytes: usize) -> Option<Self> {
++        Self::take_body(available, bytes, None)
++    }
++
++    fn take_body(available: &'a AtomicUsize, bytes: usize, packed: Option<usize>) -> Option<Self> {
++        let charge = if packed.is_some() {
++            if bytes > usize::MAX / 2 { return None; }
++            2 * bytes
++        } else { bytes };
+         if bytes != 0 {
+             available.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+-                |free| free.checked_sub(bytes)).ok()?;
+-        }
+-        Some(Self { available, bytes, visit: None })
++                |free| free.checked_sub(charge)).ok()?;
++        }
++        Some(Self { available, bytes, packed, visit: None })
+     }
+@@ -879,13 +890,22 @@
+         if self.bytes != 0 {
+-            let previous = self.available.fetch_add(self.bytes, Ordering::Relaxed);
+-            if let Some((v, capacity, trim)) = self.visit {
++            let Some(capacity) = self.packed else {
++                self.available.fetch_add(self.bytes, Ordering::Relaxed);
++                return;
++            };
++            let large = self.visit.is_some_and(|(_, eligible)| eligible);
++            let bytes = self.bytes;
++            // The closure may retry. Do all observable work after success.
++            let old = self.available.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
++                |raw| {
++                    let free = raw / 2 + bytes;
++                    let pending = free != capacity && (large || raw % 2 == 1);
++                    Some(free * 2 + if pending { 1 } else { 0 })
++                }).unwrap();
++            let last = old / 2 + bytes == capacity;
++            let call = last && (large || old % 2 == 1);
++            if call { std::alloc::release_kept(); }
++            if let Some((v, _)) = self.visit {
+                 v.refunded.fetch_add(1, Ordering::Relaxed);
+-                // Decide from this refund. A later load can observe another return.
+-                if previous + self.bytes == capacity {
+-                    v.last.fetch_add(1, Ordering::Relaxed);
+-                    if trim {
+-                        std::alloc::release_kept();
+-                        v.released.fetch_add(1, Ordering::Relaxed);
+-                    }
+-                }
++                if last { v.last.fetch_add(1, Ordering::Relaxed); }
++                if call { v.released.fetch_add(1, Ordering::Relaxed); }
+             }
+@@ -1056,3 +1076,4 @@
+         };
+-        Reservation::take(available, bytes)
++        let packed = self.options.body_budget.as_ref().map(|budget| budget.capacity());
++        Reservation::take_body(available, bytes, packed)
+     }
+@@ -1251,3 +1272,3 @@
+                         v.slots.fetch_add(body.capacity(), Ordering::Relaxed);
+-                        reservation.visit = Some((v, budget.capacity(),
++                        reservation.visit = Some((v,
+                             budget.shared.trim && body.len() == 4 << 20));

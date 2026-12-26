@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Features>$(Features);runtime-async=on</Features>
     <PathMap>$(MSBuildProjectDirectory)=/_/src/csharp</PathMap>
     <!-- Proof controls rebuild the same sources outside the Git checkout. -->
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 
 sealed partial class Wire
 {
+    [System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(false)]
     async Task SendBody(Stream source, byte[] buf, int n, bool trace)
     {
         int left = Limit;
@@ -46,6 +47,7 @@ sealed partial class Wire
         return await read;
     }
 
+    [System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(false)]
     public async Task Upload(string port, bool trace, Stream source, Stream output)
     {
         Task? writer = null;
