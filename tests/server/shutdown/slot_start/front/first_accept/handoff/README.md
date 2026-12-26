@@ -40,10 +40,12 @@ later four times. Keep the [earlier mixed results](../) and the
 ### How large was the yield interval?
 
 Cells give the [first run](first.jsonl) / [independent repeat](review.jsonl)
-on the same shared Linux host. Reviewer `independent_wave` rebuilt
-e5b13390 separately. The three medians in each row are computed
+on the same shared Linux host. The first run used the probe committed
+in c059f867 against 88b98338. Reviewer `independent_wave` rebuilt
+e5b13390 separately. Both preceded the C# length reader change in
+0429345a. The timings describe these two builds only. The three medians in each row are computed
 independently across the candidate launches. The counts compare
-intervals within each launch, including a strict tie as a negative.
+intervals within each launch, counting an exact tie as a negative.
 
 | GETs | Reader CPU placement | Majority out of 150 | Before await µs | Around await µs | After await µs |
 | ---: | --- | ---: | ---: | ---: | ---: |
