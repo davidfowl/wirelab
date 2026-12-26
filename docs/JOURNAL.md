@@ -3844,7 +3844,39 @@ With 128 waiting clients the [repeat](../tests/server/shutdown/slot_start/#repea
 
 One .NET mixed-writer shutdown failed during concurrent builds. [All 20 isolated comparisons](../tests/server/shutdown/slot_start/mixed.jsonl) and the portable server rerun passed at the original thresholds. [#235](https://github.com/davidfowl/wirelab/issues/235) stays open until we understand the failure.
 
-## 364 · Does a bad request have to finish?
+## 364 · Which write finished when the last byte arrived?
+
+After the failure in [#235](https://github.com/davidfowl/wirelab/issues/235), we knew reader 2 had consumed all 16 MiB and EOF. Then it saw `interrupted 3`. We needed a separate observation for the result of writer 2.
+
+[Two .NET controls](../tests/server/shutdown/mixed_clock/) produced the same transcript up to that failure. Delaying the report left writer 2 successful. Delaying its final cancellation check left it interrupted. All twelve controlled trials failed the original test as intended. Six ordinary trials passed. An independent run confirmed both outcomes and caught a replay gap when the reviewer moved EOF ahead of the transport returning.
+
+The [model](../tests/server/shutdown/mixed_clock/model/) rules out inferring either result from that transcript alone. We now [separate the observations](../spec/SHUTDOWN.md#does-a-complete-body-and-eof-establish-writer-success). We still need a trace under the original build load. Neither the deadline nor the release decision changed.
+
+## 365 · What does each server do with a connection it should have closed?
+
+Fifteen framing rules had an altered build in C# only. Each now has [one in Blood and one in Rattle](../evidence/MUTATION.md#altered-builds-in-three-languages) too ([#138](https://github.com/davidfowl/wirelab/issues/138)), and the public tests catch all thirty without a new row. The Rattle builds use rustc, not the native compiler.
+
+Removing the same rule does not give the same server. We let each one keep a connection after refusing a broken body. The refusal was the same 400. The next reply depended on the byte where that server had stopped reading: C# sent three replies, Blood and Rattle two. After a bad request line, Blood read the same line again and refused it 100 times. A test that looked for the C# answer would have missed the other two. The [CVE test](../tests/library/cve_public.py) asks for one reply and a close, so it caught all three.
+
+## 366 · Which checks fit on a push?
+
+[#236](https://github.com/davidfowl/wirelab/issues/236) selects [fast checks](guide.md#fast-checks-on-main) since the previous passing push. One standard Linux job has five minutes for setup, checks and caches. A change to a budget implementation selects the server plus the accounting proof and concurrency model.
+
+Locally, C# and Blood each passed the consumer checks and 340 schedules across four profiles. The Rattle sources passed the same checks using rustc. The native compiler and contracts remain separate. Lean caught early and missing refunds. TLC explored 469 distinct states for the normal case. Removing Accounting let the leak pass even though the bound still held. These checks leave the full verification and release requirements in place.
+
+## 367 · How much of the shutdown budget did the reader get?
+
+[Two native build runs](../tests/server/shutdown/mixed_clock/BUILD-LOAD.md) overlapped 16 of 32 .NET mixed stops with the Blood checks build and the Rattle wire theorem step. All passed. On the plain adapter the median time to reader 3 EOF rose from 85.8 ms before compilation to 292.5 ms during it. The median time the client spent queued for CPU during the reads rose from 2.3 to 103.8 ms. The slowest individual read pair came after the builds.
+
+The [portable observer](../spec/SHUTDOWN.md#does-a-complete-body-and-eof-establish-writer-success) preserves the first disagreement and collects later reports within the remaining stop allowance. A second agent caught the private reader losing that disagreement if the host exited before dumping its trace. Both configurations now retain the failure. [#235](https://github.com/davidfowl/wirelab/issues/235) remains open because no natural recurrence identified the cause.
+
+## 368 · Can waking fewer workers get the first reply out sooner?
+
+In [2,000 measured .NET startup cycles](../tests/server/shutdown/slot_start/front/), the reader saw a full response before the server resumed its write 122 times. A first handler ran before the launcher finished signalling 314 times across 1,400 gated cycles. These are valid orders. We record the events separately. None of the three private alternatives consistently reduced first reply latency, so the shipping gate stays in place and [#234](https://github.com/davidfowl/wirelab/issues/234) stays open.
+
+Waking groups of workers raised a new question. Who wakes the next group if the first worker sees stop? [TLC](../tests/server/shutdown/slot_start/front/model/) stranded the second worker in an altered model. The compiled control did the same in all 14 multi-slot cases. Independent review then found a different mistake that passed every normal stop case. A worker could receive the wrong decision and still exit. The probe now checks what each gate decided.
+
+## 369 · Does a bad request have to finish?
 
 Send `GET ? HTTP/1.1` and nothing more. C# and Blood answered 400 at once. Rattle said nothing for up to ten seconds, because it read the whole head before it looked at any of it. All our tests sent complete requests, so they saw the same answers. Rattle now [judges each line as it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused), and a new test stops at the bad line on all three.
 

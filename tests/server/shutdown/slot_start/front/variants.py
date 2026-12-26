@@ -1,0 +1,97 @@
+"""Private #234 variants. Run after the existing startup-fault instrumentation."""
+from pathlib import Path
+import shutil
+
+from ..variant import GATE, ROOT, instrument
+
+
+def configure(src, arm, measure):
+    server = src / "Server.cs"
+    if server.resolve() == (ROOT / "src/csharp/Server.cs").resolve():
+        raise ValueError("expected a disposable library")
+    publish = "ready.SetResult(true);"
+    if arm == "split":
+        # Both groups are released by the launcher. No worker depends on a
+        # handler or a successful accept to be permitted to run or to exit.
+        first = GATE.replace("var ready", "var first")
+        instrument(server, [
+            (GATE, GATE + "\n        " + first),
+            ("if (!await ready.Task)", "if (!await (index == 0 ? first.Task : ready.Task))"),
+            ("ready.SetResult(false);", "first.SetResult(false); ready.SetResult(false);"),
+            (publish, "first.SetResult(true); " + publish),
+        ])
+        publish = "first.SetResult(true); " + publish
+    elif arm == "wave":
+        # Groups of 1, 2, 4, ... . The first index in each group signals
+        # the next even when stop raced publication. Failure sets all
+        # decisions false directly, including any partially launched group.
+        loop = "while (!accepting.IsCancellationRequested)"
+        instrument(server, [
+            (GATE, """var groups = new TaskCompletionSource<bool>[1 + System.Numerics.BitOperations.Log2((uint)settings.MaxConnections)];
+        for (int i = 0; i < groups.Length; i++)
+            groups[i] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = groups[0];"""),
+            ("if (!await ready.Task)", """int group = System.Numerics.BitOperations.Log2((uint)index + 1);
+            if (!await groups[group].Task)"""),
+            ("ready.SetResult(false);", "foreach (var g in groups) g.SetResult(false);"),
+            (loop, """if (System.Numerics.BitOperations.IsPow2(index + 1) && group + 1 < groups.Length)
+                groups[group + 1].SetResult(true);
+            """ + loop),
+        ])
+    elif arm == "lift":
+        # Pass the slot explicitly, instead of capturing it in a nested function.
+        instrument(server, [
+            ("await Serve(accepted);", "await Serve(accepted, index, slot);"),
+            ("async Task Serve(Socket accepted)", """}
+        async Task Serve(Socket accepted, int index, IdleSlots.Slot slot)"""),
+            ("        }\n        var slots = new Task[settings.MaxConnections];",
+             "        var slots = new Task[settings.MaxConnections];"),
+        ])
+    if not measure:
+        return
+    shutil.copy(Path(__file__).with_name("Marks.cs.in"), src / "Http11/Marks.cs")
+    start = "var idle = new IdleSlots("
+    changes = [(start, "Marks.Setup = Stopwatch.GetTimestamp(); " + start)]
+    if arm != "stock":
+        aggregate = "pool = Task.WhenAll(slots);"
+        changes += [
+            (aggregate, "Marks.Pool = Stopwatch.GetTimestamp(); " + aggregate),
+            (publish, "Marks.Publish = Stopwatch.GetTimestamp(); " + publish +
+             " Marks.Published = Stopwatch.GetTimestamp();"),
+        ]
+    instrument(server, changes)
+    # This GET combines its response head and body in one transport write.
+    write = "await deadline.WriteAsync(transport, output.Written[headStart..]);"
+    marker = "if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);"
+    instrument(src / "Application.cs", [(marker + "\n        " + write,
+        marker + """
+        bool front = request.Authority == "head";
+        if (front)
+        {
+            if (headStart != 0 || placement != BodyWrite.Combined || streaming != null)
+                throw new InvalidOperationException("expected combined write");
+            Marks.Write = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+        """ + write + """
+        if (front) Marks.Written = System.Diagnostics.Stopwatch.GetTimestamp();""")])
+
+
+def observe_stop(src, arm):
+    if arm not in ("wave", "wave-stopFirst", "wave-falseLast"):
+        raise ValueError("expected grouped launch")
+    marker = "var ready = groups[0];"
+    changes = [(marker, marker + " WaveLog.Groups = groups;")]
+    if arm == "wave-stopFirst":
+        lead = "if (System.Numerics.BitOperations.IsPow2(index + 1)"
+        changes.append((lead, "if (accepting.IsCancellationRequested) return; " + lead))
+    elif arm == "wave-falseLast":
+        changes.append(("groups[group + 1].SetResult(true);",
+                        "groups[group + 1].SetResult(group + 2 < groups.Length);"))
+    instrument(src / "Server.cs", changes)
+    with (src / "Server.cs").open("a") as output:
+        output.write("""
+public static class WaveLog
+{
+    public static TaskCompletionSource<bool>[] Groups = [];
+}
+""")

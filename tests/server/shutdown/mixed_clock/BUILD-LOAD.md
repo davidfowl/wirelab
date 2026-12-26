@@ -1,0 +1,109 @@
+# Does the mixed stop fail when native builds are running?
+
+We could not reproduce [#235](https://github.com/davidfowl/wirelab/issues/235)
+in two build runs. Both used the same library and adapter sources as the
+[original](https://github.com/davidfowl/wirelab/tree/6c3dbdd). We do not
+know which compilation steps overlapped that failure. It remains open.
+
+Each row below combines the [first](build_load.jsonl) and [second](repeat_load.jsonl)
+run. All 32 stops passed, including restart. Reader 1 stayed paused. Both
+other readers had to finish in 1,000 ms. Stop had a further 1,000 ms.
+The reader 3 column measures from sending stop through EOF on the second
+resumed connection. All times in ms, median and range.
+
+| Build phase | Adapter | Runs | Reader 3 EOF | Client CPU | Client waiting for CPU | Stop |
+|---|---|---:|---:|---:|---:|---:|
+| Before | Plain | 4 | 85.8 (70.4–205.4) | 42.2 | 2.3 (0.3–2.7) | 1,084.8 |
+| During | Plain | 8 | 292.5 (69.5–491.1) | 62.1 | 103.8 (8.2–149.6) | 1,160.2 |
+| After | Plain | 4 | 103.9 (89.2–631.5) | 46.1 | 3.1 (0.9–4.6) | 1,046.5 |
+| Before | Traced | 4 | 164.6 (75.2–475.9) | 86.6 | 11.6 (0.3–45.1) | 1,199.0 |
+| During | Traced | 8 | 227.9 (131.7–795.9) | 54.3 | 96.2 (32.8–466.0) | 1,123.6 |
+| After | Traced | 4 | 109.2 (95.7–890.6) | 54.9 | 2.5 (0.2–141.5) | 1,074.2 |
+
+In the second run, pair 3, the host started arming the timer **181.8 ms**
+after the observer sent stop. Reader 2 resumed at 203.5 ms. The client
+thread spent 466.0 ms waiting for CPU during the two reads.
+Writer 3's transport await resumed at 775.0 ms. The adapter observed
+success at 775.9 ms and the client observed EOF at 795.9 ms. The shared
+cancellation callback ran at 1,191.7 ms. That callback is a separate event
+from the start of cancellation.
+
+The largest EOF time, 890.6 ms, came **after** the builds in the first
+run. In that trial the client accumulated 141.5 ms of runnable queue delay.
+The rest includes CPU time, blocking, work on other threads and unobserved
+gaps. Subtracting queue delay cannot give the server's CPU time.
+
+## Repeat
+
+Run in a clean disposable Linux checkout with the pinned tools available.
+The right side of `--` is a foreground native build command run in
+`src/rattle`. Start with a fresh build so the command does real work.
+Bazel's full build includes setup and earlier stages. For the recorded
+stage alone use the action procedure below.
+
+```sh
+source env.sh
+export DOTNET_PROCESSOR_COUNT=2
+python -B -m tests.server.shutdown.mixed_clock.build_load --pairs 2 -- \
+    bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire > /tmp/load.jsonl
+python -B -m tests.server.shutdown.mixed_clock.load_results /tmp/load.jsonl
+python -B -m tests.server.shutdown.mixed_clock.load_results tests/server/shutdown/mixed_clock/*load.jsonl
+```
+
+The [driver](build_load.py) alternates the order of the ordinary Release
+adapter and the [timestamped copy](probe.py) within each pair. The latter
+also uses a smaller entry point and records individual read timestamps.
+This compares observer configurations. It cannot isolate instrumentation
+cost. The two builds share one interval per run. The eight loaded trials
+in a run are correlated.
+
+Both adapters use Linux `/proc/thread-self/schedstat` samples bracketing
+each resumed read. Each triple contains monotonic time, cumulative thread
+CPU and cumulative runnable delay in nanoseconds. Sum the two **deltas**
+per metric. The intervals exclude the wait for draining and the gap between
+reads. The compiler counters are separate. They span each whole adapter run,
+including process startup and restart. They count process CPU ticks and
+waited child ticks, which can be credited late. [Replay](load_results.py)
+requires both counters to advance for every loaded trial. A cached or
+idle parent process can make a comparison inconclusive. Counter progress
+does not establish simultaneous CPU use during each read.
+
+## Recorded builds
+
+Both runs used disposable trees on Linux 6.18.64 x86-64, affinity 0–4
+with four CPUs of quota, .NET SDK 11.0.101 and runtime 11.0.1. The first
+used the original observer at d3f4dc5 with the initial measurement wrapper.
+The second used 314eaac with failure diagnostics and the same success
+checks. The client selected ephemeral loopback ports. No added CPU pinning
+or artificial delays. Other work could run on the host.
+
+1. Obtain the native action graph with `query` and verify it with `audit`
+   in [check-rattle-plan.py](../../../../evidence/check-rattle-plan.py).
+   In a disposable execution root with the same source layout, reuse the
+   checked toolchain, standard library and matching compiled clock, lines,
+   upgrade, framing, chain, reset and grant dependencies. Check their
+   source trees first. Run the graph's `//:wire` RattleBodies action.
+2. Pass the `//:wire` RattleTheorem action's argument vector after `--`,
+   with its environment. The driver runs it concurrently with
+   `blood build -o checks` in `tests/library/blood`. Both commands must
+   outlast the loaded block and exit successfully. Complete RattleVerdict
+   and RattlePublish after measurement and compare wire with wire.verdict.
+3. Both runs produced the same Rattle wire SHA-256
+   `05f33a155b690406355326ac0aa8504b06d44c1a0d813c03f7d85e9120ebc5bc`
+   and Blood checks SHA-256
+   `6c44c5ee63fc3bf022db7598789747094992152193eb7d10aa5702eaec1bb0b3`.
+   The two plain Checks.dll hashes differed
+   (`38311041a5680915ef33c11b145493320a71eefdd1c2601c79c0e8e82a4b950a`
+   and `f2001cfdc059ad8bdf7bf7f346576471b20efbdb6400cbf812f094ade9967402`).
+   We did not investigate binary reproducibility here. These measurements
+   do not qualify a release artifact.
+
+## What if the next run fails?
+
+At 314eaac reviewer `mixed_review` reproduced all 87 observer tests from
+a separate archive. With only 100 ms left, both a silent pipe and an
+incomplete line kept the original failure, returning in 102.0 and 100.2 ms.
+A missing .NET diagnostic dump still masked the original mismatch in
+the private driver. [The regression](test_load.py) now requires both
+configurations to preserve it. Neither a failed schedule nor a missing
+build interval is eligible for a timing summary.

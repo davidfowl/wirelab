@@ -28,6 +28,9 @@ bash evidence/check-chunk-stream.sh
 lean lean/VectoredWrite.lean
 lean lean/ListenerDrain.lean
 python -m unittest tests.server.shutdown.test_writer
+python -m unittest tests.server.shutdown.mixed_clock.test_replay
+python -m unittest tests.server.shutdown.mixed_clock.test_load
+python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
 python -u -m tests.server.shutdown.slot_start.model
