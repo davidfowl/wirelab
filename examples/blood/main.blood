@@ -3,16 +3,16 @@ namespace example
 @derive(Copy)
 struct App {}
 
-impl wire.Handler for App {
-    fn handle(_app: App, req: wire.Request, mut res: wire.Response) {
-        let method = req.method.view_of()
-        let path = req.path.view_of()
+impl wire.ProjectedHandler for App {
+    fn handle(_app: App, req: wire.ProjectedRequest, mut res: wire.Response) {
+        let method = req.method
+        let path = req.path
         if (std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD")) && std.bytes.eq(path, b"/") {
-            res.body.push_str("Hello World!")
+            res.text = "Hello World!"
         } else if std.bytes.eq(method, b"POST") && std.bytes.eq(path, b"/echo") {
-            res.body.push_bytes(req.body.view_of())
+            res.body.push_bytes(req.body)
             // RFC 9110 §6.5.1. Inspect trailers separately from initial headers.
-            for i in 0..req.trailers.len() {
+            for i in 0..req.trailers.len {
                 let trailer = req.trailers[i]
                 if std.bytes.eq(trailer.name.view_of(), b"x-note") && std.bytes.eq(trailer.value.view_of(), b"end") {
                     let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
@@ -24,7 +24,7 @@ impl wire.Handler for App {
             }
         } else {
             res.status = 404
-            res.body.push_str("Not found")
+            res.text = "Not found"
         }
     }
 }
@@ -61,12 +61,13 @@ pub fn main() -> u8 fails { std.sys.IoError } {
                 std.Overflow {} => return 2,
             }
         }
+        let .Some(app) = wire.project(App {}, .None) else { return 2 }
         if options.max_connections_per_address == 0 {
-            wire.listen(options, App {})?
+            wire.listen(options, app)?
         } else {
             provide { Posix, HostAddress } {
                 let budget = wire.RequestBodyBudget.new(options.max_buffered_body_bytes)
-                budget.listen_with_addresses(.None, options, App {})?
+                budget.listen_with_addresses(.None, options, app)?
             }
         }
         0

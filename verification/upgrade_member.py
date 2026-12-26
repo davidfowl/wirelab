@@ -117,8 +117,9 @@ def check_slot(assembly, client):
     code = bytes.fromhex(data["bytes"])
     # The CONNECT decision can shift the local numbers. Follow the
     # actual Field tuple's Item2 store instead of assuming a slot.
+    args = "" if client else "Http11.HeaderProjection, Boolean ByRef, "
     index, = [i for i, r in enumerate(rows) if r["symbol"] ==
-              "Wire::System.ValueTuple`2[System.String,System.String] Field(System.ReadOnlySpan`1[System.Byte])"]
+              f"Wire::System.ValueTuple`2[System.String,System.String] Field({args}System.ReadOnlySpan`1[System.Byte])"]
     unpack = rows[index+1:index+6]
     if ([r["name"] for r in unpack] != ["dup", "ldfld", "stloc.s", "ldfld", "stloc.s"]
             or not unpack[1]["symbol"].endswith("::System.String Item1")

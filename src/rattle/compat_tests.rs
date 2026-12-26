@@ -18,6 +18,28 @@ mod version_table;
 mod policy;
 use std::io::{BufReader, Cursor, Seek};
 
+#[test]
+fn line_storage_across_read_boundaries() {
+    let content = b"X-Name: a\tb\xff";
+    let input = [content.as_slice(), b"\r\n\r\nNext\r\n"].concat();
+    for width in 1..=input.len() {
+        let mut reader = BufReader::with_capacity(width, Cursor::new(&input));
+        let mut line = Vec::new();
+        assert_eq!(message::line(&mut reader, &mut line, content.len() + 2), Some(true));
+        assert_eq!(line, content);
+        assert_eq!(message::line(&mut reader, &mut line, 2), Some(true));
+        assert!(line.is_empty());
+        assert_eq!(message::line(&mut reader, &mut line, 6), Some(true));
+        assert_eq!(line, b"Next");
+        assert_eq!(message::line(&mut reader, &mut line, 6), Some(false));
+
+        // Preserve one byte past the content limit for overlong_status.
+        let mut reader = BufReader::with_capacity(width, Cursor::new(&input));
+        assert_eq!(message::line(&mut reader, &mut line, content.len() + 1), None);
+        assert_eq!(line, content);
+    }
+}
+
 fn parse(wire: &[u8], method: Option<&str>, cap: usize) -> Option<(Vec<u8>, u64)> {
     let mut reader = BufReader::with_capacity(cap, Cursor::new(wire));
     let mut start = Vec::new();
