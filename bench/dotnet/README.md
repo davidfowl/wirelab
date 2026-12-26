@@ -13,7 +13,7 @@ dotnet run -c Release -- --filter '*' --exporters json
 
 This standalone project pins BenchmarkDotNet 0.16.0-preview.2 because 0.15.8 failed to recognize .NET 11 during SDK validation. The library and the [allocation probe](../csharp) have no dependency on BenchmarkDotNet. Generated logs, CSV, Markdown and requested JSON reports go to `BenchmarkDotNet.Artifacts/` beneath the working directory.
 
-[Request header capacity](header_capacity) compares list growth with counting already buffered field lines. It includes a one-byte control and the cost of scanning a 4 KiB value.
+[Request header capacity](header_capacity) compares list growth with counting already buffered field lines. The [two-byte follow-up](header_capacity/single) saved about 47 bytes per GET on sockets. Four-client latency kept it out of the server.
 
 ## What counts as one operation?
 

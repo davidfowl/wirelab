@@ -3423,3 +3423,17 @@ and check matching manifests before comparing loads. The counters cover
 the client and other processes too. The nine stored runs preserve
 3,055,616 measured responses, with trial percentiles and no individual
 latency samples.
+
+## 323 · The wire cannot tell us how much we allocated
+
+The [two-byte capacity hint](../bench/dotnet/header_capacity/single)
+saved roughly 47 managed bytes per GET across all 48 candidate socket
+pairs. Reserving one slot unconditionally for the first field still passed
+the existing response and ownership checks. The new capacity check caught
+that change exactly where the blank line had yet to arrive.
+
+At four clients the three-byte p99 rose in seven of eight pairs. A repeat
+on separate CPU sets showed six rises, with a larger median increase.
+The first flag remains. The compiled EOF and field forwarding checks
+passed, but neither establishes a latency bound. We left the public
+server unchanged and kept both captures, including identical-build runs.
