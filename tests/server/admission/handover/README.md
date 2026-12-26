@@ -1,8 +1,8 @@
 # Does a full listener drop requests it could have served?
 
 It did, in all three servers. A full listener closed the longest idle
-connections to make room for a queued client. A request already on its way to such a connection was lost.
-Now a finished reply says `Connection: close` and gives up its slot instead
+connections to make room for a queued client. A request already on its way to
+such a connection was lost. Now a finished reply says `Connection: close` and gives up its slot instead
 ([#264](https://github.com/davidfowl/wirelab/issues/264),
 [#268](https://github.com/davidfowl/wirelab/issues/268),
 [policy](../../../../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first)).
@@ -45,7 +45,11 @@ used about 4% more CPU per request, because clients reconnect more often.
 The median wait fell too, except in Rattle with 9 clients, where it rose from
 about 42 to 67 ms.
 
-THROUGHPUT
+**What does it cost?** We ran 6, 8 and 16 clients that never pause, six pairs
+each, with no added delay. The median change in CPU per request was -0.3% to
++1.3% in Blood and -1.7% to +0.4% in Rattle. Two copies of the old build
+differed by up to 3.5%, so we cannot see a cost. One earlier Rattle series with
+16 clients showed +3.1%.
 
 When every connection is idle, a new client now waits about 50 ms longer in
 both servers, because an idle peer keeps its slot while a reply may still make
@@ -55,9 +59,9 @@ room. We saw 51 to 203 ms for a single client.
 
 Other jobs were running on the same computer. The numbers in
 [results.jsonl](results.jsonl) compare `0d00f7e9` (C#) and `f5a2c7f1` (Blood and
-native Rattle) with this change. The delay
-came from `tc netem` on a private loopback interface. We did not test a real network,
-clients that ignore `Connection: close`, or a proxy.
+native Rattle) with this change. They leave out the throughput runs. The delay
+came from `tc netem` on a private loopback interface. We did not test a real
+network, clients that ignore `Connection: close`, or a proxy.
 
 ```sh
 source env.sh
