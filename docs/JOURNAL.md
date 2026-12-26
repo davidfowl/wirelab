@@ -5124,3 +5124,20 @@ it to six. All three additional wins came from the repeat.
 This calculation holds later costs and client scheduling fixed.
 Measure the reader and transport separately before changing startup.
 Keep the gate and the earlier last-handler regressions.
+
+## 455 · The first quiet seconds cost more
+
+[After warming 100 sockets](../bench/scale/idle/), we kept those
+same connections open across three two-second windows. CPU use fell
+from the first window to the third in ten of ten .NET process starts.
+C# went from a median of 145.3 to 3.8 CPU ms/s. Kestrel went from
+338.6 to 13.3. The first reading alone overstates later cost.
+We have not attributed that change to a runtime component.
+
+The wider comparison checked 530,000 GETs on their original sockets.
+At 10,000 connections, one C# peer waited 7.35 seconds between its
+warm reply and its next write despite a two-second common pause.
+Lean proves that the shared interval only gives a lower bound.
+Blood could run the 100-client trials but its worker limit excluded
+the two larger sizes. Keep process PSS separate from kernel socket
+memory and the RSS recovery gate.

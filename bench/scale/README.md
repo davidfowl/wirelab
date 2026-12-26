@@ -9,6 +9,11 @@ replies. Repeating the same nginx build reversed the throughput
 comparison with C# and Rattle at 1,000 clients. Blood cannot hold
 1,000 connections on four CPUs.
 
+[What does an idle connection cost?](idle/) compares an empty
+listener, a pause on up to 10,000 warmed sockets and the next
+GET on each. After a separate 100-client burst we sampled memory
+at 1, 10 and 60 seconds and checked a fresh GET.
+
 ## Rattle since quiet connections need no thread
 
 [#270](https://github.com/davidfowl/wirelab/issues/270) changed [who waits for a quiet connection](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). We measured Rattle and nginx again, 10 rounds in random order. [All 150 trials](quiet.csv) passed. Rattle ran 8 workers in every case.
