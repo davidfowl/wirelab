@@ -55,6 +55,9 @@ pub fn line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize) -> Opti
             used += 1;
             match crate::line_table::step(b, after_cr) {
                 1 if out.len() < cap => out.push(b),
+                // One byte past the limit marks a line that failed only for
+                // its length. See overlong_status.
+                1 => { out.push(b); return None; }
                 2 => after_cr = true,
                 3 => { complete = true; break; }
                 _ => return None,
@@ -63,6 +66,26 @@ pub fn line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize) -> Opti
         reader.consume(used);
         if complete { return Some(true); }
     }
+}
+
+// RFC 9112 §3, spec/START-LINES.md. What a request line over the limit gets,
+// from the bytes before the limit. 414 when a method and a space came first,
+// 501 when the method itself never ended, 400 when the line was already
+// malformed. nginx and Kestrel send 414 for an over-long target too (#133).
+pub fn overlong_status(line: &[u8]) -> &'static str {
+    const BAD: &str = "400 Bad Request";
+    if line.len() != LINE_WIRE - 1 { return BAD; }
+    let line = &line[..LINE_WIRE - 2];
+    let Some(end) = line.iter().position(|&c| !token(c)) else { return "501 Not Implemented"; };
+    if end == 0 || line[end] != b' ' { return BAD; }
+    let mut target = &line[end + 1..];
+    // The limit can fall inside the version of a line that is just too long.
+    if let Some(end) = target.iter().position(|&c| c == b' ') {
+        if !b"HTTP/1.".starts_with(&target[end + 1..]) { return BAD; }
+        target = &target[..end];
+    }
+    if target.is_empty() || target.iter().any(|&c| !(33..=126).contains(&c) || c == b'#') { return BAD; }
+    "414 URI Too Long"
 }
 
 pub fn token(c: u8) -> bool {

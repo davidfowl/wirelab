@@ -22,6 +22,8 @@ sealed partial class Wire(Stream transport, CancellationToken token,
     // survive independently, even if an asynchronous handler is cancelled.
     byte[] input = ArrayPool<byte>.Shared.Rent(Http11.Limits.ReadBufferBytes);
     byte[]? splitLine;
+    // The last line failed only for its length. splitLine holds the bytes before the limit.
+    bool lineOverflow;
     Memory<byte> ReadWindow => input.AsMemory(0, Http11.Limits.ReadBufferBytes);
 
     public void Dispose()
@@ -136,6 +138,7 @@ sealed partial class Wire(Stream transport, CancellationToken token,
                     break;
                 case 2: afterCR = 1; break;
                 case 3: return count == 0 ? default : splitLine!.AsMemory(0, count);
+                case 1: lineOverflow = true; goto default;
                 default: throw new InvalidDataException("Invalid HTTP line");
             }
         }

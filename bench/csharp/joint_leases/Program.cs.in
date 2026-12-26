@@ -1,0 +1,153 @@
+using System.Runtime.InteropServices;
+using Http11;
+
+const int Width = 8;
+const int Limit = 1024;
+const int Capacity = 4 * (1 + Limit);
+int[] order = [1, 0, 2, 5, 7, 6, 4, 3];
+
+Console.WriteLine("wave,step,available,held,rented,returned,successors,small,large");
+try
+{
+    for (int wave = 0; wave < 4; wave++) await Run(wave);
+}
+catch (InvalidDataException error)
+{
+    Console.Error.WriteLine(error.Message);
+    Environment.ExitCode = 2;
+}
+
+async Task Run(int wave)
+{
+    using var watch = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    var budget = new RequestBodyBudget(Capacity);
+    var options = new ServerOptions { BodyBudget = budget, MaxBodyBytes = Limit,
+                                      WriteTimeout = TimeSpan.FromMinutes(1) };
+    using var pool = new Rentals();
+    var streams = new HeldStream[Width];
+    var tasks = new Task[Width];
+    var stops = new CancellationTokenSource[Width];
+    var gates = new TaskCompletionSource[Width];
+    var delayed = new TaskCompletionSource[Width];
+    var checkedBody = new bool[Width];
+    var storage = new byte[Width][];
+    var open = new HashSet<int>();
+    int successors = 0;
+    long expected = 0;
+    bool cancelled = false;
+    static bool Cancel(int i) => i is 1 or 2 or 4 or 7;
+    static int Debit(int i) => i % 2 == 0 ? 1 : Limit;
+
+    for (int index = 0; index < Width; index++)
+    {
+        int i = index;
+        int size = 65528 + (wave < 2 ? (i / 2 + wave) % 2 : wave - 2);
+        byte value = (byte)('A' + i);
+        stops[i] = new();
+        gates[i] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        delayed[i] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stream = streams[i] = new HeldStream(size, true, true, value, i % 2 == 1);
+
+        ValueTask<HttpResponse> Handle(HttpRequest req, CancellationToken token)
+        {
+            if (req.Path == "/next" && req.Method == "GET" && req.Body.IsEmpty)
+            {
+                if (Cancel(i) || !stream.PayloadWrite.IsCompletedSuccessfully)
+                    throw new InvalidDataException("Early successor");
+                Interlocked.Increment(ref successors);
+                return new(HttpResponse.Text("ok"));
+            }
+            if (req.Path != "/first" || req.Method != "POST" || !req.Body.Span.SequenceEqual("x"u8))
+                throw new InvalidDataException("Unexpected upload");
+            return new(HttpResponse.Stream(async (body, _) =>
+            {
+                try
+                {
+                    await body.WriteAsync(size, span => { span.Fill(value); return span.Length; });
+                }
+                finally
+                {
+                    if (Cancel(i))
+                    {
+                        delayed[i].SetResult();
+                        await gates[i].Task.WaitAsync(watch.Token);
+                        if (!req.Body.Span.SequenceEqual("x"u8))
+                            throw new InvalidDataException("Lost retained request byte");
+                        Volatile.Write(ref checkedBody[i], true);
+                    }
+                }
+            }));
+        }
+
+        var task = tasks[i] = HttpServer.ServeConnectionAsync(stream, options, Handle, stops[i].Token);
+        if (await Task.WhenAny(stream.Held, task).WaitAsync(watch.Token) == task)
+            throw new InvalidDataException("Missing held write");
+        if (!MemoryMarshal.TryGetArray(stream.Pending, out var segment) || segment.Array == null ||
+            segment.Offset != 0 || segment.Array.Length != (size == 65528 ? 65536 : 131072))
+            throw new InvalidDataException("Unexpected chunk storage");
+        storage[i] = segment.Array;
+        open.Add(i);
+        pool.CheckHeld(open.Select(j => (storage[j], streams[j].PayloadWrite)));
+    }
+    if (storage.Distinct(ReferenceEqualityComparer.Instance).Count() != Width)
+        throw new InvalidDataException("Aliased payloads");
+
+    async Task Sample(string step)
+    {
+        if (budget.Available != expected)
+            throw new InvalidDataException("Wrong request credit at " + step);
+        pool.CheckHeld(open.Select(i => (storage[i], streams[i].PayloadWrite)));
+        if (open.Any(i => tasks[i].IsCompleted || streams[i].WriteToken.IsCancellationRequested !=
+                         (cancelled && Cancel(i))))
+            throw new InvalidDataException("Unexpected write state");
+        long held = open.Sum(i => (long)storage[i].Length);
+        if (pool.Rented - pool.Returned != held)
+            throw new InvalidDataException("Pool balance differs from live arrays");
+        int small = await Probe.Check(options, 1).WaitAsync(watch.Token);
+        int large = await Probe.Check(options, Limit).WaitAsync(watch.Token);
+        if (small != (expected < 1 ? 503 : 200) || large != (expected < Limit ? 503 : 200)
+            || budget.Available != expected)
+            throw new InvalidDataException("Admission disagrees with budget");
+        Console.WriteLine($"{wave},{step},{budget.Available},{held},{pool.Rented},{pool.Returned},{successors},{small},{large}");
+    }
+
+    await Sample("full");
+    cancelled = true;
+    foreach (int i in order.Where(Cancel)) stops[i].Cancel();
+    await Sample("cancel");
+    foreach (int i in order)
+    {
+        streams[i].Release();
+        if (Cancel(i))
+        {
+            await delayed[i].Task.WaitAsync(watch.Token);
+            try
+            {
+                await tasks[i].WaitAsync(watch.Token);
+                throw new InvalidDataException("Lost cancellation");
+            }
+            catch (OperationCanceledException) when (tasks[i].IsCanceled && !watch.IsCancellationRequested) { }
+        }
+        else
+        {
+            await tasks[i].WaitAsync(watch.Token);
+            expected += Debit(i);
+        }
+        streams[i].Verify(Cancel(i));
+        open.Remove(i);
+        await Sample("write" + i);
+    }
+    pool.CheckReleased();
+    foreach (int i in order.Reverse().Where(Cancel))
+    {
+        gates[i].SetResult();
+        expected += Debit(i);
+        while (budget.Available < expected) await Task.Delay(1, watch.Token);
+        if (!Volatile.Read(ref checkedBody[i])) throw new InvalidDataException("Missing final body check");
+        await Sample("producer" + i);
+    }
+    if (budget.Available != Capacity || successors != 4)
+        throw new InvalidDataException("Incomplete recovery");
+    foreach (var stream in streams) stream.Dispose();
+    foreach (var stop in stops) stop.Dispose();
+}

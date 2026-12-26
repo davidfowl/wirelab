@@ -44,8 +44,11 @@ def build(root, pooled):
     prefix = "" if pooled else "#define UNPOOLED\n"
     (lib / "Http11/Builders.cs").write_text(prefix + (HERE / "Builders.cs.in").read_text())
     site = "        Check();\n        await destination.WriteAsync(bytes, Token);"
+    # Instrument the transport write only. SendAsync has its own pooled builder.
+    method = ("[AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]\n"
+              "    internal async ValueTask WriteAsync(Stream destination, ReadOnlyMemory<byte> bytes)")
     instrument(lib / "HttpResponseBody.cs", [
-        ("typeof(PoolingAsyncValueTaskMethodBuilder)", "typeof(TraceWrite)"),
+        (method, method.replace("PoolingAsyncValueTaskMethodBuilder", "TraceWrite")),
         (site, "        WriteStats.Next(bytes.Length);\n" + site)])
     subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q",
                     f"-p:PathMap={root}=/src"], cwd=app, timeout=240, check=True)

@@ -14,19 +14,15 @@ python -m tests.fuzz.differential --seed 1 --cases 4000
 |---|---|
 | The three servers' replies, byte for byte, after removing `Date`, `Content-Type` and reason phrases | The servers disagree. They share one decision table, so this is a bug in one of them. |
 | The same input whole and in pieces, per server | A server's answer depends on how the bytes arrive. |
-| The first request against h11 and llhttp (through the `httptools` package) | We serve a request that an outside parser refuses, and no listed rule explains it. |
-| The echoed body of `POST /echo` against the body h11 and llhttp read | We and an outside parser disagree on where a body ends. This is how smuggling starts. |
 
 A difference is shrunk before it is printed: bytes are removed while the difference remains.
-
-Each rule under which we serve what an outside parser refuses is written once, in `EXPLAINED` in the file. Today there are four: one empty line before a request, any token as a method, HTTP/1.x above 1.1, and a tab after a field value. Requests that an outside parser takes and we refuse are counted and not sorted by reason.
 
 ## What it found
 
 | Finding | Fix |
 |---|---|
 | C# sent a short text with a 505 and Blood and Rattle sent none | All three send it, as [RFC 9110 §15.6.6](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.6) suggests |
-| All three took `Transfer-Encoding: chunked,`, `,chunked` and an extra empty `Transfer-Encoding:` line. h11 refuses each, and Go and nginx take only one line holding `chunked` | 400 for an empty list element and for a second line ([framing rules](../../spec/FRAMING.md#what-about-values-that-almost-parse)) |
+| All three took `Transfer-Encoding: chunked,`, `,chunked` and an extra empty `Transfer-Encoding:` line. The RFC allows it, and it can disguise a coding | 400 for an empty list element and for a second line ([framing rules](../../spec/FRAMING.md#what-about-values-that-almost-parse)) |
 
 After those fixes, 15,000 inputs from each of seeds 1 and 2 gave no difference.
 
@@ -37,6 +33,6 @@ After those fixes, 15,000 inputs from each of seeds 1 and 2 gave no difference.
 ## What this does not show
 
 - **The altered builds are C# only.** A fault in Blood or Rattle shows as the same kind of difference, but we did not build one.
-- **llhttp is the version inside `httptools`**, not the pinned `comparison/sources` revision. h11 is the installed package.
+- **A mistake all three share is not found.** The servers are compared only with each other. The [RFC tests](../library/rfc9112.py) and the [CVE tests](../library/cve_public.py) hold them to an outside standard.
 - **The grammar is ours.** Inputs it cannot make are not tried. It has no coverage feedback.
 - **Only requests.** Our clients' reading of responses is not fuzzed.
