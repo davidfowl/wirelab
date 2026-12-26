@@ -10,6 +10,8 @@ priv struct Script {
     sent: u64 = 0,
     write_width: u64 = 0,
     write_cut: Option<u64> = .None,
+    // Accept this many bytes, then hold the send result until cancellation.
+    cancel_send: Option<u64> = .None,
     // Report the cut as a kernel timeout, before any deadline of ours.
     host_timeout: bool = false,
     // Reads past this offset finish late, or wait until the task is cancelled.
@@ -79,8 +81,19 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
             s.sent += n
             s.writes.push_bytes(head[0..prefix])
             s.writes.push_bytes(body[0..n-prefix])
+            if s.cancel_send is .Some(stop) && s.sent == stop { s.cancelling = true }
             n
         })
+        if cancelling(state) {
+            let idle = std.sync.WaitFlag.new()
+            while !std.tasks.scope_cancelled() { let _ = idle.wait_cancel(.Some(1000000)) }
+            // Cleanup can read with cancellation masked. Consume this
+            // one-shot hold before returning the accepted byte count.
+            std.sync.Shared.with_mutex<Script, ()>(state, |mut s: Script| {
+                s.cancelling = false
+                s.cancel_send = .None
+            })
+        }
         if count == 0 && timed_out(state) { fail std.sys.io_of(std.os.ETIMEDOUT, "scripted write") }
         count
     }

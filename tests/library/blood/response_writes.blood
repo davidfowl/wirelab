@@ -114,7 +114,7 @@ priv fn write_case(path: str, width: u64, end: WriteEnd, first: std.bytes.Bytes)
     }
 }
 
-priv fn response_writes() needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn response_writes() needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     for path in ["fixed", "buffered", "stream"] {
         let first = std.bytes.Bytes.new()
         first.push_str("HTTP/1.1 200 OK\r\nDate: Thu, 01 Jan 1970 00:00:00 GMT\r\n")
@@ -148,12 +148,13 @@ priv fn response_writes() needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.
         // deadline even though the transport accepted the full segment.
         segment_case(chunked, done-1, false, .LateWrite, first)?
         segment_case(chunked, done, false, .LateWrite, first)?
+        cancel_segment(chunked, first)?
         if chunked { first.push_str("0\r\n\r\n") }
         // One spare tick covers a fixed response but not the zero chunk.
         segment_case(chunked, done+1, true, if chunked { .LateWrite } else { .Success }, first)?
         segment_case(chunked, first.len()+10, true, .Success, first)?
     }
-    std.sys.Stdio.write_out("8 producer deadline schedules passed\n")?
+    std.sys.Stdio.write_out("8 producer deadline and 2 cancellation schedules passed\n")?
 }
 
 @derive(Copy)
@@ -214,4 +215,43 @@ priv fn segment_case(chunked: bool, ms: u64, timely: bool, end: WriteEnd, first:
 priv fn check_segment(s: Script, end: WriteEnd, first: std.bytes.Bytes) {
     assert s.events.committed == 1
     check_writes(s, "segment", end, first)
+}
+
+priv fn serve_cancel_segment(server: wire.ServerProtocol, state: std.sync.Shared<std.sync.Mutex<Script>>, chunked: bool)
+    needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    provide { WindowNet(false, state), ResponseClock(state) } {
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
+        server.serve_connection(move peer, SegmentApp { state, chunked, timely: false }) {
+            record_flush(state, .Success)
+        }?
+    }
+}
+
+// The transport accepted the final bytes before noticing cancellation.
+// A producer that ignores false must not get a successful retry or a tail.
+priv fn cancel_segment(chunked: bool, first: std.bytes.Bytes)
+    needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let data = std.bytes.of_str("GET / HTTP/1.1\r\nHost: test\r\n\r\nGET /next HTTP/1.1\r\nHost: test\r\n\r\n")
+    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width: 1024, cancel_send: .Some(first.len()) })
+    defer std.sync.Shared.release_mutex<Script>(state)
+    let server = wire.ServerProtocol.new(wire.ServerOptions { max_requests: 2 })?
+    scope {
+        let token = std.tasks.scope_token()
+        let serving = fork { serve_cancel_segment(server, state, chunked) ?? () }
+        for _ in 0..5000 {
+            if cancelling(state) { break }
+            std.tasks.sleep(std.time.millis(1)) ?? ()
+        }
+        token.cancel()
+        std.tasks.Task.join_ok(move serving)
+    }
+    std.sync.Shared.with_mutex<Script, ()>(state, |mut s: Script| {
+        check_cancelled_segment(s, first)
+    })
+}
+
+priv fn check_cancelled_segment(s: Script, first: std.bytes.Bytes) {
+    assert s.cancel_send is .None && s.closed && s.events.calls == 1 && s.events.committed == 1 && s.events.flushed == 0
+    assert s.events.outcomes.len() == 1 && s.events.outcomes[0] == .Cancelled
+    assert std.bytes.eq(s.writes.view_of(), first.view_of())
 }
