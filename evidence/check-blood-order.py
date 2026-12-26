@@ -1,8 +1,8 @@
 """Vary build history in fresh workspaces with the same listener callers.
 
 Blood lint follows exports into other workspace members. Include the public
-library checks and the example, which between them call every export, in every
-trial so only build history or copy order changes.
+library checks, the example and the endpoint benchmark, which between them call
+every export, in every trial so only build history or copy order changes.
 Keep reporting each binary separately, even when its hash differs.
 """
 from pathlib import Path
@@ -13,7 +13,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = "src/blood"
-CALLERS = ("tests/library/blood", "examples/blood")
+CALLERS = ("tests/library/blood", "examples/blood", "bench/representations/endpoints/blood")
 MEMBERS = (LIBRARY, *CALLERS)
 TRIALS = {
     "plain": (),

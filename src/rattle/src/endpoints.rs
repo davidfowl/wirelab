@@ -94,7 +94,7 @@ impl Endpoints {
         let index = self.lookup(method, path).err().ok_or_else(invalid)?;
         self.entries.insert(index, Endpoint {
             method: method.to_owned(), path: path.to_owned(), names: HeaderNames::new(names)?,
-            limit, slots: concurrent.map(AtomicUsize::new), action,
+            limit, slots: concurrent.map(|count| AtomicUsize::new(count)), action,
         });
         Ok(self)
     }

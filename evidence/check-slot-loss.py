@@ -208,7 +208,7 @@ with tempfile.TemporaryDirectory() as tmp:
     app = work / "src/csharp/ServerApplication.cs"
     anchor = "var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!,\n"
     injected = ('if (head.Path.StartsWith("/fail/", StringComparison.Ordinal))\n'
-                '            throw new InvalidOperationException($"{head.Path}:{_budget.Available}");\n'
+                '            throw new InvalidOperationException($"{head.Path}:{Budget.Available}");\n'
                 '        ' + anchor)
     app.write_text(replace(app.read_text(), anchor, injected))
     build(work)
