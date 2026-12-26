@@ -58,6 +58,7 @@ rattle_binary(
     srcs = [
         "checks/handler.rs",
         "checks/body_budget.rs",
+        "checks/client_pool.rs",
         "checks/duplex.rs",
         "checks/eof.rs",
         "checks/handoff.rs",
