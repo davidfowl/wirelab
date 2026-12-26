@@ -44,7 +44,7 @@ def block(candidate, controls, cases):
     return wins
 
 
-def replay(path):
+def replay(path, *, compare=block):
     rows = list(map(json.loads, path.read_text().splitlines()))
     check(rows)
     groups = defaultdict(list)
@@ -57,7 +57,7 @@ def replay(path):
             trio = group[i:i + 3]
             (row, times), = ((r, ts) for r, ts in trio if r["arm"] == "first")
             controls = [ts for r, ts in trio if r["arm"] == "async"]
-            blocks.append(block(zip(times, row["handoff"], strict=True), controls, cases))
+            blocks.append(compare(zip(times, row["handoff"], strict=True), controls, cases))
         results[key] = tuple(map(sum, zip(*blocks, strict=True)))
     args = [",".join(map(str, values)) for values, _ in cases]
     output = subprocess.check_output(["lean", "-DwarningAsError=true", "--run",

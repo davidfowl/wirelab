@@ -137,3 +137,65 @@ win was block four of the repeat with a separate reader. In a separate
 arithmetic control, also shortening session-to-receipt time by up to
 20 µs raised the count from one to three. This last control changes
 the fixed-cost assumption and has no measured implementation.
+
+## Would reaching the first write sooner help?
+
+Keep the launch ownership rule and the two-control comparison above.
+Start from the same 25 measured launches in each candidate process.
+Hold acceptance, client receive entry and every duration outside the
+selected interval fixed. Recompute the receipt median after each
+change. Shortening a stage cannot move a checked reply before the
+reader entered receive. Equality at the spread boundary still loses.
+
+Split session entry to first write at the front handler entry. Compare
+removing each interval alone, capping their sum at the faster control
+process median, removing both, and removing everything from acceptance
+to first write. The last two are upper bounds under the fixed-cost
+assumption. A real server still has to read the request, run its
+handler and frame the reply. No simulation changes the recorded last
+handler, CPU, allocation or tail results.
+
+[Write replay](write.py) uses the front socket's own timestamps.
+[variants.py](../../../variants.py) records session just before
+`RunAsync` and write immediately before the combined head and body
+`WriteAsync`. The [test handler](../../../Listener.cs.in) records
+front entry. [The reader](../../../placement.py) timestamps receipt
+of the complete checked reply. A write continuation can run after
+receipt. Never use its timestamp as a lower bound on receipt.
+
+Each cell counts wins out of 12 blocks across the original series and
+the repeat. The two cap columns limit each launch to the faster of its
+two shipping process medians for that same interval. Leave faster launches
+alone. A zero interval removes its whole measured duration.
+
+| GETs | Reader | Observed | Zero session to handler | Zero handler to write | Cap session to write | Zero session to write | Cap accept to write | Zero accept to write |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Shared | 1 | 3 | 1 | 1 | 4 | 5 | 5 |
+| 1 | Separate | 2 | 5 | 4 | 5 | 5 | 6 | 7 |
+| 128 | Shared | 3 | 3 | 3 | 3 | 3 | 4 | 4 |
+| 128 | Separate | 0 | 1 | 1 | 1 | 1 | 2 | 7 |
+
+**Keep the shipping gate.** With a full queue the candidate took
+longer from accept to write in all 24 blocks beyond the control spread.
+Even removing everything from session to write changed only one receipt
+decision. Capping the whole accept-to-write interval added three wins,
+all in the repeat. The two separate-reader wins were blocks 1 and 4.
+In block 1 the adjusted median dropped from 336,762 to 235,312 ns against
+a strict cutoff of 267,201 ns. There was no such win in the first series.
+
+Reviewer independent_wave sorted the raw rows independently at
+[76297fc1](https://github.com/davidfowl/wirelab/commit/76297fc1)
+and matched all 48 blocks. These are the original b14a6d11 listener
+timings. The measurement sites still match the source at 76297fc1.
+There was no live measurement of this newer revision.
+
+Run `python -B -m "$p.write"` and `python -B -m unittest "$p.test_write"`.
+[Cost.session](Cost.lean) verifies each per-launch bound, including
+the cap as a maximum permitted saving. The [follower model](../model/)
+checks publication and stop ordering only. A synthetic 13th launch
+changes the strict median verdict by entering receive one nanosecond
+earlier. Moving the write continuation alone leaves the decision
+unchanged. The next live comparison should time the interval after
+write start through checked receipt and separately record when the
+reader was runnable. The current records cannot assign this interval
+to the server or predict a different schedule.
