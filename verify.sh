@@ -55,6 +55,8 @@ python -u bench/rollout/overlap/model/check.py
 python -m unittest bench.rollout.overlap.test_replay
 python -m unittest bench.rollout.rattle.test_accounting bench.rollout.receipts.test_replay
 python -u tests/server/shutdown/handover/model/check.py
+python -u tests/server/shutdown/handover/blood/model/check.py
+python -u -m tests.server.shutdown.handover.blood.replay
 python -m unittest bench.rollout.first_request.test_history bench.rollout.first_request.test_replay
 python -u bench/rollout/first_request/model/check.py
 lean -DwarningAsError=true bench/rollout/receipts/model/Receipts.lean
@@ -206,6 +208,8 @@ if [[ ${1:-native} == native ]]; then
   python -m tests.server.shutdown.reader_clock.reports.build
   dotnet run --project tests/server/shutdown/handover -c Release
   python -u -m tests.server.shutdown.handover.process
+  (cd tests/server/shutdown/handover/blood && mkdir -p bin && blood check && blood lint && blood build -o bin/host)
+  python -u -m tests.server.shutdown.handover.blood.run tests/server/shutdown/handover/blood/bin/host
   python -u -m tests.server.shutdown.slot_start.run Start
   python -u -m tests.server.shutdown.slot_start.run Live
   python -u -m tests.server.shutdown.slot_start.run Join

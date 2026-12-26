@@ -5,6 +5,9 @@ pub struct Shutdown {
     priv once: std.sync.Semaphore,
     priv failed: std.sync.WaitFlag,
     priv bound: std.sync.WaitFlag,
+    priv preparation_ms: Option<u64>,
+    priv retire: std.sync.WaitFlag,
+    priv prepared: std.sync.WaitFlag,
     priv requested: std.sync.WaitFlag,
     priv draining: std.sync.WaitFlag,
     priv expired: std.sync.WaitFlag,
@@ -12,7 +15,18 @@ pub struct Shutdown {
 }
 
 pub fn Shutdown.new() -> Shutdown {
+    shutdown_control(.None)
+}
+
+/// For a borrowed listener. The preparation interval precedes ordinary grace.
+/// Setup rejects zero and values above the server timeout limit.
+pub fn Shutdown.with_preparation(ms: u64) -> Shutdown {
+    shutdown_control(.Some(ms))
+}
+
+priv fn shutdown_control(preparation_ms: Option<u64>) -> Shutdown {
     Shutdown {
+        preparation_ms, retire: std.sync.WaitFlag.new(), prepared: std.sync.WaitFlag.new(),
         once: std.sync.Semaphore.new(1),
         failed: std.sync.WaitFlag.new(), bound: std.sync.WaitFlag.new(), requested: std.sync.WaitFlag.new(),
         draining: std.sync.WaitFlag.new(), expired: std.sync.WaitFlag.new(),
@@ -20,7 +34,22 @@ pub fn Shutdown.new() -> Shutdown {
     }
 }
 
-pub fn Shutdown.stop(control: view Shutdown) { control.requested.notify_all() }
+/// Stop accepting. With Shutdown.new this is an ordinary stop.
+pub fn Shutdown.prepare(control: view Shutdown) {
+    if control.preparation_ms is .None { control.stop() }
+    else { control.retire.notify_all() }
+}
+
+/// True confirms descriptor handback on an opted-in listener. An explicit
+/// stop can also hand it back. It does not promise an open admission window.
+pub fn Shutdown.wait_prepared(control: view Shutdown) -> bool {
+    control.preparation_ms is .Some(_) && control.prepared.wait_cancel(.None) && !control.failed.is_set()
+}
+
+pub fn Shutdown.stop(control: view Shutdown) {
+    control.requested.notify_all()
+    control.retire.notify_all()
+}
 pub fn Shutdown.is_stopping(control: view Shutdown) -> bool { control.requested.is_set() }
 pub fn Shutdown.is_cancelled(control: view Shutdown) -> bool { control.expired.is_set() }
 pub fn Shutdown.wait_bound(control: view Shutdown) -> bool { control.bound.wait_cancel(.None) && !control.failed.is_set() }
@@ -34,6 +63,9 @@ pub enum ShutdownResult { Drained, TimedOut }
 // No descriptor numbers survive a close.
 priv struct HeadWait {
     stopping: std.sync.WaitFlag,
+    // #275. A partial head and an accept can use the same worker at
+    // different times. Preparation must wake only the accept poller.
+    accepting: std.sync.Mutex<Option<std.sys.Waker>>,
     wake: std.sync.Mutex<Option<std.sys.Waker>>,
     // Wakes this worker's wait for a request. See idle.blood.
     idle: std.sync.Mutex<Option<std.sys.Waker>>,
@@ -51,8 +83,12 @@ priv fn clear_wait(slot: view HeadWait) {
 }
 
 priv fn arm_wait(slot: view HeadWait, mut poll: std.sys.Poller) fails { std.sys.IoError } {
+    arm_poller(slot.wake, mut poll)?
+}
+
+priv fn arm_poller(target: view std.sync.Mutex<Option<std.sys.Waker>>, mut poll: std.sys.Poller) fails { std.sys.IoError } {
     let handle = poll.waker(std.sys.WAKE_TOKEN)?
-    slot.wake.with { w =>
+    target.with { w =>
         let previous = std.mem.replace(mut w, .Some(handle.share()))
         if move previous is .Some(old) { old.release() }
     }
@@ -79,14 +115,16 @@ priv struct Acceptor {
     probed: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
 }
 
-priv fn next_peer(listener: Acceptor, slot: view HeadWait) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+priv fn next_peer(listener: Acceptor, slot: view HeadWait, retire: view std.sync.WaitFlag) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
     let poll = std.sys.Poll.open()?
     defer { let _ = try std.sys.Poll.close(mut poll) }
-    arm_wait(slot, mut poll)?
-    defer { clear_wait(slot) }
+    // Install before checking the shared descriptor. A handback between
+    // WouldBlock and Poll.wait either sets retire or leaves a pending wake.
+    arm_poller(slot.accepting, mut poll)?
+    defer { release_wake(slot.accepting.with { w => std.mem.replace(mut w, .None) }) }
     let registered = false
     let events: Vec<std.sys.PollEvent> = []
-    while !slot.stopping.is_set() && !std.tasks.scope_cancelled() {
+    while !retire.is_set() && !std.tasks.scope_cancelled() {
         let result = listener.socket.with { current =>
             try accept_ready(current, mut poll, mut registered)
         }
@@ -94,7 +132,7 @@ priv fn next_peer(listener: Acceptor, slot: view HeadWait) -> Option<std.os.Fd> 
             .Ok(accepted) => if move accepted is .Some(peer) { return .Some(move peer) },
             .Err(error) => fail error,
         }
-        if slot.stopping.is_set() { break }
+        if retire.is_set() { break }
         let _ = std.sys.Poll.wait(mut poll, mut events, .None)?
     }
     .None
@@ -114,10 +152,10 @@ priv fn controlled_workers<H: ?Discard + Handler + std.Shareable>(listener: Acce
     }
     let slots = listener.slots.view_linear()
     let slot: view HeadWait = slots[index]
-    while !control.is_stopping() && !std.tasks.scope_cancelled() {
-        let accepted = next_peer(listener, slot) catch {
+    while !control.retire.is_set() && !std.tasks.scope_cancelled() {
+        let accepted = next_peer(listener, slot, control.retire) catch {
             std.sys.IoError { .. } => {
-                let _ = control.requested.wait_cancel(.Some(options.accept_retry_ms * 1000000))
+                let _ = control.retire.wait_cancel(.Some(options.accept_retry_ms * 1000000))
                 continue
             }
         }
@@ -147,9 +185,17 @@ priv fn controlled_workers<H: ?Discard + Handler + std.Shareable>(listener: Acce
     }
 }
 
-priv fn Acceptor.close(listener: Acceptor) needs { std.sys.Net } {
+priv fn Acceptor.retire(listener: Acceptor) needs { std.sys.Net } {
     let current = listener.socket.with { fd => std.mem.replace(mut fd, .None) }
     if move current is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+    let slots = listener.slots.view_linear()
+    for i in 0..slots.len {
+        let slot: view HeadWait = slots[i]
+        slot.accepting.with { w => if w is .Some(handle) { handle.wake() } }
+    }
+}
+
+priv fn Acceptor.interrupt_heads(listener: Acceptor) {
     let slots = listener.slots.view_linear()
     for i in 0..slots.len {
         let slot: view HeadWait = slots[i]
@@ -166,7 +212,8 @@ priv fn Acceptor.release(move listener: Acceptor) needs { std.sys.Net } {
     let _ = std.sync.Mutex.into_inner(move listener.addresses)
     if move socket is .Some(fd) { std.sys.Net.close(move fd) ?? () }
     listener.slots.drain_with { move slot =>
-        let HeadWait { stopping: _, wake, idle } = move slot
+        let HeadWait { stopping: _, accepting, wake, idle } = move slot
+        release_wake(std.sync.Mutex.into_inner(move accepting))
         release_wake(std.sync.Mutex.into_inner(move wake))
         release_wake(std.sync.Mutex.into_inner(move idle))
     }
@@ -219,7 +266,12 @@ priv fn Acceptor.new(move fd: std.os.Fd, options: ServerOptions) -> Acceptor {
     let addresses = std.sync.Mutex.new(Vec.filled<Option<AddressKey>>(count, .None))
     let slots = Vec.new_linear<HeadWait>()
     for _ in 0..workers.to_u64() {
-        slots.push_linear(HeadWait { stopping: std.sync.WaitFlag.new(), wake: std.sync.Mutex.new<Option<std.sys.Waker>>(.None), idle: std.sync.Mutex.new<Option<std.sys.Waker>>(.None) })
+        slots.push_linear(HeadWait {
+            stopping: std.sync.WaitFlag.new(),
+            accepting: std.sync.Mutex.new<Option<std.sys.Waker>>(.None),
+            wake: std.sync.Mutex.new<Option<std.sys.Waker>>(.None),
+            idle: std.sync.Mutex.new<Option<std.sys.Waker>>(.None),
+        })
     }
     Acceptor {
         addresses: move addresses,
@@ -258,7 +310,16 @@ pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler 
         if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
         fail std.sys.io_of(std.os.EINVAL, "")
     }
-    errdefer { control.failed.notify_all(); control.bound.notify_all(); control.draining.notify_all() }
+    errdefer {
+        control.failed.notify_all()
+        control.bound.notify_all()
+        control.prepared.notify_all()
+        control.draining.notify_all()
+    }
+    if control.preparation_ms is .Some(ms) && (ms == 0 || ms > MAX_TIMEOUT_MS || inherited is .None) {
+        if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+        fail std.sys.io_of(std.os.EINVAL, "")
+    }
     let listener = prepare_listener(move inherited, options, budget.capacity, grace_ms)?
     defer { listener.release() }
     scope {
@@ -266,11 +327,28 @@ pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler 
         let serving = fork {
             controlled_workers(listener, options, app, control, budget.free, 0, options.workers.to_u64())
             control.done.notify_all()
+            // No worker remains to admit another request. Let preparation
+            // finish early even if the supervisor never sends stop.
+            control.stop()
         }
         control.bound.notify_all()
-        let _ = control.requested.wait_cancel(.None)
+        let _ = control.retire.wait_cancel(.None)
+        // #275. Preparation owns a single interval, including descriptor
+        // handback. Repeated requests cannot restart either clock.
+        if control.preparation_ms is .Some(ms) && !control.is_stopping() {
+            let end = deadline(ms)
+            listener.retire()
+            control.prepared.notify_all()
+            let now = std.sys.Clock.now()
+            if now < end { let _ = control.requested.wait_cancel(.Some(end - now)) }
+            control.stop()
+        }
         let until = deadline(grace_ms)
-        listener.close()
+        if !control.prepared.is_set() {
+            listener.retire()
+            control.prepared.notify_all()
+        }
+        listener.interrupt_heads()
         control.draining.notify_all()
         let now = std.sys.Clock.now()
         if !control.done.is_set() && (now >= until || !control.done.wait_cancel(.Some(until - now))) {
