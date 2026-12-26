@@ -71,6 +71,19 @@ assumes those tokens reached the scanner. It cannot establish which field
 lines the reader accepts. The comparison fixtures do not exercise the public
 C# or Blood listeners.
 
+At [577bcd8](https://github.com/davidfowl/wirelab/commit/577bcd8),
+reviewer `root` on `wirelab-callback-outcomes` reproduced the old
+split-field mismatch and [reported full interop passing](https://github.com/davidfowl/wirelab/issues/139)
+with the changed expectation. The reviewer rebuilt Kestrel and Blood
+and checked 60 source hashes and the verdict bytes for a cached native
+Rattle executable. No production parser changed.
+
+Flipping one expected 400 or 501 at a time in synthetic replies failed
+all nine cells above. A peer waiting for the final chunk and sending a
+nonempty error body still passed. This test sends the entire request up
+front. The separate [transfer checks](../tests/framing/transfer_checks.py)
+withhold the body on direct servers.
+
 After building, run `RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.framing.coding_checks`
 for native Rattle. The [older compatibility run](coding-close.log) predates
 the single-field policy. [Dialect tests](../src/rattle/compat_tests.rs) exercise response
