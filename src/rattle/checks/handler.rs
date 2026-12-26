@@ -182,7 +182,7 @@ fn main() -> std::io::Result<()> {
     }
     if port == "--pipeline-pressure" { return pipeline::pressure(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--reuse" { return pipeline::reuse(&args.next().unwrap(), &args.next().unwrap()); }
-    if port == "--hold" { return pipeline::hold(&args.next().unwrap(), &args.next().unwrap()); }
+    if port == "--hold" { return pipeline::hold(&args.next().unwrap(), &args.next().unwrap(), &args.next().unwrap()); }
     if port == "--pool" { return client_pool::run(&args.next().unwrap(), args.collect()); }
     if port == "--fields" { return pipeline::fields(&args.next().unwrap()); }
     if port == "--close" { return pipeline::close(&args.next().unwrap(), &args.next().unwrap()); }

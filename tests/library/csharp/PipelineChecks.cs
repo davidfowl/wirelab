@@ -113,6 +113,7 @@ static class PipelineChecks
         foreach (var bad in new[] { With("X-A", "a\r\nb"), With("X-A", "a\rb"), With("X-A", "a\nb"), With("X-A", "a\r\n b"), With("X-A", "a\0b"),
             With("X A", "1"), With("X-A\r\n", "1"), With("", "1"), With("Transfer-Encoding", "1"), With("Content-Length", "1"),
             With("TE", "chunked"), With("Connection", "x"), With("Host", "other.test"), With("Expect", "100-continue"),
+            With("Upgrade", "x"), With("Trailer", "x"), With("Keep-Alive", "x"), With("Proxy-Connection", "x"),
             new("HEAD", "/1") { Body = "ok"u8.ToArray() }, new("GET", $"127.0.0.1:{port}") })
         {
             try { await client.SendAsync(bad); }
@@ -124,11 +125,11 @@ static class PipelineChecks
     }
 
     // One exchange, then keep the client alive and never dispose it. Only the library can close.
-    public static async Task Hold(int port, string kind)
+    public static async Task Hold(int port, string kind, int limitMs)
     {
         var socket = new TcpClient();
         await socket.ConnectAsync("127.0.0.1", port);
-        var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}", new() { ExchangeTimeout = TimeSpan.FromSeconds(1) });
+        var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{port}", new() { ExchangeTimeout = TimeSpan.FromMilliseconds(limitMs) });
         try
         {
             if (kind == "pipeline") await client.PipelineAsync([new("GET", "/1")], (_, _) => default);
@@ -136,6 +137,12 @@ static class PipelineChecks
         }
         catch (Exception e) when (e is System.IO.IOException or System.IO.InvalidDataException or OperationCanceledException or TimeoutException) { }
         Console.WriteLine(client.CanSend ? "ready" : "closed");
+        if (kind == "again")
+        {
+            Console.ReadLine();
+            try { Console.WriteLine((await client.SendAsync(new("GET", "/2"))).StatusCode); }
+            catch (IOException) { Console.WriteLine("refused"); }
+        }
         await Task.Delay(TimeSpan.FromSeconds(30));
         GC.KeepAlive(client);
         GC.KeepAlive(socket);

@@ -36,8 +36,9 @@ RUN_BY = {"tests/server/upgrade/Loopback.cs": "dotnet run --project tests/server
           "tests/framing/authority.py": "tests.direct_checks", "tests/direct_checks.py": "tests.direct_checks"}
 WORD = re.compile(r"\b(MUST NOT|MUST|SHOULD NOT|SHOULD|NOT RECOMMENDED|RECOMMENDED|REQUIRED|SHALL NOT|SHALL|MAY|OPTIONAL)\b")
 LINK = re.compile(r"\[((?:\\.|[^\]\\])+)\]\(([^)\s]+)\)")
-# The roles our clients play. A client over TLS is the proxy's business.
-OURS = re.compile(r"(Client|User agent|Recipient of a response|Sender of a request)(?! over TLS)")
+# The roles that neither our servers nor our clients play. TLS is the business of a proxy.
+OTHERS = re.compile(r"(Proxy or other intermediary|Tunnel intermediary|Cache|TLS server|Client over TLS|Application"
+                    r"|Author of a coding or field definition)\b")
 # A sentence that names any sender or recipient binds a client too, so it needs a client row.
 # So does one that names a client, and one that never says who is bound.
 SHARED = re.compile(r"\b(?:senders?|recipients?|implementations?)\b|server or client|client or server|SHOULD be treated as an error"
@@ -61,7 +62,11 @@ SERVER_ONLY = {
     'a request for an "https" resource MUST be rejected': "only a server rejects a request",
 }
 # The functions of the client tests that check something. The others are helpers, and no evidence.
-CHECKING = set("bad_fields() check() invalid() later() together() boundary_cases() cases() observe() request() schedules() status_cases()".split())
+CHECKING = {f"tests/library/{name}" for name in (
+    "client_shared.py bad_fields()", "client_close.py check()", "client_framing.py check()", "client_reuse.py later()",
+    "client_reuse.py together()", "clients.py invalid()")} | {f"conformance/{name}" for name in (
+    "download.py schedules()", "forward.py cases()", "handoff.py boundary_cases()", "handoff.py request()", "handoff.py status_cases()",
+    "pipeline.py observe()", "pipeline.py schedules()", "source.py observe()", "tunnel.py cases()")}
 # A MUST or SHOULD can be listed as a rule that never applies only if it is one of these.
 NEVER = ("authority component is missing or undefined", "applied to a request's content", "a sender of TE MUST also send",
          "A server that does not support persistent connections", "A client that does not support persistent connections",
@@ -166,7 +171,7 @@ def check(text, verify, coverage):
             assert words and row.level == ", ".join(words), f"level {row.level!r}, the sentence has {words}"
             if row.table not in ("server", "client"):
                 assert row.rest[0], "no role" if row.table == "role" else "no answer"
-                assert row.table != "role" or not OURS.match(row.rest[0]), "a client rule with no answer of ours"
+                assert row.table != "role" or OTHERS.match(row.rest[0]), "a role that may be ours"
                 assert row.table != "permission" or set(words) <= {"MAY", "OPTIONAL"} or sum(part in plain(row.sentence) for part in NEVER) == 1, \
                     "a MUST or SHOULD that is not on the list of rules that never apply"
                 evidence(row.rest[0], verify)
@@ -176,7 +181,7 @@ def check(text, verify, coverage):
             assert answer, "no answer"
             assert kind in KINDS, f"held by {kind!r}"
             tests, others, documents, issues = evidence(cell, verify, SERVERS if row.table == "server" else CLIENTS)
-            helpers = [label for _, label in tests if row.table == "client" and label.endswith("()") and label not in CHECKING]
+            helpers = [label for path, label in tests if row.table == "client" and label.endswith("()") and f"{path} {label}" not in CHECKING]
             assert not helpers, f"{helpers} only help a test"
             specs = [path for path in documents if path.startswith("spec/") or path == "evidence/LINES.md"]
             if kind == "public":
@@ -187,6 +192,7 @@ def check(text, verify, coverage):
                 assert not tests, "a public test in a row held only by a fixture"
             elif kind == "exception":
                 assert specs, "an exception with no spec file"
+                assert tests or row.table == "server", "a client exception with no public test of what we chose"
             else:
                 assert issues, "a gap with no issue"
             counts[kind if row.table == "server" else "client " + kind] += 1
@@ -281,10 +287,11 @@ def controls(text, verify, coverage):
     twin = next(line for line in lines[lines.index("## Requirements on a client\n"):] if "A recipient MUST parse an HTTP message" in line)
     refuse("a shared rule with no client row", text.replace(twin, ""))
     refuse("a client row moved to the other roles", text.replace(client, "").replace(
-        "## Permissions and rules", re.sub(r" \| [^|]* \| public \| .* \|$", " | Client |", client.rstrip("\n")) + "\n\n## Permissions and rules"))
+        "## Permissions and rules", re.sub(r" \| [^|]* \| public \| .* \|$", " | A client |", client.rstrip("\n")) + "\n\n## Permissions and rules"))
     refuse("a client MUST that never applies", text.replace(client, "").replace(
         never, never + re.sub(r" \| [^|]* \| public \| .* \|$", " | Never applies. |", client.rstrip("\n")) + "\n"))
-    for wrong in ("[paths](../tests/library/client_rules.py)", "[main()](../tests/library/client_rules.py)", "[receive()](../conformance/source.py)"):
+    for wrong in ("[paths](../tests/library/client_rules.py)", "[main()](../tests/library/client_rules.py)", "[receive()](../conformance/source.py)",
+                  "[request()](../tests/library/client_reuse.py)"):
         refuse(f"a client row held by {wrong[:9]}", text.replace(client, re.sub(r"\| public \| .* \|$", f"| public | {wrong} |", client.rstrip("\n")) + "\n"))
     refuse("a leftover merge conflict", "<" * 7 + " HEAD\n" + text)
     refuse("a wrong client count", re.sub(r"\| Client: filed gaps \| (\d+) \|", lambda m: f"| Client: filed gaps | {int(m[1]) + 1} |", text))

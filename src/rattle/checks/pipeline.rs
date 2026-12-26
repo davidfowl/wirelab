@@ -54,13 +54,20 @@ pub fn reuse(port: &str, kind: &str) -> io::Result<()> {
 }
 
 // One exchange, then keep the client alive and never drop it. Only the library can close.
-pub fn hold(port: &str, kind: &str) -> io::Result<()> {
+pub fn hold(port: &str, kind: &str, limit: &str) -> io::Result<()> {
     let authority = format!("127.0.0.1:{port}");
-    let options = ClientOptions { read_timeout: Duration::from_secs(1), ..ClientOptions::default() };
+    let options = ClientOptions { read_timeout: Duration::from_millis(limit.parse().unwrap()), ..ClientOptions::default() };
     let mut client = ClientConnection::new(TcpStream::connect(&authority)?, &authority, options)?;
     let request = ClientRequest::new("GET", "/1");
     let _ = if kind == "pipeline" { client.pipeline(&[request], |_| Ok(())) } else { client.send(&request).map(|_| ()) };
     println!("{}", if client.can_send() { "ready" } else { "closed" });
+    if kind == "again" {
+        io::stdin().lock().read_line(&mut String::new())?;
+        match client.send(&ClientRequest::new("GET", "/2")) {
+            Ok(reply) => println!("{}", reply.status),
+            Err(_) => println!("refused"),
+        }
+    }
     std::thread::sleep(Duration::from_secs(30));
     drop(client);
     Ok(())
@@ -78,7 +85,7 @@ pub fn fields(port: &str) -> io::Result<()> {
     for value in ["a\r\nb", "a\rb", "a\nb", "a\r\n b", "a\0b"] {
         assert!(client.send(&with("X-A", value.as_bytes())).is_err() && client.can_send());
     }
-    for name in ["X A", "X-A\r\n", "", "Transfer-Encoding", "Content-Length", "TE", "Connection", "Host", "Expect"] {
+    for name in ["X A", "X-A\r\n", "", "Transfer-Encoding", "Content-Length", "TE", "Connection", "Host", "Expect", "Upgrade", "Trailer", "Keep-Alive", "Proxy-Connection"] {
         assert!(client.send(&with(name, b"1")).is_err() && client.can_send());
     }
     let mut head = ClientRequest::new("HEAD", "/1");

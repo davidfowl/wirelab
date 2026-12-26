@@ -62,7 +62,9 @@ CASES = [
     good("empty elements in the Connection of a reply", Exchange("GET", "/1", reply=STATUS + b"Connection: , ,x,,CLOSE ,\r\n" + SIZED + b"\r\nok"),
          out=b"200 2\nok"),
     *refused("a framing field in the trailers of a reply", *(STATUS + CODED + b"\r\n2\r\nok\r\n0\r\n" + line + b"\r\n"
-                                                             for line in (CODED, SIZED, b"Host: other.test\r\n"))),
+                                                             for line in (CODED, SIZED, b"Host: other.test\r\n", b"Authorization: x\r\n", b"Content-Type: x/y\r\n"))),
+    *refused("a coding we do not know in a reply", *(STATUS + b"Transfer-Encoding: " + coding + b"\r\n\r\n2\r\nok\r\n0\r\n\r\n"
+                                                      for coding in (b"gzip, chunked", b"gzip"))),
     # What the client writes.
     good("a request line of 8192 bytes", Exchange("GET", "/" + "a" * 8178), Exchange("GET", "/"), out=b"200 2\nok200 2\nok"),
     good("a field name twice in a request", Exchange("GET", "/1", TEST), Exchange("GET", "/2", TEST, reply=NONE),
@@ -71,7 +73,7 @@ CASES = [
 
 
 def bad_fields(command):
-    """The caller gives 14 fields it may not set, a HEAD with content and a GET for host and port.
+    """The caller gives 18 fields it may not set, a HEAD with content and a GET for host and port.
     Only the sound request after them reaches the wire, and then a POST with no content."""
     with socket.create_server(("127.0.0.1", 0)) as listener:
         listener.settimeout(TIMEOUT)
@@ -107,7 +109,7 @@ def main():
         except (AssertionError, OSError, subprocess.SubprocessError) as error:
             found.append(str(error))
         failed |= bool(found)
-        print(name, *found, sep="\n  ") if found else print(name, len(CASES), "shared cases passed, whole and bytewise, and 16 bad requests refused", flush=True)
+        print(name, *found, sep="\n  ") if found else print(name, len(CASES), "shared cases passed, whole and bytewise, and 20 bad requests refused", flush=True)
     raise SystemExit(failed)
 
 

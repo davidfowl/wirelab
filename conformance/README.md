@@ -692,9 +692,11 @@ Each of **seven schedules** starts by reading the head and verifying 65,536 requ
 | stop | A 103 and a 413 head arrive. The origin withholds `full` until it sees FIN. | Stop the upload on the error head, receive the four bytes and retire the connection. |
 | short | The origin waits for FIN, sends only `ful` and closes its write side. | Report failure without publishing a partial response. |
 | hint | After 103 the origin reads the remaining upload and sends 200. | Finish the upload and allow reuse. |
+| redirect | A 303 head and a chunk arrive, then as in early-ok. | As in early-ok. |
+| unavailable | A 503 head arrives. The origin withholds `full` until it sees FIN. | As in stop, without a 103. |
 | early-ok | A 200 head and a chunk arrive before the origin finishes reading. It withholds the final chunk until the upload completes. | Finish both messages and allow reuse. |
 
-The observer requests an 8 KiB receive buffer. For the two FIN checks it reads at most 8 KiB per millisecond and requires a strict prefix. This gives the reader a chance to run before the origin drains the upload. Exact queued byte counts depend on scheduling and OS buffers. A host that can queue the entire upload cannot demonstrate this precondition. The stalled case avoids a race with the origin draining the body. Also test a deterministic suspended writer, including cancellation and a write failure after a successful response. Verify that every send waits for the last use of caller memory.
+The observer requests an 8 KiB receive buffer. For the three FIN checks it reads at most 8 KiB per millisecond and requires a strict prefix. This gives the reader a chance to run before the origin drains the upload. Exact queued byte counts depend on scheduling and OS buffers. A host that can queue the entire upload cannot demonstrate this precondition. The stalled case avoids a race with the origin draining the body. Also test a deterministic suspended writer, including cancellation and a write failure after a successful response. Verify that every send waits for the last use of caller memory.
 
 ### Waiting for 100 Continue
 
