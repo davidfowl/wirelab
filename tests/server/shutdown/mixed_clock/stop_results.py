@@ -59,15 +59,24 @@ def failed(row, error):
     n = observation["writer"]
     require(n == max(map(int, reads)) and observation["grace_ms"] == 1000, "wrong failed writer")
     read = reads[str(n)]
+    # The portable stopwatch starts before our send marker. Its EOF is
+    # sampled after Progress sees EOF and rounded to tenths of a millisecond.
+    observed = observation["eof_ms"]
+    require((read["eof"] - row["start"]) / 1e6 <= observed + 0.051, "portable EOF before read")
     size = read["bytes"]
     require(size == observation["received_bytes"] and 0 < size <= BODY, "wrong prefix")
     if size < BODY:
+        require(0 <= observation["draining_ms"] <= observation["resume_ms"] <= observed,
+                "portable reader order")
         require(error == f"graceful write length expected {BODY}, got {size}", "wrong short verdict")
         ordered(row["start"] + SECOND, read["eof"])
         return f"partial {n}"
     require(error == f"host control expected b'written {n}', got b'{names[n-1]}'"
             and names[n-1] != f"written {n}", "wrong mismatch")
     require([line for line, _ in observation["reports"]] == list(names[n-1:]), "wrong report tail")
+    for (_, ms), t in zip(observation["reports"], times[n-1:], strict=True):
+        require(observed <= ms and (t - row["start"]) / 1e6 <= ms + 0.051, "portable report order")
+        observed = ms
     return f"order {n}"
 
 

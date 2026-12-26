@@ -60,6 +60,16 @@ class StopResults(TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, reason):
                 audit(rows, False)
 
+    def test_portable_time_cannot_precede_eof(self):
+        rows = load(False)
+        rows[10]["observation"]["eof_ms"] = 0
+        with self.assertRaisesRegex(ValueError, "portable EOF before read"):
+            audit(rows, False)
+        row = archive("third_check.jsonl")[0]
+        row["observation"]["reports"][0][1] = 0
+        with self.assertRaisesRegex(ValueError, "portable report order"):
+            verify(row)
+
     def test_failed_schedule_cannot_restart(self):
         rows = load(False)
         rows[10]["verdict"]["restart"] = True
