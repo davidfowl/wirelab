@@ -1,13 +1,17 @@
 """Offline controls for the watcher join and unchanged #210 gates."""
 from contextlib import redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from tests.library.busy_timeline import events, MS
 from ..batch_limit.test_report import capture
 from . import report
+
+HERE = Path(__file__).resolve().parent
 
 
 def sample(age=499, idle=300):
@@ -22,6 +26,31 @@ def sample(age=499, idle=300):
 
 
 class Report(TestCase):
+    def test_observed_eligibility(self):
+        # Rebuild the Lean inputs from raw tick fields, independently of
+        # the pressure, age and floor calculated by the Python replay.
+        lines = [(HERE / "Window.lean").read_text(), "open PressureWindow"]
+        rows = json.loads((HERE / "busy.json").read_text())["window"]["launches"]
+        self.assertEqual(sum(len(r["terminal"]) for r in rows), 8)
+        for row in rows + [sample(499, 300), sample(500, 100), sample(501, 100)]:
+            scans = {poll: (anchor, now) for poll, _, anchor, now in row["windows"]}
+            claims = (row["survivors"] + [m["worker"] for m in row["misses"] if "worker" in m]
+                      + row["terminal"])
+            for claim, result in zip(claims, report.check_windows(row), strict=True):
+                anchor, now = scans[claim["poll"]]
+                stamp = claim["mark"] // MS
+                pressure, age, floor = result
+                # These claims follow a completed reply. The model does
+                # not establish worker identity or completeness of the log.
+                self.assertLessEqual(claim["replied"], claim["mark"])
+                lines.append(f"example : ({now} : Nat) - {anchor} = {pressure} ∧ "
+                             f"{now} - {stamp} = {age} ∧ floorTicks {anchor} {now} true = {floor} ∧ "
+                             f"eligible {anchor} {now} {stamp} true := by unfold eligible; decide")
+        with TemporaryDirectory() as folder:
+            proof = Path(folder) / "Observed.lean"
+            proof.write_text("\n".join(lines) + "\n")
+            subprocess.run(["lean", "-DwarningAsError=true", proof], check=True, timeout=90)
+
     def test_log(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "server.log"

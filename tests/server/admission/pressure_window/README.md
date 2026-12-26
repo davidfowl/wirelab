@@ -5,7 +5,7 @@ a waiter can make progress while a reusable connection keeps sending
 requests. A temporary grace period admits a waiter sooner than the
 [permanent post-reply floor](../reply_floor/) in one repeatable case.
 **Keep stock.** The temporary policy still delays admission, and the
-live comparison never selected an incumbent with another GET left to
+initial live comparison never selected an incumbent with another GET left to
 send. It cannot establish whether grace prevents [earlier losses](../driver_retirement/).
 
 ## A clock shared by the queue
@@ -109,6 +109,11 @@ The same client cannot have completed all 41 requests and also have
 a failed request, even if no worker can be linked to that failure.
 Both altered records used to pass these consistency checks. Rejecting
 them leaves the original eight unmatched retirements unchanged.
+The [saved checks](test_report.py) pass the eight original anchor, scan
+and idle timestamps to Lean. For each, Lean checks the reported pressure
+age, idle age, required floor and eligibility. Three synthetic cases at
+499, 500 and 501 ticks exercise the change of floor. These checks trust
+the join between the client and the worker.
 
 [Silent results](idle.json) use 128 eligible peers and one or 16 arrivals
 after a 600 ms wait. Both policies displaced 16 peers on one poll in each
@@ -116,6 +121,29 @@ launch, preserved the youngest and verified all remaining peers. All
 eight isolated waiters met the strict under-one-second target (maxima
 152.22 ms stock and 145.70 ms temporary). All 128 burst replies arrived
 within 252 ms. This control cannot exercise post-reply grace.
+
+## Repeating on the updated library
+
+The [busy capture](integration-busy.json) at `c653c04` verified 83,968
+incumbent replies per policy. All 32 waiters completed and all waited
+at least a second. Client pauses of at least 100 ms numbered 396 for
+stock and 351 with temporary grace. The temporary watcher made no
+selections. Stock made one, in `4-active-threads`. It lacks a matched
+follow-up. Only the temporary build has the additional terminal join,
+so the reason for that unmatched stock selection remains open. Busy
+replay exits 1 even though the reply counts are complete.
+
+In the [silent capture](integration-idle.json) the slowest isolated
+replies took 88.100 ms for stock and 130.144 ms with temporary grace.
+All 128 burst replies arrived within 237 ms. Replay exits 1 because
+stock launch `2-idle-16` recorded only ten of sixteen sends by the
+first positive poll. This launch cannot establish what the watcher
+would do with the full burst queued at that instant.
+
+The [separate repeat](repeat-idle.json) passed all 16 launches. Every
+send marker preceded or coincided with the first positive poll. The
+slowest isolated replies took 74.805 ms for stock and 379.672 ms with
+temporary grace. The variation between runs precludes ranking them.
 
 ## Reproduce on Linux
 
@@ -132,6 +160,9 @@ python -B -m unittest "$m.test_report" tests.server.admission.batch_limit.test_{
 python -B -m "$m.simulation"
 python -B -m "$m.report" idle "$d/idle.json"
 python -B -m "$m.report" busy "$d/busy.json"
+python -B -m "$m.report" idle "$d/integration-idle.json"
+python -B -m "$m.report" busy "$d/integration-busy.json"
+python -B -m "$m.report" idle "$d/repeat-idle.json"
 ```
 
 For fresh runs, choose two allowed CPUs and reserve the example port.
@@ -149,4 +180,5 @@ done
 Each workload builds both policies. Only Http11.dll differs among the
 five recorded hashes within a pair. Directory replay rejoins raw events.
 Compact replay trusts extraction for client identity, ordinal counts
-and omitted events. Independent live replication remains open.
+and omitted events. The newer measurements repeat the original workload
+on a different revision. Raw and compact replay agreed on each run.

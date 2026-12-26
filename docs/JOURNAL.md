@@ -3733,3 +3733,9 @@ Imagine a three-tick budget. Writing a 103 costs one tick and flushing costs ano
 [The deadline replay](../tests/server/hints/deadline/) began with one delay per run. Pairing delays exposed four ways to write a whole tick past expiry that the single-delay cases could never reach. TLC stops at its first violation, so the runner checks each late cost separately. The .NET server matched all 84 observations across four builds. The shared deadline admitted no late write. The three temporary clock resets admitted 3, 6 and 9.
 
 The budget is local policy. RFC 9112 §9.2 keeps the 103 associated with the current request. TLC modeled an ordered proxy, while the .NET replay used a manual clock and an in-memory transport. We checked Rattle's handoff in source. Its streaming producer can run after the final head, so we cannot infer identical bytes from the common budget rule.
+
+## 348 · Expiring the grace period does not guarantee a slot
+
+We tried giving recently active peers on a full listener an extra 200 ms for the first 500 ms of observed pressure. With a reply every 150 ms, that [experimental policy](../tests/server/admission/pressure_window/) admitted a waiter at 600 ms. With a reply every 75 ms through tick 600, the grace period expired at the same instant but the last idle mark was only 75 ms old. The ordinary 100 ms floor still applied. Lean predicted eligibility at 700 ms. The scripted .NET listener admitted the waiter then.
+
+We also checked the recorded timestamps for eight retirements after the last response. Their ages met the policy. None could tell us whether a later GET would have survived, because there was no later attempt. The next capture verified all 167,936 incumbent replies but left one stock retirement unmatched. We kept the incomplete verdict and left the shipping watcher unchanged.
