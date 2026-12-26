@@ -1,6 +1,7 @@
 """Check each whole build episode before comparing the two observer configurations."""
 import argparse
 import json
+import math
 from pathlib import Path
 from statistics import median
 
@@ -19,7 +20,56 @@ def common_start(begin, latest, samples):
     require(lo <= hi, "samples have no common stop origin")
 
 
+def exact_reads(row, latest, samples):
+    # Retain the portable float subtraction and rounding. Convert to ns only
+    # for ordering against the independent client and trace observations.
+    clocks = row.get("portable", {})
+    require(set(clocks) == {"1", "2", "3"}, "missing portable clock")
+    origin = clocks["2"]["origin"]
+    require(type(origin) is float and math.isfinite(origin), "invalid origin")
+    start = round(origin * 1e9)
+    ordered(row["begin"], start, latest)
+    common_start(start, start, samples)
+    if row["traced"]:
+        # schedule checks grace after consuming both reports. The trace
+        # marker inside signal() starts later than the portable stopwatch.
+        require(row["lines"][2][1] < start + 1_000_000_000, "report outside grace")
+    ticks = row["before"]
+    previous = start
+    for peer in ("2", "3", "1"):
+        clock = clocks[peer]
+        require(clock["origin"] == origin, "different portable origin")
+        stamps = clock["stamps"]
+        require(len(stamps) == 2 and all(type(t) is float and math.isfinite(t) for t in stamps),
+                "missing read clock")
+        resume, eof = (round(t * 1e9) for t in stamps)
+        ordered(previous, resume, eof, row["end"])
+        previous = eof
+        elapsed = row["verdict"]["reader_eof_ms"][int(peer) - 1]
+        require(round((stamps[1] - origin) * 1000, 1) == elapsed, "copied portable EOF")
+        if row["traced"]:
+            read = row["reads"][peer]
+            ordered(read["resume"], resume, read["first"], read["eof"], eof)
+        if peer == "1":
+            require(eof >= resume >= start + round(row["verdict"]["stop_ms"] * 1e6) - 50_001,
+                    "paused reader before stop")
+            continue
+        a, b = row["client"][peer]
+        ordered(a[0], resume, eof, b[0])
+        require(stamps[1] - origin < 1.0, "EOF outside grace")
+        before, after = clock["before"], clock["after"]
+        require(before.keys() == after.keys() == ticks.keys(), "missing build counters")
+        for job in ticks:
+            require(type(before[job]) is int and type(after[job]) is int and
+                    ticks[job] <= before[job] <= after[job] <= row["after"][job],
+                    "inconsistent build counters")
+        ticks = after
+
+
 def validate(rows, summary):
+    detail = "clocks" in summary
+    if detail:
+        require(summary["clocks"] == "portable-v1", "unknown clock format")
     n = summary["pairs"]
     require(n > 0 and summary["builds"] == "completed" and summary["ticks"] > 0
             and len(rows) == n * 8, "incomplete build episode")
@@ -80,6 +130,9 @@ def validate(rows, summary):
         else:
             samples.extend((ms, last, row["end"]) for ms in (v["stop_ms"], late))
         common_start(row["begin"], latest, samples)
+        require(detail == ("portable" in row), "missing portable clock format")
+        if detail:
+            exact_reads(row, latest, samples)
 
 
 def load(path):
@@ -105,6 +158,9 @@ def show(rows):
 def show_writers(rows):
     print("phase pair adapter writer | client CPU, queued, portable EOF | "
           "trace transport, returning, observed, printing, EOF, report received (ms)")
+    if "portable" in rows[0]:
+        print("Trace relative to portable stop. Final columns are Rattle and Blood CPU ticks "
+              "around each read (- outside builds).")
     for row in rows:
         for writer in (2, 3):
             a, b = row["client"][str(writer)]
@@ -116,9 +172,16 @@ def show_writers(rows):
                 stamps = [host[k] for k in ("transport", "returning", "observed", "printing")]
                 stamps.append(row["reads"][str(writer)]["eof"])
                 stamps.append(row["lines"][writer - 1][1])
+            origin = row.get("start")
+            progress = []
+            if "portable" in row:
+                clock = row["portable"][str(writer)]
+                origin = round(clock["origin"] * 1e9)
+                progress = [clock["after"][name] - clock["before"][name]
+                            if name in clock["before"] else "-" for name in ("rattle", "blood")]
             print(row["phase"], row["pair"], "trace" if stamps else "plain", writer,
                   *(f"{ms:.1f}" for ms in client),
-                  *(f"{(t - row['start']) / 1e6:.1f}" for t in stamps))
+                  *(f"{(t - origin) / 1e6:.1f}" for t in stamps), *progress)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from time import monotonic_ns
+from time import monotonic, monotonic_ns
 from unittest.mock import patch
 
 from .capture import shutdown, trial
@@ -33,18 +33,47 @@ def counters(job):
     return sum(map(int, stat[11:15]))
 
 
-def measure(app, instrumented, jobs):
+class ReadClock:
+    """Forward the two portable read_writer clock calls and retain their floats."""
+
+    def __init__(self):
+        self.stamps = []
+
+    def monotonic(self):
+        stamp = monotonic()
+        self.stamps.append(stamp)
+        return stamp
+
+
+def measure(app, instrumented, jobs, *, detail=False):
     samples = {}
     read = shutdown.read_writer
 
-    def observe(reader, writer, *args):
-        if writer == 1:
-            return read(reader, writer, *args)
-        marks = samples[str(writer)] = [sample()]
+    portable = {}
+
+    def ticks():
+        return {name: counters(proc) for name, proc in jobs.items()}
+
+    def observe(reader, writer, expire, sent, grace, draining):
+        key = str(writer)
+        if detail:
+            clock = ReadClock()
+            entry = portable[key] = dict(origin=sent, stamps=clock.stamps)
+            if writer != 1:
+                entry["before"] = ticks()
+        if writer != 1:
+            samples[key] = [sample()]
         try:
-            return read(reader, writer, *args)
+            if detail:
+                # Change only the module reference for this synchronous call.
+                with patch.object(shutdown, "time", clock):
+                    return read(reader, writer, expire, sent, grace, draining)
+            return read(reader, writer, expire, sent, grace, draining)
         finally:
-            marks.append(sample())
+            if writer != 1:
+                samples[key].append(sample())
+                if detail:
+                    entry["after"] = ticks()
 
     before = {name: counters(proc) for name, proc in jobs.items()}
     start = monotonic_ns()
@@ -63,6 +92,8 @@ def measure(app, instrumented, jobs):
             data["observation"] = error.observation
     end = monotonic_ns()
     after = {name: counters(proc) for name, proc in jobs.items()}
+    if detail:
+        data["portable"] = portable
     return dict(begin=start, end=end, client=samples, before=before, after=after, **data)
 
 
@@ -72,7 +103,7 @@ def run(plain, traced, rattle, pairs):
             for instrumented in ((False, True) if pair % 2 else (True, False)):
                 app = traced if instrumented else plain
                 print(phase, pair, app.name, "trace" if instrumented else "plain", file=sys.stderr)
-                row = measure(app, instrumented, jobs)
+                row = measure(app, instrumented, jobs, detail=True)
                 print(json.dumps(dict(phase=phase, pair=pair, traced=instrumented, **row)), flush=True)
                 if None in row["before"].values() or None in row["after"].values():
                     raise RuntimeError("build ended outside the required overlap")
@@ -90,7 +121,7 @@ def run(plain, traced, rattle, pairs):
             if proc.wait(timeout=1200):
                 raise RuntimeError(f"{name} build failed")
     block("after", 3 * pairs + 1, pairs, {})
-    print(json.dumps(dict(ticks=os.sysconf("SC_CLK_TCK"), pairs=pairs, builds="completed")))
+    print(json.dumps(dict(ticks=os.sysconf("SC_CLK_TCK"), pairs=pairs, builds="completed", clocks="portable-v1")))
 
 
 if __name__ == "__main__":
