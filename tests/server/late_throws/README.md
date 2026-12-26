@@ -109,3 +109,38 @@ or unfinished fair execution. The token-only trace advances before the
 catch and misses expiry. The delayed-sample trace catches first, then
 advances during cleanup and loses the application failure. Both traces
 are checked on both paths and exercised by the two drivers above.
+
+## Results by server
+
+The public [late-failure schedules](../../library/outcomes.py) exercise
+the same local reporting rule on servers with different callback APIs.
+The .NET-specific token race cannot be reproduced literally on the other
+two servers. Their application callbacks signal failure by return value.
+Use [native.py](native.py) to check the observable distinction on loopback.
+Each pair uses a disposable build, the original published requests and
+the adapter's own counters. A sentinel checks that the server can handle
+a subsequent connection.
+
+```sh
+source env.sh
+python -m tests.server.late_throws.native blood
+python -m tests.server.late_throws.native rattle
+```
+
+* **.NET 11** at c209b40 passed 138 observations and six cleanup cases.
+  Swapping in the a51d85a library missed 36 deadlines with the expanded
+  probe. Both single-CPU runs of the original 68 metrics schedules and
+  the two-CPU control passed with the fix.
+* **Blood** at 9c97f98 passed both failure schedules and all 54
+  outcome schedules. Removing the elapsed check in
+  [failure](../../../src/blood/outcomes.blood) changed both timeout
+  counts to ApplicationFailed. No Blood implementation change was needed.
+* **Native Rattle** checks elapsed time in
+  [the producer](../../../src/rattle/src/lib.rs) and
+  [the switch](../../../src/rattle/src/server_handoff.rs). Source review
+  alone leaves this result open. The native build and the two removed
+  checks still need execution with the pinned compiler. The driver
+  requires both executables to match their Bazel verdicts.
+
+The cross-language release gate remains open. The test only covers
+ordinary callback failures on these two native paths.
