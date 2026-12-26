@@ -26,6 +26,7 @@ def replay(rows, reverse=False, proof=None):
     plan = [(name, workers, first) for name, workers in groups for first in order]
     pins = {}
     end = 0
+    previous = {}
     for row, (name, workers, first) in zip(rows, plan, strict=True):
         equal((row["name"], row["workers"], row["first"]), (name, workers, first), "schedule")
         hashes = row["hashes"]
@@ -36,6 +37,12 @@ def replay(rows, reverse=False, proof=None):
         start, finish = row["client"]
         if start[0] <= end:
             raise ValueError("overlapping trials")
+        # Each adapter invocation keeps one reader thread through both
+        # orders and (for Rattle) both worker counts. A new one starts at
+        # the next language, so only monotonic wall time crosses that cut.
+        if name in previous and any(start[j] < previous[name][j] for j in (1, 2)):
+            raise ValueError("client counter reversed between trials")
+        previous[name] = finish
         end = finish[0]
         if proof is not None:
             offset = 4 if first == "fixed" else 6

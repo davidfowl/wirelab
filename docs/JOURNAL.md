@@ -5484,3 +5484,20 @@ Reuse of a completion source lowered allocations against the earlier
 session yield in all 16 pairs. Both alternatives still allocated more
 than stock. Reuse beat both defaults on p99 in eight of 16 rounds.
 Keep the default runtime dispatch and the new backpressure test.
+
+## 478 · Can body credit recover while memory stays resident?
+
+Yes. In [two captures](../bench/soak/rattle/worker_recovery/room/eight/refund/parked/)
+one Rattle worker served an independent GET while two unfinished uploads
+held the entire body budget. All three servers refused one more byte
+before Continue and restored each charge in either completion order.
+A controlled release immediately followed by reacquisition escaped
+the external samples. The checks cannot exclude a transient accounting
+error between GETs.
+
+The same native Rattle binary restored all 32 MiB of credit at every
+quiet sample in the separate eight-worker regression. All 1,296 replies
+passed. Quiet RSS grew 26.5–63.8% over the four starts. Only one peak
+exceeded the smaller plan, by 76 KiB. Keep the 10% threshold. To explain
+the retained pages we still need to identify which workers allocate
+and release each buffer as requests suspend and resume.

@@ -16,6 +16,22 @@ class Parked(unittest.TestCase):
         self.assertEqual([r["cold_miss"] for r in results], [1, 1])
         self.assertEqual([r["over_plan"] for r in results], [1, 0])
 
+    def test_reverse(self):
+        pins = replay(self.rows)
+        reverse = records(HERE / "review.jsonl")
+        self.assertEqual(replay(reverse, reverse=True, proof=projected()), pins)
+        results = verify(HERE / "current-review", pins["Rattle"][0], reverse=True)
+        self.assertEqual([r["served"] for r in results], [324, 324])
+        self.assertEqual([r["cold_miss"] for r in results], [1, 1])
+        self.assertEqual([r["over_plan"] for r in results], [0, 0])
+
+    def test_client_continuity(self):
+        for index in (1, 2):
+            rows = records(HERE / "review.jsonl")
+            rows[index]["client"][0][index] = rows[index - 1]["client"][1][index] - 1
+            with self.assertRaisesRegex(ValueError, "client counter reversed"):
+                replay(rows, reverse=True)
+
     def test_correct_end_cannot_hide_wrong_first_refund(self):
         self.rows[2]["free"][-2] = LARGEST
         with self.assertRaisesRegex(ValueError, "credit"):
