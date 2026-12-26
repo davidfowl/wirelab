@@ -10,6 +10,7 @@ This matters for [#235](https://github.com/davidfowl/wirelab/issues/235).
 The original run got the same unexpected line. We cannot infer the result
 of write 2 from that line, the payload, EOF or even a pending task at the
 shutdown callback. Keep the failure and wait for the writer's own result.
+The [same ambiguity affects reply 3](#what-if-the-second-write-already-succeeded).
 
 ## What can be observed?
 
@@ -28,7 +29,8 @@ the socket while the public write task still has work to do.
 
 The [instrumented copy](capture.py) brackets the real final check.
 [Decision.cs](Decision.cs) samples `WriteAsync(...).AsTask().Status`
-during the grace callback. A callback is one observation of shutdown.
+during the grace callback. The new probe samples writer 2 then writer 3.
+The tasks can change state between those reads. A callback is one observation of shutdown.
 It cannot date when cancellation reached each linked token.
 
 | Pause in the copy | Task at callback | Last check | Final task | First writer report |
@@ -68,6 +70,61 @@ was still pending 30.9 ms after EOF in the independent run. Six changes
 contradicting the observation failed replay. These experiments demonstrate
 a possible order. They cannot estimate its frequency in ordinary traffic.
 
+## What if the second write already succeeded?
+
+Reader 3 gets all 16 MiB, sees EOF and then receives `interrupted 1`
+where it expected `written 3`. At the grace callback, write 3 was
+pending. **Did cancellation win?** That depends on which side of the
+final deadline check the writer paused.
+
+In [two blocks](third.jsonl) we held writer 3 until the callback had
+sampled both tasks, its token was cancelled and writer 1 had printed
+its report. Times below are ms after the stop signal marker in block one.
+
+| Pause | Transport returned | Final check ended | Pending sample started | Client EOF | Final task |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [Before the check](third.jsonl#L2) | 72.2 | 1,008.5 | 1,006.8 | 1,015.9 | Cancelled |
+| [After the check](third.jsonl#L3) | 89.4 | 89.4 | 1,013.8 | 1,018.4 | Succeeded |
+
+The first check saw a cancelled token. The second had already passed
+when the callback ran. Both missed the one-second target. We also
+delayed just the report (`last`), which left an already successful task
+at the callback, and held writer 2 (`check`), which kept reader 3 paused
+and its transport from completing successfully. Only the two ordinary
+stops passed the portable schedule. Reviewer `async_inspect_review`
+rebuilt 870547f8 and reproduced all five cases in a fresh block.
+
+The reviewer edited a trace to put EOF while writer 3 still owned the
+buffer and let writer 2 return before the last sample in `check`.
+Replay initially accepted both contradictions. [Regression tests](test_replay.py)
+now require it to reject both. These checks matter because the buffer
+can be released before the task completes, as the writer 2 experiment
+shows above.
+
+### What does Lean establish?
+
+[Third.lean](Third.lean) models four bits in order. Did the transport
+await succeed? Did the writer reach the check? Did it pass? Did the
+application observe success? Replay runs Lean and checks each joined
+writer 3 record against the three allowed answers.
+
+| Bits | Interpretation |
+| --- | --- |
+| `0000` | The transport threw and the write skipped the check. |
+| `1100` | The transport succeeded and the final check failed. |
+| `1111` | Both succeeded and the application observed success. |
+
+`Third.opposite` gives two example schedules with the same partial
+observations and opposite results. The event ranks illustrate possible
+orders. We do not measure the exact instants of token cancellation or
+task publication. `Third.exact` proves the enumeration and
+`Third.determined` proves uniqueness given the joined observations.
+This assumes a fixed-length write with no independent failure after the
+check. The example schedules assume only cancellation can fail the check.
+The actual check also tests elapsed time. We trust the instrumentation,
+runtime and mapping from recorded events to bits. A proof that the .NET
+implementation always follows this model remains open.
+
 ## Did the original failure recur during compilation?
 
 **No.** Three of [four unforced stops](native.jsonl) passed. In
@@ -80,7 +137,7 @@ The continuation for transport 3 reported successful transport and
 observed cancellation at 1,126.2 ms. The application reported interruption.
 The client had all 16 MiB and saw EOF at 1,149.9 ms. It then saw
 `interrupted 1` instead of `written 3`. Client runnable wait during read 3
-was 207.5 ms. The final check instrumentation applies only to writer 2.
+was 207.5 ms. That build recorded the final check only for writer 2.
 Do not attribute writer 3's result to a specific instruction.
 
 Both compiler CPU counters advanced around all eight resumed reads.
@@ -88,6 +145,16 @@ The four stops share one build interval. The instrumentation, scheduling,
 runtime and host load can affect timing. The original failure involved
 writer 2 and an unknown compilation stage. The new failure remains a
 qualification miss in its own right.
+
+With both checks recorded, [six further unforced stops](native-both.jsonl)
+passed, including restart. Both compilers advanced around all 12 resumed
+reads. Reader 3 reached EOF 104.3–299.5 ms after the portable stop origin.
+Its thread spent 4.5–86.0 ms runnable but waiting for CPU during that
+read. The application observed write 3 succeed at 101.0–289.9 ms.
+These are separate measurements. Subtracting client queue time from
+elapsed time would still include work outside the server. This was
+one short build interval on the sources recorded in 870547f8. Neither
+earlier failure is resolved.
 
 ## Reproduce
 
@@ -102,6 +169,9 @@ d=tests/server/shutdown/mixed_clock/decision
 python -B -m unittest "$p.test_replay"
 python -B -m "$p.replay"
 python -B -m "$p.replay" --native 4 "$d/native.jsonl"
+lean -DwarningAsError=true --run "$d/Third.lean"
+python -B -m "$p.replay" --third "$d/third.jsonl"
+python -B -m "$p.replay" --native 6 --third "$d/native-both.jsonl"
 python -B -m "$p.model.check"
 ```
 
@@ -116,9 +186,12 @@ import sys
 print(build(Path(sys.argv[1]), instrument_copy=instrument_copy))' "$work/probe")
 python -B -m "$p.capture" "$app" --blocks 2 >"$work/controls.jsonl"
 python -B -m "$p.replay" "$work/controls.jsonl"
+python -B -m "$p.capture" "$app" --third --blocks 2 >"$work/third.jsonl"
+python -B -m "$p.replay" --third "$work/third.jsonl"
 ```
 
-For compiler overlap use a separate source tree at 71946b0d. Follow
+For compiler overlap use a separate source tree at 20857e06 for the
+six-stop run (71946b0d for the earlier four stops). Follow
 [the native build procedure](../BUILD-LOAD.md#recorded-builds) using the
 audited `//:http11` action. Set `tree` to the disposable checkout root.
 In its `src/rattle` prepare the native dependencies, interface, bodies
@@ -135,10 +208,10 @@ plan = runpy.run_path("evidence/check-rattle-plan.py")
 json.dump(plan["query"](Path(sys.argv[1]) / "src/rattle"), sys.stdout)
 PYTHON
 status=0
-python -B -m "$p.native" "$app" "$tree" "$work/graph.json" \
+python -B -m "$p.native" --stops 6 "$app" "$tree" "$work/graph.json" \
   >"$work/native.jsonl" 2>"$work/build.log" || status=$?
 echo "$status" >"$work/native.status"
-python -B -m "$p.replay" --native 4 "$work/native.jsonl"
+python -B -m "$p.replay" --native 6 --third "$work/native.jsonl"
 ```
 
 The initial capture checked the builds' exit codes and saved the failed
@@ -152,7 +225,9 @@ not run the native publish and verdict stages or qualify the whole server.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| Checks.dll | `db09a613077a68cdfedb1a7ebbff72b7060771672342d6961cac6dcb0e2b7639` |
-| Http11.dll | `cc0364047ecb79808ed4941e1270e09acbb54414f8a3ba93c29adc3b910eaceb` |
+| Checks.dll, four stops | `db09a613077a68cdfedb1a7ebbff72b7060771672342d6961cac6dcb0e2b7639` |
+| Http11.dll, four stops | `cc0364047ecb79808ed4941e1270e09acbb54414f8a3ba93c29adc3b910eaceb` |
+| Checks.dll, six stops | `dab242e756e9f3551c91651fb3e0748b173cdddf72abd3125940135477d4279b` |
+| Http11.dll, six stops | `9b19222d6c595d59bb2a68a8922b3f73ab1f507f699550eb3900d04d91d4f8d2` |
 | Blood checks | `ba42c9a632f40dc0709c02eb91cb66db07fee16847e903c9c1fe96937542eddd` |
 | Rattle http11.theorem | `aeace193a79de6deee876789fbe1045a6f63da44fb823a40c6b75284a997fc4f` |

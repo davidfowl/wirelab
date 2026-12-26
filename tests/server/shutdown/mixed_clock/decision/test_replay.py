@@ -28,6 +28,12 @@ class DecisionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             classify(r)
 
+    def test_socket_retired_before_post_check_sample(self):
+        r = archive()[2]
+        r["reads"]["2"]["eof"] = r["decision"]["end"] - 1
+        with self.assertRaisesRegex(ValueError, "unordered timestamps"):
+            classify(r)
+
     def test_terminal_state(self):
         r = archive()[1]
         r["decision"]["status"] = SUCCESS
@@ -141,5 +147,17 @@ class ThirdWriterTests(unittest.TestCase):
     def test_shift_callback_before_second_sample(self):
         row = self.rows[1]
         row["third"]["start"] = row["decision"]["end"] - 1
+        with self.assertRaisesRegex(ValueError, "unordered timestamps"):
+            classify(row)
+
+    def test_eof_during_post_check_hold(self):
+        row = self.rows[2]
+        row["reads"]["3"]["eof"] = row["writers"][0]["printed"] - 1
+        with self.assertRaisesRegex(ValueError, "unordered timestamps"):
+            classify(row)
+
+    def test_second_return_before_both_samples(self):
+        row = self.rows[4]
+        row["third"]["end"] = row["writers"][1]["returning"] + 1
         with self.assertRaisesRegex(ValueError, "unordered timestamps"):
             classify(row)

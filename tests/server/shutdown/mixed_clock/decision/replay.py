@@ -81,6 +81,9 @@ def third_control(row, outcome):
             require(d["cancelledAtCheck"] and d["final"] == CANCELLED, "expected cancelled check")
         else:
             ordered(d["checked"], d["start"])
+            # The post-check pause still owns the buffer. The worker
+            # cannot retire the socket until both waits have finished.
+            ordered(max(first["printed"], d["end"]), row["reads"]["3"]["eof"])
             require(d["final"] == SUCCESS, "expected third post-check success")
 
 
@@ -136,10 +139,14 @@ def classify(row):
         require(d["status"] == PENDING, "task not pending at sample")
         ordered(d["end"], b["observed"])
         if mode == "check":
-            ordered(d["end"], d["checking"])
+            # Decision.Sampled is signalled after the last task sample.
+            ordered(row.get("third", d)["end"], b["returning"], d["checking"])
             require(b["cancelled"] == 1 and d["final"] == CANCELLED, "expected check failure")
         else:
             ordered(d["checked"], d["start"])
+            if mode == "commit":
+                sample_end = row.get("third", d)["end"]
+                ordered(sample_end, min(b["observed"], row["reads"]["2"]["eof"]))
             require(d["final"] == SUCCESS, "expected post-check success")
     return mode
 
