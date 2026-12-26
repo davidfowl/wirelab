@@ -133,6 +133,14 @@ CASES = [
     ("a long line with a control byte in the target", "RFC 9112 §3", request_line(b"GET /\x01", 9000), 400, None),
     ("a long line with a fragment", "RFC 9112 §3", request_line(b"GET /#", 9000), 400, None),
     ("a long version", "RFC 9112 §3", request_line(b"GET / HTTP/1.1", 9000), 400, None),
+    # Fault injection showed these untested on an over-long line (#89).
+    ("a long line with a bad first byte", "RFC 9112 §3", request_line(b"@ET /?", 9000), 400, None),
+    ("a long line with a tab in the target", "RFC 9112 §3", request_line(b"GET /\t", 9000), 400, None),
+    ("a long line with a byte above ASCII in the target", "RFC 9112 §3", request_line(b"GET /\x80", 9000), 400, None),
+    ("a long target with the first and last visible bytes", "RFC 9112 §3", request_line(b"GET /?!~", 9000), 414, None),
+    ("a method that ends at the limit", "RFC 9112 §3", request_line(b"M" * 8191 + b" /", 9000), 400, None),
+    # Two spaces in a row are malformed before the version is looked at.
+    ("no target, and a version we do not serve", "RFC 9112 §3", b"GET  HTTP/2.0\r\nHost: x\r\n\r\n", 400, None),
     # No label of a host name may be empty. nginx refuses two dots in a row
     # (http_host.t). We refuse a leading dot too, and keep one trailing dot (#107).
     *[(f"Host: {host.decode()}", "nginx http_host.t", b"GET / HTTP/1.1\r\nHost: " + host + b"\r\nConnection: close\r\n\r\n", 400, None)

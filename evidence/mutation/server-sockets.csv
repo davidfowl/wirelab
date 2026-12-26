@@ -56,3 +56,35 @@ line,column,fault,outcome,source
 401,15,0 to 1,SURVIVED,return 0;
 415,0,statement removed,SURVIVED,token.ThrowIfCancellationRequested();
 420,75,== to !=,SURVIVED,"else if (stage != null) stage.Append(input.AsSpan(pos, n), mode == Mode.Fixed ? size : 0);"
+428,36,== to !=,SURVIVED,"$""HTTP/1.1 {status} {(status == 200 ? ""OK"" : """")}\r\nDate: {DateTime.UtcNow:R}\r\n"" +"
+428,40,200 to 201,SURVIVED,"$""HTTP/1.1 {status} {(status == 200 ? ""OK"" : """")}\r\nDate: {DateTime.UtcNow:R}\r\n"" +"
+437,21,0 to 1,tests.fuzz.differential csharp,if (first <= 0) throw new InvalidDataException();
+440,16,<= to <,SURVIVED,if (next <= 0) throw new InvalidDataException();
+442,27,|| to &&,SURVIVED,if (version.IsEmpty || version.Contains((byte)' ')) throw new InvalidDataException();
+465,12,3 to 4,SURVIVED,"3 when method.SequenceEqual(""GET""u8) => ""GET"","
+466,12,4 to 5,SURVIVED,"4 when method.SequenceEqual(""HEAD""u8) => ""HEAD"","
+467,12,4 to 5,SURVIVED,"4 when method.SequenceEqual(""POST""u8) => ""POST"","
+468,12,3 to 4,SURVIVED,"3 when method.SequenceEqual(""PUT""u8) => ""PUT"","
+469,12,6 to 7,SURVIVED,"6 when method.SequenceEqual(""DELETE""u8) => ""DELETE"","
+470,12,7 to 8,SURVIVED,"7 when method.SequenceEqual(""OPTIONS""u8) => ""OPTIONS"","
+471,12,7 to 8,SURVIVED,"7 when method.SequenceEqual(""CONNECT""u8) => ""CONNECT"","
+472,12,5 to 6,SURVIVED,"5 when method.SequenceEqual(""TRACE""u8) => ""TRACE"","
+492,48,&& to ||,tests.library.framing_edges csharp,catch (InvalidDataException) when (first && lineOverflow)
+504,21,0 to 1,SURVIVED,int method = 0;
+505,21,< to <=,tests.library.framing_edges csharp,while (method < line.Length && Token((char)line[method])) method++;
+506,42,501 to 502,tests.library.framing_edges csharp,if (method == line.Length) return 501;
+507,23,|| to &&,tests.library.framing_edges csharp,if (method == 0 || line[method] != ' ') return 400;
+507,22,0 to 1,tests.library.framing_edges csharp,if (method == 0 || line[method] != ' ') return 400;
+507,55,400 to 401,tests.library.framing_edges csharp,if (method == 0 || line[method] != ' ') return 400;
+508,36,1 to 2,tests.library.framing_edges csharp,var target = line[(method + 1)..];
+511,15,>= to >,SURVIVED,if (end >= 0)
+511,19,0 to 1,SURVIVED,if (end >= 0)
+513,69,400 to 401,tests.library.framing_edges csharp,"if (!""HTTP/1.""u8.StartsWith(target[(end + 1)..])) return 400;"
+516,40,< to <=,SURVIVED,foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+516,51,> to >=,SURVIVED,foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+516,46,|| to &&,SURVIVED,foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+516,57,|| to &&,tests.library.framing_edges csharp,foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+516,78,400 to 401,tests.library.framing_edges csharp,foreach (byte b in target) if (b < '!' || b > '~' || b == '#') return 400;
+517,32,400 to 401,SURVIVED,return target.IsEmpty ? 400 : 414;
+523,48,&& to ||,SURVIVED,while (!draining.IsCancellationRequested && Quota.Admit(used))
+541,59,true to false,tests.library.framing_edges csharp,if (line.IsEmpty) line = await RequestLine(true);
