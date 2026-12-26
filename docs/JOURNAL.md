@@ -5183,3 +5183,18 @@ All eight unforced stops passed. The slowest came after compilation.
 A diagnostic callback spent 230 ms before its first task sample.
 Measure the observer's effect before assigning this delay to the
 ordinary server. The original writer 2 mismatch remains open.
+
+## 459 · How late was the reader?
+
+[Two .NET startup comparisons](../tests/server/shutdown/slot_start/front/first_accept/followers/reader/)
+kept the full request and reply checks. In one full queue the listener
+resumed from its write at 0.449 ms. The client entered its receive at
+10.054 ms. The gap cannot be assigned to the server's write.
+
+Using scheduler execution plus runnable wait exceeded the enclosing
+interval in 604 of 900 paired full queues. Reading thread CPU directly
+made all 900 sums fit. Under additive accounting, some runnable delay
+had to fall between write start and receipt in 141 of 450 shared
+launches and two of 450 separate launches. The candidate improved
+complete front replies in zero of 24 full-queue comparisons across
+both series. Keep the shared gate.

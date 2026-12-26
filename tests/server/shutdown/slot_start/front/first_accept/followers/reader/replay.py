@@ -31,7 +31,18 @@ def window(t, pair, width=5):
     elapsed = last[1] - first[0]
     span = t["reply"] - t["write"]
     probe = first[1] - first[0] + last[1] - last[0]
-    return [(elapsed, span, cpu, counters[1]) for cpu in counters[::3]], probe
+    execution, wait, _, *direct = counters
+    return [(elapsed, span, cpu, wait) for cpu in (execution, *direct)], probe
+
+
+def process_limit(row):
+    # placement.measure takes process_time_ns before and after the
+    # measured loop. The direct thread clock spans even the gaps between
+    # launches. A schedstat delta can include charges outside these reads.
+    samples = row["readerClock"]
+    total = samples[-1][1][5] - samples[0][0][5]
+    if type(row["clientCpuNs"]) is not int or not 0 <= total <= row["clientCpuNs"]:
+        raise ValueError("reader exceeds process CPU")
 
 
 def verify(rows, thread=False):
@@ -50,6 +61,8 @@ def verify(rows, thread=False):
                 limits = bounds(*args)
                 cases.append((args, limits))
                 groups[clock, row["queued"], row["reader"], row["arm"]].append((args, probe, limits, t))
+        if thread:
+            process_limit(row)
     outputs = subprocess.check_output(["lean", "-DwarningAsError=true", "--run", HERE / "Window.lean",
                                       *(",".join(map(str, args)) for args, _ in cases)],
                                      text=True, timeout=90).splitlines()
@@ -60,13 +73,18 @@ def verify(rows, thread=False):
 
 
 def report(groups):
-    print("clock queue reader arm | launches | infeasible | positive wait | positive lower | "
-          "reply before write resume | median us: span CPU wait probe")
-    for key, group in sorted(groups.items()):
+    pooled = defaultdict(list)
+    for (clock, queued, placement, _), group in groups.items():
+        pooled[clock, queued, placement, "both"].extend(group)
+    print("clock queue reader arm | launches | infeasible | CPU over | positive wait | positive lower | "
+          "reply before write resume | read after write resume | median us: span CPU wait probe")
+    for key, group in sorted((groups | pooled).items()):
         print(*key, len(group), sum(limits is None for _, _, limits, _ in group),
+              sum(args[2] > args[0] for args, *_ in group),
               sum(args[3] > 0 for args, *_ in group),
               sum(limits is not None and limits[0] > 0 for _, _, limits, _ in group),
               sum(t["reply"] < t["written"] for *_, t in group),
+              sum(t["receive"] > t["written"] for *_, t in group),
               *(round(median(args[i] for args, *_ in group) / 1000, 2) for i in (1, 2, 3)),
               round(median(probe for _, probe, *_ in group) / 1000, 2))
 

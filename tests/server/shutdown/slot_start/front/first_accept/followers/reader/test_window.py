@@ -1,8 +1,9 @@
 """Bounds for the reader are conditional on the counter interpretation."""
+import json
 from itertools import product
 from unittest import TestCase
 
-from .replay import bounds, window
+from .replay import HERE, bounds, process_limit, window
 
 
 class Window(TestCase):
@@ -37,3 +38,13 @@ class Window(TestCase):
                 window(t, [start, bad], 6)
         with self.assertRaises(ValueError):
             window(t, [start, end])
+
+    def test_process_cpu_includes_gaps(self):
+        row = json.loads((HERE / "thread.jsonl").read_text().splitlines()[-1])
+        process_limit(row)
+        # All measured deltas can fit, but omit work between launches.
+        charges = sum(b[5] - a[5] for a, b in row["readerClock"])
+        for bad in (1, charges):
+            row["clientCpuNs"] = bad
+            with self.assertRaisesRegex(ValueError, "process CPU"):
+                process_limit(row)
