@@ -4768,3 +4768,18 @@ with one. Two launches of the current binary differed by 32.2% and
 14.3% respectively. The comparison counts actual reconnects. A close
 announced on the last reply never causes one. Keep the current listener
 while we separate worker decisions from run-to-run variation.
+
+## 431 · When does the write finish?
+
+In [two .NET shutdown runs](../tests/server/shutdown/mixed_clock/decision/affinity/completion/)
+the longest gap between the final check and application observation
+was 80.7 ms. Buffer reset accounted for 78.5 ms of elapsed time. In
+the next stop, 53.8 of 57.3 ms passed before reset began. Neither
+measurement tells us how long the thread spent on CPU.
+
+All 16 stops passed. Holding the writer after it released its buffer
+let cleanup start before the public task completed. The reader saw
+the original unexpected report even though the write later succeeded.
+Lean bounds when publication was possible. TLC shows why a producer
+waiting for the buffer may resume before the writer leaves its lock.
+We still lack a trace of the original failure under compiler load.
