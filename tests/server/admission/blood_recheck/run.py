@@ -98,7 +98,7 @@ def connect(proc):
     raise TimeoutError("listener startup")
 
 
-def check(app, old, count, late=False, short=False):
+def check(app, old, count, late=False, short=False, *, stay_open=False):
     with port_lock(PORT), subprocess.Popen([app, str(PORT)], stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE, bufsize=0) as proc:
         first = waiter = None
@@ -135,14 +135,27 @@ def check(app, old, count, late=False, short=False):
                     if not count:
                         raise
                     result = "reset"
-            first.close()
-            first = None
+            followup = {}
+            if stay_open:
+                if not kept:
+                    raise ValueError("second idle turn requires a completed follow-up")
+                # Keep the peer open. The waiter still owns a queued GET. Require
+                # another full idle interval, an empty receive and orderly EOF.
+                followup["second_idle_ns"] = event(proc, "selected")
+                proc.stdin.write(b"x")
+                event(proc, "expire")
+                proc.stdin.write(b"x")
+                if first.reader.read(1) != b"":
+                    raise AssertionError("expected EOF after the second idle turn")
+            else:
+                first.close()
+                first = None
             waiter.reply()
             done = time.monotonic_ns()
             if not count and (done - start) / 1e9 >= LIMIT:
                 raise AssertionError("silent admission missed one second")
             return dict(old=old, count=count, late=late, result=result, received=received,
-                        idle_ns=age, selection_ns=selected - start, waiter_ns=done - start)
+                        idle_ns=age, selection_ns=selected - start, waiter_ns=done - start, **followup)
         finally:
             if first:
                 first.close()
