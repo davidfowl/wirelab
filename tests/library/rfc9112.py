@@ -234,15 +234,15 @@ CASES = [
     ("9110 §7.8", "Upgrade on HTTP/1.0 is ignored",
      b"GET / HTTP/1.0\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: totally-made-up/1.0\r\n\r\n", ALONE),
     ("9110 §7.8", "Upgrade without its connection option", get(b"Upgrade: totally-made-up/1.0\r\n"), SERVED),
+    # RFC 9112 §3. 414 for a target too long to parse, 501 for a method too long (#133).
+    ("9112 §3", "a request line of 8193 bytes", line(8193), [(414, None)]),
+    ("9112 §3", "a method longer than a line", get(method=b"M" * 9000), [(501, None)]),
 ]
 
 # Requirements the three servers do not meet: (section, what, request, the answer the RFC
 # asks for, the answer all three give today, the issue). The test requires today's answer,
 # so the row must move to CASES when the servers change.
 GAPS = [
-    # RFC 9112 §3: 414 for a target too long to parse, 501 for a method too long. Both get 400.
-    ("9112 §3", "a request line of 8193 bytes", line(8193), [(414, None)], BAD, 133),
-    ("9112 §3", "a method longer than a line", get(method=b"M" * 9000), [(501, None)], BAD, 133),
     # RFC 9110 §7.4: an https target must be refused on a connection that is not secured,
     # unless a trusted gateway sent it. The servers cannot tell and serve it.
     ("9110 §7.4", "an https target on a cleartext connection", get(target=b"https://x/"), [(421, None)], SERVED, 135),
