@@ -85,3 +85,29 @@ class LibraryIdentity(unittest.TestCase):
                     verify_builds(inline, builds | {name: builds[name] | {file: "d" * 64}})
         with self.assertRaises(ValueError):
             verify_builds(inline, {k: {} for k in builds})
+
+
+class SeparateCPUs(unittest.TestCase):
+    def test_order_and_masks(self):
+        import json
+        from .repeat import replay_load, schedule
+        rows = [dict(trial=trial, comparison=label, arm=arm, lanes=4, client=[0, 2], server=[3, 4],
+                     requests=4096, cpu_ns=2000, wall_ns=3000, p50_ns=10, p99_ns=50,
+                     allocated_bytes=50000, peak_kib=1000)
+                for trial, label, arms in schedule() for arm in arms]
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
+            root = Path(tmp)
+
+            def check(sample):
+                (root / "4.jsonl").write_text("".join(json.dumps(row) + "\n" for row in sample))
+                return replay_load(root, 4)
+
+            self.assertEqual(check(rows), (0, 2, 3, 4))
+            for edit in (dict(server=[2, 3]), dict(client=[0], server=[2, 3, 4]),
+                         dict(client=[False, 2]), dict(server=[4, 3]), dict(arm="after"),
+                         dict(lanes=1), dict(p99_ns=0)):
+                with self.subTest(edit=edit), self.assertRaises(ValueError):
+                    check([rows[0] | edit, *rows[1:]])
+            for incomplete in (rows[:-1], rows + rows[-1:]):
+                with self.assertRaises(ValueError):
+                    check(incomplete)

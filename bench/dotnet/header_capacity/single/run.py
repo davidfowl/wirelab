@@ -94,6 +94,8 @@ def replay(out):
 
 
 def main(args):
+    if not __debug__:
+        raise RuntimeError("enable Python assertions for wire checks")
     if len(args) != 1:
         raise SystemExit("expected --check, --report or a new output directory")
     if args[0] == "--report":

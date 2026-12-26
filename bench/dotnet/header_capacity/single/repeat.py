@@ -25,6 +25,8 @@ def schedule():
 
 
 def capture(folder, cpus):
+    if not __debug__:
+        raise RuntimeError("enable Python assertions for wire checks")
     if len(set(cpus)) != 4 or not set(cpus) <= os.sched_getaffinity(0):
         raise ValueError("choose four different available CPUs")
     clients, servers = cpus[:2], cpus[2:]
@@ -51,8 +53,9 @@ def capture(folder, cpus):
 
 def replay(folder):
     verify_builds(*(json.loads((folder / name).read_text()) for name in ("builds.json", "sockets.json")))
-    for lanes in (1, 4):
-        replay_load(folder, lanes)
+    masks = [replay_load(folder, lanes) for lanes in (1, 4)]
+    if masks[0] != masks[1]:
+        raise ValueError("CPU assignment changed across loads")
 
 
 def replay_load(folder, lanes):
@@ -69,13 +72,19 @@ def replay_load(folder, lanes):
                 raise ValueError("invalid workload or latency")
             if min(row[k] for k in ("cpu_ns", "allocated_bytes", "peak_kib")) <= 0:
                 raise ValueError("invalid counter")
-            cpus.add((*row["client"], *row["server"]))
+            client_mask, server_mask = row["client"], row["server"]
+            if any(not isinstance(mask, list) or len(mask) != 2
+                   or any(type(cpu) is not int or cpu < 0 for cpu in mask)
+                   for mask in (client_mask, server_mask)):
+                raise ValueError("invalid CPU assignment")
+            cpus.add((*client_mask, *server_mask))
             pair.append(row)
         groups[comparison].append(pair if arms[0] == "before" else pair[::-1])
-    if list(rows) or len(cpus) != 1 or len(set(cpus.pop())) != 4:
+    if list(rows) or len(cpus) != 1 or len(set(next(iter(cpus)))) != 4:
         raise ValueError("unexpected data or CPU assignment")
     for k, pairs in groups.items():
         print(lanes, k, summarize(pairs, 4096))
+    return cpus.pop()
 
 
 if __name__ == "__main__":
