@@ -53,6 +53,13 @@ the observer had the line by 1,067.7 ms and returned it after
 2,267.8 ms. The portable verdict still fails. This controlled result
 does not explain the earlier unforced miss.
 
+Reviewer handoff_model [repeated the control](late-review.jsonl) at
+[4a9ee549](https://github.com/davidfowl/wirelab/commit/4a9ee549) in
+a separate archive with the same assemblies. The stop line arrived
+by 1,147.1 ms. The recorded 2,347.4 ms timeout retained all six worker
+samples and all three writer records. Both controls kept the failure
+without restart credit.
+
 ## A failure in the CPU-only control
 
 Both [full](both-controls.jsonl) and [CPU-only](cpu-controls.jsonl)

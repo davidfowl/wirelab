@@ -36,6 +36,7 @@ class Cost(TestCase):
     def test_late_observer(self):
         row, = load("cost/late.jsonl")
         verify(row)
+        verify(load("cost/late-review.jsonl")[0])
         row["verdict"]["restart"] = True
         with self.assertRaisesRegex(ValueError, "missing portable failure"):
             verify(row)

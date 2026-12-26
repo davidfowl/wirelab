@@ -5039,3 +5039,17 @@ GETs and five of 24 with one GET. Removing just the observed yield
 produced the same win counts. The full queue needs an improvement
 beyond this interval for consistent earlier receipt under that assumption.
 Keep the listener unchanged and the seeded simulation failures open.
+
+## 449 · Both written reports arrived before a late stop
+
+[The .NET shutdown probe](../tests/server/shutdown/mixed_clock/decision/affinity/completion/runtime/cost/)
+received both reports within 151 ms. It observed the stop at
+2,787.8 ms, above 2,000 ms. Both compilers advanced during both
+reads. The diagnostic discarded its worker dump on that exit path.
+We still cannot tell where the rest of the time went.
+
+Delaying the observer after reading the stop line reproduced the
+lost trace. The revised capture retains the original failure and
+its complete dump. Skipping scheduler reads shortened seven paired
+median probe times but left a larger maximum. Keep the control
+that failed to separate sleep from spin and its passing repeat.
