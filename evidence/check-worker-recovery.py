@@ -154,11 +154,11 @@ def rattle(work, altered, base, graph):
     (work / "checks").mkdir()
     shutil.copy(FIXTURES / "handler.rs", work / "checks")
     if altered:
-        path = work / "src/shutdown.rs"
-        # Release the slot first. Retiring earlier would strand the door
-        # and measure a leaked reservation as well as a lost worker.
-        site = "shared.door.leave();"
-        path.write_text(replace(path.read_text(), site, site + "\n                    if self.index == 0 { return; }"))
+        path = work / "src/room.rs"
+        # Give the place back first. Retiring earlier would leak it and
+        # measure a lost reservation as well as a lost worker.
+        site = "            next = self.leave(index, listener);\n"
+        path.write_text(replace(path.read_text(), site, site + "            if index == 0 && next.is_none() { return; }\n"))
     return build(work, graph)
 
 

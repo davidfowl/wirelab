@@ -113,7 +113,10 @@ def endpoint(command, port):
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((HOST, port))
         address = sock.getsockname()
-    with child(command + [str(address[1])], address[1], stdout=sys.stderr) as proc:
+    # The port goes last unless the command says where.
+    port = str(address[1])
+    placed = [port if arg == "{port}" else arg for arg in command]
+    with child(placed if placed != command else command + [port], address[1], stdout=sys.stderr) as proc:
         deadline = time.monotonic() + TIMEOUT
         while True:
             if proc.poll() is not None:

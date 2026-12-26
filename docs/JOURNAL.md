@@ -4871,6 +4871,27 @@ large starts passed with 32,800 KiB more resident in a separate
 group at the first reading. All 7,776 checked replies passed.
 Keep the cold and absolute limits. The ordinary server is unchanged.
 
+## 438 · A quiet connection needs no thread
+
+Rattle gave every open connection a thread, so eight silent clients
+filled its default listener. Now a quiet connection waits in one epoll
+set and a worker takes it at the first byte
+([#270](https://github.com/davidfowl/wirelab/issues/270)).
+
+With 1,000 open connections memory fell from 56 MB to 1.6 MB and CPU per
+request from 23.0 to 10.1 µs. In a [separate run beside
+nginx](../bench/scale) Rattle was ahead on throughput, CPU and memory.
+
+Two things surprised us. Handing a connection to a poller thread first
+made 100 open connections slower. Letting the free workers wait on the
+set themselves did not. And with a queue of 128, a burst of reconnecting
+clients overflowed it and waited a second for TCP to try again, so
+workers now empty the accept queue in one go.
+
+A [model](../tla/Room.tla) checks the hand-over in every order. Clients
+that are slow inside a request still hold a worker. That is
+[#291](https://github.com/davidfowl/wirelab/issues/291).
+
 ## 439 · When the test waits before starting the clock
 
 [A uniform 600 ms idle minimum](../tests/server/admission/handover/window/floor/)

@@ -344,12 +344,13 @@ fn main() {
         return;
     }
     let listener = TcpListener::bind(ADDRESS).unwrap();
-    phase::serve(
-        &listener,
-        phase::DEFAULT_WORKERS,
-        &phase::AddressLimit::new(0),
-        Duration::from_millis(phase::ACCEPT_BACKOFF_MS),
-        // The fixture never marks a connection idle, so none closes early.
-        |socket, _| serve(socket),
-    ).unwrap();
+    // The fixture shows the protocol. The library's listener is in room.rs.
+    let run = |_: usize| loop {
+        match listener.accept() {
+            Ok((socket, _)) => { let _ = serve(socket); }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => std::thread::sleep(Duration::from_millis(phase::ACCEPT_BACKOFF_MS)),
+        }
+    };
+    phase::start_workers(phase::DEFAULT_WORKERS - 1, || Ok(std::thread::Builder::new()), run, || run(0)).unwrap();
 }

@@ -118,9 +118,9 @@ The comparison came from [nginx startup](https://github.com/nginx/nginx/blob/52f
 
 ## What if an idle slot becomes busy during handover?
 
-An extra worker may accept a waiting client when the listener is full and a connection has been idle for 100 ms. Start with one slot. Complete a GET and keep the connection open for 250 ms. Reuse it for the POST and wait for 100 Continue. The previous observation that a slot was idle is now obsolete. Connect a second client and send its GET.
+A full listener may close a quiet connection to make room for a waiting client. Start with room for one. Complete a GET and keep the connection open for 250 ms. Reuse it for the POST and wait for 100 Continue. The previous observation that it was idle is now obsolete. Connect a second client and send its GET.
 
-The [Rattle acceptor](../src/rattle/src/shutdown.rs) rechecks the current slot marks under the admission lock before every nonblocking accept. Only one worker holds the accept turn through slot acquisition. If every slot is busy, the second client stays queued in this schedule. The reverse check leaves the first connection idle and requires the new client to get a reply. A worker that always waits for voluntary disconnect would miss that one.
+The [Rattle listener](../src/rattle/src/room.rs) accepts only when a worker is free. With one worker busy, the second client stays queued in this schedule. The reverse check leaves the first connection idle and requires the new client to get a reply. A server that always waits for the client to disconnect would miss that one.
 
 A successful accept before stop transfers ownership immediately. The old generation can still close an accepted peer before it admits an exchange. These tests deliberately distinguish that race from the case where an upload already has a grant and the peer is still in the kernel queue.
 

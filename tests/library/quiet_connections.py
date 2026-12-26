@@ -1,0 +1,192 @@
+"""Quiet connections wait without a worker in the Rattle listener (#270).
+
+The listener under test has 8 workers. A client that sends part of a request
+head keeps one busy, so eight of them leave nobody free. See
+spec/CONNECTIONS.md, "Who waits for a quiet connection?"."""
+from pathlib import Path
+import resource
+import socket
+import sys
+import time
+
+from tests.interop import server
+from tests.library.consumers import EXAMPLES, HELLO, request, response
+from tests.library.idle_slots import SLOTS
+
+WORKERS = SLOTS["rattle"]
+GET = request(b"GET", b"/")
+HEAD_SECONDS = 10
+
+
+def connect(port):
+    peer = socket.create_connection(("127.0.0.1", port), 5)
+    peer.settimeout(5)
+    return peer
+
+
+def answered(peer, wait=5):
+    peer.settimeout(wait)
+    with peer.makefile("rb") as reader:
+        response(reader, 200, HELLO)
+
+
+def get(peer, wait=5):
+    peer.sendall(GET)
+    answered(peer, wait)
+
+
+def occupy(port, count=WORKERS):
+    """Hold workers with unfinished heads, then let them see the bytes."""
+    peers = [connect(port) for _ in range(count)]
+    for peer in peers:
+        peer.sendall(GET[:5])
+    time.sleep(.3)
+    return peers
+
+
+def release(peers):
+    for peer in peers:
+        peer.sendall(GET[5:])
+    for peer in peers:
+        answered(peer)
+
+
+def closed(peer, wait):
+    peer.settimeout(wait)
+    return peer.recv(1) == b""
+
+
+def close(peers):
+    for peer in peers:
+        peer.close()
+
+
+def tasks(process):
+    return len(list(Path(f"/proc/{process.pid}/task").iterdir()))
+
+
+def descriptors(process):
+    return len(list(Path(f"/proc/{process.pid}/fd").iterdir()))
+
+
+def many(process, port):
+    """Far more connections than workers, each served in turn, twice."""
+    before, count = descriptors(process), 40 * WORKERS
+    peers = [connect(port) for _ in range(count)]
+    for _ in range(2):
+        for peer in peers:
+            get(peer)
+    assert tasks(process) == WORKERS + 1, f"{tasks(process)} threads for {count} connections"
+    # None of them keeps a worker, so slow clients can have all but one.
+    time.sleep(.3)
+    busy = occupy(port, WORKERS - 1)
+    get(peers[0], 3)
+    release(busy)
+    close(busy)
+    # The peers leave while nobody serves them.
+    for index, peer in enumerate(peers):
+        if index % 2:
+            peer.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\1\0\0\0\0\0\0\0")
+        peer.close()
+    limit = time.monotonic() + 2
+    while descriptors(process) > before:
+        assert time.monotonic() < limit, f"{descriptors(process) - before} descriptors left behind"
+        time.sleep(.01)
+    return f"{count} connections on {WORKERS} workers"
+
+
+def quota(process, port):
+    """The request limit counts across workers."""
+    peer, count = connect(port), 0
+    try:
+        while count < 150:
+            get(peer)
+            count += 1
+            # Long enough to be handed over now and then.
+            if count % 25 == 0:
+                time.sleep(.15)
+    except (AssertionError, OSError, ValueError):
+        pass
+    peer.close()
+    # tests.library.consumers checks what the last reply says.
+    assert count in (99, 100), f"{count} requests on one connection"
+    return "100 requests, then a close"
+
+
+def late_worker(process, port):
+    """A request in time is served, however long it waits for a worker."""
+    quiet = connect(port)
+    get(quiet)
+    started = time.monotonic()
+    time.sleep(HEAD_SECONDS - 2)
+    busy = occupy(port)
+    quiet.sendall(GET)
+    # Pass the quiet client's deadline before a worker is free.
+    time.sleep(started + HEAD_SECONDS + .7 - time.monotonic())
+    release(busy)
+    answered(quiet)
+    # The same connection still ends on time if nothing follows.
+    began = time.monotonic()
+    assert closed(quiet, HEAD_SECONDS + 1), "bytes nobody sent"
+    waited = time.monotonic() - began
+    assert HEAD_SECONDS - .2 < waited < HEAD_SECONDS + .5, f"idle for {waited:.2f} s"
+    close([*busy, quiet])
+    return f"served 0.7 s after its deadline, then closed after {waited:.2f} s"
+
+
+def no_worker_needed(process, port):
+    """Deadlines hold while every worker is busy."""
+    quiet, silent = connect(port), connect(port)
+    get(quiet)
+    began = time.monotonic()
+    time.sleep(HEAD_SECONDS - 1)
+    busy = occupy(port)
+    for peer in (silent, quiet):
+        assert closed(peer, 3), "bytes nobody sent"
+    waited = time.monotonic() - began
+    assert waited < HEAD_SECONDS + .5, f"closed after {waited:.2f} s"
+    release(busy)
+    close([*busy, quiet, silent])
+    return f"closed after {waited:.2f} s with every worker busy"
+
+
+def full_and_waiting(process, port):
+    """A full listener does not close a client whose request waits."""
+    busy = occupy(port, WORKERS - 1)
+    quiet, last = connect(port), connect(port)
+    get(quiet)
+    get(last)
+    # One more than the limit. The free worker holds it, and the keeper soon
+    # looks for the longest silent connection. By then that one has a request
+    # waiting, because the last worker is busy too.
+    extra = connect(port)
+    extra.sendall(GET)
+    time.sleep(.02)
+    last.sendall(GET[:5])
+    time.sleep(.02)
+    quiet.sendall(GET)
+    time.sleep(1.5)
+    release([*busy, last])
+    answered(quiet)
+    answered(extra)
+    close([*busy, last, quiet, extra])
+    return "kept the client whose request was waiting"
+
+
+def check(only=None):
+    command, port = EXAMPLES["rattle"]
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (min(hard, max(soft, 4096)), hard))
+    for limits, checks in (([], (many, quota, no_worker_needed, late_worker)), (["0", str(WORKERS + 1)], (full_and_waiting,))):
+        checks = [one for one in checks if only in (None, one)]
+        if not checks:
+            continue
+        with server(command + [str(port), *limits], port) as process:
+            for one in checks:
+                print(f"rattle {one.__name__}: {one(process, port)}", flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        sys.exit("run without -O")
+    check()
