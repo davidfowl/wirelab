@@ -3,6 +3,8 @@ from collections import Counter
 import json
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 from statistics import median
 
 from tests.library import busy_progress as progress
@@ -39,19 +41,22 @@ def classify(sample, arm):
 
 def collect(trace, row, arm):
     n = 0
+    cpu = 0
     retained = []
     failed = {(m["index"], m["number"]) for m in row["misses"]}
     for i, peer in enumerate(trace["clients"]):
         for j, (sleep, markers) in enumerate(zip(peer["sleep"], peer.get("markers", []), strict=True), 2):
             sample = [sleep[0], *markers, sleep[1]]
-            kind = classify(sample, arm)
+            classify(sample, arm)
+            if arm == "restore":
+                cpu += sample[6]
             if j >= len(peer["sends"]):
                 continue  # Check but exclude the last sleep without a follow-up.
             n += 1
             verified, attempt = peer["replies"][j - 1], peer["sends"][j]
             if attempt - verified >= LIMIT or (i, j) in failed:
                 retained.append([i, j, sample, verified, attempt])
-    row.update(included=n, retained=retained)
+    row.update(included=n, retained=retained, restore_cpu_ns=cpu)
 
 
 def validate(row, arm):
@@ -88,6 +93,13 @@ def validate(row, arm):
                 raise ValueError("unmatched loss")
     if long_pauses != row["pauses_at_least_100ms"]:
         raise ValueError("long pause count mismatch")
+    # The 128 threads share the process. Each measured bracket is
+    # disjoint on its own thread. Include even the trailing sleep here.
+    cpu = row["restore_cpu_ns"]
+    if (type(cpu) is not int or not 0 <= cpu <= row["client_cpu_ns"] or
+            (arm == "wake" and cpu) or
+            (arm == "restore" and sum(s[6] for s in seen.values()) > cpu)):
+        raise ValueError("restore CPU exceeds enclosing counter")
     return counts
 
 
@@ -117,6 +129,23 @@ def replay(folder):
         raise SystemExit("Loss or incomplete evidence in " + ", ".join(losses))
 
 
+def prove_crossings(samples):
+    # Check the premises too. An implication alone can hold vacuously.
+    source = (HERE / "Restore.lean").read_text()
+    rows = []
+    for start, _, _, _, lo, hi, _, finish in samples:
+        rows.append(f"example : {lo} < ({start} : Nat) + Restore.threshold ∧ "
+                    f"{start} + Restore.threshold ≤ {hi} := "
+                    f"(Restore.checked {start} {lo} {hi} {finish} (by decide) (by decide) "
+                    "(by decide)).2.1.mp (by decide)")
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / "Crossings.lean"
+        path.write_text(source + "\n" + "\n".join(rows) + "\n")
+        result = subprocess.run(["lean", path], capture_output=True, text=True, timeout=120)
+        if result.returncode or "sorry" in result.stdout:
+            raise ValueError(result.stdout + result.stderr)
+
+
 def saved(label):
     settings = json.loads((HERE / (label + ".json")).read_text())
     metadata(settings)
@@ -128,6 +157,8 @@ def saved(label):
             counts = validate(row, arm)
             rows.append((case, arm, row, counts))
     receipt.prove(claims)
+    prove_crossings([s for _, arm, r, _ in rows for _, _, s, _, _ in r["retained"]
+                     if classify(s, arm) == "during"])
     for case in ("observed", "pipelined"):
         for arm in ("wake", "restore"):
             group = [r for c, a, r, _ in rows if (c, a) == (case, arm)]
