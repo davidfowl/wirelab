@@ -40,7 +40,9 @@ class Session(unittest.TestCase):
     def test_fresh_only_for_an_unsent_get(self):
         for first in (OK, CLOSING):
             with self.subTest(first=first), self.pair(first) as (listener, app, old):
-                old.shutdown(socket.SHUT_WR)
+                if first == OK:
+                    old.shutdown(socket.SHUT_WR)
+                # An explicit close already forbids reuse, even without FIN.
                 offer(app, b"/next")
                 with listener.accept()[0] as new:
                     new.settimeout(6)
@@ -54,6 +56,12 @@ class Session(unittest.TestCase):
                     check_reply(app, 2, int(first == OK), b"x")
                     self.assertEqual(finish(app), b"")
                     self.assertEqual(new.recv(1), b"")
+
+    def test_ambiguous_terminal_state_does_not_reconnect(self):
+        with self.pair(CLOSING.replace(b": close", b": more, close")) as (_, app, old):
+            offer(app, b"/next")
+            self.assertEqual(finish(app, 1), b"IOException")
+            self.assertEqual(old.recv(1), b"")
 
     def test_no_speculative_reconnect(self):
         with self.pair() as (_, app, old):

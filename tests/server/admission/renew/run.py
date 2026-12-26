@@ -10,6 +10,7 @@ import socket
 import subprocess
 import tempfile
 import time
+from xml.sax.saxutils import quoteattr
 
 from tests.interop import server
 from tests.library.consumers import EXAMPLES, HELLO, request, response
@@ -56,7 +57,8 @@ def finish(child, code=0):
 
 
 def altered(work, replay=False):
-    # Change one decision per disposable build. Keep the same public library.
+    # Change one decision per disposable build. The replay mutant catches
+    # all I/O failures here. Only the empty-EOF witness is used in TLC.
     for name in ("Program.cs", "GetSession.cs", "Reuse.csproj"):
         text = (APP / name).read_text()
         if name == "GetSession.cs":
@@ -79,7 +81,12 @@ def altered(work, replay=False):
                 require(text.count(branch) == 1, "pre-send boundary changed")
                 text = text.replace(branch, "")
         if name == "Reuse.csproj":
-            text = text.replace("../../../src/", str(Path("src").resolve()) + "/")
+            # A project rebuild after a commit can change the embedded
+            # revision even when the library sources are identical.
+            reference = '<ProjectReference Include="../../../src/csharp/Http11/Http11.csproj" />'
+            require(text.count(reference) == 1, "unexpected project reference")
+            library = quoteattr(str(CLIENT.with_name("Http11.dll").resolve()))
+            text = text.replace(reference, f'<Reference Include="Http11" HintPath={library} />')
         (work / name).write_text(text)
     subprocess.run(["dotnet", "build", work / "Reuse.csproj", "-c", "Release", "-v:q"],
                    timeout=120, check=True)
@@ -118,12 +125,11 @@ def measure(port, name, path, body, dll, replace, pressure):
                 response(stream, 200, body)
                 admitted = time.monotonic_ns()
                 require(stream.read(1) == b"", "waiter did not close")
-            else:
-                time.sleep(.25)
-            if pressure:
                 require((admitted - available) / 1e9 < LIMIT, "waiter exceeded one second")
                 require((admitted - first) / 1e6 >= IDLE_MS - int(name == "csharp"),
                         "idle retirement began too soon")
+            else:
+                time.sleep(.25)
             check_reply(child, 1, 0, body)
             verified = time.monotonic_ns()
             time.sleep(BUSY_PAUSE_MS / 1000)
@@ -139,9 +145,10 @@ def measure(port, name, path, body, dll, replace, pressure):
             sock.sendall(get[1:])
             response(reader, 200, body)
     return dict(server=name, replacement=replace, pressure=pressure, held=len(held),
+                idle_upper_ms=(admitted - first) / 1e6 if pressure else None,
                 waiter_ms=(admitted - available) / 1e6 if pressure else None,
                 pause_ms=(ready - verified) / 1e6, follow_and_exit_ms=(end - ready) / 1e6,
-                result="original failure" if pressure and not replace else "verified")
+                result="plain reuse failed" if pressure and not replace else "verified")
 
 
 def run(names, work, output):

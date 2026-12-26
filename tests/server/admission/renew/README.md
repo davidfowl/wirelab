@@ -71,3 +71,37 @@ loss after a would-block observation. No result here can recover that
 case reliably. The original whole-GET workload still fails on any lost
 connection. A passing replacement experiment does not establish that
 the same socket survived or explain unlogged failures.
+
+## Which historical losses does this address?
+
+[The three joined C# records](../busy_gap/results) order decisions before
+send attempts. But the sends returned **before** the worker logged read
+cancellation, by 8.980407, 36.407300 and 0.964880 ms respectively.
+Server send shutdown came later still. There is no evidence of an EOF
+the caller could have observed before those writes. The historical
+[c5cd175](https://github.com/davidfowl/wirelab/commit/c5cd175) build
+predates [the reader change](https://github.com/davidfowl/wirelab/commit/093d854).
+
+[The race driver](race.py) checks those orders and exercises the current
+reader at a controlled boundary. Run
+`python tools/netns.py python -B -m tests.server.admission.renew.race`.
+It uses the [#157 gate](../recheck/run.py) to wait for positive queue
+evidence after cancellation. One eligible socket, one waiter, the
+same application and two builds of the instrumented .NET server.
+
+| Server | Bytes queued | Recovery read | Original replies | Waiter |
+|---|---:|---:|---:|---|
+| Current | 41 | 41 | 2 | verified |
+| Skip the recovery read | 41 | 0 | 1 | verified |
+
+No replacement was needed in the first row. The application reported a
+failure in the second. The gate establishes a possible ordering. A
+completed client write alone cannot establish the historical receive
+queue contents. A GET arriving after the [last empty sample](../cancel_window/)
+can still lose.
+
+In [Blood launches 2 and 11](../blood_busy/README.md) workers recorded
+retirement 68.901 and 114.715 ms before the next attempt. These are
+candidates for application recovery **if** EOF had reached the client.
+The logs cannot establish that condition. Three ordinary C# and one
+ordinary Blood launch lack worker events. Retain all nine failures.

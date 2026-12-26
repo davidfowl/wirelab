@@ -46,9 +46,10 @@ Base64 body. The normal two lines on a quiet server are identical.
 ```
 
 A second line beginning with `2 1` means the caller found EOF before
-submission. A previous single `Connection: close` field instead gives
-`2 0` on the next success. The example only recognizes that explicit
-value, case-insensitively. It fails on further use after other terminal
+submission. If any previous
+`Connection` field had exactly the value `close` (case-insensitive), the
+next success instead shows `2 0`. A comma list such as `more, close`
+does not qualify for that shortcut. It fails on further use after other terminal
 replies, including an ambiguous buffered suffix. A verified response
 is still returned if retiring its connection failed.
 
