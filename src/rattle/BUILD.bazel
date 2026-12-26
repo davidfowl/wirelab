@@ -68,6 +68,7 @@ rattle_binary(
         "checks/server_handoff.rs",
         "checks/shutdown.rs",
         "checks/source.rs",
+        "checks/upgrade_required.rs",
         "checks/window.rs",
     ],
     deps = ["@rattle//library/std", ":http11"],

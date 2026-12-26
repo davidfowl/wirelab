@@ -65,6 +65,7 @@ internal sealed class BufferedApplication(RequestHandler handler, ServerOptions 
     public override Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
         BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime)
     {
+        Wire.OneAuthority(headers!, head);
         var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!,
             body?.Retain() ?? ReadOnlyMemory<byte>.Empty,
             Array.ConvertAll(trailers, t => new HttpField(t.Name, t.Value)))
@@ -85,6 +86,7 @@ internal sealed class StreamingApplication(StreamingRequestHandler handler, Serv
     public override Task<bool> RespondAsync(Wire wire, RequestHead head, List<HttpField>? headers,
         BodyBuffer? body, Wire.Trailer[] trailers, CancellationTokenSource lifetime)
     {
+        Wire.OneAuthority(headers!, head);
         var request = new HttpRequest(head.Method, head.Target, head.Path, head.Authority, headers!, default, [])
         {
             UpgradeProtocol = head.UpgradeProtocol
@@ -98,4 +100,13 @@ sealed partial class Wire
     // HTTP/1.1 dispatch is sequential. A producer cannot start before its
     // handler finishes, so at most one application wait can outlive a request.
     internal Task? PendingApplication;
+
+    // RFC 9112 §3.2.2. For an absolute-form target, ignore the received Host.
+    // A handler that reads the field must not find a second authority (#134).
+    internal static void OneAuthority(List<HttpField> headers, in RequestHead head)
+    {
+        if (head.Target[0] is '/' or '*') return;
+        for (int i = 0; i < headers.Count; i++)
+            if (headers[i].Name == "host") headers[i] = new("host", head.Authority);
+    }
 }

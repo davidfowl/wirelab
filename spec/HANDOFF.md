@@ -550,6 +550,28 @@ We replaced that slice with an empty array in a [temporary client build](../evid
 | [HandoffReads.ownership](../lean/HandoffReads.lean) | For arbitrary HTTP read boundaries and application read sizes, bytes delivered so far, bytes still buffered and later bytes reconstruct the original payload in order. | The handoff was authorized and supplied the correct unread bytes. |
 | [Public client checks](../tests/library#public-client-handoff) | All three public client adapters each exercised 3,805 schedules. Each client also echoed 262,171 bytes in both modes with each of three direct servers and three public servers. | These are sampled executions. Disposal, scheduling and pool lifetime remain outside the proof. |
 
+## What does a 426 say?
+
+A handler can answer 426 (Upgrade Required). [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110#section-7.8) requires an `Upgrade` field on it that names the acceptable protocols, and a sender of `Upgrade` must also list it in `Connection`. The library writes both, as it does for a 101.
+
+| Listener | Handler returns 426 | The client gets |
+|---|---|---|
+| Has an upgrade protocol | on a connection that stays open | 426 with `Connection: Upgrade` and `Upgrade: <that protocol>` |
+| Has an upgrade protocol | on a connection that closes | 426 with `Connection: close, Upgrade` and `Upgrade: <that protocol>` |
+| Has none | any | 500 and a close. There is nothing to name, so the reply is invalid like any other the writer cannot frame. |
+
+- **A 426 is an ordinary final reply.** It has content and framing like a 200, the connection can be reused, and nothing is switched. It does not matter whether the client offered the protocol or which method it used.
+- **Every kind of reply follows the rule:** buffered, streamed, duplex, and the final reply after [Early Hints](EARLY-HINTS.md). Without a protocol the client gets the hints it was already sent and then the 500.
+- **HEAD** gets the same fields without content.
+- **HTTP/1.0** gets the same two fields and a close. A client of that version cannot upgrade, but the RFC makes no exception for the field.
+- **Limits.** The two lines count toward the 100 fields and 64 KiB of the section. A 426 leaves room for 96 fields from the handler.
+- **The name stays reserved.** A handler that writes `Upgrade` itself gets the 500, on a 426 too, so nothing it writes can look like a switch.
+- **Other statuses** never carry `Upgrade`. RFC 9110 allows it there, and we do not support it.
+
+nginx knows the status and has [no text for it](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L113). It writes [its own `Connection`](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L386-L390) and adds the upgrade option only to a 101. Kestrel [knows the status](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/ReasonPhrases.cs#L62) and sends the fields the application sets. In Go the status is [a constant](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/status.go#L60) and the fields are the handler's too. In all three the application adds `Upgrade`. We read those sources and did not run them.
+
+The [public test](../tests/library/upgrade_required.py) covers each row and point above on all three servers. [Altered builds](../evidence/check-targets.py) that leave out the field, its connection option, the 500 or the field count fail it.
+
 ## Can refusing every Upgrade pass verification?
 
 Suppose the client offered `chat/Ab` and the peer sent this head, followed immediately by two binary bytes.

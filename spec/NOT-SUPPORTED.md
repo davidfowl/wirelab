@@ -22,6 +22,7 @@ This is a decision, not a list of missing work. A request that uses one of these
 | More than one empty line before a request | [RFC 9112 §2.2](https://www.rfc-editor.org/rfc/rfc9112#section-2.2): ignore at least one | [CVE-2003-0132](https://www.cve.org/CVERecord?id=CVE-2003-0132) | 400 after the first | [framing_edges](../tests/library/framing_edges.py) |
 | Control bytes in a field value, other than a tab | [RFC 9110 §5.5](https://www.rfc-editor.org/rfc/rfc9110#section-5.5): some may be kept in a safe context | [CVE-2016-2216](https://www.cve.org/CVERecord?id=CVE-2016-2216), on the writing side | 400. A handler that writes one gets a 500 | [rfc9112](../tests/library/rfc9112.py), [response_injection](../tests/library/response_injection.py) |
 | An empty label in a host name, such as `a..b` | [RFC 3986 §3.2.2](https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2) allows it | No record. Hosts end up in paths and lookup keys | 400 | [framing_edges](../tests/library/framing_edges.py) |
+| An absolute target with the `https` scheme | [RFC 9110 §7.4](https://www.rfc-editor.org/rfc/rfc9110#section-7.4): refuse it on a connection that is not secured, unless a trusted gateway sent it | No record. We cannot tell who is a trusted gateway, so there is [no exception](TARGETS.md#what-does-an-https-target-get) | 421 | [targets](../tests/library/targets.py) |
 
 ## Limits instead of patience
 

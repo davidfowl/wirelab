@@ -21,10 +21,10 @@ RENEW = """    pub(super) fn renew(&mut self) {
 """
 CHANGES = {
     "nothing": None,
-    "let any progress renew the whole deadline": ("src/request_body.rs", "        if steps != 0 { self.source.extend(steps); }\n",
+    "let any progress renew the whole deadline": ("src/request_body.rs", "        if steps != 0 && !self.frozen { self.source.extend(steps); }\n",
         "        let _ = steps; self.source.renew();\n",
         "/buffer chunked=false paced width=1 total=8 "),
-    "never move the deadline": ("src/request_body.rs", "        if steps != 0 { self.source.extend(steps); }\n",
+    "never move the deadline": ("src/request_body.rs", "        if steps != 0 && !self.frozen { self.source.extend(steps); }\n",
         "        let _ = steps;\n", "/buffer chunked=false split width=1 total=65540 early=65536 at=1999999999 "),
     "move the deadline by the declared length": ("src/request_body.rs",
         "        let mut chunks = message::Chunks::new(limit);\n",

@@ -66,6 +66,14 @@ priv fn empty_coding(line: [u8]) -> bool {
     !seen
 }
 
+// RFC 9110 §7.4. A request for an https resource must arrive over a
+// connection secured for that origin. This listener speaks cleartext and
+// cannot tell a trusted gateway from anyone else, so it answers 421. Call
+// after start_line has accepted the whole target. See spec/TARGETS.md.
+priv fn misdirected(target: [u8]) -> bool {
+    target.len >= 8 && same(target[0..8], "https://")
+}
+
 // RFC 9112 §3, spec/START-LINES.md. What a request line over the limit gets,
 // from the bytes before the limit. 414 when a method and a space came first,
 // 501 when the method itself never ended, 400 when the line was already

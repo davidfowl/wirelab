@@ -647,6 +647,8 @@ sealed partial class Wire
                 if (connect && app.TunnelAuthority == null) throw new Rejection(501);
                 if (length > options.MaxBodyBytes) throw new Rejection(413);
                 if (connect && target != app.TunnelAuthority) throw new Rejection(403);
+                // The last refusal, so a request with another fault keeps that answer (#135).
+                if (Misdirected(target)) throw new Rejection(421);
                 // Retire the wakeup before sampling the admission gate. Once
                 // the sample admits a request, even 100 Continue must proceed
                 // under the ordinary budgets. Reading twice can lose that

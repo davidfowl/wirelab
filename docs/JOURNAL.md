@@ -3793,3 +3793,19 @@ Replaying [the first hosted soak](https://github.com/davidfowl/wirelab/actions/r
 For [#175](https://github.com/davidfowl/wirelab/issues/175), [Duplex::parallel](../src/rattle/src/duplex.rs) keeps the connection worker reading and gives one scoped writer a duplicate TCP socket. With two blocked writers, the Linux listener went from four threads and four descriptors to six and ten, then back to four and four. The serial API pays neither extra cost.
 
 An early end to the upload must wake a blocked writer. A failed writer must also wake a blocked reader. [Changing shutdown to one direction at a time](../tests/server/duplex_progress/rattle_controls.py) in rustc builds showed why we test both. The [15-state TLC model](../tests/server/duplex_progress/model/Join.tla) checks that both callbacks return before completion and the first failure survives. Progress assumes weak fairness of the combined work step and callbacks that return. Lean checks the completion rule. The mapping from socket outcomes to that rule and the actual wakeups still depend on the implementation and OS.
+
+## 357 · Did the listener wait, or did the worker finish first?
+
+[The C# startup experiment](../tests/server/shutdown/slot_start/) queued a GET before launch and forced a slot to fail. The stock loop could return while an earlier accept was pending, or wait on the remaining accepts, depending on where setup failed. Two temporary gates kept the GET available for a replacement listener. Neither ships yet.
+
+We then removed the cleanup wait only when one worker had started. Reviewer `recheck231` ran the original inline cases three times at `c28503a`. All passed. The worker could finish before the listener returned by chance. In [TLC](../tests/server/shutdown/slot_start/Startup.tla), requiring only completed workers allowed that ordering in the changed model. Requiring a join caught it.
+
+The new check pauses one worker just before exit. At `55ad384` the same reviewer reproduced all four early returns in the changed build. The queued GET still got exactly one correct reply in every case. That reply tells us which generation served the request. It cannot tell us when the previous generation released its tasks.
+
+In the [timing rerun](../tests/server/shutdown/slot_start/recheck.jsonl) both gates reached the last handler sooner with 128 queued clients, yet the front client read its reply later. Keep both clocks when choosing a launch policy for [#10](https://github.com/davidfowl/wirelab/issues/10).
+
+## 358 · Which host did the client ask for?
+
+A request can name a host twice: once in a full URL as its target and once in `Host`. The RFC says the target wins. Our C# and Blood servers told a handler the right authority but left the other name in its list of headers. Now all three servers put [the same host in both places](../spec/TARGETS.md#which-authority-does-a-handler-see). The test that found this was written because an audit showed that no public test asked the question.
+
+Two rules came with it. A target that says `https` gets [421](../spec/TARGETS.md#what-does-an-https-target-get), because these listeners speak cleartext and cannot vouch for it. A handler that answers 426 no longer sends a reply without the field the RFC requires. The library [names the protocol](../spec/HANDOFF.md#what-does-a-426-say) or sends a 500.
