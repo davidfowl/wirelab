@@ -17,6 +17,10 @@ pub struct ClientRequest {
     // Cleartext HTTP through a forward proxy. Supply the origin host[:port] for this request.
     pub forward_authority: Option<str> = .None,
     pub expect_continue: bool = false,
+    // Send Connection: close. After the final response to this request the
+    // client ends its side of the connection and refuses another send,
+    // whatever the response says. In a pipeline, set it on the last request only.
+    pub close: bool = false,
     pub headers: Vec<Field> = [],
     pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
 }
@@ -61,6 +65,13 @@ priv fn client_open(mut client: ClientConnection) -> bool needs { std.sys.Net } 
     client.ready
 }
 
+// RFC 9112 §9.6. The request said close, so nothing may follow it. The caller
+// still owns the descriptor. End our side now, so that the peer need not wait.
+priv fn last_request(mut client: ClientConnection) needs { std.sys.Net } {
+    client.ready = false
+    std.sys.Net.shutdown_write(client.peer) ?? ()
+}
+
 priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest, source: Option<Stream>, limit: u64) -> bool {
     let method = req.method
     let path = req.target
@@ -78,6 +89,7 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
     let sized = source is .Some(_) || size > 0 || method == "POST" || method == "PUT" || method == "PATCH"
     let generated: u64 = if sized { 2 } else { 1 }
     if req.expect_continue { generated += 1 }
+    if req.close { generated += 1 }
     if req.headers.len() > MAX_FIELDS - generated { return false }
     if method.len() > MAX_LINE_BYTES || path.len() > MAX_LINE_BYTES || !send_token(method) { return false }
     if path == "*" {
@@ -114,6 +126,7 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
         tx.push_str("\r\n")
         if tx.len() > MAX_SECTION_BYTES { return false }
     }
+    if req.close { tx.push_str("Connection: close\r\n") }
     if req.expect_continue { tx.push_str("Expect: 100-continue\r\n") }
     if chunked { tx.push_str("Transfer-Encoding: chunked\r\n") }
     else if sized { tx.push_str("Content-Length: $size\r\n") }
@@ -195,10 +208,12 @@ priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Op
     if source is .Some(body) && !(body.length is .Some(0)) {
         let result = source_exchange(client.peer, until, client.options.max_request_body_bytes, req.expect_continue, body.length, mut state, read, write)?
         if result is .Some(_) { client.ready = state.ready }
+        if req.close { last_request(mut client) }
         return move result
     }
     let result = client_exchange(client.peer, req, sent, until, mut state, streaming, write)?
     client.ready = state.ready
+    if req.close { last_request(mut client) }
     move result
 }
 

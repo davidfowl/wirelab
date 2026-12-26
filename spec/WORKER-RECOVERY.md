@@ -23,6 +23,24 @@ The [driver](../evidence/check-worker-recovery.py) launches separate processes o
 
 For a negative control the driver changes just the test copy of each graceful listener. Worker zero returns after its first exchange. The fourth client of the second group must wait five seconds with three uploads outstanding. The driver then finishes **one** of those uploads and requires the fourth grant and the remaining echoes. It rejects a crash, an unresponsive pool or a spurious 503 as explanations for that observation. The five-second window applies only to this test.
 
+## What if the wait before a retry fails?
+
+When an accept fails, a slot waits for the accept retry delay and tries again. **No failure of that wait may end a slot while the listener is running.** The slot must try again, and may not do so at full speed.
+
+In C# the wait is a timer from the host's `TimeProvider`, which is host code and can throw. Before [#240](https://github.com/davidfowl/wirelab/issues/240) nothing caught that. The slot ended, the listener went on with one slot fewer, and nobody heard of it before shutdown. The [watch over idle connections](CONNECTIONS.md#what-if-idle-clients-hold-every-slot) made the same mistake with its own 100 ms timer. An idle client could then hold a full listener's slot until its own limit.
+
+Now both fall back to a pause that needs no timer. It first gives its thread to other work, then sleeps for at most 10 ms, and tries the timer again on the next round. The sleep holds a pool thread, so it is kept short. A stop is still seen between rounds. With a clock that never gives a timer, a slot can therefore retry after 10 ms even if the host asked for a longer delay.
+
+| Listener | The wait | Can it end a slot? |
+|---|---|---|
+| C# | A timer from the host's clock, then the pause above | No. It could before this change |
+| [Blood](../src/blood/shutdown.blood) | A timed wait on the stop flag. It has no error result | No |
+| [Rattle](../src/rattle/src/shutdown.rs), both pools | A timed wait on the listener's condition variable, or a thread sleep. Neither has an error result, apart from a lock poisoned by a panic, which ends the process here | No |
+
+We read the Blood and Rattle loops and did not inject a failure into them, because their waits take nothing from the host. The Blood research fixture ignores an error from its sleep, so it would retry at once. It is not part of the public server.
+
+[The C# test](../tests/library/csharp/AcceptRetryChecks.cs) makes every accept fail at the socket and refuses every retry timer. All four slots must keep trying at a bounded rate, serve four clients at once after the fault, and drain if the stop comes during it. It also refuses the watch's timer and requires an idle client to make room. `python evidence/check-accept-retry.py` requires three altered builds to fail it. The test uses Linux socket behavior.
+
 ## What the listeners supervise
 
 ### Blood

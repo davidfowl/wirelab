@@ -31,6 +31,8 @@ python -m unittest tests.server.shutdown.test_writer
 python -m unittest tests.server.shutdown.mixed_clock.test_replay
 python -m unittest tests.server.shutdown.mixed_clock.test_load
 python -m unittest tests.server.shutdown.mixed_clock.test_contended
+python -m unittest tests.server.shutdown.mixed_clock.test_drain
+python -m unittest tests.server.shutdown.mixed_clock.test_stop_results
 python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
@@ -150,13 +152,14 @@ python -u evidence/check-forward.py
 if [[ ${1:-native} == native ]]; then
   dotnet build examples/csharp -c Release
   (cd examples/blood && blood check && blood lint && blood build -o hello)
-  (cd src/blood && blood test -k "address quota")
+  (cd src/blood && blood test)
   dotnet build examples/client/csharp -c Release
   (cd examples/client/blood && blood check && blood lint && blood build -o client)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
   python -u -m tests.library.client_reuse
+  python -u -m tests.library.client_close
   python -u -m tests.library.client_framing
   python -u -m tests.library.pipelines
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime
@@ -168,6 +171,7 @@ if [[ ${1:-native} == native ]]; then
   python -u tla/check-trailer-relay.py --replay
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll write-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll accept-retry
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
@@ -228,6 +232,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-retained-body.py
   python -u evidence/check-blood-threads.py
   python -u evidence/check-slot-loss.py
+  python -u evidence/check-accept-retry.py
   python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
   python -u evidence/check-rollout.py

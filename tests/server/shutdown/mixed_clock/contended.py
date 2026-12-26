@@ -92,7 +92,7 @@ def archived(path=RESULTS):
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
-def builder(work, n):
+def builder(work, n, *, watch=False):
     """Loop one real compiler in its own directory and process group."""
     here = work / f"build{n}"
     if n % 2:
@@ -107,7 +107,18 @@ def builder(work, n):
         cwd = ROOT / "src/rattle"
         command = ("rustc --edition=2024 -A dead_code -O --crate-type rlib --crate-name http11 "
                    f"src/lib.rs -o '{here}/http11.rlib'")
-    return subprocess.Popen(["bash", "-c", f"while {command}; do :; done; exit 1"], cwd=cwd,
+    loop = f"while {command}; do :; done; exit 1"
+    if watch:
+        # The shell's CPU counters omit a compiler until wait returns.
+        # Expose the current child only inside this private scratch directory.
+        loop = f"""trap 'wait; exit' TERM
+while true; do
+    {command} &
+    pid=$!
+    echo "$pid" > '{here}/child'
+    wait "$pid" || exit 1
+done"""
+    return subprocess.Popen(["bash", "-c", loop], cwd=cwd,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 

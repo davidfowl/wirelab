@@ -32,6 +32,19 @@ pub struct Response {
     /// Reuse immutable text without staging it in body. Nonempty text is
     /// mutually exclusive with body, streaming, hints and handoff.
     pub text: str = "",
+    /// Transfer the buffered request body after the callback returns. Cannot
+    /// be combined with another content source, streaming input or a switch.
+    pub echo_body: bool = false,
+}
+
+// Once the application borrow ends, transfer the buffer under the same
+// body budget. Keep all status, trailer and HEAD checks in encode_response.
+priv fn take_echo(mut req: Request, mut res: Response, pull: bool) -> bool {
+    if pull || res.handoff is .Some(_) || res.stream is .Some(_) || res.text.len != 0 || res.body.len() != 0 {
+        return false
+    }
+    res.body = std.mem.replace<std.bytes.Bytes>(mut req.body, std.bytes.Bytes.new())
+    true
 }
 
 pub fn port_number(s: str) -> Option<u16> {
@@ -268,6 +281,16 @@ pub fn SelectedValues.value(values: SelectedValues, i: u64) -> [u8] {
     values.fields[i].value.view_of()
 }
 
+@derive(Copy)
+pub enum SelectedLine { Absent, Value([u8]), Repeated }
+
+/// Borrow one occurrence without a second name lookup. Optional and
+/// Required endpoints reject repeats at admission, before body processing.
+pub fn SelectedValues.single(values: SelectedValues) -> SelectedLine {
+    if values.len() == 0 { return .Absent }
+    if values.len() == 1 { .Value(values.value(0)) } else { .Repeated }
+}
+
 priv fn projected_path(req: Request) -> [u8] {
     if req.path.len() == 0 { req.target.view_of() } else { req.path.view_of() }
 }
@@ -285,7 +308,22 @@ pub struct ProjectedRequest {
     pub body: [u8],
 }
 
+/// The bytes after the first question mark. No decoding or splitting.
+/// A trailing question mark is distinct from a missing query.
+pub fn ProjectedRequest.raw_query(req: ProjectedRequest) -> Option<[u8]> {
+    // For origin-form the parser already determined where the path ends.
+    let start: u64 = if req.target.len != 0 && req.target[0] == 47 { req.path.len } else { 0 }
+    for i in start..req.target.len {
+        if req.target[i] == 63 { return .Some(req.target[i+1..req.target.len]) }
+    }
+    .None
+}
+
 pub trait ProjectedHandler {
+    /// Called once per endpoint at registration. Some fixes a 200 response
+    /// for this endpoint in place of handle. Input admission still applies.
+    fn prepare_text(_app: Self) -> Option<str> { .None }
+
     fn handle(app: Self, req: ProjectedRequest, mut res: Response);
 
     /// Only an endpoint marked streaming receives this callback. The reader
@@ -545,11 +583,12 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             }
             // RFC 9112 §9.3.2. Complete application effects before the next
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
+            let prepared = prepared_reply(chosen)
             if pull {
                 status = handle_input(peer, mut rx, mut req, app, chosen, mut res, mut cursor, mut exchange)?
                 // The upload may have earned time for a duplex reply (#101).
                 body_until = exchange.until
-            } else { Handler.handle_selected(app, req.request, chosen, mut res) }
+            } else if prepared is .None { Handler.handle_selected(app, req.request, chosen, mut res) }
             if std.tasks.scope_cancelled() { return }
             if status == 0 && res.hints {
                 // RFC 9112 §9.2. A 103 keeps this request outstanding. Its
@@ -564,6 +603,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                     status = 500
                 }
             }
+            if status == 0 && res.echo_body && !take_echo(mut req.request, mut res, pull) { status = 500 }
             if status == 0 && res.duplex_mode {
                 // Only a live streaming request may lend its cursor. A switch,
                 // HEAD or fixed-length reply has no staged terminal chunk.
@@ -591,7 +631,8 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             }
             if status == 0 {
                 let tail = std.bytes.Bytes.new()
-                let encoded = encode_response(mut tx, mut tail, res, req.head_only, req.close, req.te, req.willing, configured_protocol(options))
+                let output: view Response = if prepared is .Some(reply) { reply } else { res }
+                let encoded = encode_response(mut tx, mut tail, output, req.head_only, req.close, req.te, req.willing, configured_protocol(options))
                 // RFC 9112 §6.1. An HTTP/1.0 client cannot read chunks. A
                 // stream of unknown length ends when we close. Take the
                 // framing back out of the encoded head, so the writer sends
@@ -618,7 +659,8 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                         // Materialize text only when it cannot fit into the
                         // reusable head buffer. Keep the paired write deadline.
                         if res.text.len != 0 { res.body.push_str(res.text) }
-                        transmit_pair(peer, tx.view_of(), res.body, until)?
+                        if prepared is .Some(reply) { transmit_pair(peer, tx.view_of(), reply.body, until)? }
+                        else { transmit_pair(peer, tx.view_of(), res.body, until)? }
                         transmit(peer, tail, until)?
                     },
                 }

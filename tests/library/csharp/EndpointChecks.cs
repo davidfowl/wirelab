@@ -29,7 +29,15 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
         Invalid(() => Endpoint.Buffered("GET", "/", None.ForPath("/", None), Empty));
         Invalid(() => Endpoint.Buffered("GET", "/", None, Empty, maxBodyBytes: -1));
         Invalid(() => Endpoint.Buffered("GET", "/", None, Empty, maxConcurrentRequests: 0));
-        foreach (int width in new[] { 1, 8192 }) await Mixed(width);
+        Invalid(() => EndpointField.Required("not a field"));
+        Invalid(() => Endpoint.Borrowed("GET", "/", EndpointField.None, null));
+        Invalid(() => Endpoint.Borrowed("GET", "/", null, req => req.Echo()));
+        foreach (int width in new[] { 1, 8192 })
+        {
+            await Mixed(width);
+            await Specialized(width);
+        }
+        await BorrowedWrite();
         await Admission();
         await Cancellation(streaming: false);
         await Cancellation(streaming: true);
@@ -94,6 +102,64 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
         if (buffered != 1 || budget.Available != 4) throw new InvalidDataException("Dispatch or refund after refusal");
     }
 
+    static async Task Specialized(int width)
+    {
+        var budget = new RequestBodyBudget(4);
+        int calls = 0;
+        var plan = new EndpointPlan(new() { BodyBudget = budget, MaxBodyBytes = 4 }, [
+            Endpoint.FixedText("HEAD", "/", "hé", maxBodyBytes: 0),
+            Endpoint.FixedText("GET", "/", "hé", maxBodyBytes: 0),
+            Endpoint.Borrowed("POST", "/single", EndpointField.Required("X-A"), req =>
+            {
+                calls++;
+                if (req.SingleValue != "" || !req.TryGetRawQuery(out var query) ||
+                    !query.SequenceEqual("a=%2F?b") || !req.Body.SequenceEqual("abc"u8) ||
+                    req.Trailers is not [{ Name: "x-a", Value: "tail" }] || budget.Available != 0)
+                    throw new InvalidDataException("Expected distinct initial and trailing fields");
+                return req.Echo(new HttpField("X-Checked", "yes"));
+            }),
+            Endpoint.Borrowed("GET", "/optional", EndpointField.Optional("X-A"), req =>
+            {
+                if (req.SingleValue != null || !req.TryGetRawQuery(out var query) || !query.IsEmpty)
+                    throw new InvalidDataException("Absent field or empty query");
+                return new HttpResponse(204);
+            }),
+            Endpoint.Borrowed("GET", "/many", EndpointField.Many("X-A"), req =>
+            {
+                if (req.SelectedHeaders is not [{ Value: "one" }, { Value: "two" }] ||
+                    req.TryGetRawQuery(out _)) throw new InvalidDataException("Repeated fields or absent query");
+                try { _ = req.SingleValue; }
+                catch (InvalidOperationException) { return new HttpResponse(204); }
+                throw new InvalidDataException("Ambiguous single value");
+            }),
+            Endpoint.Borrowed("GET", "/host", EndpointField.Required("Host"), req =>
+                new HttpResponse(req.SingleValue == "b.test" && req.Authority == "b.test" ? 204 : 500))
+        ], maxConcurrentRequests: 1);
+        const string single = "POST /single" + Host + Expect;
+        const string two = "X-A: one\r\nx-a: two\r\n";
+        await Send(plan, single + One, 400);
+        await Send(plan, single + two + One, 400);
+        await Send(plan, "GET /optional" + Host + Expect + two + One, 400);
+        if (calls != 0 || budget.Available != 4) throw new InvalidDataException("Cardinality failure called handler");
+
+        using var peer = new EndpointChecks("GET /optional?" + Host + "\r\n" +
+            "GET /many" + Host + two + "\r\n" + "GET http://b.test/host" + Host + "\r\n" +
+            "POST /single?a=%2F?b" + Host + "X-A:\r\n" + Chunks + "3\r\nabc\r\n0\r\nX-A: tail\r\n\r\n", width);
+        await plan.ServeConnectionAsync(peer);
+        peer.ExpectStatuses(204, 204, 204, 200);
+        string echo = Encoding.ASCII.GetString(peer.output.WrittenSpan);
+        if (!echo.Contains("X-Checked: yes\r\n") || !echo.EndsWith("\r\n\r\nabc") || calls != 1 || budget.Available != 4)
+            throw new InvalidDataException("Borrowed content, header or refund");
+
+        using var fixedReply = new EndpointChecks("HEAD /" + Host + "\r\nGET /" + Host + "Connection: close\r\n\r\n", width);
+        await plan.ServeConnectionAsync(fixedReply);
+        string text = Encoding.UTF8.GetString(fixedReply.output.WrittenSpan);
+        if (!text.Contains("Content-Length: 3\r\n\r\nHTTP/1.1 200 OK\r\n") ||
+            !text.EndsWith("Content-Length: 3\r\n\r\nhé") || !text.Contains("Connection: close\r\n") ||
+            text.Split("Date: ").Length != 3 || text.Split("Content-Type: text/plain; charset=utf-8\r\n").Length != 3)
+            throw new InvalidDataException("Prepared representation changed framing");
+    }
+
     // Hold the transport after handler return. Neither slots nor bytes may
     // become available to another request before this write completes.
     readonly TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -108,6 +174,27 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
             await resume.Task.WaitAsync(token);
         }
         await base.WriteAsync(bytes, token);
+    }
+
+    // One full chunk fills a rented block and exceeds the space left
+    // after the head. The separate write must finish before the refund.
+    static async Task BorrowedWrite()
+    {
+        var budget = new RequestBodyBudget(8192);
+        var plan = new EndpointPlan(new() { BodyBudget = budget, MaxBodyBytes = 8192 }, [
+            Endpoint.Borrowed("POST", "/echo", EndpointField.None, req => req.Echo())
+        ], maxConcurrentRequests: 1);
+        const string post = "POST /echo" + Host;
+        string payload = new('z', 8192);
+        using var peer = new EndpointChecks(post + Chunks + "2000\r\n" + payload + "\r\n0\r\n\r\n") { pause = true };
+        var active = plan.ServeConnectionAsync(peer);
+        await peer.writing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        if (budget.Available != 0) throw new InvalidDataException("Borrowed bytes refunded during write");
+        await Send(plan, post + Expect + One, 503);
+        peer.resume.SetResult();
+        await active;
+        if (budget.Available != 8192 || !Encoding.ASCII.GetString(peer.output.WrittenSpan).EndsWith("\r\n\r\n" + payload))
+            throw new InvalidDataException("Borrowed bytes did not survive the write");
     }
 
     static async Task Admission()

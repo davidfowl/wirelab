@@ -191,7 +191,17 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         {
             while (Volatile.Read(ref taken) == capacity)
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(IntervalMs), clock, accepting);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(IntervalMs), clock, accepting);
+                }
+                catch (Exception) when (!accepting.IsCancellationRequested)
+                {
+                    // Without a timer, look sooner. The first look runs on the
+                    // thread that filled the listener, so give that back (#240).
+                    await Task.Yield();
+                    Wire.TimerlessPause(TimeSpan.FromMilliseconds(IntervalMs));
+                }
                 // A readable listener has a client in its queue. Without one,
                 // idle connections cost nobody anything.
                 if (HasWaiter()) CloseLongestIdle();

@@ -4075,3 +4075,28 @@ failed. Both builds missed on one-byte chunked uploads. Mixed traffic
 ended with less resident memory on the candidate but higher worst-period
 GET p99 in both pairs. Keep the ordinary server unchanged and
 [#257](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 386 · Can a client say goodbye?
+
+Our clients own the `Connection` field, so a caller could not send `Connection: close` and the server waited for its idle limit ([#226](https://github.com/davidfowl/wirelab/issues/226)). Each request now has a close option. The library writes the field, reads the final response, ends the connection and refuses another send, even if the response says `keep-alive`.
+
+A pipeline takes the option on its last request only. The [test](../tests/library/client_close.py) uses a peer that never closes first, because a peer that closes would hide a client that does not. Fourteen altered builds fail it.
+
+## 387 · What if the wait before a retry fails?
+
+A C# connection slot that cannot accept waits a moment and tries again. The wait is a timer from the host's clock, and nothing caught an error from it. The slot ended and the listener went on with one fewer ([#240](https://github.com/davidfowl/wirelab/issues/240)). The watch that frees idle connections had the same gap. We found the first by reading, and the second by looking for more of the same.
+
+Both now [pause for a moment without a timer](../spec/WORKER-RECOVERY.md#what-if-the-wait-before-a-retry-fails) and try again. A test with a clock that refuses timers failed on the old code in both places. The waits in the Blood and Rattle listeners have no error to miss.
+
+## 388 · Can we time a failed shutdown from just one side?
+
+[Two single-CPU series](../tests/server/shutdown/mixed_clock/OUTCOMES.md)
+kept server and client timestamps for all 16 missed stops under compiler
+load. In one, writer 3 succeeded at 907 ms but the client observed its
+report at 1,009 ms. In another, the server began arming its timer 760 ms
+after the client sent stop.
+
+A separate incomplete run delivered every byte of response 3 but its
+application write failed. Holding the last cancellation check reproduced
+that outcome three times. The historical [writer 2 failure](https://github.com/davidfowl/wirelab/issues/235)
+still lacks the clocks to distinguish those outcomes.
