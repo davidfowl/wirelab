@@ -3642,7 +3642,13 @@ always uses one counter and every grant charges it correctly. The
 check interleavings under that assumption and still miss a host
 wiring the library to a different one.
 
-## 337 · When does a flush finish?
+## 337 · What should a URL that is too long get?
+
+The [RFC audit](../evidence/RFC9112.md) listed two rules we did not follow. A target too long to parse gets 414, and a method too long gets 501. All three servers sent 400 for both, which tells the client nothing. They now follow the RFC, and a line that was already malformed before the limit still gets 400.
+
+Our first version was wrong at exactly one byte over the limit. There the cut falls inside `HTTP/1.1`, and the line looked malformed. The [test](../tests/library/framing_edges.py) walks the limit across the version one byte at a time, and it caught that.
+
+## 338 · When does a flush finish?
 
 [Issue #217](https://github.com/davidfowl/wirelab/issues/217) asks when the next callback may run after a 103 Early Hints response. The [controlled C# transport](../tests/server/hints/commit/) can suspend either write or either flush before serving a pipelined successor. Across 80 schedules the order of calls looked correct every time, even when a changed writer discarded the flush task.
 
