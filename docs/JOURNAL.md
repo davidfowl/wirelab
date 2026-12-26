@@ -4682,3 +4682,15 @@ The model assumes the poller retains a wake until the worker waits.
 Separate [full-listener trials](../tests/server/shutdown/handover/blood/admission.csv)
 lost reused GETs on both builds without any shutdown. Keep
 [#300](https://github.com/davidfowl/wirelab/issues/300) open.
+
+## 424 · Earlier acceptance still left the front GET waiting
+
+[Two .NET launch series](../tests/server/shutdown/slot_start/front/first_accept/handoff/)
+traced the slot serving the front GET. In 1,153 of 1,200 candidate
+launches the yield took more than half the interval from acceptance
+to session entry. With 128 prequeued requests the candidate accepted
+earlier in 11 of 24 comparisons. The client got its reply earlier in
+none, later in ten and within the control spread in fourteen.
+
+Removing the yield put the handler or retry timer on the launcher's
+stack in the forced schedules. Keep the shipping gate.
