@@ -222,7 +222,7 @@ sealed partial class Wire
             else lifetime.CancelAfter(options.WriteTimeout);
             Settle(HandlerFailure(error));
             int status = error is HttpRequestBody.ReadFailure failure ? failure.Status : 500;
-            await Write(Start(status, true) + "Content-Length: 0\r\n\r\n");
+            await WriteError(status);
             if (hintBudgetStarted) deadline.Check();
             return false;
         }

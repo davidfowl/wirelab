@@ -38,9 +38,9 @@ CHANGES = {
         "                            expectations.Push(value);\n", "HTTP/1.0 with Expect: 100-continue: 2 replies"),
     "refuse a field name of one letter": (SERVER, "        if (k < 1) throw new InvalidDataException();", "        if (k < 2) throw new InvalidDataException();",
         "a field name of one letter: status 400"),
-    "put a body in an error reply": (SERVER,
-        'await Write(Start(ex is Rejection r ? r.Status : 400, true) + "Content-Length: 0\\r\\n\\r\\n");',
-        'await Write(Start(ex is Rejection r ? r.Status : 400, true) + "Content-Length: 3\\r\\n\\r\\nbad");',
+    "put a body in an error reply": ("src/csharp/ResponseBuffer.cs",
+        r'output.Append("Content-Length: 0\r\n\r\n"u8);',
+        r'output.Append("Content-Length: 3\r\n\r\nbad"u8);',
         "the error reply has a body of 3 bytes"),
 }
 

@@ -1,0 +1,128 @@
+using System.Globalization;
+using System.Text;
+
+// One pipelined successor. Hold the payload-bearing transport lease, not
+// the separate chunk-size write made by the borrowed-memory path.
+sealed class HeldStream(int length, bool generated, bool chunked, byte value) : Stream
+{
+    static readonly byte[] Input = Encoding.ASCII.GetBytes(
+        "GET /first HTTP/1.1\r\nHost: a\r\n\r\nGET /next HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+    readonly TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly List<string> framing = [];
+    readonly byte[] prefix = Encoding.ASCII.GetBytes(length.ToString("x", CultureInfo.InvariantCulture) + "\r\n");
+    int cursor, writes;
+    bool delivered, cancelledWrite;
+
+    public Task PayloadWrite { get; private set; } = null!;
+    public Task Held => held.Task;
+    public ReadOnlyMemory<byte> Pending { get; private set; }
+    public CancellationToken WriteToken { get; private set; }
+    public void Release() => release.SetResult();
+
+    public override ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        int count = Math.Min(destination.Length, Input.Length - cursor);
+        Input.AsSpan(cursor, count).CopyTo(destination.Span);
+        cursor += count;
+        return new(count);
+    }
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
+    {
+        if (!Pending.IsEmpty) throw new InvalidDataException("Overlapping writes");
+        token.ThrowIfCancellationRequested();
+        if (++writes == (chunked && !generated ? 3 : 2))
+        {
+            CheckPayload(bytes.Span);
+            Pending = bytes;
+            WriteToken = token;
+            PayloadWrite = WaitForRelease();
+            held.SetResult();
+            return new ValueTask(PayloadWrite);
+        }
+
+        // Capture only the small framing writes. Never allocate a payload copy.
+        if (bytes.Length > 512) throw new InvalidDataException("Unexpected large write");
+        framing.Add(Encoding.Latin1.GetString(bytes.Span));
+        return ValueTask.CompletedTask;
+    }
+
+    void CheckPayload(ReadOnlySpan<byte> bytes)
+    {
+        if (generated && chunked)
+        {
+            if (bytes.Length != prefix.Length + length + 2 || !bytes.StartsWith(prefix) ||
+                !bytes.EndsWith("\r\n"u8))
+                throw new InvalidDataException("Expected one complete generated chunk");
+            bytes = bytes.Slice(prefix.Length, length);
+        }
+        if (bytes.Length != length || bytes.ContainsAnyExcept(value))
+            throw new InvalidDataException("Wrong payload length or contents");
+    }
+
+    async Task WaitForRelease()
+    {
+        try
+        {
+            // Cancellation signals the transport. It does not end its lease.
+            await release.Task;
+            CheckPayload(Pending.Span);
+            if (WriteToken.IsCancellationRequested)
+            {
+                cancelledWrite = true;
+                throw new OperationCanceledException(WriteToken);
+            }
+            delivered = true;
+        }
+        finally { Pending = default; }
+    }
+
+    static void CheckHead(string wire, string rest)
+    {
+        const string start = "HTTP/1.1 200 OK\r\nDate: ";
+        if (wire.Length != start.Length + 29 + 2 + rest.Length ||
+            !wire.StartsWith(start, StringComparison.Ordinal) ||
+            !DateTime.TryParseExact(wire.AsSpan(start.Length, 29), "R", CultureInfo.InvariantCulture,
+                                    DateTimeStyles.None, out _) ||
+            !wire.AsSpan(start.Length + 29).SequenceEqual("\r\n" + rest))
+            throw new InvalidDataException("Unexpected response head or trailing bytes");
+    }
+
+    public void Verify(bool cancelled)
+    {
+        if (!Held.IsCompletedSuccessfully || !Pending.IsEmpty || cancelledWrite != cancelled ||
+            delivered == cancelled || framing.Count == 0)
+            throw new InvalidDataException("Unexpected payload write outcome");
+        CheckHead(framing[0], chunked ? "Transfer-Encoding: chunked\r\n\r\n" :
+            $"Content-Length: {length}\r\n\r\n");
+        int at = 1;
+        void Expect(string expected)
+        {
+            if (at >= framing.Count || framing[at++] != expected)
+                throw new InvalidDataException("Incorrect chunk framing");
+        }
+        if (chunked && !generated) Expect(Encoding.ASCII.GetString(prefix));
+        if (!cancelled)
+        {
+            if (chunked && !generated) Expect("\r\n");
+            if (chunked) Expect("0\r\n\r\n");
+            if (at >= framing.Count) throw new InvalidDataException("Missing successor");
+            CheckHead(framing[at++], "Connection: close\r\nContent-Type: text/plain; charset=utf-8\r\n" +
+                                     "Content-Length: 2\r\n\r\nok");
+        }
+        if (at != framing.Count) throw new InvalidDataException("Extra response bytes");
+    }
+
+    public override bool CanRead => true;
+    public override bool CanWrite => true;
+    public override bool CanSeek => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long size) => throw new NotSupportedException();
+    public override void Flush() { }
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+}
