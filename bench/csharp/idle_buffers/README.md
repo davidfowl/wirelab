@@ -127,3 +127,8 @@ scoped to storage, response shape and reuse.
 ```sh
 python -m bench.csharp.idle_buffers.report bench/csharp/idle_buffers/review.csv --rounds 1
 ```
+
+The [integration round](integration.csv) after merging #299 at 41e79bbd
+also passed all 137,024 responses. Run the same report with
+`integration.csv` and `--rounds 1`. Neither additional round contributes
+to the original six-round medians.

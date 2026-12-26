@@ -4939,3 +4939,18 @@ The earlier probe could not always distinguish a 20 ms sleep from
 a 20 ms CPU loop. Taking the CPU readings closer to reset separated
 them again in the short controls. Keep the wider original intervals
 and check the revised probe under build load before attributing cost.
+
+## 442 · A quiet socket keeps the last writer too
+
+[The C# retention probe](../bench/csharp/idle_buffers/) followed the
+same 1,000 sockets through several reply sizes and close. A three-byte
+body kept two 8 KiB buffers per peer. Changing just the writer's first
+rent to 256 bytes reduced occupied managed memory at reuse from 19.39
+to 11.82 MiB. The independent round reproduced that saving and reversed
+the small-reply CPU result. A 1 KiB reply also needed a second write.
+Keep the current writer while CPU is unresolved.
+
+After close and collection, 2.22 MiB of managed data remained in the
+ordinary build. Proportional process memory was still 71.65 MiB. A
+release needs a recovery deadline and a process budget. Counting live
+objects alone would miss most of what the machine still holds.
