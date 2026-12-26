@@ -10,6 +10,7 @@ from ..replay import BUDGET, EARLY, GRACE, LATE, MS, SHARED, ordered, require, s
 from .capture import ARMS, diagnostics, order
 
 HERE = Path(__file__).parent
+ORDER_ERROR = "host control expected b'complete 1', got b'failed'"
 
 
 def observe(row):
@@ -61,8 +62,35 @@ def observe(row):
                 stopped=stamps[8] - z["eof"])
 
 
+def report_order(row):
+    """Was the unexpected failure a different reader? No third EOF was checked."""
+    host = row["host"]
+    if not host:
+        return "inconclusive"
+    names, stamps = zip(*row["reports"])
+    require(names == ("ready", "reading", "reading", "reading", "draining", "failed",
+                      "failed", "complete 1", "stopped TimedOut 0"), "report order")
+    ordered(*stamps)
+    a, b, c = host["readers"]
+    x, y, z = row["peers"]
+    require(host["frequency"] == 1000 * MS and [p["id"] for p in (a, b, c)] == [1, 2, 3],
+            "clock or identity")
+    require([p["result"] for p in (a, b, c)] == ["failed", "complete 1", "failed"],
+            "unexpected reader report")
+    for p, i in ((a, 5), (b, 7), (c, 6)):
+        ordered(p["observed"], p["printing"], stamps[i])
+        ordered(p["printing"], p["printed"], stamps[8])
+    require(stamps[5] < c["printing"], "ambiguous first failure")
+    ordered(stamps[5], x["eof"], *y["sends"][1], stamps[6], row["rejected"], stamps[7])
+    require(len(z["sends"]) == 1 and "eof" not in z and "eof" not in y
+            and "restart" not in row["verdict"], "continued after rejection")
+    return "report order"
+
+
 def locate(row):
     """Locate the first late stamp. Do not infer the cause of a notification delay."""
+    if row["verdict"].get("error") == ORDER_ERROR:
+        return report_order(row)
     host = row["host"]
     if not host or not host.get("detail") or observe(row) is None:
         return "inconclusive"
@@ -158,4 +186,4 @@ if __name__ == "__main__":
     parser.add_argument("detail", type=Path, nargs="?", default=HERE / "detail.jsonl")
     args = parser.parse_args()
     summarize(read(args.comparison))
-    print("First late step", Counter((row["arm"], locate(row)) for row in read(args.detail, True)))
+    print("Third reader", Counter((row["arm"], locate(row)) for row in read(args.detail, True)))

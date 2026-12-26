@@ -4510,3 +4510,22 @@ missed a different deadline in the pilot and once in nine further
 runs without a deliberate delay. We kept both. [#278](https://github.com/davidfowl/wirelab/issues/278)
 asks how much time the instrumented build itself adds between grace
 expiry and the last reader closing.
+
+## 412 · What did the handler complete?
+
+We timed [four versions of the same shutdown test](../tests/server/shutdown/reader_clock/grace/)
+for [#278](https://github.com/davidfowl/wirelab/issues/278). Exporting
+JSON lengthened the interval from EOF to the stop report in seven of
+seven matched pairs. One of 32 schedules missed the grace allowance.
+The handler caught cancellation at +430.2 ms and the portable check
+sampled at +485.8 ms. Both exceeded +300 ms. The handler was already
+late before export began. Four setups could not separate the clocks.
+
+An independent run caught all four deliberate delays again. Two of its
+four undelayed schedules failed. One process began printing just inside
+the cutoff and the observer read the line just outside it. In the other,
+reader three reported failure before the observer saw reader two's
+`complete 1`. That line meant the handler had read the trailers.
+The exchange itself ended as cancelled. We now replay both histories.
+The remaining question is what the client received on its original
+connection. Neither the handler nor the observer recorded that answer.

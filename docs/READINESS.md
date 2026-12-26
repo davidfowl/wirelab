@@ -39,9 +39,21 @@ error. New timestamps distinguished all 18 controls.
 The ordinary adapter passed all 24 shutdown schedules and nine focused
 reruns. In one of nine instrumented runs without a deliberate delay,
 the third reader missed its separate grace window. The host recorded
-cancellation 372.4 ms after the grace callback. [#278](https://github.com/davidfowl/wirelab/issues/278)
-tracks the work between those events and how much the probe costs.
-The old miss remains unexplained.
+cancellation 372.4 ms after the grace callback. The original miss
+on the oldest reader remains unexplained.
+
+**Did instrumentation cause the delay?** In a [four-way comparison](../tests/server/shutdown/reader_clock/grace/),
+27 schedules passed, four could not separate the deadlines and one
+finished its socket check at +485.8 ms against a +300 ms allowance.
+The handler was already late before the host exported any data.
+Exporting JSON increased the time from EOF to the stop report in all
+seven usable pairs. Timing only the final report would mix these delays.
+
+An [independent run](../tests/server/shutdown/reader_clock/grace/review.jsonl#L1)
+also recorded a handler finishing its input after grace expired.
+The exchange was cancelled. The observer stopped before checking
+the reply. To qualify a release we need to follow the original socket
+through shutdown and check which responses actually reached clients.
 
 **How far can we scale the connection count?** The [four-CPU
 comparison](../bench/scale/) kept 1,000 connections open with only

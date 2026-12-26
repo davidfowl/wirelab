@@ -93,3 +93,28 @@ class GraceTests(unittest.TestCase):
             for t in (host["callback"], host["readers"][2]["observed"],
                       row["reports"][7][1], row["peers"][2]["eof"]):
                 self.assertIn(str(t - row["draining"] - 1800 * MS), proof)
+
+    def test_independent_repeat(self):
+        rows = read(HERE / "review.jsonl", True)
+        self.assertEqual(Counter((r["arm"], locate(r)) for r in rows),
+                         Counter({("hold", "resume"): 4, ("detail", "pass"): 2,
+                                  ("detail", "report"): 1, ("detail", "report order"): 1}))
+        # A complete trailer report did not imply an exchange completed.
+        first = rows[0]
+        a, b, c = first["host"]["readers"]
+        self.assertEqual((a["outcome"], b["outcome"], c["outcome"]),
+                         ("BodyTimeout", "Cancelled", "Cancelled"))
+        self.assertLess(first["peers"][1]["sends"][1][1], first["host"]["callback"])
+        self.assertLess(first["host"]["callback"], b["observed"])
+        self.assertIsNone(observe(first))
+        first["peers"][2]["eof"] = first["rejected"]
+        with self.assertRaisesRegex(ValueError, "continued"):
+            locate(first)
+
+    def test_report_receipt_can_precede_print_return(self):
+        row = read(HERE / "review.jsonl", True)[3]
+        reader = row["host"]["readers"][2]
+        self.assertLess(row["reports"][7][1], reader["printed"])
+        self.assertEqual(locate(row), "report")
+        reader["printing"] = row["draining"] + 2100 * MS + 1
+        self.assertEqual(locate(row), "print")
