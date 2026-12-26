@@ -64,13 +64,13 @@ def cpu():
     return child.ru_utime + child.ru_stime
 
 
-def measure(output):
+def measure(output, *, builds=BUILDS):
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["round", "order", "case", "build", "n", "total_cpu_ns"])
     for cycle in range(8):
         for name, count in COUNT.items():
             for order, index in enumerate(ORDERS[cycle % 4]):
-                trial = BUILDS[index]
+                trial = builds[index]
                 exe = output / ("before" if trial == "copy" else trial) / "heads"
                 start = cpu()
                 subprocess.run([exe, name], check=True, timeout=30)
