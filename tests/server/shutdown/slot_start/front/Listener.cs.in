@@ -1,0 +1,71 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using Http11;
+
+// One process owns the borrowed socket. The separate client timestamps
+// receipt and checks every reply. Only this dedicated main thread waits
+// synchronously on the control pipe, never a listener pool thread.
+static class Listener
+{
+    const int Slots = 128, Warmups = 5, Cycles = 25;
+    static readonly HttpResponse Reply = new(200, "ok"u8.ToArray());
+
+    static void Main()
+    {
+        if (Stopwatch.Frequency != 1_000_000_000)
+            throw new PlatformNotSupportedException("Expected Linux nanosecond clock");
+        using var process = Process.GetCurrentProcess();
+        foreach (int queued in new[] { 1, Slots })
+        {
+            var options = new ServerOptions { MaxConnections = Slots };
+            var entries = new long[queued];
+            for (int i = 0; i < Warmups; i++) Run(options, entries);
+            var cpu = process.TotalProcessorTime;
+            long bytes = GC.GetTotalAllocatedBytes(precise: true);
+            for (int i = 0; i < Cycles; i++) Run(options, entries);
+            bytes = GC.GetTotalAllocatedBytes(precise: true) - bytes;
+            cpu = process.TotalProcessorTime - cpu;
+            Console.WriteLine(JsonSerializer.Serialize(new { queued, slots = Slots,
+                warmups = Warmups, cycles = Cycles, processAllocatedBytes = bytes,
+                processCpuMs = cpu.TotalMilliseconds }));
+        }
+    }
+
+    static void Run(ServerOptions options, long[] entries)
+    {
+        Marks.Reset();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        listener.Listen(256);
+        int calls = 0;
+        long front = 0;
+        ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+        {
+            long stamp = Stopwatch.GetTimestamp();
+            entries[Interlocked.Increment(ref calls) - 1] = stamp;
+            if (request.Authority == "head") front = stamp;
+            return new(Reply);
+        }
+
+        long offered = Stopwatch.GetTimestamp();
+        Console.WriteLine(((IPEndPoint)listener.LocalEndPoint!).Port);
+        if (Console.ReadLine() != "armed") throw new InvalidDataException("Expected queued requests");
+        long start = Stopwatch.GetTimestamp();
+        var serving = HttpServer.ListenGracefullyAsync(listener, options, Handle, stop.Token);
+        long returned = Stopwatch.GetTimestamp();
+        if (Console.ReadLine() != "done") throw new InvalidDataException("Expected complete replies");
+        long done = Stopwatch.GetTimestamp();
+        stop.Cancel();
+        var result = serving.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        long joined = Stopwatch.GetTimestamp();
+        if (result != ShutdownResult.Drained || calls != entries.Length || front == 0)
+            throw new InvalidDataException("Incomplete listener cycle");
+        Console.WriteLine(JsonSerializer.Serialize(new { offered, start, setup = Marks.Setup,
+            pool = Marks.Pool, publish = Marks.Publish, published = Marks.Published,
+            first = entries.Min(), front, write = Marks.Write, written = Marks.Written,
+            last = entries.Max(), returned, done, joined }));
+    }
+}
