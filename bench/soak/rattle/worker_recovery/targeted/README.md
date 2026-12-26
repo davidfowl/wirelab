@@ -27,7 +27,7 @@ favored the change both times.
 | Peak with reuse, startup plus 64 MiB | 0/4 | 0/4 |
 | Peak with rotation, startup plus 64 MiB | 1/4 | 4/4 |
 
-Both builds served 10,368 checked responses across the complete long
+Each build served 10,368 checked responses across the complete long
 runs. The [interrupted ordinary start](#what-happened-before-the-complete-comparison)
 is additional evidence. These trials establish a difference under
 turnover. They cannot identify why the extra memory was resident.
@@ -65,7 +65,8 @@ waited for a CPU for 2.56 and 2.65 seconds. The sampler itself used
 9.29 and 5.01 CPU seconds. Shared CPUs, different scheduling and
 observation costs limit any speed comparison. All 192 long periods
 returned 32 MiB of credit and settled at two sockets and 67 threads.
-The longest interval between busy readings was 194 ms.
+The longest gap between busy samples was 194 ms on long runs and
+297 ms on short workloads.
 
 Both tiny pairs and both reconnect pairs took more CPU per success on
 the experimental build even though the policy should never fire.
