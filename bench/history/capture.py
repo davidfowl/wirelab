@@ -62,10 +62,32 @@ def cpu_model():
     return None
 
 
-def quota_counters():
-    # Whole cgroup, including the load generator and unrelated activity.
+def cpu_group():
+    # Conventional Linux cgroup v2 mount, relative to this process's namespace.
     try:
-        rows = Path("/sys/fs/cgroup/cpu.stat").read_text().splitlines()
+        for entry in Path("/proc/self/cgroup").read_text().splitlines():
+            if entry.startswith("0::/"):
+                path = Path(entry[3:])
+                if ".." not in path.parts:
+                    return Path("/sys/fs/cgroup") / path.relative_to("/")
+    except OSError:
+        pass
+    return None
+
+
+def quota_limit(group):
+    try:
+        return (group / "cpu.max").read_text().strip() if group else None
+    except OSError:
+        return None
+
+
+def quota_counters(group):
+    # Whole cgroup, including the load generator and unrelated activity.
+    if group is None:
+        return None
+    try:
+        rows = (group / "cpu.stat").read_text().splitlines()
         values = dict(row.split() for row in rows)
         return {key: int(values[key]) for key in ("nr_periods", "nr_throttled", "throttled_usec")}
     except (OSError, KeyError, ValueError):
@@ -89,9 +111,9 @@ def capture(folder, args):
     nginx = args.nginx.resolve() if args.nginx else None
     if go:
         cmd += ["--go-origin", str(go), "--nginx", str(nginx)]
-    quota = Path("/sys/fs/cgroup/cpu.max")
+    group = cpu_group()
     host = dict(cpu_model=cpu_model(), system=platform.system(), kernel=platform.release(), arch=platform.machine(),
-                affinity=sorted(os.sched_getaffinity(0)), quota=quota.read_text().strip() if quota.exists() else None,
+                affinity=sorted(os.sched_getaffinity(0)), quota=quota_limit(group),
                 processors=os.getenv("DOTNET_PROCESSOR_COUNT"), python=platform.python_version(),
                 sdk=text("dotnet", "--version"), runtimes=[s.split(" [")[0] for s in text("dotnet", "--list-runtimes").splitlines()])
     if go:
@@ -102,7 +124,7 @@ def capture(folder, args):
                   lanes=args.lanes, trials=args.trials, warmup=args.warmup * PER_CONNECTION,
                   requests=args.rounds * PER_CONNECTION, command=["python", *cmd])
     folder.mkdir(parents=True, exist_ok=False)
-    host["cpu_before"] = quota_counters()
+    host["cpu_before"] = quota_counters(group)
     save(folder, record)
     raw = folder / "trials.csv"
     log = folder / "stderr.log"
@@ -119,7 +141,7 @@ def capture(folder, args):
         record.update(status="failed", reason=str(error) or type(error).__name__)
         raise
     finally:
-        host["cpu_after"] = quota_counters()
+        host["cpu_after"] = quota_counters(group)
         if raw.exists():
             record["sha256"] = digest(raw)
         if log.exists() and not log.stat().st_size:

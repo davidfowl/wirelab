@@ -35,7 +35,10 @@ class Capture(unittest.TestCase):
 
         # Only the temporary files, CSV validation and manifest writes are real.
         self.enterContext(patch.multiple(capture, ROOT=root, STORE=store))
-        self.enterContext(patch.object(capture, "Path", return_value=root / "cpu.max"))
+        self.files = root / "system"
+        self.files.mkdir()
+        self.enterContext(patch.object(capture, "cpu_model", return_value="Example CPU"))
+        self.enterContext(patch.object(capture, "cpu_group", return_value=self.files))
         self.enterContext(patch.object(capture, "revision", return_value="a" * 40))
         self.enterContext(patch.object(capture, "text", return_value="11.0.1"))
         self.enterContext(patch.object(capture, "os")).sched_getaffinity.return_value = {0}
@@ -96,16 +99,17 @@ class Capture(unittest.TestCase):
         self.assertEqual(self.manifest()["binaries"]["Http11.dll"], hashlib.sha256(b"original").hexdigest())
 
     def test_optional_linux_cpu_files(self):
-        source = capture.Path.return_value
-        self.assertIsNone(capture.cpu_model())
-        self.assertIsNone(capture.quota_counters())
-        source.write_text("processor : 0\nmodel name\t: Example CPU\n")
-        self.assertEqual(capture.cpu_model(), "Example CPU")
+        source = self.files / "cpu.stat"
+        self.assertIsNone(capture.quota_limit(self.files))
+        self.assertIsNone(capture.quota_counters(self.files))
+        self.assertIsNone(capture.quota_counters(None))
+        (self.files / "cpu.max").write_text("400000 100000\n")
+        self.assertEqual(capture.quota_limit(self.files), "400000 100000")
         source.write_text("usage_usec 100\nnr_periods 12\nnr_throttled 3\nthrottled_usec 50\n")
-        self.assertEqual(capture.quota_counters(),
+        self.assertEqual(capture.quota_counters(self.files),
                          dict(nr_periods=12, nr_throttled=3, throttled_usec=50))
         source.write_text("usage_usec 100\n")
-        self.assertIsNone(capture.quota_counters())
+        self.assertIsNone(capture.quota_counters(self.files))
 
     def test_failure_keeps_cpu_snapshots(self):
         snapshots = [dict(nr_periods=n, nr_throttled=0, throttled_usec=0) for n in (20, 30)]
@@ -114,3 +118,18 @@ class Capture(unittest.TestCase):
                 self.run_capture(PARTIAL, code=1)
         host = self.manifest()["host"]
         self.assertEqual([host["cpu_before"], host["cpu_after"]], snapshots)
+
+
+class LinuxHost(unittest.TestCase):
+    def test_cpu_model(self):
+        with patch.object(Path, "read_text", return_value="processor : 0\nmodel name\t: Example CPU\n"):
+            self.assertEqual(capture.cpu_model(), "Example CPU")
+        with patch.object(Path, "read_text", side_effect=OSError):
+            self.assertIsNone(capture.cpu_model())
+
+    def test_group_in_process_namespace(self):
+        root = Path("/sys/fs/cgroup")
+        for entry, expected in (("0::/", root), ("0::/slice/job", root / "slice/job"),
+                                ("0::/../outside", None), ("1:cpu:/", None)):
+            with self.subTest(entry=entry), patch.object(Path, "read_text", return_value=entry):
+                self.assertEqual(capture.cpu_group(), expected)

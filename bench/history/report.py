@@ -87,7 +87,8 @@ def quota_note(host):
     if before is None or after is None:
         return []
     keys = ("nr_periods", "nr_throttled", "throttled_usec")
-    if any(type(row.get(k)) is not int or row[k] < 0 for row in (before, after) for k in keys):
+    if any(not isinstance(row, dict) or type(row.get(k)) is not int or row[k] < 0
+           for row in (before, after) for k in keys):
         raise ValueError("invalid cgroup counters")
     periods, throttled, micros = (after[k] - before[k] for k in keys)
     if min(periods, throttled, micros) < 0:
