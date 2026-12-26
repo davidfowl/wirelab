@@ -114,6 +114,8 @@ def show(rows, results):
 
     print("stop phase writer | before and inside reset (wall, CPU low/high, wait, charge ms) | client wait ms")
     for i, (row, pairs) in enumerate(zip(rows, results), 1):
+        if "error" in row["verdict"]:
+            print("stop", i, row["verdict"]["error"])
         for key, pair in pairs.items():
             wait = "-"
             if key in row.get("client", {}):

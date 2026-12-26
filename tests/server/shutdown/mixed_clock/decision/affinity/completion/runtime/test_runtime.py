@@ -101,3 +101,17 @@ class Clocks(unittest.TestCase):
         self.assertEqual([classify(r) for r in data[:-1]], ["passed"] * 8)
         self.assertEqual(sum(parts[1]["cpu"][0] == 0 for row in results
                              for parts in row.values()), 4)
+
+    def test_real_order_failure(self):
+        data = load("repeat.jsonl")
+        results = replay(data)
+        self.assertEqual([classify(r) for r in data[:-1]], ["passed", "order 3"] + ["passed"] * 6)
+        row = data[1]
+        self.assertEqual(row["phase"], "before")
+        self.assertEqual(row["lines"][2][0], "interrupted 1")
+        self.assertEqual([row["reads"][k]["bytes"] for k in ("2", "3")], [16 << 20] * 2)
+        self.assertEqual((row["decision"]["passed"], row["third"]["cancelledAtCheck"]), (1, 1))
+        self.assertLess(row["clock"]["callback"], row["third"]["checking"])
+        self.assertEqual(set(results[1]), {"2"})
+        lo, hi = results[1]["2"][1]["cpu"]
+        self.assertEqual((lo, hi), (254445569, 358617280))
