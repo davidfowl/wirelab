@@ -136,7 +136,7 @@ impl<'a> ClientRequest<'a> {
             Response::append_field(head, name, value, 0)?;
         }
         if self.close {
-            Response::append_field(&mut head, "Connection", b"close", 0)?;
+            Response::append_field(head, "Connection", b"close", 0)?;
         }
         if self.expect_continue {
             Response::append_field(head, "Expect", b"100-continue", 0)?;
