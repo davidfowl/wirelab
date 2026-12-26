@@ -3611,3 +3611,15 @@ the signal must guarantee.
 The shortcut saved no managed bytes in the in-memory runs. The
 identical-build comparison crossed the CPU and wall threshold for
 one client reading 64 KiB. We kept the existing writer.
+
+## 335 · Two field lines can change the answer
+
+[The comparison fixtures](../evidence/CODINGS.md#local-regression-evidence)
+all return 501 for one field containing gzip then chunked. Rattle refuses
+a second field earlier, with 400. The previous expectation stopped the
+interop run there. A quoted comma in one field still gets 501 on Rattle.
+
+An independent native replay passed with the corrected expectations.
+The reviewer checked the cached executable against its verdict. The
+token theorem assumes the scanner receives the codings. It cannot decide
+which fields a reader passes on. No parser changed.

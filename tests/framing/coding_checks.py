@@ -3,6 +3,14 @@ from http.client import HTTPResponse
 from socket import create_connection
 
 def check_codings(port):
+    # RFC 9112 §6.1: unsupported gzip before final chunked gets 501.
+    # A second field can be refused earlier (Rattle request policy, #88).
+    # Keep that decision independent of parsing a quoted comma in one field.
+    split_fields, quoted_parameter = {
+        18090: (501, 501),  # Kestrel middleware
+        18091: (400, 400),  # Blood comparison fixture
+        18092: (400, 501),  # Rattle wire
+    }[port]
     cases = [
         (["ChUnKeD"], 200),
         (["chunked, gzip"], 400),
@@ -10,8 +18,8 @@ def check_codings(port):
         (["chunked, chunked"], 400),
         (["chunked", "chunked"], 400),
         (["gzip, chunked"], 501),
-        (["gzip", "chunked"], 400 if port == 18091 else 501),
-        (['ext;x="a,b", chunked'], 400 if port == 18091 else 501),
+        (["gzip", "chunked"], split_fields),
+        (['ext;x="a,b", chunked'], quoted_parameter),
     ]
     for lines,expected in cases:
         fields = "".join("Transfer-Encoding: "+v+"\r\n" for v in lines)
