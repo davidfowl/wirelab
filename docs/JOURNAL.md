@@ -4984,3 +4984,18 @@ each original peer after the sample. All 36,000 returned. The growing
 writer used less proportional memory than both controls in all twelve
 comparisons. Its 1 KiB CPU result reversed, and its three-byte p99
 exceeded both control medians. Keep the library unchanged.
+
+## 445 · Full upload credit can coexist with excess memory
+
+[Native Rattle after #270](../bench/soak/rattle/worker_recovery/room/)
+returned all 32 MiB of credit in 720 waves. The first two ordinary
+series still missed quiet growth on 29 of 32 full starts. A separate
+paired run found that capping vector growth lowered the peak in 14
+of 16 full pairs. Eight capped starts still missed growth. Keep the
+ordinary server and both memory checks.
+
+The credit probe runs before eight granted uploads send their bodies.
+It needs a ninth worker while the uploads keep theirs. The Lean
+assignment check explains why these results leave the eight-worker
+default open. Two one-byte controls also missed growth in the
+independent repeat. Keep #257, #291 and sustained qualification open.
