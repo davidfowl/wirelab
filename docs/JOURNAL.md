@@ -5096,3 +5096,18 @@ both compilers finished. The paused transport returned about 376 ms
 after the deadline callback. At most 8 ms elapsed from stop line
 delivery to the reader's return marker. Keep the original writer
 mismatch and the earlier timeout without a worker dump open.
+
+## 453 · Releasing a thousand clients together
+
+[Active clients](../bench/scale/active/) checked 890,000 replies
+without reconnecting. Every measured trial finished. Blood's worker
+limit excluded the five 1,000-client trials. C# had all 1,000 clients
+between write return and reply check in 15 of 100 waves. Rattle
+reached 998. Lean exhibits serial and concurrent service schedules
+with identical client clocks. These timings alone cannot count
+simultaneous handlers.
+
+At 1,000 clients both C# and Rattle finished more GETs per second
+than one four-worker nginx series and fewer than its identical
+repeat. Keep both controls. Measure dispatch separately and repeat
+with dedicated capacity before ranking servers.
