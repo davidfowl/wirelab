@@ -56,8 +56,7 @@ def build(root, name, arm):
         # Hold one slot after a failed launch. Replay TLC's skip control
         # by removing the whole wait, leaving the gate itself unchanged.
         name = "Live"
-        changes = [("if (!await ready.Task) return;",
-                    "if (!await ready.Task) { await Hooks.BeforeExit(index); return; }")]
+        changes = [(variant.WAIT, variant.WAIT.replace("return;", "{ await Hooks.BeforeExit(index); return; }"))]
         join = "for (int i = 0; i < launched; i++) await slots[i];"
         if arm.endswith("-skip"):
             changes.append((join, ""))

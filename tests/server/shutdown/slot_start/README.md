@@ -1,16 +1,26 @@
 # Who owns a queued GET when a slot fails to start?
 
-[Issue #231](https://github.com/davidfowl/wirelab/issues/231) checks
+[Issue #231](https://github.com/davidfowl/wirelab/issues/231) tested
 the C# part of [the startup rule](../../../../spec/SHUTDOWN.md#when-is-a-listener-ready).
 A TCP handshake can complete before all workers exist. A host that lends
 its socket needs to know whether the failed generation can still accept
 connections when a replacement starts.
 
-**A synchronous launch exception and a faulted task behave differently.**
-In disposable .NET 11 builds the current loop returned the exception
-before earlier accepts ended in one case. In the other it waited for the
-rest of the pool. Both experimental gates prevented admission during
-setup. Neither change ships here. The timing tradeoff remains open.
+**The replacement gets the queued request.** In
+[#233](https://github.com/davidfowl/wirelab/issues/233) the
+[C# listener](../../../../src/csharp/Server.cs) uses one shared task
+to release the workers after every slot registers and the launcher
+owns the aggregate wait. The default .NET scheduler queues the continuations
+so an immediately available request cannot take over the launcher's call
+stack. A worker on another thread can run before the launcher returns.
+The await preserves the host's scheduling context. A custom context must
+eventually run posted work. A context that executes Post inline can also
+run application code during publication.
+
+The records keep their original names. `async` now runs the library
+gate directly. `inline` changes its continuation option. `stock`
+restores the [previous loop](https://github.com/davidfowl/wirelab/blob/cc5cbd1/src/csharp/Server.cs#L137-L139)
+as a failing control. Only the test builds gain observation hooks.
 
 ## Two failure points
 
@@ -20,7 +30,7 @@ release outstanding test accepts after the observation. The test does
 not wait for a timeout to infer that tasks are pending. It checks the
 listener task, slot tasks and count of calls into AcceptAsync.
 
-| Injected exception | Current launch loop | Both gated variants |
+| Injected exception | Previous launch loop | Both gated variants |
 |---|---|---|
 | Before slot invocation at zero-based index i | Original error returned with i earlier accepts pending | i earlier tasks settled, original error returned |
 | Inside the async method just before idle registration | Faulted task returned, remaining slots launched, aggregate pending with two accepts | Failed task observed immediately, earlier tasks settled, original error returned |
@@ -40,6 +50,16 @@ queued request exactly once, sent a complete reply and stopped. A
 settled task at observation time alone cannot establish that the caller
 awaited it. The [instrumentation](Hooks.cs.in) injects exceptions at
 specific statements. It does not force actual OS or CLR resource failure.
+
+For each gate, Live also injects failure while constructing the aggregate
+wait in both modes. Then it runs 30 stop schedules. Stop can arrive before
+invocation, during idle registration or before aggregate construction,
+alone or immediately followed by failure. Two more stop points in that
+total are immediately before publication. A stop alone must produce
+cancellation in ordinary mode and a drained result in these graceful
+runs. With a simultaneous setup failure the caller must receive the
+original exception. All 44 trials per gate require zero accept attempts
+and exactly one successful replacement.
 
 ## Did the listener actually wait?
 
@@ -86,9 +106,14 @@ The four early returns in the last row are exactly the four failures
 at index 1. Every replacement sent a valid response, even in those
 four cases. Checking the client's reply alone misses the difference.
 
+Join now also holds each of the three workers in turn when aggregate
+construction fails. The two entry points add six schedules per build.
+The two controls without joins must return early in all six. The
+one-worker omission must wait in all six since three workers started.
+
 ## Implementation and model
 
-The [variant](variant.py) uses one shared TaskCompletionSource per
+The [listener](../../../../src/csharp/Server.cs) uses one shared TaskCompletionSource per
 listener launch. Each slot registers its idle state and awaits the
 decision once, outside the connection loop. Successful setup cannot
 complete that task. The caller observes any already completed fault
@@ -96,12 +121,16 @@ before launching the next slot. It constructs the aggregate wait
 before publishing true. On failure it publishes false, awaits the
 earlier slots and rethrows. Inline permits synchronous continuations.
 Async requests RunContinuationsAsynchronously. The library has no new
-per-request check in either experiment.
+per-request check for startup. The [comparison builder](variant.py)
+changes only temporary copies. Keep the gate as the first suspension
+point. Otherwise an incomplete task might still be setting up.
 
 [Lean](Gate.lean) checks arbitrary successful prefixes followed by each
 failure and an arbitrary remaining plan. No accept appears in that
 failure trace. The earlier slots are joined in order before the original
-error escapes. The ungated traces distinguish the two exception paths.
+error escapes. For aggregate failure the proof splits the trace at
+any chosen worker's join and rules out a rethrow in the earlier prefix.
+The ungated traces distinguish the two exception paths.
 
 [TLC](Startup.tla) explores competing slot exits, joins and inheritance
 of one queued GET. Pool sizes 1, 2 and 3 produced 12, 25 and 50 distinct
@@ -120,11 +149,19 @@ the join is missing. Allow rethrow before exit and both invariants fail.
 The paused worker test observes that last ordering. It cannot identify
 the exact wait instruction or prove every scheduling choice.
 
+The extended model allows stop at any point before publication and
+failure during aggregate construction. With the same weak fairness
+assumption, TLC checked 39, 83 and 187 distinct states at one, two and
+three slots respectively. Its three one-slot controls catch accepting
+after stop, publishing success after aggregate failure and returning a
+stop result in place of the setup error. The [runner](model.py) requires
+the expected counterexample actions, so a tool failure cannot count.
+
 These models assume functioning task and gate primitives, eventual
 resumption, no error while releasing the gate, and earlier slots that
 return normally on false. They do not verify the compiler, scheduling
 under resource exhaustion, actual socket teardown, an application that
-blocks synchronously or cancellation racing startup. Blood task creation
+blocks synchronously or cancellation after publication. Blood task creation
 and native Rattle worker startup require separate evidence.
 
 ## Build boundary

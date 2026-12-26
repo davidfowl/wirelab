@@ -381,6 +381,15 @@ static class ListenerSchedules
             throw new InvalidDataException("address ownership survived shutdown");
     }
 
+    // Equal idle timestamps are ordered by slot. The scheduler chooses
+    // which worker accepts first after the launch gate opens (#233).
+    static void OrderBySlot(ScriptedSocket[] peers)
+    {
+        Array.Sort(peers, (a, b) => a.Slot.CompareTo(b.Slot));
+        for (int i = 0; i < peers.Length; i++)
+            if (peers[i].Slot != i) throw new InvalidDataException("missing or duplicate slot");
+    }
+
     // #145. Give the first selected reads and the socket drains separate
     // gates. A second scan must not spend another batch on the same arrival.
     static void DelayedBatch(int slots, int batch, int readsWon)
@@ -391,11 +400,7 @@ static class ListenerSchedules
         using var stop = new CancellationTokenSource();
         var listener = new ScriptedSocket();
         var peers = Enumerable.Range(0, slots).Select(_ => listener.Connect()).ToArray();
-        foreach (var peer in peers.Take(batch))
-        {
-            peer.HeldRead = new();
-            peer.HoldDrain = true;
-        }
+        foreach (var peer in peers) peer.HoldFirstSlots = batch;
         var options = new ServerOptions
         {
             MaxConnections = slots, TimeProvider = clock, DrainTimeout = TimeSpan.FromSeconds(1)
@@ -413,6 +418,7 @@ static class ListenerSchedules
         Task<ShutdownResult> result = null!;
         Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
             (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        OrderBySlot(peers);
         var waiting = listener.Connect();
         waiting.Stream.Feed("GET /waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8);
         waiting.Stream.End();
@@ -482,6 +488,7 @@ static class ListenerSchedules
         Task<ShutdownResult> result = null!;
         Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
             (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        OrderBySlot(peers);
         if (peers.Any(p => p.ReadAttempts != 1)) throw new InvalidDataException("missing pending reads");
         bool allReadable = silent == 0;
         var spare = warmFirst || allReadable ? peers[0] : peers[^silent];
