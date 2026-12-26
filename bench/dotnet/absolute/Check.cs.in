@@ -1,0 +1,84 @@
+using System.Text;
+using Http11;
+
+internal static class TargetChecks
+{
+    readonly record struct Case(string Target, string Authority, string Path, string Query)
+    {
+        public void Check(HttpRequest request)
+        {
+            if (request.Target != Target || request.Authority != Authority ||
+                request.Path != Path || request.QueryString != Query)
+                throw new InvalidDataException($"Incorrect request components for {Target}");
+        }
+    }
+
+    public static async Task RunAsync()
+    {
+        // RFC 9112 §3.2.2. Absolute-form supplies its own authority. A
+        // question mark in the query is data, as is an escaped delimiter.
+        Case[] cases =
+        [
+            new("http://a.test", "a.test", "/", ""),
+            new("http://a.test?", "a.test", "/", "?"),
+            new("http://a.test?x=/a?b", "a.test", "/", "?x=/a?b"),
+            new("http://a.test/", "a.test", "/", ""),
+            new("http://a.test/plain", "a.test", "/plain", ""),
+            new("http://a.test/a%2Fb%3F", "a.test", "/a%2Fb%3F", ""),
+            new("http://a.test/control/links?q=yes", "a.test", "/control/links", "?q=yes"),
+            new("HTTP://B.test:8080/%3f?x=%2F?", "B.test:8080", "/%3f", "?x=%2F?"),
+            new("/origin?x=1", "proxy.test", "/origin", "?x=1"),
+            new("/origin", "proxy.test", "/origin", "")
+        ];
+        var next = new Case("/next?fresh", "next.test", "/next", "?fresh");
+        var options = new ServerOptions { MaxRequests = 2 };
+        int connections = 0;
+        foreach (var first in cases)
+        foreach (int fragment in new[] { int.MaxValue, 1 })
+        {
+            var input = Encoding.ASCII.GetBytes($"GET {first.Target} HTTP/1.1\r\nHost: proxy.test\r\n\r\n" +
+                "GET /next?fresh HTTP/1.1\r\nHost: next.test\r\n\r\n");
+            using var stream = new PairStream(input, fragment);
+            var saved = new List<HttpRequest>();
+            await HttpServer.ServeConnectionAsync(stream, options, async (request, token) =>
+            {
+                var expected = saved.Count == 0 ? first : next;
+                expected.Check(request);
+                await Task.Yield();
+                expected.Check(request);
+                saved.Add(request);
+                return new HttpResponse(200);
+            });
+            if (saved.Count != 2 || !stream.Complete)
+                throw new InvalidDataException($"Incomplete request pair for {first.Target}");
+            // A handler can retain either request beyond a refill and disposal.
+            first.Check(saved[0]);
+            next.Check(saved[1]);
+            connections++;
+        }
+        Console.WriteLine($"Verified {cases.Length} targets, {connections} connections, {2 * connections} replies");
+    }
+
+    sealed class PairStream(byte[] input, int fragment) : ProbeStream
+    {
+        int offset, replies;
+        public bool Complete => offset == input.Length && replies == 2;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            int count = Math.Min(input.Length - offset, Math.Min(fragment, buffer.Length));
+            input.AsSpan(offset, count).CopyTo(buffer.Span);
+            offset += count;
+            return new(count);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!ResponseFields(buffer.Span, ++replies == 2).SequenceEqual("\r\nContent-Length: 0\r\n\r\n"u8))
+                throw new InvalidDataException("Unexpected response framing");
+            return ValueTask.CompletedTask;
+        }
+    }
+}

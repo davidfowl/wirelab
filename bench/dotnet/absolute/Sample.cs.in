@@ -1,0 +1,33 @@
+// Inserted before BenchmarkSwitcher only in the temporary comparison build.
+if (args is ["check"])
+{
+    await TargetChecks.RunAsync();
+    return 0;
+}
+
+if (args is ["sample"])
+{
+    using var process = System.Diagnostics.Process.GetCurrentProcess();
+    foreach (string name in new[] { "links", "absolute", "escaped", "long-target" })
+    {
+        var driver = new ServerBenchmarks { Workload = name };
+        driver.Setup();
+        const int batches = 256;
+        for (int i = 0; i < batches / 4; i++) driver.ServeConnection();
+        var cpu = process.TotalProcessorTime;
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < batches; i++) driver.ServeConnection();
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long elapsedTicks = System.Diagnostics.Stopwatch.GetElapsedTime(start).Ticks;
+        long cpuTicks = (process.TotalProcessorTime - cpu).Ticks;
+        process.Refresh();
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            name, count = batches * ScanInput.Batch, cpuTicks, elapsedTicks, bytes,
+            peakBytes = process.PeakWorkingSet64
+        }));
+        driver.Cleanup();
+    }
+    return 0;
+}
