@@ -11,7 +11,9 @@ HERE = Path(__file__).parent
 
 
 def launches(name):
-    summaries = (HERE.parent / "client_runqueue" / name).read_text().splitlines()[1:]
+    source = (HERE / "integration-summary.jsonl" if name == "integration.jsonl"
+              else HERE.parent / "client_runqueue" / name)
+    summaries = source.read_text().splitlines()[1:]
     histories = (HERE / name).read_text().splitlines()
     for row, history in zip(summaries, histories, strict=True):
         yield json.loads(row), json.loads(history)
@@ -27,6 +29,7 @@ class SelectionHistory(TestCase):
         for name, lost, rechecked, original, rejected in (
             ("results.jsonl", 18, 16, 1, 1),
             ("repeat.jsonl", 8, 36, 0, 13),
+            ("integration.jsonl", 34, 11, 1, 51),
         ):
             with self.subTest(name=name):
                 rows = list(launches(name))
@@ -126,3 +129,85 @@ class SelectionHistory(TestCase):
     def test_missing_recheck(self):
         self.peer["events"].remove(event(self.peer, "recheck_read"))
         self.reject(self.row, self.history)
+
+    def test_waiter_cannot_reuse_live_slot(self):
+        # This peer held its slot past waiter admission.
+        pressure = self.row["pressure"]
+        self.assertGreater(event(self.peer, "release")[0], pressure["accept_ns"])
+        for e in self.peer["events"]:
+            e[1] = pressure["slot"]
+        self.reject(self.row, self.history)
+
+    def test_recheck_before_attempt(self):
+        row, history = next((r, h) for r, h in launches("results.jsonl")
+                            if r["name"] == "3-observed-restore")
+        peer = next(p for p in history["peers"] if p["index"] == 51)
+        event(peer, "recheck_read")[0] = peer["client"]["sends"][12] - 1
+        peer["events"].sort(key=lambda e: e[0])
+        self.reject(row, history)
+
+    def test_busy_rejection_before_read(self):
+        row, history = next((r, h) for r, h in launches("results.jsonl")
+                            if r["name"] == "4-observed-queue")
+        peer = next(p for p in history["peers"] if p["index"] == 81)
+        follow = peer["client"]["sends"][33]
+        event(peer, "candidate")[0] = follow - 200
+        event(peer, "reject")[0] = follow - 100
+        peer["events"].sort(key=lambda e: e[0])
+        self.reject(row, history)
+
+    def test_missing_earlier_read(self):
+        # Removing the initial GET read must not leave later ordinals intact.
+        read = next(e for e in self.peer["events"] if e[3] == "read")
+        self.peer["events"].remove(read)
+        self.reject(self.row, self.history)
+
+    def test_partial_recheck(self):
+        extra = event(self.peer, "recheck_read")
+        read = next(e for e in self.peer["events"] if e[3] == "read" and e[0] >= extra[0])
+        extra[4] = read[4] = 1
+        self.reject(self.row, self.history)
+
+    def test_ambiguous_poll_with_no_selections(self):
+        row, history = next((r, h) for r, h in launches("results.jsonl") if not h["peers"])
+        history["polls"].insert(0, history["polls"][0])
+        self.reject(row, history)
+
+    def test_short_pause_requires_raw_evidence(self):
+        for change in ("remove", "shift", "duplicate", "shorten", "decreasing"):
+            row, history = next((r, h) for r, h in launches("integration.jsonl") if "short" in h)
+            item = history["short"][0]
+            if change == "remove":
+                history["short"].pop(0)
+            elif change == "shift":
+                item[3] += 1
+            elif change == "duplicate":
+                history["short"].append(item)
+            elif change == "shorten":
+                item[5][1] -= 1  # absolute sleep deadline
+            else:
+                item[5][-1] = item[5][-2] - 1
+            with self.subTest(change=change):
+                self.reject(row, history)
+
+    def test_contrasts(self):
+        for name, expected in (("results", (2, 1, 18)), ("repeat", (2, 0, 6)),
+                               ("integration", (0, 1, 4))):
+            labels = Counter()
+            for row, history in launches(name + ".jsonl"):
+                triples, pairs = report.contrasts(report.check(row, history))
+                labels.update(label for label, _ in triples)
+                labels["pairs"] += len(pairs)
+            self.assertEqual((labels["reply"], labels["EOF"], labels["pairs"]), expected)
+
+    def test_distinct_polls_cannot_be_pooled(self):
+        row, history = next((r, h) for r, h in launches("integration.jsonl")
+                            if r["name"] == "3-observed-restore")
+        launch = [(t, outcome) for t, outcome in report.check(row, history)
+                  if t["index"] in (88, 125, 14)]
+        triples, pairs = report.contrasts(launch)
+        self.assertEqual([(label, [t["index"] for t in triple]) for label, triple in triples],
+                         [("EOF", [88, 125, 14])])
+        self.assertEqual([(a["index"], b["index"]) for a, b in pairs], [(88, 125)])
+        next(t for t, _ in launch if t["index"] == 125)["poll"] += 1
+        self.assertEqual(report.contrasts(launch), ([], []))

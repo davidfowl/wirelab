@@ -58,17 +58,79 @@ middle observation contradicts at least one endpoint.
 | Repeat 2 | Queue | 15 | 114.266 | 121.766 | 126.935 |
 | Repeat 2 | Restore | 19 | 212.980 | 222.126 | 228.149 |
 
-[Replay](report.py) invokes the existing [Lean theorems](../driver_retirement/Order.lean)
-on all 93 intervals and the four triples with unrounded nanoseconds.
-They assume correct timestamp attribution and a shared clock. The
-100-tick selection rule uses server idle marks and scan ticks. None
-of the triples tests a cutoff on that server age.
+[Replay](report.py) invokes the [Lean theorems](../driver_retirement/Order.lean)
+on unrounded nanoseconds. We also check the reverse pattern, EOF then
+a reply then EOF. The theorem assigns true to the outer observations.
+Exchanging the labels preserves the single-cut property. Replay takes
+one witness per direction per launch, preserving the original EOF order.
+In the first capture, block 4, queue arm, follow-up 33, the reverse
+pattern spans pauses of 465.607, 580.330 and 591.919 ms.
+
+## Would the server's idle age separate them?
+
+Consider three successful claims on the **same poll** in block 3 of
+the [new capture](integration.jsonl), restore arm, follow-up 36. All
+three swaps fell between verification and the next attempt. The
+[regression](test_report.py) selects these three clients explicitly.
+The general report prints one of several matching triples for this poll.
+
+| Client | Pause (ms) | Server age (ticks) | Outcome |
+|---:|---:|---:|---|
+| 88 | 208.368 | 168 | EOF |
+| 125 | 213.425 | 168 | Verified after a positive recheck |
+| 14 | 239.008 | 175 | EOF |
+
+Clients 88 and 125 share the poll, scan tick, idle age and request
+number. [Age.lean](Age.lean) checks both age floors and proves that
+no deterministic function of those four inputs predicts both outcomes.
+Moving one idle mark by one tick broke the equality check. The watcher
+can still use age to decide **eligibility**. The eventual outcome also
+depends on what the worker reads.
+
+| Capture | Decision intervals | Equal-age pairs with opposite outcomes | Alternating pause examples |
+|---|---:|---:|---:|
+| First | 36 | 18 | 3 |
+| Repeat | 57 | 6 | 2 |
+| New | 97 | 4 | 1 |
+
+Several counterexamples share clients, so these counts cannot be
+used as independent trials. Replay also matches the interval class in Python.
+The proof assumes that event identities, clocks, and outcomes are joined
+correctly.
+
+## Where did the short pauses go?
+
+The [new summary](integration-summary.jsonl) at `8388782` verified
+83,488 incumbent GETs, recorded 34 EOFs and left 446 unattempted.
+Of 46 successful claims, 11 were followed by a verified reply after
+rechecking input, one by a verified reply on the original read and
+34 by EOF. All 51 rejected selections were followed by verified replies.
+The 16 launches used Linux, client CPU 2 and server CPU 4.
+
+The original replay stopped on three rejected selections. The client
+summary keeps successful pauses of at least 100 ms. The server uses
+100 ticks since its own idle mark. These clocks have different endpoints.
+
+| Block | Queue client | Follow-up | Client pause (ms) | Server age (ticks) |
+|---:|---:|---:|---:|---:|
+| 1 | 26 | 24 | 49.883 | 162 |
+| 1 | 121 | 19 | 31.265 | 172 |
+| 4 | 109 | 14 | 32.464 | 104 |
+
+For client 121 the server scan preceded the client's verification of
+the preceding response. For 26 and 109 the next attempt had already
+started before the scan tick. The watcher saw a newer idle stamp at
+all three swaps. The extractor now retains the missing sleep, timestamps
+and counter samples in the history's `short` field. Replay checks those
+samples against the original client events. It rejects omissions,
+duplicates, changed times and attempts to replace an original interval.
+The summary and progress thresholds are unchanged.
 
 ## Check the retained worker histories on Linux
 
-Use the repository Python and Lean toolchains. Both reports **exit 1**
-after the evidence checks. The unchanged progress gate retains four
-failed launches in the first capture and five in the repeat.
+Use the repository Python and Lean toolchains. All three reports **exit 1**
+after the evidence checks. The unchanged progress gate retains four,
+five and four failed launches respectively.
 
 ```bash
 source env.sh
@@ -77,6 +139,7 @@ m=tests.server.admission.selection_history
 python -B -m unittest "$m.test_report"
 python -B -m "$m.report" "$d/../client_runqueue/results.jsonl" "$d/results.jsonl"
 python -B -m "$m.report" "$d/../client_runqueue/repeat.jsonl" "$d/repeat.jsonl"
+python -B -m "$m.report" "$d/integration-summary.jsonl" "$d/integration.jsonl"
 ```
 
 For a fresh [runqueue capture](../client_runqueue/#reproduce-on-linux), save its
@@ -93,12 +156,14 @@ python -B -m "$m.report" "$saved" "$out/history.jsonl"
 against raw logs before retaining every candidate, decision and failed
 client's socket history. Compact replay trusts extraction for omitted
 clients, port ownership and original counts. It uses [#225 pairing](../repeat_selection/)
-and counts completed server writes at each selected mark. It requires
-the next whole GET, its send completion marker and an exact match to
-the original retained verification and attempt timestamps. It checks
-losses against the original worker records. An unretained interval,
-a split selection, terminal selection without a next
+and checks the entire sequence of idle reads and completed server writes
+on each retained connection. It requires a whole GET per positive idle
+read, a send completion marker for each selected follow-up and an exact
+match to the retained verification and attempt timestamps. It checks
+losses against the original worker records. A split selection, a partial
+read, a terminal selection without a next
 attempt or missing loss attribution needs separate analysis. Keep the
 history even if replay stops there. The third #220 capture lacked raw
-logs here. Its two-candidate loss remains unresolved. Keep [#4](https://github.com/davidfowl/wirelab/issues/4)
+logs here. The new capture is a separate run. The older two-candidate
+loss remains unresolved. Keep [#4](https://github.com/davidfowl/wirelab/issues/4)
 open.

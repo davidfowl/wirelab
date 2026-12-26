@@ -12,6 +12,21 @@ from tests.server.admission.client_runqueue import summary
 MARKERS = ("candidate", "retire", "reject", "recheck_read")
 
 
+def selected_sleeps(index, peer, events, retained):
+    # The compact #220 summary drops successful client pauses below
+    # 100 ms. That is a different clock from the server's idle stamp.
+    # Retain the missing raw sleep only for a selected wait.
+    stamps = {e.value for e in events if e.name == "candidate"}
+    n = 0
+    for event in events:
+        if event.name == "replied":
+            n += 1
+        if (event.name == "idle" and event.value in stamps and (index, n) not in retained
+                and 2 <= n < len(peer["sends"])):
+            yield [index, n, peer["replies"][n-1], peer["sends"][n],
+                   peer["sleep"][n-2], peer["markers"][n-2]]
+
+
 def launch(folder, row):
     trace = json.loads((folder / "clients.json").read_text())
     events = sorted(timeline.events(folder / "server.log"), key=lambda e: e.ns)
@@ -36,6 +51,8 @@ def launch(folder, row):
 
     peers = []
     retained = Counter()
+    intervals = {(i, n) for i, n, *_ in row["retained"]}
+    extra = []
     for i, peer in enumerate(trace["clients"]):
         own = groups[peer["port"]]
         if "failure" not in peer and not any(e.name in MARKERS for e in own):
@@ -43,10 +60,14 @@ def launch(folder, row):
         client = {k: peer[k] for k in ("port", "sends", "sent", "replies")}
         client.update((k, peer[k]) for k in ("failure", "prefix") if k in peer)
         peers.append(dict(index=i, client=client, events=[astuple(e) for e in own]))
+        extra.extend(selected_sleeps(i, peer, own, intervals))
         retained.update(e.name for e in own if e.name in MARKERS)
     if retained != Counter(counts) or sum("failure" in p["client"] for p in peers) != row["failed"]:
         raise ValueError("incomplete selection or failure history")
-    return dict(name=row["name"], polls=polls, peers=peers, counts=counts, waiter=waiter)
+    history = dict(name=row["name"], polls=polls, peers=peers, counts=counts, waiter=waiter)
+    if extra:
+        history["short"] = extra
+    return history
 
 
 def extract(raw, saved, output):
