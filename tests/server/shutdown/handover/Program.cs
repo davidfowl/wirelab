@@ -6,6 +6,7 @@ using Http11;
 
 await Timing.CheckAsync();
 await Sockets.SilentPeer();
+await Sockets.SpareSlot();
 foreach (bool streaming in new[] { false, true })
 {
     await Sockets.Overlap(streaming, prepare: false);
@@ -135,6 +136,44 @@ static class Sockets
         peer.Dispose();
         await Drained(serving);
         if (calls != 0) throw new InvalidDataException("Dispatched an empty connection");
+    }
+
+    // Leave a second slot available to accept. This client connects
+    // only after the host has signalled preparation, while A still has
+    // a handler in flight. A missing cancellation lets A steal B's work.
+    public static async Task SpareSlot()
+    {
+        using var listener = Listen();
+        using var peer = await Queue(listener, Complete);
+        using var pause = new CancellationTokenSource();
+        using var stopA = new CancellationTokenSource();
+        using var stopB = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var old = HttpServer.ListenGracefullyAsync(listener.Server, Options with { MaxConnections = 2 },
+            async (req, token) =>
+            {
+                Interlocked.Increment(ref calls);
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+                return HttpResponse.Text("A");
+            }, pause.Token, Preparation, stopA.Token);
+        await entered.Task.WaitAsync(Watchdog);
+        pause.Cancel();
+        using var queued = await Queue(listener, Next);
+        // Do not start B until A has also released its original slot.
+        release.SetResult();
+        if (!await Reply(peer, "A")) throw new InvalidDataException("Active reply lost");
+        peer.Dispose();
+        await Drained(old);
+        if (calls != 1 || !listener.Pending()) throw new InvalidDataException("A took the next client");
+        var replacement = Start(listener, false, (_, _) => ValueTask.FromResult(HttpResponse.Text("B")),
+            null, stopB, Preparation);
+        if (!await Reply(queued, "B")) throw new InvalidDataException("Queue was not preserved");
+        queued.Dispose();
+        stopB.Cancel();
+        await Drained(replacement);
     }
 
     // The occupied slot makes the queue boundary deterministic. B answers

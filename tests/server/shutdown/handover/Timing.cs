@@ -15,6 +15,7 @@ internal static class Timing
     {
         await BeforeAccept();
         await Idle();
+        await RefusedTimer();
         await HoldHandler(null); // Preparation expires by itself.
         await HoldHandler(20);   // The operator stops during preparation.
         await HoldHandler(60);   // The operator stops after preparation expired.
@@ -81,6 +82,42 @@ internal static class Timing
         // No clock advance. Pending accepts must retire without a timer firing.
         if (await serving.WaitAsync(Watchdog) != ShutdownResult.Drained)
             throw new InvalidDataException("Idle listener exceeded grace");
+    }
+
+    sealed class RefusingClock : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            new TimerWrapper(base.CreateTimer(callback, state, dueTime, period));
+
+        sealed class TimerWrapper(ITimer timer) : ITimer
+        {
+            public bool Change(TimeSpan due, TimeSpan period) =>
+                due == Preparation ? throw new InvalidOperationException("cannot arm") : timer.Change(due, period);
+            public void Dispose() => timer.Dispose();
+            public ValueTask DisposeAsync() => timer.DisposeAsync();
+        }
+    }
+
+    static async Task RefusedTimer()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var pause = new CancellationTokenSource();
+        using var peer = new TcpClient(AddressFamily.InterNetwork);
+        await peer.ConnectAsync((IPEndPoint)listener.LocalEndpoint).WaitAsync(Watchdog);
+        var options = new ServerOptions { MaxConnections = 1, HeaderTimeout = Watchdog * 2, TimeProvider = new RefusingClock() };
+        var serving = HttpServer.ListenGracefullyAsync(listener.Server, options, Unexpected,
+            pause.Token, Preparation, CancellationToken.None);
+        using var timeout = new CancellationTokenSource(Watchdog);
+        while (listener.Pending()) await Task.Delay(1, timeout.Token);
+        try
+        {
+            pause.Cancel();
+            throw new InvalidDataException("The clock failure was hidden");
+        }
+        catch (AggregateException e) when (e.InnerException?.Message == "cannot arm") { }
+        if (await serving.WaitAsync(Watchdog) != ShutdownResult.Drained)
+            throw new InvalidDataException("Timer refusal must start shutdown immediately");
     }
 
     static async Task HoldHandler(int? stopAtMs)

@@ -39,7 +39,17 @@ sealed partial class Wire
         using var accepting = CancellationTokenSource.CreateLinkedTokenSource(stopAccepting, shutdown.Token);
         // Arm the timer before the accept cancellations run. Registration
         // is last so a large pool of pending accepts cannot postpone arming.
-        await using var prepare = stopAccepting.Register(() => expiry.CancelAfter(handoverTimeout));
+        await using var prepare = stopAccepting.Register(() =>
+        {
+            try { expiry.CancelAfter(handoverTimeout); }
+            catch
+            {
+                // A host clock can refuse to arm a timer. Begin ordinary
+                // stop rather than leaving admission open indefinitely.
+                expiry.Cancel();
+                throw;
+            }
+        });
         return await ListenGracefully(settings, createApplication, shutdown.Token, listener, accepting.Token);
     }
 
@@ -90,6 +100,9 @@ sealed partial class Wire
             if (!await ready.Task) return;
             while (!accepting.IsCancellationRequested)
             {
+                // Direct stop can reach the admission gate before the
+                // separate accept token. Do not rearm in that interval.
+                if (draining.IsCancellationRequested) return;
                 Socket accepted;
                 try { accepted = await listener.AcceptAsync(accepting); }
                 catch (Exception ex) when (accepting.IsCancellationRequested &&
