@@ -67,6 +67,17 @@ class Histories(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "reference builds"):
                     replay(name, path, file)
 
+    def test_native_matrix(self):
+        # A glob alone silently drops a missing implementation or revision.
+        with redirect_stdout(StringIO()):
+            for revision in ("46e8eb6", "170cfff"):
+                for name in ("csharp", "blood", "rattle"):
+                    with self.subTest(revision=revision, name=name):
+                        stem = f"{name}-{revision}"
+                        replay(name, HERE / f"{stem}.jsonl")
+                        for original, current in zip(pair("blood"), pair(stem), strict=True):
+                            self.assertEqual(original["rows"], current["rows"])
+
     def test_reader_refresh(self):
         current = HERE / "csharp-refresh.jsonl"
         with redirect_stdout(StringIO()):
