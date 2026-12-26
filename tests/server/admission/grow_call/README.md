@@ -26,8 +26,9 @@ dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
 
 [The check](../../../../evidence/check-body-storage.py) uses both compiled
 methods from the selected Release DLL. [The controls](controls.py) build
-six private libraries. Each must pass the helper proof. Only the unaltered
-caller may pass the caller check.
+seven private libraries. Each must pass the helper proof. The five Grow
+changes below must fail the caller check. The Append change described
+below must fail the allocation check.
 
 | Change confined to Grow | What the caller check must distinguish |
 | --- | --- |
@@ -41,7 +42,7 @@ caller may pass the caller check.
 DLLs with one span and with a split just before the first block fills.
 Before calling Retain it examines ownership, capacity and content.
 Reading Written at this point would itself combine multiple blocks.
-Each DLL has 20 checks including complete bodies and partial prefixes.
+Each DLL has 20 small checks including complete bodies and partial prefixes.
 These are observations after appending byte 8,193.
 
 | Declared | Stock | Count plus one |
@@ -54,6 +55,13 @@ These are observations after appending byte 8,193.
 Retain must preserve the exact prefix, reuse an existing private array
 and replace pooled staging storage. The test checks the actual 8,192-byte
 rentals on this runtime. ArrayPool generally permits larger blocks.
+
+Reviewer replay151 found a different escape at 9507a98. Changing Append
+to call `Grow(Math.Min(fixedLength, MaxBlockBytes))` left the two proved
+methods intact. A further test now appends 65,537 of 131,073 bytes. The
+original still has a pooled 65,536-byte tail. The changed caller owns a
+131,072-byte array and cannot finish the last byte. The test checks both
+ownership at the split and the retained bytes after completion.
 
 ## Where the proof stops
 

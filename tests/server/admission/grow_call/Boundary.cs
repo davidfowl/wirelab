@@ -18,6 +18,26 @@ internal static class Boundary
             if (declared > crossing) Run(declared, split, declared);
         }
 
+        // A caller could pass the rental cap instead of the full length.
+        // At 64 KiB staged the cap qualifies, but the real size is one
+        // byte too large. Inspect before reading the complete retained body.
+        const int large = 131073;
+        var upload = new byte[large];
+        new Random(178).NextBytes(upload);
+        using (var body = (IDisposable)Activator.CreateInstance(buffer)!)
+        {
+            var append = buffer.GetMethod("Append")!.CreateDelegate<Action<ReadOnlySpan<byte>, int>>(body);
+            append(upload.AsSpan(0, 65537), large);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var tail = (byte[])buffer.GetField("tail", flags)!.GetValue(body)!;
+            var pooled = (bool)buffer.GetField("pooled", flags)!.GetValue(body)!;
+            if ((pooled, tail.Length) != (mode == "stock" ? (true, 65536) : (false, large)))
+                throw new InvalidOperationException("Unexpected ownership at 65537 of 131073 bytes");
+            append(upload.AsSpan(65537), large);
+            var retain = buffer.GetMethod("Retain")!.CreateDelegate<Func<ReadOnlyMemory<byte>>>(body);
+            if (!retain().Span.SequenceEqual(upload)) throw new InvalidOperationException("Large body changed");
+        }
+
         void Run(int declared, bool split, int length)
         {
             using var body = (IDisposable)Activator.CreateInstance(buffer)!;

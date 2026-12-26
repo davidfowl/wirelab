@@ -63,7 +63,13 @@ byte[] rent = Convert.FromHexString(
 if (!code.AsSpan().EndsWith(rent)) throw new InvalidDataException("Unexpected Grow rental path");
 if (args[1] != "skip")
 {
-    Boundary.Check(buffer, args[1]);
+    try { Boundary.Check(buffer, args[1]); }
+    catch (InvalidOperationException failure)
+    {
+        Console.Error.WriteLine(failure.Message);
+        Environment.ExitCode = 1;
+        return;
+    }
     Console.WriteLine($"Boundary passed ({args[1]})");
 }
 Console.WriteLine(Convert.ToHexString(code.AsSpan(0, code.Length - rent.Length)));

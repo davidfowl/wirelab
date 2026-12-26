@@ -16,6 +16,7 @@ CASES = (
     ("field", "skip", (CALL, "CanMaterialize(used, fixedLength)")),
     ("declared", "skip", (CALL, "CanMaterialize(count, fixedLength + 1)")),
     ("branch", "skip", (CALL, "!" + CALL)),
+    ("cap", "stock", ("Grow(fixedLength);", "Grow(Math.Min(fixedLength, MaxBlockBytes));")),
     ("capacity", "skip", ("Materialize(fixedLength);", "Materialize(fixedLength + 1);")),
 )
 
@@ -31,7 +32,7 @@ def build(work, change):
     if change:
         path = target / "BodyBuffer.cs"
         text = path.read_text()
-        start = text.index("    void Grow(int fixedLength)")
+        start = text.index("    public void Append(")
         end = text.index("    void Materialize(int capacity)", start)
         grow = text[start:end]
         old, new = change
@@ -51,6 +52,11 @@ def check(name, boundary, assembly):
     output = result.stdout + result.stderr
     if "BodyStorageIL.refines" not in result.stdout or "sorryAx" in output:
         raise AssertionError(f"{name}: helper proof missing or incomplete\n{output}")
+    if name == "cap":
+        if result.returncode <= 0 or "Unexpected ownership at 65537 of 131073 bytes" not in output:
+            raise AssertionError(f"expected capped declaration to fail at the split\n{output}")
+        print("Capped declaration rejected at 65537 of 131073 bytes", flush=True)
+        return
     if boundary != "skip" and "Boundary passed" not in output:
         raise AssertionError(f"{name}: expected the boundary control to pass\n{output}")
     if name == "stock":
