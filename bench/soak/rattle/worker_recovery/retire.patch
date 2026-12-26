@@ -1,0 +1,10 @@
+--- a/src/rattle/src/shutdown.rs
++++ b/src/rattle/src/shutdown.rs
+@@ -287,3 +287,7 @@
+                     if !admitted { break; }
++                    // #257. The socket, address lease and connection slot have
++                    // all been returned. Hold no listener lock during cleanup.
++                    // This releases shared large blocks and worker-local pages.
++                    std::alloc::release_kept();
+                 }
+                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
