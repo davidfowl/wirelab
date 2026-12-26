@@ -103,3 +103,52 @@ The same native host rebuilt twice with SHA-256
 The ordinary activation test passed 20 further swaps with 160
 connections, zero refusals and zero retries. Its deliberate drop
 control detected the missing queued reply.
+
+## Did ordinary admission still work?
+
+The separate [full-listener check](../../../admission/handover/check.py)
+reported a silent close on this build during other builds and again
+in isolation. A later run passed and detected all five deliberate
+changes. The message combines a lost request on a new or reused
+connection with a client noticing EOF before sending. Count these
+separately. The ordinary example uses neither preparation nor shutdown.
+
+[All 44 follow-up trials](admission.csv) used the first workload in
+that check, with 16 clients sharing eight slots. Values below are
+counts across runs. No fresh request was lost.
+
+| Series | Trials per build | Reused GETs lost, baseline / candidate | EOF noticed before sending, baseline / candidate |
+| --- | ---: | ---: | ---: |
+| pairs + repeat | 10 | 0 / 1 | 0 / 1 |
+| load + cpu | 8 | 0 / 0 | 0 / 0 |
+| pin | 4 | 3 / 0 | 1 / 1 |
+
+Build `examples/blood/hello` at 88b1f3c6 and a933bdc6 with
+`blood build -o hello`. Pass the respective executable paths to
+[trial](../../../admission/handover/run.py) in the order in the CSV.
+Run one trial and then the full check from the repository root.
+
+```sh
+python -B -c 'from tests.server.admission.handover.run import trial
+print(trial("examples/blood/hello", 16, 3, .05, 1))'
+python -B -m tests.server.admission.handover.check blood --controls
+```
+
+The first two series used the shared machine with no competing jobs
+started by this test. In `load` a cached Blood build exited before
+a full trial could be measured. In `cpu` we ran two background loops of
+`blood check` in the library and test adapter. Neither series establishes
+a fixed CPU load. In `pin` the client and server inherited affinity to
+the first allowed CPU during other build activity.
+
+Median server CPU per reply in the first ten trials per build was
+405 µs at baseline and 469 µs on the candidate. These short, paced
+runs count process CPU ticks across different numbers of completed
+requests. Both builds missed the admission target. The size and cause
+of any change in cost or failure rate remain open. Keep this separate
+from the [rollout experiment](#keep-the-original-sockets) above.
+
+| Native example | SHA-256 |
+| --- | --- |
+| Baseline | `b4555e47d0690ae081661d2011c4bf17d4a571070eded5b47d1e1f0471f27ec3` |
+| Candidate | `3a0198f2ab48c06c85232ca2517ed05f8bd62598e86fa36cd5d77bf7f8bde397` |
