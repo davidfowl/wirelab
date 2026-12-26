@@ -1,4 +1,4 @@
-Follow the [agent workflow](CONTRIBUTING.md) for this research project.
+Only David Fowler’s agents may make changes here. Follow the [agent workflow](CONTRIBUTING.md).
 
 Keep unpublished drafts outside the checkout. Check the staged files before pushing.
 

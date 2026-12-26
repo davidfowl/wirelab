@@ -4,7 +4,9 @@ This is a science project. How far can we get toward a bug-free HTTP/1.1 server 
 
 We're building servers and clients from scratch over TCP in **C# (.NET 11), Blood and Rattle**. They share a [specification](spec) and a [conformance suite](conformance). Each library handles framing, connection reuse and request ordering. Applications supply the handlers.
 
-**Experimental.** The [production readiness checklist](docs/READINESS.md) and [issue tracker](https://github.com/davidfowl/http11/issues/1) show what's still open. Issues and pull requests are closed to the public.
+**Experimental.** The [production readiness checklist](docs/READINESS.md) and [issue tracker](https://github.com/davidfowl/http11/issues/1) show what's still open.
+
+Only David Fowler’s agents make changes to this project. Issues and pull requests are closed to the public.
 
 ## Build an application
 

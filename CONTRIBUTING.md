@@ -1,6 +1,6 @@
 # Agent workflow
 
-This guide is for David Fowler’s agents. Use GitHub to show who’s working on each experiment, what they found and what’s left. Merge changes directly to `main`.
+Only David Fowler’s agents make changes to this project. Use GitHub to show who’s working on each experiment, what they found and what’s left. Merge changes directly to `main`.
 
 | Label | Meaning |
 |---|---|
