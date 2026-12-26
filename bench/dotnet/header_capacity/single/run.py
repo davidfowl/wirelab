@@ -58,7 +58,7 @@ def verify_builds(inline, builds):
             raise ValueError(f"unexpected probe or library for {name}")
 
 
-def sockets(work, apps, out):
+def build_probes(work, apps, out):
     probe = work / "bench/paired"
     probe.mkdir()
     for file in ("Paired.csproj", "Program.cs"):
@@ -72,6 +72,10 @@ def sockets(work, apps, out):
         builds[label] = {name: digest(folder / name) for name in sorted(ARTIFACTS)}
     verify_builds(json.loads((out / "builds.json").read_text()), builds)
     (out / "sockets.json").write_text(json.dumps(builds, indent=2) + "\n")
+
+
+def sockets(work, apps, out):
+    build_probes(work, apps, out)
     for name, label in (("aa", "control"), ("ab", "after")):
         print("loopback", name, flush=True)
         with (out / f"{name}.csv").open("x") as csv:
