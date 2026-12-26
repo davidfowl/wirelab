@@ -86,3 +86,49 @@ separately above.
 
 The narrow result is reduced rental traffic in the two boundary cases.
 These data do not establish a general throughput, memory or latency win.
+
+## Server checks on the same writer
+
+The six Release builds succeeded with existing nullable annotation warnings.
+The checks below used the writer in ae7e0a9. The selected conformance
+run passed 374 ordinary, 3,486 server handoff and 48 request body schedules.
+The standalone modes, duplex run and 32 late-completion controls passed.
+The deadline check also rejected its mutation.
+
+```sh
+source env.sh
+for p in src/csharp tests/library/csharp examples/csharp examples/client/csharp comparison/boundary/csharp verification/inspect
+do
+    dotnet build -c Release "$p" || exit 1
+done
+python conformance/suite.py conformance/project.json --servers-only ".NET 11"
+for mode in response-writer async-response producer-close write-lifetime stream-schedule exchange-schedule schedule simulation body-lifetime early-hints server-handoff-lifetime
+do
+    dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll "$mode" || exit 1
+done
+dotnet run --project tests/server/duplex -c Release
+python -u evidence/check-response-deadline.py
+python -u -m tests.library.idle_slots csharp
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics
+```
+
+The last two commands had variable results. The single-CPU metrics failures
+also occurred on the parent. See [#193](https://github.com/davidfowl/http11/issues/193)
+for exact schedules and two-CPU controls. The idle check uses a text reply
+via Generate, outside the changed streaming Fill path. The table retains
+every busy-client EOF on this candidate, including the multi-server run
+which failed in its .NET phase. Durations are client observations in ms.
+They do not tell when the server received bytes or started its idle budget.
+
+| Client | Follow-up | Reply to send | Between sends | Send to failure |
+|---:|---:|---:|---:|---:|
+| 44 | 18 | 99.75 | 132.42 | 30.18 |
+| 29 | 12 | 355.44 | 362.94 | 4.71 |
+| 68 | 9 | 34.89 | 118.74 | 7.01 |
+| 8 | 27 | 234.95 | 237.09 | 0.04 |
+
+One standalone repeat passed. Two parent runs passed. A further interleaved
+parent, candidate, candidate, parent sequence passed except for client 8
+in the first candidate run. This small sample leaves the [#4](https://github.com/davidfowl/http11/issues/4)
+progress question open. No timeout or success criterion changed. These
+checks do not clear the full cross-language or release gates.
