@@ -1,0 +1,139 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using Http11;
+
+if (args.Length != 4 ||
+    !int.TryParse(args[0], out int size) || size is not (3 or 65536) ||
+    !int.TryParse(args[1], out int delayMs) || delayMs is not (0 or 8) ||
+    !int.TryParse(args[2], out int connections) || connections is not (1 or 4) ||
+    !int.TryParse(args[3], out int rounds) || rounds != 16)
+    throw new ArgumentException("Expected 3|65536 0|8 1|4 16");
+
+int requests = connections * rounds;
+int handlers = 0;
+var seen = new int[connections];
+var elapsed = new double[requests];
+var bodies = new byte[requests][];
+for (int i = 0; i < requests; i++)
+{
+    bodies[i] = new byte[size];
+    for (int j = 0; j < size; j++)
+        bodies[i][j] = Payload(i, j);
+}
+var metrics = new ServerMetrics();
+var options = new ServerOptions { Metrics = metrics };
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+var token = deadline.Token;
+using var listener = new TcpListener(IPAddress.Loopback, 0);
+listener.Start(connections);
+var endpoint = (IPEndPoint)listener.LocalEndpoint;
+var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var clients = Enumerable.Range(0, connections).Select(Client).ToArray();
+var servers = new Task[connections];
+for (int i = 0; i < connections; i++)
+    servers[i] = Serve(await listener.AcceptTcpClientAsync(token));
+listener.Stop();
+
+// The client and server share a process. Exclude setup and the JSON report.
+using var process = Process.GetCurrentProcess();
+var cpuStart = process.TotalProcessorTime;
+long allocationStart = GC.GetTotalAllocatedBytes(true);
+var clock = Stopwatch.StartNew();
+start.SetResult();
+await Task.WhenAll(clients).WaitAsync(token);
+clock.Stop();
+await Task.WhenAll(servers).WaitAsync(token);
+long allocatedBytes = GC.GetTotalAllocatedBytes(true) - allocationStart;
+process.Refresh();
+double cpuMs = (process.TotalProcessorTime - cpuStart).TotalMilliseconds;
+long peakBytes = process.PeakWorkingSet64;
+if (handlers != requests || seen.Any(count => count != 1))
+    throw new InvalidDataException($"Expected {requests} handlers, got {handlers}");
+foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+{
+    if (metrics[outcome] != (outcome == ExchangeOutcome.Completed ? requests : 0))
+        throw new InvalidDataException($"Unexpected {outcome} count: {metrics[outcome]}");
+}
+Array.Sort(elapsed);
+Console.WriteLine(JsonSerializer.Serialize(new
+{
+    size, delayMs, connections, rounds, requests, handlers,
+    clientElapsedMs = clock.Elapsed.TotalMilliseconds,
+    p99Ms = elapsed[(99 * requests + 99) / 100 - 1],
+    cpuMs, peakBytes, allocatedBytes, stats = WriteStats.Report()
+}));
+
+static byte Payload(int request, int offset) => unchecked((byte)(request + 31 * offset + (offset >> 8)));
+
+static void Configure(TcpClient socket)
+{
+    socket.NoDelay = true;
+    socket.SendBufferSize = 8192;
+    socket.ReceiveBufferSize = 8192;
+}
+
+async Task Serve(TcpClient socket)
+{
+    using var owned = socket;
+    Configure(socket);
+    int id = -1, n = 0;
+    await HttpServer.ServeConnectionAsync(socket.GetStream(), options, (request, _) =>
+    {
+        // Accept order need not equal connect order. Bind this connection
+        // to its first GET and check every subsequent target in sequence.
+        if (n == 0)
+        {
+            id = request.Target.Length > 1 ? request.Target[1] - '0' : -1;
+            if (id < 0 || id >= connections || Interlocked.Exchange(ref seen[id], 1) != 0)
+                throw new InvalidDataException("Unexpected connection identity");
+        }
+        if (n >= rounds || request.Method != "GET" || request.Target != $"/{id}/{n}" ||
+            request.Authority != "example.org" || !request.Body.IsEmpty)
+            throw new InvalidDataException("Unexpected request");
+        Interlocked.Increment(ref handlers);
+        return ValueTask.FromResult(new HttpResponse(200, bodies[id * rounds + n++]));
+    }, token);
+    if (n != rounds) throw new InvalidDataException("Incomplete connection");
+}
+
+async Task Client(int id)
+{
+    using var socket = new TcpClient(AddressFamily.InterNetwork);
+    Configure(socket);
+    await socket.ConnectAsync(endpoint, token);
+    var stream = socket.GetStream();
+    var buffer = new byte[size + 256];
+    await start.Task.WaitAsync(token);
+    for (int n = 0; n < rounds; n++)
+    {
+        int index = id * rounds + n;
+        string target = $"/{id}/{n}";
+        string close = n == rounds - 1 ? "Connection: close\r\n" : "";
+        byte[] head = Encoding.ASCII.GetBytes($"GET {target} HTTP/1.1\r\nHost: example.org\r\n{close}\r\n");
+        const string status = "HTTP/1.1 200 OK\r\nDate: ";
+        string tail = $"\r\n{close}Content-Length: {size}\r\n\r\n";
+        int length = status.Length + 29 + tail.Length;
+
+        long sent = Stopwatch.GetTimestamp();
+        await stream.WriteAsync(head, token);
+        if (delayMs != 0) await Task.Delay(delayMs, token);
+        await stream.ReadExactlyAsync(buffer.AsMemory(0, length + size), token);
+        elapsed[index] = Stopwatch.GetElapsedTime(sent).TotalMilliseconds;
+
+        string reply = Encoding.ASCII.GetString(buffer, 0, length);
+        if (!reply.StartsWith(status, StringComparison.Ordinal) ||
+            !DateTime.TryParseExact(reply.AsSpan(status.Length, 29), "R", CultureInfo.InvariantCulture,
+                                    DateTimeStyles.None, out _) ||
+            !reply.EndsWith(tail, StringComparison.Ordinal))
+            throw new InvalidDataException($"Wrong response for {target}");
+        for (int j = 0; j < size; j++)
+            if (buffer[length + j] != Payload(index, j))
+                throw new InvalidDataException($"Wrong body for {target} at byte {j}");
+    }
+    if (await stream.ReadAsync(buffer, token) != 0)
+        throw new InvalidDataException($"Extra bytes on connection {id}");
+}
