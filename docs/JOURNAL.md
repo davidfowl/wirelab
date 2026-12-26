@@ -2704,7 +2704,7 @@ At cb28542, busy115_review independently replayed both saved failures and found 
 
 ## 255 · What do the three disagree on?
 
-Every parser test so far was a case someone thought of. The [differential fuzzer](../tests/fuzz/README.md) sends generated and damaged requests to all three servers and compares the replies, with h11 and llhttp as outside opinions. Its first disagreement came in under a second: C# explained a 505 and the other two did not. The outside opinions found the larger thing. All three servers took `Transfer-Encoding: chunked,` and an extra empty `Transfer-Encoding:` line, because the RFC lets a recipient skip empty list elements. Go, nginx and h11 do not, and that spelling is a known disguise for smuggling.
+Every parser test so far was a case someone thought of. The [differential fuzzer](../tests/fuzz/README.md) sends generated and damaged requests to all three servers and compares the replies. Its first disagreement came in under a second: C# explained a 505 and the other two did not. The larger thing was common to all three. They took `Transfer-Encoding: chunked,` and an extra empty `Transfer-Encoding:` line, because the RFC lets a recipient skip empty list elements. That spelling can disguise a coding, so it is refused now.
 
 The owner then settled a question we had carried for a while: we have no old clients to keep working. Kestrel, Go and nginx each keep a lenient path only for compatibility, and we do not need one. So a request may carry one `Transfer-Encoding` line, and no chunk extension at all, which is Kestrel's default since its smuggling fix. That fix also gave the two ASP.NET Core records their rule: the 19 inputs of Kestrel's own tests are now rows in our [public CVE test](../tests/library/cve_public.py). The tie between the second record and its rule is our reading of the source, and the test says so.
 
@@ -3697,3 +3697,31 @@ The [experiment](../bench/csharp/joint_leases/) reproduced the same 56 snapshots
 [#221](https://github.com/davidfowl/wirelab/issues/221) schedules [the existing soak](../bench/soak/) daily at 03:17 UTC. Blood and .NET get separate jobs. Each keeps the same 20 periods of 30 seconds and recovery limits. A missed limit fails its job. Completed periods are flushed as they arrive so an interrupted run can still leave useful evidence.
 
 Both adapters built locally. Six offline checks exercised the reporting path, including a simulated miss and an interruption. The first hosted run remains unverified. Shared loopback results cannot separate generator scheduling from server progress. Native Rattle still needs an adapter and [#9](https://github.com/davidfowl/wirelab/issues/9) remains open.
+
+## 343 · What should a URL that is too long get?
+
+The [RFC audit](../evidence/RFC9112.md) listed two rules we did not follow. A target too long to parse gets 414, and a method too long gets 501. All three servers sent 400 for both, which tells the client nothing. They now follow the RFC, and a line that was already malformed before the limit still gets 400.
+
+Our first version was wrong at exactly one byte over the limit. There the cut falls inside `HTTP/1.1`, and the line looked malformed. The [test](../tests/library/framing_edges.py) walks the limit across the version one byte at a time, and it caught that.
+
+## 344 · What do we refuse on purpose?
+
+Servers usually keep accepting odd input so that old clients go on working. We have no old clients, so where the RFC allows a lenient and a strict reading we take the strict one. Until now that choice was spread over many rows and issues. [One page](../spec/NOT-SUPPORTED.md) now lists what we do not support, the published CVEs that show why the feature is risky, and the test that holds each refusal. It also says what the list does not claim: refusing a feature removes code, and that is not a proof about the code that is left.
+
+The [differential fuzzer](../tests/fuzz/README.md) now compares our three servers only with each other. A mistake that all three share is left to the RFC and CVE tests, which hold them to an outside standard.
+
+## 345 · How much of the client's wait came before retirement?
+
+Linux charged a busy client 22.244 ms of runnable wait while it returned to Python. The server was already choosing a connection to retire. If all the recorded wait fell inside our clock readings, at most 0.516 ms of it came before selection. In an earlier run another client had at least 22.392 ms before selection. The same counter can tell two very different stories.
+
+[The experiment](../tests/server/admission/client_runqueue/) keeps both outcomes and a third case where two candidate events made the order ambiguous. Lean checks every possible selection time between the worker's readings. Moving the calculated lower bound by one nanosecond failed even with both endpoint checks unchanged. A reviewer also moved a recorded attempt so late that the remaining sleeps could never fit. Replay now rejects that change.
+
+All 16 waiters in the new run received replies. Three whole GETs failed and another 38 went unattempted. Every split GET completed. Sending the first byte before sleeping changes the workload. [Busy progress](https://github.com/davidfowl/wirelab/issues/4) remains open.
+
+## 346 · How many idle peers can we spare?
+
+An isolated arrival at a full 128-slot listener can displace 16 idle connections. [Limiting the first successful scan to one](../tests/server/admission/first_claim/) spared the other 15. Then we tried two arrivals. At the second poll the server knows someone is waiting. It cannot tell whether one client remains or fifteen. The experimental build displaced 16 for two.
+
+Lean puts a number on the tradeoff. For a fixed queue of arrivals, with successful claims, settled batches and no returning peers, the worst excess falls from 15 to 14 across any number of scans and watcher restarts. The scripted .NET listener reached both bounds. Changing the model's first budget to two broke the isolated and burst examples.
+
+The new busy run verified all 167,936 scheduled replies but saw just one retirement selection. The first run lost three replies. We kept both results and left the shipping policy unchanged. One isolated launch also illustrates why we check the experiment separately from the service target. Its reply took 48 ms, yet its send marker missed the first poll by 21 microseconds. The repeat met both conditions.

@@ -32,6 +32,12 @@ def head(lines=0, size=0):
     return start + (b"X:" + b"a" * 7996 + b"\r\n") * 8 + b"X:" + b"a" * (rest - 4) + b"\r\n\r\n"
 
 
+def request_line(start, size):
+    """A request line of this many bytes, padded with `a` after its start."""
+    end = b" HTTP/1.1"
+    return (start + b"a" * (size - len(start) - len(end)) + end + b"\r\nHost: x\r\nConnection: close\r\n\r\n")
+
+
 # (what, CVE that prompted it, request bytes, status, echoed body or None)
 CASES = [
     # A space inside the number once made "1 0" count as 10 (CVE-2018-7159).
@@ -109,6 +115,20 @@ CASES = [
     ("a head of 65536 bytes", "RFC 6585 §5", head(size=65536), 200, b"Hello World!"),
     ("a head of 65537 bytes", "RFC 6585 §5", head(size=65537), 431, None),
     ("one field line of 8193 bytes", "RFC 6585 §5", b"GET / HTTP/1.1\r\nHost: x\r\nX:" + b"a" * 8191 + b"\r\n\r\n", 400, None),
+    # A request line past 8,192 bytes. 414 when the target is too long, 501
+    # when the method never ends, 400 when it was malformed already (#133).
+    ("a request line of 8192 bytes", "RFC 9112 §3", request_line(b"GET /?", 8192), 200, b"Hello World!"),
+    ("a request line of 8193 bytes", "RFC 9112 §3", request_line(b"GET /?", 8193), 414, None),
+    *[(f"a request line of {size} bytes", "RFC 9112 §3", request_line(b"GET /?", size), 414, None) for size in range(8194, 8203)],
+    ("a long line with two spaces before the version", "RFC 9112 §3", request_line(b"GET /", 8190).replace(b" HTTP", b"  HTTP", 1).replace(b"/1.1", b"/1.1aaa", 1), 400, None),
+    ("a long line with no target", "RFC 9112 §3", b"GET  " + b"a" * 9000 + b" HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
+    ("a target of 20000 bytes", "RFC 9112 §3", request_line(b"GET /?", 20000), 414, None),
+    ("a long target after an empty line", "RFC 9112 §3", b"\r\n" + request_line(b"GET /?", 9000), 414, None),
+    ("a method of 9000 bytes", "RFC 9112 §3", request_line(b"M", 9000), 501, None),
+    ("a long line that starts with a space", "RFC 9112 §3", request_line(b" /", 9000), 400, None),
+    ("a long line with a control byte in the target", "RFC 9112 §3", request_line(b"GET /\x01", 9000), 400, None),
+    ("a long line with a fragment", "RFC 9112 §3", request_line(b"GET /#", 9000), 400, None),
+    ("a long version", "RFC 9112 §3", request_line(b"GET / HTTP/1.1", 9000), 400, None),
     # No label of a host name may be empty. nginx refuses two dots in a row
     # (http_host.t). We refuse a leading dot too, and keep one trailing dot (#107).
     *[(f"Host: {host.decode()}", "nginx http_host.t", b"GET / HTTP/1.1\r\nHost: " + host + b"\r\nConnection: close\r\n\r\n", 400, None)
@@ -121,7 +141,7 @@ CASES = [
     # (CVE-2012-0053, CVE-2007-6203, CVE-2006-3918).
     ("control byte in the target", "CVE-2007-6203", b"GET /<" + MARK + b">\x01 HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
     ("space in a field name", "CVE-2012-0053", b"GET / HTTP/1.1\r\nHost: x\r\nBad " + MARK + b": 1\r\n\r\n", 400, None),
-    ("target longer than a line", "CVE-2012-0053", b"GET /" + MARK + b"a" * 9000 + b" HTTP/1.1\r\nHost: x\r\n\r\n", 400, None),
+    ("target longer than a line", "CVE-2012-0053", b"GET /" + MARK + b"a" * 9000 + b" HTTP/1.1\r\nHost: x\r\n\r\n", 414, None),
     ("field longer than a line", "CVE-2012-0053", b"GET / HTTP/1.1\r\nHost: x\r\nCookie: " + MARK + b"a" * 9000 + b"\r\n\r\n", 400, None),
     ("Expect value that is not a token", "CVE-2006-3918", b"GET / HTTP/1.1\r\nHost: x\r\nExpect: <" + MARK + b">\r\n\r\n", 400, None),
     ("Expect value we do not support", "CVE-2006-3918", b"GET / HTTP/1.1\r\nHost: x\r\nExpect: " + MARK + b"\r\n\r\n", 417, None),
