@@ -14,6 +14,34 @@ listener, a pause on up to 10,000 warmed sockets and the next
 GET on each. After a separate 100-client burst we sampled memory
 at 1, 10 and 60 seconds and checked a fresh GET.
 
+[Can the next GET return a stale value?](requests/) checks every
+byte after 4,050 fixed or chunked uploads. It also compares one
+field with 50 and times a fresh connection through EOF.
+
+## Replay the scale comparisons
+
+From the repository root, `python -m bench.scale.matrix` checks the
+tracked active, idle, recovery and request series. It reports all four
+even if one fails. The historical four-sender results below use
+different concurrency and clock boundaries and stay separate.
+
+For fresh measurements, follow the [build steps](active/#reproduce)
+through the native store build. Use a new output directory. Capture
+runs each series in sequence for five rounds. The multi-server series repeat
+four-worker nginx as a control. Capture ends with replay. The checked-in
+series were captured individually. Allow time for the quiet periods
+and 60-second recovery samples.
+
+```sh
+python tools/netns.py python -m bench.scale.matrix --capture "$job/results" --go-origin "$job/go-origin" --nginx "$job/nginx-build/objs/nginx"
+python -m bench.scale.matrix --replay "$job/results"
+```
+
+A successful replay validates the records. It leaves unsupported
+workloads visible, including Blood at 1,000 connections. See the
+[release criteria](../../docs/READINESS.md#production-exit-criteria)
+for the additional deployment evidence.
+
 ## Rattle since quiet connections need no thread
 
 [#270](https://github.com/davidfowl/wirelab/issues/270) changed [who waits for a quiet connection](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). We measured Rattle and nginx again, 10 rounds in random order. [All 150 trials](quiet.csv) passed. Rattle ran 8 workers in every case.
