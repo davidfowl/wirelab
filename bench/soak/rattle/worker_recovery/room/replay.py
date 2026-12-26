@@ -10,25 +10,32 @@ from ..long_run.replay import add_metrics, growth, rollup
 from ..report import read, require
 from ..resident.measure import WAVES, check_counts
 from ..turnover.replay import verify_period
-from .measure import COUNTS, ORDER, SLOTS, WORK
+from .measure import COUNTS, ORDER, SLOTS, WORK, schedule
 
 HERE = Path(__file__).parent
 
 
-def verify(attempts, samples, waves, digest):
-    require(len(digest) == 64 and bytes.fromhex(digest).hex() == digest, "invalid digest")
-    require(len(attempts) == len(ORDER), "process count")
+def verify(attempts, samples, waves, digest, bounded=None):
+    hashes = {"baseline": digest}
+    if bounded is not None:
+        hashes["bounded"] = bounded
+    for value in hashes.values():
+        require(len(value) == 64 and bytes.fromhex(value).hex() == value, "invalid digest")
+    require(len(set(hashes.values())) == len(hashes), "identical binaries")
+    order = list(schedule(bounded is not None))
+    require(len(attempts) == len(order), "process count")
     require(len(waves) == WAVES * len(samples), "wave count")
     require(run.WORKERS == COUNTS[0] == 64 and SLOTS == 8, "changed workload")
     trials = []
     offset = previous = 0
-    for start, (work, workers) in enumerate(ORDER):
+    for start, (work, workers, build) in enumerate(order):
         attempt = attempts[start]
         require((attempt["start"], attempt["work"], attempt["workers"], attempt["build"]) ==
-                (start, work, workers, "baseline"), "process order")
-        require(attempt["sha256"] == digest, "wrong binary")
+                (start, work, workers, build), "process order")
+        require(attempt["sha256"] == hashes[build], "wrong binary")
         require(previous < attempt["begin_ns"] < attempt["end_ns"], "overlapping trials")
         previous = attempt["end_ns"]
+        lifetime = previous - attempt["begin_ns"]
         end = offset + WORK[work][1]
         rows = samples[offset:end]
         with patch.object(run, "WORKERS", workers):
@@ -38,12 +45,19 @@ def verify(attempts, samples, waves, digest):
                     "worker count")
             require(row["sockets"] == 2 and row["cut"] == row["reset"] == 0, "connections")
             require(row["p99_ms"] == row["slowest_ms"], "60 GETs must put p99 at maximum")
-            verify_period(row, waves[i * WAVES:(i + 1) * WAVES], 0, 0)
+            # /proc/status gives virtual and resident sizes in the same read.
+            require(row["virtual_kib"] >= row["rss_kib"], "resident exceeds virtual")
+            batch = waves[i * WAVES:(i + 1) * WAVES]
+            verify_period(row, batch, 0, 0)
+            require(sum(w["elapsed_ns"] for w in batch) <= row["span_ns"], "sampler span")
         trial.update(growth([r["quiet_kib"] for r in rows]))
         trial.update(rollup(rows))
         require(attempt["quiet_over"] == trial["quiet_over"], "quiet peak verdict")
         add_metrics(trial, attempt, rows)
-        require(trial["active_ns"] < previous - attempt["begin_ns"], "active time")
+        # run.quiet polls for at least two seconds outside each active window.
+        require(trial["active_ns"] + len(rows) * 2_000_000_000 <= lifetime, "quiet time")
+        # Coarse sanity only. schedstat can charge work across read boundaries.
+        require(max(trial["driver_ns"], trial["queued_ns"]) <= lifetime, "driver clock")
         high = max(trial["high"], trial["quiet_rollup_kib"])
         ceiling = run.PLAN_KIB["Rattle"](rows[0]["empty_kib"])
         require(trial["ceiling_kib"] == rows[0]["empty_kib"] + 32768 + 512 * workers
@@ -73,12 +87,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--sha256", default=(HERE / "sha256").read_text().strip())
+    parser.add_argument("--bounded", help="expected second binary SHA-256")
     parser.add_argument("--lean", action="store_true")
     args = parser.parse_args()
-    trials = verify(*data(args.folder), args.sha256)
+    trials = verify(*data(args.folder), args.sha256, args.bounded)
     if args.lean:
         check_lean()
-    keys = ("start", "work", "workers", "first_kib", "quiet", "growth", "peak", "ceiling_kib",
+    keys = ("start", "work", "workers", "build", "first_kib", "quiet", "growth", "peak", "ceiling_kib",
             "over64", "over_plan", "misses", "cpu_us", "p99_ms", "driver_ns", "queued_ns")
     print(*keys)
     for trial in trials:
