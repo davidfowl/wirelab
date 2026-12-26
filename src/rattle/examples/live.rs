@@ -119,7 +119,7 @@ fn main() -> io::Result<()> {
     let poll = Duration::from_millis(number(3, u64::MAX)?);
     let grace = Duration::from_millis(number(4, u64::MAX)?);
     let mut options = ServerOptions {
-        workers, max_body_bytes: 8192, upgrade_protocol: Some("echo".to_owned()),
+        workers, max_connections: workers.max(512), max_body_bytes: 8192, upgrade_protocol: Some("echo".to_owned()),
         ..ServerOptions::default()
     };
     if args.len() >= 6 {

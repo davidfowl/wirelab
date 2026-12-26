@@ -22,6 +22,11 @@ the shared CPU.
 a queued client with no returning peer paid roughly 600–700 ms more.
 CPU cost also needs investigation. These runs do not qualify Blood.
 
+[Timing from the handover](gap/) cut the immediate no-return wait to
+452–470 ms. The shorter candidate served all 20 returns at 350 or
+400 ms and lost both at 550 ms. The replay now checks which idle peer
+was oldest at both selections.
+
 ## What changed?
 
 [The current listener](../../../../../src/blood/idle.blood) uses an idle

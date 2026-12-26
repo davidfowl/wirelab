@@ -4811,3 +4811,83 @@ Two runs failed the accept capacity check. Returning to the captured
 context passed all 1,000 schedules. A separate stop control gave every
 follower the wrong decision and still returned the expected public
 result. Checking each decision caught it. Keep the shipping gate.
+
+## 434 · The right clock can still belong to the wrong peer
+
+[Timing from the last handover](../tests/server/admission/handover/window/gap/)
+saved about 300 ms over the previous Blood experiment when nobody
+returned and the handover was immediate. Both returns scheduled at
+550 ms failed. The waiting client already had its reply before either
+return was due. The experiment stays out of the shipping listener.
+
+Two of six handovers followed the client's start. We revised the Lean
+budget to charge that delay. An independent reviewer then swapped two
+workers' idle starts and recomputed their thresholds. The timing
+checks passed with the wrong worker selected. Replay now checks the
+oldest observed peer at both selections. It still cannot identify the
+socket from the worker number alone.
+
+## 435 · Rattle memory grew again with the same 64 workers
+
+In [two native captures](../bench/soak/rattle/worker_recovery/live_buffer/body_size/workers/)
+all 16 quiet memory misses appeared between the first two readings.
+During that interval 10–19 more workers handled their first request.
+A prediction of 52 KiB per additional worker left 20–24 KiB unexplained
+in the independent 4 MiB repeat and 92–100 KiB in the 4 KiB repeat.
+
+All 24 processes then grew another 24–100 KiB without any new worker
+handling a request. More workers saw their first upload. Counting those
+alone predicted the changes poorly. The measurements cannot assign
+resident pages to a worker. Keep the cold limits and measure stacks and
+allocator mappings separately.
+
+## 436 · Two clients start their clocks at different times
+
+[Following the sockets](../tests/server/admission/handover/window/gap/identity/)
+connected 35 idle retirements and 13 announced replies to the next
+occupant. One 550 ms return succeeded after a late handover. We held
+the return target fixed and delayed client nine by 200 ms. The Blood
+candidate went from 0/8 to 8/8. The current rule stayed at 0/8. All
+96 queued clients met the one-second target.
+
+The independent replay accepted handler entry before the client could
+send. TLC showed why using send completion as the lower bound would
+also be wrong. Replay now uses the client timestamp before the send
+call and tests both event orders. How long a client can count on an
+idle connection remains an open policy decision.
+
+## 437 · Returning memory made the relative growth check harder to pass
+
+[Two short native Rattle runs](../bench/soak/rattle/worker_recovery/live_buffer/body_size/workers/maps/)
+matched a prediction of 2,052 KiB more virtual space per worker that
+had handled a request. After all 64 ordinary workers saw traffic,
+resident memory rose another 20–100 KiB without any increase in that
+group's virtual size. The group includes both stacks and allocator
+mappings. The measurements cannot separate their contributions.
+
+All 12 small starts and all four large starts with release after
+replies exceeded the original 10% growth limit. The other eight
+large starts passed with 32,800 KiB more resident in a separate
+group at the first reading. All 7,776 checked replies passed.
+Keep the cold and absolute limits. The ordinary server is unchanged.
+
+## 438 · A quiet connection needs no thread
+
+Rattle gave every open connection a thread, so eight silent clients
+filled its default listener. Now a quiet connection waits in one epoll
+set and a worker takes it at the first byte
+([#270](https://github.com/davidfowl/wirelab/issues/270)).
+
+With 1,000 open connections memory fell from 56 MB to 1.6 MB and CPU per
+request from 23.0 to 10.1 µs. In a [separate run beside
+nginx](../bench/scale) Rattle was ahead on throughput, CPU and memory.
+
+Two things surprised us. Handing a connection to a poller thread first
+made 100 open connections slower. Letting the free workers wait on the
+set themselves did not. And with a queue of 128, a burst of reconnecting
+clients overflowed it and waited a second for TCP to try again, so
+workers now empty the accept queue in one go.
+
+A [model](../tla/Room.tla) checks the hand-over in every order. Clients
+that are slow inside a request still hold a worker. That is
+[#291](https://github.com/davidfowl/wirelab/issues/291).

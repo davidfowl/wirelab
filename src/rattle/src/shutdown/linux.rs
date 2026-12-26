@@ -11,3 +11,35 @@ pub fn wait(entry: &mut [u8; 8], millis: u32) -> isize {
     // SAFETY: a single initialized Linux pollfd, live for the call.
     unsafe { poll(entry.as_mut_ptr(), 1, millis as i32) as isize }
 }
+unsafe extern "C" {
+    #[link_name = "listen"] fn c_listen(fd: i32, queue: i32) -> i32;
+    #[link_name = "epoll_create1"] fn c_create(flags: i32) -> i32;
+    #[link_name = "eventfd"] fn c_eventfd(value: u32, flags: i32) -> i32;
+    #[link_name = "epoll_ctl"] fn c_ctl(set: i32, op: i32, fd: i32, entry: *const u8) -> i32;
+    #[link_name = "epoll_wait"] fn c_wait(set: i32, entry: *mut u8, count: i32, timeout: i32) -> i32;
+}
+pub fn epoll_create1(flags: u32) -> isize {
+    // SAFETY: takes and returns only integers.
+    unsafe { c_create(flags as i32) as isize }
+}
+pub fn eventfd2(value: u32, flags: u32) -> isize {
+    // SAFETY: takes and returns only integers.
+    unsafe { c_eventfd(value, flags as i32) as isize }
+}
+fn control(set: u32, op: u32, fd: u32, entry: Option<&[u8]>) -> isize {
+    let Some(entry) = entry else { return -1; };
+    assert!(entry.len() == 12);
+    // SAFETY: one initialized x86-64 epoll_event, live for the call.
+    unsafe { c_ctl(set as i32, op as i32, fd as i32, entry.as_ptr()) as isize }
+}
+pub fn epoll_ctl_add(set: u32, op: u32, fd: u32, entry: Option<&[u8]>) -> isize { control(set, op, fd, entry) }
+pub fn epoll_ctl_mod(set: u32, op: u32, fd: u32, entry: Option<&[u8]>) -> isize { control(set, op, fd, entry) }
+pub fn epoll_wait(set: u32, entry: &mut [u8], count: u32, millis: u32) -> isize {
+    assert!(entry.len() == count as usize * 12);
+    // SAFETY: room for `count` x86-64 epoll_events, live for the call.
+    unsafe { c_wait(set as i32, entry.as_mut_ptr(), count as i32, millis as i32) as isize }
+}
+pub fn listen(fd: u32, queue: u32) -> isize {
+    // SAFETY: takes and returns only integers.
+    unsafe { c_listen(fd as i32, queue as i32) as isize }
+}

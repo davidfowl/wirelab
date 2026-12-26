@@ -13,15 +13,14 @@ from tests.library.consumers import HELLO
 from tests.library.handlers import APPS
 
 SLOTS = 8
-TRACE = ["strace", "-f", "-e", "trace=listen,clone,clone3,mmap,accept,accept4,exit,exit_group"]
-ACCEPT = re.compile(r"^(\d+)\s+accept4?\(", re.M)
+TRACE = ["strace", "-f", "-e", "trace=listen,clone,clone3,mmap,accept,accept4,epoll_wait,exit,exit_group"]
+ACCEPT = re.compile(r"^(\d+)\s+(?:accept4?|epoll_wait)\(", re.M)
 STACK = re.compile(r"mmap\(NULL, (\d+), .*MAP_STACK.*\)\s+= (\S+)")
 
 
-def calibrate(command, children, log):
+def calibrate(command, log):
     # -D keeps the native server as our own child. With no incoming traffic,
-    # all eight accept loops must be waiting before we sample the footprint.
-    # The extra worker accepts only once the listener is full.
+    # all eight workers must be waiting before we sample the footprint.
     args = [*TRACE, "-D", "-o", str(log), *command, "0"]
     with child(args, 0) as proc:
         deadline = time.monotonic() + TIMEOUT
@@ -35,7 +34,7 @@ def calibrate(command, children, log):
         status = Path(f"/proc/{proc.pid}/status").read_text()
         size = int(re.search(r"VmSize:\s+(\d+) kB", status)[1]) * 1024
         stacks = [int(n) for n, result in STACK.findall(trace) if result.startswith("0x")]
-        equal(len(stacks), children, "native worker stack count")
+        equal(len(stacks), SLOTS, "native worker stack count")
         equal(len(set(stacks)), 1, "distinct worker stack sizes")
         return size - sum(stacks), stacks[0]
 
@@ -102,17 +101,15 @@ def check(graceful):
     binary = Path(command[0])
     if binary.read_bytes() != binary.with_suffix(".verdict").read_bytes():
         raise RuntimeError(f"{binary} differs from its native verdict")
-    # One worker more than slots. The ordinary caller is one of them.
-    children = SLOTS + 1 if graceful else SLOTS
     mode = "graceful" if graceful else "ordinary"
     command = [*command, "--startup", mode]
     with tempfile.TemporaryDirectory() as work:
-        base, stack = calibrate(command, children, Path(work) / "calibration")
-        for launched in range(children):
+        base, stack = calibrate(command, Path(work) / "calibration")
+        for launched in range(SLOTS):
             limit = base + launched * stack + stack // 2
             fail(command, port, launched, limit, Path(work) / "failure")
             restart(command, port, graceful)
-        print(f"{mode} passed {children} launch failures and same-port restarts, stack {stack} bytes")
+        print(f"{mode} passed {SLOTS} launch failures and same-port restarts, stack {stack} bytes")
 
 
 if __name__ == "__main__":
