@@ -4999,3 +4999,17 @@ It needs a ninth worker while the uploads keep theirs. The Lean
 assignment check explains why these results leave the eight-worker
 default open. Two one-byte controls also missed growth in the
 independent repeat. Keep #257, #291 and sustained qualification open.
+
+## 446 · A memory parameter costs more when the write waits
+
+[The suspension check](../bench/representations/ownership/dispatch/)
+held every combined C# response write until a continuation registered.
+Passing a borrowed body separately cost 16 bytes per suspended request,
+including routes with no body to borrow. Assigning the response body to
+the same parameter after the callback removed that cost. The underlying
+input still belongs to the connection until the write completes.
+
+A complete 4 KiB echo allocated about 4,569 bytes on sockets in the
+original and 327 with the shared slot. Mixed CPU moved from 8.3% lower
+to 8.0% higher on repeat. Final RSS rose on the longer run. Keep the
+library unchanged and use the suspension check on future dispatch designs.
