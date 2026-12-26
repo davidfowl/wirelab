@@ -5261,3 +5261,15 @@ An independent repeat also exposed a flaw in our clock readings.
 Sampling one completion twice made the trace disagree with the
 summary by 3.13 ms. We kept the failed capture and the 1 ms check,
 shared one sample and repeated both runs.
+
+## 465 · When does the last upload matter?
+
+[Seven full uploads and one byte](../bench/soak/rattle/worker_recovery/room/eight/refund/overlap/)
+returned all 32 MiB in 216 native Rattle waves. With the capped
+diagnostic, finishing the one-byte upload last skipped cleanup every
+time. Finishing a full upload last lowered final quiet RSS in four
+of four pairs against cleanup disabled and raised CPU in three.
+
+Two fixed starts both passed the 10% check at 1,524 and 26,120 KiB.
+Keep absolute readings beside growth. The ordinary server missed
+growth on seven of eight starts. Keep #257 open.
