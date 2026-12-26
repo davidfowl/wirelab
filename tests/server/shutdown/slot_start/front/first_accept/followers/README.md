@@ -27,6 +27,22 @@ launches per queue size. Preserve process spread, tails, CPU and managed
 allocations. Keep the shipping gate unless improvement repeats without
 losing progress or ownership.
 
+## Stop during publication with runtime async
+
+The [stop probe](stop.py) must observe the same task each worker awaits
+in the disposable build. Worker zero awaits `first.Task` and followers
+await the stored `launch` task. Reading `ready.Task` again can change
+[continuation scheduling](../../../../../../../bench/csharp/runtime_async/)
+under a caller's synchronization context.
+
+At `4d8e346d` the probe searched for the old property access and failed
+before compilation. The [source test](test_release.py) must apply the
+probe to a fresh copy of the current listener and check the resulting
+await. Keep all twelve [stop cases](Stop.cs.in). For two and 128 slots,
+ordinary and graceful stop must distinguish success, a false follower
+decision and an omitted broadcast. Only the first accept may start.
+All slots must join, including after the probe releases stranded followers.
+
 ## Did the head start help?
 
 **Keep the shared gate.** With 128 queued GETs, worker zero resumed

@@ -1,9 +1,11 @@
 """Exercise the paired publication and front-worker clocks."""
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from ..measure import ORDER, samples
+from . import stop
 from .replay import check, check_handlers, release
 
 
@@ -12,6 +14,16 @@ def load(name="review"):
 
 
 class Publication(unittest.TestCase):
+    def test_stop_preserves_launch_task(self):
+        with TemporaryDirectory() as tmp:
+            server = Path(tmp) / "Server.cs"
+            server.write_bytes((stop.ROOT / "src/csharp/Server.cs").read_bytes())
+            stop.instrument_stop(server.parent)
+            source = server.read_text()
+        self.assertEqual(source.count("var launch = ready.Task;"), 1)
+        self.assertEqual(source.count("bool decision = await (index == 0 ? first.Task : launch);"), 1)
+        self.assertEqual(source.count("StopProbe.Decisions[index] = decision;"), 1)
+
     def test_archives(self):
         for name in ("first", "review"):
             with self.subTest(name=name):
