@@ -8,7 +8,7 @@ three stages. Each later stage retries only the survivors of the one before.
     # 2. The fast public tests and the differential fuzzer against the C# example.
     python evidence/mutate.py src/csharp/Server.cs --again evidence/mutation/server-socket-free.csv \
         --sockets --report evidence/mutation/server-sockets.csv
-    # 3. The slow suites: the .NET conformance gate and the deadline test.
+    # 3. Cases added because of stage 2, the switch tests, and the slow suites.
     python evidence/mutate.py src/csharp/Server.cs --again evidence/mutation/server-sockets.csv \
         --slow --report evidence/mutation/server-slow.csv
 
@@ -51,15 +51,19 @@ SOCKET_CHECKS = [(["python3", "-m", f"tests.library.{name}", ".NET 11" if name =
 # those, so a different reply is also a difference between the servers. This takes seconds.
 FUZZ = ["python3", "-m", "tests.fuzz.differential"]
 SOCKET_CHECKS.append(([*FUZZ, "csharp", "--against", "../replies.json"], 120))
-# Stage 3. About two minutes for a fault that survives all of it. The idle slot test measures
-# milliseconds and can fail on a busy machine, so it is here and not in stage 2.
-SLOW_CHECKS = [(["python3", "conformance/suite.py", "conformance/project.json", "--servers-only", ".NET 11"], 600),
-               (["python3", "-m", "tests.library.deadlines", "csharp"], 240),
-               (["python3", "-m", "tests.library.idle_slots", "csharp"], 120)]
+# Stage 3. About two minutes for a fault that survives all of it. First the checks that got a
+# case because of a survivor of stage 2. The idle slot test measures milliseconds and can fail
+# on a busy machine, so it is here and not in stage 2.
+SLOW_CHECKS = [(["dotnet", DLL, "close-delimited"], 60), (["dotnet", DLL, "chunk-line"], 60),
+               (["python3", "-m", "tests.library.framing_edges", "csharp"], 60),
+               (["dotnet", "tests/server/upgrade/bin/Release/net11.0/Upgrade.dll"], 60),
+               ([["python3", "conformance/suite.py", "conformance/project.json", "--servers-only", ".NET 11"], 600),
+               (["python3", "-m", "tests.library.idle_slots", "csharp"], 120),
+               (["python3", "-m", "tests.library.deadlines", "csharp"], 240)]
 PARTS = ["src/csharp", "tests", "conformance", "examples/csharp", "examples/client/csharp", "comparison/boundary"]
 LIBRARY = "src/csharp/Http11"
-# Programs that load the library. The first two serve stages 1 and 2. The third stage needs all four.
-CONSUMERS = ["tests/library/csharp", "examples/csharp", "examples/client/csharp", "comparison/boundary/csharp"]
+# Programs that load the library. The first two serve stages 1 and 2. The third stage needs all of them.
+CONSUMERS = ["tests/library/csharp", "examples/csharp", "examples/client/csharp", "comparison/boundary/csharp", "tests/server/upgrade"]
 # Each pair is tried in both directions, only where the operator stands between spaces.
 SWAPS = [(" < ", " <= "), (" > ", " >= "), (" == ", " != "), (" && ", " || "), (" + ", " - "), ("true", "false")]
 FIELDS = ["line", "column", "fault", "outcome", "source"]
@@ -184,7 +188,7 @@ class Worker:
         if self.stage == 1:
             return [(["dotnet", DLL, *check.split()], 60, check) for check in CHECKS]
         chosen = SOCKET_CHECKS if self.stage == 2 else SLOW_CHECKS
-        return [(command, seconds, " ".join(command[2:4]) if command[1] == "-m" else "conformance " + command[-1])
+        return [(command, seconds, " ".join(command[2:4]) if command[1] == "-m" else command[-1] if command[0] == "dotnet" else "conformance " + command[-1])
                 for command, seconds in chosen]
 
     def test(self):
@@ -232,7 +236,7 @@ def main():
     parser.add_argument("file")
     parser.add_argument("--limit", type=int, default=0, help="try a random sample of this many faults")
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--lines", default="", help="first-last, to limit the faults to part of the file")
+    parser.add_argument("--lines", default="", help="first-last,first-last... to limit the faults to parts of the file")
     parser.add_argument("--workers", type=int, default=1, help="for the first two stages; the third uses one")
     parser.add_argument("--report", type=Path)
     parser.add_argument("--resume", action="store_true", help="keep the rows already in the report and skip their faults")
@@ -251,8 +255,8 @@ def main():
         todo = [fault for fault in todo if (fault[0], fault[4], fault[3], fault[1].strip()) in kept]
         assert len(todo) == len(kept), f"{len(kept) - len(todo)} survivors in {args.again} no longer match {args.file}"
     if args.lines:
-        first, last = map(int, args.lines.split("-"))
-        todo = [fault for fault in todo if first <= fault[0] <= last]
+        parts = [tuple(map(int, part.split("-"))) for part in args.lines.split(",")]
+        todo = [fault for fault in todo if any(part[0] <= fault[0] <= part[-1] for part in parts)]
     if stage > 2:
         args.workers = 1
     if args.limit and args.limit < len(todo):
