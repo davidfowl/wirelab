@@ -1,0 +1,142 @@
+--- a/src/rattle/src/shutdown.rs
++++ b/src/rattle/src/shutdown.rs
+@@ -190,5 +190,5 @@
+ pub(super) struct Worker<'a> {
+     control: &'a ShutdownHandle,
+-    index: usize,
++    pub(super) index: usize,
+ }
+
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -702,5 +702,17 @@
+ }
+
++// Diagnostic for #257. One writer per worker, read cumulatively after a wave.
++struct RefundVisit {
++    collected: AtomicUsize,
++    bytes: AtomicUsize,
++    slots: AtomicUsize,
++    refunded: AtomicUsize,
++    last: AtomicUsize,
++    released: AtomicUsize,
++}
++
+ struct BodyBalance {
++    visits: Vec<RefundVisit>,
++    trim: bool,
+     capacity: usize,
+     available: AtomicUsize,
+@@ -709,5 +721,31 @@
+ impl RequestBodyBudget {
+     pub fn new(capacity: usize) -> Self {
+-        Self { shared: Arc::new(BodyBalance { capacity, available: AtomicUsize::new(capacity) }) }
++        Self::diagnostic(capacity, 0, false)
++    }
++
++    pub fn diagnostic(capacity: usize, workers: usize, trim: bool) -> Self {
++        let mut visits = Vec::new();
++        for _ in 0..workers {
++            visits.push(RefundVisit {
++                collected: AtomicUsize::new(0), bytes: AtomicUsize::new(0),
++                slots: AtomicUsize::new(0), refunded: AtomicUsize::new(0),
++                last: AtomicUsize::new(0), released: AtomicUsize::new(0),
++            });
++        }
++        Self { shared: Arc::new(BodyBalance { visits, trim, capacity, available: AtomicUsize::new(capacity) }) }
++    }
++
++    pub fn totals(&self) -> String {
++        let mut out = if self.shared.trim { String::from("1") } else { String::from("0") };
++        for v in &self.shared.visits {
++            let n = v.collected.load(Ordering::Relaxed);
++            let bytes = v.bytes.load(Ordering::Relaxed);
++            let slots = v.slots.load(Ordering::Relaxed);
++            let refunds = v.refunded.load(Ordering::Relaxed);
++            let last = v.last.load(Ordering::Relaxed);
++            let calls = v.released.load(Ordering::Relaxed);
++            out.push_str(&format!(" {n} {bytes} {slots} {refunds} {last} {calls}"));
++        }
++        out
+     }
+
+@@ -824,4 +862,5 @@
+     available: &'a AtomicUsize,
+     bytes: usize,
++    visit: Option<(&'a RefundVisit, usize, bool)>,
+ }
+
+@@ -832,5 +871,5 @@
+                 |free| free.checked_sub(bytes)).ok()?;
+         }
+-        Some(Self { available, bytes })
++        Some(Self { available, bytes, visit: None })
+     }
+ }
+@@ -839,5 +878,16 @@
+     fn drop(&mut self) {
+         if self.bytes != 0 {
+-            self.available.fetch_add(self.bytes, Ordering::Relaxed);
++            let previous = self.available.fetch_add(self.bytes, Ordering::Relaxed);
++            if let Some((v, capacity, trim)) = self.visit {
++                v.refunded.fetch_add(1, Ordering::Relaxed);
++                // Decide from this refund. A later load can observe another return.
++                if previous + self.bytes == capacity {
++                    v.last.fetch_add(1, Ordering::Relaxed);
++                    if trim {
++                        std::alloc::release_kept();
++                        v.released.fetch_add(1, Ordering::Relaxed);
++                    }
++                }
++            }
+         }
+     }
+@@ -1162,5 +1212,5 @@
+             };
+             let bytes = if !buffer { 0 } else if h.mode == policy::Mode::Chunks { limit } else { h.size };
+-            let Some(_reservation) = self.reserve(bytes) else {
++            let Some(mut reservation) = self.reserve(bytes) else {
+                 exchange.outcome = ExchangeOutcome::Overloaded;
+                 return self.reject(reader.get_mut(), "503 Service Unavailable");
+@@ -1194,4 +1244,14 @@
+                 }
+                 if worker.is_some_and(|slot| slot.cancelled()) { return None; }
++                if let (Some(slot), Some(budget)) = (worker, &self.options.body_budget) {
++                    if bytes != 0 {
++                        let v = &budget.shared.visits[slot.index];
++                        v.collected.fetch_add(1, Ordering::Relaxed);
++                        v.bytes.fetch_add(body.len(), Ordering::Relaxed);
++                        v.slots.fetch_add(body.capacity(), Ordering::Relaxed);
++                        reservation.visit = Some((v, budget.capacity(),
++                            budget.shared.trim && body.len() == 4 << 20));
++                    }
++                }
+             }
+             // RFC 9112 §9.3.2. Dispatch is sequential even when a successor
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -24,4 +24,7 @@
+ fn handle(request: Request, budget: &RequestBodyBudget) -> Response {
+     let path = request.path();
++    if path == "/totals" {
++        return Response::text(200, &budget.totals());
++    }
+     if path == "/free" {
+         return Response::text(200, &budget.available().to_string());
+@@ -43,4 +46,9 @@
+ fn main() -> io::Result<()> {
+     let mut args = std::env::args().skip(1);
++    let trim = match args.next().as_deref() {
++        Some("keep") => false,
++        Some("trim") => true,
++        _ => return Err(io::ErrorKind::InvalidInput.into()),
++    };
+     let port = args.next().and_then(|s| s.parse::<u16>().ok()).ok_or(io::ErrorKind::InvalidInput)?;
+     let workers = args.next().and_then(|s| s.parse().ok()).ok_or(io::ErrorKind::InvalidInput)?;
+@@ -48,5 +56,5 @@
+     if args.next().is_some() { return Err(io::ErrorKind::InvalidInput.into()); }
+
+-    let budget = RequestBodyBudget::new(capacity);
++    let budget = RequestBodyBudget::diagnostic(capacity, workers, trim);
+     let brief = Duration::from_secs(2);
+     let options = ServerOptions {
