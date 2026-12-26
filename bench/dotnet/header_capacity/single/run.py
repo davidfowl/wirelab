@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -43,6 +44,20 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+ARTIFACTS = {"Paired.dll", "Paired.deps.json", "Paired.runtimeconfig.json", "Http11.dll"}
+
+
+def verify_builds(inline, builds):
+    report.validate_builds(inline)
+    if set(builds) != {"before", "control", "after"} or set(builds["before"]) != ARTIFACTS:
+        raise ValueError("missing or extra probe artifacts")
+    if not all(re.fullmatch("[a-f0-9]{64}", h) for h in builds["before"].values()):
+        raise ValueError("invalid probe hash")
+    for name, arm in (("before", "stock"), ("control", "stock"), ("after", "span")):
+        if builds[name] != {**builds["before"], "Http11.dll": inline[arm]["library"]}:
+            raise ValueError(f"unexpected probe or library for {name}")
+
+
 def sockets(work, apps, out):
     probe = work / "bench/paired"
     probe.mkdir()
@@ -54,8 +69,8 @@ def sockets(work, apps, out):
         folder = work / label
         shutil.copytree(host, folder)
         shutil.copy(apps[arm] / "Http11.dll", folder)
-        builds[label] = {name: digest(folder / name) for name in
-                         ("Paired.dll", "Paired.deps.json", "Paired.runtimeconfig.json", "Http11.dll")}
+        builds[label] = {name: digest(folder / name) for name in sorted(ARTIFACTS)}
+    verify_builds(json.loads((out / "builds.json").read_text()), builds)
     (out / "sockets.json").write_text(json.dumps(builds, indent=2) + "\n")
     for name, label in (("aa", "control"), ("ab", "after")):
         print("loopback", name, flush=True)
@@ -69,9 +84,7 @@ def replay(out):
     from . import sockets as analysis
     inline = json.loads((out / "builds.json").read_text())
     builds = json.loads((out / "sockets.json").read_text())
-    for name, arm in (("before", "stock"), ("control", "stock"), ("after", "span")):
-        if builds[name] != {**builds["before"], "Http11.dll": inline[arm]["library"]}:
-            raise ValueError(f"unexpected probe or library for {name}")
+    verify_builds(inline, builds)
     report.report(out, CASES)
     analysis.report(out)
 

@@ -69,3 +69,19 @@ class SocketReport(unittest.TestCase):
             write(path, bad)
             with self.subTest(count=len(bad)), self.assertRaises(ValueError):
                 list(capture(path))
+
+
+class LibraryIdentity(unittest.TestCase):
+    def test_probe_and_library_mismatch(self):
+        from .run import ARTIFACTS, verify_builds
+        inline = {"stock": dict(driver="a" * 64, library="b" * 64),
+                  "span": dict(driver="a" * 64, library="c" * 64)}
+        base = {key: "b" * 64 for key in ARTIFACTS}
+        builds = {"before": base, "control": base, "after": base | {"Http11.dll": "c" * 64}}
+        verify_builds(inline, builds)
+        for name in builds:
+            for file in ARTIFACTS:
+                with self.subTest(name=name, file=file), self.assertRaises(ValueError):
+                    verify_builds(inline, builds | {name: builds[name] | {file: "d" * 64}})
+        with self.assertRaises(ValueError):
+            verify_builds(inline, {k: {} for k in builds})
