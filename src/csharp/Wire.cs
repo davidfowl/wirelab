@@ -38,9 +38,7 @@ sealed partial class Wire(Stream transport, CancellationToken token,
     int pos, end;
     IdleSlots.Slot? idleSlot;
 
-    // All internal read awaitables have one consumer. Pool suspended state
-    // machines independently of the connection's byte buffers.
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
+    // Every internal read has one awaiter.
     async ValueTask Fill()
     {
         if (pos < end)
@@ -112,7 +110,6 @@ sealed partial class Wire(Stream transport, CancellationToken token,
     // RFC 9112 §2.2 permits bare LF in heads. Kestrel tests both modes. We
     // require CRLF everywhere so field boundaries agree with the strict chunk
     // reader (§7.1). See CVE-2022-35256 and CVE-2025-22871 in evidence/LINES.md.
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     async ValueTask<ReadOnlyMemory<byte>> ReadLineBytes(int cap)
     {
         if (pos == end) await Fill();

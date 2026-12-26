@@ -5,9 +5,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from verification.body import Body
+
 INSPECT = ROOT / "verification/inspect/bin/Release/net11.0/Inspect.dll"
 DLL = ROOT / "tests/server/duplex/bin/Release/net11.0/Http11.dll"
 
@@ -32,40 +36,37 @@ def instructions(data, start, end, operands):
 
 
 def transfer(field):
-    producer = inspect("ProduceAsync")
-    rows = producer["rows"]
+    producer = Body(DLL, "ProduceAsync")
+    source, response = "Http11.HttpRequestBody input", "Http11.HttpResponse response"
     invoke = ("Http11.DuplexResponseWriter::System.Threading.Tasks.ValueTask "
               "Invoke(Http11.HttpRequestBody, Http11.HttpResponseBody, System.Threading.CancellationToken)")
-    [call] = [r for r in rows if r["symbol"] == invoke]
-    [receiver] = [r for r in rows if r["start"] == 8]
-    machine, member = receiver["symbol"].split("::")
-    if (member != "Http11.HttpResponseBody <>4__this" or
-            producer["locals"][1:3] != ["Http11.HttpResponseBody", "System.Threading.CancellationToken"]):
-        raise ValueError("Unexpected producer receiver")
-    # The same state-machine field supplies the store, null test and callback.
-    # The exit of the conditional branch is the ordinary streaming path.
-    source = machine + "::Http11.HttpRequestBody input"
-    end = call["end"]
-    # Also decode the deliberate upload = null control. The load of
-    # input (ldarg.0, ldfld) becomes a single ldnull, five bytes shorter.
-    start = end - 44
-    if any(r["start"] == end - 38 and r["name"] == "ldnull" for r in rows):
-        start += 5
-        prefix = {2: field}
-    else:
-        prefix = {2: source, 7: field}
-    if any(start < target < end for r in rows for target in r["targets"]):
-        raise ValueError("Unexpected entry into the transfer block")
-    return instructions(producer, start, end, {
-        **prefix, end - start - 31: source, end - start - 23: machine + "::Http11.HttpResponse response",
-        end - start - 18: "Http11.HttpResponse::Http11.DuplexResponseWriter get_DuplexWriter()",
-        end - start - 12: source, end - start - 5: invoke})
+    call = producer.only(invoke)
+    # The same argument supplies the store, null test and callback. The exit
+    # of the conditional branch is the ordinary streaming path. The * also
+    # admits the deliberate upload = null control, which stores ldnull.
+    block = producer.match(call - 10, f"""
+        ldarg this
+        *
+        stfld {field}
+        ldarg {source}
+        brfalse.s
+        ldarg {response}
+        callvirt Http11.HttpResponse::Http11.DuplexResponseWriter get_DuplexWriter()
+        ldarg {source}
+        ldarg this
+        ldloc System.Threading.CancellationToken token
+        callvirt {invoke}""")
+    if producer.writes(source):
+        raise ValueError("Unexpected update of the request body")
+    start = block[0]["start"]
+    return instructions(producer.data, start, block[-1]["end"], {
+        block[i]["start"] - start: block[i]["symbol"] for i in (2, 6, 10)})
 
 
 def extract():
     getter = inspect("ReadFailed")
     writer = inspect("SendAsync")
-    if getter["locals"] or writer["locals"][1] != "Http11.HttpResponseBody":
+    if getter["locals"]:
         raise ValueError("Unexpected locals")
     field = "Http11.HttpResponseBody::Http11.HttpRequestBody upload"
     [pc] = [row["start"] - 1 for row in writer["rows"] if row["symbol"] == field]
@@ -93,7 +94,7 @@ theorem linked : Exact {getter} {block} := by unfold Exact; decide
 theorem badGetter : ¬ Exact {inverse} {block} := by unfold Exact; decide
 theorem badBranch : ¬ Exact {getter} {reversed_branch} := by unfold Exact; decide
 theorem binding : Bound {setup} := by unfold Bound; decide
-theorem disconnected : ¬ Bound {[7,20,125] + setup[4:]} := by unfold Bound; decide
+theorem disconnected : ¬ Bound {[2,20,125] + setup[4:]} := by unfold Bound; decide
 def checked := afterFailure _ _ _ binding linked
 #print axioms disconnected
 #print axioms checked

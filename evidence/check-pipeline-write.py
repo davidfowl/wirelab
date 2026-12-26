@@ -1,5 +1,4 @@
 """Check cancellation at both C# send completions and delete each check in turn."""
-import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from verification.outbound import INSPECT
+from verification.body import TASK, VALUE_TASK, Body
 
 OUTPUT = Path("tests/library/csharp/bin/Release/net11.0")
 TOKEN = "Wire::System.Threading.CancellationToken <token>P"
@@ -17,25 +16,20 @@ FLUSH = "System.IO.Stream::System.Threading.Tasks.Task FlushAsync(System.Threadi
 
 
 def checkpoints(assembly):
-    rows = json.loads(subprocess.check_output(["dotnet", INSPECT, "PipelineAsync", assembly]))["rows"]
-    write, = [i for i, r in enumerate(rows) if (r["symbol"] or "").startswith(
+    body = Body(assembly, "PipelineAsync")
+    write, = [i for i, r in enumerate(body.rows) if (r["symbol"] or "").startswith(
         "System.IO.Stream::System.Threading.Tasks.ValueTask WriteAsync(")]
-    flush, = [i for i, r in enumerate(rows) if r["symbol"] == FLUSH]
-    read, = [i for i, r in enumerate(rows) if " ReadFinalHeadAsync(" in (r["symbol"] or "")]
+    flush = body.only(FLUSH)
+    read, = [i for i, r in enumerate(body.rows) if " ReadFinalHeadAsync(" in (r["symbol"] or "")]
     if not write < flush < read:
         raise ValueError("unexpected pipeline operation order")
-    for stage, start, end, awaiter in (("write", write, flush, "ValueTaskAwaiter"),
-                                       ("flush", flush, read, "TaskAwaiter")):
-        result = f"System.Runtime.CompilerServices.{awaiter}::Void GetResult()"
-        i, = [j for j in range(start, end) if rows[j]["symbol"] == result]
-        expected = [("call", result), ("ldloc.1", None), ("ldflda", TOKEN), ("call", CHECK)]
-        if stage == "write":
-            expected += [("ldloc.1", None), ("ldfld", "Wire::System.IO.Stream <transport>P"),
-                         ("ldloc.1", None), ("ldfld", TOKEN), ("callvirt", FLUSH)]
-        block = rows[i:i+len(expected)]
-        if ([(r["name"], r["symbol"]) for r in block] != expected
-                or any(block[0]["start"] < t < block[-1]["end"] for row in rows for t in row["targets"])):
-            raise ValueError(f"missing {stage} checkpoint")
+    check = f"ldarg this\nldflda {TOKEN}\ncall {CHECK}\n"
+    following = f"ldarg this\nldfld Wire::System.IO.Stream <transport>P\nldarg this\nldfld {TOKEN}\ncallvirt {FLUSH}"
+    for stage, start, task, rest in (("write", write, VALUE_TASK, following), ("flush", flush, TASK, "")):
+        try:
+            body.match(start, f"callvirt\nawait {task}\n{check}{rest}")
+        except ValueError as error:
+            raise ValueError(f"missing {stage} checkpoint") from error
     print("Checked Release CIL at write and flush completions.")
 
 

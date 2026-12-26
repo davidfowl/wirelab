@@ -6,11 +6,11 @@ namespace FirstCause
 -- and the inspector resolved the checked field and constructor tokens.
 -- The recognized CIL tail retains the original branch displacements.
 def block (guard : Nat) : List Nat :=
-  [7,123,guard,12,114,20,115,122,              -- pending, brfalse.s, throw ApplicationFailure
-   7,123,45,32,7,123,19,13,22,19,14,18,13,40, -- failed or remaining > 0
+  [2,123,guard,12,114,20,115,122,              -- pending, brfalse.s, throw ApplicationFailure
+   2,123,45,32,2,123,19,13,22,19,14,18,13,40, -- failed or remaining > 0
    17,14,254,2,18,13,40,95,44,32,
-   7,123,45,13,114,20,115,43,10,114,115,122,  -- broken selects IOException
-   222,25]                                    -- leave.s
+   2,123,45,13,114,20,115,43,10,114,115,122,  -- broken selects IOException
+   42]                                       -- ret
 
 inductive Exit where
   | application | transport | success

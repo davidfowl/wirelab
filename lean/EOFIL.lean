@@ -1,26 +1,27 @@
 import EOFBytes
+import LocalIL
 import ChunkStream
 
 namespace EOFIL
 open EOFBytes
 
--- Restricted decoding of the two filters in Session.MoveNext for the case
+-- Restricted decoding of the two filters in Session for the case
 -- of an EndOfStreamException raised by awaiting Pump. The metadata reader
 -- checks exception regions, member identities, local types and message text.
 -- Each ldloc.s below must read the very slot bound by its matching stloc.s.
 def pattern (test : List Nat) :=
-  [117] ++ eof ++ [37,45,4,38,22,43,11+test.length,19,eofLocal,2,123] ++
-  committed ++ test ++ [22,254,3,254,17,38,114] ++ text ++ [17,eofLocal,115] ++ ctor ++ [122]
+  [117] ++ eof ++ [37,45,4,38,22,43,6+test.length,19,eofLocal] ++
+  LocalIL.ldloc committed ++ test ++ [22,254,3,254,17,38,114] ++ text ++ [17,eofLocal,115] ++ ctor ++ [122]
 
 -- isinst Exception, save and test InvalidDataException or Rejection.
 -- Save the catch selector, skip Write if committed, otherwise select
 -- Rejection.Status or the literal 400, then the awaited WriteError(status) call.
 def matchesOuter (bytes : List Nat) : Bool :=
-  bytes == [117] ++ exception ++ [37,45,4,38,22,43,50,19,exceptionLocal,17,exceptionLocal,12,2,8,116] ++
-    exception ++ [125] ++ ex ++ [2,123] ++ ex ++ [117] ++ invalid ++
-    [45,16,2,123] ++ ex ++ [117] ++ reject ++ [20,254,3,43,1,23,22,254,3,254,17,
-    38,2,23,125] ++ flag ++ [222,0,2,123] ++ flag ++ [19,selectorLocal,17,selectorLocal,23,64,skipHandler,0,0,0,
-    2,123] ++ committed ++ [58,skipWrite,0,0,0,7,2,123] ++ ex ++ [117] ++ reject ++
+  bytes == [117] ++ exception ++ [37,45,4,38,22,43,36,19,exceptionLocal,17,exceptionLocal,116] ++
+    exception ++ [19,savedLocal,17,savedLocal,117] ++ invalid ++
+    [45,12,17,savedLocal,117] ++ reject ++ [20,254,3,43,1,23,22,254,3,254,17,
+    38,23,19,selectorLocal,222,0,17,selectorLocal,23,46,2,222,skipHandler] ++
+    LocalIL.ldloc committed ++ [45,skipWrite,2,17,savedLocal,117] ++ reject ++
     [19,rejectionLocal,17,rejectionLocal,45,7,32,144,1,0,0,43,7,17,rejectionLocal,111] ++ status ++
     [40] ++ write
 
@@ -28,7 +29,7 @@ def validOuter : Bool := matchesOuter outer
 
 -- Leave the store untouched but reload the exception slot for get_Status.
 -- This mutation must fail even if the compiler renumbers both slots.
-theorem wrongReload : matchesOuter (outer.set 127 exceptionLocal) = false := by rfl
+theorem wrongReload : matchesOuter (outer.set 88 savedLocal) = false := by rfl
 #print axioms wrongReload
 
 def catches (sent : Bool) : Option Bool :=

@@ -4,6 +4,10 @@ import argparse
 import hashlib
 import json
 import subprocess
+import sys
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from verification.body import Body
 
 INSPECT=Path(__file__).resolve().parent/'inspect/bin/Release/net11.0/Inspect.dll'
 
@@ -18,8 +22,8 @@ def extract(assembly,output):
     write=literal['end']
     if rows[write]['symbol']!='Wire::System.Threading.Tasks.ValueTask Write(System.String)':
         raise ValueError("Unexpected Continue call")
-    # Every handler, filter and state-machine invocation starts outside the
-    # protected region. The switch's resume targets are ordinary CFG edges.
+    # Every handler, filter and method entry starts outside the protected
+    # region. An await returns to the instruction after its call.
     roots=set(info['roots'])
     edges=set()
     for pc,r in rows.items():
@@ -41,25 +45,31 @@ def extract(assembly,output):
         if new<=region: break
         region.update(new)
     cut=sorted((s,t) for s,t in edges if t in region and s not in region)
-    [finish]=[p for p,r in rows.items() if r['symbol']=='Wire+TransferChain::Transfer Finish()']
-    [select]=[r for r in rows.values() if r['symbol']=='Policy::Mode Select(Role, Transfer, Length)']
-    store=rows[select['end']]
-    [address]=[r for r in rows.values() if r['end']==finish]
-    if store['name']!='stfld' or address['name']!='ldflda':
-        raise ValueError('Unexpected classified input storage')
-    [getter]={raw[p+1:p+5] for p,r in rows.items() if
-              r['symbol']=='Wire+TransferChain::Boolean get_Unsupported()' and r['name']=='call'}
-    prep=start-20
+    body=Body(assembly)
+    select=body.only('Policy::Mode Select(Role, Transfer, Length)')
+    finish=body.only('Wire+TransferChain::Transfer Finish()')
+    MODE,CHAIN='Mode mode','Wire+TransferChain chain'
+    # The arguments are the mode that Select returned and the chain that Finish closed.
+    body.match(select,f'call\nstloc {MODE}')
+    body.match(finish-1,f'ldloca {CHAIN}\ncall')
+    if body.writes(MODE)!=[select+1]: raise ValueError('Unexpected classified input storage')
+    getter='Wire+TransferChain::Boolean get_Unsupported()'
+    prep=body.match(body.by_pc[start]-5,f'''
+        ldloc {MODE}
+        ldloca {CHAIN}
+        call {getter}
+        ldc
+        cgt.un''')[0]['start']
     # No jump may bypass the load or replace the checked local on the way
     # to the conditional branch. Include synthetic handler entry points.
     interior=[p for p in roots if prep<p<after]
     interior.extend(t for s,t in edges if prep<t<after and not prep<=s<after)
-    print("Session.MoveNext",hashlib.sha256(raw).hexdigest(),"lookup",start,"branch",branch,
+    print("Session",hashlib.sha256(raw).hexdigest(),"lookup",start,"branch",branch,
           "continuation",after,"100 write",write,"region",len(region),"incoming",cut)
     # Keep even broken byte sequences for the Lean negative control.
     preds=[(t,sorted(s for s,d in edges if d==t)) for t in sorted(region)]
-    values=dict(inputs=list(raw[prep:start]),modeField=list(raw[store['start']+1:store['end']]),
-                chainField=list(raw[address['start']+1:finish]),getter=list(getter),block=code,lookupToken=list(lookup),constructor=list(ctor),
+    values=dict(inputs=list(raw[prep:start]),modeSlot=body.slot(MODE),
+                chainSlot=body.slot(CHAIN),getter=body.token(body.by_pc[start]-3,getter),block=code,lookupToken=list(lookup),constructor=list(ctor),
                 start=start,writeSite=write,interior=sorted(interior),
                 )
     with Path(output).open('w') as f:

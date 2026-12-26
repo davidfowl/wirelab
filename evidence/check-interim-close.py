@@ -27,12 +27,12 @@ def build(work,mode):
     lean=work/'lean'
     lean.mkdir()
     env=dict(os.environ,LEAN_PATH=str(lean))
-    for mod in ('CloseIL','CloseUpload','Expect','GateIL','Selector','Policy'):
+    for mod in ('LocalIL','CloseIL','CloseUpload','Expect','GateIL','Selector','Policy'):
         shutil.copy(ROOT/'lean'/(mod+'.lean'),lean)
     def compile_lean(mod):
         subprocess.run(['lean','-o',mod+'.olean',mod+'.lean'],cwd=lean,env=env,check=True)
     subprocess.run(['python',str(ROOT/'tools/cil.py'),str(CS/DLL)],cwd=work,check=True)
-    for mod in ('Policy','Selector','Expect','GateBytes','GateIL'): compile_lean(mod)
+    for mod in ('LocalIL','Policy','Selector','Expect','GateBytes','GateIL'): compile_lean(mod)
     extract(CS/DLL,lean/'CloseBytes.lean')
     compile_lean('CloseBytes')
     compile_lean('CloseIL')

@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Collections.Generic;
@@ -374,13 +376,45 @@ if (separators) {
         _ => wire
     };
     var session=owner.GetMethod(sessionName,visibility)!;
-    var machine=session.GetCustomAttribute<AsyncStateMachineAttribute>()!.StateMachineType;
-    method=machine.GetInterfaceMap(typeof(IAsyncStateMachine)).TargetMethods.Single(m=>m.Name.EndsWith("MoveNext"));
+    // runtime-async keeps the source method's own body. Its implementation
+    // flag, not the missing attribute, is what says so (ECMA-335 augment).
+    var machine=session.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType;
+    bool native=session.MethodImplementationFlags.HasFlag(MethodImplAttributes.Async);
+    if (native==(machine!=null)) throw new InvalidDataException("Expected exactly one kind of async body");
+    method=native ? session :
+        machine!.GetInterfaceMap(typeof(IAsyncStateMachine)).TargetMethods.Single(m=>m.Name.EndsWith("MoveNext"));
 }
 var body=method.GetMethodBody()!;
 var bytes=body.GetILAsByteArray()!;
 var ops=typeof(OpCodes).GetFields(BindingFlags.Static|BindingFlags.Public)
     .Select(f=>(OpCode)f.GetValue(null)!).ToDictionary(o=>o.Value);
+// A runtime-async body keeps its state in ordinary locals. Name them from the
+// portable PDB beside the assembly, so an extractor can ask for status rather
+// than a slot number. A name only selects a slot. Lean still checks the bytes.
+var names=new Dictionary<int,string>();
+var symbols=Path.ChangeExtension(method.Module.FullyQualifiedName,".pdb");
+if (File.Exists(symbols)) {
+    using var provider=MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(symbols));
+    var pdb=provider.GetMetadataReader();
+    var debug=MetadataTokens.MethodDebugInformationHandle(method.MetadataToken & 0xffffff);
+    foreach (var handle in pdb.GetLocalScopes(debug.ToDefinitionHandle()))
+        foreach (var local in pdb.GetLocalScope(handle).GetLocalVariables()) {
+            var variable=pdb.GetLocalVariable(local);
+            // Two scopes can share a slot. Then the name does not identify it.
+            var name=pdb.GetString(variable.Name);
+            names[variable.Index]=names.TryGetValue(variable.Index,out var old) && old!=name ? old+"|"+name : name;
+        }
+}
+string? Slot(OpCode op,int pc) {
+    var m=System.Text.RegularExpressions.Regex.Match(op.Name!,@"^(ld|st)(arg|loc)(a?)(?:\.(\d|s))?$");
+    if (!m.Success) return null;
+    int index=m.Groups[4].Value switch { "s"=>bytes[pc], ""=>BitConverter.ToUInt16(bytes,pc), var digit=>int.Parse(digit) };
+    if (m.Groups[2].Value=="loc")
+        return body.LocalVariables[index].LocalType+" "+names.GetValueOrDefault(index,"#"+index);
+    if (!method.IsStatic && index--==0) return "this";
+    var parameter=method.GetParameters()[index];
+    return parameter.ParameterType+" "+parameter.Name;
+}
 var rows=new List<object>();
 for(int pc=0;pc<bytes.Length;) {
     int start=pc;
@@ -423,7 +457,7 @@ for(int pc=0;pc<bytes.Length;) {
         else if (!chunkCalls.TryGetValue(member, out symbol))
             throw new InvalidDataException($"Unexpected chunk call at {start}: {member}");
     }
-    rows.Add(new {start,end,name=op.Name,flow=op.FlowControl.ToString(),targets,symbol});
+    rows.Add(new {start,end,name=op.Name,flow=op.FlowControl.ToString(),targets,symbol,slot=Slot(op,pc)});
     pc=end;
 }
 if (chunk) {

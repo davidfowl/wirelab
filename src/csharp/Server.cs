@@ -579,7 +579,6 @@ sealed partial class Wire
         return (verb, Encoding.ASCII.GetString(target), error);
     }
 
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     async ValueTask<ReadOnlyMemory<byte>> RequestLine(bool first)
     {
         // Only EOF before the first byte of a new request is an idle close.

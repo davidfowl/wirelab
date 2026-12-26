@@ -1,14 +1,14 @@
 import OrdinaryBytes
+import LocalIL
 
 namespace OrdinaryIL
 open OrdinaryBytes
 
--- With the receiver and Status result on the stack, store and reload
--- the same field, compare to a nonnegative short constant, then either
+-- With the Status result on the stack, store and reload the same local, compare to a nonnegative short constant, then either
 -- jump over the eleven-byte throw block or construct the exception.
 def throws (reply : Nat) : Option Bool :=
-  if bypass == [] && constant < 128 &&
-     code == [0x7d] ++ status ++ [0x02,0x7b] ++ status ++
+  if constant < 128 &&
+     code == LocalIL.stloc status ++ LocalIL.ldloc status ++
        [0x1f,constant,0x33,11,0x72] ++ message ++ [0x73] ++ error ++ [0x7a]
   then some (reply == constant) else none
 
