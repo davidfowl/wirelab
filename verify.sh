@@ -31,6 +31,8 @@ python -m unittest tests.server.shutdown.test_writer
 python -m unittest tests.server.shutdown.mixed_clock.test_replay
 python -m unittest tests.server.shutdown.mixed_clock.test_load
 python -m unittest tests.server.shutdown.mixed_clock.test_contended
+python -m unittest tests.server.shutdown.mixed_clock.test_drain
+python -m unittest tests.server.shutdown.mixed_clock.test_stop_results
 python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
