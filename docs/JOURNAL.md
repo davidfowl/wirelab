@@ -3971,3 +3971,17 @@ the stated assumptions. TLC accepts the altered model when that probe
 is omitted. The socket checks caught it in each altered library.
 [#158](https://github.com/davidfowl/wirelab/issues/158) measures credit
 at specific instants. Process memory and busy-client progress remain open.
+
+## 378 · Can a server return every byte of credit and still miss the memory plan?
+
+Yes. [Native Rattle under mixed load](../bench/soak/rattle/) returned
+32 MiB of upload credit twice. All 20 steady clients made progress in
+each period. The driver checked 9,526 successes and recorded 80 upload
+refusals. No reply errors appeared. A control with 1,900 successes on
+19 clients and zero on the last one fails the new progress check.
+
+The rehearsal failed. Peak RSS was 6,564 KiB above plan and quiet RSS
+grew 37.1% against a 10% allowance. The second period completed more work.
+[#254](https://github.com/davidfowl/wirelab/issues/254) will compare
+matched work across periods. These samples cannot establish a leak or
+qualify sustained traffic under [#9](https://github.com/davidfowl/wirelab/issues/9).
