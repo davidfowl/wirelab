@@ -1,19 +1,29 @@
 ## Production readiness
 
-**All seven criteria remain open for each server.** The table lists the evidence
-still needed for one build and deployment. It is a maintained snapshot of the
-[release checklist](https://github.com/davidfowl/wirelab/blob/main/docs/READINESS.md#production-exit-criteria).
-Follow the linked trackers for individual checks. CI updates fast check results and soak trends automatically.
+**All seven criteria remain open for each server.** No build qualifies for deployment.
+These experiments used different development builds. A missed target
+requires investigation even if a later run passes.
+
+| Server | What happened | What would resolve it |
+|---|---|---|
+| C# · .NET 11 | [151 of 460 shutdowns](https://github.com/davidfowl/wirelab/blob/main/tests/server/shutdown/mixed_clock/CONTENTION.md) missed under varying CPU contention. 77 finished late, 71 returned partial replies and 3 reported results out of order. | [Trace writer 2](https://github.com/davidfowl/wirelab/issues/235) under the intended CPU limit. The [follow-up](https://github.com/davidfowl/wirelab/blob/main/tests/server/shutdown/mixed_clock/OUTCOMES.md) saw partial replies on writer 3 and left the original failure unexplained. |
+| Blood | [3 of 8 launches](https://github.com/davidfowl/wirelab/tree/main/tests/server/admission/qualification) missed the busy-client target. A [hosted rerun](https://github.com/davidfowl/wirelab/actions/runs/51930535891) passed all 8. | Check 41 replies per existing client plus the waiting client's reply. Match each send to the worker's decision to keep or retire that connection. |
+| Native Rattle | [Two short runs](https://github.com/davidfowl/wirelab/tree/main/bench/soak/rattle/retention) recovered all upload credit. Resident memory after traffic grew 37.1% and 19.9% against a 10% limit. | [Repeat on the ordinary server](https://github.com/davidfowl/wirelab/issues/257) without pausing workers. Check both peak memory during traffic and recovery between bursts. |
+
+### Evidence still needed on one build and deployment
+
+Reviewers maintain this [release checklist](https://github.com/davidfowl/wirelab/blob/main/docs/READINESS.md#production-exit-criteria).
+CI updates fast checks and soak trends separately.
 
 | Criterion | C# · .NET 11 | Blood | Native Rattle |
 |---|---|---|---|
-| [HTTP/1.1 behavior](https://github.com/davidfowl/wirelab/issues/6) | Candidate profiles and cancellation | Candidate profiles and ownership | Candidate profiles and [duplex progress](https://github.com/davidfowl/wirelab/issues/175) |
+| [HTTP/1.1 behavior](https://github.com/davidfowl/wirelab/issues/6) | Candidate profiles and cancellation | Candidate profiles and ownership | Rerun profiles and [duplex checks](https://github.com/davidfowl/wirelab/issues/175) on candidate |
 | [Security and proofs](https://github.com/davidfowl/wirelab/issues/7) | Owner review on shipped build | Owner review on shipped build | Owner review on shipped build |
 | [Interoperability](https://github.com/davidfowl/wirelab/issues/8) | Deployed proxy matrix | Deployed proxy matrix | [Proxy coverage](https://github.com/davidfowl/wirelab/issues/79) |
 | [Resources](https://github.com/davidfowl/wirelab/issues/2) and [progress](https://github.com/davidfowl/wirelab/issues/4) | Busy clients and process limits | Scoped worker contention | Blocking worker contention |
-| [Sustained performance](https://github.com/davidfowl/wirelab/issues/9) | Dedicated hosts and budgets | Dedicated hosts and budgets | Soak adapter, hosts and budgets |
+| [Sustained performance](https://github.com/davidfowl/wirelab/issues/9) | Dedicated hosts and budgets | Dedicated hosts and budgets | Run the [native adapter](https://github.com/davidfowl/wirelab/tree/main/bench/soak/rattle) on dedicated hosts against agreed budgets |
 | [Operations](https://github.com/davidfowl/wirelab/issues/10) | Drain and rollback under load | Drain and rollback under load | Drain and rollback under load |
-| [Reproducibility](https://github.com/davidfowl/wirelab/issues/11) | Clean build and independent review | Clean build and independent review | [Clean compiler build](https://github.com/davidfowl/wirelab/issues/14) and review |
+| [Reproducibility](https://github.com/davidfowl/wirelab/issues/11) | Clean build and independent review | Clean build and independent review | Repeat the [pinned bootstrap](https://github.com/davidfowl/wirelab/issues/14) and independently review the candidate |
 
 [Release tracker](https://github.com/davidfowl/wirelab/issues/1) ·
 [Admission limits](https://github.com/davidfowl/wirelab/issues/3) ·

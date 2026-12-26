@@ -11,16 +11,28 @@ to the server. An **open check** still needs evidence for a specific build.
 
 | Library | Observed miss | Evidence needed to clear it |
 | --- | --- | --- |
-| C# on .NET 11 | [151 of 460 shutdowns](../tests/server/shutdown/mixed_clock/CONTENTION.md) missed under varying CPU contention. 77 finished late, 71 readers got partial bodies and 3 saw reports in a different order. No trace showed an early end within the one-second grace period. | [#235](https://github.com/davidfowl/wirelab/issues/235) needs a trace for the original second writer. The later failures were at writer three or later. Correlate client reads, worker writes, cancellation and report delivery on the same connection. Repeat the original schedule under the declared CPU limit. |
+| C# on .NET 11 | [151 of 460 shutdowns](../tests/server/shutdown/mixed_clock/CONTENTION.md) missed under varying CPU contention. 77 finished late, 71 readers got partial bodies and 3 saw reports in a different order. No trace showed an early end within the one-second grace period. | [#235](https://github.com/davidfowl/wirelab/issues/235) needs a trace for the original second writer. Later partial replies involved writer three. Correlate client reads, worker writes, cancellation and report delivery on the same connection. Repeat the original schedule under the declared CPU limit. |
 | Blood | [Three of eight saved launches](../tests/server/admission/qualification/) missed the busy-client target. A later [hosted run](https://github.com/davidfowl/wirelab/actions/runs/51930535891) passed eight of eight, including 2,624 replies and eight waiting clients. | [#4](https://github.com/davidfowl/wirelab/issues/4) requires each existing client to receive 41 checked replies and the waiter to finish. Trace client wakeup and send separately from server selection and retirement. Reproduce under the intended workload. |
 | Native Rattle | [Two short mixed runs](../bench/soak/rattle/retention/) grew quiet RSS by 37.1% and 19.9% against 10%. The first exceeded its peak allowance by 6,564 KiB. Both returned every byte of upload credit. | [27 diagnostic rounds](../bench/soak/rattle/retention/LIVE.md) isolated live handler bytes. [#257](https://github.com/davidfowl/wirelab/issues/257) needs recovery without a worker barrier. [#9](https://github.com/davidfowl/wirelab/issues/9) requires peak and recovery budgets to hold under sustained load on the ordinary build. |
 
-The busy-client target also failed in six of 16 saved C# launches. The
-hosted rerun completed 41,984 C# replies and served all eight waiters.
+**Can a passing server clock still leave the client waiting?** In one
+[.NET shutdown](../tests/server/shutdown/mixed_clock/OUTCOMES.md),
+the application saw writer three succeed at 907.2 ms after stop. The
+client saw its report at 1,008.7 ms, missing the one-second target.
+Across two complete series on a shared CPU, 20 of 20 controls passed.
+With added compiler load, 16 of 25 missed. An interrupted series also
+had two failures without added load. Keep the original client deadline
+and the server's grace clock separately in the release record.
+
+**Does reconnecting count as progress?** Six of 16 saved C# launches
+also missed the busy-client target. The hosted rerun completed 41,984 C# replies and served all eight waiters.
 Across both languages, five earlier failures had retirement before the
 next attempt. Four lacked a worker trace. A later pass cannot explain
 those four. The hosted Rattle compatibility build cannot qualify native
-Rattle.
+Rattle. [Replacing an idle connection](../tests/server/admission/renew/)
+can let the next GET complete, but the original test requires the same
+connection. A verified response alone cannot tell us how many times a
+client sent the request.
 
 **What happens during deployment?** In [20 supervisor-managed swaps per
 library](../bench/rollout/#what-changes-when-the-supervisor-owns-the-port),
@@ -67,7 +79,23 @@ For every publicly documented bug, record a separate result for C#, Blood and na
 
 ### What has passed so far?
 
-After the [C# producer failure fix](../spec/PRODUCER-CLOSE.md) at e9cd9de, all three public server adapters passed 374 loopback schedules, 48 request reader schedules and 3,486 protocol handoffs each. C# and Blood were rebuilt. Native Rattle used the existing development binaries pending [a clean compiler build](https://github.com/davidfowl/wirelab/issues/14). The [write deadline checks](../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) separately exercise late completion and cancellation. These runs reused native build dependencies. The [six-reader experiment](../bench/occupancy) checked short periods of pressure and recovery. Sustained load, a clean rebuild and independent review remain open.
+[Hosted mixed traffic at 02bb13d4](https://github.com/davidfowl/wirelab/actions/runs/51909024818/attempts/1)
+ran 20 periods of 30 seconds per server. Both jobs passed with zero
+recorded errors. Each used its own shared runner and a local client.
+
+| Server | Checked successes | Worst small GET p99 | Peak / allowance | Quiet RSS growth |
+| --- | ---: | ---: | ---: | ---: |
+| C# | 6,062,512 | 8.60 ms | 158.5 / 176.0 MiB | +0.51% |
+| Blood | 9,969,776 | 3.97 ms | 58.2 / 73.5 MiB | +5.77% |
+
+These jobs checked memory recovery over ten minutes of offered traffic.
+They did not exercise the busy-client retirement or mixed shutdown
+schedules above. [Native Rattle](../bench/soak/rattle/) has a local
+adapter and no scheduled lane. Compare [historical attempts](https://github.com/davidfowl/wirelab/blob/soak-history/history.csv)
+within the same workload profile. The newer driver counts every observed
+quiet reading toward peak memory and requires a successful process exit.
+
+After the [C# producer failure fix](../spec/PRODUCER-CLOSE.md) at e9cd9de, all three public server adapters passed 374 loopback schedules, 48 request reader schedules and 3,486 protocol handoffs each. C# and Blood were rebuilt. Native Rattle used existing development binaries. The [compiler bootstrap](https://github.com/davidfowl/wirelab/issues/14) matched stages four and five after two resumptions. [Independent qualification](https://github.com/davidfowl/wirelab/issues/11) still requires an uninterrupted clean build. The [write deadline checks](../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) separately exercise late completion and cancellation. These runs reused native build dependencies. The [six-reader experiment](../bench/occupancy) checked short periods of pressure and recovery. Sustained load, a clean rebuild and independent review remain open.
 
 [Two checks adapted from Http11Probe and HTTP Arena](../comparison/VALIDATION.md) run on the public examples. Independent validation of the release builds remains open. A local adaptation earns no upstream score.
 
