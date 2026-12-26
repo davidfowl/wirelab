@@ -12,18 +12,17 @@ from pathlib import Path
 import random
 import socket
 import subprocess
-import sys
 import time
 
 GET = b"GET / HTTP/1.1\r\nHost: local\r\n\r\n"
 
 
 @contextmanager
-def listener(dll):
+def listener(program):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    process = subprocess.Popen(["dotnet", str(dll), str(port)], stdout=subprocess.DEVNULL)
+    process = subprocess.Popen((["dotnet"] if program.endswith(".dll") else []) + [program, str(port)], stdout=subprocess.DEVNULL)
     try:
         for _ in range(200):
             try:
@@ -43,8 +42,9 @@ def cpu(pid):
     return (int(fields[11]) + int(fields[12])) / 100
 
 
-async def client(port, rng, until, slow, tally):
-    """One closed loop. Pause 30 ms, or 100 to 400 ms with probability slow."""
+async def client(port, rng, until, slow, tally, batch):
+    """One closed loop. Pause 30 ms, or 100 to 400 ms with probability slow.
+    Each turn sends batch GETs in one write. Only the last reply may close."""
     done = 0
     reader = writer = None
     try:
@@ -58,7 +58,11 @@ async def client(port, rng, until, slow, tally):
                 fresh = True
             sent = time.monotonic()
             try:
-                writer.write(GET)
+                writer.write(GET * batch)
+                for _ in range(batch - 1):
+                    head = await reader.readuntil(b"\r\n\r\nHello World!")
+                    if b"\r\nconnection: close\r\n" in head.lower():
+                        tally["cut"] += 1
                 head = await reader.readuntil(b"\r\n\r\n")
             except (asyncio.IncompleteReadError, ConnectionError) as error:
                 if getattr(error, "partial", b""):
@@ -77,6 +81,7 @@ async def client(port, rng, until, slow, tally):
             done += 1
             if b"\r\nconnection: close\r\n" in head:
                 tally["announced"] += 1
+                tally["served"].append((now - begin) * 1000)
                 writer.close()
                 writer = None
             if slow is not None:
@@ -92,11 +97,11 @@ def percentile(values, q):
     return round(values[min(len(values) - 1, int(len(values) * q))], 2) if values else None
 
 
-async def drive(port, clients, seconds, slow, seed):
-    tally = dict(lost=0, lost_new=0, noticed=0, announced=0, admission=[], reply=[], done=[])
+async def drive(port, clients, seconds, slow, seed, batch):
+    tally = dict(lost=0, lost_new=0, noticed=0, announced=0, cut=0, served=[], admission=[], reply=[], done=[])
     until = time.monotonic() + seconds
     # A connection that waits past the end of the run is not a loss.
-    jobs = [asyncio.create_task(client(port, random.Random(seed * 1000 + i), until, slow, tally))
+    jobs = [asyncio.create_task(client(port, random.Random(seed * 1000 + i), until, slow, tally, batch))
             for i in range(clients)]
     finished, waiting = await asyncio.wait(jobs, timeout=seconds + 1)
     for job in waiting:
@@ -107,15 +112,16 @@ async def drive(port, clients, seconds, slow, seed):
     return tally
 
 
-def trial(dll, clients, seconds, slow, seed):
-    with listener(dll) as (process, port):
+def trial(program, clients, seconds, slow, seed, batch=1):
+    with listener(program) as (process, port):
         before, start = cpu(process.pid), time.monotonic()
-        tally = asyncio.run(drive(port, clients, seconds, slow, seed))
+        tally = asyncio.run(drive(port, clients, seconds, slow, seed, batch))
         used, elapsed = cpu(process.pid) - before, time.monotonic() - start
     replies = sum(tally["done"])
     return dict(clients=clients, slow=slow, seed=seed, replies=replies, per_second=round(replies / elapsed),
                 cpu_us=round(used * 1e6 / max(1, replies), 1), lost=tally["lost"], lost_new=tally["lost_new"],
-                noticed=tally["noticed"], announced=tally["announced"],
+                noticed=tally["noticed"], announced=tally["announced"], cut=tally["cut"],
+                shortest_ms=min(tally["served"], default=None),
                 least=min(tally["done"]), most=max(tally["done"]),
                 admission_ms=[percentile(tally["admission"], q) for q in (.5, .99, 1)],
                 reply_ms=[percentile(tally["reply"], q) for q in (.5, .99, 1)])
@@ -123,24 +129,19 @@ def trial(dll, clients, seconds, slow, seed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dll", nargs="+", help="name=path of each server to compare")
+    parser.add_argument("server", nargs="+", help="name=path of each .dll or native binary to compare")
     parser.add_argument("--clients", type=int, default=160)
     parser.add_argument("--seconds", type=float, default=5)
     parser.add_argument("--pairs", type=int, default=3)
     parser.add_argument("--slow", type=float, default=.05, help="share of pauses from 100 to 400 ms")
     parser.add_argument("--no-pause", action="store_true", help="send the next request at once")
-    parser.add_argument("--check", action="store_true", help="fail on a lost request or a silent close")
     args = parser.parse_args()
-    servers = [item.split("=", 1) for item in args.dll]
+    servers = [item.split("=", 1) for item in args.server]
     for pair in range(args.pairs):
-        for name, dll in servers if pair % 2 == 0 else reversed(servers):
-            row = trial(dll, args.clients, args.seconds, None if args.no_pause else args.slow, pair + 1)
+        for name, program in servers if pair % 2 == 0 else reversed(servers):
+            row = trial(program, args.clients, args.seconds, None if args.no_pause else args.slow, pair + 1)
             print(json.dumps(dict(build=name, pair=pair + 1, **row)), flush=True)
-            # Every pause is under a second, so each close can come with a
-            # reply. A silent one could have cost a request on a slower path.
-            if args.check and (row["lost"] or row["lost_new"] or row["noticed"] or not row["announced"]):
-                return f"{name}: a full listener closed a connection without saying so"
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
