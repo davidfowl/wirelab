@@ -3779,3 +3779,9 @@ We kept the shipping listener unchanged. A busy client on the experimental build
 We took [1,054 requests](../comparison/replay/RESULTS.md#kestrel-llhttp-and-h11) from the public tests of Kestrel, llhttp and h11 and sent them to our three servers. We did not run those projects. Their expected answers were read from their tests. Every difference now has one written reason, and a script fails when a case has none. Most are things we [refuse on purpose](../spec/NOT-SUPPORTED.md). C# and Blood were ordinary builds. Rattle was a rustc build, so the native program still has to give the same answers.
 
 Two questions came out of it. All three servers accept `%00` in a path, which RFC 3986 suggests refusing ([#229](https://github.com/davidfowl/wirelab/issues/229)). And when a client sends a bad request line and then stops, C# and Blood answer at once while Rattle waits for the rest of the head ([#230](https://github.com/davidfowl/wirelab/issues/230)). The first draft of the case list also described some skipped tests wrongly. The scripts for Kestrel and h11 now stop if an upstream test is neither used nor explained.
+
+## 355 · Can we see a failure after a retry?
+
+[#232](https://github.com/davidfowl/wirelab/issues/232) adds a [dashboard](https://github.com/davidfowl/wirelab/tree/soak-history) and a [recorder](../bench/soak/dashboard/) for the overnight workload. Each attempt keeps its own numeric samples and verdicts. In the offline controls a retry passed while its earlier failure stayed visible. An omitted job had no measurements. A simulated traffic step failure still failed with 20 good rows.
+
+Replaying [the first hosted soak](https://github.com/davidfowl/wirelab/actions/runs/51909024818) at 02bb13d recovered 20 periods each for Blood and C#. Both recovered all 32 MiB every time. One run gives no trend. Native Rattle needs an adapter. No release criterion closes from a shared runner.
