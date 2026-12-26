@@ -5377,7 +5377,24 @@ compatibility build. Longer separate runs sometimes went the other way.
 The byte savings are more consistent than the timings. Native Rattle
 timing and verification are still open.
 
-## 472 · Where did the slow GETs spend their time?
+## 472 · What if one upload stays charged?
+
+[Overlapping grants](../bench/soak/rattle/worker_recovery/room/eight/refund/interval/)
+kept the Rattle budget partly occupied through 21 full refunds. On
+the earlier listener a disposable counter requested cleanup after
+each eight full bodies and once on restoration. Memory before the
+final refund fell in 11 of 12 paired periods against the previous
+bit. CPU per reply rose in all four comparisons. The batch counts
+cannot separate the eighth refund from the ninth. A serial control
+observed the eighth directly.
+
+After #291 the worker receiving the body can change. The ordinary
+fc62fa15 build passed all 1,296 replies but missed quiet growth on three
+of four starts. One fixed start peaked 1,248 KiB above the smaller
+plan. The two chunked starts ended 4 KiB apart and disagreed on
+growth. Keep #257 open and follow the grant across a worker change.
+
+## 473 · Where did the slow GETs spend their time?
 
 The 512-byte C# reader moved p99 down 15.2% in one instrumented
 comparison and up 21.4% in the next. We kept the stock reader and

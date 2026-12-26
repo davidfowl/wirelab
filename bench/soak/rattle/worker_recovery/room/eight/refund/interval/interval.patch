@@ -1,0 +1,42 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -726,4 +726,4 @@
+     pub fn diagnostic(capacity: usize, workers: usize, trim: bool) -> Self {
+-        // Disposable adapter only. Reserve the low bit of the balance.
+-        assert!(capacity <= usize::MAX / 2);
++        // Disposable adapter only. The low three bits count full refunds since selection.
++        assert!(capacity <= usize::MAX / 8);
+         let mut visits = Vec::new();
+@@ -736,3 +736,3 @@
+         }
+-        Self { shared: Arc::new(BodyBalance { visits, trim, capacity, available: AtomicUsize::new(2 * capacity) }) }
++        Self { shared: Arc::new(BodyBalance { visits, trim, capacity, available: AtomicUsize::new(8 * capacity) }) }
+     }
+@@ -756,3 +756,3 @@
+     /// A snapshot for diagnostics. Only the atomic reservation grants space.
+-    pub fn available(&self) -> usize { self.shared.available.load(Ordering::Relaxed) / 2 }
++    pub fn available(&self) -> usize { self.shared.available.load(Ordering::Relaxed) / 8 }
+ }
+@@ -876,4 +876,4 @@
+         let charge = if packed.is_some() {
+-            if bytes > usize::MAX / 2 { return None; }
+-            2 * bytes
++            if bytes > usize::MAX / 8 { return None; }
++            8 * bytes
+         } else { bytes };
+@@ -899,8 +899,10 @@
+                 |raw| {
+-                    let free = raw / 2 + bytes;
+-                    let pending = free != capacity && (large || raw % 2 == 1);
+-                    Some(free * 2 + if pending { 1 } else { 0 })
++                    let free = raw / 8 + bytes;
++                    let count = raw % 8 + if large { 1 } else { 0 };
++                    let pending = if free == capacity || count == 8 { 0 } else { count };
++                    Some(free * 8 + pending)
+                 }).unwrap();
+-            let last = old / 2 + bytes == capacity;
+-            let call = last && (large || old % 2 == 1);
++            let last = old / 8 + bytes == capacity;
++            let count = old % 8 + if large { 1 } else { 0 };
++            let call = count == 8 || (last && count != 0);
+             if call { std::alloc::release_kept(); }
