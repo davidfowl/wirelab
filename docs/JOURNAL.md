@@ -4061,3 +4061,17 @@ original losses remain open under [#4](https://github.com/davidfowl/wirelab/issu
 failed when Linux reported a lower VmHWM. Their original verdicts stand.
 The collector now preserves every reading and checks a separate running
 maximum. An earlier excess still fails even if later readings fall.
+
+## 385 · Does a buffer that fits the grant bound resident memory?
+
+[Lean and 16 native Rattle trials](../bench/soak/rattle/worker_recovery/burst/)
+separate three questions. Given a sufficient initial capacity, the modeled
+vector never grows. All 44 measured periods returned the full upload budget.
+Yet ten trials exceeded the 10% quiet RSS growth limit.
+
+With the grant all four full-size trials passed, starting from higher
+first quiet readings. One baseline finished 2,740 KiB lower and still
+failed. Both builds missed on one-byte chunked uploads. Mixed traffic
+ended with less resident memory on the candidate but higher worst-period
+GET p99 in both pairs. Keep the ordinary server unchanged and
+[#257](https://github.com/davidfowl/wirelab/issues/257) open.
