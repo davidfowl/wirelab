@@ -27,6 +27,10 @@ def check_builds(data):
 
 
 def check_order(kind, data):
+    for arm in run.ARMS:
+        settings = data[arm]["settings"]
+        if settings.get("drain_ms") != (1000 if kind == "busy" else None):
+            raise ValueError("unexpected post-measurement drain")
     end = 0
     rows = (data[arm]["launches"] for arm in run.ARMS)
     for (name, _, _), stock, single in zip(run.schedule(kind), *rows, strict=True):
@@ -39,7 +43,7 @@ def check_order(kind, data):
             cpu = m["cpu_ns"], row["client_cpu_ns"]
             counts = row["client_peak_kib"], m["rss_bytes"], m["peak_rss_bytes"], m["allocated_bytes"]
             if (row["name"] != name or not end < begin <= start < stop <= finish
-                    or any(type(n) is not int or n <= 0 for n in (*cpu, *counts))
+                    or any(type(n) is not int or n <= 0 for n in (begin, start, stop, finish, *cpu, *counts))
                     or max(cpu) > finish - begin or m["peak_rss_bytes"] < m["rss_bytes"]):
                 raise ValueError(f"invalid launch order or counters for {arm} {name}")
             end = finish
@@ -47,13 +51,14 @@ def check_order(kind, data):
 
 def costs(group):
     # CPU totals per launch include the observer. Both peaks include startup.
-    def pair(key, unit):
-        return tuple(round(median(get(r) for r in group) / unit, 2) for get in key)
+    servers = [r["server"] for r in group]
 
-    return dict(cpu_ms=pair((lambda r: r["client_cpu_ns"], lambda r: r["server"]["cpu_ns"]), MS),
-                peak_mib=pair((lambda r: r["client_peak_kib"] * 1024,
-                               lambda r: r["server"]["peak_rss_bytes"]), 2**20),
-                allocated_bytes=median(r["server"]["allocated_bytes"] for r in group))
+    def middle(rows, field, unit):
+        return round(median(r[field] for r in rows) / unit, 2)
+
+    return dict(cpu_ms=(middle(group, "client_cpu_ns", MS), middle(servers, "cpu_ns", MS)),
+                peak_mib=(middle(group, "client_peak_kib", 1024), middle(servers, "peak_rss_bytes", 2**20)),
+                allocated_bytes=middle(servers, "allocated_bytes", 1))
 
 
 def check_busy(data, single):
@@ -80,7 +85,11 @@ def busy(data, single):
     for driver in ("threads", "loop"):
         for split in (False, True):
             group = [r for r in rows if r["split"] == split and r["name"].endswith(driver)]
-            print(driver, "split" if split else "whole", costs(group))
+            confirmed = [r for r in group if "pressure" in r and "inconclusive" not in r]
+            print(driver, "split" if split else "whole", costs(group),
+                  "accepted slots", [r["pressure"]["slot"] for r in confirmed],
+                  "median start to accept ms",
+                  median(r["start_to_accept_ms"] for r in confirmed) if confirmed else None)
     return any(map(retirement.incomplete, rows))
 
 
@@ -91,9 +100,16 @@ def silent(data, single):
         idle.validate(row, count, single)
     for count in (1, 16):
         group = [r for r in rows if r["count"] == count]
+        accepted = [w for r in group for w in r["waiters"] if w["accept"] is not None]
         print(count, "waiters, displaced", [r["displaced"] for r in group],
+              "sent by first poll", [r["sent_by_poll"] for r in group],
               "polls", [r["polls"] for r in group], "slowest ms", [r["max_ms"] for r in group],
-              "late", sum(r["late"] for r in group), costs(group))
+              "accepted", len(accepted), "verified", sum(w["received"] is not None for r in group for w in r["waiters"]),
+              "at least 1 s", sum(r["late"] for r in group), costs(group))
+        for r in group:
+            print(r["name"], "accepted (slot, ms from attempt)",
+                  [(w["slot"], round((w["accept"] - w["start"]) / MS, 3))
+                   for w in r["waiters"] if w["accept"] is not None])
     return any(map(idle.failed, rows))
 
 
