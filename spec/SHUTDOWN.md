@@ -234,6 +234,13 @@ passed all 32 schedules. Runnable delay on the client increased during
 compilation. The latest observed EOF came after the builds. This evidence
 does not explain the earlier failed schedule.
 
+[Heavier contention](../tests/server/shutdown/mixed_clock/CONTENTION.md) failed
+151 of 460 stops at the original limits, all at writer 3 or later. In two
+traced failures writer 3 succeeded before cancellation and reported after
+writer 1. No response ended before 1,000 ms. Run qualification on CPUs that
+are not shared with builds. Keep any failure, and treat an EOF inside the
+grace as unexplained.
+
 ### Did the server cancel a readable writer early?
 
 One [native Rattle run](https://github.com/davidfowl/wirelab/issues/97) at [9e4358f](https://github.com/davidfowl/wirelab/commit/9e4358f) received 8,847,360 bytes on a connection that should have received 16,777,216. The old observer discarded the reader ID and timing on failure. A short body alone cannot tell us whether the server cancelled before grace, the reader resumed too late or progress was too slow.

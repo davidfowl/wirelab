@@ -11,7 +11,7 @@ from unittest.mock import patch
 from tests.server.shutdown.competition import competition, pairs
 from tests.server.shutdown.writer import record, shutdown
 from .probe import build
-from .replay import MISMATCH, check
+from .replay import check
 
 
 class Progress:
@@ -61,8 +61,8 @@ def trial(app, hold):
         try:
             verdict = shutdown.schedule(["dotnet", str(app), hold], "mixed", True, resume=[2, 3])
         except shutdown.WriterMismatch as error:
-            if str(error) != MISMATCH:
-                raise
+            # Keep the clocks for a mismatch at either writer. check decides
+            # which one a control was supposed to produce.
             failure = error
             verdict = dict(error=str(error))
         try:
