@@ -1,4 +1,4 @@
-use http11::{ClientConnection, ClientOptions, ClientRequest};
+use http11::{ClientConnection, ClientOptions, ClientRequest, ClientUpload};
 use super::window::Trace;
 use std::io::{self, BufRead, Write};
 use std::net::TcpStream;
@@ -49,6 +49,45 @@ pub fn reuse(port: &str, kind: &str) -> io::Result<()> {
     match sent {
         Ok(()) => println!("{status}"),
         Err(_) => println!("refused {}", client.can_send() as u8),
+    }
+    Ok(())
+}
+
+// One use of the connection that says close, then an attempt at another send.
+pub fn close(port: &str, kind: &str) -> io::Result<()> {
+    let authority = format!("127.0.0.1:{port}");
+    let mut client = ClientConnection::new(TcpStream::connect(&authority)?, &authority, ClientOptions::default())?;
+    let mut first = ClientRequest::new("GET", "/1");
+    let mut second = ClientRequest::new("GET", "/2");
+    let mut seen = String::new();
+    let sent = match kind {
+        "pipeline" | "middle" => {
+            if kind == "middle" { first.close = true; } else { second.close = true; }
+            client.pipeline(&[first, second], |reply| { seen += &format!("{} ", reply.status); Ok(()) })
+        }
+        "upload" => {
+            first.method = "POST";
+            first.close = true;
+            let mut source: &[u8] = b"a";
+            client.upload(&first, ClientUpload { source: &mut source, length: None }, &mut Vec::new())
+                .map(|reply| seen = format!("{} ", reply.status))
+        }
+        _ => {
+            first.close = true;
+            if kind == "expect" {
+                first.method = "POST";
+                first.body = b"a";
+                first.expect_continue = true;
+            } else { first.headers.push(("X-Test".into(), b"one".to_vec())); }
+            client.send(&first).map(|reply| seen = format!("{} ", reply.status))
+        }
+    };
+    if sent.is_err() { seen = "invalid ".into(); }
+    println!("{seen}{}", client.can_send() as u8);
+    io::stdin().lock().read_line(&mut String::new())?;
+    match client.send(&ClientRequest::new("GET", "/3")) {
+        Ok(reply) => println!("{}", reply.status),
+        Err(_) => println!("refused"),
     }
     Ok(())
 }

@@ -3833,3 +3833,9 @@ The two faults it led us to were in all three clients at once, so the comparison
 Most altered builds removed a rule from C# only. We now [remove each framing rule from C#, Blood and Rattle](../evidence/MUTATION.md#altered-builds-in-three-languages) and require a public test or the fuzzer to fail for the right reason. Every build was caught. No test of the public servers compared the text of a 505, so the framing edge test gained a row. The Rattle builds use rustc, not the native compiler.
 
 The languages do not always allow the same edit. Blood compares two lengths even without its check, while C# and Rattle take the first. A timeout no longer counts in the CVE test, because a busy machine can cause one. One altered C# build had been failing its own checker since it began to send three replies instead of two. [#138](https://github.com/davidfowl/wirelab/issues/138) lists the rules that still have an altered build in C# only.
+
+## 363 · Can a client say goodbye?
+
+Our clients own the `Connection` field, so a caller could not send `Connection: close` and the server waited for its idle limit ([#226](https://github.com/davidfowl/wirelab/issues/226)). Each request now has a close option. The library writes the field, reads the final response, ends the connection and refuses another send, even if the response says `keep-alive`.
+
+A pipeline takes the option on its last request only. The [test](../tests/library/client_close.py) uses a peer that never closes first, because a peer that closes would hide a client that does not. Fourteen altered builds fail it.
