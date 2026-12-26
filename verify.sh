@@ -43,6 +43,7 @@ python -m unittest tests.server.shutdown.slot_start.front.cold.test_replay
 python -u bench/rollout/overlap/model/check.py
 python -m unittest bench.rollout.overlap.test_replay
 python -m unittest bench.rollout.rattle.test_accounting bench.rollout.receipts.test_replay
+python -u tests/server/shutdown/handover/model/check.py
 python -m unittest bench.rollout.first_request.test_history bench.rollout.first_request.test_replay
 python -u bench/rollout/first_request/model/check.py
 lean -DwarningAsError=true bench/rollout/receipts/model/Receipts.lean
@@ -189,6 +190,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
   python -u tests/server/simulation/listener.py --controls
+  dotnet run --project tests/server/shutdown/handover -c Release
+  python -u -m tests.server.shutdown.handover.process
   python -u -m tests.server.shutdown.slot_start.run Start
   python -u -m tests.server.shutdown.slot_start.run Live
   python -u -m tests.server.shutdown.slot_start.run Join

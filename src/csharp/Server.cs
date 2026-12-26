@@ -22,8 +22,40 @@ sealed partial class Wire
         stop.ThrowIfCancellationRequested();
     }
 
+    // #274, spec/ACTIVATION.md. Relinquish the listen queue before closing
+    // admission on accepted peers. The host can cut preparation short at
+    // any point. Both paths converge on the same single grace deadline.
+    internal static async Task<ShutdownResult> ListenWithHandover(ServerOptions settings,
+        Func<ServerApplication> createApplication, Socket listener, CancellationToken stopAccepting,
+        TimeSpan handoverTimeout, CancellationToken stopping)
+    {
+        if (handoverTimeout.TotalMilliseconds is < 1 or > int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(handoverTimeout));
+        if (stopping.IsCancellationRequested || stopAccepting.IsCancellationRequested)
+            return ShutdownResult.Drained;
+
+        using var expiry = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);
+        using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(stopping, expiry.Token);
+        using var accepting = CancellationTokenSource.CreateLinkedTokenSource(stopAccepting, shutdown.Token);
+        // Arm the timer before the accept cancellations run. Registration
+        // is last so a large pool of pending accepts cannot postpone arming.
+        await using var prepare = stopAccepting.Register(() =>
+        {
+            try { expiry.CancelAfter(handoverTimeout); }
+            catch
+            {
+                // A host clock can refuse to arm a timer. Begin ordinary
+                // stop rather than leaving admission open indefinitely.
+                expiry.Cancel();
+                throw;
+            }
+        });
+        return await ListenGracefully(settings, createApplication, shutdown.Token, listener, accepting.Token);
+    }
+
     internal static async Task<ShutdownResult> ListenGracefully(ServerOptions settings,
-        Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed = null)
+        Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed = null,
+        CancellationToken accepting = default)
     {
         if (stopping.IsCancellationRequested) return ShutdownResult.Drained;
         using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
@@ -40,7 +72,8 @@ sealed partial class Wire
             draining.Cancel();
             owner?.Stop();
         });
-        await RunSlots(listener, settings, createApplication, draining.Token, deadline.Token, draining.Token);
+        await RunSlots(listener, settings, createApplication,
+            accepting.CanBeCanceled ? accepting : draining.Token, deadline.Token, draining.Token);
         return deadline.IsCancellationRequested ? ShutdownResult.TimedOut : ShutdownResult.Drained;
     }
 
@@ -67,6 +100,9 @@ sealed partial class Wire
             if (!await ready.Task) return;
             while (!accepting.IsCancellationRequested)
             {
+                // Direct stop can reach the admission gate before the
+                // separate accept token. Do not rearm in that interval.
+                if (draining.IsCancellationRequested) return;
                 Socket accepted;
                 try { accepted = await listener.AcceptAsync(accepting); }
                 catch (Exception ex) when (accepting.IsCancellationRequested &&

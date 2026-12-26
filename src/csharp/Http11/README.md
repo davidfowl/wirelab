@@ -108,6 +108,37 @@ Keep the socket alive until the task returns. The server owns the accepted conne
 
 For [process replacement](../../../spec/ACTIVATION.md), the supervisor retains its own handle. On Linux set nonblocking mode before passing descriptors to children. Async accepts can change shared kernel flags. The [example child](../../../tests/library/activation/csharp/Program.cs) wraps its inherited descriptor in a `SafeSocketHandle` and disposes it after serving.
 
+### Give existing clients time before shutdown
+
+When a host manages the listen queue, it can ask this generation to
+give up pending accepts before it closes request admission. This is
+optional. The four-argument overload above still stops both together.
+
+```csharp
+using var prepare = new CancellationTokenSource();
+using var stop = new CancellationTokenSource();
+var serving = HttpServer.ListenGracefullyAsync(listener, options, Handle,
+    stopAccepting: prepare.Token,
+    handoverTimeout: TimeSpan.FromMilliseconds(25),
+    stopping: stop.Token);
+
+// On replacement, after staging the next generation
+prepare.Cancel();
+// Existing connections can still start requests until stop or expiry.
+// Call stop.Cancel() to begin ordinary shutdown sooner.
+ShutdownResult result = await serving;
+```
+
+The example interval is a host choice. It adds time before
+`ShutdownTimeout`. The host can signal `stop` alone to skip preparation.
+Either handler shape works. Keep the borrowed socket open until both
+generations finish. A racing accept may already belong to the old
+listener. Use a single owner if the generations must never overlap.
+
+The [handover contract](../../../spec/ACTIVATION.md#preparing-a-borrowed-c-listener)
+defines the boundaries. The [socket tests](../../../tests/server/shutdown/handover/)
+show what happens to the first GET and to a queued client.
+
 ## Counting how exchanges end
 
 Set `ServerOptions.Metrics` to count outcomes. The [counters](../ServerMetrics.cs) hold no request content and can be read while serving or shared between listeners.

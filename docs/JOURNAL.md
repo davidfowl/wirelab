@@ -4453,3 +4453,33 @@ records cannot show whether this happened in the original seven cases.
 [The next experiment](https://github.com/davidfowl/wirelab/issues/274)
 separates giving up the listen queue from closing request admission.
 Measure the extra preparation time as well as the requests it saves.
+
+## 410 · Can the replacement answer before the old server stops?
+
+[Two .NET processes](../tests/server/shutdown/handover/#does-this-work-across-processes)
+shared one listening socket. We held back the last blank line of a GET
+on A and queued another GET for B. After we asked A to stop accepting,
+B answered. Then we sent the blank line. A answered on the original
+connection and closed it. Both handler shapes passed. Stopping A
+directly instead closed the partial request without a handler call.
+
+The [library change](../spec/ACTIVATION.md#preparing-a-borrowed-c-listener)
+lets the host buy time for already accepted peers. It adds a preparation
+timer before ordinary grace. In a separate [paired experiment](../tests/server/shutdown/handover/#compare-immediate-stop-with-25-ms-of-preparation)
+under build load, that bought us 63 replies in 64 attempts compared with
+9 on immediate stop. The remaining client got no reply and no handler
+ran. In a quieter repeat the counts were 64 and 1. The [TLC trace](../tests/server/shutdown/handover/model/)
+still permits a lost GET when the scheduler delays admission.
+
+Review changed the implementation and the questions we asked. A clock
+that refused to arm preparation left a silent peer waiting. We now begin
+ordinary shutdown and report the exception. A new guard also stopped our
+deliberately late accept. We had to bypass both checks in the altered
+build to exercise the same failure. Finally, we waited for the server to
+close the first socket before the client closed its side. Reversing the
+order could have hidden a server waiting for the client.
+
+The [regular shutdown observer](https://github.com/davidfowl/wirelab/issues/277)
+missed a reader deadline under load and passed in isolation. We still
+need to separate expiry from observation and to measure both processes
+through real version changes and rollback.

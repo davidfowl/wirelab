@@ -32,6 +32,48 @@ The upload client in this schedule waits for the other response. A supervisor th
 
 [RFC 9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) governs persistence on one connection. [Section 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) governs teardown. Preserving an accept queue across a process change is an additional host policy. No HTTP rule returns an accepted socket to that queue. A successful accept can race a stop signal. The diagram excludes that race by occupying the only slot before the second client connects.
 
+## Preparing a borrowed C# listener
+
+[An accepted socket can lose its first GET](../bench/rollout/first_request/)
+even when the client finishes writing before the stop signal. The host
+can give that peer time to finish by separating two decisions. This is
+an opt-in deployment policy for buffered and streaming handlers on a
+borrowed TCP listener. The ordinary overload still stops both together.
+
+| Phase | New accepts on A | New heads on A's existing sockets | What ends this phase |
+| --- | --- | --- | --- |
+| Serving | Yes | Yes | Prepare or stop |
+| Preparing | Cancel pending accepts. An accept racing cancellation can still belong to A. | Yes, subject to all ordinary limits | Actual stop, delivery of the preparation timeout, or the last worker exiting |
+| Draining | No | No | All workers exit or the single grace deadline cancels active work |
+
+The host owns the queue. It can start B when it is willing to let A and
+B overlap. Cancelling `stopAccepting` requests cancellation and arms
+a timer. It does not acknowledge that all racing accepts have settled.
+A successful accept transfers the peer to one generation permanently.
+For an exclusive transfer, wait for A to finish before lending the
+socket to B. Budget both generations' resources during overlap.
+
+The interval is between 1 and 2,147,483,647 milliseconds inclusive.
+The listener can finish early when no peer remains. If either signal
+was already cancelled at entry, the listener returns drained without
+accepting. A host can skip or interrupt preparation with `stopping`.
+That signal and preparation expiry start ordinary shutdown at most
+once. Neither a repeated signal nor a late timer can restart grace.
+A pipelined request whose head has yet to pass admission at actual
+stop cannot run. The clock starts at the server callback, so timer
+and cancellation delivery delays still matter. A host clock that throws
+while arming preparation triggers ordinary shutdown and reports the error
+to the caller of cancellation. The ordinary shutdown machinery still
+needs a functioning grace timer. No timer can preempt synchronous handlers.
+
+[The model](../tests/server/shutdown/handover/model/) checks both
+ownership and admission. The [live schedules](../tests/server/shutdown/handover/)
+hold A's first head incomplete until B has served a queued GET.
+A finite preparation interval cannot promise delivery of every first GET.
+[Blood #275](https://github.com/davidfowl/wirelab/issues/275) and
+[native Rattle #276](https://github.com/davidfowl/wirelab/issues/276)
+still use a single stop signal.
+
 ## How does the host pass a socket?
 
 On Linux the supervisor binds and listens once, sets nonblocking mode and passes one duplicate to each child. Duplicates share the file status flags and the accept queue. Closing one descriptor leaves the others open. Changing the shared socket's state can affect all of them.
