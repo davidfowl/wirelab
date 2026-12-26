@@ -63,8 +63,10 @@ def measure(work, kind, size, cpus):
             pss = memory(server.pid, "smaps_rollup", "Pss")
             rss = memory(server.pid, "smaps_rollup", "Rss")
             send(client, "done")
+        # The extra sweep runs after recording both CPU and memory.
+        sample(server, WARM + MEASURE + PEERS)
         server.stdin.close()
-    return dict(requests=n, new_connections=dials, cpu_ns=used, wall_ns=wall,
+    return dict(requests=n, new_connections=dials, final_sweep=PEERS, cpu_ns=used, wall_ns=wall,
                 p50_us=p50, p99_us=p99, allocated=end-start, gen0=gen0-young,
                 gen2=gen2-full, pss_kib=pss, rss_kib=rss)
 

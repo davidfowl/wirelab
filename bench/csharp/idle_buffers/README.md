@@ -48,6 +48,10 @@ The two launches of the same binary differed by −62% to +340% for
 1 KiB. An isolated CPU run without forced collections and with steady
 traffic around the combined-write boundary is still needed.
 
+[The follow-up](capacity/) keeps the 256-byte first rent and grows
+on demand so the 1 KiB body can still use one write. It checks the
+exact fit and the next byte, then measures CPU without forced GC.
+
 ## What stays after close?
 
 On the current build the occupied heap fell from 19.39 to 2.22 MiB.
