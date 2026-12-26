@@ -6,7 +6,7 @@ Build the [three applications](../../examples/live). From the repository root on
 python -m bench.live --fill csharp blood rattle
 ```
 
-The driver launches a fresh loopback process for each run. The mixed run holds four event subscriptions, leaves one reader behind, interrupts a fifth subscription and keeps a raw echo connection open without consuming more output. A poller waits while a publisher on another socket sends binary data. A second poll must time out. For duplex the client withholds the next chunk until the entire previous piece comes back. A buffered echo cannot pass. Native Rattle reports duplex unsupported pending [#83](https://github.com/davidfowl/wirelab/issues/83).
+The driver launches a fresh loopback process for each run. The mixed run holds four event subscriptions, leaves one reader behind, interrupts a fifth subscription and keeps a raw echo connection open without consuming more output. A poller waits while a publisher on another socket sends binary data. A second poll must time out. For duplex the client withholds the next chunk until the entire previous piece comes back. A buffered echo cannot pass.
 
 The Upgrade client first checks raw bytes sent with the HTTP head and again after receiving 101. Then it stops reading, sends up to 16 MiB and records the first 100 ms wait for socket writability. The reported bytes include kernel buffers. A send wait alone cannot distinguish server backpressure from an unscheduled client or worker. The client disconnects before shutdown.
 
@@ -22,7 +22,7 @@ At [ef8d58e](https://github.com/davidfowl/wirelab/commit/ef8d58e) each of 36 sub
 | Blood | 68.09 | 2520 | 16.39 | 2496 | 162 / 192 |
 | Native Rattle | 50.91 | 1400 | 54.76 | 1388 | 172 / 147 |
 
-These are single observations under concurrent compiler load. The C# process includes JIT work and Rattle skips duplex. They cannot rank the hosts, bound memory growth or establish maximum sustainable concurrency. A second checkout repeated all six trials using the same executables. The driver bounds client waits but cannot time admission, prove the poll was already in its handler when POST ran, or infer the exact grace cutoff from process exit.
+These are single observations under concurrent compiler load. The C# process includes JIT work and Rattle skipped duplex, which it did not have at that commit ([#83](https://github.com/davidfowl/wirelab/issues/83)). They cannot rank the hosts, bound memory growth or establish maximum sustainable concurrency. A second checkout repeated all six trials using the same executables. The driver bounds client waits but cannot time admission, prove the poll was already in its handler when POST ran, or infer the exact grace cutoff from process exit.
 
 ## The failing case
 

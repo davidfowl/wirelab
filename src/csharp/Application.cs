@@ -252,7 +252,9 @@ sealed partial class Wire
         CancellationTokenSource lifetime)
     {
         // Keep the earlier absolute deadline through both directions and the
-        // last flush. The producer cannot buy a fresh upload budget.
+        // last flush. The producer cannot buy a fresh upload budget, and the
+        // rest of the upload earns no more time (#101).
+        bodyFrozen = true;
         long start = clock.GetTimestamp();
         bool writeFirst = options.WriteTimeout < BodyLimit - clock.GetElapsedTime(bodyStart, start);
         var deadline = writeFirst

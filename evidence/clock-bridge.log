@@ -1,7 +1,13 @@
 src/rattle/clock/src/lib.rt 8ec552445c192c63330d169afbb2b558bc9fe6a0df63248f4d965cc927bdab71
 verification/clock_contract.py 8fbfdcce103c303397d5b51dac332efea3526ab63bd115eb74fdd78b747a7d11
-lean/PhaseClock.lean 75c49ddd0a47d99bf4796326640e141c6f150f9d70597268e431161720fec2fc
+lean/PhaseClock.lean 10bd2cc50988d0bbfaa00aa03d639507d487f0b26a005ef8bf5109a6a9cabb70
 lean/ClockBridge.lean 89c63d80c6bb5f71f86a4e4ff0c84b148f848ea3b3f869e3aeca14c9d63d1142
+'PhaseClock.bodyMonotone' depends on axioms: [propext, Quot.sound]
+'PhaseClock.bodyBound' depends on axioms: [propext, Quot.sound]
+'PhaseClock.bodyTrickle' depends on axioms: [propext, Quot.sound]
+'PhaseClock.bodyPieces' depends on axioms: [propext, Quot.sound]
+'PhaseClock.bodySteady' depends on axioms: [propext, Quot.sound]
+'PhaseClock.bodyDefaults' does not depend on any axioms
 'PhaseClock.finishWrite_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
 'PhaseClock.lateCompletion' does not depend on any axioms
 'PhaseClock.absolute' depends on axioms: [propext, Quot.sound]
