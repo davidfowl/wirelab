@@ -28,6 +28,12 @@ class DecisionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             classify(r)
 
+    def test_socket_retired_before_post_check_sample(self):
+        r = archive()[2]
+        r["reads"]["2"]["eof"] = r["decision"]["end"] - 1
+        with self.assertRaisesRegex(ValueError, "unordered timestamps"):
+            classify(r)
+
     def test_terminal_state(self):
         r = archive()[1]
         r["decision"]["status"] = SUCCESS
@@ -82,3 +88,76 @@ class DecisionTests(unittest.TestCase):
             start.return_value.__enter__.return_value.wait.return_value = 0
             self.assertFalse(driver.run(None, HERE, {}, len(rows)))
         self.assertEqual(list(map(json.loads, out.getvalue().splitlines())), rows)
+
+
+class ThirdWriterTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = list(map(json.loads, (HERE / "third.jsonl").read_text().splitlines()))
+
+    def test_controls(self):
+        from .replay import allowed
+        self.assertEqual(allowed(), {"0000", "1100", "1111"})
+        self.assertEqual(controls(self.rows, third=True),
+                         {"none": 2, "third-before": 2, "third-after": 2, "last": 2, "check": 2})
+        earlier, later = self.rows[1:3]
+        self.assertEqual(earlier["verdict"], later["verdict"])
+        for row in (earlier, later):
+            self.assertEqual(row["third"]["status"], PENDING)
+            self.assertEqual(row["reads"]["3"]["bytes"], 16 * 1024 * 1024)
+        self.assertNotEqual(earlier["third"]["final"], later["third"]["final"])
+
+    def test_native_requires_third(self):
+        rows = list(map(json.loads, (HERE / "native-both.jsonl").read_text().splitlines()))
+        self.assertEqual(native(rows, 6, third=True), ["passed"] * 6)
+        del rows[-1]["third"]
+        with self.assertRaisesRegex(ValueError, "missing third decision"):
+            native(rows, 6, third=True)
+
+    def test_legacy_trace_cannot_supply_third_decision(self):
+        rows = list(map(json.loads, (HERE / "native.jsonl").read_text().splitlines()))
+        with self.assertRaisesRegex(ValueError, "missing third decision"):
+            native(rows, third=True)
+
+    def test_no_check_after_transport_failure(self):
+        row = self.rows[4]
+        self.assertEqual(row["writers"][2]["sent"], 0)
+        row["third"].update(checking=1, checked=2)
+        with self.assertRaisesRegex(ValueError, "joined rule"):
+            classify(row)
+
+    def test_incomplete_check(self):
+        row = self.rows[1]
+        row["third"]["checked"] = 0
+        with self.assertRaisesRegex(ValueError, "incomplete check"):
+            classify(row)
+
+    def test_cancellation_precedes_success(self):
+        row = self.rows[2]
+        row["third"]["cancelledAtCheck"] = 1
+        with self.assertRaisesRegex(ValueError, "observing cancellation"):
+            classify(row)
+
+    def test_failed_check_cannot_be_success(self):
+        row = self.rows[1]
+        row["writers"][2]["written"] = 1
+        row["third"]["final"] = SUCCESS
+        with self.assertRaisesRegex(ValueError, "joined rule"):
+            classify(row)
+
+    def test_shift_callback_before_second_sample(self):
+        row = self.rows[1]
+        row["third"]["start"] = row["decision"]["end"] - 1
+        with self.assertRaisesRegex(ValueError, "unordered timestamps"):
+            classify(row)
+
+    def test_eof_during_post_check_hold(self):
+        row = self.rows[2]
+        row["reads"]["3"]["eof"] = row["writers"][0]["printed"] - 1
+        with self.assertRaisesRegex(ValueError, "unordered timestamps"):
+            classify(row)
+
+    def test_second_return_before_both_samples(self):
+        row = self.rows[4]
+        row["third"]["end"] = row["writers"][1]["returning"] + 1
+        with self.assertRaisesRegex(ValueError, "unordered timestamps"):
+            classify(row)

@@ -2,9 +2,11 @@
 import argparse
 from collections import Counter
 import json
+import subprocess
+from functools import cache
 from pathlib import Path
 
-from .capture import HOLDS, FIELDS
+from .capture import HOLDS, THIRD, FIELDS
 from ..contended import TICK_MS
 from ..load_results import exact_reads
 from ..replay import BODY, MISMATCH, SECOND, check, ordered, require
@@ -15,29 +17,90 @@ from ..stop_results import failed
 PENDING, SUCCESS, CANCELLED = 1, 5, 6
 
 
+@cache
+def allowed():
+    # Third.exact proves this enumeration exhaustive for the joined trace.
+    result = subprocess.run(["lean", "-DwarningAsError=true", "--run", str(Path(__file__).with_name("Third.lean"))],
+                            text=True, capture_output=True, timeout=60, check=True)
+    return frozenset(result.stdout.splitlines())
+
+
+def bit(n):
+    return type(n) is int and n in (0, 1)
+
+
+def decision(row, key, d, both):
+    writer = row["writers"][int(key) - 1]
+    fields = set(FIELDS)
+    if both:
+        fields.add("cancelledAtCheck")
+    require(d.keys() == fields and all(type(x) is int for x in d.values()), "decision fields")
+    require(d["final"] in (SUCCESS, CANCELLED) and d["status"] in (PENDING, d["final"]),
+            "task changed terminal result")
+    flags = (writer["sent"], writer["written"], writer["cancelled"], d["passed"], d.get("cancelledAtCheck", 0))
+    require(all(map(bit, flags)), "non-bit observation")
+    reached = int(d["checking"] > 0)
+    require((d["checking"] == d["checked"] == 0) or (reached and d["checked"] >= d["checking"]),
+            "incomplete check timestamps")
+    bits = (writer["sent"], reached, d["passed"], writer["written"])
+    if key == "3":
+        require("".join(map(str, bits)) in allowed(), "third writer violates joined rule")
+        require(d["receipt"] == d["released"] == d["acknowledged"] == 0, "unexpected third lease")
+    require(d["passed"] == writer["written"] == int(d["final"] == SUCCESS), "result disagrees with check")
+    if writer["sent"]:
+        ordered(writer["returning"], d["checking"], d["checked"], writer["observed"])
+        ordered(d["checked"], row["reads"][key]["eof"])
+        if both:
+            require(writer["cancelled"] <= d["cancelledAtCheck"], "token became uncancelled")
+        if writer["cancelled"] or d.get("cancelledAtCheck"):
+            require(not d["passed"], "passed after observing cancellation")
+    else:
+        require(reached == d["passed"] == d.get("cancelledAtCheck", 0) == 0, "check after failed transport")
+    if d["status"] == PENDING:
+        ordered(d["start"], writer["observed"])
+    else:
+        ordered(d["checked"] or writer["returning"], d["end"])
+
+
+def third_control(row, outcome):
+    mode, d = row["hold"], row["third"]
+    first, second, third = row["writers"]
+    require(outcome == "order 3" and row["lines"][2][0] == "interrupted 1"
+            and row["reads"]["3"]["bytes"] == BODY and third["sent"] == 1, "wrong third control")
+    ordered(second["printing"], third["transport"], d["start"])
+    ordered(first["printed"], third["printing"])
+    if mode == "last":
+        require(d["status"] == SUCCESS, "expected early completion")
+        ordered(third["observed"], d["start"])
+    else:
+        require(d["status"] == PENDING, "expected pending third task")
+        ordered(d["end"], third["observed"])
+        ordered(first["printed"], third["observed"])
+        if mode == "third-before":
+            ordered(max(first["printed"], d["end"]), d["checking"])
+            require(d["cancelledAtCheck"] and d["final"] == CANCELLED, "expected cancelled check")
+        else:
+            ordered(d["checked"], d["start"])
+            # The post-check pause still owns the buffer. The worker
+            # cannot retire the socket until both waits have finished.
+            ordered(max(first["printed"], d["end"]), row["reads"]["3"]["eof"])
+            require(d["final"] == SUCCESS, "expected third post-check success")
+
+
 def classify(row):
     mode, clock, d = row["hold"], row["clock"], row["decision"]
-    require(mode in HOLDS and clock["frequency"] == SECOND, "unsupported trial")
-    require(d.keys() == set(FIELDS) and all(type(x) is int for x in d.values()), "decision fields")
+    require(mode in HOLDS + THIRD and clock["frequency"] == SECOND, "unsupported trial")
     require(len(row["lines"]) >= 5 and row["lines"][4][0] == "stopped TimedOut 0", "missing stop")
     stop = row["lines"][4][1]
     a, b, c = row["writers"]
     ordered(row["start"], clock["arm"], clock["armed"], *(t for _, t in row["lines"]))
     ordered(clock["arm"] + SECOND - TICK_MS * 1_000_000, clock["callback"], d["start"], d["end"], stop)
-    require(d["final"] in (SUCCESS, CANCELLED) and d["status"] in (PENDING, d["final"]),
-            "task changed terminal result")
-    require(d["passed"] == b["written"] == int(d["final"] == SUCCESS), "result disagrees with check")
-    if b["sent"]:
-        ordered(b["returning"], d["checking"], d["checked"], b["observed"])
-        ordered(d["checked"], row["reads"]["2"]["eof"])
-        if b["cancelled"]:
-            require(not d["passed"], "passed after observing cancellation")
-    else:
-        require(d["checking"] == d["checked"] == d["passed"] == 0, "check after failed transport")
-    if d["status"] == PENDING:
-        ordered(d["start"], b["observed"])
-    else:
-        ordered(d["checked"] or b["returning"], d["end"])
+    both = "third" in row
+    decision(row, "2", d, both)
+    if both:
+        third = row["third"]
+        ordered(d["end"], third["start"], third["end"], stop)
+        decision(row, "3", third, True)
 
     if mode == "lease":
         # EOF and the mismatch have both been observed before the
@@ -58,6 +121,11 @@ def classify(row):
     if mode == "none":
         return outcome
 
+    if mode in ("third-before", "third-after", "last"):
+        require(both, "missing third decision")
+        third_control(row, outcome)
+        return mode
+
     # These controls intentionally fail the portable schedule. They are
     # witnesses only if the same full reply and first line were observed.
     require(error == MISMATCH and outcome == "order 2" and set(row["reads"]) == {"2"}
@@ -71,32 +139,41 @@ def classify(row):
         require(d["status"] == PENDING, "task not pending at sample")
         ordered(d["end"], b["observed"])
         if mode == "check":
-            ordered(d["end"], d["checking"])
+            # Decision.Sampled is signalled after the last task sample.
+            ordered(row.get("third", d)["end"], b["returning"], d["checking"])
             require(b["cancelled"] == 1 and d["final"] == CANCELLED, "expected check failure")
         else:
             ordered(d["checked"], d["start"])
+            if mode == "commit":
+                sample_end = row.get("third", d)["end"]
+                ordered(sample_end, min(b["observed"], row["reads"]["2"]["eof"]))
             require(d["final"] == SUCCESS, "expected post-check success")
     return mode
 
 
-def controls(rows):
-    require(len(rows) > 0 and len(rows) % len(HOLDS) == 0, "incomplete controls")
+def controls(rows, *, third=False):
+    modes = THIRD if third else HOLDS
+    require(len(rows) > 0 and len(rows) % len(modes) == 0, "incomplete controls")
     previous = 0
     for i, row in enumerate(rows):
-        block, pos = divmod(i, len(HOLDS))
-        mode = (HOLDS if block % 2 == 0 else HOLDS[::-1])[pos]
+        block, pos = divmod(i, len(modes))
+        mode = (modes if block % 2 == 0 else modes[::-1])[pos]
+        if third:
+            require("third" in row, "missing third decision")
         require(row["hold"] == mode and row["start"] > previous, "wrong trial order")
         require(classify(row) == ("passed" if mode == "none" else mode), "unexpected control outcome")
         previous = row["lines"][-1][1]
     return Counter(r["hold"] for r in rows)
 
 
-def native(rows, stops=4):
+def native(rows, stops=4, *, third=False):
     """Replay compiler overlap independently from the portable verdict."""
     require(len(rows) == stops > 0, "incomplete native series")
     last = None
     outcomes = []
     for row in rows:
+        if third:
+            require("third" in row, "missing third decision")
         require(row["hold"] == "none", "control in unforced run")
         outcome = classify(row)
         outcomes.append(outcome)
@@ -142,6 +219,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path, nargs="?", default=Path(__file__).with_name("controls.jsonl"))
     parser.add_argument("--native", type=int, metavar="STOPS")
+    parser.add_argument("--third", action="store_true", help="require both writer decisions")
     args = parser.parse_args()
     rows = list(map(json.loads, args.path.read_text().splitlines()))
-    print(dict(controls(rows)) if args.native is None else native(rows, args.native))
+    print(dict(controls(rows, third=args.third)) if args.native is None else native(rows, args.native, third=args.third))
