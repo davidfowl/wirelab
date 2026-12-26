@@ -66,3 +66,19 @@ class DecisionTests(unittest.TestCase):
         stamp["after"]["blood"] = stamp["before"]["blood"]
         with self.assertRaisesRegex(ValueError, "compiler progress"):
             native(rows)
+
+    def test_failed_stop_survives_successful_builds(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        from . import native as driver
+
+        rows = list(map(json.loads, (HERE / "native.jsonl").read_text().splitlines()))
+        out = StringIO()
+        with (patch.object(driver, "theorem", return_value=(["rattle"], {})),
+              patch.object(driver.subprocess, "Popen") as start,
+              patch.object(driver.build_load, "measure", side_effect=rows),
+              redirect_stdout(out)):
+            start.return_value.__enter__.return_value.wait.return_value = 0
+            self.assertFalse(driver.run(None, HERE, {}, len(rows)))
+        self.assertEqual(list(map(json.loads, out.getvalue().splitlines())), rows)
