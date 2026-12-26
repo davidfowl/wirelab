@@ -2704,7 +2704,7 @@ At cb28542, busy115_review independently replayed both saved failures and found 
 
 ## 255 · What do the three disagree on?
 
-Every parser test so far was a case someone thought of. The [differential fuzzer](../tests/fuzz/README.md) sends generated and damaged requests to all three servers and compares the replies, with h11 and llhttp as outside opinions. Its first disagreement came in under a second: C# explained a 505 and the other two did not. The outside opinions found the larger thing. All three servers took `Transfer-Encoding: chunked,` and an extra empty `Transfer-Encoding:` line, because the RFC lets a recipient skip empty list elements. Go, nginx and h11 do not, and that spelling is a known disguise for smuggling.
+Every parser test so far was a case someone thought of. The [differential fuzzer](../tests/fuzz/README.md) sends generated and damaged requests to all three servers and compares the replies. Its first disagreement came in under a second: C# explained a 505 and the other two did not. The larger thing was common to all three. They took `Transfer-Encoding: chunked,` and an extra empty `Transfer-Encoding:` line, because the RFC lets a recipient skip empty list elements. That spelling can disguise a coding, so it is refused now.
 
 The owner then settled a question we had carried for a while: we have no old clients to keep working. Kestrel, Go and nginx each keep a lenient path only for compatibility, and we do not need one. So a request may carry one `Transfer-Encoding` line, and no chunk extension at all, which is Kestrel's default since its smuggling fix. That fix also gave the two ASP.NET Core records their rule: the 19 inputs of Kestrel's own tests are now rows in our [public CVE test](../tests/library/cve_public.py). The tie between the second record and its rule is our reading of the source, and the test says so.
 
@@ -3673,3 +3673,47 @@ four controlled trials. Keep the shipping policy unchanged.
 The saved busy traces also caught a limitation of the replay. Checking
 just the final pause left no time for 38 earlier sleeps in a changed
 record. Replay now checks that lower bound. The original losses remain.
+
+## 340 · A canceled write can still own its buffer
+
+In [#215](https://github.com/davidfowl/wirelab/issues/215) the [same client](../tests/server/duplex_progress/) waited for the first response byte, uploaded 8 MiB, then finished reading the 8 MiB reply. Blood and .NET passed. Reading first stalled before the first response chunk. Writing first stalled during the upload. [TLC](../tests/server/duplex_progress/model/) also showed why a larger socket queue can hide the second stall.
+
+When the client ended its upload early and stopped reading, the original .NET producer waited for its write. The new overload lets the producer cancel that write independently. [Holding the transport](../tests/server/duplex_progress/Lease.cs) across cancellation showed why we must still wait for completion before releasing the buffer. Both listeners passed the early end, blocked output and graceful stop schedules. Native Rattle remains open in [#175](https://github.com/davidfowl/wirelab/issues/175).
+
+Two controls changed the design. Passing the linked token to the deadline check turned a timeout into an application failure at the exact boundary. Keeping the clock's original token passed six [timing cases](../tests/server/duplex_progress/WriteClock.cs). Adding cancellation increased the original API's suspended writes from 168 to 216 managed bytes each. Pooling the outer operation brought the [same-thread measurement](../tests/server/duplex_progress/allocations/) to zero after warmup. The result excludes linked token allocation and cross-thread completion.
+
+The [busy-client test](../tests/library/idle_slots.py) still fails intermittently on the buffered C# example. The broad run failed twice, with 150.76 and 63.54 ms from reply to attempted send. In an initial comparison both baseline launches passed and both revised launches failed. In 16 further balanced launches the baseline failed 2 of 8 and the revision failed 3 of 8. This path uses a buffered GET. Neither the timing nor this sample establishes causality or performance parity. Keep [#4](https://github.com/davidfowl/wirelab/issues/4) open.
+
+## 341 · Which buffer did the server return?
+
+In [#216](https://github.com/davidfowl/wirelab/issues/216) eight connections exhausted a 4,100-byte request budget. An extra payload byte per generated response crossed a pool boundary. The eight arrays together grew from 512 KiB to 1 MiB. Once all eight writes settled, four canceled producers could still read their uploads. The server kept 2,050 request bytes reserved until those producers finished. All credit then returned.
+
+The [experiment](../bench/csharp/joint_leases/) reproduced the same 56 snapshots after the writer changed in #215. Of 112 admission attempts, 80 got an exact echo and 32 got a refusal before 100 Continue. Three altered builds exposed independent budgets, early refunds and early array returns.
+
+[Lean](../bench/csharp/joint_leases/Joint.lean) checked the aggregate balances. It also showed that two different writes can release the same number of bytes and yield identical counters. The live observer checks the stream and array identities. Total process memory remains outside this experiment.
+
+## 342 · Run the mixed workload overnight
+
+[#221](https://github.com/davidfowl/wirelab/issues/221) schedules [the existing soak](../bench/soak/) daily at 03:17 UTC. Blood and .NET get separate jobs. Each keeps the same 20 periods of 30 seconds and recovery limits. A missed limit fails its job. Completed periods are flushed as they arrive so an interrupted run can still leave useful evidence.
+
+Both adapters built locally. Six offline checks exercised the reporting path, including a simulated miss and an interruption. The first hosted run remains unverified. Shared loopback results cannot separate generator scheduling from server progress. Native Rattle still needs an adapter and [#9](https://github.com/davidfowl/wirelab/issues/9) remains open.
+
+## 343 · What should a URL that is too long get?
+
+The [RFC audit](../evidence/RFC9112.md) listed two rules we did not follow. A target too long to parse gets 414, and a method too long gets 501. All three servers sent 400 for both, which tells the client nothing. They now follow the RFC, and a line that was already malformed before the limit still gets 400.
+
+Our first version was wrong at exactly one byte over the limit. There the cut falls inside `HTTP/1.1`, and the line looked malformed. The [test](../tests/library/framing_edges.py) walks the limit across the version one byte at a time, and it caught that.
+
+## 344 · What do we refuse on purpose?
+
+Servers usually keep accepting odd input so that old clients go on working. We have no old clients, so where the RFC allows a lenient and a strict reading we take the strict one. Until now that choice was spread over many rows and issues. [One page](../spec/NOT-SUPPORTED.md) now lists what we do not support, the published CVEs that show why the feature is risky, and the test that holds each refusal. It also says what the list does not claim: refusing a feature removes code, and that is not a proof about the code that is left.
+
+The [differential fuzzer](../tests/fuzz/README.md) now compares our three servers only with each other. A mistake that all three share is left to the RFC and CVE tests, which hold them to an outside standard.
+
+## 345 · How much of the client's wait came before retirement?
+
+Linux charged a busy client 22.244 ms of runnable wait while it returned to Python. The server was already choosing a connection to retire. If all the recorded wait fell inside our clock readings, at most 0.516 ms of it came before selection. In an earlier run another client had at least 22.392 ms before selection. The same counter can tell two very different stories.
+
+[The experiment](../tests/server/admission/client_runqueue/) keeps both outcomes and a third case where two candidate events made the order ambiguous. Lean checks every possible selection time between the worker's readings. Moving the calculated lower bound by one nanosecond failed even with both endpoint checks unchanged. A reviewer also moved a recorded attempt so late that the remaining sleeps could never fit. Replay now rejects that change.
+
+All 16 waiters in the new run received replies. Three whole GETs failed and another 38 went unattempted. Every split GET completed. Sending the first byte before sleeping changes the workload. [Busy progress](https://github.com/davidfowl/wirelab/issues/4) remains open.
