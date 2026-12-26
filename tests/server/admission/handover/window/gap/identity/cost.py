@@ -1,6 +1,7 @@
 """Run equal numbers of checked GETs on the two ordinary Blood builds."""
 import argparse
 import asyncio
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
@@ -16,21 +17,38 @@ CLIENTS, COUNT, LIMIT = 16, 320, 60
 ORDER = ((1, "current"), (1, "gap"), (2, "gap"), (2, "current"))
 
 
-def verdict(row):
-    if len(row["done"]) != CLIENTS or min(row["done"]) != COUNT or max(row["done"]) != COUNT:
+def verdict(row, *, count=COUNT, limit=LIMIT):
+    if len(row["done"]) != CLIENTS or min(row["done"]) != count or max(row["done"]) != count:
         return "incomplete client"
-    if row["elapsed_ns"] >= LIMIT * 10**9:
+    if row["elapsed_ns"] >= limit * 10**9:
         return "over time"
     return violation("crowded", row)
 
 
-def run(binary, seed):
-    with listener(str(binary)) as (server, port):
+@contextmanager
+def placed(binary, server_cpu):
+    if server_cpu is None:
+        with listener(str(binary)) as pair:
+            yield pair
+        return
+    # Pin before spawning so every native worker inherits the same CPU.
+    client = os.sched_getaffinity(0)
+    try:
+        os.sched_setaffinity(0, {server_cpu})
+        with listener(str(binary)) as pair:
+            os.sched_setaffinity(0, client)
+            yield pair
+    finally:
+        os.sched_setaffinity(0, client)
+
+
+def run(binary, seed, *, count=COUNT, limit=LIMIT, server_cpu=None):
+    with placed(binary, server_cpu) as (server, port):
         pid = server.pid
         clock = process_clock(pid)
         before = memory(pid, "smaps_rollup", "Rss")
         start, cpu, host = monotonic_ns(), clock(), process_time_ns()
-        tally = asyncio.run(drive(port, CLIENTS, LIMIT, .05, seed, 1, limit=COUNT))
+        tally = asyncio.run(drive(port, CLIENTS, limit, .05, seed, 1, limit=count))
         row = dict(server_ns=clock() - cpu, client_ns=process_time_ns() - host,
                    elapsed_ns=monotonic_ns() - start, before_kib=before,
                    after_kib=memory(pid, "smaps_rollup", "Rss"), peak_kib=memory(pid, "status", "VmHWM"))
@@ -39,7 +57,7 @@ def run(binary, seed):
     row["shortest_ms"] = min(tally["served"], default=None)
     for k in ("admission", "reply"):
         row[k] = dict(count=len(tally[k]), p99_ms=percentile(tally[k], .99), max_ms=percentile(tally[k], 1))
-    return dict(row, error=verdict(row))
+    return dict(row, error=verdict(row, count=count, limit=limit))
 
 
 def main():
