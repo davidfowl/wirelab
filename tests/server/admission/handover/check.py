@@ -1,6 +1,6 @@
 """Check how a full listener ends connections, and that altered builds fail.
 
-    python -m tests.server.admission.handover.check csharp blood
+    python -m tests.server.admission.handover.check csharp blood rattle
     python -m tests.server.admission.handover.check blood --controls
 
 The scripted listener in tests/server/simulation covers the C# rules in an
@@ -20,10 +20,13 @@ ROOT = Path(__file__).resolve().parents[4]
 PROGRAMS = {
     "csharp": "examples/csharp/bin/Release/net11.0/Example.dll",
     "blood": "examples/blood/hello",
+    "rattle": "src/rattle/bazel-bin/hello",
 }
 IDLE, APP = "src/blood/idle.blood", "src/blood/application.blood"
+PHASE, SESSION = "src/rattle/src/phase.rs", "src/rattle/src/lib.rs"
 SILENT, EARLY = "a silent close", "a close before 100 ms of service"
 NOBODY, CUT = "a close with nobody waiting", "a close ahead of a pipelined request"
+ORDER = "a newer client served before a held one"
 CONTROLS = {
     "blood": {
         "close without saying so": (APP, "let encoded = encode_response(mut tx, mut tail, output, req.head_only, req.close,",
@@ -33,6 +36,22 @@ CONTROLS = {
         "do not look for a waiting client": (IDLE, "claim_live(held, now) || !has_queued_peer(listener)", "claim_live(held, now)", NOBODY),
         "ignore a request in the buffer": (IDLE, "if rx.len() != 0 || !is_full(listener)", "if !is_full(listener)", CUT),
     },
+    "rattle": {
+        "close without saying so": (SESSION, "let Some(envelope) = response.envelope(close, head_only,", "let Some(envelope) = response.envelope(close && index == 99, head_only,", SILENT),
+        "never announce": (SESSION, "slot.hand_over(shutdown::queued, silent)", "{ let _ = (slot, silent); false }", SILENT),
+        "announce to newcomers": (PHASE, "if now.saturating_sub(self.began) < IDLE_MILLIS * 1_000_000 { return false; }", "", EARLY),
+        "do not look for a waiting client": (PHASE, "if !waiting || !silent()", "if !silent()", NOBODY),
+        "ignore a request in the buffer": (SESSION, "reader.buffer().is_empty() && matches!", "matches!", CUT),
+        "let newer clients overtake": (PHASE, "if self.holding.load(ORDER) == 0 && self.take()", "if self.take()", ORDER),
+    },
+}
+RUSTC = ["rustc", "--edition=2024", "-A", "warnings"]
+BUILDS = {
+    "blood": [["blood", "build", "-o", "hello"]],
+    "rattle": [["mkdir", "bazel-bin"],
+               [*RUSTC, "-O", "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs", "-o", "libhttp11.rlib"],
+               [*RUSTC, "-O", "--extern", "http11=libhttp11.rlib", "examples/hello.rs", "-o", "bazel-bin/hello"],
+               [*RUSTC, "--test", "--crate-name", "http11", "src/lib.rs", "-o", "bazel-bin/tests"]],
 }
 
 
@@ -60,16 +79,24 @@ def controls(name):
     for change, (file, old, new, expected) in CONTROLS[name].items():
         with TemporaryDirectory() as folder:
             work = Path(folder)
-            for part in (f"src/{name}", f"examples/{name}"):
+            parts = [f"src/{name}/src", f"src/{name}/examples"] if name == "rattle" else [f"src/{name}", f"examples/{name}"]
+            for part in parts:
                 shutil.copytree(ROOT / part, work / part, ignore=shutil.ignore_patterns(".blood", "hello"))
             (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "examples/blood"] }\n')
             source = (work / file).read_text()
             if source.count(old) != 1:
                 raise ValueError(f"cannot locate {old!r}")
             (work / file).write_text(source.replace(old, new))
-            subprocess.run(["blood", "build", "-o", "hello"], cwd=work / f"examples/{name}",
-                           check=True, stdout=subprocess.DEVNULL, timeout=180)
-            seen = fault(str(work / PROGRAMS[name]), SLOTS[name])
+            folder = work / ("src/rattle" if name == "rattle" else f"examples/{name}")
+            for step in BUILDS[name]:
+                subprocess.run(step, cwd=folder, check=True, stdout=subprocess.DEVNULL, timeout=180)
+            if expected == ORDER:
+                # Only a unit test can put two held clients in a known order.
+                done = subprocess.run([folder / "bazel-bin/tests", "held_clients_get_slots_in_order"],
+                                      capture_output=True, text=True, timeout=60)
+                seen = ORDER if done.returncode and "FAILED" in done.stdout else None
+            else:
+                seen = fault(str(work / PROGRAMS[name]), SLOTS[name])
             if seen != expected:
                 raise AssertionError(f"{name}: {change}: saw {seen}, expected {expected}")
             print(f"{name}: caught {change}: {seen}", flush=True)

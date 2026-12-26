@@ -19,6 +19,11 @@ pub const BODY_RATE_BYTES: u64 = 64 * 1024;
 // How long a connection must wait for its next request before a full
 // listener may close it for a waiting client. See spec/CONNECTIONS.md.
 pub const IDLE_MILLIS: u64 = 100;
+// While last replies make room, a connection must have waited this long instead.
+const QUIET_MILLIS: u64 = 1000;
+// A held client gives finished replies this long to make room before it
+// takes the slot of a silent connection.
+const GRACE_MILLIS: u64 = 50;
 
 // #131. Bound the first blocking receive to avoid a long socket timer.
 // This is a wait strategy, independent of the configured header deadline.
@@ -241,8 +246,9 @@ const GIVEN_UP: u64 = u64::MAX;
 /// Every worker accepts for itself, and there is one more worker than slots.
 /// A worker that accepts a client while every slot is taken holds it, closes
 /// the connection that has waited longest for its next request, and serves
-/// the client once a slot is free. Only one worker can be holding a client,
-/// so two connections never close for the same one.
+/// the client once a slot is free. Held clients get slots in the order they
+/// arrived, and only the first one looks for a connection to close, so two
+/// connections never close for the same one.
 ///
 /// The extra worker stays out of accept until the listener is full and a
 /// connection has been idle long enough to close. A worker waiting in accept
@@ -252,17 +258,41 @@ pub(super) struct Door {
     opened: Instant,
     limit: usize,
     taken: AtomicU64,
-    // Set while a worker holds a client without a slot.
+    // How many workers hold a client without a slot.
     holding: AtomicU64,
     // When each worker began waiting for a request, or BUSY or GIVEN_UP.
     since: Vec<AtomicU64>,
-    turn: Mutex<()>,
+    // Who is making room with a last reply, when that last happened, and
+    // the last millisecond in which a reply looked for a waiting client.
+    claim: AtomicU64,
+    moved: AtomicU64,
+    probed: AtomicU64,
+    // The next number to give a held client, and the number to serve first.
+    turn: Mutex<(u64, u64)>,
     changed: Condvar,
 }
 
 pub struct Slot<'a> {
     door: &'a Door,
     index: usize,
+    queue: &'a TcpListener,
+    began: u64,
+}
+
+// One word holds the claim, so nobody can see a new owner with an old time.
+// Milliseconds go above the worker's number plus one. Zero is free.
+fn claim_word(now: u64, index: usize) -> u64 { now / 1_000_000 * 65536 + index as u64 + 1 }
+
+fn claimed_by(held: u64, index: usize) -> bool { held % 65536 == index as u64 + 1 }
+
+// A peer that never reads its last reply cannot hold the claim for longer.
+fn claim_live(held: u64, now: u64) -> bool {
+    held != 0 && now / 1_000_000 < held / 65536 + IDLE_MILLIS
+}
+
+// How long a silent connection keeps its slot while a client waits.
+fn patience(moved: u64, now: u64) -> u64 {
+    if moved != 0 && now < moved.saturating_add(IDLE_MILLIS * 1_000_000) { QUIET_MILLIS } else { IDLE_MILLIS }
 }
 
 impl Slot<'_> {
@@ -280,6 +310,28 @@ impl Slot<'_> {
             let _ = mark.compare_exchange(seen, BUSY, ORDER, ORDER);
         }
     }
+
+    /// RFC 9112 §9.6. A reply can say that it is the last one, which an idle
+    /// close cannot. Ask with a whole request read and its reply not yet
+    /// sent. Each connection gets an interval of service first. A listener
+    /// with room or without a queue keeps them all (#264, #268). `queued`
+    /// looks for a client in the accept queue. `silent` tells whether this
+    /// peer has yet to send its next request.
+    pub(super) fn hand_over(&self, queued: impl FnOnce(&TcpListener) -> bool, silent: impl FnOnce() -> bool) -> bool {
+        let door = self.door;
+        if door.taken.load(ORDER) < door.limit as u64 { return false; }
+        let now = door.now();
+        if now.saturating_sub(self.began) < IDLE_MILLIS * 1_000_000 { return false; }
+        // At most one worker looks at the listener in each millisecond.
+        if door.probed.swap(now / 1_000_000, ORDER) == now / 1_000_000 { return false; }
+        let held = door.claim.load(ORDER);
+        if claim_live(held, now) { return false; }
+        let waiting = door.holding.load(ORDER) != 0 || queued(self.queue);
+        if !waiting || !silent() { return false; }
+        if door.claim.compare_exchange(held, claim_word(now, self.index), ORDER, ORDER).is_err() { return false; }
+        door.moved.store(now, ORDER);
+        true
+    }
 }
 
 impl Door {
@@ -288,11 +340,14 @@ impl Door {
         for _ in 0..slots + 1 { since.push(AtomicU64::new(BUSY)); }
         Self {
             opened: Instant::now(), limit: slots, taken: AtomicU64::new(0), holding: AtomicU64::new(0),
-            since, turn: Mutex::new(()), changed: Condvar::new(),
+            since, claim: AtomicU64::new(0), moved: AtomicU64::new(0), probed: AtomicU64::new(u64::MAX),
+            turn: Mutex::new((0, 0)), changed: Condvar::new(),
         }
     }
 
-    pub(super) fn slot(&self, index: usize) -> Slot<'_> { Slot { door: self, index } }
+    pub(super) fn slot<'a>(&'a self, index: usize, queue: &'a TcpListener) -> Slot<'a> {
+        Slot { door: self, index, queue, began: self.now() }
+    }
 
     fn now(&self) -> u64 {
         // Never BUSY or GIVEN_UP.
@@ -337,16 +392,24 @@ impl Door {
     /// lock the worker holds to call `clear`, so it cannot reach a newer
     /// connection.
     pub(super) fn enter(&self, kick: &impl Fn(usize, &dyn Fn() -> bool), stopped: &impl Fn() -> bool) -> bool {
-        if self.take() { return true; }
+        // A worker that just gave up a slot can accept a newer client
+        // before the holder wakes. It must not take the slot back.
+        if self.holding.load(ORDER) == 0 && self.take() { return true; }
         let mut turn = self.turn.lock().unwrap();
-        self.holding.store(1, ORDER);
+        let mine = turn.0;
+        turn.0 += 1;
+        self.holding.fetch_add(1, ORDER);
+        let held = self.now();
         let entered = loop {
-            if self.take() { break true; }
+            let first = turn.1 == mine;
+            if first && self.take() { break true; }
+            // Every other holder is stopping too, so nobody waits for us.
             if stopped() { break false; }
-            let pause = self.make_room(kick);
+            let pause = if first { self.make_room(held, kick) } else { Duration::from_millis(IDLE_MILLIS) };
             turn = self.changed.wait_timeout(turn, pause).unwrap().0;
         };
-        self.holding.store(0, ORDER);
+        if entered { turn.1 += 1; }
+        if self.holding.fetch_sub(1, ORDER) > 1 { self.changed.notify_all(); }
         entered
     }
 
@@ -356,8 +419,14 @@ impl Door {
     }
 
     /// Give the slot back, after `clear`.
-    pub(super) fn leave(&self) {
+    pub(super) fn leave(&self, index: usize) {
         self.taken.fetch_sub(1, ORDER);
+        // The vacancy is visible, so the next claim needs another waiter.
+        let held = self.claim.load(ORDER);
+        if claimed_by(held, index) {
+            self.moved.store(self.now(), ORDER);
+            let _ = self.claim.compare_exchange(held, 0, ORDER, ORDER);
+        }
         if self.holding.load(ORDER) != 0 { self.wake(); }
     }
 
@@ -367,8 +436,14 @@ impl Door {
     }
 
     // Returns how long to wait before looking again.
-    fn make_room(&self, kick: &impl Fn(usize, &dyn Fn() -> bool)) -> Duration {
+    fn make_room(&self, held: u64, kick: &impl Fn(usize, &dyn Fn() -> bool)) -> Duration {
         let idle = Duration::from_millis(IDLE_MILLIS);
+        let now = self.now();
+        // A reply is already making room for this client.
+        if claim_live(self.claim.load(ORDER), now) { return idle; }
+        let grace = (held + GRACE_MILLIS * 1_000_000).saturating_sub(now);
+        if grace != 0 { return Duration::from_nanos(grace); }
+        let need = Duration::from_millis(patience(self.moved.load(ORDER), now));
         let mut longest: Option<(usize, u64)> = None;
         for (index, mark) in self.since.iter().enumerate() {
             let since = mark.load(ORDER);
@@ -380,7 +455,7 @@ impl Door {
         }
         let Some((index, since)) = longest else { return idle; };
         let waited = Duration::from_nanos(self.now().saturating_sub(since));
-        if waited < idle { return idle - waited; }
+        if waited < need { return idle.min(need - waited); }
         kick(index, &|| self.since[index].compare_exchange(since, GIVEN_UP, ORDER, ORDER).is_ok());
         // If its request arrived first the mark has changed. Look again soon.
         if self.since[index].load(ORDER) == GIVEN_UP { idle } else { Duration::from_nanos(1) }
@@ -471,14 +546,14 @@ pub fn serve(
                 // Without the second descriptor the connection is still
                 // served. It cannot be closed early for another client.
                 peers.lock().unwrap()[index] = socket.try_clone().ok();
-                let _ = handler(socket, &door.slot(index));
+                let _ = handler(socket, &door.slot(index, listener));
                 {
                     let mut peers = peers.lock().unwrap();
                     peers[index] = None;
                     door.clear(index);
                 }
                 drop(lease);
-                door.leave();
+                door.leave(index);
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => std::thread::sleep(retry_delay),
@@ -539,6 +614,47 @@ fn worker_startup_is_atomic() {
     assert_eq!(calls.load(Ordering::Relaxed), 0);
     start_workers(2, || Ok(std::thread::Builder::new()), |_| run(), run).unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), 3);
+}
+
+#[cfg(test)]
+#[test]
+fn a_claim_belongs_to_one_worker_and_lapses() {
+    let ms = 1_000_000;
+    let word = claim_word(5000 * ms + 999_999, 16_384);
+    assert!(claimed_by(word, 16_384) && !claimed_by(word, 16_383) && !claimed_by(0, 0));
+    assert!(claim_live(word, 5000 * ms) && claim_live(word, 5100 * ms - 1));
+    assert!(!claim_live(word, 5100 * ms) && !claim_live(0, 5000 * ms));
+    // The first worker's claim must differ from a free one.
+    assert!(claimed_by(claim_word(0, 0), 0));
+    assert_eq!(patience(0, 50 * ms), IDLE_MILLIS);
+    assert_eq!(patience(5000 * ms, 5100 * ms - 1), QUIET_MILLIS);
+    assert_eq!(patience(5000 * ms, 5100 * ms), IDLE_MILLIS);
+}
+
+#[cfg(test)]
+#[test]
+fn held_clients_get_slots_in_order() {
+    // Slot 0 belongs to a busy connection. Workers 1 and 2 hold clients.
+    let door = Door::new(1);
+    assert!(door.enter(&|_, _| {}, &|| false));
+    let order = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for index in 1..3 {
+            let (door, order) = (&door, &order);
+            scope.spawn(move || {
+                assert!(door.enter(&|_, _| {}, &|| false));
+                order.lock().unwrap().push(index);
+                door.leave(index);
+            });
+            while door.holding.load(ORDER) != index as u64 { std::thread::yield_now(); }
+        }
+        // Free the slot without waking anyone, then try to take it back.
+        door.taken.fetch_sub(1, ORDER);
+        assert!(door.enter(&|_, _| {}, &|| false));
+        order.lock().unwrap().push(0);
+        door.leave(0);
+    });
+    assert_eq!(*order.lock().unwrap(), [1, 2, 0]);
 }
 
 #[cfg(test)]

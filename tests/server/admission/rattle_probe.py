@@ -14,8 +14,8 @@ EDITS = [
     ('if !door.enter(&kick, &|| false) { continue; }',
      '''if !door.enter(&kick, &|| false) { continue; }
                 eprintln!("{} {index} enter 0", door.now());'''),
-    ('door.leave();', '''eprintln!("{} {index} leave 0", door.now());
-                door.leave();'''),
+    ('door.leave(index);', '''eprintln!("{} {index} leave 0", door.now());
+                door.leave(index);'''),
     ('self.door.since[self.index].store(now, ORDER);',
      '''self.door.since[self.index].store(now, ORDER);
         eprintln!("{now} {} idle 0", self.index);'''),

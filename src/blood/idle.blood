@@ -11,6 +11,9 @@ priv const GIVEN_UP: u64 = 18446744073709551615
 priv const CROWD_INTERVAL_NS: u64 = 100000000
 // While last replies make room, a worker must have waited this long instead.
 priv const QUIET_NS: u64 = 1000000000
+// A worker that could close for a waiting client looks again after this
+// long. A finished reply may make room first.
+priv const GRACE_NS: u64 = 50000000
 
 @derive(Copy, Eq)
 priv enum Next { Request, End, Expired }
@@ -72,16 +75,24 @@ priv fn arrived(peer: std.os.Fd, mut rx: std.bytes.Bytes) -> Option<Next> needs 
 
 priv fn idle_wait(mut poll: std.sys.Poller, peer: std.os.Fd, mut rx: std.bytes.Bytes, until: u64, listener: Acceptor, slot: view HeadWait, index: u64) -> Next needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let events: Vec<std.sys.PollEvent> = []
+    let noticed = false
     loop {
         let now = std.sys.Clock.now()
         if slot.stopping.is_set() || std.tasks.scope_cancelled() || now >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
         // The worker that takes the last slot wakes the others to start looking.
         let full = is_full(listener)
         let left = until - now
-        let wait = if full && left > CROWD_INTERVAL_NS { CROWD_INTERVAL_NS } else { left }
+        let interval = if noticed { GRACE_NS } else { CROWD_INTERVAL_NS }
+        let wait = if full && left > interval { interval } else { left }
         let _ = std.sys.Poll.wait(mut poll, mut events, .Some(wait))?
         if arrived(peer, mut rx)? is .Some(next) { return next }
-        if full && should_give_up(listener, index) {
+        let chosen = full && should_give_up(listener, index)
+        if chosen && !noticed {
+            noticed = true
+            continue
+        }
+        noticed = false
+        if chosen {
             // Scanning the slots and polling the listener can take time.
             // Give bytes queued during selection one nonblocking read.
             if arrived(peer, mut rx)? is .Some(next) { return next }
