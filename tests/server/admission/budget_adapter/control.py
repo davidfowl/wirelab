@@ -19,20 +19,39 @@ def run(work):
                         "--disable-build-servers", "-v:q"], cwd=work, check=True, timeout=180)
         check([runtime, str(work / assembly), mode], separate_stream=True)
 
+    def reject(name, file, *changes):
+        instrument(work / file, changes)
+        try:
+            exercise()
+        except AssertionError as error:
+            if str(error) != f"{name}, chunks need three: status 100, expected 503":
+                raise
+            print(f"Rejected private counters across {name}", flush=True)
+        else:
+            raise AssertionError(f"private counters across {name} passed the shared workload")
+        finally:
+            shutil.copyfile(ROOT / file, work / file)
+
     exercise()
     print("Shared counter passed all nine schedules", flush=True)
-    # Use the same capacity in both builds. Only the scope changes.
-    instrument(work / "src/csharp/ServerApplication.cs", [
-        ("options.BodyBudget ?? new(options.MaxBufferedBodyBytes)",
-         "new(options.BodyBudget?.Capacity ?? options.MaxBufferedBodyBytes)")])
-    try:
-        exercise()
-    except AssertionError as error:
-        if str(error) != "listeners, chunks need three: status 100, expected 503":
-            raise
-        print("Rejected private counters at the first cross-listener grant")
-    else:
-        raise AssertionError("private counters passed the shared workload")
+    # Keep the capacity unchanged but allocate a new counter per server.
+    reject("listeners", "src/csharp/ServerApplication.cs",
+           ("options.BodyBudget ?? new(options.MaxBufferedBodyBytes)",
+            "new(options.BodyBudget?.Capacity ?? options.MaxBufferedBodyBytes)"))
+    # Keep the library intact and omit the shared budget only in the hosts.
+    # The listener pair must still pass before the driver detects this error.
+    probe = "tests/library/csharp/BodyBudgetProbe.cs"
+    serve = "client.GetStream(), shared, Buffered"
+    reject("hosted connections", probe,
+           (serve, "client.GetStream(), shared with { BodyBudget = null }, Buffered"))
+    # Each group now shares internally. Each host reports the actual free
+    # space in its own group. Only the mixed pair exposes the difference.
+    reject("a listener and a hosted connection", probe,
+           ("async Task Host(int port)", """var separate = new RequestBodyBudget(capacity);
+        ValueTask<HttpResponse> ReportHost(HttpRequest request, CancellationToken token) =>
+            request.Path == "/free" ? new(Number(separate.Available)) : Buffered(request, token);
+        async Task Host(int port)"""),
+           (serve, "client.GetStream(), shared with { BodyBudget = separate }, ReportHost"))
 
 
 if __name__ == "__main__":

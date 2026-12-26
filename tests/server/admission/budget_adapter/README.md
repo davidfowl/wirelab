@@ -92,3 +92,66 @@ prove every release happens exactly once or bound process memory.
 [Lean](../../../../lean/BodyBudget.lean) assumes atomic charges and matching
 releases. The [shared refund checks](../shared_refund/) exercise what happens
 when another owner still holds bytes during shutdown.
+
+## Why test a listener against a host?
+
+A pair of listeners can share one counter while the two hosts share
+another. Each group sees the right balance in isolation. Together they
+can grant five bytes against what was meant to be a four-byte budget.
+
+The [changed-build checks](control.py) start with a passing .NET run
+and then rebuild disposable copies. In each row the second request got
+`100` where the shared policy required `503`.
+
+| Change | First pair to catch it |
+|---|---|
+| Give each server a new counter of the configured size | Listener 1 and listener 2 |
+| Omit the shared budget on hosted calls | Host 3 and host 4 |
+| Share within each group and report each group's own free balance | Listener 2 and host 3 |
+
+[CounterScope.lean](CounterScope.lean) models a stable counter identity
+per buffered endpoint. Each pair starts with four bytes free per counter.
+Only the first two-byte grant remains outstanding. The second endpoint
+must refuse three and accept two. By the [balance theorem](../../../../lean/BodyBudget.lean)
+this is equivalent to seeing exactly two bytes free. In that model the
+three pairs connect all four endpoints and imply a common identity.
+The third alteration shows why the two within-group checks alone cannot
+establish this.
+
+The theorem assumes correct debit decisions and no other outstanding
+charges. It cannot identify counters in a running binary. The streaming
+test samples the balance after draining. The peak test includes the
+initial three-byte calibration, so a peak of three alone does not show
+simultaneous handler execution.
+
+From the repository root, run the controls and proof with the project
+environment active.
+
+```sh
+python -B -m tests.server.admission.budget_adapter.control
+(
+  cd lean || exit 1
+  export LEAN_PATH=.
+  lean -o StreamLength.olean StreamLength.lean &&
+  lean -o BodyBudget.olean BodyBudget.lean &&
+  lean ../tests/server/admission/budget_adapter/CounterScope.lean
+)
+```
+
+For a separate interleaving check, set `TLC_JAR` to the project TLC jar
+and run the [admission model](../../../../tla/Admission.tla).
+
+```sh
+(cd tla && java -cp "$TLC_JAR" tlc2.TLC -workers 1 -config Admission.cfg Admission.tla)
+```
+
+TLC checked 469 distinct states with one counter, capacity four, three
+peers costing two, three and two bytes, and weak fairness of the combined
+work action. Accounting, capacity and eventual completion passed. The
+model assumes the counter is shared.
+
+At 89a2ac7 all three native adapters passed the nine schedules. The .NET
+and Blood probes were rebuilt. The native Rattle binary matched its
+compiler verdict and all 60 recorded source inputs. Reviewer
+`observer_review` rebuilt .NET independently and repeated the nine checks.
+The 18 dedicated .NET checks passed separately.
