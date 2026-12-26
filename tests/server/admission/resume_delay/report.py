@@ -75,13 +75,25 @@ def validate(row, arm):
             raise ValueError("invalid peer or follow-up")
         seen[i, j] = sample
         kind = classify(sample, arm)
+        # Sleep 2 is the first one. Omitted sleeps still need wall time.
+        previous, end = ends.get(i, (1, row["before"][2]))
+        minimum = end + (j - previous - 1) * progress.PAUSE
+        if j <= previous:
+            raise ValueError("follow-ups out of order")
         if (type(verified) is not int or type(attempt) is not int or
-                not ends.get(i, row["before"][2]) <= verified <= sample[0] <= sample[-1] <= attempt <= row["after"][0]):
-            raise ValueError("sleep outside launch")
-        ends[i] = attempt
+                not minimum <= verified <= sample[0] <= sample[-1] <= attempt <= row["after"][0]):
+            raise ValueError("sleep outside feasible window")
+        ends[i] = j, attempt
         if miss and j == miss["number"] and (verified, attempt) != (
                 miss["previous"]["verified"], miss["previous"]["next"]):
             raise ValueError("wrong loss pause")
+        # Use the same rounding as busy_progress.distribution. The
+        # overshoot distribution includes final sleeps absent here.
+        if round((attempt - verified) / progress.MS, 3) > row["pause_ms"]["100"]:
+            raise ValueError("pause exceeds recorded maximum")
+        overshoot = sample[-1] - sample[0] - progress.PAUSE
+        if round(overshoot / progress.MS, 3) > row["sleep_overshoot_ms"]["100"]:
+            raise ValueError("overshoot exceeds recorded maximum")
         long_pauses += attempt - verified >= LIMIT
         if attempt - verified < LIMIT and (not miss or j != miss["number"]):
             raise ValueError("unexpected short sample")
@@ -197,5 +209,5 @@ def saved(label):
 
 
 if __name__ == "__main__":
-    for label in ("first", "repeat"):
+    for label in ("first", "repeat", "integration", "rerun"):
         saved(label)
