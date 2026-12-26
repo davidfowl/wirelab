@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +16,8 @@ internal abstract class ServerApplication
 {
     public virtual string? TunnelAuthority => null;
     public virtual string? UpgradeProtocol => null;
+    public HeaderProjection? Projection { get; init; }
+    public IReadOnlyDictionary<string, BufferedApplication>? Paths { get; init; }
     public virtual bool CaptureHeaders => false;
     public virtual void ObserveHeader(string name, string value) { }
     public virtual BodyHandling Prepare(in RequestHead head) => BodyHandling.Buffer;

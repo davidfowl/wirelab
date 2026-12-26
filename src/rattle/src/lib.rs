@@ -19,6 +19,7 @@ mod guard;
 mod invitation_table;
 mod literal_table;
 mod message;
+pub use message::HeaderSelection;
 mod outcomes;
 pub use outcomes::{ExchangeObserver, ExchangeOutcome, ServerMetrics};
 mod phase;
@@ -166,8 +167,50 @@ pub struct Request {
 
 impl Request {
     pub fn path(&self) -> &str {
-        self.target.split('?').next().unwrap_or("")
+        message::request_path(&self.target)
     }
+}
+
+/// Buffered request with only declared initial headers. All selected values,
+/// body bytes and trailers are owned by this message, independent of the socket.
+/// The borrowed plan distinguishes a missing field from an undeclared lookup.
+pub struct SelectedRequest<'a> {
+    plan: &'a message::HeaderNames,
+    selected: Fields,
+    pub method: String,
+    pub target: String,
+    pub authority: String,
+    pub upgrade_protocol: Option<String>,
+    pub body: Vec<u8>,
+    pub trailers: Fields,
+}
+
+impl<'a> SelectedRequest<'a> {
+    fn new(plan: &'a message::HeaderNames, request: Request) -> Self {
+        let Request { method, target, authority, upgrade_protocol, body, trailers, mut headers } = request;
+        // Drop fields kept solely for protocol decisions before publication.
+        headers.retain(|(name, _)| match name.as_str() {
+            "connection" => plan.captures("connection"),
+            "host" if method == "CONNECT" => plan.captures("host"),
+            _ => true,
+        });
+        Self { plan, selected: headers, method, target, authority, upgrade_protocol, body, trailers }
+    }
+
+    pub fn path(&self) -> &str { message::request_path(&self.target) }
+
+    /// All occurrences in wire order. An empty iterator means absent.
+    /// Requesting a name outside the plan returns an error.
+    pub fn values<'b>(&'b self, name: &'b str) -> io::Result<impl Iterator<Item = &'b [u8]> + 'b> {
+        if !self.plan.declared(name) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "header outside selection"));
+        }
+        Ok(self.selected.iter().filter(move |(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_slice()))
+    }
+
+    /// Move all selected occurrences in wire order without cloning the bytes.
+    pub fn into_selected(self) -> Fields { self.selected }
 }
 
 // Validate and stage framing before writing any part of the response.
@@ -572,7 +615,9 @@ impl Response {
             date::start(&format!("{} ", self.status))
         }?.into_bytes();
         if static_text {
-            Self::append_field(&mut head, "Content-Type", b"text/plain; charset=utf-8", 0)?;
+            // The immutable line counts toward the same slot and final
+            // section limits. No application bytes can enter this literal.
+            head.extend_from_slice(b"Content-Type: text/plain; charset=utf-8\r\n");
         }
         self.append_headers(&mut head)?;
         if let Some(protocol) = required {
@@ -810,6 +855,16 @@ impl Server {
         )
     }
 
+    /// Buffer the request body as in serve, retaining only selected initial
+    /// headers for the application. Every trailer is still available.
+    pub fn serve_selected(&self, plan: &HeaderSelection, handler: impl Fn(SelectedRequest<'_>) -> Response + Sync)
+        -> io::Result<()> {
+        phase::serve(&self.listener, self.protocol.options.workers, &self.addresses,
+            self.protocol.options.accept_retry_delay,
+            |socket, slot| self.drive_with(socket, true, Some(plan),
+                |request, _, names| Some(handler(SelectedRequest::new(names?, request))), None, Some(slot)))
+    }
+
     pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
         self.drive(socket, true, |request, _| handler(request), None, None)
     }
@@ -831,6 +886,12 @@ impl Server {
     fn drive(&self, socket: TcpStream, buffer: bool,
              mut handler: impl FnMut(Request, &mut RequestBody<'_>) -> Response,
              worker: Option<&shutdown::Worker<'_>>, idle: Option<&phase::Slot<'_>>) -> Option<()> {
+        self.drive_with(socket, buffer, None, |request, body, _| Some(handler(request, body)), worker, idle)
+    }
+
+    fn drive_with(&self, socket: TcpStream, buffer: bool, selected: Option<&HeaderSelection>,
+             mut handler: impl FnMut(Request, &mut RequestBody<'_>, Option<&message::HeaderNames>) -> Option<Response>,
+             worker: Option<&shutdown::Worker<'_>>, idle: Option<&phase::Slot<'_>>) -> Option<()> {
         // The header and body can be separate small writes. Avoid waiting for
         // a delayed ACK before completing a response on a reused connection.
         socket.set_nodelay(true).ok()?;
@@ -840,7 +901,7 @@ impl Server {
             Some(slot) => Some((slot, &shutdown::wait_peer)),
             None => None,
         };
-        let outcome = self.protocol.session(&mut reader, buffer, &mut handler, worker, idle);
+        let outcome = self.protocol.session(&mut reader, buffer, selected, &mut handler, worker, idle);
         phase::finish_output(reader.get_mut(), self.protocol.options.drain_timeout);
         outcome
     }
@@ -857,12 +918,21 @@ impl ServerProtocol {
     /// Consume one transport. The transport's Drop owns final teardown.
     pub fn serve_transport<T: ServerTransport>(&self, transport: T, mut handler: impl FnMut(Request) -> Response)
         -> Option<()> {
-        self.session(&mut BufReader::new(transport), true, &mut |request, _| handler(request), None, None)
+        self.session(&mut BufReader::new(transport), true, None,
+            &mut |request, _, _| Some(handler(request)), None, None)
+    }
+
+    /// Like serve_selected, on one caller-supplied transport.
+    pub fn serve_transport_selected<T: ServerTransport>(&self, transport: T, plan: &HeaderSelection,
+        mut handler: impl FnMut(SelectedRequest<'_>) -> Response) -> Option<()> {
+        self.session(&mut BufReader::new(transport), true, Some(plan),
+            &mut |request, _, names| Some(handler(SelectedRequest::new(names?, request))), None, None)
     }
 
     pub fn serve_transport_streaming<T: ServerTransport>(&self, transport: T,
         mut handler: impl FnMut(Request, &mut RequestBody<'_, T>) -> Response) -> Option<()> {
-        self.session(&mut BufReader::new(transport), false, &mut handler, None, None)
+        self.session(&mut BufReader::new(transport), false, None,
+            &mut |request, body, _| Some(handler(request, body)), None, None)
     }
 
     fn reserve(&self, bytes: usize) -> Option<Reservation<'_>> {
@@ -918,7 +988,8 @@ impl ServerProtocol {
     }
 
     fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
-               handler: &mut impl FnMut(Request, &mut RequestBody<'_, T>) -> Response,
+               selected: Option<&HeaderSelection>,
+               handler: &mut impl FnMut(Request, &mut RequestBody<'_, T>, Option<&message::HeaderNames>) -> Option<Response>,
                worker: Option<&shutdown::Worker<'_>>, idle: Option<phase::Idle<'_, T>>) -> Option<()> {
         let supported = self.options.upgrade_protocol.as_deref().and_then(|s| message::protocol(s.as_bytes()));
         let mut line = Vec::new();
@@ -969,7 +1040,7 @@ impl ServerProtocol {
                 return output.flush().ok();
             }
             let mut refusal = "400 Bad Request";
-            let Some(h) = message::read_head_reporting(&mut head, &line, None, supported, &mut refusal) else {
+            let Some((h, names)) = message::read_head_capturing(&mut head, &line, None, supported, &mut refusal, selected) else {
                 if worker.is_some_and(|slot| slot.stopping()) {
                     exchange.outcome = ExchangeOutcome::Cancelled;
                     return None;
@@ -1053,7 +1124,7 @@ impl ServerProtocol {
                 method: h.method, target: h.target, authority: h.authority,
                 headers: h.fields, body, trailers,
                 upgrade_protocol: if eligible && !tunnel { self.options.upgrade_protocol.clone() } else { None },
-            }, &mut input);
+            }, &mut input, names)?;
             // RFC 9112 §9.3, CVE-2022-22720. A failed drain overrides a
             // handler response. Normal early return must announce closure.
             if let Some(status) = input.failure() {

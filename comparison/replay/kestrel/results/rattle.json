@@ -2,19 +2,19 @@
  "suite": "kestrel",
  "server": "rattle",
  "command": [
-  "../scratch/wl-replay/hello",
+  "src/rattle/bazel-bin/hello",
   "18098"
  ],
  "port": 18098,
  "cases": "comparison/replay/kestrel/cases.json",
- "commit": "e05dd8730941b42f7e38917c705e5a36a1e59526",
- "date": "2026-12-26 06:24 UTC",
+ "commit": "b473c0dabce0edc37eb44794281c5d3cd4ed2604",
+ "date": "2026-12-26 09:16 UTC",
  "timeout": 5.0,
  "idle": 1.0,
  "restarts": 0,
  "totals": {
-  "agree": 519,
-  "differ": 210,
+  "agree": 525,
+  "differ": 204,
   "unknown": 0
  },
  "results": [
@@ -2708,12 +2708,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET ? HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -2722,34 +2722,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -2968,12 +2976,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET %2F HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -2982,34 +2990,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -3027,12 +3043,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET %00 HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -3041,34 +3057,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -5705,12 +5729,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"CUSTOM ? HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -5719,34 +5743,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -5965,12 +5997,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"CUSTOM %2F HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -5979,34 +6011,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -6024,12 +6064,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"CUSTOM %00 HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -6038,34 +6078,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -8160,12 +8208,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00 HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -8174,34 +8222,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -8219,22 +8275,22 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00 HTTP/1.1\\r\\n\") [adapted: head completed]",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
@@ -8245,27 +8301,31 @@
      "upstream": [
       "close"
      ],
-     "ours": [],
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 Bad Request"
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 103,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -8283,12 +8343,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00%00 HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -8297,34 +8357,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -8342,22 +8410,22 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%00%00 HTTP/1.1\\r\\n\") [adapted: head completed]",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
@@ -8368,27 +8436,31 @@
      "upstream": [
       "close"
      ],
-     "ours": [],
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 Bad Request"
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 103,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -8406,12 +8478,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%00%84 HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -8420,34 +8492,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -8465,22 +8545,22 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%00%84 HTTP/1.1\\r\\n\") [adapted: head completed]",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
@@ -8491,27 +8571,31 @@
      "upstream": [
       "close"
      ],
-     "ours": [],
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 Bad Request"
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 103,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -8529,12 +8613,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%85%00 HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -8543,34 +8627,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -8588,22 +8680,22 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%E8%85%00 HTTP/1.1\\r\\n\") [adapted: head completed]",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
@@ -8614,27 +8706,31 @@
      "upstream": [
       "close"
      ],
-     "ours": [],
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 Bad Request"
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 103,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -8652,12 +8748,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%00%82%86 HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -8666,34 +8762,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -8711,22 +8815,22 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%00%82%86 HTTP/1.1\\r\\n\") [adapted: head completed]",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
@@ -8737,27 +8841,31 @@
      "upstream": [
       "close"
      ],
-     "ours": [],
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 Bad Request"
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 103,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -8775,12 +8883,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%00%82 HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -8789,34 +8897,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -8834,22 +8950,22 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%00%82 HTTP/1.1\\r\\n\") [adapted: head completed]",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
@@ -8860,27 +8976,31 @@
      "upstream": [
       "close"
      ],
-     "ours": [],
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 Bad Request"
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 103,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -8898,12 +9018,12 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%82%00 HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": null,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
@@ -8912,34 +9032,42 @@
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -8957,22 +9085,22 @@
    "name": "BadHttpRequestTests.TestInvalidRequestLines(\"GET /%F3%85%82%00 HTTP/1.1\\r\\n\") [adapted: head completed]",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/BadHttpRequestTests.cs#L24-L33",
-   "verdict": "differ",
+   "verdict": "agree",
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 404,
-     "verdict": "differ"
+     "ours": 400,
+     "verdict": "agree"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
@@ -8983,27 +9111,31 @@
      "upstream": [
       "close"
      ],
-     "ours": [],
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 400 Bad Request"
     ],
     "statuses": [
-     404
+     400
     ],
-    "status": 404,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 103,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -17570,39 +17702,47 @@
    "fields": {
     "status": {
      "upstream": 405,
-     "ours": null,
+     "ours": 400,
      "verdict": "differ"
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -17687,39 +17827,47 @@
    "fields": {
     "status": {
      "upstream": 405,
-     "ours": null,
+     "ours": 400,
      "verdict": "differ"
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
-     "ours": 0,
-     "verdict": "differ"
+     "ours": 1,
+     "verdict": "agree"
     },
     "connection": {
      "upstream": [
       "close"
      ],
-     "ours": null,
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -19136,18 +19284,18 @@
    "fields": {
     "status": {
      "upstream": 400,
-     "ours": 200,
+     "ours": 421,
      "verdict": "differ"
     },
     "rejected": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "closes": {
      "upstream": true,
-     "ours": false,
-     "verdict": "differ"
+     "ours": true,
+     "verdict": "agree"
     },
     "served": {
      "upstream": 1,
@@ -19158,27 +19306,31 @@
      "upstream": [
       "close"
      ],
-     "ours": [],
-     "verdict": "differ"
+     "ours": [
+      "close"
+     ],
+     "verdict": "agree"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     200
+     421
     ],
-    "status": 200,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 129,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "status": 400,
@@ -28208,23 +28360,23 @@
    "name": "RequestTests.CanHandleRequestsWithUrlInAbsoluteForm(\"https://localhost/abs/path\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L212-L279",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "status": {
      "upstream": 200,
-     "ours": 404,
+     "ours": 421,
      "verdict": "unknown",
      "why": "the upstream status comes from its test handler, so only accept or reject is compared"
     },
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "closes": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "served": {
      "upstream": 1,
@@ -28233,32 +28385,36 @@
     },
     "refused": {
      "upstream": 0,
-     "ours": 0,
-     "verdict": "agree"
+     "ours": 1,
+     "verdict": "differ"
     },
     "connection": {
      "upstream": [],
-     "ours": [],
-     "verdict": "agree"
+     "ours": [
+      "close"
+     ],
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     404
+     421
     ],
-    "status": 404,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "status": 200,
@@ -28278,23 +28434,23 @@
    "name": "RequestTests.CanHandleRequestsWithUrlInAbsoluteForm(\"https://localhost:22/abs/path\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L212-L279",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "status": {
      "upstream": 200,
-     "ours": 404,
+     "ours": 421,
      "verdict": "unknown",
      "why": "the upstream status comes from its test handler, so only accept or reject is compared"
     },
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "closes": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "served": {
      "upstream": 1,
@@ -28303,32 +28459,36 @@
     },
     "refused": {
      "upstream": 0,
-     "ours": 0,
-     "verdict": "agree"
+     "ours": 1,
+     "verdict": "differ"
     },
     "connection": {
      "upstream": [],
-     "ours": [],
-     "verdict": "agree"
+     "ours": [
+      "close"
+     ],
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     404
+     421
     ],
-    "status": 404,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "status": 200,
@@ -28348,23 +28508,23 @@
    "name": "RequestTests.CanHandleRequestsWithUrlInAbsoluteForm(\"https://differenthost/abs/path\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L212-L279",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "status": {
      "upstream": 200,
-     "ours": 404,
+     "ours": 421,
      "verdict": "unknown",
      "why": "the upstream status comes from its test handler, so only accept or reject is compared"
     },
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "closes": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "served": {
      "upstream": 1,
@@ -28373,32 +28533,36 @@
     },
     "refused": {
      "upstream": 0,
-     "ours": 0,
-     "verdict": "agree"
+     "ours": 1,
+     "verdict": "differ"
     },
     "connection": {
      "upstream": [],
-     "ours": [],
-     "verdict": "agree"
+     "ours": [
+      "close"
+     ],
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     404
+     421
     ],
-    "status": 404,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "status": 200,
@@ -28636,23 +28800,23 @@
    "name": "RequestTests.CanHandleRequestsWithUrlInAbsoluteForm(\"https://localhost/\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L212-L279",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "status": {
      "upstream": 200,
-     "ours": 200,
+     "ours": 421,
      "verdict": "unknown",
      "why": "the upstream status comes from its test handler, so only accept or reject is compared"
     },
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "closes": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "served": {
      "upstream": 1,
@@ -28661,32 +28825,36 @@
     },
     "refused": {
      "upstream": 0,
-     "ours": 0,
-     "verdict": "agree"
+     "ours": 1,
+     "verdict": "differ"
     },
     "connection": {
      "upstream": [],
-     "ours": [],
-     "verdict": "agree"
+     "ours": [
+      "close"
+     ],
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     200
+     421
     ],
-    "status": 200,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 129,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "status": 200,
@@ -30912,18 +31080,18 @@
    "name": "RequestTests.MatchesValidRequestTargetAndHostHeader(\"GET https://localhost/\", \"localhost\")",
    "kind": "host",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1501-L1517",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "status": {
      "upstream": 200,
-     "ours": 200,
+     "ours": 421,
      "verdict": "unknown",
      "why": "the upstream status comes from its test handler, so only accept or reject is compared"
     },
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "served": {
      "upstream": 1,
@@ -30932,27 +31100,29 @@
     },
     "refused": {
      "upstream": 0,
-     "ours": 0,
-     "verdict": "agree"
+     "ours": 1,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     200
+     421
     ],
-    "status": 200,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 129,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "status": 200,
@@ -30967,18 +31137,18 @@
    "name": "RequestTests.MatchesValidRequestTargetAndHostHeader(\"GET https://localhost:443/\", \"localhost:443\")",
    "kind": "host",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1501-L1517",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "status": {
      "upstream": 200,
-     "ours": 200,
+     "ours": 421,
      "verdict": "unknown",
      "why": "the upstream status comes from its test handler, so only accept or reject is compared"
     },
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "served": {
      "upstream": 1,
@@ -30987,27 +31157,29 @@
     },
     "refused": {
      "upstream": 0,
-     "ours": 0,
-     "verdict": "agree"
+     "ours": 1,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     200
+     421
     ],
-    "status": 200,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 129,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "status": 200,
@@ -31022,18 +31194,18 @@
    "name": "RequestTests.MatchesValidRequestTargetAndHostHeader(\"GET https://localhost:443/\", \"localhost\")",
    "kind": "host",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/RequestTests.cs#L1501-L1517",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "status": {
      "upstream": 200,
-     "ours": 200,
+     "ours": 421,
      "verdict": "unknown",
      "why": "the upstream status comes from its test handler, so only accept or reject is compared"
     },
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     },
     "served": {
      "upstream": 1,
@@ -31042,27 +31214,29 @@
     },
     "refused": {
      "upstream": 0,
-     "ours": 0,
-     "verdict": "agree"
+     "ours": 1,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     200
+     421
     ],
-    "status": 200,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 129,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "status": 200,
@@ -36480,31 +36654,33 @@
    "name": "HttpParserTests.ParsesRequestLine(\"GET https://host/abs/path HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L23-L51",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     404
+     421
     ],
-    "status": 404,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "level": "parser",
@@ -36520,31 +36696,33 @@
    "name": "HttpParserTests.ParsesRequestLine(\"GET https://host/abs/path/ HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L23-L51",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     404
+     421
     ],
-    "status": 404,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "level": "parser",
@@ -36560,31 +36738,33 @@
    "name": "HttpParserTests.ParsesRequestLine(\"GET https://host:22/abs/path HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L23-L51",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 404 "
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     404
+     421
     ],
-    "status": 404,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 123,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "level": "parser",
@@ -36722,31 +36902,33 @@
    "name": "HttpParserTests.ParsesRequestLine(\"GET https://host/ HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L23-L51",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     200
+     421
     ],
-    "status": 200,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 129,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "level": "parser",
@@ -36762,31 +36944,33 @@
    "name": "HttpParserTests.ParsesRequestLine(\"GET https://host HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L23-L51",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 421 Misdirected Request"
     ],
     "statuses": [
-     200
+     421
     ],
-    "status": 200,
+    "status": 421,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 129,
-    "rejected": false
+    "bytes": 111,
+    "rejected": true
    },
    "upstream": {
     "level": "parser",
@@ -37532,31 +37716,33 @@
    "name": "HttpParserTests.ParsesRequestLine(\"GET /?%00 HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L23-L51",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 Bad Request"
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 129,
-    "rejected": false
+    "bytes": 103,
+    "rejected": true
    },
    "upstream": {
     "level": "parser",
@@ -37572,31 +37758,33 @@
    "name": "HttpParserTests.ParsesRequestLine(\"GET /?arg=%00 HTTP/1.1\\r\\n\")",
    "kind": "request-line",
    "source": "https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/test/HttpParserTests.cs#L23-L51",
-   "verdict": "agree",
+   "verdict": "differ",
    "fields": {
     "rejected": {
      "upstream": false,
-     "ours": false,
-     "verdict": "agree"
+     "ours": true,
+     "verdict": "differ"
     }
    },
    "ours": {
     "lines": [
-     "HTTP/1.1 200 OK"
+     "HTTP/1.1 400 Bad Request"
     ],
     "statuses": [
-     200
+     400
     ],
-    "status": 200,
+    "status": 400,
     "version": "HTTP/1.1",
-    "connection": [],
+    "connection": [
+     "close"
+    ],
     "interim": [],
     "served": 1,
-    "refused": 0,
-    "closes": false,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 129,
-    "rejected": false
+    "bytes": 103,
+    "rejected": true
    },
    "upstream": {
     "level": "parser",

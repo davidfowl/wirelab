@@ -25,7 +25,7 @@ def callers(session):
     first, retry, field = sites(READ)
     initial, replacement, header = sites(f'{AWAITER}::{MEMORY} GetResult()')
     parse, = sites(f'Wire::System.ValueTuple`3[System.String,System.String,System.Int32] ParseRequestLine({SPAN})')
-    decode, = sites(f'Wire::System.ValueTuple`2[System.String,System.String] Field({SPAN})')
+    decode, = sites(f'Wire::System.ValueTuple`2[System.String,System.String] Field(Http11.HeaderProjection, Boolean ByRef, {SPAN})')
     if not (outer['TryOffset'] <= first - 2 < initial < retry < replacement
             < parse < field < header < decode < outer['FilterOffset']):
         raise ValueError('unexpected request head call order')
@@ -103,7 +103,25 @@ def admission(session):
     return list(bytes.fromhex(session['bytes'])[entry:store['end']])
 
 
+def projection_names(source):
+    """Keep every request protocol switch arm independent of app selection.
+
+    This source guard complements the compiled call checks. Fail closed if
+    either spelling changes so a new arm cannot silently become optional.
+    """
+    classifier = source.split('static string? ProtocolName(', 1)[1].split('};', 1)[0]
+    entries = re.findall(r'(\d+) when Ascii\.EqualsIgnoreCase\(name, "([^"]+)"u8\) => "([^"]+)"', classifier)
+    switch = source.split('switch (name)', 1)[1].split('var headers = capture', 1)[0]
+    arms = re.findall(r'case "([^"]+)":', switch)
+    if (not entries or classifier.count('=>') != len(entries) + 2
+            or switch.count('case ') != len(arms)
+            or sorted(arms) != sorted(name for _, name, _ in entries)
+            or any(int(width) != len(name) or name != key for width, name, key in entries)):
+        raise ValueError('Header projection and protocol dispatch disagree')
+
+
 def extract(inspect,dll,target):
+    projection_names((Path(__file__).resolve().parents[1] / 'src/csharp/Server.cs').read_text())
     def read(*args):
         return json.loads(subprocess.check_output(['dotnet',str(inspect),*args,str(dll)]))
     session=read()
@@ -122,14 +140,23 @@ def extract(inspect,dll,target):
     token(30,'Wire::System.Threading.Tasks.ValueTask Fill()')
     token(119,'System.Runtime.CompilerServices.ValueTaskAwaiter::Void GetResult()')
     token(130,'Wire::System.Threading.Tasks.ValueTask`1[System.ReadOnlyMemory`1[System.Byte]] LineBytes()')
-    token(219,'System.Runtime.CompilerServices.ValueTaskAwaiter`1[System.ReadOnlyMemory`1[System.Byte]]::System.ReadOnlyMemory`1[System.Byte] GetResult()')
+    token(222,'System.Runtime.CompilerServices.ValueTaskAwaiter`1[System.ReadOnlyMemory`1[System.Byte]]::System.ReadOnlyMemory`1[System.Byte] GetResult()')
     if line['catches']!=[
-        dict(TryOffset=125,TryLength=102,HandlerOffset=227,HandlerLength=15,type='System.IO.EndOfStreamException'),
-        dict(TryOffset=14,TryLength=228,HandlerOffset=242,HandlerLength=25,type='System.Exception')]:
+        dict(TryOffset=125,TryLength=105,HandlerOffset=230,HandlerLength=15,type='System.IO.EndOfStreamException'),
+        dict(TryOffset=14,TryLength=300,HandlerOffset=314,HandlerLength=25,type='System.Exception')]:
         raise ValueError('EOF region changed')
+    # The overlong-line filter shares the try region. Its type test must
+    # exclude EndOfStreamException, regardless of the lineOverflow flag.
+    if (line['filters'] != [dict(TryOffset=125, TryLength=105, FilterOffset=245,
+                                HandlerOffset=280, HandlerLength=34)]
+            or bypc[245]['name'] != 'isinst'
+            or bypc[245]['symbol'] != 'System.IO.InvalidDataException'
+            or code[250:257] != bytes.fromhex('25 2d 04 26 16 2b 15')
+            or bypc[278]['name'] != 'endfilter'):
+        raise ValueError('unexpected request line filter')
     values=dict(reset=admission(session),startArg=start,retryArg=retry,fieldArg=field,guard=list(code[21:29]),firstToken=list(code[23:27]),
-        handler=list(code[227:242]),reason=token(229,'Incomplete request head'),
-        constructor=token(236,'System.IO.InvalidDataException::Void .ctor(System.String, System.Exception)'))
+        handler=list(code[230:245]),reason=token(232,'Incomplete request head'),
+        constructor=token(239,'System.IO.InvalidDataException::Void .ctor(System.String, System.Exception)'))
     print('Session literals',args,'prefetch outside EOF region, line await inside')
     with Path(target).open('w') as f:
         print('namespace HeadBytes',file=f)

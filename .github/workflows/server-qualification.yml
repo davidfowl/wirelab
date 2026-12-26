@@ -1,0 +1,108 @@
+name: Busy clients and shared limits
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-qualification
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PACKAGE: tests.server.admission.qualification
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check saved losses and altered histories
+        id: prepare
+        run: |
+          echo "scratch=$(realpath -m ../scratch)" >> "$GITHUB_OUTPUT"
+          mkdir "$RUNNER_TEMP/qualification"
+          echo "RESULTS=$RUNNER_TEMP/qualification" >> "$GITHUB_ENV"
+          python3 -B -m unittest "$PACKAGE.test_progress" "$PACKAGE.test_aggregate"
+
+      - name: Cache .NET SDK archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.prepare.outputs.scratch }}/dotnet-sdk-11.0.101-linux-x64.tar.gz
+          key: wirelab-linux-x64-dotnet-11.0.101
+
+      - name: Build C# on .NET 11
+        id: dotnet
+        run: |
+          scripts/setup-dotnet.sh
+          source env.sh
+          dotnet build examples/csharp -c Release
+          dotnet build tests/library/csharp -c Release
+
+      - name: Cache Blood archive
+        if: "!cancelled() && steps.prepare.outcome == 'success'"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.prepare.outputs.scratch }}/blood-0.0.19-linux-x86_64.tar.gz
+          key: wirelab-linux-x64-blood-0.0.19
+
+      - name: Build native Blood
+        id: blood
+        if: "!cancelled() && steps.prepare.outcome == 'success'"
+        run: |
+          scripts/ci/tools.sh blood
+          source env.sh
+          (cd examples/blood && blood build -o hello)
+          (cd tests/library/blood && blood build -o checks)
+
+      - name: C# shared limits
+        if: "!cancelled() && steps.dotnet.outcome == 'success'"
+        run: |
+          source env.sh
+          python3 -B -m "$PACKAGE.aggregate" csharp "$RESULTS/csharp.json"
+
+      - name: Blood shared limits
+        if: "!cancelled() && steps.blood.outcome == 'success'"
+        run: |
+          source env.sh
+          python3 -B -m "$PACKAGE.aggregate" blood "$RESULTS/blood.json"
+
+      - name: Rattle shared limits · rustc compatibility only
+        if: "!cancelled() && steps.prepare.outcome == 'success'"
+        run: |
+          rustc --version
+          build=$(mktemp -d)
+          rustc --edition=2024 --crate-name http11 --crate-type rlib src/rattle/src/lib.rs -o "$build/libhttp11.rlib"
+          rustc --edition=2024 --extern http11="$build/libhttp11.rlib" src/rattle/checks/handler.rs -o "$build/checks"
+          python3 -B -m "$PACKAGE.aggregate" rattle-compat "$RESULTS/rattle-compat.json" --compat "$build/checks"
+
+      - name: C# busy clients
+        timeout-minutes: 1
+        if: "!cancelled() && steps.dotnet.outcome == 'success'"
+        run: |
+          source env.sh
+          python3 -B -m "$PACKAGE.progress" csharp "$RESULTS/csharp.jsonl"
+
+      - name: Blood busy clients
+        timeout-minutes: 1
+        if: "!cancelled() && steps.blood.outcome == 'success'"
+        run: |
+          source env.sh
+          python3 -B -m "$PACKAGE.progress" blood "$RESULTS/blood.jsonl"
+
+      - name: Save numeric results including failed cases
+        if: always() && steps.prepare.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qualification-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qualification/*.json*
+          if-no-files-found: error
+          retention-days: 14

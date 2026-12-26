@@ -15,6 +15,10 @@ the candidate never clearly improved front handler entry. The useful
 result was a new check for disagreement during stop. It runs on the
 shared gate and the candidate in the native verification suite.
 
+[Pooled workers](POOL.md) · A single owner joined each worker exactly once
+in the model. The private build allocated more bytes in all four comparisons
+and did not consistently improve first-handler latency.
+
 ## A write and a read can finish in either order
 
 The front connection is the first one the client queued. It may reach a

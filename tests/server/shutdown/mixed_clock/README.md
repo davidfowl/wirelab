@@ -11,7 +11,7 @@ cancellation again after the transport returns. The task can still fail
 there. Conversely, when a task succeeds, the continuation that reports
 success still has to run. Reader 3 waits for that line before it resumes.
 
-[What changed during real builds?](BUILD-LOAD.md) · [What the next failed schedule will record](../../../../spec/SHUTDOWN.md#does-a-complete-body-and-eof-establish-writer-success)
+[What changed during real builds?](BUILD-LOAD.md) · [When does load alone fail it?](CONTENTION.md) · [What the next failed schedule will record](../../../../spec/SHUTDOWN.md#does-a-complete-body-and-eof-establish-writer-success)
 
 ## Two ways to get the same failure
 

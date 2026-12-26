@@ -8,6 +8,7 @@ public static class MixedClock
 {
     public static string Hold = "none";
     public static long Arm, Armed, CancelCallback;
+    static readonly TaskCompletionSource first = new(TaskCreationOptions.RunContinuationsAsynchronously);
     static readonly TaskCompletionSource third = new(TaskCreationOptions.RunContinuationsAsynchronously);
     static readonly Writer[] writers = [new(), new(), new()];
 
@@ -38,11 +39,14 @@ public static class MixedClock
         var writer = writers[id - 1];
         writer.Observed = Stopwatch.GetTimestamp();
         writer.Written = written;
-        // For either control, order the two competing reports behind 3.
-        if (Hold != "none" && id != 3) await third.Task;
+        // "last" orders 3 behind the paused writer, as seen under build load.
+        // The other two controls order both competing reports behind 3.
+        if (Hold == "last") { if (id == 3) await first.Task; }
+        else if (Hold != "none" && id != 3) await third.Task;
         writer.Printing = Stopwatch.GetTimestamp();
         Console.WriteLine($"{(written ? "written" : "interrupted")} {id}");
         writer.Printed = Stopwatch.GetTimestamp();
+        if (id == 1) first.SetResult();
         if (id == 3) third.SetResult();
     }
 

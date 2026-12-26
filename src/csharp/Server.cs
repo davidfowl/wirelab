@@ -175,19 +175,34 @@ sealed partial class Wire
 
     // RFC 9110 §§5.1, 5.6.2. An exact ASCII match establishes a valid
     // token. Reuse only fixed literals, never intern peer-supplied names.
-    static string FieldName(ReadOnlySpan<byte> name) => name.Length switch
+    internal static bool ValidHeaderName(string? name) => !string.IsNullOrEmpty(name) &&
+        name.Length < Limits.LineBytes && !name.AsSpan().ContainsAnyExcept(TokenChars);
+
+    internal static bool ValidProjectionPath(string? path) => !string.IsNullOrEmpty(path) &&
+        path.Length <= Limits.LineBytes - "X  HTTP/1.1".Length && path[0] == '/' &&
+        !path.Contains('?') && Component(path, true);
+
+    // These names must reach the protocol switch even when not selected.
+    static string? ProtocolName(ReadOnlySpan<byte> name) => name.Length switch
     {
         2 when Ascii.EqualsIgnoreCase(name, "te"u8) => "te",
         4 when Ascii.EqualsIgnoreCase(name, "host"u8) => "host",
-        6 when Ascii.EqualsIgnoreCase(name, "accept"u8) => "accept",
         6 when Ascii.EqualsIgnoreCase(name, "expect"u8) => "expect",
         7 when Ascii.EqualsIgnoreCase(name, "upgrade"u8) => "upgrade",
         10 when Ascii.EqualsIgnoreCase(name, "connection"u8) => "connection",
-        10 when Ascii.EqualsIgnoreCase(name, "user-agent"u8) => "user-agent",
+        13 when Ascii.EqualsIgnoreCase(name, "authorization"u8) => "authorization",
         14 when Ascii.EqualsIgnoreCase(name, "content-length"u8) => "content-length",
+        17 when Ascii.EqualsIgnoreCase(name, "transfer-encoding"u8) => "transfer-encoding",
+        19 when Ascii.EqualsIgnoreCase(name, "proxy-authorization"u8) => "proxy-authorization",
+        _ => null
+    };
+
+    static string FieldName(ReadOnlySpan<byte> name) => name.Length switch
+    {
+        6 when Ascii.EqualsIgnoreCase(name, "accept"u8) => "accept",
+        10 when Ascii.EqualsIgnoreCase(name, "user-agent"u8) => "user-agent",
         15 when Ascii.EqualsIgnoreCase(name, "accept-encoding"u8) => "accept-encoding",
         15 when Ascii.EqualsIgnoreCase(name, "accept-language"u8) => "accept-language",
-        17 when Ascii.EqualsIgnoreCase(name, "transfer-encoding"u8) => "transfer-encoding",
         _ => NormalizeName(name)
     };
 
@@ -201,11 +216,26 @@ sealed partial class Wire
         });
     }
 
-    static (string, string) Field(ReadOnlySpan<byte> s)
+    static (string, string) Field(ReadOnlySpan<byte> s) => Field(null, out _, s);
+
+    static (string, string) Field(HeaderProjection? projection, out bool selected, ReadOnlySpan<byte> s)
     {
+        selected = projection == null;
         int k = s.IndexOf((byte)':');
         if (k < 1) throw new InvalidDataException();
-        string key = FieldName(s[..k]);
+        var name = s[..k];
+        var key = ProtocolName(name);
+        if (projection == null) key ??= FieldName(name);
+        else
+        {
+            // LineBytes already checked every octet of the value. Always check
+            // tchar too, even when the application does not need the field.
+            if (key == null && name.ContainsAnyExcept(TokenBytes)) throw new InvalidDataException();
+            var match = projection.Match(name);
+            selected = match != null;
+            key ??= match;
+            if (key == null) return ("", "");
+        }
         // RFC 9110 §5.5. Preserve obs-text one octet per char. Neither
         // the name nor the value can reference the rented read window.
         return (key, Encoding.Latin1.GetString(s[(k + 1)..].Trim(" \t"u8)));
@@ -668,9 +698,11 @@ sealed partial class Wire
                 string? host = null;
                 bool close = !Quota.AllowReuse(used) || used + 1 >= options.MaxRequests || legacy;
                 var app = createApplication();
+                if (app.Paths is { } paths && paths.TryGetValue(path, out var matched)) app = matched;
                 var expectations = new Expectations();
                 used = Quota.Debit(used);
                 bool capture = app.CaptureHeaders;
+                var projection = app.Projection;
                 int length = -1, budget = Limits.SectionBytes - line.Length - 2;
                 bool authorization = false, proxyAuthorization = false, coded = false;
                 var chain = new TransferChain();
@@ -682,8 +714,11 @@ sealed partial class Wire
                     if (budget < 0) throw new Rejection(431);
                     if (raw.IsEmpty) break;
                     if (count >= Limits.Fields) throw new Rejection(431);
-                    var (name, value) = Field(raw.Span);
-                    if (capture) fields.Add(new(name, value));
+                    var (name, value) = Field(projection, out bool selected, raw.Span);
+                    if (capture)
+                    {
+                        if (selected) fields.Add(new(name, value));
+                    }
                     else app.ObserveHeader(name, value);
                     switch (name)
                     {

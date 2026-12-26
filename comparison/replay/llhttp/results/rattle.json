@@ -2,13 +2,13 @@
  "suite": "llhttp",
  "server": "rattle",
  "command": [
-  "../scratch/wl-replay/hello",
+  "src/rattle/bazel-bin/hello",
   "18098"
  ],
  "port": 18098,
  "cases": "comparison/replay/llhttp/cases.json",
- "commit": "e05dd8730941b42f7e38917c705e5a36a1e59526",
- "date": "2026-12-26 06:19 UTC",
+ "commit": "b473c0dabce0edc37eb44794281c5d3cd4ed2604",
+ "date": "2026-12-26 09:47 UTC",
  "timeout": 5.0,
  "idle": 1.0,
  "restarts": 0,
@@ -6213,17 +6213,23 @@
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 413 Content Too Large"
+    ],
+    "statuses": [
+     413
+    ],
+    "status": 413,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 109,
     "rejected": true
    },
    "upstream": {
@@ -6253,17 +6259,23 @@
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 413 Content Too Large"
+    ],
+    "statuses": [
+     413
+    ],
+    "status": 413,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 109,
     "rejected": true
    },
    "upstream": {
@@ -6294,17 +6306,23 @@
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {
@@ -6334,17 +6352,23 @@
     }
    },
    "ours": {
-    "lines": [],
-    "statuses": [],
-    "status": null,
-    "version": null,
-    "connection": null,
+    "lines": [
+     "HTTP/1.1 400 Bad Request"
+    ],
+    "statuses": [
+     400
+    ],
+    "status": 400,
+    "version": "HTTP/1.1",
+    "connection": [
+     "close"
+    ],
     "interim": [],
-    "served": 0,
-    "refused": 0,
-    "closes": false,
+    "served": 1,
+    "refused": 1,
+    "closes": true,
     "reset": false,
-    "bytes": 0,
+    "bytes": 103,
     "rejected": true
    },
    "upstream": {

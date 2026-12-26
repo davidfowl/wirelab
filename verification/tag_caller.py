@@ -29,7 +29,7 @@ def extract(dll,path):
                 raise ValueError('alternate entry to argument preparation')
             previous=r['start']
     t='System.ValueTuple`2[System.String,System.String]'
-    index=unique('Wire::'+t+' Field(System.ReadOnlySpan`1[System.Byte])')
+    index=unique('Wire::'+t+' Field(Http11.HeaderProjection, Boolean ByRef, System.ReadOnlySpan`1[System.Byte])')
     unpack=rows[index+1:index+6]
     if [r['name'] for r in unpack]!=['dup','ldfld','stloc.s','ldfld','stloc.s']:
         raise ValueError('unexpected field tuple')

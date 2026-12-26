@@ -29,6 +29,9 @@ pub struct Response {
     pub trailers: Vec<Field> = [],
     pub headers: Vec<Field> = [],
     pub body: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// Reuse immutable text without staging it in body. Nonempty text is
+    /// mutually exclusive with body, streaming, hints and handoff.
+    pub text: str = "",
 }
 
 pub fn port_number(s: str) -> Option<u16> {
@@ -150,10 +153,14 @@ priv fn append_response_fields(mut tx: std.bytes.Bytes, res: Response) -> bool {
 priv fn one_authority(mut req: Request) {
     let form = req.target.view_of()[0]
     if form == 47 || form == 42 { return }
-    for i in 0..req.headers.len() {
+    let fields = SelectedValues { fields: req.headers.view_of() }
+    for i in 0..fields.len() {
         if std.bytes.eq(req.headers[i].name.view_of(), b"host") {
+            // Validation admits at most one Host. Avoid rewriting equal bytes.
+            if std.bytes.eq(fields.value(i), req.authority.view_of()) { return }
             req.headers[i].value.clear()
             req.headers[i].value.push_bytes(req.authority.view_of())
+            return
         }
     }
 }
@@ -179,6 +186,10 @@ priv fn advertise_upgrade(mut tx: std.bytes.Bytes, close: bool, protocol: view s
 priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool, protocol: view str) -> EncodedResponse needs { std.sys.Clock } {
     let code = res.status
     let size = res.body.len()
+    if res.text.len != 0 {
+        if size != 0 { return .Invalid }
+        size = res.text.len
+    }
     let unknown = false
     if res.stream is .Some(stream) {
         if size != 0 { return .Invalid }
@@ -237,13 +248,118 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
         // whole response fits without retaining a body-sized allocation.
         let spare = tx.cap() - tx.len()
         if size > spare || tail.len() > spare - size { return .SeparateBody }
-        tx.push_bytes(res.body.view_of())
+        if res.text.len != 0 { tx.push_str(res.text) }
+        else { tx.push_bytes(res.body.view_of()) }
         tx.push_bytes(tail.view_of())
     }
     .Buffered
 }
 
+/// Values in wire order. Borrow the registered name once for all occurrences.
+@derive(Copy)
+pub struct SelectedValues {
+    priv fields: [Field],
+    /// The declared spelling even when absent. None without a selection.
+    pub name: Option<view str> = .None,
+}
+
+pub fn SelectedValues.len(values: SelectedValues) -> u64 { values.fields.len }
+pub fn SelectedValues.value(values: SelectedValues, i: u64) -> [u8] {
+    values.fields[i].value.view_of()
+}
+
+priv fn projected_path(req: Request) -> [u8] {
+    if req.path.len() == 0 { req.target.view_of() } else { req.path.view_of() }
+}
+
+/// Buffered request projection. All slices borrow the current exchange.
+/// selected contains every occurrence of the requested initial header, in
+/// order. Trailers are independent and always complete.
+pub struct ProjectedRequest {
+    pub method: [u8],
+    pub target: [u8],
+    pub path: [u8],
+    pub authority: [u8],
+    pub selected: SelectedValues,
+    pub trailers: [Field],
+    pub body: [u8],
+}
+
+pub trait ProjectedHandler {
+    fn handle(app: Self, req: ProjectedRequest, mut res: Response);
+}
+
+/// A single exact path and its initial header. The path excludes the query.
+pub struct PathHeader {
+    pub path: str,
+    pub header: str,
+}
+
+/// Wrap a buffered handler to capture no initial headers by default, or
+/// select one field name (case insensitive). The parser still handles
+/// authority, framing, connection policy and every validation limit.
+pub struct Projected<H> {
+    priv app: H,
+    priv header: str,
+    priv paths: Vec<PathHeader> = [],
+}
+
+/// Use .None to skip all initial header storage, or .Some(name) to
+/// retain every occurrence. Reject invalid names before listening.
+pub fn project<H: ProjectedHandler>(move app: H, move header: Option<str>) -> Option<Projected<H>> {
+    let .Some(name) = move header else { return project_paths(move app, []) }
+    if name.len >= MAX_LINE_BYTES || !send_token(name) { return .None }
+    .Some(Projected<H> { app: move app, header: move name })
+}
+
+/// Select one initial header per registered path. Compare the parsed path
+/// byte for byte without decoding. Unmatched requests retain no initial headers.
+pub fn project_paths<H: ProjectedHandler>(move app: H, move paths: Vec<PathHeader>) -> Option<Projected<H>> {
+    for i in 0..paths.len() {
+        let entry = paths[i]
+        if !entry.path.starts_with("/") || entry.path.len > MAX_LINE_BYTES ||
+            !component(entry.path, true) || entry.header.len >= MAX_LINE_BYTES || !send_token(entry.header) { return .None }
+        let bytes: [u8] = entry.path
+        for c in bytes { if c == 63 { return .None } }
+        for j in 0..i { if paths[j].path == entry.path { return .None } }
+    }
+    .Some(Projected<H> { app: move app, header: "", paths: move paths })
+}
+
+/// Only the projected adapter constructs a selection.
+@derive(Copy)
+pub struct HeaderSelection { priv name: view str, priv paths: Option<view Vec<PathHeader>> = .None }
+
+impl<H: ?Discard + ProjectedHandler> Handler for Projected<H> {
+    fn projection(app: Self) -> Option<HeaderSelection> {
+        .Some(HeaderSelection { name: app.header, paths: .Some(app.paths) })
+    }
+    fn handle(app: Self, req: Request, mut res: Response) {
+        let policy = Buffered { protocol: "", selection: Handler.projection(app) }
+        RequestPolicy.select_path(mut policy, req)
+        Handler.handle_selected(app, req, policy.selection, mut res)
+    }
+    fn handle_selected(app: Self, req: Request, selection: Option<HeaderSelection>, mut res: Response) {
+        let name: Option<view str> = if selection is .Some(key) && key.name.len != 0 { .Some(key.name) } else { .None }
+        let view_req = ProjectedRequest {
+            method: req.method.view_of(), target: req.target.view_of(),
+            path: projected_path(req), authority: req.authority.view_of(),
+            selected: SelectedValues { fields: req.headers.view_of(), name }, trailers: req.trailers.view_of(),
+            body: req.body.view_of(),
+        }
+        ProjectedHandler.handle(app.app, view_req, mut res)
+    }
+}
+
 pub trait Handler {
+    /// Adapter hook for Projected. Ordinary handlers receive all fields.
+    fn projection(_app: Self) -> Option<HeaderSelection> { .None }
+
+    /// The projected adapter receives the same selection that captured the fields.
+    fn handle_selected(app: Self, req: Request, _selection: Option<HeaderSelection>, mut res: Response) {
+        Handler.handle(app, req, mut res)
+    }
+
     fn handle(app: Self, req: Request, mut res: Response);
 
     /// Called after a 103 flush or suppression for HTTP/1.0. sent counts
@@ -318,6 +434,8 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     flush: () -> bool, mut exchange: Exchange) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
     let tx = std.bytes.Bytes.new()
+    let selection = Handler.projection(app)
+    let protocol = configured_protocol(options)
     for i in 0..options.max_requests {
         if control is .Some(stop) && stop.is_stopping() { return }
         let req = Incoming {
@@ -334,7 +452,9 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         if listener is .Some(full) && slot is .Some(own) {
             if await_request(mut idle, peer, mut rx, exchange.until, full, own, index)? != .Request { return }
         }
-        let status = fields(Buffered { protocol: configured_protocol(options) }, peer, mut rx, mut req, false, exchange.until, slot) catch {
+        // Resolve from the original plan on every exchange, including pipelined heads.
+        let policy = Buffered { protocol, selection }
+        let status = read_fields(mut policy, peer, mut rx, mut req, false, exchange.until, slot) catch {
             std.sys.IoError { kind, path } => {
                 // Without a byte of the next request there is no exchange to fail.
                 exchange.active = rx.len() != 0 || req.request.method.len() != 0
@@ -400,7 +520,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 status = handle_input(peer, mut rx, mut req, app, mut res, mut cursor, mut exchange)?
                 // The upload may have earned time for a duplex reply (#101).
                 body_until = exchange.until
-            } else { Handler.handle(app, req.request, mut res) }
+            } else { Handler.handle_selected(app, req.request, policy.selection, mut res) }
             if std.tasks.scope_cancelled() { return }
             if status == 0 && res.hints {
                 // RFC 9112 §9.2. A 103 keeps this request outstanding. Its
@@ -466,6 +586,9 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                         } else if !produce_response(peer, app, req.request, stream, tx, tail, mut exchange)? { return }
                     },
                     .SeparateBody => {
+                        // Materialize text only when it cannot fit into the
+                        // reusable head buffer. Keep the paired write deadline.
+                        if res.text.len != 0 { res.body.push_str(res.text) }
                         transmit_pair(peer, tx.view_of(), res.body, until)?
                         transmit(peer, tail, until)?
                     },

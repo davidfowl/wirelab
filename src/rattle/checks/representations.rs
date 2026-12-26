@@ -145,3 +145,130 @@ fn rejected_pipeline_keeps_transport_pristine() {
     drop(client);
     assert_eq!(wire, b"HEAD /1 HTTP/1.1\r\nHost: test\r\n\r\nGET /2 HTTP/1.1\r\nHost: test\r\n\r\n");
 }
+
+#[test]
+fn selection_is_checked_before_serving() {
+    use http11::HeaderSelection;
+    for names in [&[""][..], &["bad name"], &["x:a"], &["X-Note", "x-note"]] {
+        assert!(HeaderSelection::new(names).is_err());
+    }
+    assert!(HeaderSelection::new(&["X"; 101]).is_err());
+    assert!(HeaderSelection::new(&[&"x".repeat(8192)]).is_err());
+}
+
+#[test]
+fn selected_values_are_owned_ordered_and_distinct_from_trailers() {
+    let input = b"POST http://a.test/echo?q HTTP/1.1\r\nHost: other.test\r\nTransfer-Encoding: chunked\r\nX-Note: one\r\nX-Other: skip\r\nx-NOTE:\r\n\r\n3\r\nabc\r\n0\r\nX-Note: end\r\n\r\nGET / HTTP/1.1\r\nHost: b.test\r\nConnection: close\r\n\r\n";
+    let mut wire = Vec::new();
+    let mut saved = Vec::new();
+    let plan = http11::HeaderSelection::new(&["HOST", "x-note", "x-missing"]).unwrap();
+    server().serve_transport_selected(Peer { input, wire: &mut wire }, &plan, |req| {
+        assert!(req.values("X-Other").is_err());
+        assert!(req.values("connection").is_err());
+        assert!(req.values("x-Missing").unwrap().next().is_none());
+        assert_eq!(req.values("host").unwrap().next().unwrap(), req.authority.as_bytes());
+        if saved.is_empty() {
+            assert_eq!(req.authority, "a.test");
+            assert_eq!(req.path(), "/echo");
+            assert_eq!(req.body, b"abc");
+            assert!(req.values("X-NOTE").unwrap().eq([&b"one"[..], &b""[..]]));
+            assert_eq!(req.trailers, [("x-note".into(), b"end".to_vec())]);
+        }
+        saved.push(req.into_selected());
+        Response::static_text(200, "done")
+    }).unwrap();
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[0], [("host".into(), b"a.test".to_vec()), ("x-note".into(), b"one".to_vec()),
+                          ("x-note".into(), Vec::new())]);
+    assert_eq!(saved[1], [("host".into(), b"b.test".to_vec())]);
+}
+
+#[test]
+fn empty_projection_still_negotiates_trailers_and_closure() {
+    let input = b"GET / HTTP/1.1\r\nHost: test\r\nConnection: TE, close\r\nTE: trailers\r\n\r\n";
+    let mut wire = Vec::new();
+    server().serve_transport_selected(Peer { input, wire: &mut wire }, &http11::HeaderSelection::none(), |req| {
+        assert!(req.into_selected().is_empty());
+        let mut response = Response::static_text(200, "abc");
+        response.trailers.push(("X-Note".into(), b"end".to_vec()));
+        response
+    }).unwrap();
+    assert!(wire.ends_with(b"Connection: close\r\nTransfer-Encoding: chunked\r\nTrailer: X-Note\r\n\r\n3\r\nabc\r\n0\r\nX-Note: end\r\n\r\n"));
+}
+
+#[test]
+fn skipped_lines_count_toward_the_same_limit() {
+    for (count, status) in [(99, "200"), (100, "431")] {
+        let input = format!("GET / HTTP/1.1\r\nHost: test\r\n{}\r\n", "X: y\r\n".repeat(count));
+        let mut wire = Vec::new();
+        let mut called = false;
+        let peer = Peer { input: input.as_bytes(), wire: &mut wire };
+        server().serve_transport_selected(peer, &http11::HeaderSelection::none(), |_| {
+            called = true;
+            Response::static_text(200, "ok")
+        });
+        assert_eq!(called, count == 99);
+        assert!(wire.starts_with(format!("HTTP/1.1 {status} ").as_bytes()));
+    }
+}
+
+#[test]
+fn path_selection_is_checked_before_serving() {
+    use http11::HeaderSelection;
+    for path in ["", "*", "echo", "/echo?q", "/echo#fragment", "/a b", "/%", "/%00"] {
+        assert!(HeaderSelection::none().for_path(path, &[]).is_err());
+    }
+    let long = format!("/{}", "a".repeat(8192));
+    assert!(HeaderSelection::none().for_path(&long, &[]).is_err());
+    assert!(HeaderSelection::none().for_path("/a", &["x", "X"]).is_err());
+    let plan = HeaderSelection::none().for_path("/a", &["x"]).unwrap();
+    assert!(plan.for_path("/a", &["y"]).is_err());
+}
+
+#[test]
+fn path_selection_is_per_message_and_replaces_the_fallback() {
+    let plan = http11::HeaderSelection::new(&["X-Default"]).unwrap()
+        .for_path("/b", &["X-B"]).unwrap()
+        .for_path("/a", &["X-A", "X-Missing", "Host"]).unwrap()
+        .for_path("/", &[]).unwrap();
+    let targets = ["http://a.test/a?q", "/b", "/A", "/a/", "/%61", "/?a", "/a"];
+    let mut input = String::new();
+    for target in targets {
+        input.push_str(&format!("GET {target} HTTP/1.1\r\nHost: test\r\nX-A: one\r\nX-B: two\r\nx-a: three\r\nX-Default: d\r\n\r\n"));
+    }
+    let mut wire = Vec::new();
+    let mut seen = 0;
+    server().serve_transport_selected(Peer { input: input.as_bytes(), wire: &mut wire }, &plan, |req| {
+        match seen {
+            0 | 6 => {
+                assert_eq!(req.path(), "/a");
+                assert!(req.values("X-B").is_err());
+                assert!(req.values("X-Default").is_err());
+                assert!(req.values("X-Missing").unwrap().next().is_none());
+                let host = if seen == 0 { "a.test" } else { "test" };
+                assert!(req.values("host").unwrap().eq([host.as_bytes()]));
+                assert!(req.values("X-A").unwrap().eq([&b"one"[..], &b"three"[..]]));
+                assert_eq!(req.into_selected().len(), 3);
+            }
+            1 => {
+                assert_eq!(req.path(), "/b");
+                assert!(req.values("X-A").is_err());
+                assert!(req.values("X-Default").is_err());
+                assert_eq!(req.into_selected(), [("x-b".into(), b"two".to_vec())]);
+            }
+            2..=4 => {
+                assert!(req.values("X-A").is_err());
+                assert_eq!(req.into_selected(), [("x-default".into(), b"d".to_vec())]);
+            }
+            5 => {
+                assert_eq!(req.path(), "/");
+                assert!(req.values("X-Default").is_err());
+                assert!(req.into_selected().is_empty());
+            }
+            _ => panic!(),
+        }
+        seen += 1;
+        Response::static_text(200, "ok")
+    }).unwrap();
+    assert_eq!(seen, targets.len());
+}
