@@ -5227,3 +5227,24 @@ coherent cache assumption. The compiled writer reader still rejected
 the changed method, and the small GET showed no consistent CPU saving.
 Keep formatting directly into the response buffer. The experiment also
 repaired the shared 426 test by configuring an upgrade protocol.
+
+## 462 · Can the shutdown observer delay cancellation?
+
+A [1,200 ms pause in a task sample](../tests/server/shutdown/mixed_clock/decision/affinity/completion/runtime/stop/exit/observer/)
+made four .NET stops time out. Inside the deadline callback the pause
+delayed forwarding to writer 1. After the host joined the reports,
+the listener had already returned at 1,143 and 1,245 ms.
+
+All 16 unforced stops passed around native compiler work. The earlier
+230 ms before the first sample did not recur. Keep the original writer
+2 mismatch and the 2,787.8 ms timeout open under #235.
+
+## 463 · Was the reader already waiting?
+
+[Waiting for the front receive](../tests/server/shutdown/slot_start/front/first_accept/followers/reader/wait/)
+before launching the .NET listener removed 45 late receive entries
+in 450 shared-CPU launches with 128 queued GETs. The candidate
+accepted earlier in eight of twelve comparisons. Complete front
+replies improved in two and regressed in two. Client CPU also rose
+with the helper. Keep the current gate and the original reader order
+as a control.
