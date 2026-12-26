@@ -147,6 +147,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
+  python -u -m tests.library.client_reuse
+  python -u -m tests.library.client_framing
   python -u -m tests.library.pipelines
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime
   python -u -m tests.library.handoff
@@ -317,9 +319,13 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.upgrade_required
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py
+  # Each of these starts three client processes per input. 1,500 inputs took 1 to 2 minutes, the 22 altered builds about 10.
+  python -u -m tests.fuzz.responses --seed 1 --cases 1500
+  python -u evidence/check-fuzz-clients.py
   python -u evidence/check-response-injection.py
   python -u evidence/check-targets.py
   python -u evidence/check-framing-edges.py
+  python -u evidence/check-client-reuse.py
   python -u evidence/check-cve-public.py
   python -u -m tests.library.address_limit
   python -u evidence/check-address-limit.py

@@ -877,7 +877,7 @@ For the [buffered client API](../examples/client), take one request and suspend 
 | What the reader observed | Return to the caller | Permit a successor |
 | --- | --- | --- |
 | Permitted 1xx other than 101 | Keep waiting with the original method | No |
-| Complete self-delimited final response, persistent connection | Final response | Yes, if no suffix was read ahead |
+| Complete self-delimited final response, persistent connection | Final response | Yes, if no suffix was read ahead and the [socket is quiet](#what-if-the-peer-sends-a-reply-nobody-asked-for) when the next send starts |
 | Complete response with close, or body delimited by EOF | Final response | No |
 | Incomplete message, invalid framing, unsupported switch or failure during I/O | Failure | No |
 | Unsolicited bytes already buffered after a complete final response | Preserve the completed response | No |
@@ -885,6 +885,28 @@ For the [buffered client API](../examples/client), take one request and suspend 
 [ClientReuse.exactly](../lean/ClientReuse.lean) derives the first reusable point from the [general queue machine](../lean/Outstanding.lean). Any number of accepted informational replies followed by one persistent final reply is necessary and sufficient in this model. [ClientReuse.suffix](../lean/ClientReuse.lean) excludes every extra event before a new send. A configured limit turns the first excess informational response into a fault.
 
 The event boundary is an assumption. With GET and an empty chunked 205, the reader must consume the last chunk and trailers before reporting completion. With HEAD and a length, it must stop after the head. The [wire cases](../conformance/cases.json) exercise both decisions. The [deterministic C# stream](../tests/library/csharp/ClientChecks.cs) also supplies two replies in one read for one request. Bytes that have yet to reach the reader and races with a peer closing an idle connection remain outside the proof.
+
+### What if the peer sends a reply nobody asked for?
+
+The clients read 8 KiB at a time. Suppose the first response is exactly 8192 bytes long and a second response follows it at once. The reader's buffer is empty when the first exchange ends. The extra bytes wait in the socket. Until December 2026 all three clients then sent the next request and returned the waiting bytes as its reply ([#185](https://github.com/davidfowl/wirelab/issues/185)). At 8191 or 8193 bytes the buffer held something, and they closed.
+
+Now each client also looks at the socket before every use of a connection after the first. This covers a send, a download, an upload, a pipeline, a tunnel and an upgrade. If a read would return bytes, an error or the end of the stream, the client closes the connection and sends nothing. The caller gets an error and can safely try the request on a new connection.
+
+| Client | How it looks | What the caller sees |
+| --- | --- | --- |
+| C# | `Socket.Poll` with no wait | `IOException`, and `CanSend` is false |
+| Blood | One nonblocking receive | No reply, and `can_send` is false. `HandoffResult.Refused` for a tunnel or upgrade |
+| Rattle | `poll` with no wait | `ConnectionAborted`, and `can_send` is false |
+
+The look costs one system call per request after the first. On the test machine that call took 0.13 to 0.18 microseconds on a quiet loopback socket. Over 20,000 requests we could not see a difference in client CPU time above the noise. The first use of a connection is not checked, because a server may refuse a connection with a reply before it reads anything.
+
+Some cases stay open.
+
+- **Bytes still on their way.** A reply that arrives after the look and before the real one is taken as the reply. No client can tell the two apart, since HTTP/1.1 responses carry no request identifier.
+- **An idle connection.** We look only when the next request starts. Go [keeps a read waiting on an idle connection](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport.go#L2076-L2095) and nginx [peeks when a kept connection becomes readable](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_upstream_keepalive_module.c#L414), so both can close it sooner. We read that code and did not run it.
+- **Other transports.** A C# `Stream` that is not a `NetworkStream` cannot answer the question. Only bytes already in the client's buffer then prevent reuse, as before. A Rattle `ClientTransport` can implement `unread`. Its default says no.
+
+The [public test](../tests/library/client_reuse.py) sends both responses at once at 8192, 16384 and 65536 bytes and at one byte either side. It also lets the peer act while the client is idle.
 
 ## What if the upload is still running?
 
@@ -914,7 +936,7 @@ Two questions determine different outcomes once the writer has settled.
 | Outcome | Necessary and sufficient conditions for this profile |
 | --- | --- |
 | Can the application receive the final response? | The reply is valid and complete, and either the upload succeeded or we stopped on refusal. |
-| Can the client send again? | The reply is valid and complete, the upload succeeded, no refusal stopped the writer, the peer permits persistence and there is no unsolicited buffered suffix. |
+| Can the client send again? | The reply is valid and complete, the upload succeeded, no refusal stopped the writer, the peer permits persistence and there is no unsolicited suffix in the buffer or, at the next send, in the socket. |
 
 [UploadPolicy.delivery and reuse](../lean/UploadPolicy.lean) prove the corresponding event rules. The caller must report a truthful write result and classify close and read-ahead correctly. The [compiled checks and counterexamples](../evidence/DUPLEX.md#public-client-connections) separate the stop rule from the I/O actions around it.
 

@@ -19,6 +19,7 @@ This is a decision, not a list of missing work. A request that uses one of these
 | Any transfer coding but `chunked` | [RFC 9112 §6.1](https://www.rfc-editor.org/rfc/rfc9112#section-6.1): a server should answer 501 to one it does not know | [CVE-2022-32213](https://www.cve.org/CVERecord?id=CVE-2022-32213) | 501, or 400 when `chunked` is not last | [cve_public](../tests/library/cve_public.py) |
 | `Content-Length` together with `Transfer-Encoding` | [RFC 9112 §6.1](https://www.rfc-editor.org/rfc/rfc9112#section-6.1): a server may refuse it or ignore the length, and warns of smuggling | The RFC names the attack itself | 400 | [framing_edges](../tests/library/framing_edges.py) |
 | A repeated `Content-Length`, even with equal values | [RFC 9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110#section-8.6): a recipient may accept equal values | [CVE-2018-7159](https://www.cve.org/CVERecord?id=CVE-2018-7159) came from reading a length generously | 400 | [framing_edges](../tests/library/framing_edges.py) |
+| Two credentials in `Authorization` or `Proxy-Authorization`, on two lines or joined with a comma | [RFC 9110 §11.6.2](https://www.rfc-editor.org/rfc/rfc9110#section-11.6.2) defines one | No record. Two readers could each trust a different one | 400 | [framing_edges](../tests/library/framing_edges.py) |
 | More than one empty line before a request | [RFC 9112 §2.2](https://www.rfc-editor.org/rfc/rfc9112#section-2.2): ignore at least one | [CVE-2003-0132](https://www.cve.org/CVERecord?id=CVE-2003-0132) | 400 after the first | [framing_edges](../tests/library/framing_edges.py) |
 | Control bytes in a field value, other than a tab | [RFC 9110 §5.5](https://www.rfc-editor.org/rfc/rfc9110#section-5.5): some may be kept in a safe context | [CVE-2016-2216](https://www.cve.org/CVERecord?id=CVE-2016-2216), on the writing side | 400. A handler that writes one gets a 500 | [rfc9112](../tests/library/rfc9112.py), [response_injection](../tests/library/response_injection.py) |
 | An empty label in a host name, such as `a..b` | [RFC 3986 §3.2.2](https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2) allows it | No record. Hosts end up in paths and lookup keys | 400 | [framing_edges](../tests/library/framing_edges.py) |
@@ -40,7 +41,7 @@ These are supported, within bounds that do not stretch for a slow or large clien
 
 One trailing dot in a host name, one empty line before a request, optional white space around a value, `chunked` in any letter case, trailers, `Expect: 100-continue`, pipelining, and HTTP/1.0 requests with one reply per connection. [FRAMING](FRAMING.md) and [START-LINES](START-LINES.md) have the details.
 
-Our clients still read chunk extensions in a response.
+Our clients read responses by [the same strict rule](FRAMING.md#the-same-rule-for-responses) for `Transfer-Encoding` and `Content-Length`. They still read chunk extensions in a response.
 
 ## What this does not claim
 

@@ -52,6 +52,7 @@ public sealed partial class ClientConnection
             wire.PrepareSwitch(authority, target, protocol);
             timeout.Token.ThrowIfCancellationRequested();
             attempted = true;
+            CheckUnread();
             var result = await wire.SwitchAsync(protocol, options);
             // A stream may return a valid switching head after cancellation.
             // Sample the exchange token before committing to the new owner.

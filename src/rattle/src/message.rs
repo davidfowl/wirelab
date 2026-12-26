@@ -90,6 +90,40 @@ pub fn overlong_status(line: &[u8]) -> &'static str {
     "414 URI Too Long"
 }
 
+// RFC 9110 §11.4. A comma in a credentials value may only separate
+// name=value parameters. RFC 9110 §5.3 lets anyone on the way join repeated
+// lines with a comma, which hides the repeat we refuse, so `Basic a, Basic b`
+// is refused here (#130). The rest of the grammar is not enforced: AWS
+// Signature Version 4 sends unquoted values the grammar forbids.
+fn one_credential(value: &[u8]) -> bool {
+    // 0 free, 1 after a comma, 2 in a name, 3 after a name, 4 after '='.
+    let mut state = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for &c in value {
+        if quoted {
+            if escaped { escaped = false; }
+            else if c == b'\\' { escaped = true; }
+            else if c == b'"' { quoted = false; }
+            continue;
+        }
+        let blank = c == b' ' || c == b'\t';
+        state = match state {
+            1 | 3 | 4 if blank => state,
+            1 | 2 if token(c) => 2,
+            2 if blank => 3,
+            2 | 3 if c == b'=' => 4,
+            4 if c == b'=' || c == b',' => return false,
+            0 | 4 => {
+                if c == b'"' { quoted = true; }
+                if c == b',' { 1 } else { 0 }
+            }
+            _ => return false,
+        };
+    }
+    state == 0 && !quoted
+}
+
 pub fn token(c: u8) -> bool {
     c.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&c)
 }
@@ -281,28 +315,19 @@ pub fn read_head_reporting<R: BufRead>(
             // Two sets of credentials let two readers pick different ones.
             "authorization" | "proxy-authorization" if response_to.is_none() => {
                 let seen = if key == "authorization" { &mut authorization } else { &mut proxy_authorization };
-                if *seen { return None; }
+                if *seen || !one_credential(value) { return None; }
                 *seen = true;
             }
             "content-length" => {
                 // RFC 9110 §8.6 lets a recipient accept equal lengths in a
-                // list or on two lines. nginx refuses any repeat in a request,
-                // and so do we (#104). Go accepts equal values on two lines and
-                // refuses a list. Responses keep the lenient rule.
-                if response_to.is_none() && (canonical.is_some() || value.contains(&b',')) { return None; }
-                for member in value.split(|&c| c == b',') {
-                    let mut digits = trim(member);
-                    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
-                        return None;
-                    }
-                    while digits.len() > 1 && digits[0] == b'0' {
-                        digits = &digits[1..];
-                    }
-                    if let Some(old) = canonical {
-                        if digits != old { return None; }
-                    }
-                    canonical = Some(digits);
+                // list or on two lines. We refuse any repeat, in a request
+                // (#104) and in a response (#186). One value has one reader.
+                if canonical.is_some() || value.is_empty() || !value.iter().all(u8::is_ascii_digit) { return None; }
+                let mut digits = &value[..];
+                while digits.len() > 1 && digits[0] == b'0' {
+                    digits = &digits[1..];
                 }
+                canonical = Some(digits);
             }
             // RFC 9110 §§7.8, 10.1.1. Ignore TE, Expect and Upgrade from HTTP/1.0.
             "te" if response_to.is_none() && !legacy => preferences.preference(value)?,
@@ -314,14 +339,14 @@ pub fn read_head_reporting<R: BufRead>(
                 if legacy { return None; }
                 // RFC 9110 §5.6.1 lets a recipient skip empty list elements. Here an
                 // empty element is refused. `chunked,` and an extra empty line are
-                // known disguises for smuggling, and Go, nginx and h11 refuse them
-                // too. Found by the differential fuzzer (#88).
-                if response_to.is_none() && value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {
+                // known disguises for smuggling. Found by the differential fuzzer (#88).
+                if value.split(|&c| c == b',').any(|item| trim(item).is_empty()) {
                     return None;
                 }
                 // One Transfer-Encoding line only, as in Go and nginx. Codings spread
                 // over several lines are a way to show two servers two framings (#88).
-                if response_to.is_none() && coded { return None; }
+                // Both rules hold for a response too (#186).
+                if coded { return None; }
                 coded = true;
                 coding.push(value)?
             }

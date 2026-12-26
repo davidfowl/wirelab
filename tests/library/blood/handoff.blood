@@ -69,6 +69,9 @@ priv fn handoff_row(row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll
             let ok: u64 = if handoff_batch(mut client, mut count) { 1 } else { 0 }
             let ready: u64 = if wire.ClientConnection.can_send(client) { 1 } else { 0 }
             report.push_str("$count $ok $ready ")
+            // The peer answers the next request only once it has arrived. The
+            // client looks for earlier bytes before it sends (#185).
+            std.sync.Shared.with_mutex<Script, ()>(state, |mut s: Script| { s.quiet_at = .Some(s.sent) })
         }
         let retired = !wire.ClientConnection.can_send(client)
         let attempt = open_channel(move client, fields[0], "/chat", "chat/Ab")?

@@ -32,7 +32,7 @@ priv fn collect_field(d: [u8], i: u64, mut msg: Incoming) {
     }
 }
 
-// Compare normalized decimal strings before any bounded numeric conversion.
+// Keep the length as a decimal string until a body needs it as a number.
 // HEAD and 304 can describe a representation much larger than our body cap.
 priv fn reply_field(d: [u8], mut msg: Incoming, mut digits: std.bytes.Bytes) -> bool {
     let i: u64 = 0
@@ -61,25 +61,24 @@ priv fn reply_field(d: [u8], mut msg: Incoming, mut digits: std.bytes.Bytes) -> 
     }
     let length = same(name, "content-length")
     if !length && !same(name, "connection") && !same(name, "transfer-encoding") { return true }
-    if !length { return field(d, mut msg, false) == 0 }
-    let lo = i+1
-    loop {
-        while lo < d.len && whitespace(d[lo]) { lo += 1 }
-        let stop = lo
-        while stop < d.len && d[stop] >= 48 && d[stop] <= 57 { stop += 1 }
-        if stop == lo { return false }
-        while lo+1 < stop && d[lo] == 48 { lo += 1 }
-        if msg.sized {
-            if !std.bytes.eq(digits.view_of(), d[lo..stop]) { return false }
-        } else {
-            digits.push_bytes(d[lo..stop])
-            msg.sized = true
-        }
-        while stop < d.len && whitespace(d[stop]) { stop += 1 }
-        if stop == d.len { return true }
-        if d[stop] != 44 { return false }
-        lo = stop + 1
+    // Strict, as our servers are (#186). RFC 9110 §5.6.1 and RFC 9112 §6.3
+    // allow a reader to skip an empty list element and to take equal lengths.
+    // One value then has more than one reading.
+    if !length {
+        if msg.coded && same(name, "transfer-encoding") { return false }
+        return field(d, mut msg, false) == 0 && msg.empty_items == 0
     }
+    if msg.sized { return false }
+    let lo = i+1
+    while lo < d.len && whitespace(d[lo]) { lo += 1 }
+    let stop = lo
+    while stop < d.len && d[stop] >= 48 && d[stop] <= 57 { stop += 1 }
+    if stop == lo { return false }
+    while lo+1 < stop && d[lo] == 48 { lo += 1 }
+    digits.push_bytes(d[lo..stop])
+    msg.sized = true
+    while stop < d.len && whitespace(d[stop]) { stop += 1 }
+    stop == d.len
 }
 
 priv fn version_error(d: [u8]) -> u16 {

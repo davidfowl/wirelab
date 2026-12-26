@@ -31,6 +31,12 @@ if (args is ["--pipeline-pressure", var peerPort, var millis, ..])
     return;
 }
 
+if (args is ["--reuse", var reusePort, var reuseKind])
+{
+    await PipelineChecks.Reuse(int.Parse(reusePort), reuseKind);
+    return;
+}
+
 if (args is ["--pipeline-write"])
 {
     await PipelineWriteChecks.Observe();

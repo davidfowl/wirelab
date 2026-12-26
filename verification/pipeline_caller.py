@@ -37,10 +37,17 @@ def cil_caller(assembly):
 def blood_caller(body, symbol):
     # The compiler emits a separate loop for each transport. Bind the
     # index used for method selection and the storage passed to client_reply.
-    index, = re.findall(r"  %r_116 = load i64, ptr (%slot_\d+), align 8\n", body)
+    # Code added above the loop moves every register by one distance. Read it
+    # from the decision and the field load, then require all the others to agree.
+    result, = re.findall(rf"  %r_(\d+) = call fastcc i8 @blood\$wire_wire\.pipeline_action\${symbol}\(", body)
+    moved = int(result) - 146
+    index, = re.findall(rf"  %r_{116 + moved} = load i64, ptr (%slot_\d+), align 8\n", body)
     state, = re.findall(r"  call fastcc void @blood\$wire_wire.client_reply_.*?"
-                        r"i64 %r_124, ptr (%slot_\d+), i1 false,", body)
-    template = Path(__file__).with_name("ir") / "pipeline_caller.template"
-    expected = template.read_text().replace("@STATE@", state).replace("@INDEX@", index).replace("@ACTION@", symbol)
+                        rf"i64 %r_{124 + moved}, ptr (%slot_\d+), i1 false,", body)
+    field, = re.findall(rf"  %r_{145 + moved}\.b8 = load i8, ptr %gep_f_(\d+), align 1", body)
+    template = (Path(__file__).with_name("ir") / "pipeline_caller.template").read_text()
+    template = re.sub(r"%(a?r(?:eg)?)_(\d+)", lambda name: f"%{name[1]}_{int(name[2]) + moved}", template)
+    template = template.replace("%gep_f_92", "%gep_f_" + field)
+    expected = template.replace("@STATE@", state).replace("@INDEX@", index).replace("@ACTION@", symbol)
     if body.count(expected) != 1:
         raise ValueError("unexpected Blood pipeline call")
