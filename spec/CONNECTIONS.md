@@ -179,6 +179,20 @@ In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the liste
 
 A [TLA+ model](../tla/IdleSlots.tla) of Blood's rule runs three workers and one waiting client through every order of their steps. No order closes two connections, and the client is always served unless every slot is busy. Run `python tla/check-idle-slots.py`. It also checks three altered rules, and each closes two: forgetting the closing mark, skipping the last recheck, and freeing the slot after the count instead of before. The model has one connection per worker and no clock. It doesn't show that the compiled code follows these steps.
 
+### What if the next GET arrives during selection?
+
+Consider a full Blood listener with one worker. A waiter queues a GET. The worker finds no input on its own socket, scans the idle timestamps and polls the listening socket. During that work the first client sends just the `G` of a 37-byte GET.
+
+| Event | Before #191 | [Current worker](../src/blood/idle.blood) |
+|---|---|---|
+| The worker selects itself for retirement | Closes immediately | Tries one nonblocking receive |
+| The socket has the `G` ready | Client saw a reset | Reads `G`, keeps the original deadline, then reads the other 36 bytes and returns 200 |
+| The final receive would block | No second receive | Can retire. A GET sent just after that sample still saw a reset. |
+
+The local guarantee starts at a **positive read**. A client timestamp cannot prove that the worker read anything. Compare [nginx's pressure handler](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c#L1405-L1442), which sets the close flag and calls the read handler. Its [keep-alive path](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L3573-L3656) tests that flag before receiving more input. Blood spends one extra receive on a selected worker to preserve available input.
+
+What does the waiter pay? The one-second admission check concerns silent peers. A peer that sends a prefix at each selection can keep working. In a [controlled run](../tests/server/admission/blood_recheck) the worker processed 99 more GETs and announced close on reply 100. The waiter finished after 15.53 seconds including the test pauses. The request quota bounds completed work on this connection. It gives no wall-clock guarantee. The [nginx keep-alive test](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_keepalive.t#L92-L97) also checks request counts. We reviewed the pinned sources and test without running nginx.
+
 ### When does an idle timeout become visible to the next caller?
 
 The ten-second limit bounds when our listener accepts the next head. A proxy can still see a reusable connection after the worker's clock has expired. RFC 9112 §9.5 permits asynchronous close. For an ordinary POST, the cost of this gap can be a failed request because the intermediary cannot assume it is safe to retry.
