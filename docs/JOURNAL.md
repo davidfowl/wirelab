@@ -3649,3 +3649,9 @@ wiring the library to a different one.
 [Lean](../tests/server/hints/commit/Commit.lean) checked completions too. The unchanged server passed all 16 schedules. Starting the flush early and dropping the flush wait each failed 12 of 16. Making each change only on the second hint failed 8 of 16 and distinguished the two sets of suspension bits. A fully synchronous test would have missed every change.
 
 The prefix theorem covers each callback in any accepted trace. The observer checks two hints with synchronous final writes. It depends on faithful event recording and cannot establish client receipt or correct scheduling on real sockets.
+
+## 338 · Whose reply is this?
+
+Our three clients read 8 KiB at a time. When a reply ended exactly there and the peer had already sent another one, the client's own buffer was empty and the extra reply waited in the socket. Each client then sent its next request and returned the waiting bytes as the answer ([#185](https://github.com/davidfowl/wirelab/issues/185)). Now each looks at the socket before it uses a connection again, and closes it if anything is there. That costs one system call. A reply that arrives a moment later still cannot be told from the real one.
+
+The clients also stopped being generous about framing ([#186](https://github.com/davidfowl/wirelab/issues/186)). They skipped empty `Transfer-Encoding` elements and took equal lengths twice, which the RFCs allow. Our servers refuse both in a request, and now the clients refuse both in a response. Seventeen altered builds each fail the [new tests](../spec/CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for).
