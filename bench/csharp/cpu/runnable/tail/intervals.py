@@ -45,6 +45,11 @@ def summarize(rows, width):
     result["started"] = sum(row[4] > row[-1] + width for row in tail)
     result["early_lo"] = sum(row[-1] + width < row[3] for row in tail)
     result["early_hi"] = sum(row[-1] < row[3] for row in tail)
+    # At body submission the offset is unchanged. Add only the three
+    # consecutive server spans from resumption to submission.
+    leads = [row[3] - (row[8] + row[5] + row[6] + row[7]) for row in tail]
+    result["body_lo"] = sum(lead > width for lead in leads)
+    result["body_hi"] = sum(lead > 0 for lead in leads)
     result["majority"] = sum(2 * parts(row, 0)[2] > elapsed(row) for row in tail)
     return result
 
@@ -81,7 +86,7 @@ def report(data):
             hi = [d[metric + "_hi"] for d in rows]
             print(senders, metric, "median share", round(median(lo), 2), "to", round(median(hi), 2),
                   "majority windows", sum(v > 50 for v in lo), "to", sum(v > 50 for v in hi), "of", len(rows))
-        for k in ("started", "early_lo", "early_hi", "majority"):
+        for k in ("started", "early_lo", "early_hi", "body_lo", "body_hi", "majority"):
             print(k, sum(d[k] for d in rows), "of", len(rows) * K)
     print("Maximum uncertainty µs", max(d["width_us"] for d in data.values()))
 

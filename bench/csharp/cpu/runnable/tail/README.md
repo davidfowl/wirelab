@@ -9,6 +9,10 @@ combined elapsed time of the slowest 200 GETs, even at the lower
 bound. It includes Go's write, loopback delivery and the server
 resuming the read. It cannot tell us which of those took longest.
 
+The [follow-up](RECEIVE.md) adds timestamps around the Go write and
+the C# read. With four senders, about 52% of tail time fell inside
+the read after the client recorded Write returning.
+
 ## Follow one request
 
 The 100th slowest GET in the first window of round one with one

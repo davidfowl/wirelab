@@ -85,6 +85,14 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(result["started"], K)
         self.assertEqual(result["p99_us"], .01)
 
+    def test_body_submission_before_write_stamp(self):
+        from .intervals import K, summarize
+        # Resume at 2..5 and submit after 1+3+2 more ticks, at 8..11.
+        rows = [[1, 0, 20, w, 11, 1, 3, 2, 2] for w in (8, 9, 11, 12)] * (K // 4)
+        result = summarize(rows + [rows[-1]], 3)
+        self.assertEqual(result["early_lo"], K)
+        self.assertEqual((result["body_lo"], result["body_hi"]), (K // 4, 3 * K // 4))
+
     def test_compact_archive(self):
         import gzip
         import json
