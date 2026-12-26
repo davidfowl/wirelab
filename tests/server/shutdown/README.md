@@ -1,5 +1,7 @@
 # Where did a stop spend its time?
 
+For the three-writer case, [trace each write and its report](mixed_clock/). The same complete response and first status can accompany two different task outcomes.
+
 In [#128](https://github.com/davidfowl/wirelab/issues/128), the .NET 11 adapter reported `draining` after 13.7 ms and `stopped` after 2,221.9 ms. The original 2,000 ms limit failed. An isolated repeat passed. Those two timestamps cannot tell us whether the delay occurred before cancellation, while waiting for the socket or after the listener returned.
 
 On Linux, run from the repository root. Use a private loopback namespace where available. The schedule chooses a fresh port per trial.

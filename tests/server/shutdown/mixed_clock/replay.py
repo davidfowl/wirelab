@@ -39,7 +39,9 @@ def check(row):
     require(b["sent"] == 1 and b["transport"] < start + SECOND, "late or unsuccessful send")
     require(reads["2"]["bytes"] == BODY, "missing full body")
     ordered(times[0], reads["2"]["resume"], reads["2"]["last"], start + SECOND)
-    for reader in reads.values():
+    for peer, reader in reads.items():
+        # ProduceAsync must retire the busy write before the socket closes.
+        ordered(row["writers"][int(peer) - 1]["returning"], reader["eof"])
         ordered(reader["resume"], reader["first"], reader["last"], reader["eof"])
     ordered(reads["2"]["eof"], times[1])
 

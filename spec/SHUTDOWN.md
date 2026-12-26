@@ -189,6 +189,22 @@ One Linux loopback replay of `shutdown.mixed.expire` gave the following observat
 
 All three send queues were nonempty before stop and again after drain began in each numbered case. Queue sizes and prefix lengths depend on buffering and timing. They are observations, never expected constants. Two snapshots cannot prove continuous blockage. The temporary shared-lock control runs without queue sampling so the observer must detect serialization through the mixed response itself.
 
+### Does a complete body and EOF establish writer success?
+
+No. Keep the receiver's byte count, the transport result, the application
+write result and the host report separate. When cancellation races a final
+write, [C#](../src/csharp/HttpResponseBody.cs) checks the token after the
+transport returns. The listener joins an outstanding buffer lease before
+closing the socket. It can stop waiting for a producer whose report is
+still pending.
+
+In [two controlled schedules](../tests/server/shutdown/mixed_clock/) reader 2
+got all 16 MiB and EOF, then saw `interrupted 3`. One task succeeded and
+reported late. The other observed cancellation after sending. Both fail
+the mixed progress rule because reader 3 needs the previous report to resume.
+The [bounded model](../tests/server/shutdown/mixed_clock/model/) admits both
+orders. Neither identifies the cause of the concurrent-build failure.
+
 ### Did the server cancel a readable writer early?
 
 One [native Rattle run](https://github.com/davidfowl/wirelab/issues/97) at [9e4358f](https://github.com/davidfowl/wirelab/commit/9e4358f) received 8,847,360 bytes on a connection that should have received 16,777,216. The old observer discarded the reader ID and timing on failure. A short body alone cannot tell us whether the server cancelled before grace, the reader resumed too late or progress was too slow.

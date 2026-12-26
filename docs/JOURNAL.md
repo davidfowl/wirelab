@@ -3843,3 +3843,11 @@ The [.NET listener](../src/csharp/Server.cs) now registers every slot and create
 With 128 waiting clients the [repeat](../tests/server/shutdown/slot_start/#repeat-without-other-project-jobs) reached the last handler sooner, but the front reply rose from 0.31–0.59 ms to 0.90–1.51 ms across two process medians. The delay persisted with a dedicated reader. [#234](https://github.com/davidfowl/wirelab/issues/234) tracks that cost.
 
 One .NET mixed-writer shutdown failed during concurrent builds. [All 20 isolated comparisons](../tests/server/shutdown/slot_start/mixed.jsonl) and the portable server rerun passed at the original thresholds. [#235](https://github.com/davidfowl/wirelab/issues/235) stays open until we understand the failure.
+
+## 364 · Which write finished when the last byte arrived?
+
+After the failure in [#235](https://github.com/davidfowl/wirelab/issues/235), we knew reader 2 had consumed all 16 MiB and EOF. Then it saw `interrupted 3`. We needed a separate observation for the result of writer 2.
+
+[Two .NET controls](../tests/server/shutdown/mixed_clock/) produced the same transcript up to that failure. Delaying the report left writer 2 successful. Delaying its final cancellation check left it interrupted. All twelve controlled trials failed the original test as intended. Six ordinary trials passed. An independent run confirmed both outcomes and caught a replay gap when the reviewer moved EOF ahead of the transport returning.
+
+The [model](../tests/server/shutdown/mixed_clock/model/) rules out inferring either result from that transcript alone. We now [separate the observations](../spec/SHUTDOWN.md#does-a-complete-body-and-eof-establish-writer-success). We still need a trace under the original build load. Neither the deadline nor the release decision changed.

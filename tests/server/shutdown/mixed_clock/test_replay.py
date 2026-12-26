@@ -20,6 +20,11 @@ class MixedStop(TestCase):
         self.report["reads"]["2"]["bytes"] -= 1
         self.reject(self.report, "missing full body")
 
+    def test_eof_before_writer_returns(self):
+        read = self.cancel["reads"]["2"]
+        read["eof"] = read["last"]
+        self.reject(self.cancel, "unordered timestamps")
+
     def test_unrelated_cancellation(self):
         self.cancel["writers"][1]["cancelled"] = 0
         self.reject(self.cancel, "expected cancelled writer")
