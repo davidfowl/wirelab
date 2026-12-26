@@ -30,6 +30,8 @@ def verify(rows, attempt, *, work_plan=WORK, sampled=True):
         require(min(row[k] for k in ("served", "server_cpu_ns", "client_cpu_ns", "active_ns")) > 0,
                 "empty observation")
         peaks = ("before_settle_kib", "peak_kib", "quiet_kib")
+        if "initial_kib" in row:
+            peaks += ("initial_kib",)
         if sampled:
             require(LIVE <= row.keys(), "missing sampler data")
             require(row["samples"] >= 2 and 0 < row["gap_ns"] <= row["span_ns"] <= row["active_ns"], "clock")
