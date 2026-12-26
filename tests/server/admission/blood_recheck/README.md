@@ -21,11 +21,22 @@ The [loopback driver](run.py) builds a private one-worker copy of the public exa
 | Revised | Whole GET after empty sample | WouldBlock | Reset | 115.719 | 165.106 |
 | Short | Whole GET | 1 | 200 | 117.295 | 120.716 |
 
-[Recorded rows](results.jsonl) on Linux. A 200 includes verification of the exact Hello World! body. In the G-only case the driver withholds the remaining 36 bytes until the worker reports receiving one. For a whole write the original request stays on the socket even when the first read is short. The client never retries. Each waiter also verified its reply. In the successful cases the incumbent closes after its second reply. The one-second silent admission gate applies to the silent cases.
+These [original Linux observations](results.jsonl) predate integration with main. The [second capture](integrated.jsonl) at [a729e94](https://github.com/davidfowl/http11/commit/a729e94) reproduced all eight outcomes. A 200 includes verification of the exact Hello World! body. In the G-only case the driver withholds the remaining 36 bytes until the worker reports receiving one. For a whole write the original request stays on the socket even when the first read is short. The client never retries. Each waiter also verified its reply. In the successful cases the incumbent closes after its second reply. The one-second silent admission gate applies to the silent cases.
 
 Worker age runs from the server idle stamp to a sample just after selection. Client time runs from starting the waiter after verifying the previous reply until verifying the waiter's response. The earlier idle stamp explains why a waiter can finish in less than 100 ms. Sending on the client establishes submission order. Only a positive worker read demonstrates receipt. On the original branch of the experiment an expected orderly EOF was a reset. The driver now distinguishes both terminal results when unread input was submitted and requires orderly EOF for silence.
 
 The [#188 EOF](../../segment_deadline) lacked worker observations. This schedule cannot assign it a cause. It also cannot bound the real time from the final empty sample until close.
+
+## What if the first client keeps the connection open?
+
+[The split test](prefixes.py) repeats the experiment at every nonempty prefix of the GET. It keeps the incumbent open through its second reply. With no further input, a second selection has to observe a fresh idle interval of at least 100 ms. The incumbent must see EOF and the waiter must verify its 200. [All 74 cases](prefixes.jsonl) completed.
+
+| Private reader | Prefixes | Bytes read at first selection | Start of waiter to verified reply |
+|---|---:|---|---:|
+| Ordinary | 37 | Entire submitted prefix in this capture | 202.011–628.468 ms |
+| Capped | 37 | 1 | 214.528–489.193 ms |
+
+[The quota test](turns.py) takes away the silent turn. On each selection the client sends `G`, waits for confirmation that the worker read it, then sends the rest. [Replies 2 to 100](turns.json) all succeeded. Only reply 100 announced close. The client verified EOF before reading the waiter's response. The waiter's verification took 15.527 s, including 99 selected idle intervals, pipe synchronization and client scheduling. This says how long the test took to observe the reply. It gives neither an admission bound nor a throughput measurement.
 
 ## What can the checks establish?
 
@@ -34,9 +45,23 @@ The [#188 EOF](../../segment_deadline) lacked worker observations. This schedule
 - [The controls](model.py) require the old failure at First → Arrive → Choose → Omit → Dispose (28 distinct states) and the overly strong guarantee to fail at First → Choose → FinalRead → Arrive → Dispose (32 distinct states). The first live gate places submission at the end of selection. It tests the same omission with a later arrival. The second gate reproduces the late schedule directly.
 - Reviewer `replay151` reproduced all seven initial TCP cases, Lean and TLC at [0e55788](https://github.com/davidfowl/http11/commit/0e55788). A forced one-byte read of a full GET revealed that the test required an unnecessarily wide receive. The revised check accepts any positive width up to the submitted count. The eighth case exercises that distinction.
 
+### Why require both accounting and progress?
+
+[Turns.tla](Turns.tla) starts after reply 1, with one occupied slot, 99 more replies allowed and one queued client. Every selection can read a prefix or find the socket empty. A positive read assumes the suffix arrives and output succeeds. The waiter stays queued through release. Weak fairness of the combined work action rules out permanently stalling at any step. There is no clock or other worker. TLC explored 796 generated states, 696 distinct, with deadlock checking enabled.
+
+Reviewer `observer_review` replayed the prefix and quota captures. At [3dddaf2](https://github.com/davidfowl/http11/commit/3dddaf2) the model accepted closing on reply 2. That serves the waiter quickly. At [6eda3e4](https://github.com/davidfowl/http11/commit/6eda3e4) a changed balance could still make a premature close look justified. The current checks distinguish three failures.
+
+| Altered rule | Required result |
+|---|---|
+| Close at reply 2 with 98 requests left | `ExactReply` fails. The destination must agree with the new balance. |
+| Subtract two units per reply | `Accounting` fails on reply 2. Only replying spends a unit. |
+| Spend nothing | With just `Accounting` disabled, the waiter can starve. TLC loops through Select → Positive → Complete → Reply. |
+
+Replay checks the recorded counts, flags, timing constraints and probe identities. It now rejects idle ages outside Blood's unsigned 64-bit range. Only the live driver checks the actual bytes. Neither model proves the compiled listener follows its transitions.
+
 ## Reproduce
 
-From the repository root with the pinned toolchains and TLC jar. The TCP driver locks port 18193. To reproduce the JSONL, concatenate the JSON lines of the three probe runs in the order below. Replay checks the recorded outcomes and times. Only the live test checks the actual bytes.
+From the repository root with the pinned toolchains and TLC jar. The TCP driver locks port 18193. To reproduce the JSONL, concatenate the JSON lines of the three probe runs in the order below. Use Bash with assertions enabled. Keep fresh captures outside the repository.
 
 ```sh
 source env.sh
@@ -47,6 +72,18 @@ python -m "$pkg.run"
 python -m "$pkg.run" --old
 python -m "$pkg.run" --short
 python -m "$pkg.replay"
+d=tests/server/admission/blood_recheck
+python -m "$pkg.replay" "$d/integrated.jsonl"
+python -m "$pkg.prefixes" --replay "$d/prefixes.jsonl"
+python -m "$pkg.turns"
+python -m unittest "$pkg.test_replay"
+set -eo pipefail
+tmp=$(mktemp -d)
+for mode in ordinary short; do
+    python -m "$pkg.prefixes" --capture "$mode" || exit 1
+done | grep '^{' > "$tmp/prefixes.jsonl"
+python -m "$pkg.prefixes" --replay "$tmp/prefixes.jsonl"
+python -m "$pkg.turns" --capture | grep '^{' > "$tmp/turns.json"
 python -m "$pkg.repeat"
 (cd examples/blood && blood check && blood lint && blood build -o hello)
 (cd tests/library/blood && blood check && blood lint && blood build -o checks)
@@ -56,6 +93,8 @@ python -u evidence/check-idle-slots.py blood
 python conformance/suite.py conformance/project.json --servers-only Blood
 ```
 
-Two [independent full-workspace builds](repeat.py) of the ordinary listener matched the tested 531,728-byte example, SHA-256 `53383c63890de031ecc5244e4ec28a0c7a2e5c491dcf93ab215381ecf6378da7`. A reduced two-package workspace gave identical builds of a different size (528,656 bytes). The driver uses the reduced workspace only for the instrumented probes. The separate wire fixture does not qualify this listener.
+## Before integrating with main
+
+On [e7d783c](https://github.com/davidfowl/http11/commit/e7d783c) two [independent full-workspace builds](repeat.py) of the ordinary listener matched the tested 531,728-byte example, SHA-256 `53383c63890de031ecc5244e4ec28a0c7a2e5c491dcf93ab215381ecf6378da7`. A reduced two-package workspace gave identical builds of a different size (528,656 bytes). The driver uses the reduced workspace only for the instrumented probes. The separate wire fixture does not qualify this listener.
 
 The ordinary eight-worker listener completed the busy schedule with a longest client pause of 46.40 ms. Seven partial requests finished and the one idle client saw EOF by 100.38 ms. No extra descriptors remained after 400 waits and 160 connections. The original idle controls rejected six deliberate faults and accepted the slow-close control. All 3,908 selected Blood server cases passed. No full three-language or release verdict follows.
