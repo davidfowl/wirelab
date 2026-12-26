@@ -5522,3 +5522,41 @@ during the pause. After release each disconnect counted once as a
 transport failure and each application cancellation once as an
 application failure. Neither became a successful response or a host
 cancellation. The shipping defaults remain unchanged.
+
+## 480 · What did the executive review cover?
+
+The [26 December review](reports/2026-12-26/) preserves the animated
+HTML and 17-page PDF at the time of the assessment. Its source snapshot
+was c1233729. Later entries record further shutdown and memory misses.
+Use the [current criteria](READINESS.md#production-exit-criteria) for
+a release decision. The report adds no scheduled build.
+
+## 481 · Can two identical cancellations mean different things?
+
+In the [queued dispatch experiment](../bench/csharp/threadpool/latency/reuse/queued/)
+we stopped a buffered POST while its worker waited. The client saw EOF,
+the server counted one cancellation and the body budget recovered.
+Removing the cancellation check gave exactly the same observations.
+Only the application knew it had been called with a cancelled token.
+
+We added handler entry to the observations. Lean matched all ten guarded
+cases and rejected the observed counts from both altered builds. TLC
+also showed why a stronger promise fails. An abort can arrive between
+the check and the call. We replayed that order in C#.
+
+The performance test kept the scheduling decision intact. With four
+senders rotating over 1,000 connections, the version guarding both
+writer exits beat both stock p99s in 1/8 rounds for 3-byte replies and
+3/8 for 1 KiB, allocating about 32–33 extra bytes per request.
+Keep the current defaults. The CPU target in #295 remains open.
+
+## 482 · Can waiting to grow the upload buffer fix recovery?
+
+[Two temporary Rattle builds](../bench/soak/rattle/worker_recovery/room/eight/refund/parked/window/)
+passed 24 credit trials. On one worker, moving growth into the read
+callback cut parked fixed capacity from 24,576 to 8,192 bytes. With
+four workers and time to attempt a read, both kept 24,576. Across
+eight separate process starts all 2,592 replies passed, but seven
+exceeded 10% quiet growth. The only pass failed on repeat. Keep the
+ordinary collector and leave [#257](https://github.com/davidfowl/wirelab/issues/257)
+open.
