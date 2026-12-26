@@ -48,20 +48,33 @@ sealed class ChunkLineChecks(byte[] bytes, int width) : TestConnection(bytes, wi
         const string trailers = "X-End: yes\r\n\r\n";
         string chunks = "000A\r\n0123456789\r\n" + middle + "00\r\n" + trailers;
         string extended = first + middle + "00;end\r\n" + trailers;
+        string[] malformed = ["1;k=", "1;k=\"open", "1;\u00ff"];
         foreach (int width in new[] { 1, 7, 8192 })
         {
             await UploadCheck(chunks, width, 204);
             await UploadCheck(chunks.Replace("000A", "000a"), width, 204);
             await UploadCheck(extended, width, 400);
-            await using var client = new ClientConnection(new TestConnection(Encoding.Latin1.GetBytes(Download + extended), width), "test");
-            var reply = await client.SendAsync(new ClientRequest("GET", "/"));
-            Contents(reply.Body, reply.Trailers);
+            await using (var client = new ClientConnection(new TestConnection(Encoding.Latin1.GetBytes(Download + extended), width), "test"))
+            {
+                var reply = await client.SendAsync(new ClientRequest("GET", "/"));
+                Contents(reply.Body, reply.Trailers);
+            }
+            // A malformed extension is refused in a response too. Each line has
+            // its data, so only the extension can be the reason.
+            foreach (string line in malformed)
+            {
+                await using var client = new ClientConnection(
+                    new TestConnection(Encoding.Latin1.GetBytes(Download + line + "\r\na\r\n0\r\n\r\n"), width), "test");
+                try { await client.SendAsync(new ClientRequest("GET", "/")); }
+                catch (InvalidDataException) { continue; }
+                throw new InvalidDataException($"The client took the chunk line {line} at read width {width}");
+            }
 
-            foreach (string line in new[] { "", " 1", "+1", "1;k=", "1;k=\"open", "1;\u00ff", "1 " })
+            foreach (string line in (string[])["", " 1", "+1", "1 ", "1\t", "1;", "1;a", "1;a=b", "1 ;a", "0x1", "1g", .. malformed])
                 await UploadCheck(line + "\r\na\r\n0\r\n\r\n", width, 400);
             foreach (string line in new[] { "1000001", "ffffffff", "100000000", new string('F', 8192) })
                 await UploadCheck(line + "\r\n", width, 413);
         }
-        Console.WriteLine("Chunk lines passed 42 uploads and 3 downloads at three read widths.");
+        Console.WriteLine("Chunk lines passed 63 uploads and 12 downloads at three read widths.");
     }
 }
