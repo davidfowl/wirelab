@@ -62,6 +62,26 @@ arm, preserving every credit, successor, GET and memory check. Require
 the same 324 replies per start and 32 MiB restored in each period.
 Use the original growth and peak plans. Keep results separate by pin.
 
+The [first capture](current/) and [reverse capture](current-review/)
+both exited 1 on the new ordinary listener. Reviewer handoff_model
+used the same native binary and a separate archive of 8d6f1797.
+All 1,296 replies passed. Three starts exceeded 10% growth. One also
+exceeded startup plus 36 MiB. None exceeded startup plus 64 MiB.
+Sampling gaps reached 43.37 and 61.28 ms. The peak includes quiet
+readings. This short comparison does not isolate a cause of retention.
+
+| Order and framing | First → final quiet KiB | Growth | Peak / plan KiB | Server µs/reply | Worst GET ms | Driver ms | Queued ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First fixed | 25,108 → 39,280 | 56.4% | 39,280 / 38,032 | 6,927 | 12.94 | 798 | 35 |
+| First chunked | 24,896 → 25,696 | 3.2% | 25,696 / 38,032 | 6,018 | 14.27 | 1,057 | 38 |
+| Reverse chunked | 20,556 → 25,700 | 25.0% | 25,700 / 38,036 | 3,181 | 8.17 | 478 | 4 |
+| Reverse fixed | 26,588 → 30,352 | 14.2% | 30,352 / 38,064 | 4,322 | 14.24 | 530 | 24 |
+
+The two chunked runs ended only 4 KiB apart but disagreed on growth.
+Keep both the initial value and the absolute peak. A future diagnostic
+must track a reservation across suspension and resumption before making
+any claim about the new listener's cleanup decisions.
+
 ## What changed while one body stayed charged?
 
 [First capture](first/) and [independent reverse order](review/) from
@@ -91,3 +111,72 @@ paired periods against the bit. The last reverse chunked reading rose
 from 17,896 to 19,936 KiB. CPU per reply rose in all four comparisons.
 Cleanup during traffic can cost more than waiting. Neither diagnostic
 is a shipping change.
+
+## What did the checks establish?
+
+[Lean](Interval.lean) proves how the word encodes free credit and a
+count from zero to seven. Successful grants preserve the count. Each
+enabled full refund either advances it or selects cleanup and clears
+it. The count cannot pay for an extra byte. Assume a capacity at most
+one eighth of the native word maximum, one refund per live grant, an
+accurate collection flag and a single atomic modification order.
+Selection bounds qualifying returns only. The winner may be delayed
+before it calls the allocator. [TLC](model/) checks recurring calls
+with weak fairness on two workers, keeping the threshold of eight.
+Tiny-only overlap can still postpone a pending call indefinitely.
+
+[Replay](replay.py) checks 48 projected updates per period against
+the corresponding Lean function. The six full returns in each batch
+are interchangeable for the arithmetic. Each diagnostic snapshot
+names the workers that returned bodies and made calls, with lengths,
+capacities and restored credit. A missing call or transfer to an
+inactive worker fails replay. independent_wave moved a call to another
+active worker and adjusted later counts. That change passes. The
+concurrent order and internal retry history are unobserved. No proof
+establishes returned pages, absence of delay, or a production bound.
+
+## Reproduce
+
+Use the pinned Lean and TLC tools. The ordinary [original](../../../sha256)
+from f27b9441 and [previous bit](../carry/sha256) from 1889d298 share
+the same Rattle source tree as c1233729. Follow the [bit build](../carry/)
+at c1233729 with [interval.patch](interval.patch) applied **after**
+carry.patch to get the [third variant](sha256). For the [new ordinary
+binary](listener.sha256) build the unmodified fc62fa15 tree. Both
+fresh builds used Rattle 3237c149, the audited Bazel action graph, the
+cached standard library and eight unchanged dependencies. Library and
+adapter actions ran through native verdict and publication. Compare
+each binary with its own verdict. Clean bootstrap remains under #11.
+
+From the repository root, replay offline with the pinned jar in
+TLC_JAR. Replay reports retained misses. The original capture exits
+1 when a limit fails.
+
+```sh
+source env.sh
+p=bench.soak.rattle.worker_recovery.room.eight.refund.interval
+d=bench/soak/rattle/worker_recovery/room/eight/refund/interval
+python -B -m unittest "$p.test_interval"
+python -B -m "$p.model.check"
+python -B -m "$p.replay" "$d/first" --lean
+python -B -m "$p.replay" "$d/review" --reverse --lean
+python -B -m "$p.listener" "$d/current"
+python -B -m "$p.listener" "$d/current-review" --reverse
+```
+
+For fresh finite checks, set the executable paths and use a separate
+output directory. Here network namespace creation was denied. Each
+capture ran alone on ephemeral loopback ports.
+
+```sh
+out=$(mktemp -d)
+python tools/netns.py python -B -m "$p.boundary" "$carry" "$interval"
+python tools/netns.py python -B -m "$p.measure" "$ordinary" "$carry" "$interval" "$out/first"
+python tools/netns.py python -B -m "$p.listener" "$out/current" --capture "$current"
+```
+
+For a reverse run add --reverse to both capture and replay and choose
+new directories. For a separately built executable pass its digest to
+replay with --baseline, --carry or --interval for the earlier comparison
+and --sha256 for the newer listener. The serial control accepts
+--carry-sha and --interval-sha.

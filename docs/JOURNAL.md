@@ -5360,3 +5360,20 @@ is about 10% lower.
 One of our older checks counted workers by counting uploads in progress.
 It stopped noticing a lost worker, because the uploads no longer needed
 one. Its handler now reads the body itself.
+
+## 471 · What if one upload stays charged?
+
+[Overlapping grants](../bench/soak/rattle/worker_recovery/room/eight/refund/interval/)
+kept the Rattle budget partly occupied through 21 full refunds. On
+the earlier listener a disposable counter requested cleanup after
+each eight full bodies and once on restoration. Memory before the
+final refund fell in 11 of 12 paired periods against the previous
+bit. CPU per reply rose in all four comparisons. The batch counts
+cannot separate the eighth refund from the ninth. A serial control
+observed the eighth directly.
+
+After #291 the worker receiving the body can change. The new ordinary
+native build passed all 1,296 replies but missed quiet growth on three
+of four starts. One fixed start peaked 1,248 KiB above the smaller
+plan. The two chunked starts ended 4 KiB apart and disagreed on
+growth. Keep #257 open and follow the grant across a worker change.

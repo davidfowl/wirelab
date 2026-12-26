@@ -123,3 +123,8 @@ class Listener(unittest.TestCase):
             listener.verify(folder, replay.digest_pins()["baseline"])
         with self.assertRaisesRegex(ValueError, "incomplete series"):
             replay.verify(*replay.data(folder), replay.digest_pins())
+        review = replay.HERE / "current-review"
+        with self.assertRaisesRegex(ValueError, "start order"):
+            listener.verify(review, pin)
+        reverse = listener.verify(review, pin, reverse=True)
+        self.assertEqual([(r["cold_miss"], r["over_plan"]) for r in reverse], [(1, 0), (1, 0)])
