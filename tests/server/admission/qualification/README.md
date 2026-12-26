@@ -93,8 +93,8 @@ A response to the free-credit query can precede socket cleanup. Allow
 two seconds for each barrier to settle and reject observed excess credit
 immediately. Listener numbers 0–3 mean A–D. [Controls](test_aggregate.py)
 reject wrong credit, a queue or accepted peer on the wrong listener,
-an extra socket, excess descriptors, excess RSS, falling high-water
-marks and missing barriers. A non-socket descriptor leak below the cap
+an extra socket, excess descriptors, excess RSS, a falling recorded
+maximum and missing barriers. A non-socket descriptor leak below the cap
 or an extra socket present since startup can escape.
 Balanced misassignment between individual requests can escape an
 aggregate meter. Sampling also misses transient changes. This tiny
@@ -103,3 +103,27 @@ schedule cannot set deployment memory budgets or bound long-term growth.
 These experiments leave [#4](https://github.com/davidfowl/wirelab/issues/4)
 open. They neither resolve the earlier losses nor qualify native Rattle,
 other traffic mixes or the separate [release gates](../../../../docs/READINESS.md).
+
+## What if the kernel reports a smaller high-water mark?
+
+On Linux 6.18.64 the first native Rattle run and two isolated repeats
+at 8fbdc5b all failed the original monotonicity check. The [unaltered
+records](results/rattle-8fbdc5b.jsonl) still fail at `joined RSS` on
+replay. They show these raw `VmHWM` readings, in KiB.
+
+| Trial | Queued | Joined | Through reuse, largest observed |
+|---|---:|---:|---:|
+| First | 3356 | 3280 | 3432 |
+| Repeat 1 | 3424 | 3356 | 3500 |
+| Repeat 2 | 3460 | 3384 | 3536 |
+
+Following [the soak collector](../../../../bench/soak/run.py) and
+[#259](https://github.com/davidfowl/wirelab/issues/259), new samples
+keep raw `rss_kib` and `peak_kib` from the same status read. Additional
+reads before a barrier settles are in `settling_kib` as pairs of RSS
+and VmHWM. `observed_peak_kib` records the largest value seen so far.
+The collector reports falls in raw VmHWM between barriers. Replay
+recomputes the running maximum, checks every raw pair against the same
+ceiling and rejects a missing or incorrect maximum. An early excess
+still fails even with a correct maximum and all later samples in range.
+These observations alone cannot explain why the kernel reading fell.

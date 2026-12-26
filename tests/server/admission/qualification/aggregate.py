@@ -67,6 +67,7 @@ def validate(name, rows):
     if len(rows) != len(STAGES):
         raise ValueError("missing barrier")
     peak = 0
+    recorded = any("observed_peak_kib" in row or "settling_kib" in row for row in rows)
     for row, (stage, free, queues, peers), owners in zip(rows, STAGES, OWNERS, strict=True):
         if row["accepted"] != owners or len(owners) != peers:
             raise ValueError(f"{stage} accepted peers")
@@ -75,9 +76,20 @@ def validate(name, rows):
         expected = rows[0]["sockets"] + peers - int(stage not in ("ready", "queued"))
         if row["sockets"] != expected or not 0 < row["sockets"] <= row["fds"] <= LIMIT:
             raise ValueError(f"{stage} descriptor balance")
-        if row["peak_kib"] < peak or not 0 < row["rss_kib"] <= row["peak_kib"] <= RSS_MIB[name] * 1024:
+        # Raw Linux VmHWM can fall across reads (#259). Check every
+        # observation, then verify the independently recorded running max.
+        if recorded and "settling_kib" not in row:
+            raise ValueError(f"{stage} missing settling samples")
+        samples = [*row.get("settling_kib", []), (row["rss_kib"], row["peak_kib"])]
+        for rss, hwm in samples:
+            if not 0 < rss <= hwm <= RSS_MIB[name] * 1024:
+                raise ValueError(f"{stage} RSS")
+            peak = max(peak, hwm)
+        # Original records used the raw high-water mark as their peak.
+        # Keep their strict replay, including the three failures at join.
+        stated = row.get("observed_peak_kib") if recorded else row["peak_kib"]
+        if stated != peak:
             raise ValueError(f"{stage} RSS")
-        peak = row["peak_kib"]
 
 
 def schedule(servers, rows):
@@ -89,9 +101,13 @@ def schedule(servers, rows):
     def sample(*pending):
         stage, expected, queues, peers = STAGES[len(rows)]
         limit = time.monotonic() + 2
+        peak = rows[-1]["observed_peak_kib"] if rows else 0
+        settling = []
         while True:
             free = servers.report("free", b)
             row = dict(stage=stage, free=free, **snapshot(pid, (a, b, c, d)))
+            peak = max(peak, row["rss_kib"], row["peak_kib"])
+            row.update(observed_peak_kib=peak, settling_kib=settling)
             if free > expected:
                 rows.append(row)
                 raise ValueError(f"{stage} premature credit {free}")
@@ -106,6 +122,7 @@ def schedule(servers, rows):
             if time.monotonic() >= limit:
                 rows.append(row)
                 raise ValueError(f"{stage} did not settle: {row}")
+            settling.append([row["rss_kib"], row["peak_kib"]])
             time.sleep(.005)
         rows.append(row)
 
@@ -172,7 +189,10 @@ def run(name, output, compat=None):
             result["passed"] = True
         finally:
             print(json.dumps(result), file=stream)
-    print(name, "verified", len(STAGES), "barriers. Peak KiB", result["samples"][-1]["peak_kib"])
+    samples = result["samples"]
+    drops = [b["stage"] for a, b in zip(samples, samples[1:]) if a["peak_kib"] > b["peak_kib"]]
+    print(name, "verified", len(STAGES), "barriers. Observed peak KiB", samples[-1]["observed_peak_kib"],
+          "VmHWM fell at", drops)
 
 
 if __name__ == "__main__":
