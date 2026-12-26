@@ -26,6 +26,8 @@ controls](Boundaries.cs.in) inspect actual list capacity and field values.
 The [shared checks](../Check.cs.in) exercise 1, 2, 4, 5, 51 and 100 fields on
 buffered and streaming handlers with whole and single-byte reads.
 
+See the [Linux receive timestamps](arrival) for how much time the slowest requests spent on the client after the response arrived.
+
 ## In memory
 
 The two libraries shared one [driver](results/builds.json). All eight

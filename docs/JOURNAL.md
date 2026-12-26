@@ -3456,3 +3456,12 @@ address from the listening socket. The [TLA+ model](../tla/activation_loss)
 also exposes a second obligation. Keeping the socket alive preserves the
 queue, but a standby that never transfers it can leave both clients stuck.
 We have yet to test a supervisor exit while the old worker is still busy.
+
+## 325 · The response was already there
+
+In the [four-client measurement](../bench/dotnet/header_capacity/single/arrival),
+we timestamped the last data read in Linux and kept the same 41 slow GETs
+per process through validation. The median share after arrival was 38.40%
+for stock and 51.69% for the two-byte capacity hint. Running identical
+libraries also produced a split. We can show where time went in this run.
+We cannot assign the old p99 flag to the server or the client from it.
