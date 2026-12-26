@@ -102,10 +102,12 @@ def measure(name, refund):
             paused_writer(address)
             rows = [schedule(address, chunked, fail)
                     for chunked in (False, True) for fail in (False, True)]
+        if hashes != {f.name: sha256(f.read_bytes()).hexdigest() for f in files}:
+            raise ValueError("adapter changed during the run")
         return dict(adapter=name, refund=refund, hashes=hashes, rows=rows)
 
 
-def replay(name, path):
+def replay(name, path, reference=None):
     baseline, mutant = map(json.loads, path.read_text().splitlines())
     for refund, record in enumerate((baseline, mutant)):
         if record["adapter"] != name or record["refund"] is not bool(refund):
@@ -120,6 +122,12 @@ def replay(name, path):
     for key, digest in baseline["hashes"].items():
         if (digest == mutant["hashes"][key]) != (key == "Checks.dll"):
             raise ValueError(f"unexpected build identity for {key}")
+    if reference is not None:
+        # Passing controls alone cannot bind the two observations to a
+        # particular pair of builds. Compare to a separately saved run.
+        recorded = list(map(json.loads, reference.read_text().splitlines()))
+        if recorded != [baseline, mutant]:
+            raise ValueError("capture differs from the reference builds")
     print(name, "verified both histories including producer failure")
 
 
@@ -129,9 +137,10 @@ def main():
     commands = parser.add_mutually_exclusive_group(required=True)
     commands.add_argument("--keep", type=Path)
     commands.add_argument("--replay", type=Path)
+    parser.add_argument("--reference", type=Path, help="also match the exact previously recorded builds")
     args = parser.parse_args()
     if args.replay:
-        return replay(args.name, args.replay)
+        return replay(args.name, args.replay, args.reference)
     if not __debug__:
         raise SystemExit("Run without -O for socket assertions")
     with args.keep.open("x") as output:
@@ -140,7 +149,7 @@ def main():
             print(json.dumps(record), file=output, flush=True)
             check(record["rows"], refund)
             print(args.name, "early refund detected" if refund else "full reservation retained", flush=True)
-    replay(args.name, args.keep)
+    replay(args.name, args.keep, args.reference)
 
 
 if __name__ == "__main__":

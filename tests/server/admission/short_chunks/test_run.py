@@ -11,14 +11,19 @@ from tests.server.admission.short_chunks.run import check, replay
 HERE = Path(__file__).resolve().parent
 
 
+def captures():
+    for file in sorted(HERE.glob("*.jsonl")):
+        yield file.stem.split("-")[0], file
+
+
 def pair(name):
     return list(map(json.loads, (HERE / f"{name}.jsonl").read_text().splitlines()))
 
 
 class Histories(unittest.TestCase):
     def test_only_paused_one_byte_probe_changes(self):
-        for name in ("blood", "csharp"):
-            baseline, mutant = [record["rows"] for record in pair(name)]
+        for name, file in captures():
+            baseline, mutant = [record["rows"] for record in pair(file.stem)]
             check(baseline, False)
             check(mutant, True)
             with self.assertRaises(ValueError):
@@ -40,14 +45,27 @@ class Histories(unittest.TestCase):
     def test_build_pair(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
             path = Path(tmp) / "copy.jsonl"
-            for name in ("blood", "csharp"):
-                replay(name, HERE / f"{name}.jsonl")
-                first, second = pair(name)
+            for name, file in captures():
+                replay(name, file, file)
+                first, second = pair(file.stem)
                 second["hashes"] = first["hashes"]
                 for records in ([first], [second, first], [first, second]):
                     path.write_text("".join(json.dumps(r) + "\n" for r in records))
                     with self.assertRaises(ValueError):
                         replay(name, path)
+
+    def test_exchanged_hashes_need_reference(self):
+        # Neither the socket results nor the shape of two hashes can
+        # distinguish a consistent exchange of build identities.
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
+            path = Path(tmp) / "swapped.jsonl"
+            for name, file in captures():
+                first, second = pair(file.stem)
+                first["hashes"], second["hashes"] = second["hashes"], first["hashes"]
+                path.write_text("".join(json.dumps(r) + "\n" for r in (first, second)))
+                replay(name, path)
+                with self.assertRaisesRegex(ValueError, "reference builds"):
+                    replay(name, path, file)
 
     def test_reader_refresh(self):
         current = HERE / "csharp-refresh.jsonl"

@@ -1,6 +1,6 @@
 # Who owns the spare byte?
 
-[#158](https://github.com/davidfowl/http11/issues/158) tests a local choice in [#4](https://github.com/davidfowl/http11/issues/4). For a buffered upload the server reserves the declared length or, for chunked framing, the maximum decoded size. That charge stays until output ends. RFC 9110 §10.1.1 gives the client a way to observe the decision before sending content. The four-byte budget is a test setting.
+[#158](https://github.com/davidfowl/wirelab/issues/158) tests a local choice in [#4](https://github.com/davidfowl/wirelab/issues/4). For a buffered upload the server reserves the declared length or, for chunked framing, the maximum decoded size. That charge stays until output ends. RFC 9110 §10.1.1 gives the client a way to observe the decision before sending content. The four-byte budget is a test setting.
 
 ## Walk through the exchange
 
