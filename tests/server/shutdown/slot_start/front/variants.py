@@ -10,7 +10,30 @@ def configure(src, arm, measure):
     if server.resolve() == (ROOT / "src/csharp/Server.cs").resolve():
         raise ValueError("expected a disposable library")
     publish = "ready.SetResult(true);"
-    if arm == "split":
+    if arm == "signal":
+        # Each parked worker owns one launch decision. No follower depends
+        # on a predecessor running or completing an accept.
+        slot = "internal sealed class Slot(IdleClock stamps)"
+        body = Path(__file__).with_name("Signal.cs.in").read_text().strip()
+        add = "internal Slot Add(int index)"
+        instrument(src / "IdleSlots.cs", [
+            ("using System;", "using System;\nusing System.Threading.Tasks.Sources;"),
+            (slot + "\n    {", slot + " : IValueTaskSource<bool>\n    {\n        " + body),
+            (add, """internal void Publish(int count, bool start)
+    {
+        for (int i = 0; i < count; i++) slots[i].Publish(start);
+    }
+
+    """ + add),
+        ])
+        instrument(server, [
+            (GATE, ""),
+            ("if (!await ready.Task)", "if (!await slot.Ready)"),
+            ("ready.SetResult(false);", "idle.Publish(launched, false);"),
+            (publish, "idle.Publish(launched, true);"),
+        ])
+        publish = "idle.Publish(launched, true);"
+    elif arm == "split":
         # Both groups are released by the launcher. No worker depends on a
         # handler or a successful accept to be permitted to run or to exit.
         first = GATE.replace("var ready", "var first")
@@ -127,3 +150,40 @@ def phases(src, app):
     ])
     instrument(app, [("returned, done, joined", """returned, done, joined,
             attempt = Marks.Attempt, accepted = Marks.Accepted, session = Marks.Session""")])
+
+
+def observe_signal(src, arm):
+    # Only the Fanout build changes how a signal is delivered. Cancel
+    # after signalling slot zero, before the second worker is released.
+    if arm == "signal":
+        alter_signal(src)
+    gate = "slot.Ready" if arm == "signal" else "ready.Task"
+    instrument(src / "Server.cs", [
+        ("while (!accepting.IsCancellationRequested)",
+         'while (!accepting.IsCancellationRequested || (index == 0 && SignalLog.Mode == "late"))'),
+        (f"if (!await {gate}) return;", f"""bool decision = await {gate};
+            SignalLog.Results[index] = decision;
+            if (!decision) return;"""),
+    ])
+    with (src / "Server.cs").open("a") as output:
+        output.write("""
+public static class SignalLog
+{
+    public static string Mode = "";
+    public static bool?[] Results = [];
+    public static System.Action? Resume;
+}
+""")
+
+
+def alter_signal(src):
+    instrument(src / "IdleSlots.cs", [
+        ("for (int i = 0; i < count; i++) slots[i].Publish(start);", """for (int i = 0; i < count; i++)
+        {
+            if (SignalLog.Mode == "skipLast" && i == count - 1)
+                SignalLog.Resume = () => slots[count - 1].Publish(start);
+            else
+                slots[i].Publish(start && !(SignalLog.Mode == "falseLast" && i == count - 1));
+            Hooks.Fail("between", i);
+        }"""),
+    ])

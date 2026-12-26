@@ -3,7 +3,7 @@ from copy import deepcopy
 import socket
 from unittest import TestCase
 
-from .placement import ORDER, REPEAT, checked, compare, direction, response, sample
+from .placement import ORDER, REPEAT, SIGNAL, checked, compare, direction, response, sample
 from .test_report import rows
 
 
@@ -54,6 +54,23 @@ class Placement(TestCase):
                 altered = values.copy()
                 altered[idx(event)] = values[idx(bound)] + delta
                 sample(row["arm"], row["queued"], altered, phases=True)
+
+    def test_signal_comparisons(self):
+        data = rows("signal")
+        groups = list(checked(data, SIGNAL, phases=True))
+        results = list(compare(groups))
+        self.assertEqual(len(results), 36)
+        self.assertTrue(all(sum(counts.values()) == 6 for _, _, _, counts in results))
+        # In this plan the candidate occupies the one-off position. "later"
+        # always means that both *shipping* runs were slower.
+        for row, times in groups:
+            for t in times:
+                t["front"] = 1 if row["arm"] == "signal" else 2
+        for _, _, key, counts in compare(groups):
+            if key == "front":
+                self.assertEqual(counts, {"later": 6})
+        with self.assertRaisesRegex(ValueError, "comparison group"):
+            list(checked(data, REPEAT, phases=True))
 
     def test_keep_late_readers(self):
         data = rows("placement")

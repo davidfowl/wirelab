@@ -10,6 +10,11 @@ the gate delayed front handler entry in all 12 repeated comparisons.
 Only four showed a clear delay at the client. The other eight remained
 inconclusive against the variation between identical binaries.
 
+[Per-slot ValueTask experiment](SIGNAL.md) · In 12 full-queue comparisons
+the candidate never clearly improved front handler entry. The useful
+result was a new check for disagreement during stop. It runs on the
+shared gate and the candidate in the native verification suite.
+
 ## A write and a read can finish in either order
 
 The front connection is the first one the client queued. It may reach a

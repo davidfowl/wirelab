@@ -3893,3 +3893,9 @@ A second repeat followed the worker that served the first queued request. It rea
 The [readiness dashboard](https://github.com/davidfowl/wirelab/tree/soak-history#fast-checks) now distinguishes the latest fast attempt from the last result for each step. In the [retry control](../bench/soak/dashboard/test_fast.py), the second workflow passed but skipped Lean. Its earlier failure remained visible with the original revision. A missing or renamed step supplies no evidence.
 
 [#241](https://github.com/davidfowl/wirelab/issues/241) replays job metadata without rerunning builds. The first two jobs took 86 and 83 seconds including setup. Rattle still uses rustc for these checks. The Lean and TLC results apply to shared admission models. The release decision stays open.
+
+## 372 · What did the worker hear before stop?
+
+The [per-slot startup experiment](../tests/server/shutdown/slot_start/front/SIGNAL.md) failed its performance test. In twelve full-queue groups it never clearly improved front handler entry and delayed the last handler in six. The C# listener keeps the shared decision.
+
+A clean shutdown hid a wrong decision in an altered build. The last worker saw rejection while the others saw success followed by stop. Every worker exited. [TLC](../tests/server/shutdown/slot_start/front/model/Fanout.tla) caught this only after we required agreement. Independent review then removed the stop guard and the checks still passed. The model now checks each attempt after stop. The compiled regression counts calls even when the cancelled accept yields no socket. [#234](https://github.com/davidfowl/wirelab/issues/234) remains open.
