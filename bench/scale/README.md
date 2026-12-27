@@ -310,7 +310,36 @@ A Rattle handler can now [return stored content](../../src/rattle/README.md#send
 | **Rattle after** | **16.4** | **21.0** | **205** | **14.8** | **13.8** |
 | Blood | 12.1 | 23.5 | 212 | 12.1 | 13.4 |
 
-Rattle was built with rustc here. The other servers did not run beside this version, so the table under "All servers at 1fa39ac0" still shows the old Rattle. The small and open cases moved by less than the runs differ. A handler that builds its reply for each request gains nothing from the shared content.
+Rattle was built with rustc here. The other servers did not run beside this version, so for that comparison use the [next section](#all-servers-at-bd5c8d55). The small and open cases moved by less than the runs differ. A handler that builds its reply for each request gains nothing from the shared content.
+
+### All servers at bd5c8d55
+
+The same run again, with native Rattle and its new way to send stored content ([trials](main-bd5c8d55.csv), first second included). Medians of 5 rounds. The machine was slower than in the run before: nginx served 13% fewer 1 MiB replies with the same program. Compare numbers only within this run.
+
+Requests per second:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 64,091 | 60,761 | 60,903 | 60,096 | 60,752 | 53,883 | 37,199 | 37,449 | 35,408 |
+| 64 KiB | 52,246 | 46,633 | 30,514 | 30,000 | 33,285 | 38,650 | 16,915 | 13,461 | 13,263 |
+| 1 MiB | 5,938 | 5,748 | 4,534 | 4,572 | 3,012 | 4,126 | 3,875 | 1,804 | 1,793 |
+| 100 open | 53,571 | 56,864 | 56,393 | 55,818 | 51,446 | 42,723 | 34,323 | 29,693 | 29,627 |
+| 1000 open | 57,091 | 47,967 | 51,782 | 53,391 | 45,679 | 40,714 | 32,329 | 27,016 | 26,644 |
+
+CPU µs per request:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 16.6 | 12.5 | 13.5 | 13.6 | 13.2 | 18.8 | 44.2 | 49.5 | 52.5 |
+| 64 KiB | 22.4 | 25.9 | 26.0 | 26.4 | 20.2 | 24.5 | 112.9 | 145.1 | 147.8 |
+| 1 MiB | 233.0 | 242.9 | 297.5 | 298.9 | 320.1 | 357.8 | 455.9 | 1,384.0 | 1,411.3 |
+| 100 open | 15.7 | 13.1 | 15.5 | 15.4 | 15.7 | 24.1 | 49.7 | 59.9 | 59.6 |
+| 1000 open | 15.0 | 15.0 | 16.9 | 15.7 | 17.5 | 25.4 | 51.7 | 67.2 | 67.4 |
+
+- **1 MiB replies:** Rattle and Blood are level, 26% to 30% ahead of the next one. They use 24% to 27% less CPU than one nginx process.
+- **64 KiB replies:** Rattle serves the most, 57% more than one nginx process and 35% more than four. It uses 11% more CPU than one process and 9% less than four. Blood and C# use 28% to 31% more than one process. C# is 8% to 10% behind it on throughput.
+- **3 B replies:** Rattle serves the most but uses 26% more CPU than nginx. Blood uses the least.
+- **1,000 open:** all three use less CPU than nginx and serve more.
 
 ## Where are we behind?
 
