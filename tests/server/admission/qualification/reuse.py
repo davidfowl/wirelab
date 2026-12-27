@@ -67,6 +67,10 @@ def dispatch(trace, rows):
     expected = defaultdict(list)
     for port, start, verified, close in requests(trace):
         expected[port].append((start, verified, close))
+    # Verify before opening the successor. A connect can return before
+    # accept, so the post-reconnect timestamp is not a lower bound.
+    earliest = {port: c["verified"][n - 1] for c in trace["clients"]
+                for n, port in c.get("reconnected", [])}
     waiter = trace["waiter"]
     expected[waiter["port"]].append((waiter["connected"], waiter["received"], False))
     groups = defaultdict(list)
@@ -79,12 +83,15 @@ def dispatch(trace, rows):
     for port, exchanges in expected.items():
         events = groups[port]
         accepted = timeline.connection(events, busy.SLOTS)
+        timeline.ordered(earliest.get(port, 0), accepted.ns)
+        previous = accepted.ns
         calls = [e for e in events if e.name == "respond"]
         writes = [e for e in events if e.name == "replied"]
         for (start, verified, closing), call, write in zip(exchanges, calls, writes, strict=True):
             timeline.ordered(start, call.ns, verified)
             # The client can verify bytes before the worker logs completion.
-            timeline.ordered(accepted.ns, call.ns, write.ns)
+            timeline.ordered(previous, call.ns, write.ns)
+            previous = write.ns
             if write.value != int(closing):
                 raise ValueError("worker and client disagree on closing reply")
             total += 1

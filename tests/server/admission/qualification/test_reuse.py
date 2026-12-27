@@ -22,6 +22,17 @@ class Join(unittest.TestCase):
         self.assertEqual(reuse.dispatch(self.trace, self.events), 42)
         self.assertEqual(reuse.client_counts(self.trace)["reconnects"], 1)
 
+    def test_port_is_last_replacement_strictly_before_request(self):
+        # All 256 announcement schedules in the first eight follow-ups.
+        # Use the independent prefix definition in Reuse.lean.
+        for mask in range(256):
+            ends = [n for n in range(1, 9) if mask & (1 << (n - 1))]
+            changes = [[n, 10 + n] for n in ends]
+            self.peer.update(announced=ends, reconnected=changes)
+            expected = [next((p for n, p in reversed(changes) if n < i), 1)
+                        for i in range(41)]
+            self.assertEqual([p for p, *_ in reuse.requests(self.trace)], expected)
+
     def test_silent_reconnect(self):
         self.peer["announced"] = []
         with self.assertRaisesRegex(ValueError, "announced"):
@@ -49,6 +60,16 @@ class Join(unittest.TestCase):
 
     def test_dispatch_after_verification_before_reconnect(self):
         self.events[5] = replace(self.events[5], ns=25)
+        with self.assertRaises(ValueError):
+            reuse.dispatch(self.trace, self.events)
+
+    def test_accept_before_predecessor_verified(self):
+        self.events[2] = replace(self.events[2], ns=23)
+        with self.assertRaises(ValueError):
+            reuse.dispatch(self.trace, self.events)
+
+    def test_dispatch_before_prior_write_completed(self):
+        self.events[4] = replace(self.events[4], ns=23)
         with self.assertRaises(ValueError):
             reuse.dispatch(self.trace, self.events)
 
