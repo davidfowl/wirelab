@@ -761,6 +761,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 // Text that does not fit into the head buffer.
                 if encoded is .SeparateBody && res.text.len != 0 { res.body.push_str(res.text) }
                 let left = false
+                visit.large = false
                 match encoded {
                     .Invalid => { status = 500 },
                     .Buffered => {
@@ -787,6 +788,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                             // Only what the listener itself must keep.
                             let size = tx.len() + tail.len() + if prepared is .Some(_) { 0 } else { res.body.len() }
                             let content = if prepared is .Some(reply) { reply.body.view_of() } else { res.body.view_of() }
+                            visit.large = content.len >= LARGE_REPLY_BYTES
                             if !deliver(peer, tx.view_of(), content, tail.view_of(), mut sent, until, full, index, size, options.max_buffered_body_bytes)? {
                                 let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
                                 let body = std.mem.replace<std.bytes.Bytes>(mut res.body, std.bytes.Bytes.new())

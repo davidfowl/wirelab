@@ -135,9 +135,7 @@ priv fn room_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, 
         }
         match move found {
             .Serve(guest) => {
-                let began = std.sys.Clock.now()
                 visit_guest(listener, options, app, control, budget, move guest)
-                note_cost(listener, std.sys.Clock.now() - began)
             },
             .Report(outcome) => Handler.ended(app, outcome),
             .Again => {},
@@ -173,6 +171,7 @@ priv fn with_watch(listener: Acceptor, options: ServerOptions, control: Shutdown
         let quick = listener.room.cost.load(.Relaxed) <= QUICK_NS
         match (pop_due(mut state)) {
             .Some(guest) => {
+                if !quick && listener.room.free.load(.SeqCst) > 0 { let_go(mut state, mut guest) }
                 set_aside(listener, move state, std.sys.Clock.now())
                 if !quick && listener.room.free.load(.SeqCst) > 0 { send_job(listener, .Look) }
                 return .Serve(move guest)
@@ -225,26 +224,35 @@ priv fn without_watch(listener: Acceptor) -> Step needs { std.sys.Net } {
 
 // Serve one connection until it is quiet or finished.
 priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, move guest: Guest) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+    let began = std.sys.Clock.now()
+    let first = guest.used
     // Our delay is not the client's.
     if guest.called != 0 {
-        guest.until += std.sys.Clock.now() - guest.called
+        guest.until += began - guest.called
         guest.called = 0
     }
     let visit = Visit { used: guest.used, began: guest.began, since: guest.since, until: guest.until,
+        large: guest.large, astray: guest.astray,
         upload: std.mem.replace<Option<Upload>>(mut guest.upload, .None),
         head: std.mem.replace<std.bytes.Bytes>(mut guest.head, std.bytes.Bytes.new()) }
     serve_application(guest.peer, options, app, budget, .Some(control), .Some(listener), guest.place, mut visit,
         { rx, cursor, data, action, outgoing, output, _commit =>
             try parallel_chunk(guest.peer, mut rx, mut cursor, mut data, action, outgoing, output)
         }, { => true }) ?? ()
+    leave_nest(mut visit)
+    guest.large = visit.large
+    guest.astray = visit.astray
     guest.used = visit.used
     guest.since = visit.since
     guest.until = visit.until
-    guest.head = move visit.head
-    guest.upload = move visit.upload
+    guest.head = std.mem.replace<std.bytes.Bytes>(mut visit.head, std.bytes.Bytes.new())
+    guest.upload = std.mem.replace<Option<Upload>>(mut visit.upload, .None)
     // RFC 9112 §9.6. The table discards late input until the peer ends.
     if !visit.parked { begin_close(listener, mut guest, options, std.sys.Clock.now()) }
-    put_back(listener, options, move guest)
+    let spent = std.sys.Clock.now() - began - visit.stayed
+    note_cost(listener, if visit.used > first + 1 { spent / (visit.used - first) } else { spent })
+    let Visit { .. } = move visit
+    if guest.astray { come_back(listener, move guest) } else { put_back(listener, options, move guest) }
 }
 
 // The worker with the watch closes the listening socket, because only it can

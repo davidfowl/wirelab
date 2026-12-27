@@ -45,12 +45,16 @@ priv linear struct Guest {
     upload: Option<Upload> = .None,
     // When a request that has begun joined the queue for a worker.
     called: u64 = 0,
+    // The last reply was large, so its worker may stay for the next request.
+    large: bool = false,
+    // Out of the poll set, so that nobody else wakes for it.
+    astray: bool = false,
     // Our side is shut. Only the peer's end or the clock is left.
     closing: bool,
 }
 
 // What one visit to a worker learns and leaves behind.
-priv struct Visit {
+priv linear struct Visit {
     used: u64,
     began: u64,
     since: u64,
@@ -58,6 +62,12 @@ priv struct Visit {
     parked: bool = false,
     upload: Option<Upload> = .None,
     head: std.bytes.Bytes = std.bytes.Bytes.new(),
+    large: bool = false,
+    astray: bool = false,
+    // The poll set of a worker that stays, with this connection alone.
+    nest: Option<std.sys.Poller> = .None,
+    // Time spent waiting there, which is no work.
+    stayed: u64 = 0,
 }
 
 // The connections nobody serves. The lock is never held during a wait.
@@ -68,6 +78,8 @@ priv struct Table {
     // The same for room to send more.
     space: Vec<bool>,
     vacant: Vec<u64>,
+    // Connections that must join the poll set again before they wait.
+    strays: Vec<Guest>,
     seated: u64,
     // When the watch looks at the clock next.
     next: u64,
@@ -130,7 +142,7 @@ priv fn new_room(count: u64) -> Room {
         seats.push_linear(.None)
         vacant.push(count - 1 - i)
     }
-    let table = Table { seats: move seats, news: Vec.filled<bool>(count, false), space: Vec.filled<bool>(count, false), vacant: move vacant, seated: 0, next: NEVER, ending: false }
+    let table = Table { seats: move seats, news: Vec.filled<bool>(count, false), space: Vec.filled<bool>(count, false), vacant: move vacant, strays: Vec.new_linear<Guest>(), seated: 0, next: NEVER, ending: false }
     Room {
         ready: std.sync.Channel.new<Job>(0),
         aside: std.sync.Mutex.new<Option<Watch>>(.None), since: std.sync.Atomic.new<u64>(0),
@@ -153,7 +165,8 @@ priv fn drop_guest(move guest: Guest) needs { std.sys.Net } {
 }
 
 priv fn clear_table(move table: Table) needs { std.sys.Net } {
-    let Table { seats, .. } = move table
+    let Table { seats, strays, .. } = move table
+    strays.drain_with { move guest => drop_guest(move guest) }
     seats.drain_with { move seat => if move seat is .Some(guest) { drop_guest(move guest) } }
 }
 
@@ -255,6 +268,51 @@ priv fn put_back(listener: Acceptor, options: ServerOptions, move guest: Guest) 
     if move again is .Some(more) { send_job(listener, .Serve(move more)) }
 }
 
+// A worker that will stay with a connection takes it out of the poll set
+// while it has the watch, and passes the watch on.
+priv fn let_go(mut state: Watch, mut guest: Guest) needs { std.sys.Poll } {
+    if !guest.large { return }
+    guest.astray = !((try std.sys.Poll.deregister_fd(mut state.poll, guest.peer.borrow())) is .Err(_))
+}
+
+// The same after the first large reply, if the watch is still aside.
+priv fn go_astray(listener: Acceptor, peer: std.os.Fd) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let .Some(watch) = move take_up(listener) else { return false }
+    let state = move watch
+    let left = try std.sys.Poll.deregister_fd(mut state.poll, peer.borrow())
+    set_aside(listener, move state, std.sys.Clock.now())
+    send_job(listener, .Look)
+    !(left is .Err(_))
+}
+
+// The worker with the watch does the rest. Joining the set reports what has
+// arrived meanwhile.
+priv fn come_back(listener: Acceptor, move guest: Guest) needs { std.sys.Net } {
+    listener.room.table.with { table => table.strays.push_linear(move guest) }
+    ring(listener.room)
+}
+
+priv fn gather_strays(listener: Acceptor, options: ServerOptions, mut state: Watch) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    listener.room.table.with { table =>
+        while pop_stray(mut table) is .Some(guest) {
+            let place = guest.place
+            table.news[place] = false
+            table.space[place] = false
+            guest.astray = false
+            let watched = try watch(mut state.poll, guest.peer, place)
+            if !guest.closing && table.ending && guest.upload is .None { begin_close(listener, mut guest, options, std.sys.Clock.now()) }
+            if watched is .Err(_) { vacate(listener, mut table, move guest) } else { sit(mut table, move guest) }
+        }
+    }
+}
+
+priv fn pop_stray(mut table: Table) -> Option<Guest> {
+    match (try table.strays.pop()) {
+        .Ok(guest) => .Some(move guest),
+        .Err(_) => .None,
+    }
+}
+
 // The descriptor may be shared with the host, so take it out of the poll
 // set before closing our copy.
 priv fn hand_back(listener: Acceptor) needs { std.sys.Net } {
@@ -282,6 +340,7 @@ priv fn keep_watch(listener: Acceptor, options: ServerOptions, control: view Shu
     // Before looking at the table, so a change after that rings.
     listener.room.waiting.store(true, .SeqCst)
     defer { listener.room.waiting.store(false, .SeqCst) }
+    gather_strays(listener, options, mut state)
     let now = std.sys.Clock.now()
     let (next, full) = check_clock(listener, options, control.is_stopping(), now)
     if full && now >= state.crowd { make_room(listener, mut state, now) }
@@ -460,7 +519,7 @@ priv fn drop_watch(move watch: Watch) needs { std.sys.Net } {
 
 // Look at the reports. The caller keeps up to most connections with bytes and
 // shares the rest. Returns whether a client waits.
-priv fn welcome(listener: Acceptor, mut state: Watch, most: u64) -> bool needs { std.sys.Net, std.sys.Clock } {
+priv fn welcome(listener: Acceptor, mut state: Watch, most: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let clients = false
     let count = state.events.len()
     for n in 0..count {
@@ -475,7 +534,10 @@ priv fn welcome(listener: Acceptor, mut state: Watch, most: u64) -> bool needs {
             }
             if move called is .Some(guest) {
                 if state.due.len() < most { state.due.push_linear(move guest) }
-                else { send_job(listener, .Serve(move guest)) }
+                else {
+                    let_go(mut state, mut guest)
+                    send_job(listener, .Serve(move guest))
+                }
             }
         }
     }
