@@ -74,6 +74,12 @@ class Recorded(TestCase):
         with self.assertRaisesRegex(ValueError, "first shared map"):
             self.check()
 
+    def test_unrelated_mapping_is_outside_the_claim(self):
+        before = self.check()
+        other = next(r for r in self.row["maps"] if r[1] == "mmap" and r[2] != 524288)
+        other[2] += 1
+        self.assertEqual(self.check(), before)
+
     def test_extra_map(self):
         unit = next(r for r in self.row["maps"] if r[2] == 524288)
         self.row["maps"].append(unit)
