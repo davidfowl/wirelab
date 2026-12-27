@@ -125,6 +125,29 @@ admitted handler is waiting. The [paired test and model](../tests/server/shutdow
 distinguish these cases. This is a local progress rule, separate from
 whether a given retirement was on time.
 
+### Who owns an upload while it changes hands?
+
+A worker takes a waiting connection out of the room before registering
+it in its own slot. In the opposite direction the slot can be cleared
+before the connection is parked again. Both tables may be empty even
+when a request still has a byte to receive.
+
+**An admitted exchange keeps its place throughout both transfers.**
+After admission closes, the [native Rattle monitor](../src/rattle/src/shutdown.rs)
+checks the room's open count under the stop lock and requires every
+worker slot to be empty before concluding that work has ended. The
+[room](../src/rattle/src/room.rs) counts the connection from admission
+through final release. A handoff neither increments nor decrements it.
+This also covers the final release after a worker drops its slot.
+A worker polling without a connection contributes nothing. The grace
+period and the rules for cancellation at expiry are unchanged.
+
+[An exact schedule, a bounded model and a Lean proof](../tests/server/shutdown/quiet/transfer/)
+check complementary parts of this rule. The model includes an upload
+that must wait twice. Lean allows arbitrary interleavings of counted
+transfers. Both assume that the implementation maintains the charge.
+Neither establishes the clock at which every live connection retires.
+
 ## Evidence for the stop rule
 
 | Check | What would falsify it? |
