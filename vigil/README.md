@@ -46,6 +46,23 @@ blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 91 scenarios, about 8 s
 ```
 
+## How do we use it in WireLab?
+
+Alongside the others. [Lean](../lean) and [Rattle's contracts](../evidence/NATIVE.md) prove a decision for every input. [TLC](../tla) explores orders of events. Vigil is for rules about what happens while something waits, where the server's choices need a name, a value and a consequence. [CONTRIBUTING.md](../CONTRIBUTING.md#how-do-i-check-a-rule-about-waiting) says how to add one and what it counts as, and it runs in [the fast checks](../docs/guide.md#fast-checks-on-main).
+
+| WireLab asks | In | Vigil scenario | Checked against a build? |
+| --- | --- | --- | --- |
+| When must a reader stop, on whose clock? | [SHUTDOWN.md](../spec/SHUTDOWN.md), [reader_clock](../tests/server/shutdown/reader_clock/README.md) | [clocks.vigil](models/clocks.vigil) | Yes: 27 recorded .NET trials |
+| What is each client owed when a server stops? | [SHUTDOWN.md](../spec/SHUTDOWN.md) | [shutdown.vigil](models/shutdown.vigil) | No |
+| Which request survives when the listener fills up? | [CONNECTIONS.md](../spec/CONNECTIONS.md), [first_accept](../tests/server/admission/handover/window/first_accept/README.md) | [ninth.vigil](models/ninth.vigil), [slow.vigil](models/slow.vigil), [workload.vigil](models/workload.vigil) | Compared with two traced Blood runs |
+| How much body may a listener admit, and does the memory come back? | [CONNECTIONS.md](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) | [credit.vigil](models/credit.vigil) | No |
+| Who sends the next byte? | [ContinuePipeline.md](../tla/ContinuePipeline.md) | [continue.vigil](models/continue.vigil) | No |
+| Where does a request end, and whose reply is this? | [FRAMING.md](../spec/FRAMING.md), [PIPELINING.md](../spec/PIPELINING.md), [REQUEST-END.md](../spec/REQUEST-END.md) | [framing.vigil](models/framing.vigil), [reuse.vigil](models/reuse.vigil) | No |
+| Is the last worker available again? | [WORKER-RECOVERY.md](../spec/WORKER-RECOVERY.md) | [crash.vigil](models/crash.vigil), [restart.vigil](models/restart.vigil) | No |
+| When can a client send again? | [CLIENT-EOF.md](../spec/CLIENT-EOF.md), [CLIENT-POOL.md](../spec/CLIENT-POOL.md) | [retry.vigil](models/retry.vigil) | No |
+
+The scenarios were written from [the 27 December report](../docs/reports/2026-12-27/README.md), not derived from those pages line by line. Their policies have round numbers where the pages have WireLab's own limits. Bringing each scenario's policies into line with its page, and recording marks from a build so that the last column says yes, is the work that makes this evidence about WireLab's servers and not only about the design.
+
 ## What does a whole program look like?
 
 This is [models/classics/detector.vigil](models/classics/detector.vigil) in full, apart from its header comment.

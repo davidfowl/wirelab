@@ -26,6 +26,7 @@ on:
       - 'conformance/check.py'
       - 'lean/StreamLength.lean'
       - 'lean/BodyBudget.lean'
+      - 'vigil/**'
       - 'tla/Admission.cfg'
       - 'tla/Admission.tla'
       - '.github/workflows/nightly-soak.yml'
@@ -88,7 +89,7 @@ jobs:
           scripts/ci/server.sh csharp
 
       - name: Cache Blood archive
-        if: "!cancelled() && steps.plan.outputs.blood == 'true'"
+        if: "!cancelled() && (steps.plan.outputs.blood == 'true' || steps.plan.outputs.vigil == 'true')"
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.plan.outputs.scratch }}/blood-0.0.19-linux-x86_64.tar.gz
@@ -100,6 +101,13 @@ jobs:
           scripts/ci/tools.sh blood
           source env.sh
           scripts/ci/server.sh blood
+
+      - name: Vigil · scenarios, sampled workloads and recorded trials
+        if: "!cancelled() && steps.plan.outputs.vigil == 'true'"
+        run: |
+          scripts/ci/tools.sh blood
+          source env.sh
+          scripts/ci/vigil.sh
 
       - name: Rattle source · rustc compatibility only
         if: "!cancelled() && steps.plan.outputs.rattle == 'true'"

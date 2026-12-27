@@ -4,7 +4,8 @@ import subprocess
 
 SERVERS = {"csharp", "blood", "rattle"}
 MODELS = {"lean", "tlc"}
-ALL = SERVERS | MODELS
+SPECS = {"vigil"}
+ALL = SERVERS | MODELS | SPECS
 ADMISSION = {
     "src/csharp/RequestBodyBudget.cs", "src/csharp/Server.cs",
     "src/csharp/ServerApplication.cs", "src/csharp/ServerOptions.cs",
@@ -26,7 +27,9 @@ def select(paths):
                       "tests/interop.py") or path.startswith("tests/framing/"):
             selected.update(SERVERS)
         elif path == "workspace.blood":
-            selected.add("blood")
+            selected.update({"blood", "vigil"})
+        elif path.startswith("vigil/"):
+            selected.add("vigil")
         elif path in ("global.json", "scripts/setup-dotnet.sh"):
             selected.add("csharp")
         elif path in ("lean/StreamLength.lean", "lean/BodyBudget.lean"):
@@ -47,7 +50,7 @@ def plan(base):
 
 
 if __name__ == "__main__":
-    # Manual dispatch and an unavailable baseline both exercise all five steps.
+    # Manual dispatch and an unavailable baseline both exercise all six steps.
     selected = plan(os.environ.get("LAST_GREEN"))
     for name in sorted(ALL):
         print(f"{name}={str(name in selected).lower()}")

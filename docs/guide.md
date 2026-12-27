@@ -3,7 +3,7 @@
 ## Fast checks on main
 
 [Fast server and admission checks](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml)
-runs three kinds of checks in **one five-minute Linux job**. A timeout is
+runs four kinds of checks in **one five-minute Linux job**. A timeout is
 a failed check. The [workflow](../.github/workflows/fast-checks.yml)
 skips Markdown-only pushes and feature branches. A manual run on main
 selects the whole fast set. No scheduled jobs, traffic benchmarks or
@@ -25,7 +25,15 @@ compiler bootstraps are part of this workflow.
    Work. It catches stale grants, early refunds and leaks. Dropping Accounting
    hides a leak. The admission profile exercises the actual handlers.
    These models do not prove that the builds implement every transition.
-3. [Soak recorder tests](../bench/soak/dashboard/) run every time. They
+3. [Vigil checks](../scripts/ci/vigil.sh) run when anything under
+   [vigil](../vigil) changes. They build the tool with Blood 0.0.19 and run
+   its tests. Every scenario is then run against the outcome it states:
+   small ones under every schedule, and those marked `sample` under a
+   fixed set of seeds. The clock deadlines are judged against
+   [27 recorded .NET trials](../tests/server/shutdown/reader_clock/README.md).
+   A scenario that must fail and passes is a failure. These scenarios are
+   models. Apart from the clock trials they are not checked against any build.
+4. [Soak recorder tests](../bench/soak/dashboard/) run every time. They
    fail when the soak workload changed without
    [a review](../bench/soak/dashboard/record.py), before the recorder
    stops publishing results.
@@ -35,7 +43,8 @@ push run. A newer push cancels an older one and includes its outstanding
 changes. Missing or unreachable history in the 32-commit checkout selects
 everything. A shared observer change selects all servers. Changes to the
 listed budget implementations select both models as well as that server.
-A change to one proof or model selects its own check. Keep the workflow
+A change to one proof or model selects its own check, and a change under
+`vigil` selects the Vigil checks. Keep the workflow
 paths and the selector in sync when moving files. Changes outside this
 list still need the [full verification instructions](../CONTRIBUTING.md).
 
@@ -50,6 +59,7 @@ scripts/ci/server.sh blood
 scripts/ci/server.sh rattle
 python3 -B -m scripts.ci.admission lean
 python3 -B -m scripts.ci.admission tlc
+scripts/ci/vigil.sh
 ```
 
 ## Run the C17 server
