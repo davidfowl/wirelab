@@ -27,55 +27,35 @@ each passed their own `src/c/check.sh`, `src/c/prove.sh` and
 `python3 evidence/check-c17.py`. These were local repeats by the same
 builder. Independent reproduction is open.
 
-The portable suite counted **3,908 schedules** across the six profiles
-(374), request bodies (48) and handoff (3,486). The public regressions
-covered 130 requests for 11 records and 699 coding chains. Those observations
-come from development runs as each feature was added. Rerun on the exact
-revision proposed for release.
+### Current evidence
 
-At [10f4fcda](https://github.com/davidfowl/wirelab/commit/10f4fcda),
-`src/c/suite.sh` passed all 3,908 schedules and `src/c/check.sh` finished
-in release, ASan, UBSan and TSan. That full run preceded the additions below.
+At [7516801a](https://github.com/davidfowl/wirelab/commit/7516801a),
+the updated listener passed the following checks on Linux x86-64.
 
-At [fdd916fa](https://github.com/davidfowl/wirelab/commit/fdd916fa),
-the IPv4 mapping and IPv6 /64 checks and a live IPv6 loopback quota
-test passed in release, ASan, UBSan and TSan. At
-[cbc81449](https://github.com/davidfowl/wirelab/commit/cbc81449),
-the updated scanner and connection tests passed in those four modes.
-Two runs caught all [18 local changes](../../evidence/MUTATION.md#c17-progress-on-333).
+| Command | Observed result |
+| --- | --- |
+| `src/c/suite.sh` | 3,908 schedules across six server profiles (374), streamed requests (48) and handoff (3,486). Client profiles are outside the port. |
+| `src/c/check.sh` | Release, ASan, UBSan and TSan passed, including the [quiet socket test](test_quiet.c), [deadlines and uploads](#what-the-socket-checks-add), [RFC cases](#upgrade-and-connect), 130 requests for 11 public records and 699 coding chains. |
+| `src/c/prove.sh` | Three CBMC harnesses passed. Frama-C Eva reported zero alarms under the [reader assumptions](#what-the-proof-establishes). |
+| `python3 evidence/check-c17.py` and the socket controls in `check.sh` | 18 direct changes and nine altered listeners, with four overlaps. The [23 distinct changes](../../evidence/MUTATION.md#additional-c17-socket-checks) cover part of the shared list. |
 
-The [seven altered listeners](../../evidence/MUTATION.md#what-reached-the-socket)
-at [09142570](https://github.com/davidfowl/wirelab/commit/09142570)
-each failed the intended shared assertion in two runs.
+The [first scale run](../../bench/scale/README.md#preliminary-c17-comparison)
+exposed the cost of keeping a session on every socket. In
+[alternating rounds](../../bench/scale/README.md#what-does-a-quiet-c-socket-retain)
+at 1,000 open sockets, releasing idle storage cut median end PSS from
+143,310 to 1,531.5 KiB. At four sockets the worker caches cost more.
+The [reset comparison](../../bench/scale/README.md#does-clearing-fewer-bytes-help)
+also saw lower median throughput with four sockets.
 
-At [09142570](https://github.com/davidfowl/wirelab/commit/09142570)
-the integrated rerun passed all four build modes and all 3,908 portable
-schedules. Later [deadline and upload checks](#what-the-socket-checks-add)
-and [RFC checks](#upgrade-and-connect) ran separately.
+[Three new rounds](../../bench/scale/README.md#compare-the-redesigned-c-listener)
+compared the updated C binary with nginx, C# and Blood. At 1,000 sockets
+with four senders C ended at 1,588 KiB. With 64 KiB replies C used about
+twice the CPU per GET of one-process nginx. The shared host limits timing
+conclusions. An earlier ASan pressure run also saw a 331 ms client pause
+exceed the 250 ms threshold. Three isolated repeats passed.
 
-[Three preliminary scale rounds](../../bench/scale/README.md#preliminary-c17-comparison)
-measured C17 alongside one- and four-worker nginx, C# and Blood.
-With 1,000 connections open, the original C process ended at about 140 MiB PSS
-in all three trials. See the [fixed storage breakdown](../../docs/ARCHITECTURE.md#how-much-memory-does-a-c-connection-reserve).
-Other jobs shared the host. Native Rattle is missing from those results.
-
-At [f70ee87b](https://github.com/davidfowl/wirelab/commit/f70ee87b)
-the integrated four-mode run passed after the admission callback change,
-including the RFC and deadline cases. The subsequent
-[quiet socket change](../../bench/scale/README.md#what-does-a-quiet-c-socket-retain)
-cut median end PSS at 1,000 open sockets from 143,310 to 1,531.5 KiB.
-At [7516801a](https://github.com/davidfowl/wirelab/commit/7516801a)
-the [reset change](../../bench/scale/README.md#does-clearing-fewer-bytes-help)
-kept the median at 1,589 KiB. Both comparisons saw lower median
-throughput at four connections. All 3,908 portable schedules passed
-on both builds. The [ownership test](test_quiet.c) passed in all four
-build modes on both.
-
-Open work includes the native gate, the integrated sanitizer rerun for
-the updated listener, further [altered builds](../../evidence/MUTATION.md#additional-c17-socket-checks),
-independent review and the full scale comparison. An ASan timing run saw a 331 ms
-client pause exceed the 250 ms pressure threshold. Three isolated repeats
-passed. Retain the miss when interpreting the repeats.
+The shared native gate, outstanding altered builds, independent reproduction
+and a full scale comparison including native Rattle remain open.
 
 ## Before reading an implementation
 
