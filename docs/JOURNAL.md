@@ -6425,3 +6425,21 @@ The one-call build cost 1.1% more CPU overall on the store. It beat the
 paired control mean with four senders and 64 KiB replies, but the same
 binary launched twice gave widely different times. Keep the current
 reader and repeat on a quieter machine before changing the library.
+
+## 535 · Which byte earns the large allocation?
+
+The [compact Rattle collector](../bench/soak/rattle/worker_recovery/compact/)
+waited for actual input and skipped intermediate heap sizes when
+the request gave a length. Sending byte 8,193 of a declared 4 MiB
+body increased the process’s virtual size by 4,608 KiB and resident
+size by 20 KiB. All four fixed turnover starts met the memory limits.
+Median final quiet RSS fell from 5,278 to 1,682 KiB against the
+previous refund build, while CPU per reply and GET p99 rose.
+
+With chunked input the large jump came at byte 258,049. Two of four
+turnover starts missed recovery. One also exceeded the peak allowance
+by 1,820 KiB. Both builds passed every launch with six uploads paused.
+Across both schedules 11,664 checked replies produced zero
+traffic errors. The samples cannot identify any particular allocation
+still held after a burst. Keep [#257](https://github.com/davidfowl/wirelab/issues/257)
+open and the change experimental.
