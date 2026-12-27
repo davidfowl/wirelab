@@ -9005,3 +9005,22 @@ are excluded from those counts. A run with zero candidate replies
 is inconclusive. A real trial still needs an approved route and
 window, an operator and checks from outside the proxy. #346 covers
 the local command only.
+
+## 698 · Can we inline the first wait and still verify it?
+
+Inlining the first C# wait saved about 104 allocated bytes per GET.
+The compiled caller no longer contained the call our checks looked for.
+The [new comparison](../bench/deployment/footprint/first_fill/checked/)
+matched the emitted code to the original read, including the branch
+for pipelined bytes and the shared exit through cancellation cleanup.
+It allowed the three existing Lean checks to run on the folded model.
+
+The compiler also reused the cancellation selector for a field name
+length. Lean checked that every read of that slot follows a store
+since the change of use, across 1,199 instructions. A missing store
+failed even when we recomputed the proposed proof data.
+
+This experiment trades a simple call check for a trusted comparison
+of two IL layouts. The timed Native AOT executable remains separate.
+The [four-sender CPU gate](../bench/deployment/footprint/first_fill/paced/)
+still failed by 1.43%. We kept the shipped code and #296 open.
