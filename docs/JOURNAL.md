@@ -7379,3 +7379,17 @@ and the last handler. Keep the direct call. The scheduled caller
 preserved the backlog in the tested launch failures. The held-worker
 control caught all 18 skipped joins. The [startup budget](https://github.com/davidfowl/wirelab/issues/234)
 remains open.
+
+## 594 · Did saving a continuation shrink the heap?
+
+[Two pairs of .NET 11 GC graphs](../bench/deployment/heap/sustained/parked/live/)
+gave different answers. Both versions already used runtime async.
+Moving the wait into the session removed 1,000 continuations of 96
+bytes with 1,000 open peers in each pair. In one pair 12 more array
+objects outweighed that saving. Total live bytes fell by 88,454 in one
+pair and rose by 25,008 in the other.
+
+In a separate run the shared pool held all 11 of the 8 KiB arrays.
+After disconnect the server had zero Wire objects, yet the heap still
+contained 1,003 socket objects. Checking their disposal flags left one
+active socket, the listener. The process memory target in #296 stays open.
