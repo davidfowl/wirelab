@@ -8560,3 +8560,20 @@ The serial adapter passed 297 server and 28 storage schedules from
 the unchanged kit in release, ASan, UBSan and TSan builds. The reader
 proofs passed again and 14 direct changes were detected. This adapter
 isolates connection behavior. It cannot measure progress under contention.
+
+## 669 · Does a quiet C socket need a worker?
+
+Stage three of [#333](https://github.com/davidfowl/wirelab/issues/333)
+adds the [Linux listener](../src/c/listener.c). The acceptor and
+eight workers share a bounded set of slots. A one-shot epoll event
+identifies a slot and its generation. A partial read or a stalled
+write returns the worker to the pool. A synchronous handler still
+occupies a worker until it returns.
+
+With 16 incomplete requests, a probe completed on the eight workers.
+The serial and epoll adapters each passed 297 server and 28 storage
+schedules in release, ASan, UBSan and TSan builds. The pressure checks
+also passed with a single worker. An earlier release run saw EOF on
+busy follow-up 15. Three isolated repeats and a full rerun passed
+after separating the compiler and tests on different CPUs. Keep
+the 250 ms idle rule and the original test. The cause is unresolved.
