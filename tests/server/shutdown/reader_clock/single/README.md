@@ -23,14 +23,14 @@ and samples the verdict clock separately. Columns are rounded here.
 
 | Body | Delay | Delivery | Catch | Write returned | Received | Checked | Portable verdict |
 |---|---|---:|---:|---:|---:|---:|---|
-| Fixed | None | 1004 | 1005 | 1010 | 1013 | 1013 | Pass |
-| Fixed | Before reading | 1006 | 1007 | 1008 | 1480 | 1480 | Fail |
-| Fixed | After receipt | 1005 | 1007 | 1009 | 1009 | 1509 | Fail |
-| Fixed | Timer | 1405 | 1407 | 1410 | 1413 | 1413 | Fail |
-| Trailers | Timer | 1410 | 1423 | 1425 | 1429 | 1429 | Fail |
-| Trailers | After receipt | 1005 | 1007 | 1007 | 1007 | 1508 | Fail |
-| Trailers | Before reading | 1004 | 1006 | 1006 | 1451 | 1451 | Fail |
-| Trailers | None | 1002 | 1006 | 1008 | 1008 | 1008 | Pass |
+| Fixed | None | 1003 | 1004 | 1005 | 1007 | 1007 | Pass |
+| Fixed | Before reading | 1004 | 1004 | 1006 | 1451 | 1451 | Fail |
+| Fixed | After receipt | 1001 | 1003 | 1006 | 1006 | 1507 | Fail |
+| Fixed | Timer | 1409 | 1415 | 1422 | 1422 | 1422 | Fail |
+| Trailers | Timer | 1406 | 1417 | 1418 | 1418 | 1418 | Fail |
+| Trailers | After receipt | 1001 | 1003 | 1003 | 1003 | 1503 | Fail |
+| Trailers | Before reading | 1005 | 1009 | 1010 | 1453 | 1453 | Fail |
+| Trailers | None | 1010 | 1018 | 1018 | 1019 | 1019 | Pass |
 
 The observer sleeps 500 ms either immediately before consuming the line
 or immediately after receipt. In the timer control only, the wrapper

@@ -49,11 +49,18 @@ def check(row):
     result = row["verdict"]
     require(result["id"] == f"shutdown.{row['phase']}.expire", "wrong case")
     require(result["passed"] is (step == "normal"), "wrong portable verdict")
+    reader = row["host"]["readers"][0]
+    earliest_stop = max(row["checked"], reader["printed"], reader["settled"])
     if step == "normal":
         require(result["restart"] is True and result["schedules"] == 1 and "error" not in result,
                 "incomplete normal schedule")
-        require(950 <= result["stop_ms"] <= 2000 and result["read_ms"] > 0, "wrong duration")
+        # The observer rounds normal stop and read durations to tenths of a ms.
+        require(950 <= result["stop_ms"] <= 2000
+                and earliest_stop <= row["stop"] + result["stop_ms"] * MS + 50_002, "wrong stop time")
+        paused = row["checked"] - result["read_ms"] * MS
+        require(reader["reading"] - 50_002 <= paused <= row["stop"] + 50_002, "wrong read time")
     else:
+        ordered(earliest_stop, row["stopped"], row["stop"] + 2000 * MS)
         require(row["timed_out"] is True and result["grace_ms"] == 1000, "missing timed out stop")
         for name, field in (("draining", "draining_ms"), ("waiting", "report_wait_start_ms"),
                             ("checked", "report_checked_ms")):

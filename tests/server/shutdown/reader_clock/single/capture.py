@@ -59,6 +59,7 @@ def trial(dll, path, phase, mode):
             # the child context kills it. Never change the original error.
             try:
                 line = shutdown.control_line(host, "diagnostic stop", deadline=start + grace / 1000 + shutdown.STOP_SLACK)
+                row["stopped"] = time.monotonic_ns()
                 row["timed_out"] = line == b"stopped TimedOut 0"
             except (ValueError, OSError):
                 row["timed_out"] = False

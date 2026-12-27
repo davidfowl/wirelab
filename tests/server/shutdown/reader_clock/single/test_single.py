@@ -41,6 +41,8 @@ class SingleReader(unittest.TestCase):
             (reader, "due", reader["observed"]), (reader, "printed", 0),
             (row["verdict"], "report_checked_ms", 1350), (row["verdict"], "passed", True),
             (row["verdict"], "error", "earlier error"), (self.rows[0]["verdict"], "restart", False),
+            (row, "stopped", row["stop"] + 2001 * MS), (row, "stopped", row["checked"] - 1),
+            (self.rows[0]["verdict"], "stop_ms", 950), (self.rows[0]["verdict"], "read_ms", 1),
             (row["hashes"], "Checks.dll", "0" * 64),
         ):
             with self.subTest(key=key):

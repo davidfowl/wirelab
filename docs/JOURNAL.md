@@ -7535,3 +7535,18 @@ answered every reuse attempt and each left one fresh request pending.
 Retries hide those costs. A separate 1,104.618 ms reply and an idle
 close noticed before writing keep the revised watcher experimental.
 Keep the deadline and distinguish the two outcomes (#303).
+
+## 605 · Which clock missed the shutdown cutoff?
+
+The .NET single-reader expiry test once failed during other work.
+It measured when the observer checked a line from the host. The old
+message said the read survived shutdown. We had no timestamp for that.
+
+[Two fixed-body runs](../tests/server/shutdown/reader_clock/single/)
+show why this matters. In one, the observer received the line at 1,006 ms
+and checked it at 1,507 ms. In the other, the server delivered the timer
+callback at 1,409 ms. Both failed the same 1,350 ms cutoff. Lean gives
+two ordered histories with identical observer times and opposite answers
+about the catch. The observer now reports its own times. All 24 ordinary
+schedules passed on each server. The original miss remains unexplained
+(#337, #10).
