@@ -257,7 +257,7 @@ What we can say about security:
 
 - The parser is stricter than the servers above on the inputs behind request smuggling. That removes a class of bug by refusing the input. It is a design choice, not a measurement.
 - The framing and reuse decisions are the same proved table in all three servers. No production server we read has that.
-- Of [24 published CVEs](../evidence/CVE-TESTS.md) we track, 22 have a test and an altered build that the test catches. None has a proof from the wire to the handler. The list was chosen by hand and is not complete. [#70](https://github.com/davidfowl/wirelab/issues/70) to [#74](https://github.com/davidfowl/wirelab/issues/74) widen it and run each test on every server.
+- Of [24 published CVEs](../evidence/CVE-TESTS.md) we track, 22 have a test and an altered build that the test catches. One rule, behind two of them, is [proved from the wire to the handler](../evidence/HEAD-PATHS.md) in C#. The list was chosen by hand and is not complete. [#70](https://github.com/davidfowl/wirelab/issues/70) to [#74](https://github.com/davidfowl/wirelab/issues/74) widen it and run each test on every server.
 - Small code helps. Each server is a few thousand lines with no HTTP dependency. It also means features that production servers harden for us, such as TLS, are missing.
 
 What we can say about speed:

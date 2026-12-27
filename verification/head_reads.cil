@@ -1,0 +1,246 @@
+LineBytes
+0 ldarg.0 this
+1 ldc.i4 8192
+6 call Wire::System.Threading.Tasks.ValueTask`1[System.ReadOnlyMemory`1[System.Byte]] ReadLineBytes(Int32)
+11 ret
+ReadLineBytes
+0 ldc.i4.m1 -1
+1 stloc.0 System.Int32 stop
+2 ldarg.0 this
+3 ldfld Wire::Int32 pos
+8 ldarg.0 this
+9 ldfld Wire::Int32 end
+14 bge.s 36
+16 ldarg.0 this
+17 ldarg.1 System.Int32 cap
+18 ldloca.s System.Int32 stop
+20 ldloca.s System.ReadOnlyMemory`1[System.Byte] line
+22 call Wire::Boolean TryBufferedLine(Int32, Int32 ByRef, System.ReadOnlyMemory`1[System.Byte] ByRef)
+27 brfalse.s 36
+29 ldloc.1 System.ReadOnlyMemory`1[System.Byte] line
+30 newobj System.Threading.Tasks.ValueTask`1[System.ReadOnlyMemory`1[System.Byte]]::Void .ctor(System.ReadOnlyMemory`1[System.Byte])
+35 ret
+36 ldarg.0 this
+37 ldarg.1 System.Int32 cap
+38 ldloc.0 System.Int32 stop
+39 call Wire::System.Threading.Tasks.ValueTask`1[System.ReadOnlyMemory`1[System.Byte]] ReadMore(Int32, Int32)
+44 ret
+TryBufferedLine
+0 ldarg.0 this
+1 ldfld Wire::Byte[] input
+6 ldarg.0 this
+7 ldfld Wire::Int32 pos
+12 ldarg.0 this
+13 ldfld Wire::Int32 end
+18 ldarg.0 this
+19 ldfld Wire::Int32 pos
+24 sub
+25 call System.MemoryExtensions::System.Span`1[System.Byte] AsSpan[Byte](Byte[], Int32, Int32)
+30 call System.Span`1[System.Byte]::System.ReadOnlySpan`1[System.Byte] op_Implicit(System.Span`1[System.Byte])
+35 ldarg.1 System.Int32 cap
+36 ldarg.2 System.Int32& stop
+37 call Wire::Int32 BufferedLength(System.ReadOnlySpan`1[System.Byte], Int32, Int32 ByRef)
+42 stloc.0 System.Int32 length
+43 ldloc.0 System.Int32 length
+44 ldc.i4.0 0
+45 bge.s 56
+47 ldarg.3 System.ReadOnlyMemory`1[System.Byte]& line
+48 initobj System.ReadOnlyMemory`1[[System.Byte, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]
+54 ldc.i4.0 0
+55 ret
+56 ldarg.3 System.ReadOnlyMemory`1[System.Byte]& line
+57 ldarg.0 this
+58 ldfld Wire::Byte[] input
+63 ldarg.0 this
+64 ldfld Wire::Int32 pos
+69 ldloc.0 System.Int32 length
+70 call System.MemoryExtensions::System.Memory`1[System.Byte] AsMemory[Byte](Byte[], Int32, Int32)
+75 call System.Memory`1[System.Byte]::System.ReadOnlyMemory`1[System.Byte] op_Implicit(System.Memory`1[System.Byte])
+80 stobj System.ReadOnlyMemory`1[[System.Byte, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]
+85 ldarg.0 this
+86 ldarg.0 this
+87 ldfld Wire::Int32 pos
+92 ldloc.0 System.Int32 length
+93 ldc.i4.2 2
+94 add
+95 add
+96 stfld Wire::Int32 pos
+101 ldc.i4.1 1
+102 ret
+ReadMore
+0 ldarg.0 this
+1 ldfld Wire::Int32 pos
+6 ldarg.0 this
+7 ldfld Wire::Int32 end
+12 bne.un.s 40
+14 ldarg.0 this
+15 call Wire::System.Threading.Tasks.ValueTask Fill()
+20 call System.Runtime.CompilerServices.AsyncHelpers::Void Await(System.Threading.Tasks.ValueTask)
+25 ldarg.0 this
+26 ldarg.1 System.Int32 cap
+27 ldarga.s System.Int32 stop
+29 ldloca.s System.ReadOnlyMemory`1[System.Byte] line
+31 call Wire::Boolean TryBufferedLine(Int32, Int32 ByRef, System.ReadOnlyMemory`1[System.Byte] ByRef)
+36 brfalse.s 40
+38 ldloc.2 System.ReadOnlyMemory`1[System.Byte] line
+39 ret
+40 ldc.i4.0 0
+41 stloc.0 System.Int32 count
+42 ldc.i4.0 0
+43 stloc.1 System.Int32 afterCR
+44 ldarg.0 this
+45 ldfld Wire::Int32 pos
+50 ldarg.0 this
+51 ldfld Wire::Int32 end
+56 bne.un.s 138
+58 ldarg.0 this
+59 call Wire::System.Threading.Tasks.ValueTask Fill()
+64 call System.Runtime.CompilerServices.AsyncHelpers::Void Await(System.Threading.Tasks.ValueTask)
+69 ldloc.1 System.Int32 afterCR
+70 brtrue.s 135
+72 ldarg.0 this
+73 ldfld Wire::Int32 end
+78 ldarg.0 this
+79 ldfld Wire::Int32 pos
+84 sub
+85 ldc.i4.1 1
+86 beq.s 135
+88 ldarg.0 this
+89 ldfld Wire::Byte[] input
+94 ldarg.0 this
+95 ldfld Wire::Int32 pos
+100 ldarg.0 this
+101 ldfld Wire::Int32 end
+106 ldarg.0 this
+107 ldfld Wire::Int32 pos
+112 sub
+113 call System.MemoryExtensions::System.Span`1[System.Byte] AsSpan[Byte](Byte[], Int32, Int32)
+118 call System.Span`1[System.Byte]::System.ReadOnlySpan`1[System.Byte] op_Implicit(System.Span`1[System.Byte])
+123 ldsfld Wire::System.Buffers.SearchValues`1[System.Byte] LineStops
+128 call System.MemoryExtensions::Int32 IndexOfAny[Byte](System.ReadOnlySpan`1[System.Byte], System.Buffers.SearchValues`1[System.Byte])
+133 br.s 136
+135 ldc.i4.0 0
+136 starg.s System.Int32 stop
+138 ldarg.2 System.Int32 stop
+139 brfalse 287
+144 ldloc.0 System.Int32 count
+145 ldarg.1 System.Int32 cap
+146 bge 287
+151 ldarg.2 System.Int32 stop
+152 ldc.i4.0 0
+153 blt.s 158
+155 ldarg.2 System.Int32 stop
+156 br.s 171
+158 ldarg.0 this
+159 ldfld Wire::Int32 end
+164 ldarg.0 this
+165 ldfld Wire::Int32 pos
+170 sub
+171 ldarg.1 System.Int32 cap
+172 ldloc.0 System.Int32 count
+173 sub
+174 call System.Math::Int32 Min(Int32, Int32)
+179 stloc.s System.Int32 run
+181 ldarg.0 this
+182 ldfld Wire::Byte[] splitLine
+187 brtrue.s 210
+189 ldarg.0 this
+190 call System.Buffers.ArrayPool`1[System.Byte]::System.Buffers.ArrayPool`1[System.Byte] get_Shared()
+195 ldc.i4 8192
+200 callvirt System.Buffers.ArrayPool`1[System.Byte]::Byte[] Rent(Int32)
+205 stfld Wire::Byte[] splitLine
+210 ldarg.0 this
+211 ldfld Wire::Byte[] input
+216 ldarg.0 this
+217 ldfld Wire::Int32 pos
+222 ldloc.s System.Int32 run
+224 call System.MemoryExtensions::System.Span`1[System.Byte] AsSpan[Byte](Byte[], Int32, Int32)
+229 stloc.s System.Span`1[System.Byte] #5
+231 ldloca.s System.Span`1[System.Byte] #5
+233 ldarg.0 this
+234 ldfld Wire::Byte[] splitLine
+239 ldloc.0 System.Int32 count
+240 call System.MemoryExtensions::System.Span`1[System.Byte] AsSpan[Byte](Byte[], Int32)
+245 call System.Span`1[System.Byte]::Void CopyTo(System.Span`1[System.Byte])
+250 ldloc.0 System.Int32 count
+251 ldloc.s System.Int32 run
+253 add
+254 stloc.0 System.Int32 count
+255 ldarg.0 this
+256 ldarg.0 this
+257 ldfld Wire::Int32 pos
+262 ldloc.s System.Int32 run
+264 add
+265 stfld Wire::Int32 pos
+270 ldarg.0 this
+271 ldfld Wire::Int32 pos
+276 ldarg.0 this
+277 ldfld Wire::Int32 end
+282 beq 44
+287 ldarg.0 this
+288 ldfld Wire::Byte[] input
+293 ldarg.0 this
+294 ldarg.0 this
+295 ldfld Wire::Int32 pos
+300 stloc.s System.Int32 #6
+302 ldloc.s System.Int32 #6
+304 ldc.i4.1 1
+305 add
+306 stfld Wire::Int32 pos
+311 ldloc.s System.Int32 #6
+313 ldelem.u1
+314 stloc.3 System.Byte b
+315 ldloc.3 System.Byte b
+316 ldloc.1 System.Int32 afterCR
+317 call LineTable::Int32 Step(Int32, Int32)
+322 stloc.s System.Int32 #6
+324 ldloc.s System.Int32 #6
+326 ldc.i4.1 1
+327 sub
+328 switch 347 398 408
+345 br.s 449
+347 ldloc.0 System.Int32 count
+348 ldarg.1 System.Int32 cap
+349 bge.s 442
+351 ldarg.0 this
+352 ldfld Wire::Byte[] splitLine
+357 brtrue.s 380
+359 ldarg.0 this
+360 call System.Buffers.ArrayPool`1[System.Byte]::System.Buffers.ArrayPool`1[System.Byte] get_Shared()
+365 ldc.i4 8192
+370 callvirt System.Buffers.ArrayPool`1[System.Byte]::Byte[] Rent(Int32)
+375 stfld Wire::Byte[] splitLine
+380 ldarg.0 this
+381 ldfld Wire::Byte[] splitLine
+386 ldloc.0 System.Int32 count
+387 dup
+388 ldc.i4.1 1
+389 add
+390 stloc.0 System.Int32 count
+391 ldloc.3 System.Byte b
+392 stelem.i1
+393 br 44
+398 ldc.i4.1 1
+399 stloc.1 System.Int32 afterCR
+400 ldc LITERAL
+401 starg.s System.Int32 stop
+403 br 44
+408 ldloc.0 System.Int32 count
+409 brfalse.s 426
+411 ldarg.0 this
+412 ldfld Wire::Byte[] splitLine
+417 ldc.i4.0 0
+418 ldloc.0 System.Int32 count
+419 call System.MemoryExtensions::System.Memory`1[System.Byte] AsMemory[Byte](Byte[], Int32, Int32)
+424 br.s 436
+426 ldloca.s System.Memory`1[System.Byte] #7
+428 initobj System.Memory`1[[System.Byte, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]
+434 ldloc.s System.Memory`1[System.Byte] #7
+436 call System.Memory`1[System.Byte]::System.ReadOnlyMemory`1[System.Byte] op_Implicit(System.Memory`1[System.Byte])
+441 ret
+442 ldarg.0 this
+443 ldc.i4.1 1
+444 stfld Wire::Boolean lineOverflow
+449 ldstr Invalid HTTP line
+454 newobj System.IO.InvalidDataException::Void .ctor(System.String)
+459 throw
