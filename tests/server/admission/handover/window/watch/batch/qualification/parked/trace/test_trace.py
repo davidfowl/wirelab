@@ -21,6 +21,27 @@ class Trace(unittest.TestCase):
             self.assertTrue(row["passed"])
             self.assertTrue(all(event[0] == "A" for event in row["events"]))
 
+    def test_no_unanswered_extra_send(self):
+        for original in self.rows[3:]:
+            row = deepcopy(original)
+            terminal = "reply" if row["case"] == "cost" else "wake"
+            events = next(stream for _, stream in row["clients"] if stream[-1][0] == terminal)
+            stamp = events[-1][1]
+            if terminal == "reply":
+                events.extend([["sleep", stamp + 1, 30_000_000], ["wake", stamp + 30_000_001]])
+                stamp = events[-1][1]
+            events.extend([["send", stamp + 1], ["queued", stamp + 2]])
+            admitted, retired = replay.watcher(row["events"], [])
+            with self.subTest(case=row["case"]), self.assertRaisesRegex(ValueError, "unfinished connection"):
+                replay.repeated(row, admitted, retired)
+
+    def test_no_forgiven_wave(self):
+        row = deepcopy(self.rows[1])
+        row["passed"] = True
+        admitted, retired = replay.watcher(row["events"], [])
+        with self.assertRaisesRegex(ValueError, "wrong verdict"):
+            replay.single(row, admitted, retired)
+
     def test_no_missing_client_wake(self):
         row = deepcopy(self.rows[-1])
         for _, events in row["clients"]:

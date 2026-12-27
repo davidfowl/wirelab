@@ -87,6 +87,11 @@ def repeated(row, admitted, retired):
     else:
         require(row["error"] == cost.violation("crowded", row), "incorrect crowded verdict")
     require(row["passed"] is (row["error"] is None), "wrong verdict")
+    # Each stream must finish even if its owner subsequently reconnects.
+    # A timed client can wake after the stop time. A fixed-count client
+    # stops at its last verified reply, without sleeping after it.
+    terminals = {"announced", "noticed", "lost"}
+    terminals.add("reply" if row["case"] == "cost" else "wake")
     ports, observations = set(), []
     counts = Counter()
     for port, events in row["clients"]:
@@ -94,6 +99,8 @@ def repeated(row, admitted, retired):
         ports.add(port)
         ordered([t for _, t, *_ in events])
         require(events[0][0] == "connect", "missing connect")
+        require(events[-1][0] in terminals, "unfinished connection")
+        counts["held_at_limit"] += int(events[-1][0] == "reply")
         for current, following in zip(events, events[1:]):
             require(following[0] in NEXT.get(current[0], ()), "missing client event")
         if port in admitted:
@@ -114,6 +121,9 @@ def repeated(row, admitted, retired):
                 counts[event] += 1
             elif event == "lost":
                 counts["lost_new"] += 1
+    if row["case"] == "cost":
+        require(counts["held_at_limit"] + row["last_announced"] == len(row["done"]),
+                "unaccounted final reply")
     require(ports.issubset(admitted) and len(admitted) == len(ports) + 1, "wrong accepted set")
     for key in ("lost_new", "lost", "noticed", "announced"):
         require(counts[key] == row[key], f"wrong {key} count")
