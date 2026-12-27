@@ -40,3 +40,16 @@ class Replay(unittest.TestCase):
         for change in (rows[1], dict(rows[0], requests=1), dict(rows[0], p99_us="nan")):
             with self.assertRaises(ValueError):
                 summarize([change, *rows[1:]], 3)
+
+    def test_order(self):
+        from bench.scale.c17_pair import CASES, replay
+
+        rows = [dict(case=case, trial=trial, server=label, body_bytes=3,
+                     connections=run.CASES[case][1], requests=40000, rps=1,
+                     cpu_us_per_request=1, p99_us=1, end_kib=1)
+                for trial in (1, 2) for case in CASES
+                for label in (("before", "after") if trial == 1 else ("after", "before"))]
+        self.assertEqual(len(replay(rows, 1)), 6)
+        for wrong in (rows[:-1], rows[:2][::-1] + rows[2:]):
+            with self.assertRaisesRegex(ValueError, "launch order"):
+                replay(wrong, 1)

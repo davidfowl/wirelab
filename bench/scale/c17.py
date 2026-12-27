@@ -11,10 +11,10 @@ SERVERS = ("C17", "nginx", "nginx x4", "C#", "Blood", "Rattle")
 METRICS = ("rps", "cpu_us_per_request", "p99_us", "end_kib")
 
 
-def summarize(rows, trials, servers=SERVERS):
+def summarize(rows, trials, servers=SERVERS, cases=CASES):
     if trials < 1:
         raise ValueError("need at least one trial")
-    expected = {(case, trial, server) for case in CASES
+    expected = {(case, trial, server) for case in cases
                 for trial in range(1, trials + 1) for server in servers}
     samples = {}
     for row in rows:
@@ -32,7 +32,7 @@ def summarize(rows, trials, servers=SERVERS):
     if expected:
         raise ValueError(f"missing {len(expected)} samples including {min(expected)}")
     return [(case, server, *map(median, zip(*samples[case, server])))
-            for case in CASES for server in servers]
+            for case in cases for server in servers]
 
 
 if __name__ == "__main__":
