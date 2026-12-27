@@ -6803,3 +6803,132 @@ misses a decision. We held the original connection’s worker until the
 first byte of its next request arrived. The worker recovered that byte
 and served both clients. An altered build skipped the check and closed
 the first connection. The queued client still got its reply.
+
+## 558 · Can we ship Blood’s change to refill one place at a time?
+
+No. [The trial](../tests/server/admission/handover/window/watch/batch/qualification/parked/)
+excluded parked uploads and replies from the idle count. A native
+fixture checked stale timestamps too. With 16 places and three new clients the
+first two verified replies within 130 ms. The third took 2,731 ms.
+The one-second rule still applies.
+
+In a repeat each of 242 arrivals displaced just one idle peer. The
+slowest reply took 276 ms rounded up. But two requests on reused
+connections went unanswered in separate eight-place tests. We know
+the client woke late in another trial. That cannot explain these two
+losses. We need the server's last readiness check alongside each
+client's wake and send times. Blood keeps its existing watcher and
+[#303](https://github.com/davidfowl/wirelab/issues/303) stays open.
+
+## 559 · Which reply gives up its place?
+
+[Blood and Rattle](../tests/server/slow_replies/) kept 21 replies at
+exactly 128 MiB. One more byte cost the oldest client its reply.
+Each survivor got every byte and the next reply in order. Reversing
+the selection in both stores passed the old crowd count at least
+once. At 22 equal requests the new test found peer 21 cut off in
+place of peer 1. Lean checked the required prefix. TLC found the
+wrong age, a missing refund and a successor sent too early.
+
+Serving a fresh client promptly is a separate question. During two
+misses, the packet carrying the first byte already had a timestamp
+more than one second after the client started its GET. Even after
+the builds ended, Blood missed the one-second check and Rattle
+timed out with 100 slow readers. Other runs passed. Both servers
+remain unchanged and [#291](https://github.com/davidfowl/wirelab/issues/291)
+stays open.
+
+## 560 · Can fewer large remaps keep Rattle inside its memory plan?
+
+The [collector trial](../bench/soak/rattle/worker_recovery/parked_collect/)
+waited for 258,049 decoded bytes before reserving the whole charged
+body. Two socket captures on the same native binaries saw no
+large remaps on that path. The shipping listener made twelve per
+capture. Fixed bodies and single chunks needed more reads in the trial.
+
+Mixed peaks fell from 80,468 and 82,592 KiB to 68,376 and 60,912 KiB.
+The first trial missed the peak limit by 1,156 KiB. The second missed
+the 10% quiet growth limit. All four partial starts missed growth.
+Those separate failures rule out the change even with 53,316 checked
+replies and full credit after each period. Rattle keeps its current
+collector and [#257](https://github.com/davidfowl/wirelab/issues/257)
+stays open.
+
+## 561 · Did Blood still need a worker per connection?
+
+Our scale driver was still answering yes before starting the listener.
+The [new run](../bench/scale/workers/) used eight workers. Blood held
+10,000 warmed connections in 5.73 MiB of process memory at the median
+and answered every client after the pause. With 1,000 clients released
+together, Blood used about 23% less CPU per GET than either four-worker
+nginx run and served about 30% fewer GETs per second.
+
+Replay now distinguishes the old unsupported cases from new attempts.
+Lean also showed how to check latency when the slowest client to start
+writing and the slowest exchange belong to different requests. We kept
+24 spare slots, so the [admission misses](https://github.com/davidfowl/wirelab/issues/303)
+remain open alongside the [broader comparison](https://github.com/davidfowl/wirelab/issues/294).
+
+## 562 · Did the client miss its turn or plan to come back too late?
+
+[Two Blood clients](../tests/server/admission/handover/window/watch/batch/qualification/parked/trace/)
+sent at about 950 ms. Both sends succeeded. Neither got a reply.
+One client woke at 350 ms and the test held it for another 600 ms.
+The other was due at 950 ms. The watch had already given up both
+connections by 701 ms. Lean agreed with both eligibility decisions.
+
+Review caught a gap in replay. Adding an unanswered send to the end
+of a stream went undetected. We now check how each stream ends.
+Fresh tests with 585 and 2,048 replies saw no forced retirement.
+They cannot explain the two losses in entry 558. [#303](https://github.com/davidfowl/wirelab/issues/303)
+remains open.
+
+## 563 · The copy had already finished
+
+[Twenty slow readers](../tests/server/slow_replies/dispatch/) kept
+replies open. By the time the usual 300 ms pause ended, all 20 body
+copies had finished in 31 of 32 traced Blood trials. We kept that
+schedule and added another that sends the small GET immediately.
+
+Changing one byte of its key on the same executable moved the small
+GET to a separate map. Median latency fell from 75 to 58 ms in the
+plain build. Server CPU for the whole burst and drain rose from 750
+to 855 ms. The trace still showed a wait for a worker. Lean checked
+the arithmetic that keeps overlapping copies from counting twice.
+
+All 128 probes met the one-second limit. The earlier misses remain
+open under [#291](https://github.com/davidfowl/wirelab/issues/291).
+We kept the experiment out of the shipping store.
+
+## 564 · Does sharing formatted Date bytes pay off?
+
+A [shared immutable Date](../bench/scale/kestrel/dated/) saved 18 ns
+on a hit. A miss took 70 ns and allocated 88 bytes. Across 72 processes
+and 294,912 measured GETs it never cleared the CPU improvement threshold.
+Publishing a different second between two operations exposed a broken
+copy even when all 800 ordinary status pairs passed. Lean and TLC check
+the local snapshot rule. The compiled writer proof still rejects this
+candidate. We keep direct formatting.
+
+With one executable and the same closing policy, both stock C# launches
+used less CPU than both terminal Kestrel launches in every round.
+Kestrel allocated about a third as much for the short reply. Both C#
+copies won on throughput in all six large rounds and three short ones.
+Each timed batch lasted less than a second. The earlier small-response
+CPU reversal remains relevant to [#295](https://github.com/davidfowl/wirelab/issues/295).
+
+## 565 · Can Rattle skip the middle worker allocations?
+
+[The new collector](../bench/soak/rattle/worker_recovery/shared_stage/)
+moved large grants into shared heap storage after 32 KiB of
+confirmed input. It needed one large remap per framing in the
+single-worker capture, compared with four each in the ordinary
+build. The 64-worker mixed peaks fell from 99,076 and 97,596 KiB
+to 50,220 and 45,264 KiB. Both new mixed starts also held
+quiet growth below 5%.
+
+One partial start grew 32.3% and one tiny start grew 25.5%.
+Tiny requests cost more CPU in both orders. Keeping the original
+10% limit rules out shipping this version. Rattle keeps its
+current collector. [#257](https://github.com/davidfowl/wirelab/issues/257)
+stays open.

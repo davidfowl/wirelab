@@ -11,7 +11,7 @@ import time
 from unittest.mock import patch
 
 from bench.library import memory, process_clock
-from bench.scale.run import BLOOD_MOST, NGINX, command, store
+from bench.scale.run import NGINX, command, listener, store
 from comparison.boundary.run import PORTS, programs
 from tests.interop import server
 
@@ -128,8 +128,6 @@ def measure(proc, load, port, size, engine):
 
 
 def trial(name, size, load, go, nginx):
-    if name == "Blood" and size > BLOOD_MOST:
-        return dict(status="worker limit")
     engine = "nginx x4" if name == CONTROL else name
     host = "nginx" if engine in NGINX else engine
     with tempfile.TemporaryDirectory() as folder:
@@ -141,7 +139,7 @@ def trial(name, size, load, go, nginx):
         with patch.dict(PORTS, {host: port}):
             cmd = command(engine, programs(work, go, nginx)[host], work, size)
         with server(cmd, port) as proc:
-            return measure(proc, load, port, size, engine)
+            return dict(measure(proc, load, port, size, engine), **listener(engine, size))
 
 
 def main():

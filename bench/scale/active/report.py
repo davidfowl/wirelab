@@ -5,19 +5,34 @@ import math
 from pathlib import Path
 from statistics import median
 
-from .run import BLOOD_MOST, CONTROL, ENGINES, SIZES, WAVES, plan, quantiles
+from bench.scale.run import check_generation, historical_limit
+from .run import CONTROL, ENGINES, SIZES, WAVES, plan, quantiles
+
+
+def latency_bound(row):
+    # Same rank in both columns need not refer to the same client.
+    # See workers/Latency.lean for the bound and one-unit rounding margin.
+    def units(key):
+        values = row[key]
+        if any(v != round(v, 2) for v in values):
+            raise ValueError("expected hundredths of microseconds")
+        return [round(v * 100) for v in values]
+
+    dispatch, exchange, elapsed = map(units, ("dispatch_us", "exchange_us", "release_us"))
+    for d, e, t in zip(dispatch, exchange, elapsed, strict=True):
+        if t > min(d + exchange[-1], dispatch[-1] + e) + 1:
+            raise ValueError("release latency exceeds component bound")
 
 
 def check(row):
     size = row["clients"]
     status = row["status"]
-    if row["server"] == "Blood" and size > BLOOD_MOST:
-        if status != "worker limit":
-            raise ValueError("wrong worker limit")
-    elif status not in ("ok", "warmup failed", "wave failed", "trial timeout", "process changed"):
+    if historical_limit(row):
+        return
+    if status not in ("ok", "warmup failed", "wave failed", "trial timeout", "process changed"):
         raise ValueError("unknown result")
     if status != "ok":
-        if row.keys() - {"server", "clients", "round", "status"}:
+        if row.keys() - {"server", "clients", "round", "status", "pool"}:
             raise ValueError("measurements on an incomplete trial")
         return
     if row["checked"] != size * WAVES:
@@ -48,6 +63,7 @@ def check(row):
         raise ValueError("missing post-write interval")
     if row["release_us"][-1] != round(max(row["wave_ns"]) / 1000, 2):
         raise ValueError("last client missing")
+    latency_bound(row)
 
 
 def read(lines, rounds=5, engines=ENGINES, sizes=SIZES):
@@ -61,6 +77,7 @@ def read(lines, rounds=5, engines=ENGINES, sizes=SIZES):
         rows[key] = row
     if not rows:
         raise ValueError("empty matrix")
+    check_generation(rows.values())
     return rows
 
 
@@ -72,12 +89,12 @@ def metrics(row):
             max(row["warm_kib"], row["end_kib"], *row["samples_kib"]) / 1024, row["end_kib"] / 1024)
 
 
-def report(rows, rounds):
+def report(rows, rounds, engines=ENGINES, sizes=SIZES):
     failed = False
     print("clients server rps cpu-us release-p50-ms release-p99-ms dispatch-p99-ms "
           "exchange-p99-ms waiters PSS-MiB-idle sampled-peak end full-waves max-waiters no-interior-samples")
-    for size in SIZES:
-        for server in ENGINES:
+    for size in sizes:
+        for server in engines:
             trials = [rows[i, size, server] for i in range(1, rounds + 1)]
             incomplete = [(t["round"], t["status"]) for t in trials if t["status"] != "ok"]
             if incomplete:
@@ -88,7 +105,7 @@ def report(rows, rounds):
             peaks = [n for t in trials for n in t["peak_waiters"]]
             print(size, server, *(round(median(col), 2) for col in columns),
                   peaks.count(size), max(peaks), sum(not t["samples_kib"] for t in trials))
-            if server == CONTROL:
+            if server == CONTROL and "nginx x4" in engines:
                 base = [rows[i, size, "nginx x4"] for i in range(1, rounds + 1)]
                 if all(t["status"] == "ok" for t in base):
                     for title, index in (("rps", 0), ("cpu", 1), ("release-p99", 3)):

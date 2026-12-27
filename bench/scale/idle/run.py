@@ -14,7 +14,7 @@ from unittest.mock import patch
 from bench.library import process_clock
 from bench.scale.active.run import (CONTROL, ENGINES, SAMPLE_SECONDS, WAVES, plan,
                                     processes, quantiles, resident, summarize)
-from bench.scale.run import BLOOD_MOST, NGINX, PATH, command, store
+from bench.scale.run import NGINX, PATH, command, listener, store
 from comparison.boundary.run import PORTS, TIMEOUT, programs, receive
 from tests.interop import server
 from .clocks import Clocks
@@ -153,10 +153,7 @@ def matrix(args, load):
                 names = [name for rnd, _, name in plan(n, args.server or ENGINES, [size]) if rnd == n]
                 batch = []
                 for name in names:
-                    row = dict(round=n, clients=size, server=name)
-                    if name == "Blood" and size > BLOOD_MOST:
-                        yield dict(row, status="worker limit")
-                        continue
+                    row = dict(round=n, clients=size, server=name, **listener(name, size))
                     stack = cleanup.enter_context(ExitStack())
                     port, pids = stack.enter_context(launch(name, size, args.go_origin, args.nginx))
                     if size == 100:

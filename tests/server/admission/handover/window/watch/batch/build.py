@@ -12,7 +12,7 @@ priv fn retirement_budget(table: view Table, now: u64, quiet: u64) -> u64 {
     for i in 0..table.seats.len() {
         // Use the same predicate as longest with its initial cutoff. A
         // partially read head is parked too, but never idle (#291).
-        if table.seats[i] is .Some(guest) && !guest.closing && guest.since < NEVER && now >= guest.since + quiet {
+        if table.seats[i] is .Some(guest) && !guest.closing && guest.upload is .None && guest.since < NEVER && now >= guest.since + quiet {
             eligible += 1
         }
     }
@@ -26,6 +26,12 @@ priv fn retirement_budget(table: view Table, now: u64, quiet: u64) -> u64 {
 def patch(source, *, wide=False):
     change = probe.change
     source = policy(source, "bounded")
+    source = change(source, "!guest.closing && guest.since < since", "!guest.closing && guest.upload is .None && guest.since < since")
+    source = change(source, """// Up to an eighth of the waiting connections go at once, as in nginx's
+// ngx_drain_connections, so a long queue does not wait one interval each.
+// The longest waiting go first (#55, #264).""", """// Retire the longest waiting eligible peer first (#55, #264). Refill
+// each vacancy before considering another retirement. The turn budget
+// follows nginx's ngx_drain_connections, with a local cap of 64 (#303).""")
     source = change(source, "if full && now >= state.crowd { make_room(listener, mut state, now) }",
                     """if full && now >= state.crowd {
         make_room(listener, options, control, mut state, now)
@@ -71,11 +77,11 @@ def patch(source, *, wide=False):
 
 // Bytes""")
     [signature] = [s for s in source.splitlines() if s.startswith("priv fn accept_clients(")]
-    one = signature.replace("accept_clients(", "accept_some(").replace("state: Watch)", "state: Watch, limit: u64)")
+    one = signature.replace("accept_clients(", "accept_some(").replace("state: Watch)", "state: Watch, count: u64)")
     budget = change(BUDGET, "share > 32 { 32 }", "share > 64 { 64 }") if wide else BUDGET
     return change(source, "    for _ in 0..ACCEPT_BATCH {",
                   "    accept_some(listener, options, mut state, ACCEPT_BATCH)\n}\n\n" + one +
-                  "\n    for _ in 0..limit {") + budget
+                  "\n    for _ in 0..count {") + budget
 
 
 def build(work, wide):

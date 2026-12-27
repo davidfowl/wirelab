@@ -1,0 +1,54 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1307,7 +1307,7 @@
+             if buffer && !input.is_complete() {
+                 let (payload, mut cursor) = input.parts();
+                 let mut source = Intake::body(payload, idle, partial);
+-                if cursor.collect_into(&mut source, &mut body) {
++                if cursor.collect_into(&mut source, &mut body, bytes) {
+                     cursor.swap_trailers(&mut trailers);
+                     input = RequestBody::new(source.done(), cursor);
+                 } else {
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -5,6 +5,21 @@
+
+ // The capacity of the reader's buffer. A read this large goes past it.
+ const DIRECT_BYTES: usize = 8192;
++
++// Only accepted bytes can ask for a larger vector. Use the same rule
++// for both framings. Keep small uploads in the pinned thread heap.
++// On crossing its largest class, use the decoded reservation once.
++fn append(body: &mut Vec<u8>, bytes: &[u8], charge: usize) {
++    const SMALL: usize = 258048;
++    let n = body.len() + bytes.len();
++    if n > body.capacity() {
++        let target = if n > SMALL { charge } else {
++            (body.capacity() * 2).max(8).max(n).min(SMALL).min(charge.max(8))
++        };
++        body.reserve_exact(target - body.len());
++    }
++    body.extend_from_slice(bytes);
++}
+
+ /// Where a body comes from. A phase waits for a slow peer. An intake (room.rs)
+ /// can give the worker back instead.
+@@ -126,14 +141,15 @@
+
+     /// Read a whole body. Returns false on a fault, or if the worker must
+     /// leave a slow peer. The source knows which.
+-    pub(super) fn collect_into<S: Source>(&mut self, source: &mut S, body: &mut Vec<u8>) -> bool {
++    pub(super) fn collect_into<S: Source>(&mut self, source: &mut S, body: &mut Vec<u8>, charge: usize) -> bool {
+         // Ask for twice what came last. A slow peer costs no large clearing.
+         let mut window = DIRECT_BYTES;
+         while !self.is_complete() {
+-            let taken = if self.left >= DIRECT_BYTES && body.len() >= DIRECT_BYTES {
++            let fits = window.min(self.left) <= body.capacity() - body.len();
++            let taken = if fits && self.left >= DIRECT_BYTES && body.len() >= DIRECT_BYTES {
+                 self.step_direct(source, window, body)
+             } else {
+-                self.step(source, usize::MAX, |part| body.extend_from_slice(part))
++                self.step(source, usize::MAX, |part| append(body, part, charge))
+             };
+             let Ok(count) = taken else { return false; };
+             window = (count * 2).clamp(DIRECT_BYTES, 8 * DIRECT_BYTES);
