@@ -6148,3 +6148,22 @@ direction failed on the successor for every language. The model counts
 encoded bytes and assumes a fair, reliable channel. It cannot establish
 that the fixture and application use the same session implementation.
 That work remains in #323.
+
+## 519 · Change the client order, move the wait
+
+The [worker experiment](../bench/soak/rattle/worker_recovery/progress/)
+gave each small GET a marker shared by both sides. The driver creates
+twenty GET tasks beside six large uploads. Its old stopwatch starts
+when the task runs. With uploads first, one request waited 111 ms to
+start and then took 8 ms to finish.
+
+We made the six upload tasks yield once. On the ordinary diagnostic
+server the median timed GET rose from 1.98 to 36.65 ms. The median from
+scheduling through verification went from 33.01 to 37.01 ms. All 2,880
+GETs in the second series spent over half their timed interval between
+the server recording a successful send and the client reading the head.
+
+Lean shows how identical client observations can hide arbitrarily
+different times to dispatch. We need both clocks and a separate driver
+for steady traffic. The guard still missed the quiet growth limit in
+12 of 16 starts. Keep the original thresholds and leave #257 open.

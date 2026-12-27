@@ -2,6 +2,10 @@
 
 [Issue #257](https://github.com/davidfowl/wirelab/issues/257) · [Diagnostic](../retention/LIVE.md) · [Candidate patch](retire.patch) · [Driver](compare.py)
 
+For the later idle cleanup experiment, [follow one GET from scheduling
+to its verified reply](progress/). The driver can move a long wait
+inside the GET timer by changing which client writes first.
+
 A request can return all of its upload credit while its worker still
 holds allocator pages. The previous experiment paused 64 handlers at
 a barrier. Here each worker acts independently. We use the ordinary

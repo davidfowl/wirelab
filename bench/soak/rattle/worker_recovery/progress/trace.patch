@@ -1,0 +1,55 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -621,4 +621,6 @@
+         // worker has returned its unused pages, it sleeps indefinitely.
+         const RETURN_AFTER_MS: u32 = 500;
++        // One diagnostic binary. Select the arm once per worker.
++        let guarded = std::env::var("WIRELAB_PROGRESS").unwrap() == "guard";
+         let mut used = false;
+         let mut next: Option<Guest> = None;
+@@ -628,5 +630,5 @@
+                 None => {
+                     let mut entry = event(0, 0);
+-                    let timeout = if used { RETURN_AFTER_MS } else { u32::MAX };
++                    let timeout = if guarded && used { RETURN_AFTER_MS } else { u32::MAX };
+                     self.free.fetch_add(1, ORDER);
+                     let mut count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, timeout);
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1,4 +1,13 @@
+ //! HTTP/1.1 API with buffered and streaming requests and responses. Routing by endpoint is optional.
+ mod capability;
++
++// Diagnostic only. Linux x86-64 CLOCK_MONOTONIC, shared with the client.
++fn progress_stamp() -> u64 {
++    let mut raw = [0u8; 16];
++    assert!(std::os::linux::clock_gettime(1, &mut raw) == 0);
++    let [a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p] = raw;
++    u64::from_le_bytes([a,b,c,d,e,f,g,h]) * 1_000_000_000
++        + u64::from_le_bytes([i,j,k,l,m,n,o,p])
++}
+ mod endpoints;
+ pub use endpoints::{BorrowedRequest, EndpointBody, Endpoints};
+@@ -1239,4 +1248,7 @@
+             // is already buffered (spec/PIPELINING.md).
+             exchange.outcome = ExchangeOutcome::ApplicationFailed;
++            let trace = if h.target.starts_with("/echo?") {
++                Some((h.target.clone(), progress_stamp()))
++            } else { None };
+             let response = handler(Request {
+                 method: h.method, target: h.target, authority: h.authority,
+@@ -1358,8 +1370,14 @@
+             };
+             let output = self.output(reader.get_mut(), hinted);
++            let sending = if trace.is_some() { progress_stamp() } else { 0 };
+             if let Err(failure) = response.send(output, envelope) {
+                 exchange.outcome = failure;
+                 return None;
+             }
++            if let Some((target, dispatch)) = trace {
++                let sent = progress_stamp();
++                let line = format!("{} {} {} {}\n", target, dispatch, sending, sent);
++                assert!(std::os::linux::write(2, line.as_bytes()) == line.len() as isize);
++            }
+             exchange.outcome = ExchangeOutcome::Completed;
+             if close { break; }
