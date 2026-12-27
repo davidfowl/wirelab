@@ -1,5 +1,6 @@
 """Controls for the matched public-library capture and clock checker."""
 from collections import Counter
+from copy import deepcopy
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -31,6 +32,21 @@ class Held(TestCase):
             with self.subTest(key=key), patch.dict(self.tables["bodies"][0], {key: value}):
                 with self.assertRaisesRegex(ValueError, "hold"):
                     verify(self.tables, self.status)
+
+    def test_whole_wave_moves_out_of_period(self):
+        # Keep all relative times in the wave. A containment check on
+        # its own still accepts the shifted intervals.
+        tables = deepcopy(self.tables)
+        for key, width, fields in (
+            ("windows", 1, ("trigger", "released", "received", "done")),
+            ("bodies", 6, ("start", "paused", "resumed", "finish")),
+            ("gets", 20, ("scheduled", "entered", "submitted", "header", "complete")),
+        ):
+            for row in tables[key][2 * width:3 * width]:
+                for field in fields:
+                    row[field] += 1_000_000_000
+        with self.assertRaisesRegex(ValueError, "period bounds"):
+            verify(tables, self.status)
 
     def test_changed_records(self):
         for table, key, value in (

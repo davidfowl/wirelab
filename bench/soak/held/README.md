@@ -96,6 +96,21 @@ are faithful, the driver withholds the final byte and the OS preserves
 the connections. The server can still be reading earlier bytes. These
 adapters emit no worker dispatch timestamps.
 
+### What did the first replay miss?
+
+Reviewer `progress_review` shifted one complete wave a second later.
+The GETs remained inside all six pauses. Lean correctly accepted those
+pairs. The original replay at 83079d25 also accepted the trace even
+though three waves now spanned 1,285 ms in a 321 ms active period.
+
+The [regression](test_held.py) keeps all differences inside the moved
+wave intact. Replay now checks the span of the three waves against
+the sampling window. It also checks that all three active periods can
+fit in the process lifetime with at least two quiet seconds after each.
+It chooses the earliest feasible start at each step. The records give
+durations, so this establishes a possible placement. The exact start
+time of each period remains unknown.
+
 ## What was matched?
 
 All three [adapters](../../../src/README.md) use the public server

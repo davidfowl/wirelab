@@ -35,6 +35,22 @@ def boundaries(row, windows, bodies, gets):
         yield " ".join(str(n) for pair in pairs for n in pair)
 
 
+def period_bounds(start, samples, windows):
+    # Active durations have no absolute start timestamps. Find the earliest
+    # possible placement that contains the three waves and follows the
+    # previous quiet interval. Any later choice leaves less time downstream.
+    earliest = start["begin_ns"]
+    for i, row in enumerate(samples):
+        first, _, last = windows[3 * i:3 * i + 3]
+        duration = row["active_ns"]
+        begin = max(earliest, last["done"] - duration)
+        require(begin <= first["trigger"] and last["done"] - first["trigger"] <= row["span_ns"],
+                "period bounds")
+        # run.quiet waits at least two seconds, including after the last period.
+        earliest = begin + duration + 2_000_000_000
+    require(earliest <= start["end_ns"], "quiet duration")
+
+
 def period_metrics(name, samples, waves, gets):
     first = samples[0]
     ceiling = run.PLAN_KIB[name](first["empty_kib"])
@@ -97,7 +113,7 @@ def verify(tables, status):
         active = sum(r["active_ns"] for r in samples)
         cpu = sum(r["server_cpu_ns"] for r in samples)
         require(cpu <= 1000 * (start["process_cpu_us"] + 1), "process cpu")
-        require(active + 6_000_000_000 <= start["end_ns"] - start["begin_ns"], "quiet duration")
+        period_bounds(start, samples, windows)
         threads = max(r["threads"] for r in samples) - samples[0]["threads"]
         results.append(dict(**start, growth=growth, quiet=samples[-1]["quiet_kib"],
                             thread_miss=threads > run.POOL_THREADS[name],
