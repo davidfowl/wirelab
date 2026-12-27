@@ -1,0 +1,80 @@
+namespace wire
+
+// The worker owns the guest. The watcher records the single writable
+// notification while its seat is empty.
+priv fn report_space(listener: Acceptor, place: u64) needs { std.sys.Net, std.sys.Clock } {
+    let guest = listener.room.table.with { table => call(listener, mut table, place, false, true) }
+    if move guest is .Some(other) { drop_guest(move other); assert false }
+}
+
+// The write results are scripted, without a thread sleep. Each peer has
+// already sent "a". A retry must offer exactly "bc".
+priv fn offer(listener: Acceptor, place: u64, turn: u64, offered: [u8]) -> u64 needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    assert std.bytes.eq(offered, b"bc")
+    if place == 0 && turn == 2 { return 2 }
+    if (place == 0 && turn == 1) || (place == 1 && turn == 2) {
+        report_space(listener, place)
+    }
+    fail std.sys.io_of(std.os.EAGAIN, "scripted full send buffer")
+}
+
+priv fn next_guest(listener: Acceptor) -> Option<Guest> {
+    let job = take_job(listener)
+    match move job {
+        .Serve(guest) => .Some(move guest),
+        .Report(_) => .None,
+        .Again => .None,
+        .Stop => .None,
+    }
+}
+
+priv fn check_order(place: u64) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let options = ServerOptions { workers: 1, connections: 3 }
+    let socket = std.sys.Net.socket(.V4, .Stream)?
+    let listener = Acceptor.new(move socket, options)
+    defer { listener.release() }
+    let peer = std.sys.Net.socket(.V4, .Stream)?
+    let until = deadline(options.write_timeout_ms)
+    let sent: u64 = 1
+    let complete = deliver(peer, b"abc", b"", b"", mut sent, until, listener, place, 3, 3) catch {
+        std.sys.IoError { .. } => { std.sys.Net.close(move peer) ?? (); return false }
+    }
+    if place == 0 || complete {
+        std.sys.Net.close(move peer) ?? ()
+        return place == 0 && complete && sent == 3 && listener.room.unsent.load(.SeqCst) == 0
+    }
+    if sent != 1 || listener.room.unsent.load(.SeqCst) != 3 { std.sys.Net.close(move peer) ?? (); return false }
+    let visit = Visit { used: 0, began: 0, since: 0, until }
+    let first = std.bytes.Bytes.new()
+    first.push_str("abc")
+    wait_to_send(mut visit, until, Unsent { first: move first, sent, close: false, size: 3 }, sent)
+    let guest = Guest { peer: move peer, place, began: 0, since: visit.since, until: visit.until,
+        used: 0, closing: false, upload: move visit.upload }
+    put_back(listener, options, move guest)
+    let found = if place == 1 { next_guest(listener) } else {
+        // Reader progress on the pipelined request is not write space.
+        let news = listener.room.table.with { table => call(listener, mut table, place, true, false) }
+        if move news is .Some(wrong) { drop_guest(move wrong); return false }
+        listener.room.table.with { table => call(listener, mut table, place, false, true) }
+    }
+    let .Some(active) = move found else { return false }
+    let ok = active.until == until && active.upload is .Some(up) && up.unsent is .Some(rest) &&
+        rest.sent == 1 && rest.size == 3 && std.bytes.eq(rest.first.view_of(), b"abc")
+    drop_guest(move active)
+    take_back(listener, 3)
+    if next_guest(listener) is .Some(duplicate) { drop_guest(move duplicate); return false }
+    ok && listener.room.unsent.load(.SeqCst) == 0
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        for place in 0..3 {
+            if !check_order(place)? {
+                std.sys.Stdio.write_out("miss $place\n")?
+                return 1
+            }
+            std.sys.Stdio.write_out("pass $place\n")?
+        }
+        0
+    }
+}
