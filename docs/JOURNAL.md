@@ -8048,7 +8048,79 @@ Across eight starts each, shipping missed seven quiet checks, the
 previous gate three and the narrower gate one. Keep the experiments
 outside shipping and leave #257 open.
 
-## 636 · A remembered timeout that was wrong after a hint
+## 636 · How did zero threads serve the other requests?
+
+The [failed Linux count](../bench/deployment/footprint/accepts/#a-failed-linux-check) and the managed counter disagreed. Setting the name before thread startup left the host name visible to Linux on this runtime. Moving the assignment into the running watcher made six threads visible with twelve handlers blocked on four processors. Reverting just that change restored zero.
+
+[Three deliberate changes](../bench/csharp/watch_count/) separate the questions. Hiding names produced zero, removing the worker cap produced fourteen, and preventing takeover timed out. A generic failure in the same test used to conflate them. All 288 warmed probes completed within 500 ms. The earlier listener already passed the smaller dispatch check, so this is better evidence about worker counts, with no demonstrated speedup. [#295](https://github.com/davidfowl/wirelab/issues/295) still needs the CPU comparison.
+
+## 637 · Can resident memory grow without another reader?
+
+[Yes, even without huge pages](../bench/soak/rattle/worker_recovery/paired_pages/).
+During one mixed Rattle start the wider gate went from 4,140 to
+4,700 KiB. All 56 tasks that read bytes had already done so at
+the first sample. The listener could not use transparent huge
+pages. Neither a new reader nor a huge page was necessary for
+this miss. We still cannot assign the increase to an allocation.
+
+Across both page settings and both orders the narrower gate had
+fewer readers in all 16 pairs. It passed all 16 starts where the
+wider gate missed seven. Keep the earlier narrow miss in §635.
+The narrower gate used less CPU per reply in only two of four
+mixed comparisons, with different amounts of work delivered.
+Leave #257 open. Compare equal completed work next while retaining
+the timed windows and the middle readings.
+
+## 638 · Can Blood save its place without a larger slot?
+
+The [packed cursor](../bench/blood/resume/packed/) kept the 376-byte
+slot. Over 1,094 handoffs it matched the larger design's 33 backward
+line-feed comparisons and 115 bytes explicitly copied. Stock used
+560,711 comparisons and copied 614,517 bytes. A maximum field still
+left 16,384 bytes of capacity parked instead of 8,233.
+
+Both packed launches used less proportional memory after fragmented
+replies than both stock launches in all 16 placement-round pairs.
+All 4,224 probes finished within one second. Ordinary GET throughput
+fell 8.0% shared and 2.6% apart by median paired change. Pooling the
+apart launches gave a much larger drop, from 54,639 to 39,151 GET/s.
+Paired p99 rose about 14% on both placements. Keep the shipping
+listener and #291 open. Compare the two cursor layouts directly
+with the same buffer policy next.
+
+## 639 · Can starting Blood's refill clock earlier save the eighth client?
+
+With eight slots, each scan can retire one idle owner. Confirmation
+takes 50 ms. Seven more turns take at least 700 ms. Losing 35 ms
+per turn on either of two clocks leaves just 5 ms of a second from
+the first observation. The client's deadline starts before connect.
+
+[Lean and the native controls](../bench/blood/next_turn/) explain
+why changing the refill timestamp alone cannot rescue the four
+recorded misses if the observation gaps stay fixed. The observation
+clock already puts all four past one second. In twenty new bursts all
+160 newcomers answered a second GET. Seven initial replies were late
+under deliberate delays. Six missed before accept. In the seventh the
+watch accepted just inside the deadline and the first byte arrived
+just outside it. Both ordinary orders passed. Keep the original limits,
+the earlier ordinary reuse failures and [#303](https://github.com/davidfowl/wirelab/issues/303) open.
+
+## 640 · Does Rattle still deliver more replies when every client does the same work?
+
+The [equal work comparison](../bench/soak/rattle/worker_recovery/equal_mix/)
+first caught a mistake in our test. A client owed 102 requests, but
+Rattle closes after 100. Both orders now require the announced close,
+EOF and one fresh connection for the last two replies.
+
+Across 6,144 replies per start the narrower gate beat shipping by
+17% and 6% in replies per second. Both experimental gates met the
+memory limits. Shipping exceeded both limits twice. In reverse the
+narrower gate had just 6 KiB left under the quiet growth limit.
+Its CPU cost per reply rose 11% against shipping in one order and
+fell 18% in the other. Keep [#257](https://github.com/davidfowl/wirelab/issues/257)
+open. Separate staging and worker return costs from the gate change.
+
+## 641 · A remembered timeout that was wrong after a hint
 
 [Rattle now sends stored content without a copy](../bench/scale/README.md#rattle-without-a-copy-of-stored-content).
 1 MiB replies are 48% faster for 37% less CPU, and 64 KiB replies 13%
