@@ -6494,3 +6494,21 @@ Several library changes separate those builds. The comparison kept the
 original Blood, Rattle, nginx and Go driver binaries. The identical .NET
 repeat varied too much for a speed ranking. [#296](https://github.com/davidfowl/wirelab/issues/296)
 remains open.
+
+## 539 · The same calls, in Rattle and Blood
+
+Rattle's client sent a small POST in two calls and read 64 KiB in nine.
+Blood read it in eleven. [Now](../bench/clients#which-system-calls-does-a-request-need)
+it is one, four and five or six (#328). In paired native runs Rattle's
+POST costs 14% less CPU, and 64 KiB costs Rattle 14% less and Blood 6%
+less. Each was lower in nine of nine rounds. hyper is still about a tenth
+cheaper on 64 KiB.
+
+The last 4 KiB go through the ordinary buffer, as in C#. One new test
+covers all three clients with scripted reads, cut replies, an extra byte
+and a 16 MiB length that never arrives. Our scripted reader had refused
+any buffer smaller than its next piece. A socket never does that, so the
+script now gives what fits.
+
+We had guessed that Blood's standard library opens an epoll set for each
+wait. Our own code does.
