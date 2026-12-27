@@ -34,21 +34,24 @@ class Client(run.Peer):
         return 100, b""
 
     async def finish(self, status, head, wanted):
-        # Ignore responses only in the counting fixture.
-        pass
+        # Simulate the expected end only in the counting fixture.
+        if self.last:
+            self.writer = None
 
     async def get(self, target, wanted):
-        start = self.writer.size
+        writer = self.writer
+        start = writer.size
         await super().get(target, wanted)
         self.calls.append(target)
         if len(self.calls) > 2:
-            self.parts["echo" if target.startswith(b"/echo") else "download"] += self.writer.size-start
+            self.parts["echo" if target.startswith(b"/echo") else "download"] += writer.size-start
 
     async def upload(self, data, total, chunked):
-        start = self.writer.size
+        writer = self.writer
+        start = writer.size
         await super().upload(data, total, chunked)
         self.calls.append((len(data), chunked))
-        self.parts["upload"] += self.writer.size-start
+        self.parts["upload"] += writer.size-start
 
 
 def traffic():
@@ -124,8 +127,8 @@ class Mix(TestCase):
         group.released.set()
         with patch.object(capture, "time") as clock:
             clock.monotonic.side_effect = lambda: peer.now
-            asyncio.run(group.client(peer, 0))
-        self.assertEqual(group.small, [2.1] + [0]*70)
+            asyncio.run(group.client(peer, 2))
+        self.assertEqual(group.small, [2.1] + [0]*68 + [2.1, 0])
 
     def test_replaced_socket(self):
         class Drop(Client):

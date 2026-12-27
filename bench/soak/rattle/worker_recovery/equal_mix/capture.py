@@ -20,6 +20,29 @@ REPLIES = 102
 SIZES = (0, 16385, 1_000_000)
 
 
+class Witness(run.Peer):
+    last = False
+    deferred = False
+
+    def close(self, reset=False):
+        if not self.deferred:
+            super().close(reset)
+
+    async def finish(self, status, head, wanted):
+        if not self.last:
+            return await super().finish(status, head, wanted)
+        require(b"\r\nconnection: close\r\n" in head, "missing final close")
+        # Retain the ordinary status, length and body checks. Suppress
+        # only the local close until the server's EOF has been observed.
+        self.deferred = True
+        try:
+            await super().finish(status, head, wanted)
+            require(await self.reader.read(1) == b"", "missing final EOF")
+        finally:
+            self.deferred = False
+            self.close()
+
+
 class Equal(Fixed):
     async def run(self, seconds):
         self.done = 0
@@ -27,7 +50,8 @@ class Equal(Fixed):
         # Even a chunked upload may reserve a full 4 MiB. Keep four
         # slots of headroom for the last owners to return their credit.
         self.permits = asyncio.Semaphore(4)
-        await super().run(seconds)
+        with patch.object(run, "Peer", Witness):
+            await super().run(seconds)
         require(self.done == SLOTS and self.completed == [REPLIES] * run.STEADY,
                 "incomplete client")
         require(len(self.small) == 71 * run.STEADY, "echo coverage")
@@ -40,7 +64,7 @@ class Equal(Fixed):
 
     async def client(self, peer, index):
         # Begin with the same two requests as Fixed. Account for this
-        # lane once, after the complete sequence on its original socket.
+        # lane once, after 100 requests and two on a fresh connection.
         first = time.monotonic()
         await peer.open()
         writer = peer.writer
@@ -48,10 +72,18 @@ class Equal(Fixed):
         for serial in range(REPLIES):
             if serial == 2:
                 await self.released.wait()
+            peer.last = serial == 99
+            if serial == 100:
+                redial = time.monotonic()
+                await peer.open()
+                require(peer.writer is not None and peer.writer is not writer, "missing redial")
+                writer = peer.writer
             turn = (serial - 2 + index) % 20
             if serial == 0 or (serial >= 2 and turn < 14):
                 mark = b"?%d" % index if not serial else b"?%d-%d" % (index, serial)
                 start = time.monotonic() if serial else first
+                if serial == 100:
+                    start = redial
                 await peer.get(b"/echo" + mark, mark)
                 self.small.append(time.monotonic() - start)
             elif serial == 1 or turn < 17:
@@ -61,7 +93,10 @@ class Equal(Fixed):
                 chunked = (index + (serial-2)//20) % 2 == 1
                 async with self.permits:
                     await peer.upload(*run.UPLOADS[(0, 2, 3)[turn-17]], chunked)
-            require(peer.writer is writer, "steady connection replaced")
+            if peer.last:
+                require(peer.writer is None, "connection survived request cap")
+            else:
+                require(peer.writer is writer, "steady connection replaced")
             self.served += 1
             completed += 1
         self.completed.append(completed)

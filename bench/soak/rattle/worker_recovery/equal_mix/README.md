@@ -25,3 +25,15 @@ policy. Expect narrow to expose fewer readers. Require repeatable
 progress and CPU as well as bounded memory before promotion. Use
 the same native verdicts. No changes to shipping or the historical
 harness.
+
+## Correction before the second capture
+
+The original 78bfb757 requirement for 102 replies on one connection
+was wrong. Both attempts failed before the first period completed.
+The server [caps each connection at 100](../../../../src/rattle/src/phase.rs#L12)
+and [announces the final response](../../../../src/rattle/src/lib.rs#L1260).
+Keep the first failures. Require each lane to retain one socket for
+requests 1–100, observe the close header and EOF on reply 100, then
+use exactly one fresh connection for 101 and 102. No other replacement
+is acceptable. Include setup in any echo that opens a connection.
+Preserve both counts, payloads and all resource and timing limits.
