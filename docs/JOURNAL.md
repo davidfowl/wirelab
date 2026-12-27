@@ -9160,3 +9160,24 @@ or `finally` that reads marks alone and names the properties it cannot
 ask of a recorded run. Here that is `workers_return`. This is one
 schedule on one machine, and C#, Blood and Rattle are still open. #351.
 
+## 707 · Do Blood and C# stop the way the scenario says?
+
+[Entry 706](#706--does-the-c17-listener-stop-the-way-the-scenario-says)
+held the C17 listener to the shutdown scenario. The
+[same host](../tests/server/shutdown/vigil/README.md) now exists for
+Blood and C#. Five recorded stops of each meet every judged property.
+Blood returned 1 ms after its 1,000 ms grace period and C# 3 to 8 ms
+after, beside 50 ms for C17. No handler started for the late client in
+any run.
+
+The first controls passed when they should have failed. A Blood handler
+waiting on a flag has its wait ended at expiry. A C# handler awaiting a
+delay that ignores its token is abandoned. A handler holds either
+listener only by keeping its thread, so the controls now spin and block.
+Each then returns 2,900 ms after stop and fails `gone_in_time`.
+
+A C# host that lent the library its own listening socket left the late
+client unanswered until the host closed it. The recorded runs let the
+library open the listener. A Blood handler has no clock, so a watcher
+stamps its marks up to 200 microseconds late. Rattle is not run yet.
+

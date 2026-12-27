@@ -1,7 +1,7 @@
-"""Run the shutdown scenario against the C17 listener and write its marks as a Vigil trace.
+"""Run the shutdown scenario against one server and write its marks as a Vigil trace.
 
-Usage, from the repository root after `src/c/build.sh core`:
-    python3 tests/server/shutdown/vigil/run.py OUT.trace [runs]
+Usage, from the repository root (for c17, after `src/c/build.sh core`):
+    python3 tests/server/shutdown/vigil/run.py OUT.trace c17|blood|csharp [runs]
 
 The schedule is vigil/models/shutdown.vigil at a hundred times its scale: a
 1,000 ms grace, stop at 300 ms, one request that can finish, one that cannot
@@ -17,13 +17,32 @@ CLIENTS = [(1, 0.100, 600), (2, 0.200, 3000), (3, 0.500, 50)]  # id, when, work 
 PATIENCE = 5.0  # the scenario's patience
 
 
-def build(directory):
-    exe = os.path.join(directory, "host")
-    c = os.path.join(ROOT, "src", "c")
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def build_c17(directory):
+    exe, c = os.path.join(directory, "host"), os.path.join(ROOT, "src", "c")
     subprocess.check_call([os.environ.get("CC", "cc"), "-std=c17", "-O1", "-pthread", "-I" + os.path.join(c, "core"),
-                           os.path.join(os.path.dirname(__file__), "host.c"),
-                           os.path.join(c, "bin", "libwirelab.a"), "-o", exe])
-    return exe
+                           os.path.join(HERE, "host.c"), os.path.join(c, "bin", "libwirelab.a"), "-o", exe])
+    return [exe, "GRACE"]
+
+
+def build_blood(directory):
+    exe = os.path.join(directory, "host")
+    subprocess.check_call(["blood", "build", "-o", exe], cwd=os.path.join(HERE, "blood"), stdout=subprocess.DEVNULL)
+    # This host binds a port the driver chooses.
+    return [exe, "GRACE", "PORT"]
+
+
+def build_csharp(directory):
+    project = os.path.join(HERE, "csharp")
+    subprocess.check_call(["dotnet", "build", project, "-c", "Release", "-o", directory, "--nologo", "-v", "q"],
+                          stdout=subprocess.DEVNULL)
+    return ["dotnet", os.path.join(directory, "Host.dll"), "GRACE", "PORT"]
+
+
+BUILD = {"c17": build_c17, "blood": build_blood, "csharp": build_csharp}
+TITLE = {"c17": "the C17 listener", "blood": "the Blood library", "csharp": "the C# library on .NET 11"}
 
 
 def client(port, start, ident, at, work, marks):
@@ -49,7 +68,11 @@ def client(port, start, ident, at, work, marks):
 
 
 def trial(exe, control):
-    args = [exe, str(GRACE_MS)] + (["ignore-cancel"] if control else [])
+    args = [str(GRACE_MS) if part == "GRACE" else part for part in exe] + (["ignore-cancel"] if control else [])
+    if "PORT" in args:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            args[args.index("PORT")] = str(probe.getsockname()[1])
     host = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     port = int(host.stdout.readline().split()[1])
     marks, start = [], time.monotonic()
@@ -66,7 +89,7 @@ def trial(exe, control):
     result = None
     for line in lines:
         if line.startswith("result"):
-            result = int(line.split()[1])
+            result = line.split()[1]
         elif line:
             name, at = line.split()
             marks.append((name, None, int(at)))
@@ -75,10 +98,11 @@ def trial(exe, control):
 
 
 def main():
-    out, runs = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 3
+    out, server = sys.argv[1], sys.argv[2]
+    runs = int(sys.argv[3]) if len(sys.argv) > 3 else 5
     with tempfile.TemporaryDirectory() as directory:
-        exe = build(directory)
-        text = ["-- Marks of vigil/models/shutdown.vigil recorded from the C17 listener by",
+        exe = BUILD[server](directory)
+        text = ["-- Marks of vigil/models/shutdown.vigil recorded from %s by" % TITLE[server],
                 "-- tests/server/shutdown/vigil/run.py. Times are ns on CLOCK_MONOTONIC.",
                 "-- Server marks: started, cut, stop_began, stopped. Client marks: asked,",
                 "-- answered (a 200), told (any other reply, or the connection closed or refused).",
@@ -88,7 +112,7 @@ def main():
                 marks, result = trial(exe, control)
                 kind = "control, handler ignores cancellation" if control else "stop"
                 text.append("")
-                text.append('trace "%s %d, wl_serve returned %s"' % (kind, n, result))
+                text.append('trace "%s %d, the listener returned %s"' % (kind, n, result))
                 text.append("  from scenario 2 seed 0")
                 if control:
                     text.append("  expect violates gone_in_time")

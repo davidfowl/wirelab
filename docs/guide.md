@@ -32,7 +32,7 @@ compiler bootstraps are part of this workflow.
    fixed set of seeds. The clock deadlines are judged against
    [27 recorded .NET trials](../tests/server/shutdown/reader_clock/README.md),
    and the shutdown scenario against
-   [five recorded stops of the C17 listener](../tests/server/shutdown/vigil/README.md).
+   [recorded stops of the C17, Blood and C# servers](../tests/server/shutdown/vigil/README.md).
    A scenario that must fail and passes is a failure. These scenarios are
    models. Apart from those two they are not checked against any build.
 4. [Soak recorder tests](../bench/soak/dashboard/) run every time. They

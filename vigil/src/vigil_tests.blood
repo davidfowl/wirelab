@@ -760,16 +760,18 @@ test "judge asks a recorded run the properties that read only marks, and lists t
     }
 }
 
-test "five recorded stops of the C17 listener meet the shutdown scenario, and five controls miss its budget" {
+test "five recorded stops of each of three servers meet the shutdown scenario, and five controls of each miss its budget" {
     provide { std.sys.Host } {
-        let traces = std.sys.Fs.read_text("traces/shutdown_c17.trace")?
-        let ns = shutdown_model()?
-        ns.unit_ns = 1
-        ns.scale = 1000000
-        let real = std.bytes.Bytes.new()
-        assert judge(ns, traces, mut real)?
-        let text = real.to_str()?
-        assert text.split("every property holds").len() == 6
-        assert text.split("violates gone_in_time (as recorded)").len() == 6
+        for server in ["c17", "blood", "csharp"] {
+            let traces = std.sys.Fs.read_text("traces/shutdown_$server.trace")?
+            let ns = shutdown_model()?
+            ns.unit_ns = 1
+            ns.scale = 1000000
+            let real = std.bytes.Bytes.new()
+            assert judge(ns, traces, mut real)?
+            let text = real.to_str()?
+            assert text.split("every property holds").len() == 6
+            assert text.split("violates gone_in_time (as recorded)").len() == 6
+        }
     }
 }

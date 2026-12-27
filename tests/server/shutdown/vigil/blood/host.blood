@@ -1,0 +1,109 @@
+namespace vigilstop
+
+// A host for the Blood library that records the marks of vigil/models/shutdown.vigil.
+// Public API only. Same protocol as ../host.c: GET /work/ID/MS, a line on standard
+// input stops the listener, marks go to standard output on the monotonic clock.
+//
+// A Blood handler holds neither the clock nor standard output. It says it
+// has started and waits to be released. A watcher that does hold the clock
+// looks every 200 microseconds, stamps the start, and releases the request
+// when its time is up or when the listener reports that grace has expired.
+// The server marks are therefore up to 200 microseconds late.
+
+priv fn four() -> [std.sync.Atomic<i64>; 4] {
+    [std.sync.Atomic.new<i64>(0), std.sync.Atomic.new<i64>(0), std.sync.Atomic.new<i64>(0), std.sync.Atomic.new<i64>(0)]
+}
+
+priv struct App {
+    control: wire.Shutdown = wire.Shutdown.new(),
+    ignore_cancel: bool,
+    wanted: [std.sync.Atomic<i64>; 4] = four(),     // milliseconds asked for, plus one; ids are 1 to 3
+    was_cut: [std.sync.Atomic<i64>; 4] = four(),
+    done: [std.sync.Atomic<i64>; 4] = four(),
+    release: [std.sync.WaitFlag; 4] = [std.sync.WaitFlag.new(), std.sync.WaitFlag.new(), std.sync.WaitFlag.new(), std.sync.WaitFlag.new()],
+    finished: std.sync.Atomic<i64> = std.sync.Atomic.new<i64>(0),
+}
+
+impl wire.Handler for App {
+    fn handle(app: App, req: wire.Request, mut res: wire.Response) {
+        let parts = (req.path.view_of().to_str_ascii() ?? "").split("/")
+        let id = if parts.len() == 4 { std.num.parse_i64(parts[2]) ?? -1 } else { -1 }
+        let ms = if parts.len() == 4 { std.num.parse_i64(parts[3]) ?? -1 } else { -1 }
+        if id < 1 || id > 3 || ms < 0 || parts[1] != "work" { res.status = 404; return }
+        app.wanted[id.to_u64()].store(ms + 1, std.sync.Ordering.Release)
+        if app.ignore_cancel {
+            // The control spins. A wait on the flag would be ended for it when grace expires.
+            while app.done[id.to_u64()].load(std.sync.Ordering.Acquire) == 0 {}
+        } else {
+            let _ = app.release[id.to_u64()].wait_cancel(.None)
+        }
+        if app.was_cut[id.to_u64()].load(std.sync.Ordering.Acquire) != 0 { res.status = 503; return }
+        res.text = "done"
+    }
+}
+
+priv fn mark(name: str, id: i64, at: i64) needs { std.sys.Stdio } {
+    let who = if id < 0 { "" } else { "($id)" }
+    std.sys.Stdio.write_out("$name$who $at\n") ?? ()
+}
+
+priv fn watch(app: App) needs { std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let due: [i64; 4] = [0, 0, 0, 0]
+    let open: [bool; 4] = [false, false, false, false]
+    while app.finished.load(std.sync.Ordering.Acquire) == 0 {
+        let now = std.sys.Clock.now().to_i64()
+        for id in 1..4 {
+            let want = app.wanted[id].load(std.sync.Ordering.Acquire)
+            if want != 0 && due[id] == 0 {
+                due[id] = now + (want - 1) * 1000000
+                open[id] = true
+                mark("started", id.to_i64(), now)
+            }
+            if !open[id] { continue }
+            if now >= due[id] {
+                open[id] = false
+                app.done[id].store(1, std.sync.Ordering.Release)
+                app.release[id].notify_all()
+            } else if !app.ignore_cancel && app.control.is_cancelled() {
+                open[id] = false
+                app.was_cut[id].store(1, std.sync.Ordering.Release)
+                mark("cut", id.to_i64(), now)
+                app.release[id].notify_all()
+            }
+        }
+        std.tasks.sleep(std.time.nanos(200000)) ?? ()
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // GRACE_MS PORT [ignore-cancel]. The driver chooses a free port: this
+        // Blood cannot hand a descriptor it opened to the task that serves it.
+        let args = std.os.args()
+        if args.len() < 2 { return 2 }
+        let grace = std.num.parse_u64(args[0]) ?? 0
+        let port = std.num.parse_u16(args[1]) ?? 0
+        let app = App { ignore_cancel: args.len() > 2 && args[2] == "ignore-cancel" }
+        let options = wire.ServerOptions { port, workers: 2 }
+        let word = "Failed"
+        scope {
+            let server = fork { try wire.listen_gracefully(options, app, app.control, grace) }
+            let watcher = fork { watch(app) }
+            if app.control.wait_bound() {
+                std.sys.Stdio.write_out("port $port\n") ?? ()
+                let input = std.bytes.Bytes.new()
+                if (std.sys.Stdio.read_in(mut input) ?? 0) > 0 {
+                    mark("stop_began", -1, std.sys.Clock.now().to_i64())
+                    app.control.stop()
+                }
+            }
+            let result = std.tasks.Task.join_ok(move server)
+            mark("stopped", -1, std.sys.Clock.now().to_i64())
+            word = if result is .Ok(.Drained) { "Drained" } else if result is .Ok(.TimedOut) { "TimedOut" } else { "Failed" }
+            app.finished.store(1, std.sync.Ordering.Release)
+            let _ = std.tasks.Task.join_ok(move watcher)
+        }
+        std.sys.Stdio.write_out("result $word\n")?
+        0
+    }
+}
