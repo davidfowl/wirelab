@@ -7675,3 +7675,17 @@ rose 2,048 KiB while unnamed mappings with huge pages disabled fell
 1,224 KiB. The gate missed two of eight starts, the control four.
 Tiny uploads cost more server CPU in both orders. Keep the server
 unchanged (#257).
+
+## 615 · Does less work on a partial head make other clients faster?
+
+[Combining a saved line offset with a rounded buffer](../bench/blood/resume/)
+cut explicit handoff copies from 614,517 bytes to 115 across 1,094
+Blood suspensions. Both broken controls returned every expected
+reply. Counting the work caught the lost offset and repeated copies.
+The largest saved buffer grew from 8,233 to 16,384 bytes.
+
+Both combined launches used less final process memory than both
+originals in all 16 fragmented rounds. All 4,224 probes met one
+second. The worst probe on separate CPUs rose from 99 to 167 ms.
+Pairing launches by round reversed the pooled CPU result on shared
+CPUs. Keep the shipping listener and the existing deadlines (#291).
