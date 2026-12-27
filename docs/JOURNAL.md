@@ -7577,3 +7577,18 @@ both controls in 14 of 15 comparisons. The CPU rule passed once in
 five short rounds, never for 50 fields and once for large replies.
 Keep the library unchanged. Reusing a response requires the handler
 to leave its bytes and metadata alone (#294, #5).
+
+## 608 · Why does an idle connection pay for shutdown?
+
+[Separating the last discard loop](../bench/deployment/heap/sustained/parked/live/drain/)
+reduced the .NET JIT continuation for Serve from 160 to 88 bytes.
+At 1,000 open connections, both heap pairs saved about 70 KiB in total.
+Client socket counts agreed with the kernel before, between and after
+the two diagnostics. The library still returned its pooled buffers.
+
+The split used less CPU across 5,184,000 persistent GETs. With a fresh
+connection per GET it used 9.6% more in short runs. After a longer warmup
+the direction changed across rounds. Keep the server unchanged (#296).
+One regression check survives the experiment. Hold the first client's
+write half open after FIN. Dropping the await on cleanup let a second
+GET finish on the only slot during the first client's drain.
