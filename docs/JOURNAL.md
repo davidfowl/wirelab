@@ -8239,3 +8239,19 @@ checks shared a millisecond.
 Keep #303 open. When the client read EOF and left its end open, the
 latest example missed 12 of 48 deadlines. Lean's sufficient budget
 depends on when places become available. No shipping change.
+
+## 648 · Can a prompt reply skip saving a line cursor?
+
+The [Blood experiment](../bench/blood/resume/lazy/) keeps the
+poll place unchanged. It fits the cursor next to the bounded
+request count and writes it only for an unfinished head.
+The slot stayed at 376 bytes. Two distinct pipelined replies
+at the request limit ended with an announced hundredth close
+and EOF.
+
+Both candidate launches used less proportional memory after
+fragmented replies than both stock launches in all 16 rounds.
+All 4,224 probes passed. Paired ordinary GET/s fell 11.5%
+shared and 1.1% apart. Pooled apart throughput moved the other
+way. The first apart round coincided with competing compilers.
+Keep all samples and the shipping listener. Leave #291 open.
