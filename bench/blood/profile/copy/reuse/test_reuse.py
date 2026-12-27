@@ -1,12 +1,11 @@
 """Check replay boundaries and disposable source changes, without opening sockets."""
 import json
 from pathlib import Path
-from shutil import copyfile
 from subprocess import check_output
 from tempfile import TemporaryDirectory
 import unittest
 
-from .build import ROOT, STORE, adapt
+from .build import adapt, extract, source_digest
 from .report import SAVED, validate
 
 
@@ -51,11 +50,11 @@ class ResponseReuse(unittest.TestCase):
             for mode in ("ok", "stale"):
                 root = Path(tmp) / mode
                 lib = Path("src/blood")
-                for path in (lib / "room.blood", lib / "listener.blood", lib / "shutdown.blood",
-                             lib / "application.blood", STORE / "main.blood"):
-                    (root / path.parent).mkdir(parents=True, exist_ok=True)
-                    copyfile(ROOT / path, root / path)
+                extract(root)
                 adapt(root, stale=mode == "stale")
+                if mode == "ok":
+                    self.assertEqual(source_digest(root),
+                                     "cdd17157ea7489a22bf22b51434d6ee2d312464cd516cf85a0d312b94a83d20d")
                 copies.append((root / lib / "application.blood").read_text())
                 with self.assertRaises(ValueError):
                     adapt(root)

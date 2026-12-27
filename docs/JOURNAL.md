@@ -6711,3 +6711,17 @@ Lean checked the retry choice extracted from the compiler input.
 Native code generation remains trusted. Keep the split experimental
 until the moved proof connections and the latency cost are addressed
 on [#296](https://github.com/davidfowl/wirelab/issues/296).
+
+## 552 · Can we still build yesterday’s experiment?
+
+The slow-reader changes moved a worker call used by the
+[Blood response experiment](../bench/blood/profile/copy/reuse/).
+Its source test failed during the Native AOT integration replay.
+The build and regression now extract the measured commit. The
+generated source digest matches the archive. Two local builds
+produced identical binaries, but their hash differs from the original.
+
+All three capacity results matched Lean. Removing the clear still
+failed in both reuse modes. The original timing samples remain tied
+to the original binaries. This restores replay of the old experiment
+and leaves the current listener’s CPU target [open](https://github.com/davidfowl/wirelab/issues/297).
