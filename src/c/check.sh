@@ -33,11 +33,14 @@ for mode in release address undefined thread; do
         set -- -O1 -g -fno-omit-frame-pointer "-fsanitize=$mode" -fno-sanitize-recover=all
     fi
     set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread "$@"
-    for unit in reader syntax framing body target options exchange connection echo listener; do
+    for unit in reader syntax framing body target options exchange connection echo; do
         "${CC:-cc}" "$@" -c "$unit.c" -o "$work/$unit.o"
     done
+    "${CC:-cc}" "$@" "$work"/*.o test_quiet.c -o "$work/quiet-test"
+    "$work/quiet-test"
+    "${CC:-cc}" "$@" -c listener.c -o "$work/listener.obj"
     for test in scan frame body target head exchange connection socket listener shutdown upload handoff address; do
-        "${CC:-cc}" "$@" "$work"/*.o "test_$test.c" -o "$work/$test-test"
+        "${CC:-cc}" "$@" "$work"/*.o "$work/listener.obj" "test_$test.c" -o "$work/$test-test"
     done
     "$work/scan-test"
     "$work/target-test"

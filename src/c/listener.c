@@ -37,6 +37,9 @@ struct seat {
     bool owned;
     uint64_t turn, parked_at;
     size_t parked;
+    /* A quiet socket has no session. Keep the clock and quota across turns. */
+    uint64_t idle_since;
+    size_t remaining;
     struct session *session;
 };
 
@@ -177,7 +180,7 @@ static void retire(struct wl_listener *l, struct seat *seat)
     bool full = l->active == l->settings.slots;
     epoll_ctl(l->events, EPOLL_CTL_DEL, seat->fd, NULL);
     unpark(l, seat);
-    wl_dispose(&seat->session->http);
+    if (seat->session) wl_dispose(&seat->session->http);
     close(seat->fd);
     free(seat->session);
     seat->session = NULL;
@@ -267,27 +270,11 @@ static bool admit(struct wl_listener *l)
             return true;
         }
     }
-    struct session *s = calloc(1, sizeof *s);
-    uint64_t now = clock_ms();
-    if (!s || !wl_open(&s->http, l->settings.http, now)) {
-        free(s);
-        close(fd);
-        return false;
-    }
-    s->http.available = &l->available;
-    s->http.stop_at = &l->stop_at;
-    s->upload = (struct wl_upload){l, s, fd};
-    if (l->settings.pull) {
-        s->http.pull = pull;
-        s->http.transport = &s->upload;
-    }
-    s->input.data = s->bytes;
-    s->idle = true;
-    s->idle_since = now;
     struct seat *seat = &l->seats[i];
     seat->address = key;
     seat->fd = fd;
-    seat->session = s;
+    seat->idle_since = clock_ms();
+    seat->remaining = l->settings.http.requests;
     l->active++;
     if (!arm(l, i, EPOLL_CTL_ADD, EPOLLIN)) {
         retire(l, seat);
@@ -377,10 +364,11 @@ static unsigned pump(struct wl_listener *l, struct session *s, int fd)
             ssize_t n = send(fd, c->output.data, c->output.len, flags);
             if (n < 0 && errno == EINTR) continue;
             if (n < 0 && again()) return EPOLLOUT;
-            if (n <= 0 || !wl_written(c, (size_t)n, clock_ms())) return 0;
+            uint64_t written_at = clock_ms();
+            if (n <= 0 || !wl_written(c, (size_t)n, written_at)) return 0;
             if (c->stage == WL_READING_HEAD && s->input.pos == s->input.n) {
                 s->idle = true;
-                s->idle_since = clock_ms();
+                s->idle_since = written_at;
             }
             continue;
         }
@@ -418,9 +406,50 @@ static bool park(struct wl_listener *l, struct seat *seat, unsigned interest)
     return true;
 }
 
+/* Only the owner may attach or detach storage. Never move a live session:
+ * the cursor, callbacks and pending output can point into it. */
+static unsigned serve_turn(struct wl_listener *l, struct seat *seat, struct session **spare)
+{
+    struct session *s = seat->session;
+    if (!s) {
+        s = *spare ? *spare : calloc(1, sizeof *s);
+        *spare = NULL;
+        if (!s || !wl_open(&s->http, l->settings.http, seat->idle_since)) {
+            free(s);
+            return 0;
+        }
+        s->http.exchange.remaining = seat->remaining;
+        s->http.available = &l->available;
+        s->http.stop_at = &l->stop_at;
+        s->upload = (struct wl_upload){l, s, seat->fd};
+        if (l->settings.pull) {
+            s->http.pull = pull;
+            s->http.transport = &s->upload;
+        }
+        s->input = (struct wl_cursor){s->bytes, 0, 0};
+        s->idle = true;
+        s->idle_since = seat->idle_since;
+        s->eof = false;
+        s->drain_deadline = 0;
+        seat->session = s;
+    }
+    unsigned interest = pump(l, s, seat->fd);
+    if (interest == EPOLLIN && s->idle && !s->drain_deadline && !s->eof &&
+        s->http.stage == WL_READING_HEAD && s->input.pos == s->input.n) {
+        seat->idle_since = s->idle_since;
+        seat->remaining = s->http.exchange.remaining;
+        seat->session = NULL;
+        wl_dispose(&s->http);
+        if (*spare) free(s);
+        else *spare = s;
+    }
+    return interest;
+}
+
 static void *worker(void *arg)
 {
     struct wl_listener *l = arg;
+    struct session *spare = NULL;
     while (!atomic_load(&l->stopping)) {
         struct epoll_event event;
         int n = epoll_wait(l->events, &event, 1, 50);
@@ -436,12 +465,13 @@ static void *worker(void *arg)
         unpark(l, seat);
         seat->owned = true;
         pthread_mutex_unlock(&l->lock);
-        unsigned interest = pump(l, seat->session, seat->fd);
+        unsigned interest = serve_turn(l, seat, &spare);
         pthread_mutex_lock(&l->lock);
         if (!interest || !park(l, seat, interest) || !arm(l, i, EPOLL_CTL_MOD, interest))
             retire(l, seat);
         pthread_mutex_unlock(&l->lock);
     }
+    free(spare);
     return NULL;
 }
 
@@ -458,14 +488,17 @@ static void sweep(struct wl_listener *l, bool pressure, uint64_t now)
         struct seat *seat = &l->seats[i];
         if (seat->fd < 0 || seat->owned) continue;
         struct session *s = seat->session;
-        uint64_t deadline = s->drain_deadline ? s->drain_deadline : s->http.deadline;
-        if (now >= deadline || (atomic_load(&l->stop_at) &&
-            (s->http.stage == WL_READING_HEAD || s->drain_deadline))) {
-            retire(l, seat);
-        } else if (pressure && s->idle && !s->drain_deadline && now >= s->idle_since + 250 &&
-                   (!oldest || s->idle_since < oldest->session->idle_since)) {
-            oldest = seat;
+        bool stopping = atomic_load(&l->stop_at) != 0;
+        if (!s) {
+            uint64_t idle = now >= seat->idle_since ? now - seat->idle_since : 0;
+            if (stopping || idle >= l->settings.http.head_ms) retire(l, seat);
+            else if (pressure && idle >= 250 &&
+                     (!oldest || seat->idle_since < oldest->idle_since)) oldest = seat;
+            continue;
         }
+        uint64_t deadline = s->drain_deadline ? s->drain_deadline : s->http.deadline;
+        if (now >= deadline || (stopping && (s->http.stage == WL_READING_HEAD || s->drain_deadline)))
+            retire(l, seat);
     }
     if (oldest && l->active == l->settings.slots && quiet(oldest->fd)) retire(l, oldest);
 }
