@@ -8,6 +8,7 @@ import time
 from .. import trial
 from .loss import wait_for
 from .observe import observe
+from .reconcile import reconcile
 from .run import COUNT, main, persistent
 
 WINDOW, INTERVAL, BUDGET = 2.5, .1, .2
@@ -40,7 +41,8 @@ def exercise(nginx, app, origin):
             result = future.result(timeout=WINDOW + 2)
             if (flag.exists() or result["stop"] != "deadline" or result["outcome"] != "sampled"
                     or result["checks"] < 2 or not 0 < result["peak_ns"] <= BUDGET * 1e9):
-                raise ValueError(f"unexpected observation: {result}")
+                public = {key: value for key, value in result.items() if key != "snapshot"}
+                raise ValueError(f"unexpected observation: {public}")
             after = phase(port, peer, original)
             if flag.exists() or app.poll() is not None:
                 raise RuntimeError("sampling restarted or origin exited")
@@ -51,7 +53,13 @@ def exercise(nginx, app, origin):
             if (result["candidate"], result["local"], result["fallback"]) != (
                     first["sampled"], COUNT - first["sampled"], 0):
                 raise ValueError("observer counts differ from edge log")
-            return dict(result, clients_200=len(rows), after_off=last["clients_200"],
+            # Every client has consumed its reply and every expected log
+            # record is present. No other client uses this dedicated route.
+            final = reconcile(flag.parent, result, expected=2 * COUNT)
+            if final["outcome"] != "sampled" or final["late"] != dict(local=COUNT, candidate=0, fallback=0):
+                raise ValueError("unexpected replies after snapshot")
+            del result["snapshot"]  # The temporary log is private to this run.
+            return dict(result, drained=final, clients_200=len(rows), after_off=last["clients_200"],
                         after_off_selected=last["sampled"],
                         after_off_attempts=last["clients_200"] - last["upstream"]["-"])
         finally:
