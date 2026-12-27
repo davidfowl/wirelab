@@ -208,6 +208,42 @@ A Blood worker now [stays with its client](../../spec/CONNECTIONS.md#who-waits-f
 
 In a shorter run on a busy machine the first change gave about half of the gain at 64 KiB and more than half at 1 MiB. The rest came from the store, so an application with its own lock around large values may not see it. Rattle was built with rustc here, and the other servers did not run beside this version.
 
+### All servers at 6300dd02
+
+One run of every server on 27 December 2026 with [`run.py --aot`](run.py), on a quiet machine: medians of 5 rounds warm and 3 in the first second ([trials](main-6300dd02.csv)). The Rattle program was built at b71e003c, and its source is the same. Compare numbers only within this run.
+
+Requests per second:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 60,295 | 57,243 | 59,090 | 56,954 | 57,475 | 52,393 | 35,586 | 35,860 | 35,694 |
+| 64 KiB | 44,557 | 38,454 | 27,899 | 28,679 | 31,459 | 35,068 | 15,951 | 12,687 | 12,489 |
+| 1 MiB | 3,635 | 4,352 | 4,234 | 4,336 | 3,183 | 4,218 | 3,828 | 1,717 | 1,704 |
+| 100 open | 51,687 | 57,936 | 55,829 | 54,217 | 53,992 | 40,452 | 32,645 | 29,813 | 30,377 |
+| 1000 open | 56,346 | 50,429 | 49,422 | 52,948 | 44,575 | 38,385 | 30,640 | 27,410 | 25,749 |
+
+| First second | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 60,447 | 57,585 | 27,009 | 58,618 | 61,687 | 52,560 | 36,360 | 20,767 | 35,858 |
+| 64 KiB | 44,190 | 40,542 | 21,505 | 28,637 | 32,493 | 35,299 | 16,338 | 8,872 | 12,873 |
+| 1 MiB | 3,650 | 4,567 | 3,814 | 4,389 | 3,413 | 3,951 | 3,697 | 1,369 | 1,720 |
+| 100 open | 54,031 | 58,185 | 30,086 | 57,478 | 53,748 | 42,173 | 33,188 | 19,524 | 29,372 |
+| 1000 open | 55,657 | 49,553 | 36,809 | 52,324 | 44,701 | 38,784 | 31,072 | 17,842 | 26,106 |
+
+CPU µs per request:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 18.3 | 13.5 | 14.1 | 14.6 | 14.0 | 19.1 | 46.1 | 49.6 | 51.1 |
+| 64 KiB | 27.1 | 31.8 | 29.4 | 28.0 | 21.6 | 26.6 | 118.0 | 155.0 | 157.8 |
+| 1 MiB | 453.3 | 373.6 | 307.6 | 321.8 | 301.9 | 357.5 | 474.0 | 1,485.1 | 1,486.6 |
+| 100 open | 16.2 | 13.4 | 15.4 | 16.0 | 15.1 | 25.3 | 51.3 | 60.1 | 58.3 |
+| 1000 open | 15.4 | 14.8 | 18.1 | 16.2 | 18.5 | 26.7 | 55.2 | 65.3 | 70.2 |
+
+- **64 KiB replies:** Rattle and Blood serve more than nginx. C# serves about 10% fewer than one nginx process. nginx uses the least CPU, 21.6 µs against 27 to 32 for ours.
+- **1 MiB replies:** Rattle is behind Blood, C# and nginx with four workers here. In the run at 4cb5e4b4 it was level with C#.
+- **Memory with 1,000 open:** C# holds 74 MiB, and 35 with AOT. Go holds 40, Kestrel 97 and one nginx process 3.6.
+
 ## Where are we behind?
 
 - **Slow clients.** These connections rest for some milliseconds and then send whole requests. This benchmark does not show slow ones. They need no worker in Blood and Rattle, unless a handler streams ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit.
