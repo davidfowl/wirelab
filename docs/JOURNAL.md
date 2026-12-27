@@ -7221,3 +7221,17 @@ last reading, the middle one would still miss by 12 KiB. The same
 the remaining gap separately for every later reading. No pages are
 deducted from the verdict. We kept the shipping server and left
 [worker recovery](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 583 · What did all three servers teach us about HTTP?
+
+The [revised engineering report](reports/2026-12-27/) starts with
+a client that waits for 100 Continue. All three languages had to
+finish the upload and answer a different request on the same socket.
+
+Blood showed why a ready worker can still leave a client waiting.
+Native Rattle returned its upload credit while resident memory grew.
+C# gave us two different causes of the same late observation.
+The slow-reader comparison asks which client lost its connection.
+Counting completed replies alone missed the changed selection rule.
+The [first edition](https://github.com/davidfowl/wirelab/blob/0f21f890/docs/reports/2026-12-27/README.md)
+remains available (#334).
