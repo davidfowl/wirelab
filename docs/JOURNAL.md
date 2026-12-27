@@ -5996,5 +5996,11 @@ Pausing a client by itself says little about server progress. Sampling
 both TCP queues showed incomplete handoff on all 432 large replies.
 A separate native cancellation test stopped during an 8 MiB GET, checked
 the exact prefix through EOF and observed the extra reference released.
-The second pipelined GET never ran. Testing replacement and cancellation
-together remains open (#297).
+The second pipelined GET never ran.
+
+The [combined test](../bench/blood/profile/copy/snapshot/replace_tests.blood) completed an HTTP PUT on a second
+connection before cancelling the old writer. Its reference count fell from three to
+two to one, leaving just the test's observation reference. A store that
+acknowledged PUT without installing the new value passed the standalone
+cancellation test and failed this one. The order of events determines
+which mistakes a passing test can rule out (#297).

@@ -86,7 +86,7 @@ scope and waits for the task to stop **before** it reads again.
 - No flush or second dispatch occurred. The strong reference count
   was two just before cancellation and one after the task joined.
 - Through EOF the client saw an exact, incomplete body prefix.
-  Eight uncached runs delivered 3,919,791 bytes six times and
+  At 589fa5df eight uncached runs delivered 3,919,791 bytes six times and
   4,015,023 bytes twice. A fully buffered response would fail this
   test. The host's TCP send buffer maximum was 4 MiB.
 
@@ -100,8 +100,45 @@ and observed 3,919,791 bytes through EOF.
 
 The `interrupted` theorem gives the prefix and the remaining obligation
 for one exchange assuming ordered sends and stable ownership. The test
-samples reference counts. Neither covers every interleaving. Cancellation
-and concurrent replacement ran separately. The live library is unchanged.
+samples reference counts. Neither covers every interleaving. The live
+library is unchanged.
+
+## What if PUT succeeds just before cancellation?
+
+[The combined test](replace_tests.blood) has two TCP connections to the
+same store. A wrapper counts dispatches and outcomes. The store handles
+the requests and the server writes the replies. The test keeps one extra
+reference to the old bytes so it can inspect the count and compare the
+prefix through EOF.
+
+| Observation | Owners of the old version | Count |
+|---|---|---:|
+| The first reader has the head and 64 bytes | Store, writer, test | 3 |
+| The second connection has received 204 and EOF for PUT | Writer, test | 2 |
+| Cancellation has finished and the writer has joined | Test | 1 |
+
+The PUT completed first. The GET ended as cancelled, with no flush and
+no dispatch of its pipelined successor. The old prefix matched byte for
+byte. A fresh store lookup returned `new`, with just the store and that
+lookup holding references. This checks the old owner's release, leaving
+actual deallocation to the runtime after the test drops its reference.
+
+Eight uncached runs of each schedule passed at 779dfd1f. With replacement,
+seven delivered 3,919,791 bytes before EOF and one delivered 4,015,023.
+Without replacement the split was three and five. As a negative control,
+we changed the replace branch to release the incoming value and return
+a share of the old one. PUT still acknowledged 204. The cancellation-only
+test passed and the combined test failed. Restoring the slot swap brought
+all 29 native tests back to green. Reviewer `admission_gap_reviewer`
+rebuilt 779dfd1f from a fresh archive and observed 3,919,791 bytes
+in each schedule. Those bytes could all have entered TCP before PUT.
+The earlier queue measurements cover resumed writes after replacement
+in a separate run without cancellation.
+
+This is a hosted connection test. It seeds the initial 8 MiB value in
+the store directly, outside the request-body size limit. The replacement
+uses a three-byte HTTP PUT. Listener scheduling under sustained load
+and other cancellation points remain open.
 
 ## Reproduce
 
@@ -125,12 +162,13 @@ archive keeps the patches out of the live tree.
 root=$PWD
 work=$(mktemp -d)
 v=comparison/boundary/blood
-git archive 589fa5df -- '*.blood' | tar -xC "$work"
+git archive 779dfd1f -- '*.blood' | tar -xC "$work"
 (
   cd "$work"
   git apply --include="$v/main.blood" "$root/$p/store.patch"
   git apply "$root/$p/direct.patch"
   cp "$p/cancel_tests.blood" src/blood/
+  cp "$p/replace_tests.blood" "$v/"
   cd "$v"
   BLOOD_NO_VERDICT_CACHE=1 python "$root/tools/netns.py" blood test \
     --engine native --show-output -k 'cancelling a partial binary GET'
