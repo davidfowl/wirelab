@@ -83,3 +83,38 @@ python -B -m tests.server.admission.handover.window.watch.batch.departures.model
 Run listeners with exclusive ports or through tools/netns.py. For the
 negative guard, build the same example in a separate checkout of
 3d50286b and pass that binary to the guard above. Expect exit 1.
+
+## After merging the client changes
+
+[The next run](merged.jsonl) used the native example at a320b0ec
+including #342. The small cases and six of eight default-capacity cases
+passed. Keep two distinct failures on this loaded host.
+
+* With eight arrivals planned, an incumbent had ended before pressure.
+  This run never reached the admission measurement.
+* With 65 arrivals, 65 incumbents closed and 512 GETs succeeded on
+  reuse. The slowest arrival completed in 220.14 ms. Index 65 closed
+  instead of 63, failing the original order check. The client observes
+  replies in sequence. Blood records idle time after checking for more
+  input in [idle.blood](../../../../src/blood/idle.blood). Those orders
+  can differ. These samples have no internal idle timestamps to tell us
+  whether they did here.
+
+Removing just the in-loop queue check in the
+[controlled build](../../../../evidence/check-idle-slots.py) passed the
+eight-place cases, including eight arrivals behind eight idle owners.
+The 24-place test then failed for an extra retirement. The unaltered
+build admitted one arrival in 188 ms and verified all 24 reuses.
+
+The [live driver](live.py) runs the same cases and exits unsuccessfully
+on any miss. Use one process per isolated repeat. The source checks
+also require the locked claim from the worker model fixture and the
+turn budget at its call site. Removing either was caught in memory.
+These source checks cannot show how many accepts ran in a turn.
+
+```sh
+module=bench.blood.one_waiter.listener.live
+taskset -c 0,1 python -B -m "$module" examples/blood/hello
+taskset -c 0,1 python -B -m "$module" examples/blood/hello --case 512 8
+taskset -c 0,1 python -B -m "$module" examples/blood/hello --case 512 65
+```

@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 from tests.server.admission.handover.window.watch.boundary import function, LIB
 from tests.server.admission.handover.window.watch.batch.departures.boundary import budgets
-from ...return_seat import decision
+from ...return_seat import build, decision
 from ..replay import MS, PINS, projection, read, require, sockets
 
 HERE = Path(__file__).parent
@@ -16,6 +16,19 @@ def source():
     idle = (LIB/"idle.blood").read_text()
     room = (LIB/"room.blood").read_text()
     require(function(idle, "allow_claim") == decision.HELPER.strip(), "worker decision drift")
+    worker = function(idle, "hand_over")
+    snapshot = ("    let observed = listener.room.table.with { table => table.departures }\n"
+                "    if !is_full(listener) { return false }\n" + build.CHECK)
+    require(worker.count(snapshot) == 1 and worker.endswith(build.COMMIT + "\n}"),
+            "worker observation or locked claim drift")
+    require(worker.index(snapshot) < worker.index("try arrived(") < worker.index(build.COMMIT),
+            "worker read outside observation")
+    require("table.departures += 1\n    leave_place(listener, place)" in function(room, "vacate"),
+            "departure publication drift")
+    turn = function(room, "make_room")
+    require("for _ in 0..retirement_budget(eligible)" in turn and
+            "if table.departures != observed + filled || !is_full(listener)" in turn,
+            "turn budget or departure guard drift")
     decision.main()
     [limit] = [s for s in room.splitlines() if s.startswith("priv const ACCEPT_BATCH:")]
     lines = ["namespace wire", limit, function(room, "retirement_budget"),

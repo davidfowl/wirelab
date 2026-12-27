@@ -35,6 +35,9 @@ CHANGES = {
         "close the shortest idle first": (
             WATCH, "eligible_idle(guest, now, quiet) && guest.since < since",
             "eligible_idle(guest, now, quiet) && (found is .None || guest.since > since)", NEWEST),
+        "reuse demand after a refill": (
+            WATCH, "        if !has_queued_peer(listener) { return }", "",
+            "extra retirement for one waiter"),
         # Raising the budget alone no longer displaces extra peers. Recreate
         # the old fault by spending the entire table on the first queue poll.
         "close them all": (
