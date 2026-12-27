@@ -7520,3 +7520,18 @@ both orders but CPU per reply reversed direction. Both builds missed
 four of eight starts on quiet growth. A paused upload run went from
 2,296 to 2,612 to 2,504 KiB. The last reading alone would pass. We
 kept the middle miss and left the server unchanged (#257).
+
+## 604 · Which wait does a fast first reply hide?
+
+[With eight places](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/wakeup/known/) nginx served eight
+new clients within 5 ms in both orders. Shipping Blood missed three
+one-second deadlines. Waking a disposable Blood listener on new
+demand cut the longest wait to 771 ms or less in these two bursts.
+Every survivor and newcomer answered another GET.
+
+When 16 clients kept coming back, nginx completed the most replies
+but 61 of 81 reuse attempts returned no bytes. Both Blood builds
+answered every reuse attempt and each left one fresh request pending.
+Retries hide those costs. A separate 1,104.618 ms reply and an idle
+close noticed before writing keep the revised watcher experimental.
+Keep the deadline and distinguish the two outcomes (#303).
