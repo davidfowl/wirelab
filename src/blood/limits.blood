@@ -14,6 +14,7 @@ priv const LARGE_BODY_BYTES: u64 = 262144
 priv const MAPPED_BODY_BYTES: u64 = 35651584
 priv const MAX_CHUNK_OVERHEAD: u64 = 1048576
 priv const MAX_WORKERS: u64 = 1024
+priv const MAX_CONNECTIONS: u64 = 16384
 priv const MAX_TIMEOUT_MS: u64 = 2147483647
 // A request body earns one more second for each of these content bytes
 // received (#101, spec/TEARDOWN.md).

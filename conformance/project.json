@@ -44,7 +44,7 @@
       "controlledReads": ["tests/library/blood/checks", "--window"],
       "adapters": [
         {"profiles": ["server", "storage"], "command": ["examples/blood/hello"]},
-        {"profiles": ["pressure"], "slots": 8, "command": ["comparison/boundary/blood/store"]},
+        {"profiles": ["pressure"], "slots": 8, "command": ["comparison/boundary/blood/store", "{port}", "8", "8"]},
         {"profiles": ["stream", "admission"], "command": ["tests/library/blood/checks"]},
         {"profiles": ["shutdown"], "command": ["tests/library/blood/checks", "--shutdown"]},
         {"profiles": ["eof"], "command": ["tests/library/blood/checks", "--eof", "{port}"]},

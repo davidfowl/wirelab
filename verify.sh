@@ -73,7 +73,7 @@ python -u tla/check-duplex.py
 python -u tla/check-pool.py
 python -u tla/check-effects.py
 python -u tla/check-isolation.py
-python -u tla/check-idle-slots.py
+python -u tla/check-watch.py
 python -u tla/check-room.py
 python -u tla/check-idle-batch.py
 python -m unittest tests.server.idle_reuse.test_reuse
