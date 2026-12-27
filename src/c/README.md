@@ -8,10 +8,12 @@ HTTP/1.1 through a C handler. TLS and a client are outside this port.
 
 ## Progress on issue 333
 
-The [reader](https://github.com/davidfowl/wirelab/commit/0da1d448) and
+The [reader](https://github.com/davidfowl/wirelab/commit/0da1d448),
 [buffered connection](https://github.com/davidfowl/wirelab/commit/29d11316)
-landed separately on main. The table records the first development
-checkpoints. Release approval requires the full gate.
+and [epoll listener](https://github.com/davidfowl/wirelab/commit/7b13e476)
+landed separately on main. The fourth stage adds shutdown, per-address
+limits, protocol handoff and streaming. The table records the first
+development checkpoints. Release approval requires the full gate.
 
 | Stage | Branch checkpoint | Evidence |
 | --- | --- | --- |
@@ -288,7 +290,8 @@ Target checks include [authority cases](../../tests/framing/authority.py)
 and percent escapes. A valid Host is still required for HTTP/1.1 when the
 absolute URI supplies a different authority. The IPvFuture table comes from
 [Literal](../../lean/Literal.lean). IPv6 uses libc's inet_pton. These are
-reader tests. The complete authority socket suite still needs the C listener.
+reader tests. The [listener checks](listener_checks.py) also run the
+[shared authority suite](../../tests/library/targets.py) over TCP.
 
 ### Buffered connection and socket checks
 
@@ -404,8 +407,8 @@ authority. The reader makes no outbound connection.
 completion, reply progress, switch authorization, closure and quota, then
 repeat each with a failed body. A grant becomes a handover only after
 the reply is written and flushed. A failed switch cannot resume HTTP.
-These checks supply progress flags directly. A socket test still needs to
-verify that the transport supplies those flags at the right time.
+These checks supply progress flags directly. The [handoff checks](../../tests/streaming/handoff_checks.py)
+exercise the listener over TCP.
 
 ### What changed during the port
 
