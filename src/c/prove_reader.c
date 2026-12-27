@@ -19,6 +19,8 @@ int main(void)
     while ((result = wl_head_read(&head, &c)) == WL_MORE)
         c = fragment();
     if (result != WL_COMPLETE) return 0;
+    struct wl_field field;
+    wl_request_field(&head, Frama_C_unsigned_long_interval(0, SIZE_MAX), &field);
     struct wl_exchange x = {
         .remaining = Frama_C_unsigned_long_interval(0, SIZE_MAX),
         .closing = Frama_C_interval(0, 1),
@@ -36,7 +38,6 @@ int main(void)
         if (event == WL_INPUT) c = fragment();
         if (event == WL_END || event == WL_ABORT) break;
     }
-    struct wl_field field;
     wl_trailer(&body, Frama_C_unsigned_long_interval(0, SIZE_MAX), &field);
     return wl_after_reply(&head, &body, &x);
 }
