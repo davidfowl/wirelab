@@ -6882,3 +6882,20 @@ of a stream went undetected. We now check how each stream ends.
 Fresh tests with 585 and 2,048 replies saw no forced retirement.
 They cannot explain the two losses in entry 558. [#303](https://github.com/davidfowl/wirelab/issues/303)
 remains open.
+
+## 563 · The copy had already finished
+
+[Twenty slow readers](../tests/server/slow_replies/dispatch/) kept
+replies open. By the time the usual 300 ms pause ended, all 20 body
+copies had finished in 31 of 32 traced Blood trials. We kept that
+schedule and added another that sends the small GET immediately.
+
+Changing one byte of its key on the same executable moved the small
+GET to a separate map. Median latency fell from 75 to 58 ms in the
+plain build. Server CPU for the whole burst and drain rose from 750
+to 855 ms. The trace still showed a wait for a worker. Lean checked
+the arithmetic that keeps overlapping copies from counting twice.
+
+All 128 probes met the one-second limit. The earlier misses remain
+open under [#291](https://github.com/davidfowl/wirelab/issues/291).
+We kept the experiment out of the shipping store.
