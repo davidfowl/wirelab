@@ -2,7 +2,8 @@
 use crate::{client_handoff, message, phase, shutdown, target, ClientHandoff, Fields, Response};
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
-use std::io::{self, BufRead, BufReader, Write};
+use crate::policy::Mode;
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use crate::ClientUpload;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,9 +44,18 @@ pub struct ClientDownload {
     pub trailers: Fields,
 }
 
+// A reply kept in memory can be read straight into its body.
+enum Sink<'a> { Memory(&'a mut Vec<u8>), Stream(&'a mut dyn Write) }
+
+impl Sink<'_> {
+    fn borrow(&mut self) -> Sink<'_> {
+        match self { Sink::Memory(body) => Sink::Memory(body), Sink::Stream(sink) => Sink::Stream(&mut **sink) }
+    }
+}
+
 struct Delivery<'a> {
     stopped: &'a AtomicBool,
-    sink: &'a mut dyn Write,
+    sink: Sink<'a>,
     count: usize,
     error: Option<io::Error>,
 }
@@ -54,15 +64,20 @@ impl Write for Delivery<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         // Pump uses an Option for framing errors. Preserve the original
         // destination failure separately, including a short write of zero.
-        if let Err(error) = self.sink.write_all(bytes) {
-            let kind = error.kind();
-            self.error = Some(error);
-            return Err(kind.into());
+        match &mut self.sink {
+            Sink::Memory(body) => body.extend_from_slice(bytes),
+            Sink::Stream(sink) => if let Err(error) = sink.write_all(bytes) {
+                let kind = error.kind();
+                self.error = Some(error);
+                return Err(kind.into());
+            }
         }
         self.count += bytes.len();
         Ok(bytes.len())
     }
-    fn flush(&mut self) -> io::Result<()> { self.sink.flush() }
+    fn flush(&mut self) -> io::Result<()> {
+        match &mut self.sink { Sink::Memory(_) => Ok(()), Sink::Stream(sink) => sink.flush() }
+    }
 }
 
 pub struct ClientRequest<'a> {
@@ -232,6 +247,21 @@ pub(super) fn write_heads<T: ClientTransport>(socket: &mut T, mut bytes: &[u8], 
     socket.write_wait(timeout)
 }
 
+// Up to this size a body leaves with its head, in one write.
+const JOINED: usize = 8192;
+
+// Try the head and a short body together, without waiting. Whatever does not
+// fit goes the ordinary way, so the client still reads an early refusal while
+// it sends. Returns how much of the body has gone.
+fn write_joined<T: ClientTransport>(socket: &mut T, head: &mut Vec<u8>, body: &[u8], timeout: Duration) -> io::Result<usize> {
+    let size = head.len();
+    head.extend_from_slice(body);
+    let sent = socket.try_upload(head)?;
+    if sent > head.len() { return Err(io::ErrorKind::InvalidData.into()); }
+    if sent < size { write_heads(socket, &head[sent..size], timeout)?; }
+    Ok(sent.saturating_sub(size))
+}
+
 pub(super) fn valid(authority: &str, options: &ClientOptions) -> bool {
     !(authority.len() > message::LINE_WIRE - 8 || target::authority(authority, false).is_none()
         || options.read_timeout.is_zero() || options.read_timeout.as_nanos() > u64::MAX as u128
@@ -297,7 +327,7 @@ impl<T: ClientTransport> ClientConnection<T> {
 
     pub fn send(&mut self, request: &ClientRequest<'_>) -> io::Result<Response> {
         let mut body = Vec::new();
-        let reply = self.download(request, &mut body)?;
+        let reply = self.transfer(request, None, Sink::Memory(&mut body))?;
         Ok(Response { status: reply.status, headers: reply.headers, body, trailers: reply.trailers,
                       stream: None, switch: None, hints: None })
     }
@@ -333,7 +363,7 @@ impl<T: ClientTransport> ClientConnection<T> {
             if options.read_timeout.is_zero() { return Err(io::ErrorKind::TimedOut.into()); }
             let mut body = Vec::new();
             let stop = AtomicBool::new(false);
-            let mut out = Delivery { stopped: &stop, sink: &mut body, count: 0, error: None };
+            let mut out = Delivery { stopped: &stop, sink: Sink::Memory(&mut body), count: 0, error: None };
             // RFC 9112 §9.2. The oldest method owns all interim heads
             // and its entire final, including the trailer terminator.
             let (reply, close) = read_response(&mut reader, request.method, &options, false, &mut out)?;
@@ -357,20 +387,20 @@ impl<T: ClientTransport> ClientConnection<T> {
     /// Stream decoded content, including error responses. The sink can
     /// contain a prefix on failure. Do not commit it until this returns Ok.
     pub fn download(&mut self, request: &ClientRequest<'_>, sink: &mut dyn Write) -> io::Result<ClientDownload> {
-        self.transfer(request, None, sink)
+        self.transfer(request, None, Sink::Stream(sink))
     }
 
     /// Borrow the source through completion and stream the reply into sink.
     /// Both callbacks must bound their own waits. Do not publish sink until success.
     pub fn upload(&mut self, request: &ClientRequest<'_>, upload: ClientUpload<'_>,
                   sink: &mut dyn Write) -> io::Result<ClientDownload> {
-        self.transfer(request, Some(upload), sink)
+        self.transfer(request, Some(upload), Sink::Stream(sink))
     }
 
     fn transfer(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>,
-                sink: &mut dyn Write) -> io::Result<ClientDownload> {
+                mut sink: Sink<'_>) -> io::Result<ClientDownload> {
         let stop = AtomicBool::new(false);
-        let mut delivery = Delivery { stopped: &stop, sink, count: 0, error: None };
+        let mut delivery = Delivery { stopped: &stop, sink: sink.borrow(), count: 0, error: None };
         let result = self.deliver(request, upload, &mut delivery);
         match delivery.error {
             Some(error) => Err(error),
@@ -385,7 +415,12 @@ impl<T: ClientTransport> ClientConnection<T> {
         // Take before writing. Every failure drops the socket, including a
         // partial write, an incomplete trailer or unexpected 101 (RFC 9112 §8).
         let mut reader = self.take_reader()?;
-        write_heads(reader.get_mut(), &head, self.options.write_timeout)?;
+        let offset = if upload.is_none() && !request.expect_continue && (1..=JOINED).contains(&request.body.len()) {
+            write_joined(reader.get_mut(), &mut head, request.body, self.options.write_timeout)?
+        } else {
+            write_heads(reader.get_mut(), &head, self.options.write_timeout)?;
+            0
+        };
         let mut options = self.options;
         if request.expect_continue {
             if let Some(response) = wait_for_continue(&mut reader, request.method, &mut options, out)? {
@@ -396,7 +431,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         let (response, close) = match upload {
             Some(source) if source.length != Some(0) =>
                 stream_exchange(&mut reader, request, source, &options, out)?,
-            _ => exchange(&mut reader, request, &options, out)?,
+            _ => exchange(&mut reader, request, offset, &options, out)?,
         };
         // RFC 9112 §9.2. With no outstanding successor, read-ahead has
         // no owner. Never assign it to a request that has yet to be sent.
@@ -475,12 +510,12 @@ fn stream_exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &Clie
 
 // Give a small body one nonblocking write. Only a short send needs a
 // second worker. Resume at the exact offset accepted by the kernel.
-fn exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientRequest<'_>, options: &ClientOptions,
-                                out: &mut Delivery<'_>) -> io::Result<(ClientDownload, bool)>
+fn exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientRequest<'_>, mut offset: usize,
+                                options: &ClientOptions, out: &mut Delivery<'_>) -> io::Result<(ClientDownload, bool)>
 {
     let socket = reader.get_mut();
     let body = request.body;
-    let offset = if body.is_empty() { 0 } else { socket.try_upload(body)? };
+    if offset == 0 && !body.is_empty() { offset = socket.try_upload(body)?; }
     if offset > body.len() { return Err(io::ErrorKind::InvalidData.into()); }
     if offset == body.len() {
         return read_response(reader, request.method, options, false, out);
@@ -522,8 +557,50 @@ fn next_head<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, line: &mut Ve
     message::read_head(reader, line, Some(method))
 }
 
-fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, h: message::Head,
+// The ordinary reader takes the last bytes of a long reply. It has room for
+// more, so it can see a peer that sends past the end (RFC 9112 §9.2).
+const LAST: usize = 4096;
+// A promised length alone claims at most this much memory.
+const FIRST: usize = 32 * 1024;
+
+// How far to extend a body that holds so many bytes of its declared size. Take
+// all of it once half is here, and otherwise at most double what has come.
+fn extent(size: usize, filled: usize) -> usize {
+    if size / 2 <= filled { size } else { size.min(filled + filled.max(FIRST)) }
+}
+
+// Read a long reply with a length straight into its body. Leave the rest,
+// at most 2 * LAST bytes, to the ordinary reader and return its count.
+fn read_long<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, size: usize, body: &mut Vec<u8>) -> Option<usize> {
+    let ready = reader.reader.buffer().len().min(size);
+    body.reserve_exact(extent(size, ready));
+    body.extend_from_slice(&reader.reader.buffer()[..ready]);
+    reader.consume(ready);
+    let mut filled = ready;
+    while size - filled > 2 * LAST {
+        // Clear each byte once, however small the reads are.
+        if filled == body.len() {
+            let to = extent(size, filled);
+            body.reserve_exact(to - filled);
+            body.resize(to, 0);
+        }
+        let end = body.len().min(size - LAST);
+        let count = reader.input(&mut |inner| inner.get_mut().read(&mut body[filled..end])).ok()?;
+        if count == 0 || count > end - filled { return None; }
+        filled += count;
+    }
+    body.truncate(filled);
+    Some(size - filled)
+}
+
+fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, mut h: message::Head,
                               out: &mut Delivery<'_>) -> Option<ClientDownload> {
+    if let Sink::Memory(body) = &mut out.sink
+        && h.mode == Mode::Fixed && h.size > 2 * LAST && h.size <= message::response_limit(h.status) {
+        let left = read_long(reader, h.size, body)?;
+        out.count = h.size - left;
+        h.size = left;
+    }
     let trailers = message::download(reader, &h, out)?;
     Some(ClientDownload { status: h.status, headers: h.fields, bytes_written: out.count, trailers })
 }
@@ -550,5 +627,52 @@ fn receive<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, method: &str, m
         }
         let close = h.close || refused;
         return Some((finish(reader, h, out)?, close));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    // Takes so many bytes without waiting. Blocking writes always succeed.
+    struct Peer { room: usize, sent: Arc<Mutex<Vec<u8>>>, reply: &'static [u8] }
+    struct Rest(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Rest {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { self.0.lock().unwrap().extend_from_slice(bytes); Ok(bytes.len()) }
+        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    }
+    impl Write for Peer {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { Rest(self.sent.clone()).write(bytes) }
+        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    }
+    impl Read for Peer { fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> { self.reply.read(bytes) } }
+    impl phase::TimedRead for Peer { fn read_timeout(&self, _: Duration) -> io::Result<()> { Ok(()) } }
+    impl ClientTransport for Peer {
+        type Writer = Rest;
+        fn configure(&self, _: Duration) -> io::Result<()> { Ok(()) }
+        fn try_upload(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let count = self.room.min(bytes.len());
+            self.room -= count;
+            self.write(&bytes[..count])
+        }
+        fn upload_writer(&self) -> io::Result<Rest> { Ok(Rest(self.sent.clone())) }
+        fn shutdown_write(&self) -> io::Result<()> { Ok(()) }
+    }
+
+    #[test]
+    fn a_short_body_continues_where_its_first_write_stopped() {
+        let whole = b"POST /a HTTP/1.1\r\nHost: test\r\nContent-Length: 5\r\n\r\nhello";
+        for room in 0..=whole.len() {
+            let sent = Arc::new(Mutex::new(Vec::new()));
+            let peer = Peer { room, sent: sent.clone(), reply: b"HTTP/1.1 204 Done\r\n\r\n" };
+            let mut client = ClientConnection::new(peer, "test", ClientOptions::default()).unwrap();
+            let mut request = ClientRequest::new("POST", "/a");
+            request.body = b"hello";
+            assert_eq!(client.send(&request).unwrap().status, 204);
+            assert_eq!(*sent.lock().unwrap(), whole, "after {room} bytes");
+            assert!(client.can_send());
+        }
     }
 }

@@ -1,0 +1,38 @@
+{
+  "stock": {
+    "sample": {
+      "live": 19513115,
+      "arrays": 2001,
+      "wires": 1000,
+      "checked": 20000,
+      "watchers": 1000
+    },
+    "library": "ffe2e68780a4ae5fb042d43fb8a7634333d7c49001993093ed5027f50b645686",
+    "app": "a4d4ff070002f55035b3dc03b7db54ba93b69868eb13d9066f79a767d17056c3",
+    "client": "7855825b56fcc5e909555862a2d9dcb64445ac7d7872b9b89dda3f804385e443"
+  },
+  "wait": {
+    "sample": {
+      "live": 19525819,
+      "arrays": 2001,
+      "wires": 1000,
+      "checked": 20000,
+      "watchers": 1000
+    },
+    "library": "265b67a5a3ea2c14843b813ef503472118f625b8417acb6d92d960b470ef66b3",
+    "app": "5929d6e1a43b44aae15d786bffbbeb4cde9cebe40010cc1af6bbe107dae99179",
+    "client": "7855825b56fcc5e909555862a2d9dcb64445ac7d7872b9b89dda3f804385e443"
+  },
+  "both": {
+    "sample": {
+      "live": 3236783,
+      "arrays": 18,
+      "wires": 1000,
+      "checked": 20000,
+      "watchers": 1000
+    },
+    "library": "74f5acae55689c3e9b51ae910450957562444324646301879f6b669a057ef012",
+    "app": "e50e0a864395af1a0add13858c6538a73d22db0919f0b4385aa26f0ef91f0d49",
+    "client": "7855825b56fcc5e909555862a2d9dcb64445ac7d7872b9b89dda3f804385e443"
+  }
+}
