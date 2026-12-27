@@ -43,3 +43,17 @@ pub fn listen(fd: u32, queue: u32) -> isize {
     // SAFETY: takes and returns only integers.
     unsafe { c_listen(fd as i32, queue as i32) as isize }
 }
+unsafe extern "C" {
+    #[link_name = "socket"] fn c_socket(family: i32, kind: i32, protocol: i32) -> i32;
+    #[link_name = "connect"] fn c_connect(fd: i32, name: *const u8, size: u32) -> i32;
+}
+pub fn socket(family: u32, kind: u32, protocol: u32) -> isize {
+    // SAFETY: takes and returns only integers.
+    unsafe { c_socket(family as i32, kind as i32, protocol as i32) as isize }
+}
+pub fn connect(fd: u32, name: Option<&[u8]>, size: u32) -> isize {
+    let Some(name) = name else { return -1; };
+    assert!(name.len() == size as usize);
+    // SAFETY: `size` initialized bytes, live for the call.
+    unsafe { c_connect(fd as i32, name.as_ptr(), size) as isize }
+}

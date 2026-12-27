@@ -57,8 +57,10 @@ rattle_binary(
     root = "checks/handler.rs",
     srcs = [
         "checks/handler.rs",
+        "checks/async_pool.rs",
         "checks/body_budget.rs",
         "checks/client_pool.rs",
+        "checks/tasks.rs",
         "checks/duplex.rs",
         "checks/eof.rs",
         "checks/handoff.rs",
@@ -99,6 +101,15 @@ rattle_binary(
     proved = True,
     root = "checks/client_pool_bench.rs",
     srcs = ["checks/client_pool_bench.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
+
+rattle_binary(
+    proofs = [],
+    name = "async_pool_bench",
+    proved = True,
+    root = "checks/async_pool_bench.rs",
+    srcs = ["checks/async_pool_bench.rs", "checks/tasks.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
 

@@ -10,11 +10,13 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 var replies = map[string][]byte{
 	"/small": sized(13),
 	"/large": sized(65536),
+	"/slow":  sized(13), // After 100 ms.
 	"/trailer": []byte("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nTrailer: X-Sum\r\n\r\n" +
 		strings.Repeat("10\r\n0123456789abcdef\r\n", 3) + "0\r\nX-Sum: 48\r\n\r\n"),
 }
@@ -54,6 +56,9 @@ func serve(peer net.Conn) {
 		}
 		if _, err := input.Discard(size); err != nil && err != io.EOF {
 			return
+		}
+		if path == "/slow" {
+			time.Sleep(100 * time.Millisecond)
 		}
 		if _, err := peer.Write(reply); err != nil {
 			return

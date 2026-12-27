@@ -780,9 +780,12 @@ fn pump_as<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limi
 
 // RFC 9110 §15.3.6. A 205 still needs its HTTP framing, but the
 // destination may never see even a prefix of forbidden content.
+pub(super) fn response_limit(status: usize) -> usize {
+    if reset_content::publish(status, 1) == 0 { 0 } else { MAX_BODY }
+}
+
 pub fn download<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> Option<Trailers> {
-    let limit = if reset_content::publish(h.status, 1) == 0 { 0 } else { MAX_BODY };
-    pump_bounded(r, h, out, limit)
+    pump_bounded(r, h, out, response_limit(h.status))
 }
 
 pub fn read_body<R: BufRead>(r: &mut R, h: &Head) -> Option<Vec<u8>> {

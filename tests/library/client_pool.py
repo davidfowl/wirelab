@@ -428,6 +428,78 @@ def cancelled(command):
         bench.one("/4")
 
 
+def refused_early(command):
+    """The client refuses a bad target at once. It takes no connection and leaves the pool as it was."""
+    with Bench(command) as bench:
+        bench.tell("send /a#b")
+        bench.says("/a#b failed")
+        bench.nobody()
+        used = bench.one("/1")
+        bench.tell("send /a#b")
+        bench.says("/a#b failed")
+        bench.tell("send /2")
+        used.expect("/2")
+        bench.says("/2 200")
+
+
+def dropped(command):
+    """The caller drops a request that waits for a connection, then one that waits for its reply."""
+    with Bench(command) as bench:
+        bench.tell("send /1")
+        only = bench.accept()
+        assert only.request() == "/1"
+        bench.tell("drop /2", "now")
+        bench.says("/2 cancelled")
+        only.answer()
+        bench.says("/1 200")
+        only.silent()
+        bench.tell("drop /3")
+        assert only.request() == "/3"
+        bench.tell("now")
+        bench.says("/3 cancelled")
+        only.ended()
+        bench.one("/4")
+
+
+def pieces(command):
+    """A reply that arrives a byte at a time, after a hint and in chunks."""
+    reply = (b"HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n"
+             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\no\r\n1\r\nk\r\n0\r\nX: y\r\n\r\n")
+    with Bench(command) as bench:
+        bench.tell("send /1")
+        only = bench.accept()
+        only.peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        assert only.request() == "/1"
+        for byte in reply:
+            only.answer(bytes([byte]))
+            time.sleep(0.001)
+        bench.says("/1 200")
+        bench.tell("send /2")
+        only.expect("/2")
+        bench.says("/2 200")
+
+
+def threads(command, count=1000):
+    """Neither kind of waiting holds a thread: not for a reply, and not for a connection."""
+    limit = 32  # C# has a thread pool of its own. A thread for each request would be a thousand.
+    for most in (count, 1):
+        with Bench(command, most=most, wait=60000) as bench:
+            bench.listener.listen(count)
+            bench.tell(*(f"send /{number}" for number in range(count)))
+            held = [bench.accept() for _ in range(most)]
+            paths = [connection.request() for connection in held]
+            status = open(f"/proc/{bench.proc.pid}/status").read()
+            running = int(re.search(r"Threads:\s+(\d+)", status)[1])
+            assert running <= limit, f"{running} threads for {count} requests on {most} connections"
+            for connection, path in zip(held, paths):
+                connection.answer()
+            for _ in range(count - most):
+                held[0].request()
+                held[0].answer()
+            said = Counter(bench.lines.get(timeout=TIMEOUT).split()[1] for _ in range(count))
+            assert said == {"200": count}, said
+
+
 def close(command):
     with Bench(command, most=2) as bench:
         bench.tell("send /1")
@@ -517,8 +589,19 @@ CASES = [("a connection is used again", reuse), ("the last used connection goes 
 # What only some of the three do. See the table in the specification.
 CANCEL = ("a cancelled request gives its place back", cancelled)
 UNANSWERED = ("an unanswered connection keeps its place while it closes", unanswered)
-OWN = {"csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL, UNANSWERED],
+THREADS = ("a thousand waiting requests without a thread each", threads)
+# This pool opens its own sockets and closes them on one thread, so no test can hold a close open.
+HELD = (closing, spare)
+OWN = {"async": [THREADS, ("a request the client refuses at once", refused_early), ("a dropped request gives its place back", dropped),
+                 ("a timer closes an idle connection", timer), ("a reply in small pieces", pieces)],
+       "csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL, UNANSWERED, THREADS],
        "blood": [CANCEL], "rattle": [UNANSWERED], "rust": [UNANSWERED]}
+
+
+def own_cases(name):
+    if not name.endswith("-async"):
+        return CASES + OWN.get(name, [])
+    return [case for case in CASES if case[1] not in (*HELD, refused)] + OWN["async"]
 
 
 def failures(command, cases):
@@ -536,10 +619,13 @@ def main():
     if not __debug__:
         raise SystemExit("Run without -O")
     # "rust" is a rustc build of the Rattle checks. It carries no native verdict.
-    commands = dict(STREAMING, rust=[os.environ.get("RUST_CHECKS", "")])
+    rust = os.environ.get("RUST_CHECKS", "")
+    commands = dict(STREAMING, rust=[rust])
+    # The Rattle pool that holds no thread for a request, in both builds.
+    commands |= {"rattle-async": [*STREAMING["rattle"], "--async"], "rust-async": [rust, "--async"]}
     failed = False
-    for name in sys.argv[1:] or STREAMING:
-        cases = CASES + OWN.get(name, [])
+    for name in sys.argv[1:] or [*STREAMING, "rattle-async"]:
+        cases = own_cases(name)
         found = failures(commands[name], cases)
         failed |= bool(found)
         print(name, *found, sep="\n  ") if found else print(name, len(cases), "pool cases passed", flush=True)
