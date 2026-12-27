@@ -8683,3 +8683,17 @@ between copies in one order.
 None of the six complete exchanges passed the CPU rule. Keep the
 shipping reader and #295 open. Measure the full field collection,
 including parsing and creating header values.
+
+## 676 · Did a complete response mean the write succeeded?
+
+[Two .NET shutdown traces](../tests/server/shutdown/mixed_clock/pressure/share/)
+both show 16 MiB, EOF and `interrupted 1` where the client expected
+`written 3`. In one the final check saw cancellation. In the other
+it passed. We had encoded only the successful tail in ordinary replay.
+Now we retain both as failures and check the recovered line against
+the task when the server clock is available.
+
+Ten of 18 attempts passed under compiler load. All 16 surrounding
+controls passed. No loaded stop reproduced the original writer 2
+mismatch in #235. Keep #10 open. Capture writer 2's final check and
+report even when the process never finishes dumping its clocks.

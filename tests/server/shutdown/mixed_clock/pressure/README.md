@@ -2,6 +2,10 @@
 
 [Issue #235](https://github.com/davidfowl/wirelab/issues/235) remains open.
 
+The [listener priority experiment](share/) saw opposite results for writer 3
+behind the same error. Ten of 18 loaded attempts passed. All 17 actual
+stops received the expected writer 2 report first.
+
 The [extended same-CPU series](late/) follows both writers beyond the
 first unexpected report and retains a separate missed grace deadline.
 In the original shutdown trial the client read all 16 MiB and EOF on

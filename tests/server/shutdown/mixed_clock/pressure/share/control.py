@@ -43,9 +43,11 @@ def capture(app):
 
 def verify(rows, pin):
     misses = []
+    previous = 0
     for i, (row, delay) in enumerate(zip(rows, PAIRS, strict=True), 1):
         require(row["binaries"] == pin and row["delay"] == delay, "wrong control")
-        result, gaps = replay.trial(row, row["cpus"], 0, True, None, 0, {})
+        result, gaps = replay.trial(row, rows[0]["cpus"], 0, True, None, previous, {})
+        previous = row["end"]
         require(not gaps, "control had compiler activity")
         expected = "late" if delay else "partial 3"
         if result != expected:
