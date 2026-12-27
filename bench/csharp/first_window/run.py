@@ -86,6 +86,14 @@ def measure(server, port, client, case, probe):
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as driver:
         try:
             require(line(driver, 60) == "ready\n", "warmup")
+            limit = time.monotonic() + 8
+            retries = 0
+            while sum(t[0] == b"HTTP watch" for t in snapshot(server.pid).values()) < 2:
+                if time.monotonic() >= limit:
+                    raise TimeoutError("watcher")
+                retries += 1
+                time.sleep(.005)
+            row["watch_retries"] = retries
             row["warm_kib"] = resident([server.pid])
             timer, sender = process_clock(server.pid), process_clock(driver.pid)
             before = snapshot(driver.pid)
