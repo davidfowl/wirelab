@@ -67,6 +67,11 @@ arbitrarily without changing the CPU median. The tests exercise
 this blind spot and show that any extra allocation over the stock
 minimum or a JIT count change remains visible.
 
+Codex root independently replayed 452f6800 in a separate archive.
+All 48 tests and both Lean decisions agreed, including zero of six
+hosted passes, the forward wide compilation and the two short-head
+percentages. The native timings are from a single host.
+
 ## Scope and replay
 
 Each fixture binds the actual DLL in its own AssemblyLoadContext
