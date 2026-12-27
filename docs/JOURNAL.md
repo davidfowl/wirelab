@@ -7465,3 +7465,18 @@ bursts on time. Removing the refresh made both late. The refresh
 also gave the correct relative waits in the traced builds, yet both
 held traces still missed. Keep all eleven late replies and the earlier
 qualification failures. No shipping change (#303).
+
+## 600 · Can another server use the kit without our checkout?
+
+The [export](../conformance/README.md#5-check-the-kit-away-from-the-checkout)
+at 51a942a2 passed Lean. TLC stopped when it reached Forward. Both
+the model and its configuration existed only in the checkout.
+
+The package test now follows the driver's schedule and compares each
+model and configuration with the ZIP. Restoring the old list failed
+on exactly those two files. At ea7d22fd a clean extraction passed 91
+observer tests, the portable Lean checks and 191 TLC cases across 29
+models, including the deliberate faults and weakened rules. Exporting
+again from the extracted kit reproduced every byte. This checks the
+portable suite. Connecting a new server still requires an adapter and
+live observations (#336).
