@@ -163,3 +163,5 @@ python comparison/eof/run.py comparison/sources/h11
 ```
 
 The [download observer](DOWNLOAD.md) records writes before failure across all three public clients. OS delivery during TCP resets, cross-transport cancellation and proof that each compiled reader reaches exactly the modeled boundary remain open.
+
+[retry.vigil](../vigil/models/retry.vigil) states when a request may be sent again: its server dies before the request, after the work or after the reply, and the work must be done at most once. It is a model, and no build is checked against it yet.

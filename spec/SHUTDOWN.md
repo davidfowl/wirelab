@@ -413,3 +413,5 @@ python conformance/check.py --shutdown-adapter conformance/ShutdownAdapter.lean 
 ```
 
 The admission control requires the pipelined successor to arrive in the same read. A missing witness fails the experiment. A compiler failure, unrelated error or extra response also fails it. To bring another server, implement the [portable control protocol](../conformance#graceful-shutdown-adapter) and count handler invocations before doing any application work.
+
+[shutdown.vigil](../vigil/models/shutdown.vigil) states what each client is owed when a server stops, with three ways of getting it wrong. It is a model, and no build is checked against it yet. [clocks.vigil](../vigil/models/clocks.vigil) states the reader's deadline on each clock, and its three deadlines give the recorded verdict on the [27 reader-clock trials](../tests/server/shutdown/reader_clock/README.md).

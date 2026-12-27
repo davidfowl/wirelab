@@ -69,3 +69,5 @@ No test holds a close open here, as the tests do for the others. The loop closes
 More than one origin, DNS, redirects, retries, TLS, pipelines and streamed bodies. Use a connection of your own for a stream or a pipeline.
 
 The number of waiting requests has no limit of its own. Each waits for at most the wait limit, and the caller bounds how many it starts. A waiting request costs least in the pools that hold no thread for it. The number matters most in the blocking Blood pool, where waiting requests hold runtime threads and a large body needs one more. With 300 callers and two connections, some 4 MB uploads ran into their exchange timeout. With 240 all succeeded.
+
+[retry.vigil](../vigil/models/retry.vigil) states when a client may send a request again on another connection. It is a model, and no build is checked against it yet.

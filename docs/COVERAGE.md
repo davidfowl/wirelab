@@ -21,6 +21,21 @@ whole RFC section. [Direct implementation coverage](../src/README.md) is tracked
 | Server behavior | [374 server schedules, 48 request body and 3,486 handoff schedules](../conformance/README.md#run-the-c17-server) | [Busy slots and shutdown timing](READINESS.md#why-each-server-is-still-experimental) need independent observation. |
 | Regression and control coverage | [130 requests across 11 records](../src/c/README.md#current-evidence) and [30 distinct altered builds](../evidence/MUTATION.md#c17-quoted-commas-and-target-decisions) | The altered builds cover only part of the shared inventory. C has no client. |
 
+## Rules about waiting
+
+HTTP leaves these to the server. Each has a [Vigil scenario](../vigil/README.md#how-do-we-use-it-in-wirelab) that names the choice and states the outcome. A scenario is a model. The last column says what ties it to a build.
+
+| Rule | Scenario | Checked against a build |
+| --- | --- | --- |
+| A reader stops by its deadline, on the server's clock | [clocks](../vigil/models/clocks.vigil) | [27 recorded .NET trials](../tests/server/shutdown/reader_clock/README.md) |
+| At shutdown, work in hand finishes or its client is told | [shutdown](../vigil/models/shutdown.vigil) | Open |
+| A newcomer is admitted when a place can be freed | [ninth](../vigil/models/ninth.vigil), [slow](../vigil/models/slow.vigil), [workload](../vigil/models/workload.vigil) | Compared with [two traced Blood runs](../tests/server/admission/handover/window/first_accept/README.md) |
+| Body credit returns once, and memory with it | [credit](../vigil/models/credit.vigil) | Open |
+| A server grants `100 Continue` before it waits for the body | [continue](../vigil/models/continue.vigil) | Open |
+| Each request takes exactly its own bytes, and replies keep their order | [framing](../vigil/models/framing.vigil), [reuse](../vigil/models/reuse.vigil) | Open |
+| A worker that fails gives back what it held | [crash](../vigil/models/crash.vigil), [restart](../vigil/models/restart.vigil) | Open |
+| A request that changes something is not sent twice | [retry](../vigil/models/retry.vigil) | Open |
+
 ## Protocol requirements
 
 | Requirement | Evidence | Open acceptance criteria |

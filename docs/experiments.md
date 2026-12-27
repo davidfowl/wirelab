@@ -1,5 +1,8 @@
 # Protocol experiments
 
+[What does a waiting request promise?](../vigil/README.md)
+A language in which every wait says who owns it, what it holds, what lets it go on, by when, and what follows. Two results nobody put in: a `100 Continue` client that waited only for 100 hung on a 408, and a limit on requests per connection did not stop a busy client overtaking a waiting one until the pool served waiters in order.
+
 [Should C collect several ready sockets per wait?](../bench/scale/README.md#should-a-single-worker-collect-more-ready-sockets)
 With four active senders, batching helped in three of four rounds at 100 open sockets and lost every round at four. The [C listener](../src/c/core/listener.c) still takes one event per wait.
 

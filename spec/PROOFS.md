@@ -94,6 +94,20 @@ A formal proof checks a precise proposition under assumptions. It can check a ba
 
 Our next question is always which assumption we can replace with another check. The [trust inventory](../evidence/TRUST.md) and [coverage matrix](../docs/COVERAGE.md) track what remains. None of these results measures CVEs prevented or establishes production readiness.
 
+## What does a passing scenario mean?
+
+A proof covers every input of one decision. A [Vigil](../vigil) scenario covers something else: what happens around decisions, when several things wait on each other.
+
+[continue.vigil](../vigil/models/continue.vigil) has a server whose `100 Continue` decision is right for every input. It asks the question after reading the body instead of before. Neither side sends the next byte, and no clause of the decision's contract is false in that run.
+
+| A scenario that passes says | It does not say |
+| --- | --- |
+| Under every schedule it lists, with the lags, delays and sizes it lists, the outcome is the one it states | Anything about a schedule, a delay or a size it does not list |
+| The mistake written beside it, as a `mutant`, is caught | That no other mistake passes |
+| The model behaves this way | That any server does. Only marks recorded from a build, checked by `vigil judge`, say that. |
+
+A scenario marked `sample` is run under a fixed set of seeds. That is a test of the model, not a search of it. [What each check shows](../vigil/README.md#what-does-this-establish) and [how Vigil differs from a contract](../vigil/README.md#how-does-it-compare-with-rattles-proof-language) have the detail.
+
 ## Reproduce a result
 
 With Lean 4.19 and Python available, run `python evidence/check-clock.py` from the repository root. It checks the absolute deadline, changes the model to renew on progress, and requires the altered proof to fail. Then run `python evidence/check-clock-bridge.py` to compare the native source clauses with that model. These two commands do not run the native compiler.

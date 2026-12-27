@@ -21,6 +21,23 @@ apply the rule above to the new observation.
 - If already correct, keep a passing regression and show it catches the documented mistake with a controlled change. If the behavior cannot apply, record why and cite the implementation boundary.
 - If applicability is unknown, a fix is incomplete or the evidence is missing, leave the [release decision](docs/READINESS.md#production-exit-criteria) open. Respect existing issue owners. Keep any confidential blocker private.
 
+## Specify what waits in Vigil
+
+A rule about time, order, ownership or failure is written as a [Vigil](vigil) scenario: a deadline, who gives up a place, what a client is owed at shutdown or after a crash. You still write each implementation in its own language. The scenario is where the harder logic and the invariants are held, once, for all of them.
+
+- **Write the scenario with the change.** Put the rule in `vigil/models` and state the outcome it expects. Write the mistake beside it as a `mutant` with a scenario that must fail. Name every local choice as a `policy`, with the server's real limit as its value. Take facts about the machine from `vigil/std`.
+- **Say what it establishes.** Explored under every schedule, it is *Model checked* at the sizes it lists. Marked `sample`, it is *Tested* on its seeds. It is *Connected* only when marks recorded from a build pass `vigil judge`. [How to check a rule about waiting](CONTRIBUTING.md#how-do-i-check-a-rule-about-waiting) has the steps.
+- **Never weaken a scenario to make it pass.** If the server and the scenario disagree, find out which is wrong and record it.
+
+**Improve Vigil as you improve WireLab.** When a rule cannot be said, a fact is missing, a report is hard to read, or the checker is slow or wrong, fix Vigil in the same change or [file what you found](CONTRIBUTING.md#add-work).
+
+- A fact that two scenarios need becomes a module in `vigil/std` with its own scenarios. Facts about processors, threads, sockets or any one protocol stay out of the language.
+- The tool stays hermetic and takes no package beyond Blood's standard library.
+- A change to the tool needs a test, and a deliberate break of the new behavior that the test catches. Run `scripts/ci/vigil.sh`.
+- Keep [its README](vigil/README.md) true: what each check shows, what it does not, and which scenarios are checked against a build.
+
+The [publication rule](#protect-unpublished-findings) covers scenarios too. A mutant or a counterexample can disclose a finding as surely as a test can.
+
 ## Goal
 
 Build the most secure and fastest HTTP/1.1 server we can, using what the last 30 years have taught, in C#, Blood and Rattle.
@@ -28,7 +45,7 @@ Build the most secure and fastest HTTP/1.1 server we can, using what the last 30
 - **The bar is no known bugs.** Bug free is the aspiration. Every bug we know of gets a test that fails on the broken build, and a fix. That covers the published CVEs that apply, what the reference servers' own tests show, and every open finding.
 - **There are two outputs.** The servers, and the infrastructure around them: conformance tests, proofs and models that are better than what exists for HTTP/1.1 and usable on any server.
 - **Implementation comes first.** Close known gaps using the pinned production servers, their tests, the RFCs and the CVEs. Tests under production traffic come after.
-- **Evidence serves the goal.** Add a test, proof or model when it guards a rule the server depends on. Where the references leave a gap, a new implementation fills it, and we say so.
+- **Evidence serves the goal.** Add a test, proof, model or scenario when it guards a rule the server depends on. Where the references leave a gap, a new implementation fills it, and we say so.
 - **Compare honestly.** Keep [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) current. Say where each server is better than, the same as or behind nginx, Kestrel and Go.
 - **HTTPS is out of scope for now.** A proxy in front terminates TLS.
 

@@ -334,6 +334,8 @@ The [live workload](../bench/live) checks the terminal chunk independently of th
 
 "Same" means we follow the same idea. "Behind" means the production server does more.
 
+**Two designs can be compared before either is built.** [designs.vigil](../vigil/models/designs.vigil) states a thread per connection and an event loop as facts about who holds a thread and when, and runs the same clients against both. A connection that is only thinking keeps its thread in the first and costs a table entry in the second. One request that needs a long time on a processor delays nobody else in the first and everyone behind it in the second. That is a model of the two ideas. It says nothing about how our servers or the production ones perform.
+
 **We do not aim to accept everything they accept.** Production servers usually keep reading odd input for old clients. We refuse it by choice, because of its history in published CVEs. [What we refuse, and why](../spec/NOT-SUPPORTED.md).
 
 | | Production servers | Ours | Verdict |

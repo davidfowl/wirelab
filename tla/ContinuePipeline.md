@@ -67,3 +67,5 @@ Only the completed exchange explicitly permits a self-loop. This establishes
 eventual completion within the model under reliable FIFO delivery. It gives
 no real-time bound and excludes proxy behavior, application stalls, resets
 and timing out the wait for a grant.
+
+[continue.vigil](../vigil/models/continue.vigil) asks the same question with deadlines: the server's own body deadline ends the wait with 408, and a client that gives up after a second is answered ten times too late.
