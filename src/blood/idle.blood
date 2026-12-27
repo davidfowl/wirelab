@@ -50,13 +50,13 @@ priv fn await_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, seen: u64, until: u
 
 // A reply of this size takes longer to send than a thread takes to wake.
 priv const LARGE_REPLY_BYTES: u64 = 32768
-priv const STAY_NS: u64 = 100000000
+priv const STAY_NS: u64 = 5000000
 
-// After a large reply a worker waits here for the next request while others
+// After a large reply a worker waits here for the next request while two others
 // are free, so that several clients are served at once (#297). True means
 // that there is more to read.
 priv fn stay(peer: std.os.Fd, until: u64, listener: Acceptor, mut visit: Visit) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
-    if !visit.large || listener.room.free.load(.SeqCst) <= 0 || is_full(listener) { return false }
+    if !visit.large || listener.room.free.load(.SeqCst) <= 1 || is_full(listener) { return false }
     visit.large = false
     // The poll set changes when used, so work on the original.
     let before = std.mem.replace<Option<std.sys.Poller>>(mut visit.nest, .None)

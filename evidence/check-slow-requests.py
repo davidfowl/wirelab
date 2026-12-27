@@ -1,4 +1,4 @@
-"""Check that slow_heads, slow_bodies and slow_replies in tests/library reject altered Blood and Rattle listeners (#291).
+"""Check that slow_heads, slow_bodies, slow_replies and large_replies in tests/library reject altered Blood and Rattle listeners (#291, #297).
 
 Rattle is built with rustc, so these runs carry no native verdict."""
 from pathlib import Path
@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tests.library import outcomes, slow_bodies as bodies, slow_heads as slow, slow_replies as replies
+from tests.library import large_replies as large, outcomes, slow_bodies as bodies, slow_heads as slow, slow_replies as replies
 
 HEADS = {
     "keep the worker": (
@@ -88,6 +88,15 @@ BLOOD_REPLIES = {
     "never give the memory back": (
         "            take_back(full, size)\n", "", replies.many),
 }
+BLOOD_STAYS = {
+    "never put the connection back": (
+        "    gather_strays(listener, options, mut state)\n    let now", "    let now", large.in_turn),
+    "put it back without watching it": (
+        "if guest.astray { come_back(listener, move guest) } else { put_back(", "if false { come_back(listener, move guest) } else { put_back(", large.in_turn),
+    "stay when nobody else is free": (
+        "if !visit.large || listener.room.free.load(.SeqCst) <= 1 || is_full(listener) { return false }", "if !visit.large { return false }", large.room_for_others,
+        "const STAY_NS: u64 = 5000000", "const STAY_NS: u64 = 5000000000"),
+}
 BLOOD_BODIES = {
     "keep the worker": (
         "if !linger(peer, mut upload, listener)? { return .None }", "let _ = poll_before(peer, false, upload.until)?", bodies.half),
@@ -121,10 +130,11 @@ RUSTC = ["rustc", "--edition=2024", "-A", "warnings", "-O"]
 
 def alter(files, change):
     if change:
-        old, new, _ = change
-        found = [path for path in files for _ in range(path.read_text().count(old))]
-        assert len(found) == 1, f"the original text moved: {old}"
-        found[0].write_text(found[0].read_text().replace(old, new))
+        files, edits = list(files), change[:2] + change[3:]
+        for old, new in zip(edits[::2], edits[1::2]):
+            found = [path for path in files for _ in range(path.read_text().count(old))]
+            assert len(found) == 1, f"the original text moved: {old}"
+            found[0].write_text(found[0].read_text().replace(old, new))
 
 
 def rattle(work, change):
@@ -151,8 +161,9 @@ def blood(work, change, program="examples/blood"):
     return work / program / "hello"
 
 
-SUITES = {"blood": (blood, (slow, bodies, replies), BLOOD | {f"body, {name}": change for name, change in BLOOD_BODIES.items()}
-              | {f"reply, {name}": change for name, change in BLOOD_REPLIES.items()}), "rattle": (rattle, (slow, bodies, replies), HEADS | {f"body, {name}": change for name, change in BODIES.items()}
+SUITES = {"blood": (blood, (slow, bodies, replies, large), BLOOD | {f"body, {name}": change for name, change in BLOOD_BODIES.items()}
+              | {f"reply, {name}": change for name, change in BLOOD_REPLIES.items()}
+              | {f"stay, {name}": change for name, change in BLOOD_STAYS.items()}), "rattle": (rattle, (slow, bodies, replies, large), HEADS | {f"body, {name}": change for name, change in BODIES.items()}
                | {f"reply, {name}": change for name, change in REPLIES.items()})}
 
 

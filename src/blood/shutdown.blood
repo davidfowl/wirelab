@@ -171,7 +171,7 @@ priv fn with_watch(listener: Acceptor, options: ServerOptions, control: Shutdown
         let quick = listener.room.cost.load(.Relaxed) <= QUICK_NS
         match (pop_due(mut state)) {
             .Some(guest) => {
-                if !quick && listener.room.free.load(.SeqCst) > 0 { let_go(mut state, mut guest) }
+                if !quick && listener.room.free.load(.SeqCst) > 1 { let_go(mut state, mut guest) }
                 set_aside(listener, move state, std.sys.Clock.now())
                 if !quick && listener.room.free.load(.SeqCst) > 0 { send_job(listener, .Look) }
                 return .Serve(move guest)
