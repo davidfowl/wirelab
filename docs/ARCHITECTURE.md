@@ -284,9 +284,9 @@ What we can say about speed:
   - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies Rattle is **behind** hyper.
   - C# is **the same as** `HttpClient` on a small GET, **ahead** on 64 KiB and **behind** on a small POST. It does less work per call, so level is not good enough.
 - [Our client pools beside others](../bench/clients/pool), small GETs from up to 64 callers.
-  - With a connection for each of 64 callers, CPU µs per request: hyper 10, Rattle 12, Blood 18, Go 24, C# 42, `HttpClient` 44. Rattle and Blood are **ahead of** Go. hyper answers the most requests.
-  - With 64 callers on 8 connections Rattle (45) and Blood (36) are **behind** Go (23) and hyper (17). [#320](https://github.com/davidfowl/wirelab/issues/320) follows up.
-  - C# is **the same as** `HttpClient` throughout, and **behind** Go once requests run at the same time.
+  - With a connection for each of 64 callers, CPU µs per request: hyper 11, Rattle 12, Blood 19, Go 26, C# 43, `HttpClient` 48. Rattle and Blood are **ahead of** Go. hyper answers the most requests.
+  - With 64 callers on 8 connections Rattle (30) and Blood (34) are **behind** Go (25) and hyper (18) on CPU. They are **ahead of** Go on requests per second and p99.
+  - C# is **about the same as** `HttpClient`, and **behind** Go on CPU once requests run at the same time.
   - Many client connections at once are not measured.
 
 The honest summary: these servers are small, strict and unusually well checked for their size. Whether that makes them safer or faster than nginx or Kestrel in production is the question the [burn-down list](https://github.com/davidfowl/wirelab/issues/1) exists to answer.
