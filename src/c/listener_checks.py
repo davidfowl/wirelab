@@ -7,7 +7,7 @@ from tests.interop import server
 from tests.framing import transfer_checks
 from tests.library import cve_public, early_refusal, handlers, large_replies, targets
 from tests.streaming import handoff_checks
-from tests.library import upgrade_required
+from tests.library import admission, isolation, teardown, upgrade_required
 from tests.library import address_limit, deadlines, slow_heads, slow_bodies, slow_replies
 from tests.library import boundaries, chunk_metadata, legacy, rfc9112
 from tests.library import consumers, framing_edges, idle_slots, quiet_connections
@@ -25,6 +25,26 @@ def rfc_checks(binary, addr):
     handlers.APPS["c"] = ([binary, "--targets"], addr)
     rfc9112.SWITCH_PORTS["c"] = addr
     rfc9112.check("c")
+
+
+def peer_checks(binary, addr):
+    address = ("127.0.0.1", addr)
+    consumers.EXAMPLES["c"] = ([binary], addr)
+    teardown.check("c")
+    with server([binary, "--admission", str(addr)], addr):
+        for _ in range(32):
+            admission.compete(address)
+        admission.paused_writer(address)
+    print("c admission: 32 overlapping pairs and a paused writer", flush=True)
+    for held in (1, 4, 511):
+        for _ in range(3):
+            with server([binary, str(addr)], addr):
+                isolation.probe(address, held)
+    with server([binary, str(addr)], addr):
+        isolation.capacity(address, 512)
+    with server([binary, str(addr)], addr):
+        idle_slots.idle(addr, 512, False)
+    print("c isolated idle peers, replaced an idle slot and waited at 512 uploads", flush=True)
 
 
 def upgrade_checks(binary, addr):
@@ -47,9 +67,9 @@ def main(binary):
     if not __debug__:
         raise RuntimeError("socket observations require assertions")
     addr = port()
+    peer_checks(binary, addr)
     upgrade_checks(binary, addr)
     scale_checks(binary, addr, sys.argv[2:] == ["thread"])
-    consumers.EXAMPLES["c"] = ([binary], addr)
     with server([binary, "--handoff", str(addr)], addr):
         handoff_checks.request_cases(addr)
     with server([binary, "--direct", str(addr)], addr):

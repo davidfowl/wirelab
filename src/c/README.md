@@ -523,3 +523,19 @@ The observer waits for each 103 before it releases the callback. The host
 counts completed output boundaries and injects one failed hint flush.
 It uses the connection driver directly. The 426 cases above exercise
 the epoll listener with a 103 before the final reply.
+
+### Checking the default listener
+
+The [socket runner](listener_checks.py) also calls the unchanged
+[isolation](../../tests/library/isolation.py),
+[admission](../../tests/library/admission.py) and
+[teardown](../../tests/library/teardown.py) observers. Release, ASan,
+UBSan and TSan passed three probes each behind 1, 4 and 511 idle peers.
+At 512 uploads, one release let the waiting request finish. With all
+512 peers idle, a new client could enter without evicting the newest.
+The eight-slot test alone could not check the default.
+
+With four bytes of request budget, 32 pairs of overlapping uploads each
+admitted one request. A paused response held its reservation. Teardown
+returned one reply and EOF with up to 1 MiB queued, and ended the wait
+for a peer that kept writing.
