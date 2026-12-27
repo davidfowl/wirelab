@@ -1,0 +1,15 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -131,7 +131,11 @@
+         let mut window = DIRECT_BYTES;
+         while !self.is_complete() {
+             let taken = if self.left >= DIRECT_BYTES && body.len() >= DIRECT_BYTES {
+-                self.step_direct(source, window, body)
++                // #257. Use existing slots first if they can hold a direct read.
++                // RFC 9112 §§6.3 and 7.1 still bound it by the current remainder.
++                let spare = body.capacity() - body.len();
++                let next = if spare >= DIRECT_BYTES { window.min(spare) } else { window };
++                self.step_direct(source, next, body)
+             } else {
+                 self.step(source, usize::MAX, |part| body.extend_from_slice(part))
+             };

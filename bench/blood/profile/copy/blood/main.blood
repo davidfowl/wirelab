@@ -1,0 +1,90 @@
+namespace copy_bench
+
+@derive(Copy)
+enum Mode { Inside, Outside, Direct, Prepared, Alternate }
+
+@derive(Copy)
+struct Route { mode: Mode, size: u64 }
+
+priv fn payload(size: u64) -> std.bytes.Bytes {
+    let data = std.bytes.Bytes.with_capacity(size)
+    for i in 0..size { data.push_byte(65 + (i % 26).to_u8()) }
+    move data
+}
+
+impl wire.ProjectedHandler for Route {
+    fn prepare_text(route: Self) -> Option<str> {
+        if !(route.mode is .Prepared) { return .None }
+        let data = payload(route.size)
+        let text = data.to_str_ascii() catch { std.Malformed { .. } => { return .None } }
+        .Some(move text)
+    }
+
+    fn handle(_app: Self, _req: wire.ProjectedRequest, mut res: wire.Response) { res.status = 500 }
+}
+
+struct Reply {
+    mode: Mode,
+    data: std.bytes.Bytes,
+    ready: std.sync.Mutex<bool>,
+    routes: wire.Endpoints<Route>,
+}
+
+priv fn fill(data: [u8], visible: bool, mut res: wire.Response) {
+    if visible { res.body.push_bytes(data) } else { res.status = 404 }
+}
+
+// All modes use the same endpoint selection. The listener handles a
+// prepared response itself, so reaching handle in that mode is an error.
+impl wire.Handler for Reply {
+    fn projection(app: Self) -> Option<wire.HeaderSelection> {
+        wire.Handler.projection(app.routes)
+    }
+
+    fn handle(app: Self, req: wire.Request, mut res: wire.Response) {
+        // Only visibility needs the lock. The bytes stay immutable for
+        // the listener lifetime. All writes take place after the callback.
+        let mode = if app.mode is .Alternate {
+            // Equal-length targets go through the same selector. Only B
+            // moves the copy. A, C and D all execute the inside path.
+            if std.bytes.eq(req.target.view_of(), b"/stored-body?B") { Mode.Outside }
+            else { Mode.Inside }
+        } else { app.mode }
+        match mode {
+            .Inside => { app.ready.with { visible => fill(app.data.view_of(), visible, mut res) } },
+            .Outside => {
+                let visible = app.ready.with { visible => visible }
+                fill(app.data.view_of(), visible, mut res)
+            },
+            .Direct => { fill(app.data.view_of(), true, mut res) },
+            .Prepared => { res.status = 500 },
+            .Alternate => { res.status = 500 },
+        }
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 5 { return 2 }
+        let .Some(port) = wire.port_number(args[0]) else { return 2 }
+        let .Some(workers) = wire.port_number(args[1]) else { return 2 }
+        let .Some(connections) = wire.port_number(args[2]) else { return 2 }
+        let mode: Mode = if args[3] == "inside" { .Inside }
+            else if args[3] == "outside" { .Outside }
+            else if args[3] == "direct" { .Direct }
+            else if args[3] == "alternate" { .Alternate }
+            else if args[3] == "prepared" { .Prepared }
+            else { return 2 }
+        let size: u64 = if args[4] == "3" { 3 } else if args[4] == "65536" { 65536 } else { return 2 }
+        let .Some(routes) = wire.endpoints<Route>([
+            wire.Endpoint<Route> { method: "GET", path: "/stored-body", handler: Route { mode, size } },
+        ], 0) else { return 2 }
+        let data = payload(size)
+        let app = Reply { mode, data: move data, ready: std.sync.Mutex.new(true), routes: move routes }
+        defer { let _ = std.sync.Mutex.into_inner(move app.ready) }
+        let options = wire.ServerOptions { port, workers, connections }
+        wire.listen(options, app)?
+        0
+    }
+}

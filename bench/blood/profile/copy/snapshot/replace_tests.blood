@@ -1,0 +1,47 @@
+namespace store
+
+priv struct ObservedStore {
+    app: view Store,
+    requests: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    cancelled: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    completed: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+}
+
+impl wire.Handler for ObservedStore {
+    fn handle(_app: ObservedStore, _req: wire.Request, mut _res: wire.Response) { assert false }
+
+    fn handle_binary(app: ObservedStore, req: wire.Request, selection: Option<wire.HeaderSelection>,
+        mut res: wire.Response) -> Option<std.sync.Shared<std.bytes.Bytes>> {
+        let _ = app.requests.fetch_add(1, .SeqCst)
+        wire.Handler.handle_binary(app.app, req, selection, mut res)
+    }
+
+    fn ended(app: ObservedStore, outcome: wire.ExchangeOutcome) {
+        if outcome == .Completed {
+            let _ = app.completed.fetch_add(1, .SeqCst)
+        } else {
+            assert outcome == .Cancelled && app.completed.load(.SeqCst) == 1
+            let _ = app.cancelled.fetch_add(1, .SeqCst)
+        }
+    }
+}
+
+test "cancelling a partial binary GET retires only the replaced version" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let app = open_store()
+        defer close_store(move app)
+        let data = wire.cancellation_payload()
+        assert publish(app, "/", data.view_of()) == 201
+        let .Some(old) = move snapshot(app, "/") else { assert false; return }
+        defer std.sync.Shared.release(move old)
+        let observed = ObservedStore { app }
+        wire.cancel_binary_get(observed, old, true)?
+        assert observed.requests.load(.SeqCst) == 2
+        assert observed.cancelled.load(.SeqCst) == 1
+        assert observed.completed.load(.SeqCst) == 1
+        let .Some(current) = move snapshot(app, "/") else { assert false; return }
+        defer std.sync.Shared.release(move current)
+        assert current.strong_count() == 2
+        assert current.with { bytes => std.bytes.eq(bytes.view_of(), b"new") }
+    }
+}

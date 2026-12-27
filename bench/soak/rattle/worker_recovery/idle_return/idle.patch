@@ -1,0 +1,38 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -617,15 +617,26 @@
+     /// wait here for its next request.
+     pub(super) fn work(&self, index: usize, listener: &TcpListener, addresses: &Arc<AddressLimit>, second: bool,
+                        accept: &impl Fn() -> Option<Accepted>, serve: &impl Fn(Guest) -> Option<Guest>) {
++        // #257 experiment. A finite wait follows real work. Once a
++        // worker has returned its unused pages, it sleeps indefinitely.
++        const RETURN_AFTER_MS: u32 = 500;
++        let mut used = false;
+         let mut next: Option<Guest> = None;
+         loop {
+             let guest = match next.take() {
+                 Some(guest) => guest,
+                 None => {
+                     let mut entry = event(0, 0);
++                    let timeout = if used { RETURN_AFTER_MS } else { u32::MAX };
+                     self.free.fetch_add(1, ORDER);
+-                    let count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, u32::MAX);
++                    let count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, timeout);
+                     self.free.fetch_sub(1, ORDER);
++                    // No listener lock, active guest or promised worker here.
++                    // Interrupted waits and stale events keep the pending bit.
++                    if count == 0 && used {
++                        used = false;
++                        std::alloc::release_kept();
++                    }
+                     if count != 1 { continue; }
+                     let [_, _, _, _, a, b, c, d, e, f, g, h] = entry;
+                     let data = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
+@@ -635,6 +646,7 @@
+                     guest
+                 }
+             };
++            used = true;
+             if guest.closing {
+                 let mut guest = guest;
+                 let left = guest.budget.as_ref().map_or(0, |it| it.remaining());

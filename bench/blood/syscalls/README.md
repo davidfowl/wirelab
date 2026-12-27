@@ -90,7 +90,8 @@ pair separately. Reviewer `native_build` reproduced the proof and
 four tests at ac1ed53a before that extra pair check. The proof assumes the extracted numbers and units.
 It covers no code path, scheduling guarantee or causal relationship.
 The host denied even self-only task-clock events with and without kernel
-samples. The CPU profile and speedup criteria in #297 remain open.
+samples. See the [subsequent CPU study](../profile/) for uninstrumented timings,
+software profiles and the remaining limits on attribution in #297.
 
 ## Reproduce
 

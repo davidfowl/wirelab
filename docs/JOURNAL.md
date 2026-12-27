@@ -5910,3 +5910,163 @@ We varied the order of restoration and reuse. We also held the same
 the difference consistently. Refill cost less CPU per GET in the
 long series and more in the short pairs. Keep the live rule unchanged
 pending a more stable CPU comparison (#303).
+
+## 505 · The busiest worker changed while we measured
+
+We tried to [profile the store](../bench/blood/profile/) by following
+the nginx worker that had used the most CPU through warmup. It once
+produced zero samples during the next 20,000 checked replies. We changed
+the harness to follow all four workers and kept the idle ones visible.
+
+Blood used less CPU than nginx in all ten 100-open pairs. At 64 KiB
+it used more in eight. Among 849 Blood samples for that reply, 428
+landed on send paths, 136 on synchronization and 22 on parsing.
+Separate timing runs also showed high runnable delay. Next isolate
+the store copy from the socket write. The native Rattle control is
+older and has no stack profile here. No server or release gate changed
+(#297).
+
+## 506 · Five wins turned into five losses
+
+We [moved a 64 KiB copy](../bench/blood/profile/copy/) outside a mutex
+and measured the same bytes with one sender. Keeping the copy inside
+the lock used less CPU in every pair. We reversed the launch order
+with the same binaries. Keeping it inside now cost more in every pair.
+The four-sender result changed direction too. The measurements do
+not justify changing the mutable store.
+
+Prepared immutable responses ended 504–512 KiB lower in process PSS
+than direct copies in all ten large-reply pairs. This includes memory
+the allocator kept. A prepared response skips handler dispatch and
+still uses the normal encoder and write deadline. The timing client
+caught a change to just the final byte. CPU and latency remain open
+in #297.
+
+## 507 · Seeing contention through the latency noise
+
+One Blood host [alternated two lock scopes](../bench/blood/profile/copy/paired/)
+and ran a control with identical code under two labels. With four
+senders, copying 64 KiB while holding the visibility mutex pushed
+mean callback entry to 2,323 ns across the three inside labels.
+Copying after release took 48 ns to enter. With one sender both
+averaged 48 ns.
+
+The uninstrumented control still swung by hundreds of microseconds
+at p99. Keep the evidence local to this mutex. The mutable store
+would need a stable snapshot through replacement before using that
+shorter critical section. No release threshold changed (#297).
+
+## 508 · A faster lock can still lose a request benchmark
+
+The [mutable Blood experiment](../bench/blood/profile/copy/snapshot/)
+retained a version under the mutex and copied it after unlocking.
+The 64 KiB median p99 fell from 1.46 to 1.26 ms. Yet only three of
+six pairs used less CPU, five small-reply p99s rose, and the 1 MiB
+median p99 rose from 6.29 to 7.18 ms. Keep the simpler store (#297).
+
+Two readers finished the right 1 MiB version across each replacement
+and then got the new bytes on the same sockets. A deliberately stale
+store failed. A serialized server could still pass, so keep this as
+a check on application behavior. Concurrency needs its own evidence.
+
+## 509 · Which change saved the memory?
+
+The [direct Blood writer experiment](../bench/blood/profile/copy/snapshot/DIRECT.md)
+kept the selected version alive through the paired socket write. With
+1 MiB replies the median end PSS fell from 11,207 to 3,136 KiB against
+staging the same selection. The difference repeated in all eight rounds.
+At 64 KiB the direct writer beat the current handler on p99 seven times
+but beat the staged snapshot only twice. Keep it experimental (#297).
+
+A reply can have the right length and splice bytes from two versions.
+Lean rejected the rule that lets PUT replace outstanding bytes. A native
+test caught an ignored write failure and checked release after the error.
+The model assumes a stable reference. The tests sample its lifetime
+and leave cancellation during partial output open.
+
+## 510 · Readers can pin different versions of one key
+
+Six slow readers all asked for the same URL. With one shared version,
+[direct writes](../bench/blood/profile/copy/snapshot/PRESSURE.md)
+saved about 6 MiB against staging. Interleaving six PUTs left a different
+version behind each reader. Median savings dropped below 1 MiB in both
+runs. Budget for the number of live versions, even with one key.
+
+Pausing a client by itself says little about server progress. Sampling
+both TCP queues showed incomplete handoff on all 432 large replies.
+A separate native cancellation test stopped during an 8 MiB GET, checked
+the exact prefix through EOF and observed the extra reference released.
+The second pipelined GET never ran.
+
+The [combined test](../bench/blood/profile/copy/snapshot/replace_tests.blood) completed an HTTP PUT on a second
+connection before cancelling the old writer. Its reference count fell from three to
+two to one, leaving just the test's observation reference. A store that
+acknowledged PUT without installing the new value passed the standalone
+cancellation test and failed this one. The order of events determines
+which mistakes a passing test can rule out (#297).
+
+## 511 · A smaller read can leave the same allocation
+
+The [Rattle read experiment](../bench/soak/rattle/worker_recovery/spare/)
+used spare vector space before asking for more. It improved GET p99
+in both first runs and lost both repeats. All eight uninstrumented
+starts exceeded the 10% quiet memory growth limit. Keep the original
+collector (#257).
+
+Across 126 fixed uploads in separate diagnostic builds, every 4 MiB
+body ended with 7.5 MiB of capacity. Lean gives a conditional explanation.
+Once three full direct reads bring the vector to 120 KiB, each subsequent
+growth doubles capacity. A 4 MiB body must cross the 3,840 KiB boundary
+even if later reads are short. Changing when a read grows the vector
+cannot change that last step. The counters record final capacity,
+while the starting sequence remains a model assumption.
+
+## 512 · Cutting 3.5 MiB of vector space did not fix recovery
+
+The [last-growth experiment](../bench/soak/rattle/worker_recovery/last_growth/)
+kept the read sizes and capped the vector when doubling would exceed
+a fixed Content-Length. Lean proved the modeled bound across arbitrary
+partial reads and parks. Native 4 MiB uploads finished with 4 MiB of
+capacity instead of 7.5 MiB. An 8,193-byte case caught the need to
+apply the same policy to buffered appends.
+
+Each build missed quiet memory recovery in seven of eight starts.
+The candidate exceeded the smaller peak plan once and improved GET
+p99 in just two of eight pairs. All 5,184 checked replies succeeded.
+Keep the ordinary server. The proof covers one vector's capacity.
+Process memory after it is released is still open under #257.
+
+## 513 · An idle worker can still own a cleanup obligation
+
+[Returning unused pages after an idle wait](../bench/soak/rattle/worker_recovery/idle_return/)
+reduced median final quiet RSS from 30,118 to 2,148 KiB across eight
+matched starts per build. In a separate single-worker test an 8 MiB
+unmap appeared in a trace. The untraced RSS drop was 4,100 KiB. Mapping
+size, live request credit and physical memory each answer a different
+question.
+
+Keep this result experimental. The new policy missed the quiet growth
+limit six times. CPU per reply rose in five pairs. TLC found both
+workers able to begin cleanup before a request arrived. A modeled
+atomic reservation kept a worker available for that arrival. The
+native policy has no such reservation. The next test must cover
+worker availability during reclamation, including the single-worker
+case (#257).
+
+## 514 · Reserving a worker has a cost
+
+[The native reservation experiment](../bench/soak/rattle/worker_recovery/keep_one/)
+turned the two-timeout TLC trace into a third-connection test. Our
+first marker fired on a guest visit. A worker can park that socket
+before reading it. We moved the marker to an advance in the session
+index after a successful response send. This distinction matters
+whenever a test claims progress.
+
+Lean proves that cleanup alone cannot consume the last counted
+worker. With one worker it also proves why this policy never cleans
+up. In 36 eight-worker starts all 11,664 replies passed. Against the
+ordinary server the guard lowered median final quiet RSS from 31,602
+to 1,932 KiB. Median worst-period steady GET p99 rose from 15.36 to
+20.27 ms. Eleven of twelve guarded starts missed quiet growth. Leave
+#257 open and keep the server unchanged. To explain the tail, record
+client scheduling and server progress for the same requests.

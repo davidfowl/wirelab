@@ -1,0 +1,88 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -128,4 +128,7 @@
+     rules: Rules,
+     // Workers waiting for an event, connections admitted, clients held.
++    // Diagnostic only. One fresh pool of two per arrival trial.
++    armed: AtomicU64,
++    completed: AtomicU64,
+     free: AtomicU64,
+     open: AtomicU64,
+@@ -574,4 +577,5 @@
+         Ok(Self {
+             set, bell, opened: Instant::now(), rules,
++            armed: AtomicU64::new(0), completed: AtomicU64::new(0),
+             free: AtomicU64::new(0), open: AtomicU64::new(0), holding: AtomicU64::new(0),
+             claim: AtomicU64::new(0), moved: AtomicU64::new(0), probed: AtomicU64::new(NEVER),
+@@ -621,4 +625,8 @@
+         // worker has returned its unused pages, it sleeps indefinitely.
+         const RETURN_AFTER_MS: u32 = 500;
++        let mut first = true;
++        let mut replied = false;
++        let mut kept = false;
++        let mut tested = false;
+         let mut used = false;
+         let mut next: Option<Guest> = None;
+@@ -628,4 +636,22 @@
+                 None => {
+                     let mut entry = event(0, 0);
++                    if replied && first {
++                        first = false;
++                        println!("armed {}", index);
++                        self.armed.fetch_add(1, ORDER);
++                        let start = Instant::now();
++                        while self.armed.load(ORDER) < 2 {
++                            if start.elapsed() >= Duration::from_secs(3) {
++                                println!("expired {}", index);
++                                break;
++                            }
++                            std::thread::sleep(Duration::from_millis(1));
++                        }
++                    }
++                    if replied && kept {
++                        kept = false;
++                        println!("served {}", index);
++                        self.completed.store(1, ORDER);
++                    }
+                     let timeout = if used { RETURN_AFTER_MS } else { u32::MAX };
+                     self.free.fetch_add(1, ORDER);
+@@ -638,6 +664,24 @@
+                             |n| if n > 1 { Some(n - 1) } else { None });
+                         if claim.is_ok() {
++                            if !tested {
++                                println!("held {}", index);
++                                let start = Instant::now();
++                                while self.completed.load(ORDER) == 0 {
++                                    if start.elapsed() >= Duration::from_secs(3) {
++                                        println!("expired {}", index);
++                                        break;
++                                    }
++                                    std::thread::sleep(Duration::from_millis(1));
++                                }
++                            }
+                             std::alloc::release_kept();
++                            if !tested { println!("released {}", index); }
++                            tested = true;
+                             continue;
++                        }
++                        if !tested {
++                            println!("kept {}", index);
++                            tested = true;
++                            kept = true;
+                         }
+                         // Still counted. Keep the last worker ready, including
+@@ -656,4 +700,6 @@
+             };
+             used = true;
++            replied = false;
++            let before = guest.used;
+             if guest.closing {
+                 let mut guest = guest;
+@@ -662,4 +708,7 @@
+                 drop(guest);
+             } else if let Some(guest) = serve(guest) {
++                // A guest can park before its first read. The session index
++                // advances only after sending the reply for this fresh GET.
++                replied = guest.used > before;
+                 let Some(refused) = self.sit(guest) else { continue; };
+                 drop(refused);

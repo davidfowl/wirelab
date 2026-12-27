@@ -1,0 +1,8 @@
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -28,4 +28,5 @@
+     }
+     if path == "/sum" {
++        eprintln!("body {} {}", request.body.len(), request.body.capacity());
+         let mut sum = 0u32;
+         for &byte in &request.body {
