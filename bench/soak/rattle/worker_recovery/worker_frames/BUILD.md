@@ -5,7 +5,7 @@ access to the listener child, GNU objdump, strace, Python 3.12,
 the pinned Rattle compiler, Lean and TLC. Begin with a full checkout.
 The [source check](source.py) compares all Rattle inputs at 426c7185
 and the original [§657 staged build](../fixed_stage/BUILD.md).
-Its ordinary, staged, held and launcher hashes remain pinned.
+Its guarded, staged, held and launcher hashes remain pinned.
 
 Use the [§635](../worker_accept/CHECKS.md#reproduction) functions
 `stage` and `publish` for a clean native build. Start with a directory
@@ -94,3 +94,13 @@ complete orders and requires the archived partial rejection
 independently. For a clean reproduction the shell commands above
 write each complete order to one results folder. This does not
 require or predict another observer failure.
+
+Checks on 83fcb55e kept the incomplete pair and the seven misses
+among 16 complete starts. Replay exited 1 with identical output
+from raw paths and archived records. The 36 tests above plus the
+13 §678 tests passed. In 32a71a14 changing the staged miss count
+was rejected inside the strict two-arm check, hiding the original
+reason. Checking the single completed start first exposes the
+missing miss while preserving strict rejection of the incomplete
+pair. The unchanged §678 replay still reports nine misses in 24
+starts and all four losses of the final growth bound.
