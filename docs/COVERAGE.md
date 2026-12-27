@@ -13,6 +13,16 @@ and relevant semantics in [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110).
 This is a milestone inventory. A passing example is insufficient to close a
 whole RFC section. [Direct implementation coverage](../src/README.md) is tracked separately from comparison adapter results. The compatibility path uses rustc. Native results identify the Rattle build or verdict separately.
 
+## C17 server evidence
+
+| Boundary | What ran | What remains open |
+| --- | --- | --- |
+| Request framing and consumption | [256 Lean reports and 48 chunk prefixes](../src/c/README.md#reproduce-the-first-reader-checks), CBMC and Eva | The [reader proof](../src/c/README.md#what-the-proof-establishes) assumes a compiler and a caller contract. It does not establish socket timing. |
+| Server behavior | [374 server schedules, 48 request body and 3,486 handoff schedules](../conformance/README.md#run-the-c17-server) | [Busy slots and shutdown timing](READINESS.md#why-each-server-is-still-experimental) need independent observation. |
+| Regression and control coverage | [130 requests across 11 records](../src/c/README.md#current-evidence) and [30 distinct altered builds](../evidence/MUTATION.md#c17-quoted-commas-and-target-decisions) | The altered builds cover only part of the shared inventory. C has no client. |
+
+## Protocol requirements
+
 | Requirement | Evidence | Open acceptance criteria |
 |---|---|---|
 | 9112 §§3.2.2, 3.2.4 and 9110 §7.2 client proxy requests | [Explicit HTTP destination](../examples/client#sending-a-request-through-a-forward-proxy), [33 schedules per client](../conformance#choose-a-forward-proxy-destination), [Lean, native Rattle, CIL and TLC](../spec/TARGETS.md#why-does-a-trailing-slash-matter) | Prove validated inputs, byte emission and final request routing in each library. Qualify real forwarding intermediaries and proxy authentication. |
