@@ -292,7 +292,7 @@ We found the second one with a [TLA+ model](../tla/Watch.tla) before any test di
 1. One thread waits on an epoll set for every connection in the process. It reads, calls the handler and writes the reply itself.
 2. A second thread sleeps until a batch begins and looks again a millisecond later. If the first is still on the same batch, it takes the watch and gives the rest of the batch to the thread pool.
 3. If the first thread was asleep, a handler blocked. The pool then serves everything for 10 ms, and for up to a second if that keeps happening. A thread that was only late, because it computes or lost its processor, changes nothing.
-4. A batch goes to the pool after 200 µs, and from its second request on when requests cost more than 30 µs. Handing one over costs about that much.
+4. A batch goes to the pool after 200 µs, and from its second request on when requests cost more than 50 µs. Handing one over costs about 30.
 5. At most one thread per processor is left behind in blocked handlers. After that the watch serves nothing itself until one returns.
 
 | Rule | What would break it |
@@ -302,7 +302,7 @@ We found the second one with a [TLA+ model](../tla/Watch.tla) before any test di
 | A cancelled wait ends | A stop or a deadline ends a wait that no byte will ever end. If bytes came first, they win. |
 | A client that has ended its side is noticed | Its end can be reported with its last bytes. Later reads then always ask the kernel. |
 
-Run `dotnet Checks.dll watch` and `watch portable`, [the checks](../tests/library/csharp/WatchChecks.cs) for both ways to wait. [Ten altered builds](../evidence/check-csharp-watch.py) each fail one of them. A [TLA+ model](../tla/SocketWatch.tla) covers three connections, any of whose handlers may block for good. `python tla/check-socket-watch.py` also rejects four altered versions. It has no clock and no cancellation.
+Run `dotnet Checks.dll watch` and `watch portable`, [the checks](../tests/library/csharp/WatchChecks.cs) for both ways to wait. [Eleven altered builds](../evidence/check-csharp-watch.py) each fail one of them. A [TLA+ model](../tla/SocketWatch.tla) covers three connections, any of whose handlers may block for good. `python tla/check-socket-watch.py` also rejects four altered versions. It has no clock and no cancellation.
 
 **What it costs.** A handler that blocks delays the others by up to two milliseconds before the second thread steps in. An application whose handlers always block pays that about once a second, and is served by the thread pool the rest of the time, as before.
 
