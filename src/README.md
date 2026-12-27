@@ -19,16 +19,25 @@ benchmark starts a separate application built on each public library.
   [library project](csharp/Http11/Http11.csproj) excludes fixture code.
   Both programs use a [ServerApplication](csharp/ServerApplication.cs)
   to choose how to consume the request and produce a response.
-* **Blood** builds the [wire package](blood/package.blood) as a command
-  or imports it as a [dependency](../examples/blood/package.blood).
-  The fixture and library share [request parsing](blood/request.blood)
-  and [body decoding](blood/server.blood). The caller chooses the
-  destination for decoded bytes. They have separate session loops.
-* **Rattle** builds [two targets](rattle/BUILD.bazel). The fixture
-  application selects a response before a possible 100 Continue.
-  Its TCP adapter and the public library share [message readers](rattle/src/message.rs).
-  The public applications depend on `:http11`. They use its listener
-  and session loop, while `:wire` runs a separate blocking adapter.
+* **Blood** uses [serve_exchanges](blood/application.blood) in both
+  programs. The public listener supplies `ApplicationHead`. The
+  [fixture](blood/fixture.blood) supplies `FixtureHead` to evaluate its
+  route, preconditions and range. Both send ordinary requests through
+  the same body collector, handler dispatch and response writer.
+* **Rattle** compiles [ServerProtocol](rattle/src/lib.rs) into both
+  targets. The blocking fixture supplies a head callback to
+  `session_with`. The [ordinary handler](rattle/src/fixture.rs) receives
+  the same Request and returns the same Response type as Hello. Only
+  `:wire` includes the command line, routes and fixture adapter.
+
+These paths cover POST /echo and ordinary GET and HEAD /health. Each
+session decides when to grant Continue, consumes the body and charges
+the request against one connection lifetime. The fixture may finish a
+special exchange at the head callback. Conditional refusals can precede
+the upload. Range, status and authority demonstrations keep their exact
+response formats. The stream and trailer tests observe individual writes
+or trailer lines, and CONNECT and Upgrade transfer the reader. A completed
+special exchange uses one turn in the same session.
 
 The [paired check](../tests/library/separation.py) runs the same
 [48 schedules](../conformance/#can-the-client-wait-for-100-continue)
@@ -44,7 +53,15 @@ python -B -m tests.library.separation
 python -B -m tests.library.consumers
 ```
 
-A passing fixture exchange alone cannot establish public listener
+The [two-response control](../tests/library/README.md#does-the-fixture-use-the-public-session)
+changes a single lifetime decision in each shared loop. It checks whether
+both applications follow the change.
+
+The listeners still schedule work differently. Blood's four fixture workers
+keep a fixed exchange deadline. Rattle's blocking fixture uses eight
+workers and a ten-second write budget. Each holds a worker while a
+connection waits. The public listeners can park connections and resume
+work elsewhere. A passing fixture exchange alone cannot establish public listener
 behavior. Use the [public handler checks](../tests/library/), the
 [portable conformance kit](../conformance/) and the
 [store benchmark](../bench/history/) for application claims.

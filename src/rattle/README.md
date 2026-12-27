@@ -276,7 +276,7 @@ The [native clock contract](clock/src/lib.rt) proves the remaining-time calculat
 
 ## Connection ownership
 
-The library and the protocol fixture share [worker startup and phase readers](src/phase.rs). The [library listener](src/room.rs) manages idle connections separately. Each worker owns one socket, reuses the request-line buffer and finishes one request before dispatching the next. Other workers can call the same handler concurrently. Both listeners start accepting only after all worker launches succeed. In the library, the caller is not a worker. It closes connections that have been quiet for too long and, in graceful mode, watches the shutdown. Launch failure unlocks the gate with readiness false and joins every earlier child before returning the launch error. The startup lock stays off the request path. [Startup evidence](../../spec/SHUTDOWN.md#when-is-a-listener-ready) distinguishes worker completion from Linux task retirement. The `worker_startup_is_atomic` test in [phase.rs](src/phase.rs) injects a launch error in the compatibility build. From the repository root, `python evidence/check-rattle-startup.py` also checks that the test fails if readiness starts true. A connection that sends nothing gives its worker back within 100 ms and [waits without one](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), and so does one that sends [part of a request](../../spec/CONNECTIONS.md#what-if-the-request-itself-is-slow) or [reads its reply slowly](../../spec/CONNECTIONS.md#what-if-the-client-reads-slowly). At `max_connections` one worker holds one new client and the rest wait in the kernel queue. The caller closes the connection that has waited longest for its next request, once that is 100 ms or more, and the client takes its place. A request that has begun keeps its connection. A graceful listener uses a second descriptor per connection so a stop can end a blocked read. See [a full listener](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot). [Independent progress tests](../../spec/CONNECTIONS.md) exercise that boundary.
+The library and the protocol fixture share [worker startup and phase readers](src/phase.rs) and the [connection session](src/lib.rs). The [library listener](src/room.rs) manages idle connections separately. Each worker owns one socket, reuses the request-line buffer and finishes one request before dispatching the next. Other workers can call the same handler concurrently. Both listeners start accepting only after all worker launches succeed. In the library, the caller is not a worker. It closes connections that have been quiet for too long and, in graceful mode, watches the shutdown. Launch failure unlocks the gate with readiness false and joins every earlier child before returning the launch error. The startup lock stays off the request path. [Startup evidence](../../spec/SHUTDOWN.md#when-is-a-listener-ready) distinguishes worker completion from Linux task retirement. The `worker_startup_is_atomic` test in [phase.rs](src/phase.rs) injects a launch error in the compatibility build. From the repository root, `python evidence/check-rattle-startup.py` also checks that the test fails if readiness starts true. On the public listener, a connection that sends nothing gives its worker back within 100 ms and [waits without one](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), and so does one that sends [part of a request](../../spec/CONNECTIONS.md#what-if-the-request-itself-is-slow) or [reads its reply slowly](../../spec/CONNECTIONS.md#what-if-the-client-reads-slowly). At `max_connections` one worker holds one new client and the rest wait in the kernel queue. The caller closes the connection that has waited longest for its next request, once that is 100 ms or more, and the client takes its place. A request that has begun keeps its connection. A graceful listener uses a second descriptor per connection so a stop can end a blocked read. See [a full listener](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot). [Independent progress tests](../../spec/CONNECTIONS.md) exercise that boundary.
 
 | Library option | Default | Scope |
 | --- | ---: | --- |
@@ -387,6 +387,27 @@ let outcome = std::thread::scope(|scope| {
 
 Use the signal thread shown above, or follow the [process adapter](checks/activation.rs). Both `serve` and `serve_streaming` use the same startup barrier and stop gate. The constructor validates the options and rejects a blocking handle. The caller must supply a listening TCP socket and keep it nonblocking. The kernel shares status flags across duplicates. The adapter assumes the supervisor passed a valid descriptor with unique ownership in the child.
 
+To let established peers finish a head while a replacement starts, construct
+the server with a second interval. Use the same serving loop as above.
+
+```rust
+let server = GracefulServer::with_preparation(
+    host.try_clone()?, options, grace, preparation,
+)?;
+let stop = server.shutdown_handle();
+// In the supervisor thread when switching generations
+if stop.prepare()? {
+    allow_replacement_to_accept();
+}
+```
+
+The call returns true when this generation has given up the queue.
+It can still be publishing sockets it accepted earlier. The window can
+end immediately if empty. Use `stop.stop()?` to cut it short or
+`stop.wait_stopping()` to observe actual shutdown. Repeating preparation
+does not restart its clock. With no window configured, preparation requests
+ordinary stop and returns false. [See both original sockets in the tests](../../tests/server/shutdown/handover/rattle/).
+
 Free workers wait for an event outside the admission lock. An accept checks stop again under it. Stop wakes them all, so there is no polling interval to wait for. The server joins every worker. An empty acceptor has no connection to drain. The grace interval covers occupied slots, including teardown, and does not limit total join latency.
 
 After stop, a replacement can accept the clients still in the kernel queue. The old process retains responsibility for sockets it already accepted. A successful handshake alone says nothing about whether a reply will arrive. See the [handover schedule and proof boundaries](../../spec/ACTIVATION.md).
@@ -397,7 +418,8 @@ The [native build](BUILD.bazel) compiles Rattle’s Rust dialect with the `contr
 
 - [main.rs](src/main.rs) selects a client command or starts the [fixture server](src/fixture_server.rs) on `127.0.0.1:18092`. The calling thread and seven additional workers each accept and serve one socket at a time.
 - [fixture.rs](src/fixture.rs) selects the resource, evaluates preconditions and ranges, and chooses a response plan before the server sends 100 Continue. A final refusal at this point closes the connection because the request body remains unread.
-- [fixture_server.rs](src/fixture_server.rs) applies the plan. It can stream an upload, buffer an echo or drain unused content before replying and checking for the next request. The public library has a separate [session](src/lib.rs) and [connection scheduler](src/room.rs).
+- [fixture_server.rs](src/fixture_server.rs) supplies a head callback to the [shared session](src/lib.rs). Ordinary echo and health use its body collector and response writer. The callback handles special wire formats and switches. The fixture keeps a blocking worker for the connection. Public applications use the [connection scheduler](src/room.rs).
+- The native fixture compiles the library source as a module. Its [poll proof](fixture/proofs/Lib.antt) names that module under `wire`. The [library proof](proofs/Lib.antt) names it under `http11`. The verdicts are separate.
 - [message.rs](src/message.rs) parses message heads and bodies. [client.rs](src/client.rs) handles requests, uploads and pipelined responses.
 - [handoff.rs](src/handoff.rs) handles CONNECT and Upgrade.
 

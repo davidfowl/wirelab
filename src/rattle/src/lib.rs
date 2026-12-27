@@ -1,58 +1,58 @@
 //! HTTP/1.1 API with buffered and streaming requests and responses. Routing by endpoint is optional.
-mod capability;
-mod endpoints;
+pub(crate) mod capability;
+pub(crate) mod endpoints;
 pub use endpoints::{BorrowedRequest, EndpointBody, Endpoints};
 use endpoints::{Capture, Matched};
-mod connection;
-mod async_pool;
+pub(crate) mod connection;
+pub(crate) mod async_pool;
 pub use async_pool::{AsyncClientPool, ClientExchange, ClientReply};
-mod client_pool;
+pub(crate) mod client_pool;
 pub use client_pool::{ClientPool, ClientPoolError, ClientPoolOptions};
-mod duplex;
-mod request_body;
+pub(crate) mod duplex;
+pub(crate) mod request_body;
 pub use request_body::RequestBody;
-mod source;
+pub(crate) mod source;
 pub use source::ClientUpload;
-mod client_handoff;
+pub(crate) mod client_handoff;
 pub use client_handoff::{ClientHandoff, HandoffWriter};
 pub use connection::{ClientConnection, ClientDownload, ClientOptions, ClientRequest, ClientTransport};
 pub use phase::TimedRead;
-mod codings;
-mod date;
-mod expectations;
-mod extension_table;
-mod extensions;
-mod guard;
-mod invitation_table;
-mod literal_table;
-mod message;
+pub(crate) mod codings;
+pub(crate) mod date;
+pub(crate) mod expectations;
+pub(crate) mod extension_table;
+pub(crate) mod extensions;
+pub(crate) mod guard;
+pub(crate) mod invitation_table;
+pub(crate) mod literal_table;
+pub(crate) mod message;
 pub use message::HeaderSelection;
-mod outcomes;
+pub(crate) mod outcomes;
 pub use outcomes::{ExchangeObserver, ExchangeOutcome, ServerMetrics};
-mod phase;
-mod room;
-mod shutdown;
-mod server_handoff;
+pub(crate) mod phase;
+pub(crate) mod room;
+pub(crate) mod shutdown;
+pub(crate) mod server_handoff;
 pub use server_handoff::{ServerHandoff, ServerTransport};
 pub use shutdown::{GracefulServer, ShutdownHandle, ShutdownResult};
 use phase::{Phase, MAX_REQUESTS};
 use request_body::Cursor;
 use room::{Intake, Room, Rules};
-mod policy;
-mod target;
+pub(crate) mod policy;
+pub(crate) mod target;
 #[cfg(feature = "contracts")]
-use upgrade as upgrade_table;
+pub(crate) use upgrade as upgrade_table;
 #[cfg(not(feature = "contracts"))]
-mod upgrade_table;
-mod version_table;
+pub(crate) mod upgrade_table;
+pub(crate) mod version_table;
 #[cfg(feature = "contracts")]
-use chain as coding_table;
+pub(crate) use chain as coding_table;
 #[cfg(not(feature = "contracts"))]
-mod coding_table;
+pub(crate) mod coding_table;
 #[cfg(feature = "contracts")]
-use lines as line_table;
+pub(crate) use lines as line_table;
 #[cfg(not(feature = "contracts"))]
-mod line_table;
+pub(crate) mod line_table;
 
 use std::io::{self, BufReader, IoSlice, Write};
 use std::net::{TcpListener, TcpStream};
@@ -61,7 +61,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
-mod outbound {
+pub(crate) mod outbound {
     pub fn target_form(proxy: bool, star: bool, options: bool) -> u8 {
         if star && !options { 0 } else if !proxy { 1 } else if star { 3 } else { 2 }
     }
@@ -154,7 +154,7 @@ mod outbound {
 }
 
 #[cfg(not(feature = "contracts"))]
-mod declaration {
+pub(crate) mod declaration {
     pub fn append(dst: &mut Vec<u8>, name: &[u8]) {
         if !dst.is_empty() { dst.extend_from_slice(b", "); }
         dst.extend_from_slice(name);
@@ -263,7 +263,7 @@ type AfterHints = Box<dyn FnOnce() -> Response + Send>;
 
 // RFC 9112 §§8, 9.5. Partial writes and Interrupted retries spend the
 // same budget. Even a late success on the final byte must preclude reuse.
-struct Output<'a> {
+pub(crate) struct Output<'a> {
     socket: &'a mut dyn ServerTransport,
     budget: phase::Budget,
 }
@@ -1010,7 +1010,7 @@ impl Server {
     // The calling thread is the keeper of the room (room.rs).
     fn listen(&self, serve: &(impl Fn(Visit<'_>) -> (Option<()>, Option<room::Link>) + Sync)) -> io::Result<()> {
         self.listener.set_nonblocking(true)?;
-        let room = Room::new(self.rules())?;
+        let room = Room::new(self.rules(), false)?;
         let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
             &|| Some(self.listener.accept()),
             &|mut guest| {
@@ -1078,7 +1078,22 @@ struct Visit<'a> {
     slot: Option<&'a room::Slot<'a>>,
 }
 
+pub(crate) enum Dispatch<P> {
+    Read(P),
+    Answered,
+    Finished,
+}
+
 impl ServerProtocol {
+    // A blocking host can choose an application from the head, before a
+    // client waiting for 100 Continue sends its first body byte (#323).
+    pub(crate) fn serve_planned<T: ServerTransport, P>(&self, reader: &mut BufReader<T>,
+        prepare: impl FnMut(&mut BufReader<T>, &message::Head, bool) -> Option<Dispatch<P>>,
+        mut handle: impl FnMut(P, Request) -> Option<Response>) -> Option<()> {
+        self.session_with(reader, true, Capture::Full, prepare,
+            &mut |plan, request, _, _, _| handle(plan, request), None, None)
+    }
+
     pub fn new(options: ServerOptions) -> io::Result<Self> {
         options.validate()?;
         let private_available = AtomicUsize::new(options.max_buffered_body_bytes);
@@ -1168,6 +1183,18 @@ impl ServerProtocol {
     fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
                capture: Capture<'_>,
                handler: &mut impl FnMut(Request, &mut RequestBody<'_, T>, Matched<'_>, &message::Slot) -> Option<Response>,
+               worker: Option<&shutdown::Worker<'_>>, idle: Option<room::Idle<'_, T>>) -> Option<()> {
+        self.session_with(reader, buffer, capture, |_, _, _| Some(Dispatch::Read(())),
+            &mut |(), request, body, matched, field| handler(request, body, matched, field), worker, idle)
+    }
+
+    // The host may answer from the validated head before granting Continue.
+    // Read carries its decision into the ordinary buffered or streaming handler.
+    // Only a host that owns the connection may finish an exchange itself.
+    fn session_with<T: ServerTransport, P>(&self, reader: &mut BufReader<T>, buffer: bool,
+               capture: Capture<'_>,
+               mut prepare: impl FnMut(&mut BufReader<T>, &message::Head, bool) -> Option<Dispatch<P>>,
+               handler: &mut impl FnMut(P, Request, &mut RequestBody<'_, T>, Matched<'_>, &message::Slot) -> Option<Response>,
                worker: Option<&shutdown::Worker<'_>>, idle: Option<room::Idle<'_, T>>) -> Option<()> {
         let supported = self.options.upgrade_protocol.as_deref().and_then(|s| message::protocol(s.as_bytes()));
         let mut line = Vec::new();
@@ -1273,6 +1300,12 @@ impl ServerProtocol {
             if h.misdirected {
                 return self.reject(reader.get_mut(), "421 Misdirected Request");
             }
+            let plan = match prepare(reader, &h, close)? {
+                Dispatch::Read(plan) => plan,
+                Dispatch::Finished => return Some(()),
+                Dispatch::Answered if close => break,
+                Dispatch::Answered => continue,
+            };
             // An unmatched upload has no consumer. Do not grant Continue or
             // keep a connection with an unread message body.
             if matched.not_found() && (h.mode == policy::Mode::Chunks || h.size > 0) {
@@ -1366,7 +1399,7 @@ impl ServerProtocol {
             // RFC 9112 §9.3.2. Dispatch is sequential even when a successor
             // is already buffered (spec/PIPELINING.md).
             exchange.outcome = ExchangeOutcome::ApplicationFailed;
-            let response = handler(Request {
+            let response = handler(plan, Request {
                 method: h.method, target: h.target, authority: h.authority,
                 headers: h.fields, body, trailers,
                 upgrade_protocol: if eligible && !tunnel { self.options.upgrade_protocol.clone() } else { None },

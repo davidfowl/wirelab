@@ -133,6 +133,34 @@ dotnet run --project tests/library/csharp -c Release -- client
 
 Build the [standalone programs](../../README.md#explore-the-protocol-fixtures) and the examples above. Run `python -m tests.library.separation` with the native Rattle example. This checks for known route, address and client markers in the consumer artifacts and requires positive matches in each standalone build. It runs each fixture and app with the [same 48 pipelines](../../conformance/#can-the-client-wait-for-100-continue), then verifies that the handler still receives all eight paths, including `/handoff` with a complete Upgrade offer. A binary string scan cannot establish the absence of arbitrary code.
 
+### Does the fixture use the public session?
+
+The original implementations already passed the paired pipelines. Two
+loops can agree on every example. [The control](session_control.py)
+changes only the decision to close after a request inside the shared
+session, leaving the configured limit untouched. Both programs must now
+stop after the second response. Run from the repository root with the
+pinned toolchains. Each altered build goes into a disposable directory.
+
+```sh
+python -B -m tests.library.session_control blood standard --pair src/blood/wire examples/blood/hello
+python -B -m tests.library.session_control rattle standard --pair src/rattle/bazel-bin/wire src/rattle/bazel-bin/hello
+python -B -m tests.library.session_control blood altered --build
+python -B -m tests.library.session_control rattle altered --build
+```
+
+The client waits for 100 Continue before sending a fixed or chunked
+binary echo. It pipelines GET /health and one more POST /echo. The first
+two requests leave the connection open. In the ordinary build the third
+reply closes it. In the altered build the second must announce close and
+reach EOF without a third reply. The fixture still returns 200 for health
+and Hello still returns 404. Replacing either altered program with an
+ordinary one should fail the close check.
+
+This tests one decision in the two [session paths](../../src/#how-much-code-does-a-fixture-test-exercise).
+It cannot certify all dispatch paths or transfer evidence about the
+blocking fixture's worker occupancy to a different listener.
+
 ## Independent connections
 
 After building the three hello examples above, build the stores and run the [listener checks](isolation.py).
