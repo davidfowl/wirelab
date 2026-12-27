@@ -21,7 +21,7 @@ priv fn retirement_budget(table: view Table, now: u64, quiet: u64) -> u64 {
 """
 
 
-def patch(source):
+def patch(source, *, wide=False):
     change = probe.change
     source = policy(source, "bounded")
     source = change(source, "if full && now >= state.crowd { make_room(listener, mut state, now) }",
@@ -70,21 +70,25 @@ def patch(source):
 // Bytes""")
     [signature] = [s for s in source.splitlines() if s.startswith("priv fn accept_clients(")]
     one = signature.replace("accept_clients(", "accept_some(").replace("state: Watch)", "state: Watch, limit: u64)")
+    budget = change(BUDGET, "share > 32 { 32 }", "share > 64 { 64 }") if wide else BUDGET
     return change(source, "    for _ in 0..ACCEPT_BATCH {",
                   "    accept_some(listener, options, mut state, ACCEPT_BATCH)\n}\n\n" + one +
-                  "\n    for _ in 0..limit {") + BUDGET
+                  "\n    for _ in 0..limit {") + budget
 
 
-def build(work):
-    dest = work / "refill"
+def build(work, wide):
+    name = "wide" if wide else "refill"
+    dest = work / name
     probe.prepare(dest, ROOT)
     path = dest / "src/blood/room.blood"
-    path.write_text(patch(path.read_text()))
+    path.write_text(patch(path.read_text(), wide=wide))
     binary = probe.compile_example(dest)
-    print("refill", sha256(binary.read_bytes()).hexdigest(), flush=True)
+    print(name, sha256(binary.read_bytes()).hexdigest(), flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
-    build(parser.parse_args().work)
+    parser.add_argument("--wide", action="store_true")
+    args = parser.parse_args()
+    build(args.work, args.wide)

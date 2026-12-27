@@ -5,10 +5,10 @@ namespace Batch
 -- Count ordinary eligible peers once, before the 600 ms veto. Newly
 -- accepted peers do not join this cohort. There are enough candidates
 -- for the full budget only if later checks keep succeeding.
-def cap (eligible : Nat) :=
-  if eligible = 0 then 0 else min 32 (max 1 (eligible / 8))
+def cap (limit eligible : Nat) :=
+  if eligible = 0 then 0 else min limit (max 1 (eligible / 8))
 
-theorem capacity (e : Nat) : cap e ≤ e ∧ cap e ≤ 32 := by
+theorem capacity (limit e : Nat) : cap limit e ≤ e ∧ cap limit e ≤ limit := by
   unfold cap
   split <;> omega
 
@@ -30,7 +30,7 @@ theorem bound (t : Turn greedy full r q n) :
     n ≤ min r (if full then q else q - 1) := by
   induction t <;> simp_all <;> omega
 
-theorem fromFull (t : Turn greedy true (cap e) q n) : n ≤ min (cap e) q :=
+theorem fromFull (t : Turn greedy true (cap limit e) q n) : n ≤ min (cap limit e) q :=
   bound t
 
 theorem exactCount (t : Turn true full r q n) :
@@ -53,19 +53,19 @@ theorem replay (r q n : Nat) : Turn true true r q n ↔ n = min r q := by
         rw [step]
         exact .close (.accept (ih q))
 
-def check : List Nat → IO Unit
+def check (limit : Nat) : List Nat → IO Unit
   | [] => pure ()
   | e :: q :: n :: rest => do
-    let expected := min (cap e) q
+    let expected := min (cap limit e) q
     unless n = expected do
       throw (IO.userError s!"eligible {e}, waiting {q}, closed {n}, expected {expected}")
-    IO.println s!"{cap e} {expected}"
-    check rest
+    IO.println s!"{cap limit e} {expected}"
+    check limit rest
   | _ => throw (IO.userError "expected triples of eligible waiting closed")
 
 end Batch
 
 def main (args : List String) : IO Unit := do
   let some counts := args.mapM String.toNat? | throw (IO.userError "expected natural numbers")
-  if counts.isEmpty then throw (IO.userError "expected eligible waiting closed")
-  Batch.check counts
+  let limit :: e :: q :: n :: rest := counts | throw (IO.userError "expected limit eligible waiting closed")
+  Batch.check limit (e :: q :: n :: rest)

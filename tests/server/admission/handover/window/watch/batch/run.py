@@ -23,10 +23,18 @@ CASES = ((8, 1), (16, 1), (16, 2), (16, 3), (128, 1), (512, 0),
 WINDOW = 1_000_000_000
 
 
-def schedule():
+# Repeat the 512-slot boundary cases, varying only the per-turn ceiling
+# between the two refill builds. Keep the original listener as a control.
+WIDE = ("current", "refill", "wide")
+
+
+def schedule(wide=False):
+    policies = WIDE if wide else POLICIES
     for block in (0, 1):
         for slots, waiting in CASES:
-            for policy in POLICIES if block == 0 else POLICIES[::-1]:
+            if wide and slots != 512:
+                continue
+            for policy in policies if block == 0 else policies[::-1]:
                 yield block, slots, waiting, policy
 
 
@@ -106,10 +114,10 @@ def trial(binary, slots, waiting):
                     peak_kib=memory(pid, "status", "VmHWM"))
 
 
-def main(work):
+def main(work, wide):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "pin to CPUs 0,1 and enable assertions")
     failed = False
-    for block, slots, waiting, policy in schedule():
+    for block, slots, waiting, policy in schedule(wide):
         binary = work / policy / "examples/blood/probe"
         data = trial(binary, slots, waiting)
         print(json.dumps(dict(block=block, slots=slots, waiting=waiting, policy=policy,
@@ -123,4 +131,6 @@ def main(work):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
-    sys.exit(main(parser.parse_args().work.resolve()))
+    parser.add_argument("--wide", action="store_true")
+    args = parser.parse_args()
+    sys.exit(main(args.work.resolve(), args.wide))
