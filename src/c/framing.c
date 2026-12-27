@@ -1,37 +1,5 @@
 #include "framing.h"
-
-static bool ows(uint8_t b)
-{
-    return b == ' ' || b == '\t';
-}
-
-/* The span is produced by wl_field_line and lies in the section. */
-static struct wl_cursor view(const struct wl_section *s, struct wl_span span)
-{
-    return (struct wl_cursor){s->bytes, span.start + span.len, span.start};
-}
-
-static bool matches(struct wl_cursor c, const char *lower)
-{
-    uint8_t b;
-    while (wl_take(&c, &b)) {
-        if (b >= 'A' && b <= 'Z') b += 'a' - 'A';
-        if (!*lower || b != (uint8_t)*lower++) return false;
-    }
-    return *lower == 0;
-}
-
-static struct wl_cursor trim(struct wl_cursor c)
-{
-    size_t begin = c.n, end = c.n;
-    uint8_t b;
-    while (wl_take(&c, &b)) {
-        if (ows(b)) continue;
-        if (begin == c.n) begin = c.pos - 1;
-        end = c.pos;
-    }
-    return (struct wl_cursor){c.data, end, begin};
-}
+#include "field.h"
 
 static bool length_value(struct wl_cursor c, size_t *value)
 {
@@ -60,9 +28,9 @@ static unsigned codings(struct wl_cursor c, bool *unsupported)
             }
         }
         bool more = item.n < c.n;
-        item = trim(item);
+        item = wl_trim(item);
         if (item.pos == item.n) return 3;
-        bool chunked = matches(item, "chunked");
+        bool chunked = wl_matches(item, "chunked");
         while (wl_take(&item, &b)) if (!wl_token(b)) return 3;
         if (!chunked) *unsupported = true;
         state = wl_coding_table[2 * state + chunked];
@@ -82,17 +50,17 @@ unsigned wl_framing(const struct wl_section *s, struct wl_plan *plan)
     for (size_t i = 1; i < s->count; i++) {
         struct wl_field field;
         if (!wl_field_line(s, i, &field)) return 400;
-        struct wl_cursor name = view(s, field.name);
-        if (matches(name, "host")) {
-            struct wl_cursor host = trim(view(s, field.value));
+        struct wl_cursor name = wl_view(s, field.name);
+        if (wl_matches(name, "host")) {
+            struct wl_cursor host = wl_trim(wl_view(s, field.value));
             if (plan->host.len || host.pos == host.n) return 400;
             plan->host = (struct wl_span){host.pos, host.n - host.pos};
-        } else if (matches(name, "content-length")) {
-            struct wl_cursor value = trim(view(s, field.value));
+        } else if (wl_matches(name, "content-length")) {
+            struct wl_cursor value = wl_trim(wl_view(s, field.value));
             length = !length && length_value(value, &plan->length) ? 1 : 2;
-        } else if (matches(name, "transfer-encoding")) {
+        } else if (wl_matches(name, "transfer-encoding")) {
             if (transfer || plan->request.legacy) return 400;
-            transfer = codings(view(s, field.value), &unsupported);
+            transfer = codings(wl_view(s, field.value), &unsupported);
         }
     }
     if (!plan->request.legacy && !plan->host.len) return 400;

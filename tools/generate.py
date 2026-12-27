@@ -214,9 +214,9 @@ def c_table(name, data, width):
             "\n" + "\n".join(rows) + "\n};\n")
 
 
-def emitted(module, count, allowed):
+def emitted(module, count, allowed, prefix="Emit"):
     data = json.loads(subprocess.check_output(
-        ["lean", f"Emit{module}.lean"], cwd="lean", env=env, text=True))
+        ["lean", f"{prefix}{module}.lean"], cwd="lean", env=env, text=True))
     if len(data) != count or any(type(v) != int or v not in allowed for v in data):
         raise ValueError(f"unexpected {module} table")
     return data
@@ -232,5 +232,6 @@ Path("src/c/policy.h").write_text(
     c_table("capability_table", cap, 2) +
     c_table("invitation_table", cells, 2) +
     c_table("line_table", emitted("Line", 512, range(4)), 32) +
+    c_table("literal_table", emitted("Literal", 768, range(1, 6), "Print"), 32) +
     c_table("version_table", emitted("Version", 100, {0, 400, 505}), 10) +
     "#endif\n")

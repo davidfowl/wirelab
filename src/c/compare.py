@@ -1,4 +1,5 @@
 """Generate reproducible requests in the overlap with lean/Frame.lean."""
+import ast
 import random
 import subprocess
 import sys
@@ -21,6 +22,13 @@ def cases():
 
 def main():
     work = Path(sys.argv[1])
+    result = (work / "chunk-report").read_text()
+    wire, rows = ast.literal_eval(result.replace("true", "True").replace("false", "False"))
+    if not wire or len(rows) != len(wire) + 1 or not rows[-1][1]:
+        raise ValueError("incomplete Lean chunk stream report")
+    (work / "chunk-wire").write_bytes(bytes(wire))
+    (work / "chunk-expected").write_text(
+        "".join(f"{int(done)} {bytes(data).hex()}\n" for data, done in rows))
     with (work / "cases").open("wb") as data, (work / "expected").open("wb") as expected:
         for wire in cases():
             data.write(b"%d\n" % len(wire) + wire)

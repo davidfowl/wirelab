@@ -75,7 +75,7 @@ used Lean 4.19.0, GCC 14.2 and CBMC 6.11.0 on Linux x86-64.
 python3 tools/generate.py
 git diff --exit-code -- src/c/policy.h
 src/c/check.sh
-cbmc src/c/prove_scan.c --unsigned-overflow-check --slice-formula --arrays-uf-always
+src/c/prove.sh
 ```
 
 The scanner saves complete lines as offsets in a fixed 65,536-byte section.
@@ -88,10 +88,25 @@ The first trial matched 256 deterministic [Frame](../../lean/Frame.lean)
 reports in each of four builds. Seed 333 covers GET and POST, simple paths,
 localhost or missing Host, truncation, binary bodies and pipelined suffixes.
 The comparison uses only the overlap with Frame. Its 8 KiB head and 1 MiB
-body caps differ from the server limits. The test driver consumes the fixed
-body from the framing plan. This does not check a connection implementation.
+body caps differ from the server limits. The original driver counted fixed
+bytes itself. It now feeds the production body reader, so a consumption
+error in that code affects the comparison. No connection is involved.
 The C tests separately cover all 100 version pairs, all octets before and
 after CR, split reads, framing field combinations and section limits.
+
+[ChunkStream](../../lean/ChunkStream.lean) supplies another 48 observations.
+At each prefix of its binary example, compare the delivered bytes and the
+completion flag. The final CRLF must arrive before completion. The example
+has no trailer fields. Independent C tests check trailer ordering, trimming,
+forbidden names, early EOF, pipelined bytes and framing costs one byte
+below, at and above 1 MiB. Each payload span borrows at most 8 KiB from the
+current input. Callers must finish using the span before refilling the buffer.
+
+Target checks include [authority cases](../../tests/framing/authority.py)
+and percent escapes. A valid Host is still required for HTTP/1.1 when the
+absolute URI supplies a different authority. The IPvFuture table comes from
+[Literal](../../lean/Literal.lean). IPv6 uses libc's inet_pton. These are
+reader tests. The socket suite still needs the C listener.
 
 ### What the proof establishes
 
@@ -104,6 +119,16 @@ its end in an array of 65,536 bytes with a logical length no larger than
 the array. It advances exactly once on a successful read and stays put on
 exhaustion. The trial passed 213 properties. Using symbolic arrays avoids
 expanding a 64 KiB array into individual bytes for the solver.
+
+[The body harness](prove_body.c) checks the size and delimiter transitions
+and the span arithmetic of the payload step. It assumes the cursor is
+nonempty for the payload step, the remaining bytes fit the decoded budget
+and the framing counters are within their phase bounds. It checks the
+returned block against the available input, remaining bytes and block limit.
+It also checks the 16 MiB decoded and 1 MiB metadata budgets. With
+`--drop-unused-functions`, 194 properties passed. The original CBMC run
+listed 487 including functions unreachable from this harness. Use the
+named assertions to judge coverage, as the totals include pointer checks.
 
 The argument assumes a live, readable input allocation, distinct writable
 scanner state, exclusive access, valid C boolean values, and a compiler

@@ -1,6 +1,6 @@
 /* Shared subset of lean/Frame.lean. Read length-prefixed test cases from
  * stdin so one instrumented process exercises the entire corpus. */
-#include "framing.h"
+#include "body.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -52,14 +52,15 @@ static void report(struct wl_cursor c)
         return;
     }
     assert(plan.mode == WL_FIXED || plan.mode == WL_EMPTY);
-    uint8_t b;
-    for (size_t i = 0; i < plan.length; i++) {
-        if (!wl_take(&c, &b)) {
-            printf("incomplete %zu\n", c.pos);
-            return;
-        }
-    }
-    printf("done %zu\n", c.pos);
+    struct wl_body body;
+    struct wl_span payload;
+    wl_body_begin(&body, &plan);
+    enum wl_event event;
+    do {
+        event = wl_body_read(&body, &c, false, &payload);
+    } while (event == WL_PAYLOAD);
+    assert(event == WL_END || event == WL_INPUT);
+    printf("%s %zu\n", event == WL_END ? "done" : "incomplete", c.pos);
 }
 
 int main(void)
