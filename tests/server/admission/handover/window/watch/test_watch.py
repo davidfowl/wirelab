@@ -1,8 +1,15 @@
+from hashlib import sha256
+from pathlib import Path
 import unittest
 
 from . import replay
+from .batch.build import patch
+from .boundary import function
 from .build import ROOT, policy
 from .run import passed
+
+
+ORIGINAL = Path(__file__).parent / "batch/qualification/room.original"
 
 
 class WatchTests(unittest.TestCase):
@@ -55,11 +62,32 @@ class WatchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Lean disagrees"):
             replay.check_decisions([(triple, 1)])
 
+    def baseline(self):
+        if not ORIGINAL.exists():
+            return (ROOT / "src/blood/room.blood").read_text()
+        # Only the disposable qualification build writes this file.
+        data = ORIGINAL.read_bytes()
+        self.assertEqual(sha256(data).hexdigest(),
+                         "8b13a6cc7569903dbf67497d9baa1fc0653cb92a91176e356a96b9242e9c01cf")
+        return data.decode()
+
     def test_patch_leaves_final_poll_alone(self):
-        source = (ROOT / "src/blood/room.blood").read_text()
+        source = self.baseline()
         self.assertEqual(source, policy(source, "current"))
         for name in ("bounded", "long"):
             candidate = policy(source, name)
             self.assertEqual(source.split("priv fn give_up(")[1].split("priv fn longest(")[0],
                              candidate.split("priv fn give_up(")[1].split("priv fn longest(")[0])
             self.assertEqual(2, candidate.count("longest(table, now, quiet, moved)"))
+
+    def test_refill_keeps_final_poll(self):
+        source = self.baseline()
+        refill = patch(source, wide=True)
+        live = (ROOT / "src/blood/room.blood").read_text()
+        if ORIGINAL.exists():
+            self.assertEqual(live, refill)
+        poll = function(source, "give_up")
+        self.assertEqual(sha256(poll.encode()).hexdigest(),
+                         "862f10c7f0e25493d5ccf0e4e9dc82593d0f0fc520bab5c52cad00ae55319f65")
+        self.assertEqual(poll, function(refill, "give_up"))
+        self.assertEqual(2, refill.count("longest(table, now, quiet, moved)"))

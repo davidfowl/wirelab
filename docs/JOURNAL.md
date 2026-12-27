@@ -6413,3 +6413,84 @@ from about 99 to 78 MiB PSS. Total CPU per GET rose 2.7%, with a
 from 36 and 44 ms in the two stock launches to 71 ms. Keep the
 [CPU](https://github.com/davidfowl/wirelab/issues/295) and
 [memory](https://github.com/davidfowl/wirelab/issues/296) targets open.
+
+## 534 · One receive per warm GET
+
+[Tracing the C# watcher](../bench/deployment/heap/sustained/receive/)
+counted two receives for each small GET. A disposable build read
+directly after the report and cut that to one in both mirrored trials.
+TLC caught a dropped report and a lease held while asleep.
+
+The one-call build cost 1.1% more CPU overall on the store. It beat the
+paired control mean with four senders and 64 KiB replies, but the same
+binary launched twice gave widely different times. Keep the current
+reader and repeat on a quieter machine before changing the library.
+
+## 535 · Which byte earns the large allocation?
+
+The [compact Rattle collector](../bench/soak/rattle/worker_recovery/compact/)
+waited for actual input and skipped intermediate heap sizes when
+the request gave a length. Sending byte 8,193 of a declared 4 MiB
+body increased the process’s virtual size by 4,608 KiB and resident
+size by 20 KiB. All four fixed turnover starts met the memory limits.
+Median final quiet RSS fell from 5,278 to 1,682 KiB against the
+previous refund build, while CPU per reply and GET p99 rose.
+
+With chunked input the large jump came at byte 258,049. Two of four
+turnover starts missed recovery. One also exceeded the peak allowance
+by 1,820 KiB. Both builds passed every launch with six uploads paused.
+Across both schedules 11,664 checked replies produced zero
+traffic errors. The samples cannot identify any particular allocation
+still held after a burst. Keep [#257](https://github.com/davidfowl/wirelab/issues/257)
+open and the change experimental.
+
+## 536 · How much does nginx gain from sendfile?
+
+The [64 KiB store comparison](../bench/scale/copy_path/) changed
+only the sendfile setting between nginx launches. Disabling it
+raised CPU clearly in four of five rounds on each of two series.
+The separate call counts showed file reads and vector writes in
+place of sendfile. The C# store used sendmsg.
+
+With the latest reader at 51223297, nginx without sendfile still
+used clearly less CPU than both C# controls in three of five rounds.
+The other two were inconclusive. There were about 20 replacement
+connections for nginx and 200 for C# per 20,000 GETs. These short
+runs include compilation and cannot settle the warmed CPU target
+in [#295](https://github.com/davidfowl/wirelab/issues/295).
+
+## 537 · Eight workers, 512 places
+
+The public isolation checks set the Blood connection limit to eight so
+that one upload can hold each worker. The [refill trial](../tests/server/admission/handover/window/watch/batch/qualification/)
+also ran the example without that override. With one place free all 511
+original connections answered again in each of three trials. Set the
+limit to 513 and the same check passed. Filling 512 places then caught
+the change. No client needed to leave.
+
+All 374 portable server schedules passed. The trial also preserved 511
+partial heads while the one idle client made room. The ordinary
+eight-place checks and all twelve altered handover and idle checks
+gave their expected results. Running the old changes directly against
+the refill watcher exposed two stale control targets and a check that
+tried to apply the same wait policy twice. The disposable build now
+checks the original and generated watchers separately. Coordinate the
+live integration with #270 and #291 before closing [#303](https://github.com/davidfowl/wirelab/issues/303).
+
+## 538 · Is a zero-byte read enough to save memory?
+
+For 1,000 warmed connections the [JIT reader comparison](../bench/deployment/heap/sustained/split/)
+counted 2,001 live 8 KiB arrays with either an ordinary read or a zero-byte
+wait that kept the leases. Returning buffers on suspension left 18 arrays.
+The live heap fell from 18.62 to 3.09 MiB. Total CPU per active GET was
+34.8% higher than the mean of two ordinary-reader controls in this short
+run. The [longer run](../bench/deployment/heap/sustained/) saw a 2.7%
+increase. Both estimates varied across rounds.
+
+All 1.28 million timed GETs passed in the separate eight-round rerun.
+Against the original deployment series, last-reply PSS fell from 66.27
+to 49.80 MiB on .NET 11 and from 36.17 to 17.42 MiB on Native AOT.
+Several library changes separate those builds. The comparison kept the
+original Blood, Rattle, nginx and Go driver binaries. The identical .NET
+repeat varied too much for a speed ranking. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open.

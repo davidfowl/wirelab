@@ -145,12 +145,12 @@ python -m tests.library.isolation
 python -m tests.library.isolation_control
 ```
 
-The [listener policy](../../spec/CONNECTIONS.md) counts accepted connections through teardown. The default is 128 in C# and eight each in Blood and Rattle. The C# option allows up to 16,384. A successful TCP handshake alone can mean the client is still in the backlog.
+The [listener policy](../../spec/CONNECTIONS.md) counts accepted connections through teardown. The default is 128 in C# and 512 in [Blood](../../src/blood/listener.blood) and [Rattle](../../src/rattle/src/phase.rs). C# allows up to 16,384. The [isolation checks](isolation.py) explicitly set eight places in Blood and Rattle to match their eight workers. The [Blood refill trial](../server/admission/handover/window/watch/batch/qualification/) also tests all 512 places without an override. A successful TCP handshake alone can mean the client is still in the backlog.
 
 | Listener state | What the test requires |
 | --- | --- |
 | At least one slot free | A fresh GET finishes through EOF in under one second. Every held connection still serves a second GET. Each trial starts a new process so previous teardowns cannot fill the last slot. |
-| All slots idle after a GET | No retirement before a waiter arrives. After at least 100 ms idle, prefer the longest waits. The [idle check](idle_slots.py) staggers the youngest peer, requires it to survive and reuses every survivor. One waiter costs at least one connection and at most an eighth at these defaults. |
+| All slots idle after a GET | No retirement before a waiter arrives. After at least 100 ms idle, prefer the longest waits. The [idle check](idle_slots.py) staggers the youngest peer, requires it to survive and reuses every survivor. One waiter costs at least one connection and at most an eighth at these test limits. |
 | All slots serving uploads | Each peer receives 100 Continue and withholds its one body byte. The next GET must stay unanswered for 250 ms. Once the first uploader resumes, its echo, closing GET and the waiting client's complete response must finish within one second. Only then may the remaining uploads resume. |
 
 The [control](isolation_control.py) sets the C# example to 129 slots in a temporary build and keeps the test's expectation at 128. Only a complete extra reply with every original upload still usable counts as detecting excess service. A timeout, reset or failed build fails the control. The 250 ms observation can miss a server that admits the extra request but delays its reply.

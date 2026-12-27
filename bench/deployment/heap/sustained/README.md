@@ -1,5 +1,7 @@
 # Rent C# buffers when the socket becomes ready
 
+[Follow-up measuring a single receive on warm sockets](receive/)
+
 [Memory #296](https://github.com/davidfowl/wirelab/issues/296) ·
 [CPU #295](https://github.com/davidfowl/wirelab/issues/295) ·
 [Reader](../../../../src/csharp/Wire.cs) · [Initial heap investigation](../)

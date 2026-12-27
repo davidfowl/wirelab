@@ -1,0 +1,45 @@
+Default 1: 511 peers reused after an independent reply
+Default 2: 511 peers reused after an independent reply
+Default 3: 511 peers reused after an independent reply
+Default silent=False: 61.01 ms, client ns {'start': 116970465755923, 'connected': 116970466152980, 'port': 50708, 'sent': 116970466177096, 'received': 116970526763626}
+Default silent=True: 51.12 ms, client ns {'start': 116972893858084, 'connected': 116972894092750, 'port': 34282, 'sent': 116972894117707, 'received': 116972944980379}
+Default 511 partial heads preserved, EOF at 236.07 ms, waiter 235.80 ms
+Extra place passed free-place reuse, then caught closed 0 connections for one client
+1 idle, 3 independent replies and reuse
+4 idle, 3 independent replies and reuse
+7 idle, 3 independent replies and reuse
+Waited for release of one of 8 uploads
+Replaced idle peer at 8
+Shared store updates during idle keep-alive and paused PUT
+blood 8 idle after a reply, new client in 52 ms
+blood 8 never sent a byte, new client in 63 ms
+blood 7 partial requests finished, EOF by 156.62 ms, new client in 155 ms
+blood 8 busy clients finished, longest pause 48.78 ms, new client in 17 ms
+blood 8 queued clients behind 8 idle, slowest 165 ms
+blood 400 waits and 160 connections, 0 more descriptors
+blood many: 320 connections on 8 workers
+blood last_worker: 16 requests at once with one worker free
+blood next_request: 400 requests right after a reply
+blood quota: 100 requests, then a close
+blood no_worker_needed: closed after 10.00 s with every worker busy
+blood late_worker: served 0.7 s after its deadline, then closed after 10.02 s
+blood full_and_waiting: kept the client whose request was waiting
+blood ordinary listener rejected occupied port and served GET on immediate retry
+blood graceful listener rejected occupied port, drained on retry and restarted in process
+blood half: 160 unfinished heads, a new client served 1029 ms after the first
+blood splits: 130 splits
+blood trickle: 32 clients, a prompt one waited at most 4 ms
+blood refusals: 8 faults answered
+blood deadline: ended within 11.1 s
+blood passed unsupported Upgrade, paired fixed and chunked POSTs, large binary echo, HEAD, Expect, chunked echo, trailers, 404, close, incomplete body and 65 two-write schedules with a successor
+blood address limit, recovery, concurrent admission and disabled defaults passed
+blood 0 late bytes, 4 single responses followed by EOF
+blood 56 late bytes, 4 single responses followed by EOF
+blood 32833 late bytes, 4 single responses followed by EOF
+blood 1048576 late bytes, 4 single responses followed by EOF
+blood cut off a client that kept sending
+18107 1590 exact successors and 414 rejections before commitment
+blood passed 9 invalid responses, body limit, 205 framing and request quota
+blood passed 6 trailer controls. 26 splits returned 'a' + CRLF then b'Hello World!'. All 25 incomplete prefixes returned 400 and closed.
+32 overlapping pairs, exactly one admitted, charge held during paused response
+ok listed=0 picked=29 executed=29 passed=29 failed=0 skipped=0 refused=0
