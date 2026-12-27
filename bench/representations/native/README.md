@@ -90,7 +90,7 @@ python -B -m "$m.report" "$out" --compat --smoke
 
 The short run uses eight connections per process. At 64cd7ae and again at 5d1969a the
 compatibility check completed 230,400 measured exchanges each time. This exercises
-the harness. Native performance and proof results remain open.
+the harness. Native timing uses separate executables and has no proof verdict.
 
 After the listener change in #270 the fragment patch no longer applied.
 The pending decimal change in #281 had the same effect on classification.
@@ -158,6 +158,46 @@ python -B -m "$m.capacity_build" "$out/rattle"
 python -B -m "$m.capacity" "$out/rattle" > "$out/native-capacity.csv"
 ```
 
-Run the two native commands after the timing builds release the Bazel output
-directory. The native result remains pending. Keep it separate from the
-rustc observations even when the capacities agree.
+The [native capacity run](native-capacity.csv) reproduced all 150 rows
+byte for byte on a second invocation. The reply signatures, line scratch,
+copied bytes, chunk and body capacities, inline array and descriptor sizes
+match the compatibility observations. The small selected values differ.
+One three-byte field has 8 B of native vector capacity and two have 16 B
+in total. The native trailer value also has 8 B, bringing the pair with
+a 4 KiB value to 4,104 B. The compatibility observations are 3, 6, 3 and
+4,099 B respectively. Extrapolating the rustc allocator numbers to native
+Rattle would undercount these small vectors.
+
+Run the two native commands after the timing builds release the Bazel
+output directory. For a repeat, rerun only the last command into a new
+file and compare both captures with `cmp`.
+
+## Native timing on the historical listener
+
+[Two-CPU samples](two-cpus/) cover 2,187,264 checked exchanges. Use
+`python -B -m bench.representations.native.report bench/representations/native/two-cpus`
+from the repository root. The client and server could each run on CPU 3
+or 4. Six rounds yielded 450 observations. The timing check
+uses the same binary for the storage, classification and lifetime baselines.
+Each trial has its own executable. The fragments comparison uses matching
+extra routes on both sides.
+
+| Trial and workload | Paired CPU | CPU wins | Final RSS KiB | Paired p99 |
+|---|---:|---:|---:|---:|
+| Borrow, ignored 4 KiB | −20.7% | 5/6 | 976 → 1,008 | 0.0% |
+| Borrow, single value | +7.7% | 2/6 | 958 → 976 | +3.2% |
+| Borrow, two clients | +11.1% | 1/6 | 1,066 → 1,054 | −3.3% |
+| Classify, 32 fields | −26.9% | 6/6 | 954 → 962 | −1.3% |
+| Classify, 32 fields pipelined | −9.7% | 5/6 | 970 → 968 | +8.1% |
+| Classify, similar names pipelined | −9.1% | 6/6 | 952 → 952 | −1.8% |
+| Classify, long names pipelined | +2.9% | 2/6 | 956 → 956 | +18.3% |
+| Prepare, small GET pipelined | −3.6% | 3/6 | 968 → 1,032 | +4.0% |
+| Prepare, large reply | +6.8% | 2/6 | 970 → 972 | +7.8% |
+| Transfer, ordinary trailer | −7.1% | 3/6 | 982 → 952 | −2.4% |
+| Transfer, wide trailer | +8.5% | 2/6 | 990 → 964 | −3.0% |
+
+These changes vary with the workload. On the ordinary trailer the two
+unchanged controls had a 39.6% median CPU gap. Even the fixed-body control
+in that study had a 61.0% gap. On the prepared routes the unrelated
+chunked echo changed by −10.5% in CPU. Small apparent gains need a repeat
+under a different scheduling condition before attributing them to a change.

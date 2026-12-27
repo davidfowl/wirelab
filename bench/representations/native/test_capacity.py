@@ -28,8 +28,16 @@ class CapacityTests(unittest.TestCase):
                 self.assertEqual('eprintln!("name ' in message, study == "storage")
                 self.assertEqual('eprintln!("move ' in message, study == "lifetime")
 
-    def test_compat_measurements(self):
-        with (HERE / "compat-capacity.csv").open() as stream:
+    def test_recorded_measurements(self):
+        compat = self.measurements("compat-capacity.csv", "rust")
+        native = self.measurements("native-capacity.csv", "native")
+        for before, after in zip(compat, native, strict=True):
+            for key in cap.COLUMNS:
+                if key not in ("engine", "selected_capacity", "trailer_capacity"):
+                    self.assertEqual(before[key], after[key], key)
+
+    def measurements(self, path, engine):
+        with (HERE / path).open() as stream:
             reader = csv.DictReader(stream)
             self.assertEqual(reader.fieldnames, cap.COLUMNS)
             rows = list(reader)
@@ -39,10 +47,14 @@ class CapacityTests(unittest.TestCase):
         signatures = {}
         for row in rows:
             case, width, study = row["case"], int(row["width"]), row["build"]
-            self.assertEqual(row["engine"], "rust")
+            self.assertEqual(row["engine"], engine)
             self.assertEqual(signatures.setdefault(case, row["signature"]), row["signature"])
             self.assertRegex(row["signature"], "^[a-f0-9]{16}$")
-            self.assertEqual(sum(cap.CASES[case][1]), int(row["selected_capacity"]))
+            _, selected, trailers = cap.CASES[case]
+            minimum = 8 if engine == "native" else 0
+            self.assertEqual(sum(max(minimum, n) for n in selected), int(row["selected_capacity"]))
+            values = [line.split(b": ", 1)[1] for line in (trailers or b"").splitlines()]
+            self.assertEqual(sum(max(minimum, len(v)) for v in values), int(row["trailer_capacity"]))
             self.assertEqual(int(row["fixed_descriptor"]), 56 if study == "fragments" else 0)
             self.assertEqual(int(row["name_inline"]), 32 if study == "storage" else 0)
             if width == 8192 and study == "storage":
@@ -54,6 +66,7 @@ class CapacityTests(unittest.TestCase):
             if cap.CASES[case][2] is not None:
                 self.assertEqual(row["chunk_capacity"], "8")
                 self.assertEqual(row["moved_capacity"], "8" if study == "lifetime" else "0")
+        return rows
 
     def test_ownership_controls(self):
         events = "line 17 17\nline 17 17\nline 0 17\n"
