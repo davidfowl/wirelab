@@ -151,6 +151,49 @@ resumed 10.6 ms late in `shutdown.olderTrailers.expire`, making that
 measurement inconclusive. A third run passed all 24 shutdown schedules
 with unchanged deadlines. No TSan race report accompanied either miss.
 
+### When did the idle clock start?
+
+The [busy-client check](../../tests/library/idle_slots.py) requests 30 ms
+between replies and follow-ups. The listener measures from its own write.
+A client can spend part of that interval waiting to run and read the
+reply. The [timing probe](tests/idle_timing.py) builds a temporary copy of
+the listener. It records the idle timestamp, the time of the sweep that
+found the receive queue empty and a sample immediately after retirement.
+It joins the peer port to the client's next attempt on the same Linux
+monotonic clock. The release library has no tracing.
+
+Two ordinary ASan runs under CPU contention saw EOF. The last column
+is a lower bound because the server samples after it closes the socket.
+The idle clock counts whole milliseconds.
+
+| Follow-up | Client reply to next attempt | Idle ticks at client reply | Idle ticks at sweep | Close preceded attempt by at least |
+| --- | ---: | ---: | ---: | ---: |
+| 19 | 60.79 ms | Unrecorded | 270 | 16.85 ms |
+| 39 | 128.87 ms | 141 | 264 | 4.70 ms |
+
+In both observations the server retired the connection after the 250 ms
+minimum and before the next attempted send. They remain failed busy-client
+runs. They cannot explain earlier closes without matching server times.
+A send before the post-close sample alone cannot establish ordering.
+
+Run from the repository root. The first command pauses each client once
+for 600 ms, then repeats with the first byte of the next GET already sent.
+The second keeps the ordinary schedule and propagates any failure.
+
+```sh
+python tools/netns.py python -m src.c.tests.idle_timing
+python tools/netns.py python -m src.c.tests.idle_timing --ordinary
+```
+
+On this host the network namespace was unavailable, so we ran on shared
+loopback with temporary ports. With `--sanitize address`, `undefined`
+and `thread` the forced pauses led to retirement after 264, 268 and 263
+ticks respectively. All eight clients finished each split GET run.
+The [direct test](tests/test_quiet.c) supplies an explicit sweep clock.
+It keeps the slot at 249 ms, keeps it at 250 ms without pressure or
+with a queued byte, and retires the quiet connection under pressure at 250 ms.
+It passed three times in release and each sanitizer mode.
+
 ### Earlier runs and what changed
 
 At [7516801a](https://github.com/davidfowl/wirelab/commit/7516801a),
