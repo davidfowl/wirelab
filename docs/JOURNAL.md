@@ -8468,3 +8468,17 @@ both writer 2 outcomes and both remaining report orders. Keep the
 failed verdict in all four. All 3,908 standalone server schedules
 passed. The original first-line mismatch remains unexplained.
 Leave #235 and #10 open. No change to the listener or time limits.
+
+## 663 · Do uploads account for Rattle’s fixed recovery misses?
+
+[Separate the same eight uploads from twenty pairs of GETs](../bench/soak/rattle/worker_recovery/fixed_phases/).
+Seven of eight concurrent starts and four of eight separated starts
+missed quiet growth. Every reply and peak passed. With huge pages
+disabled for the listener, staging took less CPU through the eighth
+upload but more for the original concurrent work in both orders.
+
+The reverse guard’s middle quiet sample grew by 588 KiB. No new
+reader added pages in the measured worker bands then. Even crediting
+all fresh band pages leaves a 246 KiB miss. Check the other resident
+pages before changing allocation policy. Keep #257 open and retain
+the shipping listener and original thresholds.
