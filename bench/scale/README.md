@@ -184,6 +184,15 @@ In the first second a small reply costs 14.6 µs of CPU with AOT, 64.4 without a
 
 Compiling only the library and the store ahead (ReadyToRun) changed little in a short trial: 29,559 small replies in the first second against 30,792 without.
 
+**Since then** the server keeps a 64 KiB reply on the thread that read the request, and no longer peeks at the socket before each request ([#295](https://github.com/davidfowl/wirelab/issues/295)). Medians of 9 rounds with the short warmup and AOT, both builds in turn:
+
+| CPU µs per request | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+|---|---:|---:|---:|---:|---:|
+| Before | 16.9 | 37.4 | 330 | 17.9 | 18.8 |
+| **After** | **16.1** | **29.0** | **343** | **17.2** | **18.1** |
+
+Requests per second stayed within 3%. This hour the machine was slower than in the tables above, so compare the two rows only. Handing a request to another thread costs about 30 µs, and the server now does it from 50 instead of 30. In a short trial a handler that computed for 20 µs served 15% fewer requests, for 31% less CPU. At 40 and 80 µs nothing changed.
+
 ### Blood after it stays with a client
 
 A Blood worker now [stays with its client](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) for up to 5 ms after a large reply, and the store copies a value outside its lock ([#297](https://github.com/davidfowl/wirelab/issues/297)). Medians of 15 rounds in random order on a quiet machine:

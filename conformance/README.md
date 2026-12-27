@@ -868,3 +868,27 @@ For output pressure, replace the grant condition in [PressureAdapter.lean](Press
 4. Save the revision, artifact hashes, profile, command, JSON results, proof assumptions and uncovered paths. A skipped profile is an open obligation. Repeat the same observations against a second independent implementation.
 
 Use `python conformance/check.py --export kit.zip` to create a deterministic source archive including the runner, vectors, observer controls, Lean sources and TLA+ models. It excludes compilers, the TLC jar and server binaries.
+
+## 5. Check the kit away from the checkout
+
+Run from the repository root with Lean on PATH and TLC_JAR set to the
+absolute path of the pinned jar. Use a fresh directory so a file left
+from another export cannot hide a missing dependency.
+
+```sh
+kit=$(mktemp -d)
+python conformance/check.py --export "$kit/kit.zip"
+python -m zipfile -e "$kit/kit.zip" "$kit/source"
+(
+  cd "$kit/source" || exit 1
+  python conformance/test_runner.py &&
+  python conformance/check.py --lean --tlc "$TLC_JAR"
+)
+```
+
+The package test compares the model and configuration bytes in a new
+ZIP with the files used by the TLC driver. It caught the omission of
+both Forward files when we replayed the old export list (#336).
+Running the extracted kit also exercises the observer imports, Lean
+adapters and expected counterexamples. These checks qualify the kit.
+A server still needs its own adapter and live runs.
