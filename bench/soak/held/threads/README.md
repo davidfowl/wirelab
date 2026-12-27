@@ -120,4 +120,8 @@ python -B -m unittest bench.soak.held.threads.test_threads bench.soak.held.test_
 The checks cover the original and repeated coordinates, timing
 windows, task identities, ambiguous scans and growth boundaries.
 Reviewer `progress_review` independently recomputed the counts and
-role changes from the archived records.
+role changes from the archived records. In a separate checkout at
+87daf84a, moving a scan to 1 ms after the last wave still passed.
+Seven polls each sleep 300 ms before counting threads. The regression
+now requires enough elapsed time for every reported wait. This is a
+lower bound because probes and earlier scans also take time.

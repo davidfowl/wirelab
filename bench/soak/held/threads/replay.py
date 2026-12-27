@@ -31,6 +31,10 @@ def census(start, rows, tasks, windows):
         following = windows[3 * i + 3]["trigger"] if i < 5 else start["end_ns"]
         require(windows[3 * i + 2]["done"] <= row["scan_begin"] < row["scan_end"] <= following
                 and row["polls"] > 0, "scan outside quiet period")
+        # run.quiet sleeps 300 ms before every call to holding. The last
+        # wave must finish before any of those waits can start.
+        require(row["scan_begin"] - windows[3 * i + 2]["done"] >= row["polls"] * 300_000_000,
+                "scan precedes poll waits")
         require(row["stable_scan"] in (0, 1), "scan flag")
         stable = row["stable_scan"] == 1
         if stable:

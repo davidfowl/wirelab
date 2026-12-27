@@ -66,6 +66,14 @@ class Threads(TestCase):
             with self.assertRaisesRegex(ValueError, "outside quiet"):
                 self.check()
 
+    def test_scan_cannot_skip_the_poll_waits(self):
+        row = self.tables["periods"][0]
+        begin = self.tables["windows"][2]["done"] + 1_000_000
+        end = begin + row["scan_end"] - row["scan_begin"]
+        with patch.dict(row, scan_begin=begin, scan_end=end):
+            with self.assertRaisesRegex(ValueError, "poll waits"):
+                self.check()
+
     def test_growth_limits(self):
         self.assertFalse(grew([100, 110, 100]))
         self.assertTrue(grew([100, 111, 100]))
