@@ -30,9 +30,11 @@ benchmark starts a separate application built on each public library.
   The public applications depend on `:http11`. They use its listener
   and session loop, while `:wire` runs a separate blocking adapter.
 
-The [paired check](../tests/library/separation.py) sends the same
-fixed-length and chunked POSTs to both programs, each pipelined with
-`GET /health`. Both must echo the three bytes before the next reply.
+The [paired check](../tests/library/separation.py) runs the same
+[48 schedules](../conformance/#can-the-client-wait-for-100-continue)
+against both programs. It splits fixed and chunked uploads with and
+without waiting for 100 Continue. Both must echo the three bytes
+before answering the pipelined `GET /health`.
 The fixture returns 200 and the example returns 404. Those status codes
 are application policy. Response order is required by RFC 9112 §9.3.2.
 

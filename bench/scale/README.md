@@ -83,44 +83,52 @@ Earlier runs are in [quiet.csv](quiet.csv) and [trials.csv](trials.csv).
 
 ### C# after its own socket watch
 
-The tables above are from before [#295](https://github.com/davidfowl/wirelab/issues/295). The C# listener now [waits for its connections itself](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). We ran the build before and after in turn, with controls, for 10 rounds. [All 480 trials](csharp-watch.csv) passed. Medians:
+The tables above are from before [#295](https://github.com/davidfowl/wirelab/issues/295). The C# listener now [waits for its connections itself](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). We ran the build before and after in turn, with controls, for 7 warm rounds and 5 short ones. [All 540 trials](csharp-watch.csv) passed. C# and Kestrel both used server GC. Medians:
 
-**After 200,000 warmup GETs**, when .NET has finished compiling:
+**After 200,000 warmup GETs** (20,000 at 1 MiB), when .NET has finished compiling:
 
-| | 3 B | 64 KiB | 1,000 open |
-|---|---:|---:|---:|
-| C# before, CPU µs per request | 28.8 | 39.5 | 31.7 |
-| **C# after** | **9.5** | **15.0** | **10.3** |
-| nginx, 1 process | 7.4 | 13.3 | 11.7 |
-| nginx, 4 workers | 10.9 | 16.3 | 16.5 |
-| Go | 28.4 | 66.9 | 33.7 |
-| Kestrel | 33.1 | 96.0 | 41.0 |
-| C# before, requests per second | 62,128 | 38,143 | 56,136 |
-| **C# after** | **82,278** | **46,822** | **80,286** |
-| nginx, 1 process | 113,336 | 47,568 | 66,229 |
-| nginx, 4 workers | 85,768 | 54,826 | 56,718 |
-| Go | 51,068 | 26,324 | 45,179 |
-| Kestrel | 55,414 | 20,536 | 39,872 |
+| | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+|---|---:|---:|---:|---:|---:|
+| C# before, CPU µs per request | 37.7 | 55.1 | 296 | 38.6 | 47.5 |
+| **C# after** | **13.0** | **23.0** | **268** | **13.8** | **15.3** |
+| nginx, 1 process | 12.7 | 19.0 | 305 | 14.2 | 16.1 |
+| nginx, 4 workers | 17.0 | 23.6 | 344 | 21.4 | 23.1 |
+| Go | 41.2 | 96.9 | 403 | 44.7 | 47.2 |
+| Kestrel | 45.2 | 136.7 | 1266 | 50.4 | 58.5 |
+| C# before, requests per second | 45,314 | 26,767 | 4,357 | 43,170 | 40,609 |
+| **C# after** | **60,771** | **33,264** | **4,946** | **60,788** | **55,547** |
+| nginx, 1 process | 64,582 | 35,353 | 3,163 | 57,994 | 50,384 |
+| nginx, 4 workers | 58,043 | 39,783 | 4,348 | 47,108 | 44,194 |
+| Go | 39,700 | 19,304 | 4,396 | 37,526 | 35,472 |
+| Kestrel | 39,135 | 14,021 | 1,993 | 35,167 | 30,580 |
 
 **With the short warmup** of the tables above, 20,000 GETs or fewer. About a second into its life a .NET process still runs unoptimized code and compiles the rest:
 
 | | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
 |---|---:|---:|---:|---:|---:|
-| C# before, CPU µs per request | 42.9 | 57.2 | 302 | 39.5 | 41.5 |
-| **C# after** | **32.7** | **33.6** | **268** | **33.3** | **30.3** |
-| nginx, 4 workers | 11.4 | 17.3 | 321 | 16.2 | 16.9 |
-| C# before, requests per second | 43,315 | 29,272 | 4,845 | 48,015 | 44,810 |
-| **C# after** | **36,998** | **35,444** | **5,378** | **37,784** | **41,566** |
-| nginx, 4 workers | 80,688 | 51,702 | 4,990 | 58,447 | 53,762 |
+| C# before, CPU µs per request | 54.7 | 74.0 | 371 | 57.5 | 53.2 |
+| **C# after** | **55.5** | **63.8** | **355** | **57.2** | **58.4** |
+| nginx, 1 process | 13.4 | 19.1 | 281 | 14.2 | 16.1 |
+| nginx, 4 workers | 16.9 | 23.4 | 355 | 21.8 | 21.2 |
+| Go | 41.3 | 98.9 | 397 | 45.9 | 47.1 |
+| Kestrel | 95.0 | 247.8 | 1724 | 98.3 | 108.2 |
+| C# before, requests per second | 34,462 | 22,750 | 4,038 | 32,401 | 34,420 |
+| **C# after** | **32,482** | **25,718** | **4,340** | **31,462** | **32,285** |
+| nginx, 1 process | 61,797 | 35,225 | 3,431 | 56,444 | 49,549 |
+| nginx, 4 workers | 55,917 | 38,248 | 4,235 | 45,973 | 44,889 |
+| Go | 39,172 | 18,852 | 4,286 | 36,821 | 35,488 |
+| Kestrel | 22,690 | 9,545 | 1,592 | 21,600 | 20,586 |
 
-In that first second small replies became 7% to 21% **slower**, because one thread now does what several did. The machine was busier than for the tables above, so compare within a table only.
+In that first second small replies are up to 6% **slower** than before the change, and larger ones 7% to 13% faster. Memory did not improve. With 1,000 open after the long warmup C# held 130 MB, the old build 135, Kestrel 97 and one nginx process 4 ([#296](https://github.com/davidfowl/wirelab/issues/296)).
+
+Every server was slower here than in the tables above, so compare within a table only.
 
 ## Where are we behind?
 
 - **Slow clients.** These connections rest for some milliseconds and then send whole requests. A slow reader holds one of the 8 workers in Blood and Rattle, and in Blood a slow upload does too ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit, and this benchmark does not show it.
 - **Large replies in Blood.** At 1 MiB it became about 10% slower and uses about 15% more CPU than before the change. At 64 KiB it serves about 30% fewer requests than Rattle, for less CPU. One worker does much of the work, as in nginx.
 - **C# in its first second.** Small replies cost about three times the CPU of nginx with four workers until .NET has compiled the server. After that they cost less.
-- **C# with small replies.** One nginx process still answers about 38% more requests per second on four connections, for about a fifth less CPU.
+- **C# memory.** With 1,000 open it holds more than any other server here ([#296](https://github.com/davidfowl/wirelab/issues/296)).
 
 ## What this does not show
 
