@@ -6916,3 +6916,19 @@ Kestrel allocated about a third as much for the short reply. Both C#
 copies won on throughput in all six large rounds and three short ones.
 Each timed batch lasted less than a second. The earlier small-response
 CPU reversal remains relevant to [#295](https://github.com/davidfowl/wirelab/issues/295).
+
+## 565 · Can Rattle skip the middle worker allocations?
+
+[The new collector](../bench/soak/rattle/worker_recovery/shared_stage/)
+moved large grants into shared heap storage after 32 KiB of
+confirmed input. It needed one large remap per framing in the
+single-worker capture, compared with four each in the ordinary
+build. The 64-worker mixed peaks fell from 99,076 and 97,596 KiB
+to 50,220 and 45,264 KiB. Both new mixed starts also held
+quiet growth below 5%.
+
+One partial start grew 32.3% and one tiny start grew 25.5%.
+Tiny requests cost more CPU in both orders. Keeping the original
+10% limit rules out shipping this version. Rattle keeps its
+current collector. [#257](https://github.com/davidfowl/wirelab/issues/257)
+stays open.
