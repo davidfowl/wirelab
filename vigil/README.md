@@ -376,7 +376,7 @@ Yes. `observe` can write the run as OpenTelemetry data in the OTLP JSON format: 
 
 ```sh
 docker run -d -p 18888:18888 -p 4318:18890 -e ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true \
-    mcr.microsoft.com/dotnet/aspire-dashboard:latest
+    mcr.microsoft.com/aspire/dashboard:latest
 ./aspire.sh models/os.vigil 2              # FILE [SCENARIO [SEED]]
 # then open http://localhost:18888/traces
 ```
@@ -393,7 +393,7 @@ That is the request that missed its deadline in the report above: 4 ms in the ru
 | A message | Carries its sender's span to the receiver, as a `traceparent` header would |
 | A spawned process | Starts under the span that spawned it |
 | A pool handed from one process to another | A link from the taker's wait to the span of whoever gave it up |
-| A process | A resource: `service.name` is the proc, `service.instance.id` the process |
+| A proc | A resource: `service.name` is the proc, and `service.instance.id` is the run, such as `os#2` for the second scenario of `os.vigil`. Each span says which process it was in `vigil.process`. |
 
 | Metric | What it is |
 | --- | --- |
@@ -406,7 +406,7 @@ That is the request that missed its deadline in the report above: 4 ms in the ru
 
 Time needs one decision. By default a run is placed at 1 January 2026, so the same run always writes the same bytes. A dashboard charts metrics over the last few minutes of real time and would show nothing, so `--epoch SECONDS` says when the run began, and `aspire.sh` passes a minute ago. Ids begin with a number made from the file, the scenario and the seed, so several runs can sit in one viewer.
 
-Tried end to end against Aspire dashboard 13.6.5 with six scenarios loaded together:
+Tried end to end against Aspire dashboard 17.0.1 with six scenarios loaded together:
 
 | Scenario | Spans | Traces | Failed spans |
 | --- | --- | --- | --- |
@@ -417,13 +417,13 @@ Tried end to end against Aspire dashboard 13.6.5 with six scenarios loaded toget
 | [continue](models/continue.vigil): neither side sends the next byte | 1 | 1 | 1 |
 | [workload](models/workload.vigil): 200 clients on four places | 3,913 | 821 | 352 |
 
-The dashboard answered `200` to all twelve files, and its own API then reported 3,964 spans in 845 traces, which is the sum, and metrics for all six. The trace and metric pages above are screenshots from it. The files were also read with the official OTLP protobuf definitions.
+The dashboard answered `200` to all twelve files, and its own API then reported 3,964 spans in 845 traces, which is the sum, from 20 sources, with metrics for all six runs. The trace and metric pages above are screenshots from it. An earlier form of the export, with a source for every process, was accepted with the same counts by 13.6.5, which is what the image's old name, `mcr.microsoft.com/dotnet/aspire-dashboard`, still gives. The files were also read with the official OTLP protobuf definitions.
 
 What to expect:
 
 - A run of a few simulated seconds is a narrow spike on a metrics chart whose shortest window is a minute. The table view and `observe`'s own report give the exact numbers.
 - The metrics chart adds the pools together unless you filter by `pool`.
-- Processes with the same name in two scenarios, such as `Client(1)`, appear as one resource. Their traces stay apart.
+- The dashboard lists a proc once per run, as `Client-os#2`, and not each process. With every process as its own source, the 200-client workload filled the list with 400 of them.
 - A wait that took no time is not a span. Most waits in a simulated run take none.
 - It is one schedule: the run a seed picks.
 

@@ -607,6 +607,10 @@ test "a run exports as spans: a deadline is the root, what it waited for is bene
         let json = otlp_json(m, spans, 0, epoch_ns(0))
         assert json.starts_with("{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\"")
         assert json.contains("0000000000000009\",\"spanId\":")
+        // A source for each proc of the run, and each span says which process it was.
+        assert json.split("\"service.name\"").len() == 3
+        assert json.contains("{\"key\":\"service.instance.id\",\"value\":{\"stringValue\":\"os#2\"}}")
+        assert json.contains("{\"key\":\"vigil.process\",\"value\":{\"stringValue\":\"Conn(9, 1)\"}}")
         // Another scenario of the same file gets other ids, so two runs can share a viewer.
         let other = Model.new(load("models/os.vigil")?, 0, [], [])?
         let theirs = otlp_json(other, spans_of(other, sampled(other, 0, true, false)?.events, r.w)?, 0, epoch_ns(0))

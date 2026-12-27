@@ -83,6 +83,7 @@ pub struct Model {
     scale: i64,       // judge: trace units per tick
     unit_ns: i64,     // judge: nanoseconds per trace unit; 0 when exploring
     reduce: bool,     // skip orders that cannot differ
+    index: u64,       // which scenario of the file this is, from 0
 }
 
 pub fn truth(v: Val) -> bool {
@@ -354,7 +355,7 @@ pub fn Model.new(prog: Program, sc: u64, extra: Vec<str>, overrides: Vec<Bind>) 
     let scenario = prog.scenarios[sc]
     let m = Model {
         prog: prog.clone(), name: scenario.name.clone(), broken: scenario.broken.clone(), consts: [], cap: [], fifo: [],
-        lag: [], delay: [], room: [], horizon: 10000000 / prog.tick_us, expect: [], spawns: [], sample: 0, scale: 1, unit_ns: 0, reduce: true,
+        lag: [], delay: [], room: [], horizon: 10000000 / prog.tick_us, expect: [], spawns: [], sample: 0, scale: 1, unit_ns: 0, reduce: true, index: sc,
     }
     for b in extra { if !m.broken.contains(b) { m.broken.push(b.clone()) } }
     m.broken.sort()

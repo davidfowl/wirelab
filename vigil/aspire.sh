@@ -4,7 +4,7 @@
 #
 #   docker run -d -p 18888:18888 -p 4318:18890 \
 #       -e ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true \
-#       mcr.microsoft.com/dotnet/aspire-dashboard:latest
+#       mcr.microsoft.com/aspire/dashboard:latest
 #   ./aspire.sh models/os.vigil 2          # FILE [SCENARIO [SEED]]
 #   open http://localhost:18888/traces
 #
