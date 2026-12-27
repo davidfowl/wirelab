@@ -8315,3 +8315,41 @@ One new byte still doubled the block. The probe spent an extra
 it took two positive reads where the previous listener took one.
 Both served the same ordered replies. Keep the shipping listener
 and the earlier receive check unchanged. Leave #291 open.
+
+## 653 · Does removing the listener closure shrink the process?
+
+[No reliable saving in these runs](../bench/deployment/footprint/idle/).
+We traced 1,000 empty reads in each of four .NET 11 dumps. The shared pool
+held nine or ten 8 KiB arrays. No Wire held a nonempty buffer. Our first
+replay overcounted peers at startup. One stream and both of its sides
+survived a readiness exchange even though no peer was connected. The
+reader now requires the socket, slot and waiting read to agree.
+
+Passing the slot explicitly saved 40 bytes in a closure and added eight
+to its runtime async frame. At 1,024 slots that saved 32 KiB regardless
+of whether zero or 1,000 peers were connected. At 1,000 peers the median
+process cost rose to 87.62 MiB beside 76.24 and 76.76 MiB for stock.
+CPU reversed between rounds. Keep the current listener. Leave [#296](https://github.com/davidfowl/wirelab/issues/296)
+open for further work. Compare ordinary process mappings before drawing
+a conclusion from smaller managed objects.
+
+## 654 · Who owns the reply that closes a busy connection?
+
+[The socket that sent the request](../tests/server/admission/qualification/REUSE.md).
+After #264, one client can finish 41 GETs across several connections.
+The original checker missed a queue observation on the reply path and
+counted requests only on the initial socket. Its meter also needed
+startup hooks enabled for the JIT sample. Keep the eight failed launches.
+
+The first corrected run and its independent repeat passed. Review then
+found two impossible event orders that passed too. We added both as
+controls and repeated the experiment in two checkouts. All 83,968 busy
+replies and 16 waiting replies passed, including 38 announced reconnects.
+One launch reached 318 ms p99. A 426 ms client pause in a different
+launch tells us little about the server's own idle clock.
+
+Lean proves the abstract attribution rule for any list of changes.
+The live checker still depends on trace completeness and socket identity.
+Close [#341](https://github.com/davidfowl/wirelab/issues/341) for this
+workload. The earlier unexplained EOFs and sustained-load criteria stay
+visible. No server change.

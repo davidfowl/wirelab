@@ -190,7 +190,9 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
             if split:
                 row["prefix"].append(sent)
         try:
-            client.get(initial_get)
+            fields = client.get(initial_get)
+            if trace is not None and trace.get("measure_reuse"):
+                assert fields.get("Connection", "").lower() != "close", "close before waiter"
         except (AssertionError, OSError) as error:
             if trace is not None:
                 record_failure(index, 0, time.monotonic_ns(), error)
@@ -228,7 +230,14 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
                         client.peer.sendall(data)
                         row["sent"].append(time.monotonic_ns())
                         port_before = client.peer.getsockname()[1]
-                        client = announced(client, client.reply())
+                        fields = client.reply()
+                        # #341. A verified closing reply precedes EOF and the new
+                        # handshake. Keep the original loop timestamps as well.
+                        if trace.get("measure_reuse"):
+                            row.setdefault("verified", []).append(time.monotonic_ns())
+                            if fields.get("Connection", "").lower() == "close":
+                                row.setdefault("announced", []).append(number)
+                        client = announced(client, fields)
                         if client.peer.getsockname()[1] != port_before:
                             row.setdefault("reconnected", []).append([number, client.peer.getsockname()[1]])
                 except (AssertionError, OSError) as error:

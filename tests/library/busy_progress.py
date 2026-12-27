@@ -134,17 +134,22 @@ def observe(trace, rows, failures):
     return results
 
 
-def workload(folder, *, split, hook=None, probe=None, server_cpu=None, before_send=None, driver=None):
+def workload(folder, *, split, hook=None, probe=None, server_cpu=None, before_send=None, driver=None,
+             runtime_config=None):
     if driver is not None and (before_send is not None or probe is not None):
         raise ValueError("custom drivers require the ordinary workload without a send hook")
     folder.mkdir()
     trace = dict(mode="busy", split=split, policy="cancel-read")
+    if runtime_config is not None:
+        trace["measure_reuse"] = True
     if probe:
         cmd = ["dotnet", probe, str(PORT), str(SLOTS)]
         env = dict(os.environ, HTTP11_BUSY_CASE="busy")
     else:
         from tests.server.admission.metrics import monitor
         cmd = [*COMMAND, str(PORT)]
+        if runtime_config is not None:
+            cmd[1:1] = ["exec", "--runtimeconfig", str(runtime_config)]
         env = monitor.environment(hook, folder)
     if server_cpu is not None:
         cmd = ["taskset", "-c", str(server_cpu), *cmd]
