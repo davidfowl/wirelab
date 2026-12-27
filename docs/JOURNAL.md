@@ -23,6 +23,18 @@ server can shift work to an unmeasured proxy. Kestrel is a baseline and
 a dependency in the C# path. Blood uses its HTTP package. Those results
 cannot establish what a server written entirely from scratch would do.
 
+The [C17 port in progress](../src/c/README.md#progress-on-issue-333)
+gives us an early check on what transfers. The generated tables worked
+with a checked C cursor. The portable [pressure schedules](../conformance/README.md#output-pressure-adapter)
+passed even when the listener lacked a shared byte budget. Two additional
+observations changed the implementation. The ninth concurrent chunked
+upload now gets a refusal at admission. The slow-reader check finished
+21 of 100 stalled 6 MiB replies under a separate 128 MiB allowance.
+Both checks now run alongside conformance. The [reader evidence](../src/c/README.md#what-the-proof-establishes)
+has narrower scope than these socket observations. Comparative speed and
+the [paired experiment](https://github.com/davidfowl/wirelab/issues/332)
+remain open.
+
 **What would change my assessment**
 
 * Freeze a versioned threat model and contracts before examining a held-out
@@ -8578,7 +8590,27 @@ busy follow-up 15. Three isolated repeats and a full rerun passed
 after separating the compiler and tests on different CPUs. Keep
 the 250 ms idle rule and the original test. The cause is unresolved.
 
-## 670 · Does the rest of each worker stack explain quiet growth?
+## 670 · What did the C socket checks add to conformance?
+
+Stage four of [#333](https://github.com/davidfowl/wirelab/issues/333)
+adds stop, address limits, protocol handoff and streaming to the
+[C library](../src/c/README.md). The portable suite passed 3,908
+server schedules. The shared pressure cases alone did not check
+aggregate memory. Concurrent uploads and stalled replies now exercise
+separate budgets. A direct completion check also distinguishes staged
+shutdown from immediate disposal after a short stream.
+
+The [nginx comparison](../bench/scale/README.md#how-many-workers-help-with-four-senders)
+favored one C worker with four active senders across 1,000 sockets.
+Single-process nginx led at 64 KiB. Retaining one small slot per quiet
+connection helped memory. Batching epoll events gave mixed results.
+
+Release remains open. The native Rattle build, full repository verdict,
+remaining applicable controls and independent reproduction are pending.
+See the [run history](../src/c/README.md#current-evidence) for the
+timing misses and scope of the release, ASan, UBSan and TSan runs.
+
+## 671 · Does the rest of each worker stack explain quiet growth?
 
 [Check all 2,051 pages per worker](../bench/soak/rattle/worker_recovery/worker_spans/).
 Across 48 quiet cuts, the original bands accounted for all growth
