@@ -78,3 +78,10 @@ a clock or prove the binary identity. [Ratio.lean](Ratio.lean) checks
 the exact band calculation for all 90 median ratios. Its proof assumes
 a positive reference and accepts the grouping and median from Python.
 No concurrency rule changes here.
+
+Reviewer blood_progress ran the eight tests and report from a
+separate b43d10d3 archive and reproduced both 64 KiB comparisons.
+Zero or negative CPU, a duplicate and a changed request count were
+rejected. Multiplying only Blood CPU by 0.7 passed structural
+validation and changed the ranking. The reviewer checked both
+10% endpoints and a ratio just inside each boundary.
