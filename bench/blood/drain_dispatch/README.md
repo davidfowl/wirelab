@@ -18,3 +18,11 @@ sleeps for it. Subsequent reports cannot extend the wait. Keep the
 existing handover checks, including the last receive before deciding
 to close. Verify that a single waiter does not displace two owners
 and that a pipelined request survives. No shipping changes.
+
+A second build may defer up to seven readable owners under a single
+750 ms cutoff starting with the first hold. Later arrivals can only
+shorten the cutoff. Release one after a drain and check demand anew
+at response time. Preserve active work above this prefix and bypass
+the hold during abandonment. Expect the same checks with independent
+writers, even if the original serial client paces its own sends.
+This limits deliberate waiting and does not guarantee dispatch time.

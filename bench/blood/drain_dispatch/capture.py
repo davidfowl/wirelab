@@ -36,4 +36,7 @@ def capture(folder, order):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 4:
+        old.require(sys.argv[3] == "group", "unknown listener")
+        ARM = "group"
     sys.exit(capture(Path(sys.argv[1]).resolve(), sys.argv[2]))
