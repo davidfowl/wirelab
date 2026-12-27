@@ -2,7 +2,6 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Text.Json;
 using System.Threading;
 
 public sealed class ReaderClock : TimeProvider
@@ -64,7 +63,7 @@ public sealed class ReaderClock : TimeProvider
     };
 
     // Serialize only after listener shutdown and all three application reports.
-    public static void Dump()
+    public static void Dump(Func<object, string> serialize)
     {
         var snapshot = new
         {
@@ -73,7 +72,7 @@ public sealed class ReaderClock : TimeProvider
             readers = Array.ConvertAll(readers, reader => reader?.Snapshot())
         };
         var path = Environment.GetEnvironmentVariable("WIRELAB_READER_TRACE");
-        string json = JsonSerializer.Serialize(snapshot);
+        string json = serialize(snapshot);
         if (path == null) Console.Error.WriteLine(json);
         else File.WriteAllText(path, json);
     }

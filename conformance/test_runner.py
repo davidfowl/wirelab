@@ -460,6 +460,37 @@ class ObserverTests(unittest.TestCase):
                 self.assertFalse(failure["passed"])
                 schedule.assert_not_called()
 
+    def test_shutdown_read_report_cutoff(self):
+        # These both display as 1350.000 ms. Compare before rounding.
+        shutdown.check_read_report(0, .004, .951, 1.3499999, 1000)
+        with self.assertRaisesRegex(shutdown.LateReadReport, "required below 1350 ms"):
+            shutdown.check_read_report(0, .004, .951, 1.35, 1000)
+
+    def test_shutdown_read_report_failure(self):
+        for phase in ("read", "trailers"):
+            case = self.cases[f"shutdown.{phase}.expire"]
+
+            def late(*args, outcomes):
+                if outcomes:
+                    outcomes.peers = dict(active="observing")
+                    outcomes.first_error = "idle EOF"
+                shutdown.check_read_report(10, .004, 10.951, 11.451, 1000)
+
+            for tracking in (False, True):
+                with patch("shutdown.schedule", side_effect=late) as schedule:
+                    [failure] = shutdown.observe_cases([case, case], ["host"], 0, collect_peers=tracking)
+                    schedule.assert_called_once()
+                self.assertFalse(failure["passed"])
+                self.assertEqual(failure["id"], case["id"])
+                self.assertEqual(failure["grace_ms"], 1000)
+                self.assertEqual(failure["draining_ms"], 4)
+                self.assertEqual(failure["report_wait_start_ms"], 951)
+                self.assertEqual(failure["report_checked_ms"], 1451)
+                if tracking:
+                    self.assertEqual(failure["error"], "idle EOF")
+                    self.assertEqual(failure["peers"]["active"], "failed")
+                self.assertIn("1451.000 ms since stop", failure["activeError" if tracking else "error"])
+
     def test_shutdown_body_observations(self):
         for phase, wrong in (("read", b"complete 1"), ("trailers", b"complete 0")):
             with socket.socket() as peer:

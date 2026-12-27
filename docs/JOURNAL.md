@@ -7492,3 +7492,73 @@ models, including the deliberate faults and weakened rules. Exporting
 again from the extracted kit reproduced every byte. This checks the
 portable suite. Connecting a new server still requires an adapter and
 live observations (#336).
+
+## 601 · What did C# do twice for one reply?
+
+For each 64 KiB reply it woke another thread about twice and read the
+socket twice. The first read was a one-byte peek by .NET, to learn what
+epoll had just said. Requests also went to another thread once they cost
+more than 30 µs, which is what handing them over costs.
+
+Without the peek and with the limit at 50 µs, [a 64 KiB reply costs 22%
+less CPU](../bench/scale/README.md#c-compiled-ahead-of-time) and small
+replies about 1 µs less. A new altered build drops the bytes behind an
+empty read, and the watch checks catch it (#295).
+
+## 602 · Did doubling the .NET worker minimum help the front client?
+
+Keep the default. With 128 queued GETs, [raising the minimum from two
+to four](../tests/server/shutdown/slot_start/front/native/workers/)
+improved the first reply and last handler across all five clocks in
+two of 24 comparisons. A second agent reversed the order with the
+same binaries. None of 24 improved. Each run served 46,440 GETs.
+
+With Native AOT and a shared reader the first reply from the host
+decision fell from 7.59 to 3.53 ms, then rose from 5.29 to 6.98 ms
+in reverse. Managed allocation rose in 35 of 48 full-queue comparisons
+and fell in none. The timed builds lacked the socket watch change in
+entry 601. The release budget stays open (#234).
+
+## 603 · Did moving a reservation earlier fix Rattle's growth?
+
+[On a quieter host](../bench/soak/rattle/worker_recovery/quiet_repeat/)
+the incomplete read and two late requests did not recur. All four
+mixed starts still missed a memory limit. Keep both rejected comparisons.
+
+For large grants a disposable listener entered shared storage after
+16 KiB of accepted input instead of 32 KiB. The first mapping moved
+earlier without an extra remap in three traces. Mixed peaks fell in
+both orders but CPU per reply reversed direction. Both builds missed
+four of eight starts on quiet growth. A paused upload run went from
+2,296 to 2,612 to 2,504 KiB. The last reading alone would pass. We
+kept the middle miss and left the server unchanged (#257).
+
+## 604 · Which wait does a fast first reply hide?
+
+[With eight places](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/wakeup/known/) nginx served eight
+new clients within 5 ms in both orders. Shipping Blood missed three
+one-second deadlines. Waking a disposable Blood listener on new
+demand cut the longest wait to 771 ms or less in these two bursts.
+Every survivor and newcomer answered another GET.
+
+When 16 clients kept coming back, nginx completed the most replies
+but 61 of 81 reuse attempts returned no bytes. Both Blood builds
+answered every reuse attempt and each left one fresh request pending.
+Retries hide those costs. A separate 1,104.618 ms reply and an idle
+close noticed before writing keep the revised watcher experimental.
+Keep the deadline and distinguish the two outcomes (#303).
+
+## 605 · Which clock missed the shutdown cutoff?
+
+The .NET single-reader expiry test once failed during other work.
+It measured when the observer checked a line from the host. The old
+message said the read survived shutdown. We had no timestamp for that.
+
+[Two fixed-body runs](../tests/server/shutdown/reader_clock/single/)
+show why this matters. In one, the observer received the line at 1,006 ms
+and checked it at 1,507 ms. In the other, the server delivered the timer
+callback at 1,409 ms. Both failed the same 1,350 ms cutoff. Lean gives
+two ordered histories with identical observer times and opposite answers
+about the catch. The observer now reports its own times. All 24 ordinary
+schedules passed on each server. The original miss remains unexplained
+(#337, #10).

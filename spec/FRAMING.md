@@ -27,14 +27,22 @@ Classifying a boundary does not grant permission to switch protocols or accept a
 
 **Transfer-Encoding.** Preserve occurrence order across all field lines. A quoted parameter can contain a comma. The tokenizer has to understand that grammar before it can hand a list to the decision function. The separate `TE` field describes preferences, including willingness to receive trailers. It does not frame the current body.
 
-Consider these two field lines on an otherwise ordinary request without Content-Length.
+Consider one field line on an otherwise ordinary request without Content-Length.
+
+```text
+Transfer-Encoding: gzip, chunked
+```
+
+The last coding is chunked, so the receiver can locate the end. Our servers do not decode gzip and return 501. Write `chunked, gzip` and the receiver cannot use the last coding to delimit a request. It must return 400 and close. This is what the decision function computes.
+
+Now split the first list over two lines.
 
 ```text
 Transfer-Encoding: gzip
 Transfer-Encoding: chunked
 ```
 
-The last coding is chunked, so the receiver can locate the end. The current servers do not decode gzip transfer coding and return 501. Reverse the lines and the receiver cannot use the last coding to delimit a request. It must return 400 and close. Counting two field lines cannot distinguish the cases. This is what the decision function computes. The servers are stricter and refuse a second line [before they ask it](#what-about-values-that-almost-parse).
+The RFC reads both as the same list. **Our servers do not. They return 400 for any second line**, [before they look at the codings](#what-about-values-that-almost-parse). That is our own, stricter rule. The table below is for codings on one line.
 
 | Ordered codings | Can the request be delimited? | Current handling |
 | --- | --- | --- |

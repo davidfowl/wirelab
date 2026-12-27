@@ -15,6 +15,11 @@ Check another complete GET on every survivor and newcomer. An announced
 close also fails these burst checks. RFC 9112 §9.5 permits asynchronous
 idle closure. The deadline and reuse requirements are ours.
 
+[An earlier listener wake](wakeup/) reduced the first wait. In a
+[matched comparison with pinned nginx](wakeup/known/#how-strict-is-the-target)
+the revised watcher answered every reuse attempt. One fresh request
+remained pending. Its separate deadline and idle-close misses stand.
+
 ## Where did the time go?
 
 Each client starts its own clock before connecting and stops after
