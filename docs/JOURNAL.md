@@ -8119,3 +8119,43 @@ narrower gate had just 6 KiB left under the quiet growth limit.
 Its CPU cost per reply rose 11% against shipping in one order and
 fell 18% in the other. Keep [#257](https://github.com/davidfowl/wirelab/issues/257)
 open. Separate staging and worker return costs from the gate change.
+
+## 641 · Can a write return after the peer closed?
+
+[The Blood reuse experiment](../bench/blood/reuse_clock/) separated
+a TCP state sample, the client write, the reader's EOF notification
+and the watcher's final decision. Twelve unpaused launches completed
+16,341 replies without reproducing the two old losses. Pausing the
+client loop for 300 ms made three writes return after the kernel
+already showed CLOSE_WAIT and before the reader reported EOF.
+Moving the pause changed the outcome to a noticed close.
+
+Requiring 400 ms of idle time after service protected the returning
+owners in four controls. It cost 15 late admissions in 48 attempts
+after fresh replies. Lean exposed a conflict even at 300 ms. If the
+first retirement waits that long after all eight clients arrive and
+each of the next seven needs another 100 ms, the last decision is
+already too late. Keep the shipping listener, both checks and
+[#303](https://github.com/davidfowl/wirelab/issues/303) open.
+
+## 642 · A remembered timeout that was wrong after a hint
+
+[Rattle now sends stored content without a copy](../bench/scale/README.md#rattle-without-a-copy-of-stored-content).
+1 MiB replies are 48% faster for 37% less CPU, and 64 KiB replies 13%
+faster for 15% less (#297).
+
+The same change skips a socket timeout that is already set. The first
+version trusted the value too far. A 103 or a 100 Continue puts the
+long write timeout on the socket, but the reply after it still
+believed in the short one. Eight slow readers could then hold four
+workers. Every existing test passed. A new one sends a plain request,
+a hint and a large reply on each connection, then asks from another.
+It timed out without the fix (evidence/check-slow-requests.py).
+
+The [proof about late reads](../evidence/REFILL.md) stopped at the new
+field, as it should. It now also checks that a read has its timeout set,
+which it never did before. Two other native checks had stopped working
+when the fixture gained two libraries (#323). Both run again.
+
+Joining a small body to its head, to save one buffer in the call, cost
+CPU and saved none. We left it out.
