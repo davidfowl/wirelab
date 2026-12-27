@@ -6348,3 +6348,38 @@ completed response too brought it to 38.2 MiB. That version had the
 highest active p99 across four rounds, 64.6 ms against 49.5 and 40.7 ms
 for two runs of stock. Keep the library unchanged. Repeat the reader
 alone under sustained load before deciding [#296](https://github.com/davidfowl/wirelab/issues/296).
+
+## 530 · One tick before a Blood watcher can choose
+
+At 599,999,999 ns an idle peer can still be protected by a handover.
+Skipping that peer can cost a younger client its connection. Waiting
+an extra tick at 600 ms also changes the decision. The [native check](../tests/server/admission/handover/window/watch/batch/departures/boundary.py)
+runs the generated refill watcher’s selection and budget functions on
+tables with ties, empty seats, closing peers and unfinished heads.
+Lean supplied 75 timing decisions and 201 budgets. Five altered
+functions diverged. A second checkout reproduced the result.
+
+These checks cover sampled tables. They leave the final readiness poll,
+live integration and the full server suite open for [#303](https://github.com/davidfowl/wirelab/issues/303).
+
+## 531 · How does a 4 MiB upload keep nearly 8 MiB?
+
+A fixed-length upload can finish with 8,384,704 slots because
+the Rattle vector doubles when another read needs space. In
+[the native experiment](../bench/soak/rattle/worker_recovery/size_class/)
+we asked for the charge once when growth would enter a large
+allocator class. With six uploads paused, this eliminated all eight
+quiet growth misses. The turnover comparison exposed five failing
+launches out of eight. A 258,047-byte chunked upload also asked
+for 4 MiB instead of 262,144 bytes.
+
+Returning unused pages when the last full upload restored credit cut
+median final quiet RSS in a second comparison from 33,650 to 4,352 KiB.
+The driver printed 10.0% in one run and correctly failed it. The rise
+from 4,784 to 5,264 KiB was 10.033%. An unfinished one-byte chunked
+upload kept the same cleanup guard from firing during overlap.
+
+Waiting for actual input before the large fixed allocation still missed
+both a rotating fixed run and a rotating chunked control. Keep
+[#257](https://github.com/davidfowl/wirelab/issues/257) open. The
+shipping collector has not changed.
