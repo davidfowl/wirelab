@@ -1,4 +1,4 @@
-"""Replay historical rustc rows and reject incomplete or inconsistent captures."""
+"""Replay native and historical rustc rows and reject incomplete or inconsistent captures."""
 from contextlib import redirect_stdout
 import csv
 from io import StringIO
@@ -26,6 +26,22 @@ def historical(name):
 
 
 class ReportTest(unittest.TestCase):
+    def test_native_schedules_agree_on_every_reply(self):
+        root = Path(__file__).resolve().parent
+        signatures = {}
+        for run in ("two-cpus", "one-cpu"):
+            seen = {}
+            count = 0
+            for name in CAPTURES:
+                groups = samples(root / run / (name + ".csv"), name, "native", seen)
+                count += sum(int(row["n"]) for pairs in groups.values()
+                             for pair in pairs for row in pair.values())
+            self.assertEqual(count, 2187264)
+            if run == "two-cpus":
+                signatures = seen
+            else:
+                self.assertEqual(seen, signatures)
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

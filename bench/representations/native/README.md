@@ -1,7 +1,7 @@
 # Compare four endpoint changes in native Rattle
 
 [#306](https://github.com/davidfowl/wirelab/issues/306) follows the
-experiments below. Use one checkout so unrelated changes in the C# and
+experiments below. [The decision](#repeat-on-one-cpu) uses both native runs. Use one checkout so unrelated changes in the C# and
 Blood experiments cannot determine which Rattle trials can build.
 
 | Trial | What changes | What to watch |
@@ -93,7 +93,7 @@ compatibility check completed 230,400 measured exchanges each time. This exercis
 the harness. Native timing uses separate executables and has no proof verdict.
 
 After the listener change in #270 the fragment patch no longer applied.
-The pending decimal change in #281 had the same effect on classification.
+The experimental decimal reader in #281 had the same effect on classification.
 Removing one unchanged context line from each patch restored both across
 the listener and length versions. The resulting trial sources on the
 historical revisions were byte-identical to the old patched sources.
@@ -199,5 +199,65 @@ extra routes on both sides.
 These changes vary with the workload. On the ordinary trailer the two
 unchanged controls had a 39.6% median CPU gap. Even the fixed-body control
 in that study had a 61.0% gap. On the prepared routes the unrelated
-chunked echo changed by −10.5% in CPU. Small apparent gains need a repeat
-under a different scheduling condition before attributing them to a change.
+chunked echo changed by −10.5% in CPU. We repeated the comparison under a different scheduling condition.
+
+## Repeat on one CPU
+
+[The repeat](one-cpu/) pinned both sides to CPU 4, using fresh processes
+and the [same executable bytes](executables.sha256) as the first pass.
+Each pass checked 2,187,264 measured exchanges. All 27 workload signatures
+agreed across both schedules. The table compares median within-pair
+CPU changes. The last two columns show paired changes on the repeat.
+The raw files retain every sample.
+
+| Workload | Two CPUs | One CPU | RSS | p99 |
+|---|---:|---:|---:|---:|
+| Borrow, ignored 4 KiB | −20.7% | +0.9% | −0.6% | −9.9% |
+| Borrow, short required field | +7.7% | +36.0% | +3.3% | +28.3% |
+| Borrow, two clients | +11.1% | −3.5% | +0.7% | −14.5% |
+| Classify, 32 fields | −26.9% | −12.6% | −5.3% | +13.5% |
+| Classify, 32 fields pipelined | −9.7% | −5.2% | −2.9% | +4.1% |
+| Classify, similar names in split writes | −10.2% | −6.9% | −0.2% | −19.7% |
+| Classify, 4 KiB | −31.2% | +31.0% | −0.4% | +82.4% |
+| Prepare, small GET pipelined | −3.6% | −8.3% | −1.8% | −29.6% |
+| Prepare, HEAD | −2.4% | +12.7% | +3.4% | +6.4% |
+| Transfer, ordinary trailer | −7.1% | −8.3% | −2.7% | −31.8% |
+| Transfer, wide trailer | +8.5% | −12.2% | −1.7% | +17.6% |
+
+* **Borrowing** saves line storage when a complete field is available.
+  Keep the lifetime boundary at the visit. The handler still owns any
+  selected data. The memory saving disappears on one-byte reads. Use
+  [#316](https://github.com/davidfowl/wirelab/issues/316) for the shipped
+  reader and listener combination. Do not apply this older patch again.
+* **Classification** is worth retesting for field-heavy work. Both runs
+  saved CPU on 32 fields. Both increased p99 on the pipeline. A single
+  wide field reversed direction. Hold the prototype until a buffered
+  comparison isolates name cost on the current reader and a mixed test
+  reproduces the gain without hurting the tail.
+* **Prepared fragments** add permanent per-route storage. Pipelined GET
+  won just three of six pairs on each run. HEAD and the large reply
+  changed direction. Keep the existing response writer.
+* **Trailer ownership** saves one live buffer but can force immediate
+  growth. The two original processes differed by 44.5% in CPU on the
+  ordinary trailer in the repeat. The trial beat both in just one round.
+  Keep the current ownership rule. Reconsider if profiles show frequent
+  nonempty trailers short enough to fit the transferred vector.
+
+To repeat the CPU placement test, use the first run's output directory
+from the commands above. Copy just the executables to a fresh directory
+and rerun the checks. The recorded digests identify the measured builds.
+A different toolchain or source tree can produce different executables.
+
+```sh
+again=$(mktemp -d)
+for study in storage classification lifetime fragments; do
+  for side in before after; do
+    mkdir -p "$again/$study/$side"
+    cp "$out/$study/$side/native" "$again/$study/$side/"
+  done
+done
+taskset -c 4 python -B -m bench.representations.native.run "$again"
+d=bench/representations/native
+python -B -m bench.representations.native.report "$d/two-cpus"
+python -B -m bench.representations.native.report "$d/one-cpu"
+```
