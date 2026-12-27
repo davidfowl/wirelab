@@ -6,12 +6,14 @@
 
 struct wl_bytes { const uint8_t *data; size_t len; };
 struct wl_header { const char *name, *value; };
+enum wl_outcome { WL_PENDING, WL_WRITTEN, WL_INTERRUPTED };
 struct wl_reply {
     unsigned status;
     struct wl_bytes content;
     const struct wl_header *fields;
     size_t count;
     bool close;
+    atomic_int *outcome;  /* Optional, initialize to WL_PENDING before returning. */
 };
 
 /* Request storage belongs to the connection through final write completion.
@@ -38,6 +40,8 @@ struct wl_connection {
     uint8_t *storage;
     size_t capacity, size, charge;
     atomic_size_t *available;
+    atomic_int *outcome;
+    const atomic_uint_fast64_t *stop_at;
     uint8_t header[WL_SECTION + 1];
     struct wl_bytes output, pending;
     enum wl_stage stage;

@@ -37,6 +37,8 @@ struct wl_listener {
     uint16_t port;
     pthread_mutex_t lock;
     atomic_bool stopping, failed;
+    atomic_uint_fast64_t stop_at;
+    bool expired;
     unsigned active;
     atomic_size_t available;
     size_t waiting;
@@ -53,7 +55,7 @@ static uint64_t clock_ms(void)
 
 struct wl_settings wl_settings(wl_handler handler)
 {
-    return (struct wl_settings){wl_defaults(handler), 8, 512, 0, 128u * 1024 * 1024};
+    return (struct wl_settings){wl_defaults(handler), 8, 512, 0, 128u * 1024 * 1024, 5000};
 }
 
 static void notify(struct wl_listener *l)
@@ -64,14 +66,27 @@ static void notify(struct wl_listener *l)
 
 void wl_stop(struct wl_listener *l)
 {
-    atomic_store(&l->stopping, true);
+    pthread_mutex_lock(&l->lock);
+    if (!atomic_load(&l->stop_at)) {
+        uint64_t end = clock_ms() + l->settings.grace_ms;
+        atomic_store(&l->stop_at, end ? end : 1);
+        if (l->socket >= 0) shutdown(l->socket, SHUT_RDWR);
+    }
+    pthread_mutex_unlock(&l->lock);
     notify(l);
+}
+
+bool wl_cancelled(const struct wl_listener *l)
+{
+    uint64_t end = atomic_load(&l->stop_at);
+    return atomic_load(&l->stopping) || (end && clock_ms() >= end);
 }
 
 static void fail(struct wl_listener *l)
 {
     atomic_store(&l->failed, true);
-    wl_stop(l);
+    atomic_store(&l->stopping, true);
+    notify(l);
 }
 
 struct wl_listener *wl_bind(struct wl_settings cfg, struct sockaddr_in addr)
@@ -88,6 +103,7 @@ struct wl_listener *wl_bind(struct wl_settings cfg, struct sockaddr_in addr)
     }
     atomic_init(&l->stopping, false);
     atomic_init(&l->failed, false);
+    atomic_init(&l->stop_at, 0);
     atomic_init(&l->available, cfg.body_budget);
     l->settings = cfg;
     for (unsigned i = 0; i < cfg.slots; i++) l->seats[i].fd = -1;
@@ -146,7 +162,9 @@ static void retire(struct wl_listener *l, struct seat *seat)
     seat->fd = -1;
     seat->owned = false;
     l->active--;
-    if (full) notify(l);
+    uint64_t end = atomic_load(&l->stop_at);
+    if (end && clock_ms() >= end) l->expired = true;
+    if (full || (end && !l->active)) notify(l);
 }
 
 static bool admit(struct wl_listener *l)
@@ -181,6 +199,7 @@ static bool admit(struct wl_listener *l)
         return false;
     }
     s->http.available = &l->available;
+    s->http.stop_at = &l->stop_at;
     s->input.data = s->bytes;
     s->idle = true;
     s->idle_since = now;
@@ -203,11 +222,12 @@ static bool again(void)
 
 /* Positive interest yields ownership to epoll. Zero retires the session.
  * Limit one turn's I/O so even a continuously writable socket must yield. */
-static unsigned pump(struct session *s, int fd)
+static unsigned pump(struct wl_listener *l, struct session *s, int fd)
 {
     struct wl_connection *c = &s->http;
     for (unsigned step = 0; ; step++) {
         uint64_t now = clock_ms();
+        if (wl_cancelled(l)) return 0;
         if (s->drain_deadline) {
             if (now >= s->drain_deadline) return 0;
             if (step >= 64) return EPOLLIN;
@@ -216,7 +236,7 @@ static unsigned pump(struct session *s, int fd)
             return n < 0 && again() ? EPOLLIN : 0;
         }
         enum wl_io io = wl_drive(c, &s->input, s->eof, now);
-        if (io == WL_DROP) return 0;
+        if (wl_cancelled(l) || io == WL_DROP) return 0;
         if (io == WL_FINISH) {
             if (shutdown(fd, SHUT_WR) || s->eof) return 0;
             s->drain_deadline = now + 100;
@@ -288,7 +308,7 @@ static void *worker(void *arg)
         unpark(l, seat);
         seat->owned = true;
         pthread_mutex_unlock(&l->lock);
-        unsigned interest = pump(seat->session, seat->fd);
+        unsigned interest = pump(l, seat->session, seat->fd);
         pthread_mutex_lock(&l->lock);
         if (!interest || !park(l, seat, interest) || !arm(l, i, EPOLL_CTL_MOD, interest))
             retire(l, seat);
@@ -311,7 +331,8 @@ static void sweep(struct wl_listener *l, bool pressure, uint64_t now)
         if (seat->fd < 0 || seat->owned) continue;
         struct session *s = seat->session;
         uint64_t deadline = s->drain_deadline ? s->drain_deadline : s->http.deadline;
-        if (now >= deadline) {
+        if (now >= deadline || (atomic_load(&l->stop_at) &&
+            (s->http.stage == WL_READING_HEAD || s->drain_deadline))) {
             retire(l, seat);
         } else if (pressure && s->idle && !s->drain_deadline && now >= s->idle_since + 100 &&
                    (!oldest || s->idle_since < oldest->session->idle_since)) {
@@ -336,7 +357,7 @@ int wl_serve(struct wl_listener *l)
         struct pollfd p[2] = {{pending ? -1 : l->socket, POLLIN, 0}, {l->wake, POLLIN, 0}};
         int n = poll(p, 2, 20);
         if (n < 0 && errno == EINTR) continue;
-        if (n < 0 || (p[0].revents & (POLLERR | POLLHUP | POLLNVAL))) {
+        if (n < 0) {
             fail(l);
             break;
         }
@@ -347,6 +368,26 @@ int wl_serve(struct wl_listener *l)
         }
         if (atomic_load(&l->stopping)) break;
         pthread_mutex_lock(&l->lock);
+        uint64_t end = atomic_load(&l->stop_at);
+        if (end) {
+            if (l->socket >= 0) {
+                close(l->socket);
+                l->socket = -1;
+            }
+            uint64_t now = clock_ms();
+            sweep(l, false, now);
+            if (!l->active || now >= end) {
+                if (l->active) l->expired = true;
+                atomic_store(&l->stopping, true);
+            }
+            pthread_mutex_unlock(&l->lock);
+            continue;
+        }
+        if (p[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            pthread_mutex_unlock(&l->lock);
+            fail(l);
+            break;
+        }
         if (pending) {
             struct pollfd listener = {l->socket, POLLIN, 0};
             pending = poll(&listener, 1, 0) == 1 && (listener.revents & POLLIN);
@@ -363,7 +404,15 @@ int wl_serve(struct wl_listener *l)
         pthread_mutex_unlock(&l->lock);
     }
     for (unsigned i = 0; i < count; i++) pthread_join(threads[i], NULL);
-    return atomic_load(&l->failed) ? -1 : 0;
+    pthread_mutex_lock(&l->lock);
+    if (l->socket >= 0) {
+        close(l->socket);
+        l->socket = -1;
+    }
+    for (unsigned i = 0; i < l->settings.slots; i++)
+        if (l->seats[i].fd >= 0) retire(l, &l->seats[i]);
+    pthread_mutex_unlock(&l->lock);
+    return atomic_load(&l->failed) ? -1 : l->expired;
 }
 
 void wl_destroy(struct wl_listener *l)

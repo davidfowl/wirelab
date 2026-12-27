@@ -284,3 +284,21 @@ waiting for the ninth chunked admission to fail. The [slow reply](../../tests/li
 check completed all 100 replies when only a bounded subset should fit.
 [listener_checks.py](listener_checks.py) now runs both, plus slow heads
 and concurrent address admission, in every build mode.
+
+### Stop and write completion
+
+Call `wl_stop` from another thread. The first call shuts down the listening
+socket and starts one monotonic grace period (5 s by default). Admission
+is checked after head validation and before reservation. An accepted body
+keeps its own deadline. A response selected during grace advertises close.
+A committed response can finish without dispatching its successor.
+`wl_serve` returns 0 after draining, 1 after expiry and -1 on listener
+failure. Workers are joined in all cases. A handler that ignores
+`wl_cancelled` can delay joining indefinitely.
+
+An optional atomic outcome lives until WL_WRITTEN or WL_INTERRUPTED.
+It reports completion at the local socket, with no guarantee of delivery
+to the remote application. The [shutdown adapter](test_shutdown.c) checks
+the host result, each writer's outcome and a separate count of successor
+calls. The [shutdown specification](../../spec/SHUTDOWN.md) explains why
+observing only an EOF would miss a second dispatch.

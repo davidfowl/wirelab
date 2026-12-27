@@ -30,7 +30,9 @@ bool wl_open(struct wl_connection *c, struct wl_config config, uint64_t now)
     if (!config.handle || !config.requests || config.body_limit > WL_BODY_LIMIT ||
         !config.head_ms || !config.body_ms || !config.write_ms) return false;
     c->config = config;
+    c->outcome = NULL;
     c->available = NULL;
+    c->stop_at = NULL;
     c->charge = 0;
     c->storage = NULL;
     c->capacity = 0;
@@ -64,6 +66,8 @@ static void release(struct wl_connection *c)
 void wl_dispose(struct wl_connection *c)
 {
     release(c);
+    if (c->outcome) atomic_store(c->outcome, WL_INTERRUPTED);
+    c->outcome = NULL;
     c->stage = WL_BROKEN;
 }
 
@@ -146,11 +150,16 @@ static bool valid_header(struct wl_header f)
     return true;
 }
 
+static uint64_t stop_at(const struct wl_connection *c)
+{
+    return c->stop_at ? atomic_load(c->stop_at) : 0;
+}
+
 static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
 {
     unsigned status = reply.status;
     bool length = status != 204 && status != 304;
-    bool close = reply.close || c->head.options.close || c->exchange.remaining <= 1 ||
+    bool close = stop_at(c) || reply.close || c->head.options.close || c->exchange.remaining <= 1 ||
                  c->exchange.closing || c->exchange.peer_closed;
     if (status < 200 || status > 599 || (reply.content.len && !reply.content.data) ||
         ((!length || status == 205) && reply.content.len) ||
@@ -207,6 +216,8 @@ static void begin_body(struct wl_connection *c, uint64_t now)
 
 enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, uint64_t now)
 {
+    uint64_t stop = stop_at(c);
+    if (stop && (now >= stop || c->stage == WL_READING_HEAD)) c->stage = WL_CLOSING;
     if (c->stage == WL_CLOSING) return WL_FINISH;
     if (c->stage == WL_BROKEN || now >= c->deadline) {
         c->stage = WL_BROKEN;
@@ -224,6 +235,11 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
         if (c->head.target.form == WL_AUTHORITY) return refuse(c, 501, now);
         if (c->head.plan.length > c->config.body_limit) return refuse(c, 413, now);
         if (c->head.target.https) return refuse(c, 421, now);
+        /* This load orders a validated head against shutdown. */
+        if (stop_at(c)) {
+            c->stage = WL_CLOSING;
+            return WL_FINISH;
+        }
         if (!reserve(c)) return refuse(c, 503, now);
         if (c->head.options.invitation && (c->head.plan.length || c->head.plan.mode == WL_CHUNKS)) {
             static const uint8_t grant[] = "HTTP/1.1 100 Continue\r\n\r\n";
@@ -249,7 +265,11 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
     c->exchange.peer_closed = eof && input->pos == input->n;
     struct wl_reply reply = c->config.handle(c->config.context, &c->head, &c->body,
                                              (struct wl_bytes){c->storage, c->size});
-    if (!stage(c, reply, now)) return refuse(c, 500, now);
+    if (!stage(c, reply, now)) {
+        if (reply.outcome) atomic_store(reply.outcome, WL_INTERRUPTED);
+        return refuse(c, 500, now);
+    }
+    c->outcome = reply.outcome;
     return WL_WRITE;
 }
 
@@ -269,8 +289,10 @@ bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
         c->stage = WL_REPLY_DATA;
         c->output = c->pending;
     } else {
+        if (c->outcome) atomic_store(c->outcome, WL_WRITTEN);
+        c->outcome = NULL;
         c->exchange.written = c->exchange.flushed = true;
-        if (c->exchange.closing || wl_after_reply(&c->head, &c->body, &c->exchange) != WL_REUSE)
+        if (stop_at(c) || c->exchange.closing || wl_after_reply(&c->head, &c->body, &c->exchange) != WL_REUSE)
             c->stage = WL_CLOSING;
         else {
             release(c);
