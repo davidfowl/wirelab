@@ -3,6 +3,7 @@
 Compile one changed translation unit in a temporary directory. Neither
 compilation failure, a different assertion nor a timeout counts as detection.
 """
+import argparse
 import os
 from pathlib import Path
 import resource
@@ -12,6 +13,7 @@ import tempfile
 
 SOURCE = Path(__file__).resolve().parents[1] / "src/c"
 READER = "reader syntax framing body target options exchange".split()
+CONNECTION = ["connection", "echo"]
 # (unit, original, replacement, observer, required assertion fragment)
 CASES = {
     "line-limit": ("reader", "len >= WL_LINE", "len >= WL_LINE - 1", "scan",
@@ -33,11 +35,22 @@ CASES = {
                      "exchange", "&x) == expected"),
     "pipeline": ("exchange", "wl_reuse_table[index] ?", "wl_reuse_table[index] && !done ?",
                  "exchange", "&x) == expected"),
+    "body-budget": ("connection", "if (left < bytes)", "if (left <= bytes)", "connection",
+                    "left == 0"),
+    "body-storage": ("connection", "if (cap > c->charge) cap = c->charge;",
+                     "if (cap > c->charge) cap = c->charge + 1;", "connection", "c.capacity == 3"),
+    "grant": ("connection", "if (c->head.options.invitation &&",
+              "if (c->head.options.invitation == 2 &&", "connection", "c.stage == WL_GRANT"),
+    "body-rate": ("connection", "(c->size / 65536)", "(c->size / 65537)", "connection",
+                  "c.deadline == 31001"),
+    "write-deadline": ("connection", "sent > c->output.len || now >= c->deadline",
+                       "sent > c->output.len || now + 1 >= c->deadline", "connection",
+                       "wl_written(&c, 1, 60999)"),
 }
 
 
-def check(work):
-    units = READER
+def check(work, reader):
+    units = READER if reader else READER + CONNECTION
     flags = [os.environ.get("CC", "cc"), "-std=c17", "-Wall", "-Wextra", "-Wpedantic",
              "-Werror", "-pthread", "-O2", "-I", str(SOURCE)]
     env = dict(os.environ, LC_ALL="C")
@@ -75,6 +88,9 @@ def check(work):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reader", action="store_true")
+    args = parser.parse_args()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with tempfile.TemporaryDirectory() as folder:
-        check(Path(folder))
+        check(Path(folder), args.reader)

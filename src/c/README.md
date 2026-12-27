@@ -1,7 +1,8 @@
 # Starting the C server
 
 [Issue 333](https://github.com/davidfowl/wirelab/issues/333) tracks the four stages.
-The reader is in development. No listener or handler is available yet.
+The reader and buffered connection drive a C handler. The serial socket
+adapter isolates those two stages. It does not implement the worker pool.
 
 ## Before reading an implementation
 
@@ -115,7 +116,46 @@ Target checks include [authority cases](../../tests/framing/authority.py)
 and percent escapes. A valid Host is still required for HTTP/1.1 when the
 absolute URI supplies a different authority. The IPvFuture table comes from
 [Literal](../../lean/Literal.lean). IPv6 uses libc's inet_pton. These are
-reader tests. The socket suite still needs the C listener.
+reader tests. The complete authority socket suite still needs the C listener.
+
+### Buffered connection and socket checks
+
+[connection.h](connection.h) separates input, output and transport teardown.
+The transport keeps the cursor suffix while a response is outstanding.
+After a short send it reports the exact count. The next request starts
+only after the final write. A grant is a separate write before body input.
+A handler can borrow decoded bytes through the current response. To retain
+them across a later request it must copy them, as the
+[ownership check](test_connection.c) does.
+
+Storage starts at the smaller of 8 KiB and the reservation. It grows
+geometrically up to the declared length or, for chunks, the configured
+body limit (at most 16 MiB). Release follows the final write, even on close,
+or `wl_dispose` on abort. During growth realloc may need both the previous and next
+allocations. The data is contiguous, with valid length `size` and reserved
+length `capacity`. No block padding is exposed. The request head, trailer
+section and staged response each have their own 64 KiB budget.
+
+Deadlines use monotonic milliseconds. The default head budget is 10 s.
+The 30 s body budget earns a second per complete 64 KiB of decoded content
+from the original start. A byte at the deadline earns no credit. A partial
+write leaves its 30 s deadline unchanged. Date uses the UTC wall clock.
+The test adapter shuts down output and discards input for at most 100 ms
+as described in [teardown](../../spec/TEARDOWN.md).
+
+The release, ASan, UBSan and TSan builds each passed 237 request-line,
+51 chunked reuse, 9 binary fixed-length and 28 storage schedules from
+the unchanged [portable runner](../../conformance/run.py). The driver
+is [test_socket.c](test_socket.c) with the [echo handler](echo.c).
+This tests framing and storage on one connection at a time. It cannot
+establish isolation under concurrent load. The tests also step the clock
+and acknowledge output one byte at a time, since a socket can coalesce
+writes or accept the full response at once.
+
+The runner uses `tools/netns.py` by default. If the host denies namespace
+creation, use `WL_SHARED_LOOPBACK=1 src/c/check.sh` on an isolated host.
+These two profiles select ephemeral ports. The local trial used this
+fallback because the host denied unshare.
 
 ### What the proof establishes
 

@@ -217,7 +217,11 @@ validated spans as offsets in a bounded section. The section limit is
 twice the [Kestrel section limit](#how-does-this-compare-with-the-servers-we-study)
 with the same line and field limits. Generated Lean tables decide framing.
 CBMC checks individual transitions and Frama-C Eva checks the reader
-under the documented assumptions. This first stage has no socket listener.
+under the documented assumptions. The [buffered connection](../src/c/connection.h) validates a head before
+reserving space and sending Continue. It keeps a single deadline through
+partial writes. Handler input remains available through the final write,
+then the connection releases the reservation before reuse or FIN. A serial
+adapter exercises these rules on loopback.
 
 ## What keeps a live stream open?
 
