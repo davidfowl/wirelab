@@ -94,6 +94,12 @@ saturates in Lean. The initial grant cannot exceed the validated limit.
 The model abstracts a partial or late write as failure and omits elapsed
 time, the final serializer, queue reuse and progress of blocking calls.
 
+At [475f84f9](https://github.com/davidfowl/wirelab/commit/475f84f9),
+reviewer `root` reproduced the Lean checks. A controlled source edit
+discarding the saved upload before the session loop produced identical
+checks. This shows why replay is an assumption. The projection cannot
+establish that a later worker actually receives the saved request.
+
 ## Can the initial subtraction wrap?
 
 For the local server policy a validated limit must be between 1 and
