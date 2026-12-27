@@ -33,6 +33,27 @@ theorem account (m n : Nat) (order : m ≤ n) :
   unfold state next prefixSize
   (repeat' split) <;> simp_all <;> omega
 
+-- The stage is returned on promotion or on completion, whichever
+-- comes first. The counts ignore discarded incomplete requests.
+def totals (n : Nat) (done : Bool) : Nat × Nat :=
+  (if n > 8192 then 1 else 0,
+   if n > prefixSize ∨ (n > 8192 ∧ done) then 1 else 0)
+
+theorem accumulate (m n : Nat) (order : m ≤ n)
+    (noJump : m ≤ 8192 → n ≤ prefixSize) :
+    (totals m false).1 + (next m n).1 = (totals n false).1 ∧
+    (totals m false).2 + (next m n).2 = (totals n false).2 := by
+  unfold totals next prefixSize at *
+  simp
+  constructor <;> (repeat' split) <;> omega
+
+theorem complete (n : Nat) :
+    (totals n false).2 + (if state n = .staged then 1 else 0) =
+    (totals n true).2 ∧ (totals n true).2 = (totals n true).1 := by
+  unfold totals state prefixSize
+  simp
+  constructor <;> (repeat' split) <;> simp_all <;> omega
+
 -- During a copy the new vector and the old prefix can coexist.
 -- Bound all active stages and both idle slots in addition to the
 -- ordinary charge. Assume each concurrent stage belongs to one
@@ -59,3 +80,11 @@ theorem bounded (h : idle ≤ slots) (acquired : Bool) :
   split <;> omega
 
 end Prefix
+
+-- Project the counts for one lane after each observed prefix length,
+-- before and after its complete framing.
+def main (args : List String) : IO Unit := do
+  for arg in args do
+    let some n := arg.toNat? | throw (IO.userError "invalid length")
+    let (taken, given) := Prefix.totals n false
+    IO.println s!"{taken} {given} {(Prefix.totals n true).2}"
