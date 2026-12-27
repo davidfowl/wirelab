@@ -31,7 +31,7 @@ def fixture(rows, counts):
     select = function(room, "longest")
     cap = function(room, "retirement_budget")
     code = ["namespace wire", *constants, never, """
-priv struct Guest { since: u64, closing: bool }
+priv struct Guest { since: u64, closing: bool, upload: Option<u64> = .None }
 priv struct Table { seats: Vec<Option<Guest>> }
 """, function(idle, "patience"), wait, select, cap]
     # Run controls in the same binary so compiler errors cannot pass as witnesses.
@@ -40,6 +40,8 @@ priv struct Table { seats: Vec<Option<Guest>> }
         change(change(select, "longest", "late"), "protected_wait", "extra_tick"),
         change(change(select, "longest", "skip"), "guest.since + quiet {",
                "guest.since + quiet && !protected_wait(guest.since, moved, now) {"),
+        change(change(select, "longest", "take_upload"), "guest.upload is .None && ", ""),
+        change(change(cap, "retirement_budget", "count_upload"), "guest.upload is .None && ", ""),
         change(change(cap, "retirement_budget", "closing"), "!guest.closing && ", ""),
         change(change(cap, "retirement_budget", "partial"),
                "guest.since < NEVER && now >= guest.since + quiet",
@@ -84,6 +86,9 @@ priv fn budget(count: u64, expected: u64) {
     let seats = mixed()
     seats.push(.Some(Guest { since: 1, closing: false }))
     for _ in 0..count { seats.push(.Some(Guest { since: 0, closing: false })) }
+    // A parked upload or reply ordinarily has since == NEVER. Even a
+    // stale finite mark must not make its reserved bytes disposable.
+    seats.push(.Some(Guest { since: 0, closing: false, upload: .Some(1) }))
     let table = Table { seats: move seats }
     let now = CROWD_INTERVAL_NS
     let quiet = patience(0, now)
@@ -93,6 +98,8 @@ priv fn budget(count: u64, expected: u64) {
         assert longest(table, now, quiet, 0) is .None
         assert closing(table, now, quiet) == 1
         assert partial(table, now, quiet) == 1
+        assert count_upload(table, now, quiet) == 1
+        assert take_upload(table, now, quiet, 0) is .Some(_)
     }
     if count == 512 {
         assert expected == 64
