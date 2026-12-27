@@ -47,6 +47,11 @@ seven partial requests and no descriptor growth. The outer wrapper
 returned 1. The saved suite status, parsed results and idle output
 were checked separately. These checks do not cover the revised build.
 
+[Scheduling the following observation from both clocks](pair/)
+preserved one retirement per scan. It absorbed some artificial delay
+but still missed all four deliberately delayed eighth replies. The
+ordinary eight-client result reversed between runs.
+
 ### Why not just accept?
 
 An earlier wake buys information. It cannot supply a slot. As in

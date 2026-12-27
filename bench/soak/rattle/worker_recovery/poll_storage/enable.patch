@@ -1,0 +1,10 @@
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -52,6 +52,7 @@
+     let options = ServerOptions {
+         workers, max_connections: workers.max(512), max_body_bytes: 4 << 20, body_budget: Some(budget.clone()),
+         header_timeout: brief, body_timeout: brief, write_timeout: brief,
++        keep_event: true,
+         ..ServerOptions::default()
+     };
+     let server = Server::bind(&format!("127.0.0.1:{port}"), options)?.graceful(brief)?;

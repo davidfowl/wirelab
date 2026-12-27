@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from statistics import median
 
-from bench.scale.active.run import CONTROL, ENGINES, plan, quantiles
+from bench.scale.active.run import CONTROL, ENGINES, WITH_HYPER, plan, quantiles
 from .run import CASES
 
 
@@ -66,12 +66,12 @@ def medians(trials):
     return {key: median(m[key] for m in measurements) for key in measurements[0]}
 
 
-def report(rows, rounds):
+def report(rows, rounds, engines=ENGINES):
     failed = False
     for case in CASES:
         print(case, "server replies/s CPU-us/reply op-p50-us op-p99-us dial-p50-us PUT-p50-us "
               "GET-p50-us PSS-MiB-before sampled-peak end no-interior-sample")
-        for name in ENGINES:
+        for name in engines:
             trials = [rows[n, case, name] for n in range(1, rounds+1)]
             misses = [(r["round"], r["status"]) for r in trials if r["status"] != "ok"]
             if misses:
@@ -92,7 +92,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--with-hyper", action="store_true")
     args = parser.parse_args()
+    engines = WITH_HYPER if args.with_hyper else ENGINES
     opener = gzip.open if args.input.suffix == ".gz" else open
     with opener(args.input, "rt") as data:
-        raise SystemExit(report(read(data, args.rounds), args.rounds))
+        raise SystemExit(report(read(data, args.rounds, servers=engines), args.rounds, engines))

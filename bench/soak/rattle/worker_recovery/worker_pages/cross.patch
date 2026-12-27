@@ -1,0 +1,15 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -14,7 +14,11 @@
+     // One mapping unit less the pinned byte alignment and header.
+     const SHARED: usize = 524288 - 64 - 32;
+     let n = body.len() + bytes.len();
+-    if n > body.capacity() {
++    // The pause may already have reserved 256 KiB. Restore the usual
++    // mapped stage on the first buffered crossing, while the prefix
++    // can pay for it. Direct reads cannot make this transition.
++    let crossing = charge > SMALL && body.len() <= LOCAL && n > LOCAL;
++    if n > body.capacity() || (crossing && body.capacity() < SHARED.min(charge)) {
+         let target = if n > SHARED {
+             charge
+         } else if charge > SMALL && n > LOCAL {

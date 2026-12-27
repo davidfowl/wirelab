@@ -70,8 +70,38 @@ needs a functioning grace timer. No timer can preempt synchronous handlers.
 ownership and admission. The [live schedules](../tests/server/shutdown/handover/)
 hold A's first head incomplete until B has served a queued GET.
 A finite preparation interval cannot promise delivery of every first GET.
-[Native Rattle #276](https://github.com/davidfowl/wirelab/issues/276)
-still uses a single stop signal.
+
+## Preparing an inherited Rattle listener
+
+In [native Rattle](../src/rattle/README.md#serving-a-socket-opened-by-a-supervisor)
+the host chooses a preparation interval separately from grace. Both must
+fit in a positive count of nanoseconds in a u64. A bad duration or a
+blocking listener fails setup before any accept. The supervisor keeps
+its original nonblocking descriptor.
+
+1. The [accept lock](../src/rattle/src/shutdown.rs) orders each nonblocking
+   accept against preparation. After `prepare()` returns true, B can accept
+   from the shared queue. A keeps the sockets it has already taken.
+2. An empty worker table alone cannot establish retirement. An accept
+   may have succeeded before the worker publishes its socket. A full
+   [room](../src/rattle/src/room.rs) can also hold one accepted peer for
+   the next available slot. Count the accept batch through publication,
+   then the held peer and occupied slots, in that order. A peer still in
+   B's queue no longer gives A a reason to yield a slot.
+3. First and subsequent heads on A still need ordinary admission. The
+   gate samples the monotonic deadline under the lock so a late wake
+   cannot admit another head. Explicit stop, the monitor observing
+   expiry or the last retirement starts ordinary shutdown once. A held
+   or incomplete peer may then get no reply. Admitted work gets grace.
+   A second preparation cannot move either deadline.
+
+Without the opt-in interval, `prepare()` requests immediate stop and
+returns false. `stop()` always skips any remaining preparation.
+[Two-process tests](../tests/server/shutdown/handover/rattle/) check the
+original sockets, including an accept waiting for a slot. The
+[bounded model](../tests/server/shutdown/handover/rattle/model/) distinguishes
+ownership from admission. It assumes ordered accept and eventual progress.
+It cannot prove those properties of Linux or the compiled workers.
 
 ## Preparing an inherited Blood listener
 
