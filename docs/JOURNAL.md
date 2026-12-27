@@ -6963,3 +6963,19 @@ TLC showed exactly where a worker that skipped this step could miss
 the only notification. A native Blood test now plays that order
 and rejects the altered build. The [earlier progress misses](https://github.com/davidfowl/wirelab/issues/291)
 still need an explanation.
+
+## 568 · Can GETs alone miss cold recovery?
+
+[Yes, on the ordinary native Rattle listener](../bench/soak/rattle/worker_recovery/cold_get/).
+The same 320 markers per burst grew quiet RSS by 16.7% with reused
+connections and 28.9% with fresh ones in two of four starts. In
+the latter, 18 more threads read their first bytes after the first
+quiet measurement. They recorded 252 minor faults. Prior readers
+recorded four. Resident memory rose by 1,024 KiB.
+
+An independent repeat passed all six starts. One tiny upload workload
+gained 160 KiB with no new readers. Another gained 12 KiB less
+than counting one page per fault predicted. First use helps explain
+the growth but cannot explain it all. Keep the server, the original
+10% limit and all three misses, including the one-byte control.
+[Issue #257](https://github.com/davidfowl/wirelab/issues/257) stays open.
