@@ -3,8 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from ...build import build_probe
-from ..build import CLEANUP, READ, WAIT
+from ..build import CLEANUP, READ, WAIT, build_probe
 
 HERE = Path(__file__).resolve().parent
 

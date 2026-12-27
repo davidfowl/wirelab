@@ -62,13 +62,13 @@ var options = new ServerOptions"""),
                     CloseLongestIdle();
                 }"""),
     ])
+    # Gate the worker before its first socket operation. A zero-byte
+    # readiness signal cannot produce a data or EOF observation (#296).
+    ready = "var ready = transport.ReadAsync(Memory<byte>.Empty, readToken);"
+    read = "end = await transport.ReadAsync(ReadWindow, readToken);"
     instrument(lib / "Wire.cs", [
-        ("try { end = await transport.ReadAsync(ReadWindow, readToken); }", """try
-        {
-            if (waiting is not null) await waiting.Trace.BeforeRead();
-            end = await transport.ReadAsync(ReadWindow, readToken);
-            if (waiting is not null) await waiting.Trace.Read(end);
-        }"""),
+        (ready, "await waiting.Trace.BeforeRead();\n                " + ready),
+        (read, read + "\n            if (waiting is not null) await waiting.Trace.Read(end);"),
         # #157. Log the additional receive separately from a completed idle
         # read. Keep #151's shutdown marker after the last empty sample.
         ("end = await transport.ReadAsync(ReadWindow, token);", """{
