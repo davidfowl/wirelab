@@ -50,6 +50,18 @@ def held(pids):
     return {kind: sum(memory(pid, "smaps_rollup", kind) for pid in pids) for kind in KINDS}
 
 
+def sockets(pids):
+    """Sockets the server holds. A client that has left would leave too few."""
+    count = 0
+    for pid in pids:
+        for entry in Path(f"/proc/{pid}/fd").iterdir():
+            try:
+                count += os.readlink(entry).startswith("socket:")
+            except FileNotFoundError:
+                pass
+    return count
+
+
 def measure(arm, build, work, case):
     size, connections, warmup, requests = CASES[case]
     cmd, port, extra = launch(arm, build, work, connections)
@@ -69,8 +81,10 @@ def measure(arm, build, work, case):
             client.stdin.flush()
             line = client.stdout.readline().strip()
             spent = sum(clock() for clock in clocks) - begin
-            # The connections are still open.
             after = held(pids)
+            assert sockets(pids) >= connections, "the connections were not open"
+            # The client keeps its connections open until it gets a byte.
+            client.stdin.write("x")
             client.stdin.close()
             assert client.wait(TIMEOUT) == 0
         assert proc.poll() is None
