@@ -37,7 +37,7 @@ static struct wl_reply pull(void *arg, const struct wl_head *head, struct wl_upl
         if (example->metadata) {
             for (int i = 0; i < n; i++) assert(bytes[i] == 'z');
         } else if (!strcmp(example->action, "read"))
-            assert((size_t)n <= 3 - used && !memcmp(bytes, "abc" + used, (size_t)n));
+            assert((size_t)n <= 3 - used && !memcmp(bytes, &"abc"[used], (size_t)n));
         used += (size_t)n;
     }
     if (!n) {
