@@ -8423,3 +8423,30 @@ On fixed work, stage used less active server CPU per upload in
 both inherited runs and more in both disabled runs. Only one
 comparison kept its sign under every single-period omission.
 Keep all 13 misses in 32 starts, the original defaults and #257 open.
+
+## 660 · Does the C# Watch comparison settle after a pause?
+
+[Compilation counters](../bench/csharp/jit_quiet/) advanced across
+all 16 request brackets and by 617–670 methods per one-second
+pause. A separate stock control with tiering disabled reached
+three quiet brackets. First use of a fresh method still registered
+after each run.
+
+Early Watch beat both stock copies in the final window but lost
+both pairs in the preceding one. Neither cumulative CPU comparison
+passed. The brackets include warmup, so the counts cannot isolate
+compilation during the timed GETs. Keep the defaults and #295 open.
+
+## 661 · Can Blood recover the time by serving the first report first?
+
+[Changing only the held order](../bench/blood/drain_budget/) kept
+later reports behind earlier ones. With independent writers all
+32 ordinary arrivals met one second and all 32 reused. In the
+timestamped reverse run two connections closed before reuse and
+two other arrivals were already late at first-byte receipt.
+The client launched every return within 0.33 ms in that burst.
+
+With one return there is no pair to reorder. The eighth newcomer
+still took 1,014.095 ms once. Eight focused repeats with zero or
+one return passed. Keep every miss and the existing listener.
+Leave #303 open.
