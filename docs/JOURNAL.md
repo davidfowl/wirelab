@@ -7465,3 +7465,15 @@ bursts on time. Removing the refresh made both late. The refresh
 also gave the correct relative waits in the traced builds, yet both
 held traces still missed. Keep all eleven late replies and the earlier
 qualification failures. No shipping change (#303).
+
+## 600 · What did C# do twice for one reply?
+
+For each 64 KiB reply it woke another thread about twice and read the
+socket twice. The first read was a one-byte peek by .NET, to learn what
+epoll had just said. Requests also went to another thread once they cost
+more than 30 µs, which is what handing them over costs.
+
+Without the peek and with the limit at 50 µs, [a 64 KiB reply costs 22%
+less CPU](../bench/scale/README.md#c-compiled-ahead-of-time) and small
+replies about 1 µs less. A new altered build drops the bytes behind an
+empty read, and the watch checks catch it (#295).
