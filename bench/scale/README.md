@@ -341,6 +341,27 @@ CPU µs per request:
 - **3 B replies:** Rattle serves the most but uses 26% more CPU than nginx. Blood uses the least.
 - **1,000 open:** all three use less CPU than nginx and serve more.
 
+### Why Blood spends more on 64 KiB than Rattle
+
+After a large reply a worker of either server stays with its client for up to 5 ms ([why](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection)). System calls for each 64 KiB reply on four connections:
+
+| | Send | Wait | Read |
+|---|---|---|---|
+| Rattle | `writev` | none | `recvfrom`, which waits up to the time limit on the socket |
+| Blood | `sendmsg` | `epoll_pwait2` | `recvfrom` |
+
+To see what the extra call costs, we built a Rattle that waits the same way before each read. Medians of 13 rounds in random order on a quiet machine, rustc builds of Rattle:
+
+| | 64 KiB, requests per second | 64 KiB, CPU µs | 3 B, CPU µs |
+|---|---:|---:|---:|
+| Rattle | 51,251 | 22.9 | 17.2 |
+| Rattle with Blood's wait | 48,225 | 24.5 | 18.2 |
+| Blood | 47,562 | 25.4 | 12.6 |
+
+The wait accounts for about 1.6 of the 2.5 µs between them, and most of the difference in speed. Without it Blood would use less than nginx with four workers in the run above, by this estimate.
+
+**What is missing:** in Blood 0.0.19 `std.sys.Net` has no read that waits with a time limit. Its raw `setsockopt` takes only a four-byte value, too small for `SO_RCVTIMEO`. A blocking read without a limit would let a quiet client hold a worker. So Blood keeps the extra call until its library has such a read. On small replies its workers hand connections over instead, and there it uses less CPU than Rattle. Its runtime [spins for about a microsecond](https://github.com/davidfowl/wirelab/issues/297#issuecomment-8122515251) before a thread sleeps.
+
 ## Where are we behind?
 
 - **Slow clients.** These connections rest for some milliseconds and then send whole requests. This benchmark does not show slow ones. They need no worker in Blood and Rattle, unless a handler streams ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit.
