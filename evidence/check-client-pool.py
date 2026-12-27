@@ -58,6 +58,7 @@ CHANGES = {
     "blood": ("src/blood/client_pool.blood", [
         ("open one too many", MAXIMUM, "if s.open < gate.options.max_connections {", "if s.open <= gate.options.max_connections {"),
         ("wait without a limit", FULL, "deadline(gate.options.wait_timeout_ms)", "deadline(60000)"),
+        ("forget to wake the next request", MAXIMUM, "flag.with { ready => ready.notify_all() }\n", ""),
         ("take the oldest first", NEWEST, "let last = try s.idle.pop_linear()\n    if move last is .Ok(item)", "let last = s.idle.try_remove(0)\n    if move last is .Some(item)"),
         ("never expire", IDLE, "+ gate.options.idle_timeout_ms * 1000000", "+ gate.options.idle_timeout_ms * 1000000000"),
         ("give up on a stale connection", STALE, "if client_open(mut old) { break move old }", "if client_open(mut old) || true { break move old }"),
@@ -74,6 +75,7 @@ CHANGES = {
     "rust": ("src/rattle/src/client_pool.rs", [
         ("open one too many", MAXIMUM, "if state.open < limit {", "if state.open <= limit {"),
         ("wait without a limit", FULL, "if left.is_zero() {", "let left = left.max(Duration::from_secs(60)); if left.is_zero() {"),
+        ("forget to wake the next request", MAXIMUM, "                if let Some(turn) = next { turn.notify_all(); }\n                return;", "                return;"),
         ("take the oldest first", NEWEST, "if let Some((held, _)) = state.idle.pop() {", "if let Some((held, _)) = (!state.idle.is_empty()).then(|| state.idle.remove(0)) {"),
         ("never expire", IDLE, "since.elapsed() >= self.options.idle_timeout", "since.elapsed() >= Duration::MAX"),
         ("give up on a stale connection", STALE, "if fresh || result.is_ok()", "if true || fresh || result.is_ok()"),
