@@ -2,7 +2,9 @@
 import asyncio
 from collections import Counter
 from unittest import TestCase
+from unittest.mock import patch
 
+from . import capture
 from .capture import Equal, counts, run
 from .replay import active, bounded, extra, quiet
 
@@ -57,6 +59,17 @@ def traffic():
 
 
 class Mix(TestCase):
+    def cycles(self, index, calls):
+        self.assertEqual(len(calls), 100)
+        for cycle in range(5):
+            parts = calls[cycle*20:(cycle+1)*20]
+            # Undo the per-client rotation so a uniform framing
+            # substitution cannot disappear in aggregate totals.
+            ordered = parts[-index:] + parts[:-index]
+            self.assertEqual(ordered[14:17], [b"/bytes/0", b"/bytes/16385", b"/bytes/1000000"])
+            chunked = bool((index + cycle) % 2)
+            self.assertEqual(ordered[17:], [(n, chunked) for n in (1, 65536, 300000)])
+
     def test_counts_and_written_bytes(self):
         async def measure():
             group = traffic()
@@ -74,6 +87,7 @@ class Mix(TestCase):
         posts, downloads = Counter(), Counter()
         for i, peer in enumerate(peers):
             self.assertEqual(peer.calls[:2], [b"/echo?%d" % i, b"/bytes/1000000"])
+            self.cycles(i, peer.calls[2:])
             for serial, request in enumerate(peer.calls[2:], 2):
                 if isinstance(request, tuple):
                     posts[request] += 1
@@ -86,6 +100,32 @@ class Mix(TestCase):
         self.assertEqual(extra(), tuple(sum(p.parts[k] for p in peers)
                                         for k in ("echo", "download", "upload")))
         self.assertEqual(active("equal"), 70201449)
+
+        # Keep all sizes and framing counts unchanged while giving
+        # each client just one kind of upload.
+        altered = Counter()
+        for i, peer in enumerate(peers):
+            calls = [(x[0], bool(i % 2)) if isinstance(x, tuple) else x for x in peer.calls[2:]]
+            altered.update(x for x in calls if isinstance(x, tuple))
+            with self.assertRaises(AssertionError):
+                self.cycles(i, calls)
+        self.assertEqual(altered, posts)
+
+    def test_first_get_includes_connect(self):
+        class Late(Client):
+            now = 0
+
+            async def open(self):
+                if self.writer is None:
+                    self.now += 2.1
+                await super().open()
+
+        peer, group = Late(), traffic()
+        group.released.set()
+        with patch.object(capture, "time") as clock:
+            clock.monotonic.side_effect = lambda: peer.now
+            asyncio.run(group.client(peer, 0))
+        self.assertEqual(group.small, [2.1] + [0]*70)
 
     def test_replaced_socket(self):
         class Drop(Client):
