@@ -17,7 +17,7 @@ The last two rows are changes to decoded instructions only. For each altered rea
 
 1. The [driver](check-refill.py) audits the Bazel actions and rebuilds the library and `hello` twice with the same native dependencies. The original must match the published executable and its verdict byte for byte. Only the post-read condition changes in the other build. Both must pass Rattle's theorem and verdict stages.
 2. Every read of a request goes through `Phase::input`, with a callback that takes the bytes. The [extractor](../verification/refill.py) finds both compiled bodies, one for the socket and one for any transport. It also lists each server function that reads a connection and stops if one is not such a callback. The drain after the last reply and an upgraded connection are the two exceptions. It then executes each body symbolically, forks on unknown comparisons and records which observation supplied each tested value. Both observations must use the phase's budget, and the callback must get the phase's own buffer.
-3. For each original reader, the symbolic paths reduce to two distinct traces. The socket has 12 paths and the generic body 36. Lean requires both traces and disallows any others. These are branch combinations, some of which may be infeasible.
+3. For each original reader, the symbolic paths reduce to two distinct traces. The socket has 16 paths and the generic body 48. Lean requires both traces and disallows any others. These are branch combinations, some of which may be infeasible.
 
 ```text
 observe 1 → 1 live → refill → observe 2 → 2 live    → return Ok
@@ -39,10 +39,27 @@ alone. The original extractor stopped at a bitwise OR.
 
 The [extractor](../verification/refill.py) treats the value of that flag as
 unknown, like anything else it cannot follow. It still checks the destination
-of each store. The phase permits single byte writes to its six flags. The
+of each store. The phase permits single byte writes to its five flags, and writes of the [remembered timeout](#can-a-read-skip-setting-its-timeout). The
 budget occupies bytes 16 through 39. A control that moves a timeout write to
 byte 39 must fail extraction. The Lean theorem concerns publication after a
 refill. It makes no claim about the outcome counters.
+
+## Can a read skip setting its timeout?
+
+Yes, when the socket already has the same one. The phase remembers the last
+timeout the socket accepted, in the eight bytes from 64. The extractor
+follows that value too, and stops unless each rule holds:
+
+- The phase stores only zero, or the smaller of the time left and the
+  patience, and the latter only after the call that sets it.
+- Once that wait has been computed, a read needs the call first, or a
+  comparison that found the remembered value equal.
+
+Three controls break these rules: skipping without the comparison, storing
+another value and storing before the call. The extractor relies on whoever
+starts a phase to pass a true value or zero. The
+[session](../src/rattle/src/lib.rs) does so, and
+[a test](../tests/library/shared_replies.py) covers the same rule for writes.
 
 ## Reproduce
 

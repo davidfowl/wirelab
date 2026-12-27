@@ -7946,5 +7946,10 @@ workers. Every existing test passed. A new one sends a plain request,
 a hint and a large reply on each connection, then asks from another.
 It timed out without the fix (evidence/check-slow-requests.py).
 
+The [proof about late reads](../evidence/REFILL.md) stopped at the new
+field, as it should. It now also checks that a read has its timeout set,
+which it never did before. Two other native checks had stopped working
+when the fixture gained two libraries (#323). Both run again.
+
 Joining a small body to its head, to save one buffer in the call, cost
 CPU and saved none. We left it out.
