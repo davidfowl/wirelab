@@ -105,6 +105,15 @@ static struct wl_reply invalid(void *ctx, const struct wl_head *head,
 
 static void replies(void)
 {
+    start(1);
+    struct wl_cursor version = bytes("GET / HTTP/2.0\r\nHost: x\r\n\r\n");
+    assert(wl_drive(&c, &version, false, 1) == WL_WRITE && !calls);
+    assert(!memcmp(c.output.data, "HTTP/1.1 505 ", 13) && c.exchange.closing);
+    static const char required[] = "HTTP/1.1 required\n";
+    assert(c.pending.len == sizeof required - 1);
+    assert(!memcmp(c.pending.data, required, c.pending.len));
+    wl_dispose(&c);
+
     assert(wl_open(&c, wl_defaults(invalid), 0));
     struct wl_cursor in = bytes(GET);
     assert(wl_drive(&c, &in, false, 0) == WL_WRITE);

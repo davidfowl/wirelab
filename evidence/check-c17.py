@@ -16,6 +16,14 @@ READER = "reader syntax framing body target options exchange".split()
 CONNECTION = ["connection", "echo"]
 # (unit, original, replacement, observer, required assertion fragment)
 CASES = {
+    "method-status": ("syntax", "? 501 : 400", "? 414 : 400", "scan",
+                      "wl_long_status(&s) == 501"),
+    "target-status": ("syntax", "? 414 : 400", "? 400 : 400", "scan",
+                      "wl_long_status(&s) == 414"),
+    "one-letter-field": ("syntax", "c->pos - first == 1", "c->pos - first <= 2", "scan",
+                         "field.name.len == 1"),
+    "version-text": ("connection", "if (status == 505) reply.content",
+                     "if (false) reply.content", "connection", "c.pending.len == sizeof required - 1"),
     "line-limit": ("reader", "len >= WL_LINE", "len >= WL_LINE - 1", "scan",
                    "wl_long_status(&s) == 414"),
     "field-count": ("reader", "s->count >= WL_FIELDS +", "s->count >= WL_FIELDS - 1 +", "scan",
