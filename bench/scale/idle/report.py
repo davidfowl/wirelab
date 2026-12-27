@@ -5,9 +5,9 @@ from math import isfinite
 from pathlib import Path
 from statistics import median
 
-from bench.scale.active.report import latency_bound
-from bench.scale.active.run import ENGINES, WAVES, plan, quantiles
-from bench.scale.run import check_generation, historical_limit
+from bench.scale.active.report import check_listeners, latency_bound
+from bench.scale.active.run import ENGINES, WAVES, WITH_HYPER, plan, quantiles
+from bench.scale.run import historical_limit
 from .run import EMPTY_SECONDS, PAUSE_SECONDS, RECOVERY, SIZES, WARMERS
 
 NS = 10**9
@@ -107,7 +107,7 @@ def read(lines, rounds=5, sizes=SIZES, engines=ENGINES):
         check(row)
         rows[key] = row
     require(rows and set(rows) == set(plan(rounds, engines, sizes)), "incomplete matrix")
-    check_generation(rows.values())
+    check_listeners(rows.values(), engines)
     return rows
 
 
@@ -159,7 +159,9 @@ if __name__ == "__main__":
     parser.add_argument("input", type=Path, nargs="+")
     parser.add_argument("--size", type=int, action="append", choices=SIZES)
     parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--with-hyper", action="store_true")
     args = parser.parse_args()
+    engines = WITH_HYPER if args.with_hyper else ENGINES
     sizes = args.size or SIZES
     lines = (line for path in args.input for line in path.read_text().splitlines())
-    raise SystemExit(report(read(lines, args.rounds, sizes), args.rounds, sizes))
+    raise SystemExit(report(read(lines, args.rounds, sizes, engines), args.rounds, sizes, engines))

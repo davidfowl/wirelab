@@ -34,19 +34,23 @@ from the live matrix with `python -m bench.scale.targets.report`.
 ## Replay the scale comparisons
 
 From the repository root, `python -m bench.scale.matrix` checks the
-tracked active, idle, recovery and request series. It reports all four
+original active, idle, recovery and request series. It reports all four
 even if one fails. The historical four-sender results below use
 different concurrency and clock boundaries and stay separate.
 
 For fresh measurements, follow the [build steps](active/#reproduce)
-through the native store build. Use a new output directory. Capture
-runs each series in sequence for five rounds. The multi-server series repeat
-four-worker nginx as a control. Capture ends with replay. The checked-in
-series were captured individually. Allow time for the quiet periods
-and 60-second recovery samples.
+through the native store build. Add the pinned [Hyper store](hyper/) and
+use a new output directory. Capture runs each series in sequence for
+five rounds, then replays the records. The multi-server series repeat
+four-worker nginx as a control. Allow time for the quiet periods and
+60-second recovery samples. Use `--legacy` to replay a directory
+captured before Hyper joined the schedule.
 
 ```sh
-python tools/netns.py python -m bench.scale.matrix --capture "$job/results" --go-origin "$job/go-origin" --nginx "$job/nginx-build/objs/nginx"
+cargo build --locked --release --manifest-path bench/scale/hyper/Cargo.toml --target-dir "$job/hyper"
+python tools/netns.py python -m bench.scale.matrix --capture "$job/results" \
+  --go-origin "$job/go-origin" --nginx "$job/nginx-build/objs/nginx" \
+  --hyper "$job/hyper/release/hyper-store"
 python -m bench.scale.matrix --replay "$job/results"
 ```
 

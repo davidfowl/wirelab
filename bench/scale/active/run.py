@@ -17,6 +17,7 @@ from tests.interop import server
 
 CONTROL = "nginx x4 repeat"
 ENGINES = (*NGINX, CONTROL, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle")
+WITH_HYPER = (*ENGINES, "Hyper")
 SIZES = (100, 1000)
 WAVES = 20
 SAMPLE_SECONDS = .025
@@ -127,17 +128,34 @@ def measure(proc, load, port, size, engine):
                 samples_kib=samples, end_kib=end, **summarize(trace, size, WAVES))
 
 
-def trial(name, size, load, go, nginx):
-    engine = "nginx x4" if name == CONTROL else name
+def parse_servers(parser):
+    parser.add_argument("--hyper", type=Path, help="include a release build of hyper-store")
+    parser.add_argument("--server", choices=WITH_HYPER, action="append")
+    args = parser.parse_args()
+    if not args.server:
+        args.server = WITH_HYPER if args.hyper else ENGINES
+    if "Hyper" in args.server and not (args.hyper and args.hyper.is_file()):
+        parser.error("Hyper requires --hyper pointing to hyper-store")
+    return args
+
+
+def store_command(engine, work, port, size, go, nginx, hyper):
+    if engine == "Hyper":
+        return [str(hyper.resolve()), str(port)]
     host = "nginx" if engine in NGINX else engine
+    with patch.dict(PORTS, {host: port}):
+        return command(engine, programs(work, go, nginx)[host], work, size)
+
+
+def trial(name, size, load, go, nginx, hyper=None):
+    engine = "nginx x4" if name == CONTROL else name
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         # Avoid collisions with fixed-port suites in a shared namespace.
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
-        with patch.dict(PORTS, {host: port}):
-            cmd = command(engine, programs(work, go, nginx)[host], work, size)
+        cmd = store_command(engine, work, port, size, go, nginx, hyper)
         with server(cmd, port) as proc:
             return dict(measure(proc, load, port, size, engine), **listener(engine, size))
 
@@ -147,17 +165,16 @@ def main():
     parser.add_argument("--go-origin", required=True, type=Path)
     parser.add_argument("--nginx", required=True, type=Path)
     parser.add_argument("--rounds", type=int, default=5)
-    parser.add_argument("--server", choices=ENGINES, action="append")
     parser.add_argument("--size", type=int, choices=SIZES, action="append")
-    args = parser.parse_args()
+    args = parse_servers(parser)
     if not __debug__:
         parser.error("store checks require assertions")
     with tempfile.TemporaryDirectory() as folder:
         load = Path(folder) / "active"
         subprocess.run(["go", "build", "-o", load, Path(__file__).with_name("main.go")], check=True)
-        for number, size, engine in plan(args.rounds, args.server or ENGINES, args.size or SIZES):
+        for number, size, engine in plan(args.rounds, args.server, args.size or SIZES):
             row = dict(round=number, clients=size, server=engine)
-            print(json.dumps(dict(**row, **trial(engine, size, load, args.go_origin, args.nginx)),
+            print(json.dumps(dict(**row, **trial(engine, size, load, args.go_origin, args.nginx, args.hyper)),
                              separators=(",", ":")), flush=True)
 
 
