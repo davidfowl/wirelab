@@ -103,3 +103,35 @@ class Verdict(TestCase):
                 order[index][0].update(change)
                 with patch.object(replay.prior, "load", return_value=order), self.assertRaises(ValueError):
                     replay.previous.block(path, "equal", False, hashes)
+
+    def test_initial_rejections(self):
+        # 08350e71 made one observation attempt per cut. The first run
+        # stopped early. The reverse completed but had traffic errors.
+        hashes = capture.pins()
+        with (patch.object(replay.previous, "ARMS", capture.ARMS),
+              patch.object(replay.previous, "COLD", capture.ARMS)):
+            for series, reverse in (("first", False), ("review", True)):
+                folder = capture.HERE / "initial" / series
+                obs = replay.prior.records(folder / "bands.jsonl")
+                self.assertEqual(len(obs), 28 if reverse else 10)
+                self.assertTrue(all("attempts" not in sample for sample in obs))
+                readings = iter(dict(s, attempts=1) for s in obs)
+                order, rows = replay.previous.block(folder / "equal", "equal", reverse, hashes)
+                replay.project(rows, order[2], readings)
+                self.assertTrue(all(replay.prior.failed(row) for row in rows))
+                replay.prove(rows)
+                path = folder / "cold"
+                attempts, samples, cuts = replay.prior.load(path / "inherit")
+                for cut, reading in zip(cuts, readings, strict=True):
+                    replay.validate(reading, cut)
+                if reverse:
+                    self.assertEqual((samples[-1]["build"], samples[-1]["work"],
+                                      samples[-1]["period"], samples[-1]["errors"]),
+                                     ("shipping", "mixed", 1, 5))
+                    self.assertEqual((attempts[-1]["misses"], attempts[-1]["over_peak"]), (5, 1))
+                    with self.assertRaisesRegex(ValueError, "progress or errors"):
+                        replay.previous.block(path, "cold", True, hashes)
+                else:
+                    self.assertEqual((len(attempts), len(samples), len(cuts)), (1, 4, 4))
+                    with self.assertRaises(ValueError):
+                        replay.previous.block(path, "cold", False, hashes)

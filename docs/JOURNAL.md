@@ -8272,3 +8272,18 @@ decision about 40 ms after connect. An empty poll first gave 51 to 54 ms.
 
 Keep #303 open. Specify whether confirmation belongs to the queue or to
 a particular arrival before changing the listener.
+
+## 650 · How much of Rattle’s quiet growth is near the worker stacks?
+
+[Return idle memory](../bench/soak/rattle/worker_recovery/guarded_residency/)
+while leaving another waiter counted. Keep all workers eligible and
+the shipping upload path. At equal work, final quiet RSS fell by
+over 90% in both orders. CPU and throughput changed direction.
+Guarded cleanup missed 6 of 10 starts and shipping missed 9 of 10.
+
+Checking only the last reading would have passed the first guarded
+equal start. The middle reading missed by 328 KiB with no new
+readers. Even removing every newly present page near the blocked
+worker frames would leave 184 KiB over. Mixed exceeded peak in
+both orders. Keep #257 open and the shipping loop unchanged.
+The earlier incomplete observation and traffic errors are retained.
