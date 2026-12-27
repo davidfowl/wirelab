@@ -3,7 +3,7 @@ from ..slow_replies.dispatch.build import edit
 from .build import COPY
 
 
-def instrument(wire, policy):
+def instrument(wire, policy, size=False):
     # Keep diagnostics outside the measured interval. A trace line means
     # that a worker is about to give up a nonempty, incomplete head.
     for file in ("listener.blood", "shutdown.blood"):
@@ -19,7 +19,7 @@ def instrument(wire, policy):
     copied: u64 = 0,"""))
     idle = wire / "idle.blood"
     if policy != "move":
-        space = " " * (12 if policy == "bounded" else 8)
+        space = " " * (12 if policy in ("bounded", "rounded") else 8)
         line = space + COPY.strip()
         edit(idle, (line + "\n", line + "\n" + space + "visit.copied = visit.head.len()\n"))
     marker = "    }\n    if rx.len() != 0 {\n"
@@ -44,3 +44,47 @@ def instrument(wire, policy):
         std.sys.Stdio.write_err_bytes(visit.head.view_of()) ?? ()
     }
     guest.used = visit.used"""))
+    if size:
+        reads(wire, policy)
+
+
+def reads(wire, policy):
+    # Reset on entry to await_head. A pipelined head can start with
+    # bytes left by an earlier request in the same worker visit.
+    edit(wire / "room.blood",
+         ("    source_cap: u64 = 0,", """    source_cap: u64 = 0,
+    reads: u64 = 0,
+    offered: u64 = 0,
+    first_len: u64 = 0,
+    first_cap: u64 = 0,
+    first_ask: u64 = 0,
+    last_cap: u64 = 0,
+    last_ask: u64 = 0,"""))
+    call = "arrived(peer, mut rx)" if policy == "copy" else "arrived_upto(peer, mut rx, ask)"
+    marker = f"        match ({call}?) {{\n            // The parser"
+    amount = "IO_BLOCK_BYTES" if policy == "copy" else "ask"
+    edit(wire / "idle.blood",
+         ("    let judged = seen", """    visit.reads = 0
+    visit.offered = 0
+    let judged = seen"""),
+         (marker, """        let amount = """ + amount + """
+        if visit.reads == 0 {
+            visit.first_len = rx.len()
+            visit.first_cap = rx.cap()
+            visit.first_ask = amount
+        }
+        visit.reads += 1
+        visit.offered += amount
+        visit.last_cap = rx.cap()
+        visit.last_ask = amount
+""" + marker))
+    edit(wire / "shutdown.blood",
+         ("        let after = visit.until", """        let after = visit.until
+        let reads = visit.reads
+        let offered = visit.offered
+        let initial = visit.first_len
+        let room = visit.first_cap
+        let first = visit.first_ask
+        let last_cap = visit.last_cap
+        let last = visit.last_ask"""),
+         (r'$before $after\n', r'$before $after $reads $offered $initial $room $first $last_cap $last\n'))

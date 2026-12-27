@@ -7099,3 +7099,183 @@ benchmark did, on its third load. The model has no failing calls. The
 [new test](../tests/library/large_replies.py) counts descriptors.
 [#332](https://github.com/davidfowl/wirelab/issues/332) asks how much
 all of this saves someone who starts again (#297).
+
+## 576 · Can the next Blood worker take a waiting GET immediately?
+
+[Reserve a worker before offering a newly accepted connection](../tests/server/admission/handover/window/watch/batch/qualification/parked/cadence/dispatch/).
+A third client got its reply while two held back the end of their
+requests. All 60 bursts met the one-second limit and every surviving
+connection answered again. Direct dispatch lost all four latency
+comparisons at the default 512 places despite lower median server CPU.
+
+The 26 earlier controls passed, yet two split waiters took 1.15 and
+1.23 seconds and one crowded round reached 1.11 seconds at p99.
+Those checks measure progress under active traffic. The trials
+predate the large-reply change above. Both watcher versions matched
+Lean on 90 native samples. The live listener keeps its existing
+dispatch. [Issue #303](https://github.com/davidfowl/wirelab/issues/303)
+remains open.
+
+## 577 · Would reading the wrong field change the reply?
+
+[All seven handlers](../bench/scale/kestrel/fields/) passed the two
+requests we timed. Every custom field had the same value. With two
+occurrences of the selected name and a different field between them,
+varying the values exposed 36 wrong replies in 64 from a handler
+reading the neighbor and 32 from one reading only the first value.
+
+For 50 fields, asking C# to keep just one name cut median managed
+allocation from 5,257 to 574 bytes per GET. A synchronous handler
+borrowing the request used 483. On the short request even that handler
+used 415 bytes against 179 for terminal Kestrel. No comparison met the
+CPU rule in all five rounds. We kept the listener defaults and left
+[#295](https://github.com/davidfowl/wirelab/issues/295) open.
+
+## 578 · What does it mean to double a buffer?
+
+We thought a Blood worker would only need to copy an unfinished head
+once. After that, it would read into spare space or at most double the
+buffer, always small enough to transfer. Then we stopped after 65 bytes
+and got **31 copies**.
+
+The buffer said 65. Its allocation class held 96. Growing it produced
+192 bytes and the worker copied again to stay within twice the 66
+bytes received. [Lean and the native traces](../tests/server/partial_heads/size)
+now separate the requested capacity, the allocator class and the
+capacity the worker actually sees. Checking only the last receive of
+each visit missed this distinction.
+
+Rounding the first copy to a power of two brought 100 copies down to
+eight across eight splits. Lean proves why under an explicit assumption
+about backing storage. Rounding also kept more space at 200 of 495
+handoffs. In a separate comparison we saved most of the allocated
+bytes simply by asking for less space on reads. Other clients sometimes
+waited longer. Keep the existing listener while we measure that cost
+on the newer worker schedule (#291).
+
+## 579 · Which clock did we measure?
+
+[What we’ve learned about HTTP/1.1](reports/2026-12-27/) follows
+two late observations through the server and client. In one, the
+client had already seen the socket close before the 400 ms delay
+began. In the other, the timer itself ran late. The same distinction
+between an event and its measurement matters when we compare
+admission, keep-alive, CPU and memory recovery across the three servers.
+
+The [report](https://github.com/davidfowl/wirelab/issues/334) points
+to evidence at 2391602a. The [release criteria](READINESS.md) remain
+the place to check current status.
+
+## 580 · What if the worker never waits?
+
+Blood can stay with a client after a 32 KiB reply. We raised the
+threshold by **one byte** in a disposable build. All 2,092 replies
+still passed. At exactly 32 KiB the worker saved 50 partial requests
+right after the reply, yet it never called the private poll. The
+[trace check](../tests/server/partial_heads/after_reply/) caught the
+change. The 5-byte and 64 KiB tests alone would have passed it.
+
+The Watch model still passed with local waiting disabled entirely.
+A worker can make progress by returning the connection to the shared
+set. We need separate evidence for an optimization the model lets the
+worker skip.
+
+In 512 plain launches all 22,016 probes on open connections took
+under 27 ms. In a follow-up five individual connection attempts took
+over a second. The first probe starts too late to see that delay.
+The smaller reads and rounded transfers from §578 sometimes helped
+and sometimes cost latency. We kept the existing listener (#291, #303).
+
+## 581 · Why did a ready GET wait more than a second?
+
+[Bracket each successful Blood accept](../tests/server/admission/handover/window/first_accept/)
+and record the first worker visit. All eight places held partial
+requests. Even the first client to finish sending its last request
+waited past the newcomer's one-second target in all four runs.
+After acceptance the worker arrived in 0.026 and 0.101 ms in the
+two traces. With one extra place all four waits were under 7 ms.
+
+In a separate workload six requests on reused connections went
+unanswered and six clients saw EOF before sending. For all four
+unanswered requests with server clocks a new client took the place
+before the old client woke. We cannot time the other two departures.
+The fixed-work retry passed. All three earlier failures remain in
+replay. No listener or limit changed.
+[Issue #303](https://github.com/davidfowl/wirelab/issues/303) remains open.
+
+## 582 · Can a smaller listener still miss recovery?
+
+[Combining the shared upload stage with guarded idle release](../bench/soak/rattle/worker_recovery/shared_idle/)
+cut mixed Rattle peaks from 90,256 and 96,392 KiB to 54,444
+and 54,620 KiB. In separate traces the lone worker skipped
+release. With two workers, one unmapped 4,608 KiB after its first
+timeout. Across both orders, 79,628 counted replies passed and
+all 66 periods recovered their credit. The combined listener
+still missed **four of eight** cold growth checks. Partial uploads
+cost more CPU per reply in both orders.
+
+The first fixed start went from 2,608 to 2,880 to 4,908 KiB. Even
+if the extra 2,048 KiB of anonymous huge pages disappeared at the
+last reading, the middle one would still miss by 12 KiB. The same
+37 readers had already been active by the first reading. Lean checks
+the remaining gap separately for every later reading. No pages are
+deducted from the verdict. We kept the shipping server and left
+[worker recovery](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 583 · What did all three servers teach us about HTTP?
+
+The [revised engineering report](reports/2026-12-27/) starts with
+a client that waits for 100 Continue. All three languages had to
+finish the upload and answer a different request on the same socket.
+
+Blood showed why a ready worker can still leave a client waiting.
+Native Rattle returned its upload credit while resident memory grew.
+C# gave us two different causes of the same late observation.
+The slow-reader comparison asks which client lost its connection.
+Counting completed replies alone missed the changed selection rule.
+The [first edition](https://github.com/davidfowl/wirelab/blob/0f21f890/docs/reports/2026-12-27/README.md)
+remains available (#334).
+
+## 584 · Which lessons would we take to the next server?
+
+[Seven lessons about HTTP/1.1](reports/2026-12-27/) start with the
+clocks behind a single request and end with five questions about
+ownership and progress. A client can give up a worker and still hold
+the last connection slot. A server can return its upload credit and
+still hold memory. A test can miss a deadline after the server has
+finished on time.
+
+The [detailed edition](https://github.com/davidfowl/wirelab/blob/5dd2285d/docs/reports/2026-12-27/README.md)
+keeps the measurements, controls and assumptions behind each example
+(#334).
+
+## 585 · Did the idle reader consume a byte?
+
+The C# [live recheck](../tests/server/admission/recheck/) stopped before
+it could answer that question. The shared receive in #331 changed the
+two source locations used by the [probe](../tests/server/admission/busy_probe.py).
+The probe now records the result after the receive completes. An empty
+read still signals readiness only. The cancellation retry has its own event.
+
+In a fresh capture the retry read one byte of a split GET and 37 bytes
+of a whole GET. Each original client received both replies. The waiter
+took 160.457 and 198.522 ms from the respective fresh idle marks.
+These controlled schedules leave the earlier loaded misses open.
+Only the test changed (#335).
+
+## 586 · Would smaller pages fix worker recovery?
+
+We [disabled transparent huge pages](../bench/soak/rattle/worker_recovery/process_pages/)
+only in the native Rattle listener. The guarded shared-stage
+experiment stayed below its peak plan. It still missed cold growth
+in **four of eight starts**, by 8 to 50 KiB. One set of paused uploads
+settled at 2,340, 2,592 and 2,488 KiB. Checking only the last reading
+would have missed the failure.
+
+In the reverse mixed run the listener gained 452 KiB with no new
+readers. Mappings with huge-page advice gained 468 KiB without
+reporting a single anonymous huge page. All 153,301 counted replies
+passed. The client polls left time for a 500 ms timeout in fixed-count
+periods, but the measurements cannot say which workers timed out.
+Keep the timer, listener and deployment settings unchanged. The
+[recovery issue](https://github.com/davidfowl/wirelab/issues/257) remains open.
