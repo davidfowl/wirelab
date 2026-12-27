@@ -77,12 +77,12 @@ has no full duration and is reported separately above.
 |---|---:|---:|---:|---:|---:|
 | 1 | 6/8 | 184 → 128 | 0.92 → 1.12 | 0.45 → 0.62 | 1922 → 1929 |
 | 8 | 7/7 completed pairs | 909 → 843 | 8.34 → 10.39 | 5.12 → 7.13 | 1924 → 1940 |
-| 1 with return | 2/8 | 204 → 208 | 1.42 → 1.78 | 1.94 → 1.47 | 1906 → 1918 |
+| 1 with return | 2/8 | 204 → 208 | 1.42 → 1.79 | 1.94 → 1.47 | 1906 → 1918 |
 
 The [first order and its reversal](current/recent.jsonl) passed.
 In the [independent repeat](current/repeat.jsonl) the paired timer
 also missed with an eighth reply at 1023.588 ms after its connect
-began. All eight sends took 0.452 ms together. No accept times there.
+began. All sends finished within 0.452 ms of burst start. No accept times there.
 CPU covers both processes separately from the start of the burst
 through verification. PSS is sampled after settling, before the last
 reuse checks. Neither allocations nor peak memory were measured.
@@ -177,4 +177,6 @@ binary digests, schedules and prefix of the interrupted trial.
 An independent reviewer ran both reverse qualifications and both
 recent repeats. Their altered traces exposed missing checks for
 early replacement, duplicate timers and worker order. The replay
-now rejects those alterations. There was no sustained run.
+now rejects those alterations. In a separate checkout of 8d1a280a
+the reviewer matched all 13 captures byte for byte, passed the ten
+tests and reproduced the nine failed rows. There was no sustained run.

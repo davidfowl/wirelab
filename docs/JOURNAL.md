@@ -7762,3 +7762,17 @@ In both orders combined, retaining the record missed the growth limit
 five times in eight starts, against two on stack. Keep the stack
 buffer. The disposable builds predate the handoff fix in §618.
 No shipping change or relaxation of the recovery rule (#257).
+
+## 621 · How many connections survived the faster reply?
+
+[Checking Blood's oldest idle connection sooner](../bench/blood/eligibility/)
+cut the median for one queued GET from 184 to 128 ms. When the oldest
+owner also sent a request, the change helped in only two of eight
+pairs. In one trial both got replies in time, but two owners closed
+for one arrival. In another, the fifth newcomer got an unexpected
+close announcement. Keep the existing server (#303).
+
+The reader can miss a deadline with data already waiting. Pausing
+it for 550 ms made three verifications late. With delays on the
+server instead, the eighth connection was still waiting for accept
+at one second. Neither control explains the untraced failures.
