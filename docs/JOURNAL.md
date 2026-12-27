@@ -6788,3 +6788,18 @@ byte dropped the second pipelined reply. That example shows why
 checking only the error writer would miss a decision in the caller.
 The shipping listener is unchanged. [#296](https://github.com/davidfowl/wirelab/issues/296)
 still needs lifecycle checks and a better first-batch latency result.
+
+## 557 · What did we save by removing a receive?
+
+The [client’s LateBuffer on the Linux listener](../bench/deployment/heap/sustained/late/)
+cut warmed socket calls from two receives per GET to one. Across
+2,592,000 checked timed GETs it still used 1.7% more CPU than the
+paired controls. Median p99 rose. Memory between requests barely
+changed. We kept the zero-byte read and left [#296](https://github.com/davidfowl/wirelab/issues/296)
+open.
+
+The cancellation model explained why testing only a queued client
+misses a decision. We held the original connection’s worker until the
+first byte of its next request arrived. The worker recovered that byte
+and served both clients. An altered build skipped the check and closed
+the first connection. The queued client still got its reply.
