@@ -3,11 +3,12 @@ from pathlib import Path
 import socket
 import sys
 
+from conformance import continue_pipeline
 from tests.interop import server
 from tests.framing import transfer_checks
 from tests.library import cve_public, early_refusal, handlers, large_replies, targets
 from tests.streaming import handoff_checks
-from tests.library import admission, isolation, teardown, upgrade_required
+from tests.library import admission, isolation, separation, teardown, upgrade_required
 from tests.library import address_limit, deadlines, slow_heads, slow_bodies, slow_replies
 from tests.library import boundaries, chunk_metadata, legacy, rfc9112
 from tests.library import consumers, framing_edges, idle_slots, quiet_connections
@@ -25,6 +26,19 @@ def rfc_checks(binary, addr):
     handlers.APPS["c"] = ([binary, "--targets"], addr)
     rfc9112.SWITCH_PORTS["c"] = addr
     rfc9112.check("c")
+
+
+def example_checks(binary, addr):
+    example = Path(binary).with_name("example")
+    assert {"/health", "fixture/1"} <= separation.markers(Path(binary))
+    assert not separation.markers(example)
+    address = ("127.0.0.1", addr)
+    for command, contract in (([binary, "--direct"], "fixture"), ([str(example)], "hello")):
+        with server([*command, str(addr)], addr):
+            count = continue_pipeline.check(address, contract)
+            print("c", contract, count, "echo and reuse schedules passed", flush=True)
+    consumers.EXAMPLES["c"] = ([str(example)], addr)
+    consumers.check("c")
 
 
 def peer_checks(binary, addr):
@@ -67,6 +81,7 @@ def main(binary):
     if not __debug__:
         raise RuntimeError("socket observations require assertions")
     addr = port()
+    example_checks(binary, addr)
     peer_checks(binary, addr)
     upgrade_checks(binary, addr)
     scale_checks(binary, addr, sys.argv[2:] == ["thread"])
@@ -90,7 +105,6 @@ def main(binary):
     slow_replies.check("c")
     large_replies.check("c")
     framing_edges.check("c")
-    consumers.check("c")
     quiet_connections.OTHERS[addr] = 2 if sys.argv[2:] == ["thread"] else 1  # TSan helper
     with server([binary, str(addr)], addr) as proc:
         for test in (quiet_connections.many, quiet_connections.last_worker,

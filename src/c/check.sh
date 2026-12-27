@@ -39,6 +39,7 @@ for mode in release address undefined thread; do
     "${CC:-cc}" "$@" "$work"/*.o test_quiet.c -o "$work/quiet-test"
     "$work/quiet-test"
     "${CC:-cc}" "$@" -c listener.c -o "$work/listener.obj"
+    "${CC:-cc}" "$@" "$work"/*.o "$work/listener.obj" example.c -o "$work/example"
     for test in hints scan frame body target head exchange connection socket listener shutdown upload handoff address; do
         "${CC:-cc}" "$@" "$work"/*.o "$work/listener.obj" "test_$test.c" -o "$work/$test-test"
     done

@@ -54,6 +54,12 @@ twice the CPU per GET of one-process nginx. The shared host limits timing
 conclusions. An earlier ASan pressure run also saw a 331 ms client pause
 exceed the 250 ms threshold. Three isolated repeats passed.
 
+After merging main through `c49d9c92`, [5c5836ac](https://github.com/davidfowl/wirelab/commit/5c5836ac)
+passed the 3,908 portable server schedules again. The [hint](#sending-early-hints)
+and [capacity](#checking-the-default-listener) checks below are additional.
+[Changing the worker count](../../bench/scale/README.md#how-many-workers-help-with-four-senders)
+also changed the comparison with nginx, even with the same C binary.
+
 The shared native gate, outstanding altered builds, independent reproduction
 and a full scale comparison including native Rattle remain open.
 
@@ -301,7 +307,14 @@ reuse or handover. Keep those obligations separate when recording results.
 ## Run the Linux listener
 
 From the repository root with env.sh loaded, run `src/c/build.sh` and
-`"$root/scratch/c-listener" 18094`. The example serves loopback.
+`src/c/bin/example 18094`. The [standalone loopback example](example.c)
+links the [echo handler](echo.c) and `bin/libwirelab.a`. The separate
+`bin/listener` test adapter includes the benchmark and fixture routes.
+The [consumer check](listener_checks.py) scans the example for fixture
+markers and requires the scanner to recognize the companion adapter.
+It runs the same 48 [Continue and reuse schedules](../../conformance/continue_pipeline.py)
+against each. After the echo, only the fixture serves `/health`.
+The shared consumer test now exercises the standalone binary.
 Use [listener.h](listener.h) for an application. Supply a thread-safe
 handler to `wl_settings`, pass the settings and an IPv4 address to
 `wl_bind`, then call `wl_serve` once. The caller owns the listener until
