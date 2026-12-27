@@ -6596,3 +6596,35 @@ nginx in nine of ten rounds. Its paired median advantage was only
 6.28%. Keep the scale study’s 10% tie range. Lean checked all 90
 classifications. The CPU targets for [C#](https://github.com/davidfowl/wirelab/issues/295)
 and [Blood](https://github.com/davidfowl/wirelab/issues/297) remain open.
+
+## 545 · How much work should wait for the next request?
+
+The [C# experiment](../bench/deployment/heap/sustained/parked/)
+kept runtime async and the zero-byte read. Waiting before entering
+the full handler saved about 400 bytes of live continuations per
+warmed connection in both captures. The response probe allocated
+about 25% fewer bytes per GET with small and 64 KiB replies.
+
+CPU per GET rose 8.6% in the first group of 1,000 connections and
+fell 9.6% in later groups. The combined difference was within the
+spread between identical builds. A skipped refill after a blank line
+changed EOF behavior exactly where Lean predicted. The new check
+links that one choice to the compiled caller. The existing head and
+EOF extractors still reject the split layout. Keep the listener
+unchanged and [#296](https://github.com/davidfowl/wirelab/issues/296)
+open.
+
+## 546 · Does a smaller socket reader fix quiet growth?
+
+With a [4 KiB reader](../bench/soak/rattle/worker_recovery/visit/)
+the native Rattle server passed all six one-byte starts. With the
+ordinary 8 KiB reader it passed four. Both readers missed quiet
+growth on every partial and mixed start. The smaller reader reduced
+mixed peaks but still exceeded both allowances for those starts.
+
+The 52 socket probes took 795 successful reads with 8 KiB and
+1,406 with 4 KiB. Small chunks accounted for 565 of the extra 611
+reads. The direct-read threshold stayed at 8 KiB. All 69,961 checked
+replies in the separate recovery trials passed. Keep the original
+reader and [#257](https://github.com/davidfowl/wirelab/issues/257)
+open.
