@@ -19,8 +19,10 @@ the library. There is no new public switch or cache for arbitrary input.
   reuses a vector for larger names. A fragmented line and a long name can
   need both scratch buffers. Selected data that outlive the visit still
   need an owner. The field checks, limits and trailer separation apply to
-  both paths. All new Rattle measurements use rustc compatibility builds.
-  [Native timing and contract verification](native/) remain open.
+  both paths. The tables here use rustc compatibility builds.
+  [Native Rattle](native/) passed the server and representation checks
+  on both revisions. The selected 4 KiB case used less CPU in both longer
+  runs. Small-field and mixed results depended on the schedule.
 
 ## Loopback results
 

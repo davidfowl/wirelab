@@ -1,0 +1,15 @@
+8f3424149cd5279e38686705cb83649584f1fb1a
+fc62fa15cc488ab87e4aaf76fb59d23b24ccb263
+3df935bb050d78f93f70f7b9bb2984f687b96d04
+all.csv taskset -c 3 python -B -m bench.representations.gains.run $out native --server-cpu 4
+cb6903aa9edc3a29b052bfdff3bd746b36fd03a233137fd52781c619abfbaff1  before/native
+1549cf6664a0665c81d8a296eb3384ff407c772687e5ef0e2f51d0c581342bea  after/native
+current.csv taskset -c 3 python -B -m bench.representations.gains.run $out native --server-cpu 4 --rounds 128 --cases small wide one large mixed
+cb6903aa9edc3a29b052bfdff3bd746b36fd03a233137fd52781c619abfbaff1  before/native
+1549cf6664a0665c81d8a296eb3384ff407c772687e5ef0e2f51d0c581342bea  after/native
+identical.csv taskset -c 4 python -B -m bench.representations.gains.control $out native --identical
+cb6903aa9edc3a29b052bfdff3bd746b36fd03a233137fd52781c619abfbaff1  before/native
+cb6903aa9edc3a29b052bfdff3bd746b36fd03a233137fd52781c619abfbaff1  before/native
+interleaved.csv taskset -c 4 python -B -m bench.representations.gains.control $out native
+cb6903aa9edc3a29b052bfdff3bd746b36fd03a233137fd52781c619abfbaff1  before/native
+1549cf6664a0665c81d8a296eb3384ff407c772687e5ef0e2f51d0c581342bea  after/native

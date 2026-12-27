@@ -1,9 +1,11 @@
+from contextlib import redirect_stdout
+from io import StringIO
 import tempfile
 import unittest
 from hashlib import sha256
 from pathlib import Path
 
-from .report import ALL, CURRENT, CASES_TO_TIME, HERE, changes, check_captures, read, reference
+from .report import ALL, CURRENT, CASES_TO_TIME, HERE, changes, check_captures, read, reference, validate
 
 
 class ReaderTests(unittest.TestCase):
@@ -19,6 +21,13 @@ class ReaderTests(unittest.TestCase):
             (root / "interleaved.csv").write_bytes(b"identical.csv")
             with self.assertRaisesRegex(ValueError, "capture digest"):
                 check_captures(root)
+
+    def test_native_repeat(self):
+        repeat = HERE / "repeat"
+        self.assertEqual((HERE / "driver.txt").read_bytes(), (repeat / "driver.txt").read_bytes())
+        with redirect_stdout(StringIO()):
+            validate(HERE)
+            validate(repeat)
 
     def test_public_schedules(self):
         signatures = reference()
