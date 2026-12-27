@@ -1,0 +1,27 @@
+if (args.Length == 3 && args[1] == "--dispatch")
+{
+    AppContext.SetSwitch("Bench.NoStandBy", Environment.GetEnvironmentVariable("BENCH_NO_STANDBY") == "1");
+    await DispatchProbe.Run(int.Parse(args[0]), args[2]);
+    return;
+}
+if (args[0] == "--selector")
+{
+    const System.Reflection.BindingFlags flags =
+        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+    var type = typeof(HttpServer).Assembly.GetType("SocketWatch")!;
+    var next = type.GetMethod("RecordCost", flags)!.CreateDelegate<Func<int, long, int, int>>();
+    var share = type.GetMethod("Share", flags)!.CreateDelegate<Func<int, bool>>();
+    long limit = System.Diagnostics.Stopwatch.Frequency / 1_000_000 * 50;
+    for (int mask = 0; mask < 16; mask++)
+    {
+        Console.Write($"{mask} {(share(mask) ? 1 : 0)} {next(mask, 1, 0)}");
+        foreach (int count in new[] { 1, 2, 128 })
+        {
+            long firstHeavy = (limit + 1) * count;
+            foreach (long elapsed in new[] { 0, limit * count, firstHeavy - 1, firstHeavy, firstHeavy * 1000 })
+                Console.Write($" {next(mask, elapsed, count)}");
+        }
+        Console.WriteLine();
+    }
+    return;
+}
