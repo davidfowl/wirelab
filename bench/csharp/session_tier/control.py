@@ -13,6 +13,7 @@ from bench.scale.run import PATH, TIMEOUT, receive, request, store
 
 HERE = Path(__file__).resolve().parent
 HEADER = "; Assembly listing for method "
+SESSION = HEADER + "Wire:Session(System.Threading.CancellationTokenSource,System.Func`1[ServerApplication]):this"
 CASES = (3, SIZE)
 
 
@@ -37,9 +38,9 @@ def validate(row, arm, ids):
     require(row["arm"] == arm and row["ids"] == ids, "control identity")
     for size, case in zip(CASES, row["stores"], strict=True):
         first = next(iter(case["listings"]), "")
-        require(size == case["bytes"] and first.startswith(HEADER) and "Wire:Session(" in first, "Session listing")
+        require(size == case["bytes"] and first.startswith(SESSION), "Session listing")
         expected = (" (Tier0)", " (Instrumented Tier0)") if arm == "stock" else (" (FullOpts)",)
-        require(first.endswith(expected), "first Session tier")
+        require(first in (SESSION + tier for tier in expected), "first Session tier")
     for runtime, hold in zip(("default", "single"), row["dispatch"], strict=True):
         require((hold["runtime"], hold["phase"], hold["wait"]) == (runtime, "handler", "sync")
                 and hold["probes"] == hold["complete"] == 8 and hold["pending"] == 0

@@ -69,3 +69,25 @@ allocations. The middle two launches run back to back on a variable host.
 [Release output](build.txt) records 906 identical method bodies, the
 single flag change and the unchanged control. All three builds had
 zero warnings. The inspector rejected stock versus stock with exit 42.
+
+Codex root independently ran both PE checks against those libraries
+at 77b308d0 and raised a useful objection. Did we optimize a wrapper
+that launches a state machine? In both DLLs the
+[pinned inspector](https://github.com/davidfowl/wirelab/blob/af1ead21/verification/inspect/Program.cs#L417-L437)
+resolved the async declaration and implementation to Wire.Session,
+token 100663386 within each module. It would reject ambiguous async metadata
+by construction. [The recorded bodies](layout.jsonl) have 2,793 IL
+bytes with the same digest and the runtime async bit. The flag difference
+is 512. [The check](layout.py) also requires the two Fill, three
+RequestLine and eleven AsyncHelpers call sites. This trusts the
+inspector and runtime. Reversing a synthetic symbol list still passes
+the counts. The PE comparison separately requires unchanged body bytes.
+
+Codex root also reproduced both inspector outputs independently and
+found the entire body objects equal. The [actual store listings](control.jsonl)
+started with Instrumented Tier0 in both stock processes and FullOpts
+in both early processes. The 3-byte and 64 KiB controls each completed
+the two GETs. On each library, all 8 default and all 8 single-socket-thread
+probes completed while the separate handler was held. These are
+short progress checks. We did not run the full dispatch matrix, the
+portable suite, Native AOT or sustained traffic.

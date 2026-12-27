@@ -6,12 +6,26 @@ import sys
 
 from bench.csharp.early_tier import report as timing
 from bench.scale.kestrel.dated.report import require
-from .control import HERE, replay
+from .control import ARMS, HERE, replay
+
+
+def layouts(rows, ids):
+    for arm, row in zip(ARMS, rows, strict=True):
+        require(row["arm"] == arm and row["library"] == ids[arm], "layout identity")
+        method = row["declaration"]
+        require(row["layout"] == "runtime" and (method["owner"], method["name"]) == ("Wire", "Session")
+                and method["flags"] == (0x2000 if arm == "stock" else 0x2200), "runtime async flags")
+        require((row["fills"], row["lines"], row["awaits"]) == (2, 3, 11), "loop counts")
+    left, right = rows
+    require(left["bytes"] == right["bytes"] == 2793 and left["sha256"] == right["sha256"]
+            and left["declaration"]["token"] == right["declaration"]["token"], "session IL")
 
 
 def load(folder=HERE):
     rows = list(map(json.loads, (folder / "trials.jsonl").read_text().splitlines()))
-    replay(folder / "control.jsonl", timing.validate(rows))
+    ids = timing.validate(rows)
+    replay(folder / "control.jsonl", ids)
+    layouts(list(map(json.loads, (folder / "layout.jsonl").read_text().splitlines())), ids)
     return rows
 
 
