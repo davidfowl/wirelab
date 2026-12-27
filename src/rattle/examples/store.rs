@@ -2,8 +2,10 @@
 use http11::{Request, Response, Server, ServerOptions};
 use std::collections::HashMap;
 
-fn handle(items: &mut HashMap<String, Vec<u8>>, request: Request) -> Response {
-    match request.method.as_str() {
+// The control routes never read stored data. In particular, the benchmark
+// GET /control/links must not serialize unrelated requests on the map (#322).
+fn control(request: &Request) -> Option<Response> {
+    Some(match request.method.as_str() {
         "GET" if request.target == "/control/tails/names" => {
             let mut res = Response::new(200, b"abc".to_vec());
             res.trailers.push(("X-Zone".to_owned(), b"west".to_vec()));
@@ -26,6 +28,12 @@ fn handle(items: &mut HashMap<String, Vec<u8>>, request: Request) -> Response {
             res
         }
         "GET" if request.target == "/control/reset" => Response::new(205, Vec::new()),
+        _ => return None,
+    })
+}
+
+fn stored(items: &mut HashMap<String, Vec<u8>>, request: Request) -> Response {
+    match request.method.as_str() {
         "PUT" => {
             let observed = request.trailers.iter()
                 .any(|(name, value)| name == "x-note" && value.as_slice() == b"end");
@@ -57,5 +65,8 @@ fn main() -> std::io::Result<()> {
     if let Some(limit) = std::env::args().nth(3) { options.max_connections = limit.parse().expect("connections"); }
     let server = Server::bind(&format!("127.0.0.1:{port}"), options)?;
     let items = std::sync::Mutex::new(HashMap::new());
-    server.serve(|request| handle(&mut items.lock().unwrap(), request))
+    server.serve(|request| match control(&request) {
+        Some(response) => response,
+        None => stored(&mut items.lock().unwrap(), request),
+    })
 }

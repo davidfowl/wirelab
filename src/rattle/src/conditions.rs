@@ -56,7 +56,7 @@ impl Tags {
     }
 }
 
-pub fn evaluate(fields: &[(String, Vec<u8>)], path: &str, tagged: bool, write: bool) -> Option<usize> {
+pub fn evaluate(fields: &[(String, Vec<u8>)], current: bool, tagged: bool, write: bool) -> Option<usize> {
     use crate::http_date::{DateField, MODIFIED};
     let mut ius = DateField::default();
     let mut ims = DateField::default();
@@ -71,7 +71,6 @@ pub fn evaluate(fields: &[(String, Vec<u8>)], path: &str, tagged: bool, write: b
             _ => {}
         }
     }
-    let current = tagged || path == "/authority";
     let failed = required.present && !required.matches(current, tagged);
     let blocked = excluded.matches(current, tagged);
     let tag = |present: bool, hit: bool| if !present { 0 } else if hit { 2 } else { 1 };

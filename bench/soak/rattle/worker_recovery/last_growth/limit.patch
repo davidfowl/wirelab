@@ -1,0 +1,39 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -125,4 +125,16 @@
+     }
+
++    // #257. RFC 9112 §6.3 gives a fixed body its final size. A chunk
++    // size only bounds this chunk. Preserve normal growth until doubling
++    // would exceed the fixed size, including a final buffered tail.
++    fn before_append(body: &mut Vec<u8>, length: Option<usize>, additional: usize) {
++        if let Some(total) = length {
++            let capacity = body.capacity();
++            if additional > capacity - body.len() && capacity > total / 2 {
++                body.reserve_exact(total - body.len());
++            }
++        }
++    }
++
+     /// Read a whole body. Returns false on a fault, or if the worker must
+     /// leave a slow peer. The source knows which.
+@@ -134,5 +146,9 @@
+                 self.step_direct(source, window, body)
+             } else {
+-                self.step(source, usize::MAX, |part| body.extend_from_slice(part))
++                let length = self.length;
++                self.step(source, usize::MAX, |part| {
++                    Self::before_append(body, length, part.len());
++                    body.extend_from_slice(part);
++                })
+             };
+             let Ok(count) = taken else { return false; };
+@@ -147,5 +163,7 @@
+         self.failed = true;
+         let start = body.len();
+-        body.resize(start + window.min(self.left), 0);
++        let size = window.min(self.left);
++        Self::before_append(body, self.length, size);
++        body.resize(start + size, 0);
+         let taken = source.direct(&mut body[start..]);
+         body.truncate(start + taken.as_ref().map_or(0, |count| *count));

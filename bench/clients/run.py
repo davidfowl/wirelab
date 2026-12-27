@@ -19,7 +19,9 @@ CLIENTS = {
     "Go net/http": [str(HERE / "go/client")], "hyper": [str(HERE / "hyper/target/release/hyper-client")],
 }
 CASES = {"small": 40000, "large": 10000, "trailer": 40000, "post": 40000}
-WARM = 20000  # Enough for the .NET runtime to finish compiling the hot path.
+WARM = 20000
+# .NET compiles hot code again while it runs, and 20,000 requests are too few to finish that (#271).
+MANAGED, MANAGED_WARM = ("C#", "HttpClient"), 200000
 TICK = os.sysconf("SC_CLK_TCK")
 CORES = sorted(os.sched_getaffinity(0))
 FIELDS = "round case client requests seconds cpu_us rate origin_busy rss_kib load".split()
@@ -75,7 +77,8 @@ def main():
                 plan = [(case, name) for case in CASES for name in names]
                 order.shuffle(plan)
                 for case, name in plan:
-                    result = trial(CLIENTS[name], case, int(CASES[case] * options.scale), int(WARM * options.scale), origin, port)
+                    first = int((MANAGED_WARM if name in MANAGED else WARM) * options.scale)
+                    result = trial(CLIENTS[name], case, int(CASES[case] * options.scale), first, origin, port)
                     rows.append(dict(round=number, case=case, client=name, **result))
         finally:
             origin.kill()

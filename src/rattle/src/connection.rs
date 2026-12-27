@@ -86,7 +86,7 @@ impl<'a> ClientRequest<'a> {
 
     // The caller owns the entire uncommitted batch. An error discards it
     // before the transport is touched, even after a partially encoded field.
-    fn encode_into(&self, head: &mut Vec<u8>, authority: &str, upload: Option<&ClientUpload<'_>>,
+    pub(super) fn encode_into(&self, head: &mut Vec<u8>, authority: &str, upload: Option<&ClientUpload<'_>>,
                    limit: usize) -> Option<()> {
         let length = match upload {
             Some(source) if self.body.is_empty() => source.length,
@@ -232,6 +232,14 @@ pub(super) fn write_heads<T: ClientTransport>(socket: &mut T, mut bytes: &[u8], 
     socket.write_wait(timeout)
 }
 
+pub(super) fn valid(authority: &str, options: &ClientOptions) -> bool {
+    !(authority.len() > message::LINE_WIRE - 8 || target::authority(authority, false).is_none()
+        || options.read_timeout.is_zero() || options.read_timeout.as_nanos() > u64::MAX as u128
+        || options.max_request_body_bytes > message::MAX_BODY
+        || options.write_timeout.is_zero() || options.write_timeout.as_nanos() > u64::MAX as u128
+        || options.continue_timeout.is_zero())
+}
+
 pub struct ClientConnection<T = TcpStream> {
     reader: Option<BufReader<T>>,
     authority: String,
@@ -241,12 +249,7 @@ pub struct ClientConnection<T = TcpStream> {
 
 impl<T: ClientTransport> ClientConnection<T> {
     pub fn new(socket: T, authority: &str, options: ClientOptions) -> io::Result<Self> {
-        if authority.len() > message::LINE_WIRE - 8 || target::authority(authority, false).is_none()
-            || options.read_timeout.is_zero() || options.read_timeout.as_nanos() > u64::MAX as u128
-            || options.max_request_body_bytes > message::MAX_BODY
-            || options.write_timeout.is_zero() || options.write_timeout.as_nanos() > u64::MAX as u128
-            || options.continue_timeout.is_zero()
-        { return Err(io::ErrorKind::InvalidInput.into()); }
+        if !valid(authority, &options) { return Err(io::ErrorKind::InvalidInput.into()); }
         socket.configure(options.write_timeout)?;
         Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options, used: false })
     }

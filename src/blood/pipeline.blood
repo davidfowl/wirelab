@@ -13,7 +13,7 @@ priv fn pipeline_action(closing: bool, more: bool, buffered: bool) -> PipelineAc
 /// Publish completed finals in order. False means the batch did not
 /// complete. Previously delivered responses remain valid. Never retry here.
 pub fn ClientConnection.pipeline(mut client: ClientConnection, requests: Vec<ClientRequest>,
-    deliver: Response -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    deliver: Response -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     defer { client_retire(mut client) }
     let ms = client.options.exchange_timeout_ms
     if !client_open(mut client) || ms == 0 || ms > MAX_TIMEOUT_MS || requests.len() == 0 ||

@@ -4,21 +4,33 @@
 
 Each row covers one run. Read across it to compare throughput at the same load. Different rows can have different binaries, host contention, warmup and clients. A dash means the server was absent.
 
-| Run and raw data | Clients | Warmup | Trials | Kestrel | Go | Node | nginx | C# | Blood | Rattle |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| [initial](../library.csv) | 1 | 2,048 | 5 | 2,116 | 2,920 | 7,519 | 16,339 | 3,230 | 14,669 | 11,709 |
-| [extended-warmup](../warm.csv) | 1 | 16,384 | 3 | – | – | – | – | 3,815 | 19,662 | 20,495 |
-| [field-names](../csharp/fields/engines.csv) | 1 | 2,048 | 5 | 3,932 | 9,103 | 11,721 | 20,721 | 9,853 | 19,310 | 19,520 |
-| [seven-1](../servers/engines.csv) | 1 | 2,048 | 7 | 2,561 | 3,114 | 9,256 | 15,127 | 4,283 | 15,840 | 12,435 |
-| [seven-4](../servers/four.csv) | 4 | 2,048 | 7 | 4,854 | 10,515 | 5,862 | 13,782 | 5,851 | 18,027 | 14,011 |
-| [2026-12-26-store-1](runs/2026-12-26-store-1/trials.csv) | 1 | 2,048 | 7 | 1,841 | 3,776 | 7,967 | 16,228 | 4,336 | 12,246 | 12,223 |
-| [2026-12-26-store-4](runs/2026-12-26-store-4/trials.csv) | 4 | 2,048 | 7 | 5,011 | 18,078 | 8,073 | 9,249 | 6,776 | 23,774 | 23,030 |
-| [2026-12-26-refresh-1](runs/2026-12-26-refresh-1/trials.csv) | 1 | 2,048 | 7 | 2,431 | 2,821 | 8,411 | 15,638 | 4,360 | 12,452 | 12,474 |
-| [2026-12-26-refresh-4](runs/2026-12-26-refresh-4/trials.csv) | 4 | 2,048 | 7 | 5,832 | 11,980 | 7,795 | 12,804 | 10,453 | 23,673 | 18,518 |
-| [2026-12-26-batch6-1](runs/2026-12-26-batch6-1/trials.csv) | 1 | 2,048 | 7 | 8,371 | 14,555 | 17,980 | 20,337 | 14,572 | 20,316 | 20,458 |
-| [2026-12-26-batch6-4](runs/2026-12-26-batch6-4/trials.csv) | 4 | 2,048 | 7 | 24,622 | 49,775 | 35,065 | 58,155 | 35,128 | 50,309 | 51,253 |
-| [2026-12-26-batch6-warm-1](runs/2026-12-26-batch6-warm-1/trials.csv) | 1 | 32,768 | 7 | 12,395 | 15,051 | 19,110 | 20,161 | 16,594 | 20,877 | 21,303 |
-| [2026-12-26-batch6-warm-4](runs/2026-12-26-batch6-warm-4/trials.csv) | 4 | 32,768 | 7 | 24,191 | 52,379 | 44,868 | 61,322 | 32,571 | 59,154 | 59,481 |
+| Run and raw data | Clients | Warmup | Measured | Trials | Kestrel | Go | Node | nginx | C# | Blood | Rattle |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| [initial](../library.csv) | 1 | 2,048 | 8,192 | 5 | 2,116 | 2,920 | 7,519 | 16,339 | 3,230 | 14,669 | 11,709 |
+| [extended-warmup](../warm.csv) | 1 | 16,384 | 8,192 | 3 | – | – | – | – | 3,815 | 19,662 | 20,495 |
+| [field-names](../csharp/fields/engines.csv) | 1 | 2,048 | 8,192 | 5 | 3,932 | 9,103 | 11,721 | 20,721 | 9,853 | 19,310 | 19,520 |
+| [seven-1](../servers/engines.csv) | 1 | 2,048 | 8,192 | 7 | 2,561 | 3,114 | 9,256 | 15,127 | 4,283 | 15,840 | 12,435 |
+| [seven-4](../servers/four.csv) | 4 | 2,048 | 8,192 | 7 | 4,854 | 10,515 | 5,862 | 13,782 | 5,851 | 18,027 | 14,011 |
+| [2026-12-26-store-1](runs/2026-12-26-store-1/trials.csv) | 1 | 2,048 | 8,192 | 7 | 1,841 | 3,776 | 7,967 | 16,228 | 4,336 | 12,246 | 12,223 |
+| [2026-12-26-store-4](runs/2026-12-26-store-4/trials.csv) | 4 | 2,048 | 8,192 | 7 | 5,011 | 18,078 | 8,073 | 9,249 | 6,776 | 23,774 | 23,030 |
+| [2026-12-26-refresh-1](runs/2026-12-26-refresh-1/trials.csv) | 1 | 2,048 | 8,192 | 7 | 2,431 | 2,821 | 8,411 | 15,638 | 4,360 | 12,452 | 12,474 |
+| [2026-12-26-refresh-4](runs/2026-12-26-refresh-4/trials.csv) | 4 | 2,048 | 8,192 | 7 | 5,832 | 11,980 | 7,795 | 12,804 | 10,453 | 23,673 | 18,518 |
+| [2026-12-26-batch6-1](runs/2026-12-26-batch6-1/trials.csv) | 1 | 2,048 | 8,192 | 7 | 8,371 | 14,555 | 17,980 | 20,337 | 14,572 | 20,316 | 20,458 |
+| [2026-12-26-batch6-4](runs/2026-12-26-batch6-4/trials.csv) | 4 | 2,048 | 8,192 | 7 | 24,622 | 49,775 | 35,065 | 58,155 | 35,128 | 50,309 | 51,253 |
+| [2026-12-26-batch6-warm-1](runs/2026-12-26-batch6-warm-1/trials.csv) | 1 | 32,768 | 32,768 | 7 | 12,395 | 15,051 | 19,110 | 20,161 | 16,594 | 20,877 | 21,303 |
+| [2026-12-26-batch6-warm-4](runs/2026-12-26-batch6-warm-4/trials.csv) | 4 | 32,768 | 32,768 | 7 | 24,191 | 52,379 | 44,868 | 61,322 | 32,571 | 59,154 | 59,481 |
+| [2026-12-27-before-split-1](runs/2026-12-27-before-split-1/trials.csv) | 1 | 2,048 | 8,192 | 7 | – | – | – | – | 4,186 | 14,798 | 17,863 |
+| [2026-12-27-before-split-4](runs/2026-12-27-before-split-4/trials.csv) | 4 | 2,048 | 8,192 | 7 | – | – | – | – | 9,772 | 17,816 | 18,027 |
+| [2026-12-27-after-split-4](runs/2026-12-27-after-split-4/trials.csv) | 4 | 2,048 | 8,192 | 7 | – | – | – | – | 17,050 | 32,794 | 32,592 |
+| [2026-12-27-after-split-1](runs/2026-12-27-after-split-1/trials.csv) | 1 | 2,048 | 8,192 | 7 | – | – | – | – | 5,671 | 17,906 | 18,706 |
+| [2026-12-27-repeat-after-1](runs/2026-12-27-repeat-after-1/trials.csv) | 1 | 2,048 | 8,192 | 7 | – | – | – | – | 6,120 | 20,475 | 21,337 |
+| [2026-12-27-repeat-after-4](runs/2026-12-27-repeat-after-4/trials.csv) | 4 | 2,048 | 8,192 | 7 | – | – | – | – | 16,311 | 37,577 | 30,876 |
+| [2026-12-27-repeat-before-4](runs/2026-12-27-repeat-before-4/trials.csv) | 4 | 2,048 | 8,192 | 7 | – | – | – | – | 16,126 | 20,649 | 33,421 |
+| [2026-12-27-repeat-before-1](runs/2026-12-27-repeat-before-1/trials.csv) | 1 | 2,048 | 8,192 | 7 | – | – | – | – | 7,922 | 21,624 | 20,927 |
+| [2026-12-27-warm-split-4](runs/2026-12-27-warm-split-4/trials.csv) | 4 | 200,192 | 32,768 | 3 | – | – | – | – | 25,549 | 33,768 | 33,393 |
+| [2026-12-27-warm-split-1](runs/2026-12-27-warm-split-1/trials.csv) | 1 | 200,192 | 32,768 | 3 | – | – | – | – | 9,036 | 20,041 | 21,437 |
+| [2026-12-27-short-split-1](runs/2026-12-27-short-split-1/trials.csv) | 1 | 2,048 | 32,768 | 3 | – | – | – | – | 8,153 | 20,815 | 20,388 |
+| [2026-12-27-short-split-4](runs/2026-12-27-short-split-4/trials.csv) | 4 | 2,048 | 32,768 | 3 | – | – | – | – | 16,699 | 32,595 | 28,215 |
 
 Values are median validated requests per second. Warmup and measured counts are totals across clients per server trial. Each latency column below is a median of trial percentiles.
 
@@ -205,3 +217,147 @@ Source [5d97877](https://github.com/davidfowl/wirelab/commit/5d97877cda608b54320
 | Node | 44,868 | 41,364–45,348 | 22.3 | 69.09 | 76.1 | 233.9 | 0/7 | 0/7 |
 | C# | 32,571 | 31,414–33,031 | 53.6 | 76.25 | 96.7 | 461.3 | 0/7 | 0/7 |
 | Kestrel | 24,191 | 23,760–25,314 | 77.1 | 71.82 | 131.0 | 637.5 | 0/7 | 0/7 |
+
+## 2026-12-27-before-split-1
+
+Source [3918a5a](https://github.com/davidfowl/wirelab/commit/3918a5ad306141a38c8df9c0c2d706645ab06d88) · [Metadata](runs/2026-12-27-before-split-1/manifest.json) · [Trials](runs/2026-12-27-before-split-1/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rattle | 17,863 | 8,413–22,470 | 21.2 | 1.15 | 42.5 | 326.7 | 4/7 | 4/7 |
+| Blood | 14,798 | 6,540–18,971 | 32.4 | 2.53 | 41.5 | 515.8 | 3/7 | 3/7 |
+| C# | 4,186 | 2,993–5,274 | 297.6 | 41.50 | 125.5 | 1,991.0 | 0/7 | 0/7 |
+
+The shared cgroup recorded 2 throttled periods across 340 quota periods and 9,532 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-27-before-split-4
+
+Source [3918a5a](https://github.com/davidfowl/wirelab/commit/3918a5ad306141a38c8df9c0c2d706645ab06d88) · [Metadata](runs/2026-12-27-before-split-4/manifest.json) · [Trials](runs/2026-12-27-before-split-4/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rattle | 18,027 | 11,843–32,206 | 49.6 | 1.40 | 68.3 | 1,639.5 | 4/7 | 5/7 |
+| Blood | 17,816 | 13,125–24,361 | 35.9 | 2.54 | 72.5 | 2,186.6 | 3/7 | 2/7 |
+| C# | 9,772 | 3,225–14,055 | 144.6 | 40.60 | 162.7 | 3,272.4 | 0/7 | 0/7 |
+
+The shared cgroup recorded 51 throttled periods across 244 quota periods and 3,090,445 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-27-after-split-4
+
+Source [ec7d5dc](https://github.com/davidfowl/wirelab/commit/ec7d5dc2e94b7fa33fbed0ce694e2ea5ef5a8445) · [Metadata](runs/2026-12-27-after-split-4/manifest.json) · [Trials](runs/2026-12-27-after-split-4/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 32,794 | 9,417–59,202 | 21.8 | 2.52 | 56.5 | 606.4 | 3/7 | 3/7 |
+| Rattle | 32,592 | 25,767–59,945 | 30.0 | 1.34 | 59.5 | 854.6 | 4/7 | 4/7 |
+| C# | 17,050 | 5,044–29,515 | 88.0 | 39.75 | 122.0 | 1,824.3 | 0/7 | 0/7 |
+
+The shared cgroup recorded 2 throttled periods across 166 quota periods and 79,146 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-27-after-split-1
+
+Source [ec7d5dc](https://github.com/davidfowl/wirelab/commit/ec7d5dc2e94b7fa33fbed0ce694e2ea5ef5a8445) · [Metadata](runs/2026-12-27-after-split-1/manifest.json) · [Trials](runs/2026-12-27-after-split-1/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rattle | 18,706 | 6,251–21,853 | 20.6 | 1.15 | 41.9 | 227.5 | 3/7 | 5/7 |
+| Blood | 17,906 | 10,224–22,879 | 30.1 | 2.52 | 41.5 | 334.8 | 4/7 | 2/7 |
+| C# | 5,671 | 3,668–9,510 | 200.6 | 40.60 | 105.1 | 1,331.6 | 0/7 | 0/7 |
+
+The shared cgroup recorded 0 throttled periods across 266 quota periods and 0 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-27-repeat-after-1
+
+Source [ec7d5dc](https://github.com/davidfowl/wirelab/commit/ec7d5dc2e94b7fa33fbed0ce694e2ea5ef5a8445) · [Metadata](runs/2026-12-27-repeat-after-1/manifest.json) · [Trials](runs/2026-12-27-repeat-after-1/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rattle | 21,337 | 11,956–22,645 | 18.7 | 1.09 | 41.0 | 162.8 | 5/7 | 5/7 |
+| Blood | 20,475 | 15,003–21,564 | 21.9 | 2.52 | 41.2 | 201.8 | 2/7 | 2/7 |
+| C# | 6,120 | 3,888–16,126 | 182.6 | 40.45 | 94.2 | 941.8 | 0/7 | 0/7 |
+
+The shared cgroup recorded 0 throttled periods across 224 quota periods and 0 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-27-repeat-after-4
+
+Source [ec7d5dc](https://github.com/davidfowl/wirelab/commit/ec7d5dc2e94b7fa33fbed0ce694e2ea5ef5a8445) · [Metadata](runs/2026-12-27-repeat-after-4/manifest.json) · [Trials](runs/2026-12-27-repeat-after-4/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 37,577 | 32,246–47,720 | 22.1 | 2.52 | 60.4 | 734.5 | 4/7 | 4/7 |
+| Rattle | 30,876 | 18,718–53,522 | 36.2 | 1.40 | 56.9 | 789.3 | 3/7 | 3/7 |
+| C# | 16,311 | 12,081–21,818 | 85.1 | 39.48 | 130.7 | 1,575.1 | 0/7 | 0/7 |
+
+The shared cgroup recorded 2 throttled periods across 121 quota periods and 132,168 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-27-repeat-before-4
+
+Source [3918a5a](https://github.com/davidfowl/wirelab/commit/3918a5ad306141a38c8df9c0c2d706645ab06d88) · [Metadata](runs/2026-12-27-repeat-before-4/manifest.json) · [Trials](runs/2026-12-27-repeat-before-4/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rattle | 33,421 | 17,873–57,557 | 31.4 | 1.36 | 57.3 | 915.3 | 5/7 | 4/7 |
+| Blood | 20,649 | 7,246–55,015 | 46.7 | 2.53 | 75.5 | 1,378.0 | 2/7 | 2/7 |
+| C# | 16,126 | 11,288–23,551 | 88.7 | 40.17 | 129.7 | 1,538.3 | 0/7 | 1/7 |
+
+The shared cgroup recorded 2 throttled periods across 139 quota periods and 152,582 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-27-repeat-before-1
+
+Source [3918a5a](https://github.com/davidfowl/wirelab/commit/3918a5ad306141a38c8df9c0c2d706645ab06d88) · [Metadata](runs/2026-12-27-repeat-before-1/manifest.json) · [Trials](runs/2026-12-27-repeat-before-1/trials.csv) · 8,192 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 21,624 | 13,222–23,167 | 20.5 | 2.53 | 41.7 | 163.0 | 3/7 | 5/7 |
+| Rattle | 20,927 | 18,822–25,438 | 18.6 | 1.12 | 41.5 | 162.3 | 4/7 | 2/7 |
+| C# | 7,922 | 3,396–12,036 | 157.5 | 41.04 | 79.7 | 660.7 | 0/7 | 0/7 |
+
+The shared cgroup recorded 0 throttled periods across 229 quota periods and 0 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-27-warm-split-4
+
+Source [ec7d5dc](https://github.com/davidfowl/wirelab/commit/ec7d5dc2e94b7fa33fbed0ce694e2ea5ef5a8445) · [Metadata](runs/2026-12-27-warm-split-4/manifest.json) · [Trials](runs/2026-12-27-warm-split-4/trials.csv) · 32,768 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 33,768 | 21,077–41,781 | 25.2 | 2.53 | 59.8 | 839.1 | 1/3 | 1/3 |
+| Rattle | 33,393 | 30,525–63,331 | 29.4 | 1.46 | 55.5 | 843.8 | 2/3 | 2/3 |
+| C# | 25,549 | 23,732–30,704 | 49.9 | 59.93 | 70.5 | 1,213.2 | 0/3 | 0/3 |
+
+The shared cgroup recorded 6 throttled periods across 805 quota periods and 208,080 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-27-warm-split-1
+
+Source [ec7d5dc](https://github.com/davidfowl/wirelab/commit/ec7d5dc2e94b7fa33fbed0ce694e2ea5ef5a8445) · [Metadata](runs/2026-12-27-warm-split-1/manifest.json) · [Trials](runs/2026-12-27-warm-split-1/trials.csv) · 32,768 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rattle | 21,437 | 20,641–21,909 | 18.5 | 1.15 | 41.4 | 163.0 | 2/3 | 3/3 |
+| Blood | 20,041 | 11,111–22,433 | 22.2 | 2.52 | 41.5 | 189.4 | 1/3 | 0/3 |
+| C# | 9,036 | 8,969–12,921 | 109.2 | 59.15 | 62.6 | 575.6 | 0/3 | 0/3 |
+
+The shared cgroup recorded 0 throttled periods across 1,607 quota periods and 0 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-27-short-split-1
+
+Source [ec7d5dc](https://github.com/davidfowl/wirelab/commit/ec7d5dc2e94b7fa33fbed0ce694e2ea5ef5a8445) · [Metadata](runs/2026-12-27-short-split-1/manifest.json) · [Trials](runs/2026-12-27-short-split-1/trials.csv) · 32,768 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 20,815 | 15,269–21,168 | 21.2 | 2.53 | 41.9 | 205.7 | 3/3 | 2/3 |
+| Rattle | 20,388 | 13,230–20,718 | 19.3 | 1.15 | 41.6 | 177.5 | 0/3 | 1/3 |
+| C# | 8,153 | 7,234–8,633 | 168.8 | 59.06 | 69.9 | 719.9 | 0/3 | 0/3 |
+
+The shared cgroup recorded 0 throttled periods across 265 quota periods and 0 µs of throttling during this run, including warmup and other processes.
+
+## 2026-12-27-short-split-4
+
+Source [ec7d5dc](https://github.com/davidfowl/wirelab/commit/ec7d5dc2e94b7fa33fbed0ce694e2ea5ef5a8445) · [Metadata](runs/2026-12-27-short-split-4/manifest.json) · [Trials](runs/2026-12-27-short-split-4/trials.csv) · 32,768 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 32,595 | 31,825–36,731 | 27.3 | 2.52 | 59.7 | 936.4 | 2/3 | 2/3 |
+| Rattle | 28,215 | 17,352–35,421 | 37.4 | 1.41 | 72.6 | 1,125.2 | 1/3 | 1/3 |
+| C# | 16,699 | 14,485–18,637 | 92.3 | 41.35 | 117.3 | 2,004.4 | 0/3 | 0/3 |
+
+The shared cgroup recorded 2 throttled periods across 161 quota periods and 164,397 µs of throttling during this run, including warmup and other processes.

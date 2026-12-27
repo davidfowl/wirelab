@@ -46,10 +46,7 @@ def builds(work,mode):
     yield [str(blood/'wire'),'serve'],18095,'Blood'
 
     shutil.copytree(ROOT/'src/rattle/src',work/'src')
-    main=work/'src/main.rs'
-    change(main,'ranges::select(&h.fields,3)',f'ranges::select(&h.fields,{N})')
-    change(main,r'b"ok\n"',f'b"{TEXT}"')
-    change(main,'bytes */3',f'bytes */{N}')
+    change(work/'src/fixture.rs',r'b"ok\n"',f'b"{TEXT}"')
     if mode=='compat':
         subprocess.run(['rustc','--edition=2024','-A','dead_code','src/main.rs','-o','compat'],cwd=work,check=True)
         yield [str(work/'compat')],18092,'Rust compatibility'

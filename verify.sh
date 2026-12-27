@@ -34,6 +34,8 @@ python -B -m bench.blood.profile.copy.paired.check
 python -B -m bench.blood.profile.copy.snapshot.compare --report bench/blood/profile/copy/snapshot/trials.jsonl
 python -B -m unittest bench.blood.profile.copy.snapshot.test_direct
 python -B -m bench.blood.profile.copy.snapshot.compare --report bench/blood/profile/copy/snapshot/direct.jsonl
+python -B -m bench.blood.profile.copy.snapshot.pressure --report bench/blood/profile/copy/snapshot/pressure.jsonl
+python -B -m bench.blood.profile.copy.snapshot.pressure --report bench/blood/profile/copy/snapshot/pressure-repeat.jsonl
 lean -DwarningAsError=true bench/blood/profile/copy/snapshot/Snapshot.lean
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py

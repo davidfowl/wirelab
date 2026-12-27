@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "status": "complete",
+  "started": "2026-12-27T04:39:20+00:00",
+  "source": "3918a5ad306141a38c8df9c0c2d706645ab06d88",
+  "note": "Native library stores on shared Linux. Fresh .NET 11 and Blood builds. Rattle store built through verdict and publication with checked action graph and reused matching http11 and lower dependencies. Private loopback. Sequential captures, other host work possible. Repeat before #322. Rattle and Blood take the map lock on control routes.",
+  "host": {
+    "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+    "system": "Linux",
+    "kernel": "6.18.64",
+    "arch": "x86_64",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "quota": "400000 100000",
+    "processors": null,
+    "python": "3.12.14",
+    "sdk": "11.0.101",
+    "runtimes": [
+      "Microsoft.AspNetCore.App 11.0.1",
+      "Microsoft.NETCore.App 11.0.1"
+    ],
+    "cpu_before": {
+      "nr_periods": 3125519,
+      "nr_throttled": 678740,
+      "throttled_usec": 50937475984
+    },
+    "cpu_after": {
+      "nr_periods": 3125658,
+      "nr_throttled": 678742,
+      "throttled_usec": 50937628566
+    }
+  },
+  "binaries": {
+    "Store.dll": "3de28bbfc0c4ffbbe023dbb5f3279e7e95e279afd00a58526e8368582b6467bd",
+    "Http11.dll": "694a717c970cf230a8184622d875166d03e235fa267244d085a37560fe7a59be",
+    "Blood": "eb705e82b934c31458eb4dfefcaf3dfb5eb5b69ad5edff4132439e6d448a0575",
+    "Rattle": "ea443cb896e17e44fe66101a7a2e964f850547edf7e56cf71007d0fca58f4386",
+    "verdict": "ea443cb896e17e44fe66101a7a2e964f850547edf7e56cf71007d0fca58f4386"
+  },
+  "servers": [
+    "C#",
+    "Blood",
+    "Rattle"
+  ],
+  "lanes": 4,
+  "trials": 7,
+  "warmup": 2048,
+  "requests": 8192,
+  "command": [
+    "python",
+    "-m",
+    "bench.library",
+    "--lanes",
+    "4",
+    "--trials",
+    "7",
+    "--rounds",
+    "128",
+    "--warmup",
+    "32"
+  ],
+  "exit": 0,
+  "sha256": "fe5c1aebd16982c1e87a442a5dbc7f5e9b45c4036aa5618658a1e08f578f176c",
+  "finished": "2026-12-27T04:39:34+00:00"
+}

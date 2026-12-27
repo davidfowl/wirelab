@@ -41,7 +41,7 @@ priv fn source_pump(peer: std.os.Fd, until: u64, limit: u64, expect: bool, lengt
     }
 }
 
-priv fn source_exchange(peer: std.os.Fd, until: u64, limit: u64, expect: bool, length: Option<u64>, mut state: ClientRead, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn source_exchange(peer: std.os.Fd, until: u64, limit: u64, expect: bool, length: Option<u64>, mut state: ClientRead, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     // A source error must wake the response reader. Keep this token
     // alive through the writer join. A peer refusal stops just the writer.
     let stop = std.sync.WaitFlag.new()

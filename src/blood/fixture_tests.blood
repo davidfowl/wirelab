@@ -4,20 +4,59 @@ test "message fixture retains range, date and tag decisions across field lines" 
     for step in 0..4 {
         let policy = Fixture { now: std.time.Timestamp { ns: 0 } }
         let req = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-        assert start_line(policy, b"GET /health HTTP/1.1", mut req) == 0
+        assert start_line(mut policy, b"GET /health HTTP/1.1", mut req) == 0
         if step != 3 { assert parse_field(mut policy, b"Range: bytes=1-2", mut req, false) == 0 }
         if step == 1 { assert parse_field(mut policy, b"If-None-Match: \"ok,v1\"", mut req, false) == 0 }
         if step == 2 {
             assert parse_field(mut policy, b"If-Modified-Since: Tue, 29 Feb 2000 12:34:56 GMT", mut req, false) == 0
         }
         assert parse_field(mut policy, b"Host: test", mut req, false) == 0
-        assert evaluate_tags(mut req, policy) == 0
+        assert evaluate_tags(mut policy) == 0
         if step == 0 {
-            assert req.routing == 206 && policy.ranges.first == 1 && policy.ranges.stop == 3
+            assert policy.routing == 206 && policy.ranges.first == 1 && policy.ranges.stop == 3
         } else if step == 3 {
-            assert req.routing == 0 && !policy.ranges.seen
+            assert policy.routing == 0 && !policy.ranges.seen
         } else {
-            assert req.routing == 304
+            assert policy.routing == 304
         }
     }
+}
+
+test "decoded content goes only to the selected destination" {
+    provide { std.sys.Host } {
+        let peer = std.os.from_raw(-1)
+        defer { let _ = std.os.into_raw(move peer) }
+        for accept in [true, false] {
+            let rx = std.bytes.Bytes.new()
+            rx.push_str("2\r\nab\r\n1\r\nc\r\n0\r\n\r\nNEXT")
+            let req = Incoming { chunked: true, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+            let saved = std.bytes.Bytes.new()
+            let status = read_body_until(peer, mut rx, mut req, deadline(FIXTURE_EXCHANGE_MS)) { bytes =>
+                if !accept && saved.len() != 0 { return false }
+                saved.push_bytes(bytes)
+                true
+            }?
+            if accept {
+                assert status == 0 && req.ready
+                assert std.bytes.eq(saved.view_of(), b"abc")
+                assert std.bytes.eq(rx.view_of(), b"NEXT")
+            } else {
+                assert status == 400 && !req.ready
+                assert std.bytes.eq(saved.view_of(), b"ab")
+                assert std.bytes.eq(rx.view_of(), b"c\r\n0\r\n\r\nNEXT")
+            }
+        }
+    }
+}
+
+test "connection nominations and resource selection belong to the individual fixture" {
+    let post = Fixture { now: std.time.Timestamp { ns: 0 } }
+    let req = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(mut post, b"POST /trailers HTTP/1.1", mut req) == 0
+    assert parse_field(mut post, b"Connection: X-Trace, close", mut req, false) == 0
+    assert req.close && post.route == .Trace && post.local_trace
+    let head = Fixture { now: std.time.Timestamp { ns: 0 } }
+    let next = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    assert start_line(mut head, b"HEAD /health HTTP/1.1", mut next) == 0
+    assert next.head_only && head.route == .Head && !head.local_trace
 }

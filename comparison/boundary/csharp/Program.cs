@@ -1,3 +1,4 @@
+#nullable enable
 using System.Collections.Concurrent;
 using Http11;
 
@@ -8,7 +9,11 @@ var options = new ServerOptions { Port = int.Parse(args[0]) };
 if (args.Length > 1) options = new ServerOptions { Port = int.Parse(args[0]), MaxConnections = int.Parse(args[1]) };
 await HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(Handle(request)));
 
-HttpResponse Handle(HttpRequest request)
+// Stateless control routes must do the same work without touching storage in
+// every implementation. The benchmark times GET /control/links (#322).
+HttpResponse Handle(HttpRequest request) => Control(request) ?? Stored(request);
+
+static HttpResponse? Control(HttpRequest request)
 {
     if (request is { Method: "GET", Target: "/control/tails/names" })
         return new HttpResponse(200, "abc"u8.ToArray())
@@ -41,6 +46,11 @@ HttpResponse Handle(HttpRequest request)
     if (request is { Method: "GET", Target: "/control/reset" })
         return new HttpResponse(205);
 
+    return null;
+}
+
+HttpResponse Stored(HttpRequest request)
+{
     if (request.Method == "PUT")
     {
         var data = request.Body.ToArray();

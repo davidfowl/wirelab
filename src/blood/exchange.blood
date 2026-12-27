@@ -5,6 +5,16 @@ priv fn may_publish(status: u64, size: u64) -> bool {
     status != 205 || size == 0
 }
 
+// CLI commands publish buffered response data only after validation.
+priv fn body_in(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut msg: Incoming,
+    mut staged: std.bytes.Bytes, until: u64) -> u16
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    read_body_until(peer, mut rx, mut msg, until) { bytes =>
+        staged.push_bytes(bytes)
+        true
+    }?
+}
+
 priv fn exchanges(args: Vec<str>, live: bool) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let index: u64 = 1
     let end = if live { 2u64 } else { args.len() }
@@ -48,7 +58,7 @@ priv fn exchanges(args: Vec<str>, live: bool) -> u8 needs { std.sys.Net, std.sys
                 break
             }
             for i in 0..17 {
-                let msg = Incoming { capture: if fields { .Headers } else { .None }, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), route: if live { .Download } else { .Echo } }
+                let msg = Incoming { capture: if fields { .Headers } else { .None }, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
                 let status = response_head(peer, mut rx, mut msg, method == "HEAD", until)?
                 if status == 0 { return 1 }
                 close = close || msg.close
@@ -61,7 +71,13 @@ priv fn exchanges(args: Vec<str>, live: bool) -> u8 needs { std.sys.Net, std.sys
                 }
                 if live && status != 200 { return 1 }
                 let stage = std.bytes.Bytes.new()
-                if body_in(peer, mut rx, mut msg, mut stage, until)? != 0 { return 1 }
+                let read = if live {
+                    read_body_until(peer, mut rx, mut msg, until) { bytes =>
+                        std.sys.Stdio.write_out(bytes)?
+                        true
+                    }?
+                } else { body_in(peer, mut rx, mut msg, mut stage, until)? }
+                if read != 0 { return 1 }
                 if !may_publish(status, stage.len()) { return 1 }
                 if !live {
                     if fields {

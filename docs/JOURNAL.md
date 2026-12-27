@@ -5984,7 +5984,150 @@ test caught an ignored write failure and checked release after the error.
 The model assumes a stable reference. The tests sample its lifetime
 and leave cancellation during partial output open.
 
-## 510 · A slow upload needs no thread in Blood
+## 510 · Readers can pin different versions of one key
+
+Six slow readers all asked for the same URL. With one shared version,
+[direct writes](../bench/blood/profile/copy/snapshot/PRESSURE.md)
+saved about 6 MiB against staging. Interleaving six PUTs left a different
+version behind each reader. Median savings dropped below 1 MiB in both
+runs. Budget for the number of live versions, even with one key.
+
+Pausing a client by itself says little about server progress. Sampling
+both TCP queues showed incomplete handoff on all 432 large replies.
+A separate native cancellation test stopped during an 8 MiB GET, checked
+the exact prefix through EOF and observed the extra reference released.
+The second pipelined GET never ran.
+
+The [combined test](../bench/blood/profile/copy/snapshot/replace_tests.blood) completed an HTTP PUT on a second
+connection before cancelling the old writer. Its reference count fell from three to
+two to one, leaving just the test's observation reference. A store that
+acknowledged PUT without installing the new value passed the standalone
+cancellation test and failed this one. The order of events determines
+which mistakes a passing test can rule out (#297).
+
+## 511 · A smaller read can leave the same allocation
+
+The [Rattle read experiment](../bench/soak/rattle/worker_recovery/spare/)
+used spare vector space before asking for more. It improved GET p99
+in both first runs and lost both repeats. All eight uninstrumented
+starts exceeded the 10% quiet memory growth limit. Keep the original
+collector (#257).
+
+Across 126 fixed uploads in separate diagnostic builds, every 4 MiB
+body ended with 7.5 MiB of capacity. Lean gives a conditional explanation.
+Once three full direct reads bring the vector to 120 KiB, each subsequent
+growth doubles capacity. A 4 MiB body must cross the 3,840 KiB boundary
+even if later reads are short. Changing when a read grows the vector
+cannot change that last step. The counters record final capacity,
+while the starting sequence remains a model assumption.
+
+## 512 · Cutting 3.5 MiB of vector space did not fix recovery
+
+The [last-growth experiment](../bench/soak/rattle/worker_recovery/last_growth/)
+kept the read sizes and capped the vector when doubling would exceed
+a fixed Content-Length. Lean proved the modeled bound across arbitrary
+partial reads and parks. Native 4 MiB uploads finished with 4 MiB of
+capacity instead of 7.5 MiB. An 8,193-byte case caught the need to
+apply the same policy to buffered appends.
+
+Each build missed quiet memory recovery in seven of eight starts.
+The candidate exceeded the smaller peak plan once and improved GET
+p99 in just two of eight pairs. All 5,184 checked replies succeeded.
+Keep the ordinary server. The proof covers one vector's capacity.
+Process memory after it is released is still open under #257.
+
+## 513 · An idle worker can still own a cleanup obligation
+
+[Returning unused pages after an idle wait](../bench/soak/rattle/worker_recovery/idle_return/)
+reduced median final quiet RSS from 30,118 to 2,148 KiB across eight
+matched starts per build. In a separate single-worker test an 8 MiB
+unmap appeared in a trace. The untraced RSS drop was 4,100 KiB. Mapping
+size, live request credit and physical memory each answer a different
+question.
+
+Keep this result experimental. The new policy missed the quiet growth
+limit six times. CPU per reply rose in five pairs. TLC found both
+workers able to begin cleanup before a request arrived. A modeled
+atomic reservation kept a worker available for that arrival. The
+native policy has no such reservation. The next test must cover
+worker availability during reclamation, including the single-worker
+case (#257).
+
+## 514 · Reserving a worker has a cost
+
+[The native reservation experiment](../bench/soak/rattle/worker_recovery/keep_one/)
+turned the two-timeout TLC trace into a third-connection test. Our
+first marker fired on a guest visit. A worker can park that socket
+before reading it. We moved the marker to an advance in the session
+index after a successful response send. This distinction matters
+whenever a test claims progress.
+
+Lean proves that cleanup alone cannot consume the last counted
+worker. With one worker it also proves why this policy never cleans
+up. In 36 eight-worker starts all 11,664 replies passed. Against the
+ordinary server the guard lowered median final quiet RSS from 31,602
+to 1,932 KiB. Median worst-period steady GET p99 rose from 15.36 to
+20.27 ms. Eleven of twelve guarded starts missed quiet growth. Leave
+#257 open and keep the server unchanged. To explain the tail, record
+client scheduling and server progress for the same requests.
+
+## 515 · A request can wait without a thread
+
+Blood and Rattle now each have [a second client pool](../spec/CLIENT-POOL.md#how-does-a-request-wait-without-a-thread)
+in which one loop owns every connection (#321). With 1,000 requests
+waiting 100 ms each, Rattle went from 1,001 threads to two. Blood's
+runtime had been running only about 253 of them at a time. We kept the
+blocking pools, because one caller on Rattle's costs less than half.
+
+Blood cannot store a closure, so results arrive in a callback of the
+call that runs the loop. That also saves a hand-off, and makes it the
+cheapest client we have measured. The parser stays the same in both.
+The new code finds the end of a section and then calls the old one.
+
+One altered build got away at first. It kept the connection of a
+dropped request, and the exchange timeout closed it before the test
+gave up. The test now asks for a prompt close. A new Blood test found
+a waiting request reported as closed when its task was cancelled.
+
+## 516 · We measured the compiler, not the client
+
+We had published that our C# client pool was behind Go on CPU. The
+benchmark gave .NET 20,000 requests of warmup, and it was still
+recompiling hot code in the measured part. With 200,000 requests C#
+[takes less CPU than Go](../bench/clients/pool#why-did-net-look-slower-before)
+at 8 and 64 callers. The number for one connection moved much less.
+
+The clue was a cost that rose from one caller to eight, although the
+work per request stayed the same. Vary the warmup before explaining a
+number. We also tried an epoll loop of our own under the C# client. It
+gained little over .NET's sockets, so we did not build it (#271).
+
+## 517 · What did we time?
+
+The [two executables](../src/#which-server-am-i-looking-at) can both
+echo the same binary POST. Put `GET /health` behind it on the same
+connection. The fixture returns 200 and the example returns 404. In
+all three languages a deliberate substitution passed the echo and
+failed on that second response. Check the application boundary before
+drawing conclusions from a protocol test.
+
+Blood now keeps routing decisions on the fixture. Moving those fields
+out of the request changed the offsets in the compiled Upgrade checks.
+We updated and replayed the affected IR checks. Rattle separates the
+route plan from the socket adapter and excludes both from the library
+target. C# shares the session source. The other two still run separate
+fixture loops, so test the public listener directly for scheduling and
+connection reuse.
+
+That distinction mattered in the [store comparison](../bench/history/#does-every-get-exercise-the-same-application-work).
+We timed a GET that never looks up a key. Two handlers still locked a
+map before recognizing it. Moving that decision ahead of storage made
+the work more comparable. At four clients Blood's throughput, CPU and
+p99 improved in both passes. An unchanged Rattle build also varied by
+nearly a factor of two. Keep the old measurements and record the order,
+warmup and trial lengths alongside the new ones.
+
+## 518 · A slow upload needs no thread in Blood
 
 Bodies now wait like heads ([#291](https://github.com/davidfowl/wirelab/issues/291)).
 The connection keeps its head, the content so far and what it reserved.
@@ -5999,7 +6142,7 @@ that queued it then slept on the connections, and nobody else was free. It
 failed once in a full run and never alone. The new test does not wait for
 that luck: it measures how long after the close the report comes.
 
-## 511 · A slow reader needs no thread either
+## 519 · A slow reader needs no thread either
 
 A reply that the client does not take now waits with its connection in
 [Blood and Rattle](../spec/CONNECTIONS.md#what-if-the-client-reads-slowly)

@@ -50,7 +50,7 @@ pub fn bench_{name}(mut b: std.perf.Bencher) -> u64 {{
     while b.step() {{
         let policy = Buffered {{ protocol: "", selection: Handler.projection(app) }}
         let req = Incoming {{ capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }}
-        if start_line(policy, b"GET / HTTP/1.1", mut req) != 0 {{ return 0 }}
+        if start_line(mut policy, b"GET / HTTP/1.1", mut req) != 0 {{ return 0 }}
         RequestPolicy.select_path(mut policy, req.request)
         if parse_field(mut policy, b"Host: example.org", mut req, false) != 0 {{ return 0 }}
         for _i in 0..{count} {{

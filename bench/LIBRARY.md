@@ -40,7 +40,7 @@ We repeated the library runs with eight times as many warmup requests. Everythin
 
 ## A delay in the Rattle library
 
-The [standalone fixture](../src/rattle/src/main.rs) already enabled `TCP_NODELAY`. The [application library](../src/rattle/src/lib.rs) issued separate short writes for headers and content with the default socket policy. A pending acknowledgment can delay the second write. We alternated the [baseline](https://github.com/davidfowl/wirelab/commit/a04a8a2) and a build that enabled `TCP_NODELAY` on each accepted connection. Parsing, limits, deadlines, handler and response checks were identical.
+The [standalone fixture](../src/rattle/src/fixture_server.rs) already enabled `TCP_NODELAY`. The [application library](../src/rattle/src/lib.rs) issued separate short writes for headers and content with the default socket policy. A pending acknowledgment can delay the second write. We alternated the [baseline](https://github.com/davidfowl/wirelab/commit/a04a8a2) and a build that enabled `TCP_NODELAY` on each accepted connection. Parsing, limits, deadlines, handler and response checks were identical.
 
 4 trials per server, 64 warmup and 128 measured requests per trial. Each column gives the median across trials. Brackets show the full CPU range.
 

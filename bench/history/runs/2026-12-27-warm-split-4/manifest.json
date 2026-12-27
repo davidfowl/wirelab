@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "status": "complete",
+  "started": "2026-12-27T04:41:38+00:00",
+  "source": "ec7d5dc2e94b7fa33fbed0ce694e2ea5ef5a8445",
+  "note": "Long warmup sensitivity check for #322. Same three native store builds as after-split. One full rotation on shared Linux with private loopback. Other host work possible.",
+  "host": {
+    "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+    "system": "Linux",
+    "kernel": "6.18.64",
+    "arch": "x86_64",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "quota": "400000 100000",
+    "processors": null,
+    "python": "3.12.14",
+    "sdk": "11.0.101",
+    "runtimes": [
+      "Microsoft.AspNetCore.App 11.0.1",
+      "Microsoft.NETCore.App 11.0.1"
+    ],
+    "cpu_before": {
+      "nr_periods": 3126795,
+      "nr_throttled": 678742,
+      "throttled_usec": 50937628566
+    },
+    "cpu_after": {
+      "nr_periods": 3127600,
+      "nr_throttled": 678748,
+      "throttled_usec": 50937836646
+    }
+  },
+  "binaries": {
+    "Store.dll": "bae27497ece46ccdd1d0790912470b4eef6f8ff7ea0362f028d12a4d60dae496",
+    "Http11.dll": "20a4e306839e013dd543530ab44aee4699ca0d6d0a8fe0e2c38ac70cd1a13ceb",
+    "Blood": "c333269d991a04de0359dd970212401b8b3390856bd62cad89cf7c1ba9805611",
+    "Rattle": "9efcee510c05b041de85665eae5fc8c1a29f5d431380aa438ec079f6d0c357a5",
+    "verdict": "9efcee510c05b041de85665eae5fc8c1a29f5d431380aa438ec079f6d0c357a5"
+  },
+  "servers": [
+    "C#",
+    "Blood",
+    "Rattle"
+  ],
+  "lanes": 4,
+  "trials": 3,
+  "warmup": 200192,
+  "requests": 32768,
+  "command": [
+    "python",
+    "-m",
+    "bench.library",
+    "--lanes",
+    "4",
+    "--trials",
+    "3",
+    "--rounds",
+    "512",
+    "--warmup",
+    "3128"
+  ],
+  "exit": 0,
+  "sha256": "d980b7b42a87651ca793d7950fbe43ff42ef824a66ed78afafd06445afe2e64e",
+  "finished": "2026-12-27T04:42:59+00:00"
+}

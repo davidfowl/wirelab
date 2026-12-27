@@ -1,18 +1,19 @@
-"""Detect fixture literals and client entry points leaking into consumer builds."""
+"""Check fixture isolation in consumer binaries and on persistent connections."""
 import os
 from pathlib import Path
 import socket
 import sys
 
+from tests.direct_checks import CS, BLOOD
 from tests.interop import server
 from tests.library.consumers import EXAMPLES, HELLO, request, response
 
 GET = (b"/health", b"/authority", b"/status/204", b"/status/205", b"/status/304", b"/handoff")
 POST = (b"/stream", b"/trailers")
 FIXTURES = {
-    "csharp": Path("src/csharp/bin/Release/net11.0/Direct.dll"),
-    "blood": Path("src/blood/wire"),
-    "rattle": Path(os.environ.get("RATTLE_EXE", "src/rattle/bazel-bin/wire")),
+    "csharp": (CS, 18094),
+    "blood": (BLOOD, 18095),
+    "rattle": ([os.environ.get("RATTLE_EXE", "src/rattle/bazel-bin/wire")], 18092),
 }
 
 
@@ -37,19 +38,42 @@ def markers(path):
     return found
 
 
+def check_pipeline(port, *, fixture):
+    # RFC 9112 §9.3.2 orders the responses. Only the fixture owns /health.
+    # Run the same byte sequences against the application and the fixture.
+    payload = b"a\x00b"
+    successor = request(b"GET", b"/health", b"Connection: close\r\n")
+    for framing, body in (
+        (b"Content-Length: 3\r\n", payload),
+        (b"Transfer-Encoding: chunked\r\n", b"1\r\na\r\n2\r\n\x00b\r\n0\r\n\r\n"),
+    ):
+        with socket.create_connection(("127.0.0.1", port), timeout=6) as peer, peer.makefile("rb") as reader:
+            peer.sendall(request(b"POST", b"/echo", framing) + body + successor)
+            first = response(reader, 200, payload)
+            assert first.get("Connection", "").lower() != "close"
+            status, data = (200, b"ok\n") if fixture else (404, b"Not found")
+            last = response(reader, status, data)
+            assert last["Connection"].lower() == "close"
+            assert reader.read(1) == b""
+
+
 def check(language):
     command, port = EXAMPLES[language]
     binary = Path(command[1]).with_name("Http11.dll") if language == "csharp" else Path(command[0])
     # A scanner that misses the corresponding standalone build cannot pass.
     expected = {"/health", "fixture/1", "RequestOnce" if language == "csharp" else "request_once"}
-    missing = expected - markers(FIXTURES[language])
+    direct, fixture_port = FIXTURES[language]
+    missing = expected - markers(Path(direct[1] if language == "csharp" else direct[0]))
     assert not missing, (language, "missing positive controls", missing)
     leaked = markers(binary)
     assert not leaked, (binary, "fixture markers", leaked)
 
     upgrade = b"Connection: Upgrade\r\nUpgrade: fixture/1\r\n"
     upload = b"Content-Length: 3\r\n"
+    with server(direct, fixture_port):
+        check_pipeline(fixture_port, fixture=True)
     with server(command + [str(port)], port):
+        check_pipeline(port, fixture=False)
         with socket.create_connection(("127.0.0.1", port), timeout=6) as peer, peer.makefile("rb") as reader:
             for route in GET + POST:
                 if route in GET:
@@ -61,7 +85,7 @@ def check(language):
             peer.sendall(request(b"GET", b"/", b"Connection: close\r\n"))
             assert response(reader, 200, HELLO)["Connection"].lower() == "close"
             assert reader.read(1) == b""
-    print(language, "fixture markers absent,", len(GET + POST), "handler 404s and intact successor")
+    print(language, "fixed and chunked fixture/application pipelines passed, fixture markers absent,", len(GET + POST), "handler 404s and intact successor")
 
 
 if __name__ == "__main__":
