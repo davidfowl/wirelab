@@ -7115,3 +7115,18 @@ predate the large-reply change above. Both watcher versions matched
 Lean on 90 native samples. The live listener keeps its existing
 dispatch. [Issue #303](https://github.com/davidfowl/wirelab/issues/303)
 remains open.
+
+## 577 · Would reading the wrong field change the reply?
+
+[All seven handlers](../bench/scale/kestrel/fields/) passed the two
+requests we timed. Every custom field had the same value. With two
+occurrences of the selected name and a different field between them,
+varying the values exposed 36 wrong replies in 64 from a handler
+reading the neighbor and 32 from one reading only the first value.
+
+For 50 fields, asking C# to keep just one name cut median managed
+allocation from 5,257 to 574 bytes per GET. A synchronous handler
+borrowing the request used 483. On the short request even that handler
+used 415 bytes against 179 for terminal Kestrel. No comparison met the
+CPU rule in all five rounds. We kept the listener defaults and left
+[#295](https://github.com/davidfowl/wirelab/issues/295) open.
