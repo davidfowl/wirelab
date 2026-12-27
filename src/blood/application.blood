@@ -196,9 +196,17 @@ priv fn advertise_upgrade(mut tx: std.bytes.Bytes, close: bool, protocol: view s
     tx.push_str("\r\n")
 }
 
-priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool, protocol: view str) -> EncodedResponse needs { std.sys.Clock } {
+priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool, protocol: view str, shared: Option<std.sync.Shared<std.bytes.Bytes>>) -> EncodedResponse needs { std.sys.Clock } {
+    if shared is .Some(value) {
+        return value.with { bytes => encode_with(mut tx, mut tail, res, bytes.view_of(), head, close, nominated, willing, protocol) }
+    }
+    encode_with(mut tx, mut tail, res, res.body.view_of(), head, close, nominated, willing, protocol)
+}
+
+// The content may belong to the application, so it comes on its own.
+priv fn encode_with(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, body: [u8], head: bool, close: bool, nominated: bool, willing: bool, protocol: view str) -> EncodedResponse needs { std.sys.Clock } {
     let code = res.status
-    let size = res.body.len()
+    let size = body.len
     if res.text.len != 0 {
         if size != 0 { return .Invalid }
         size = res.text.len
@@ -262,7 +270,7 @@ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res:
         let spare = tx.cap() - tx.len()
         if size > spare || tail.len() > spare - size { return .SeparateBody }
         if res.text.len != 0 { tx.push_str(res.text) }
-        else { tx.push_bytes(res.body.view_of()) }
+        else { tx.push_bytes(body) }
         tx.push_bytes(tail.view_of())
     }
     .Buffered
@@ -430,7 +438,41 @@ priv fn projected_request(req: Request, selection: Option<HeaderSelection>) -> P
     }
 }
 
+priv fn release_shared(move shared: Option<std.sync.Shared<std.bytes.Bytes>>) {
+    if move shared is .Some(value) { std.sync.Shared.release(move value) }
+}
+
+priv fn shared_size(shared: std.sync.Shared<std.bytes.Bytes>) -> u64 { shared.with { bytes => bytes.len() } }
+
+priv fn copy_shared(shared: std.sync.Shared<std.bytes.Bytes>, mut into: std.bytes.Bytes) { shared.with { bytes => into.push_bytes(bytes.view_of()) } }
+
+priv fn transmit_shared(peer: std.os.Fd, head: [u8], shared: std.sync.Shared<std.bytes.Bytes>, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let result = shared.with { bytes => try transmit_pair(peer, head, bytes, until) }
+    if result is .Err(error) { fail error }
+}
+
+priv fn deliver_shared(peer: std.os.Fd, first: [u8], shared: std.sync.Shared<std.bytes.Bytes>, tail: [u8], mut sent: u64, until: u64, listener: Acceptor, place: u64, size: u64, most: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let result = shared.with { bytes => try deliver(peer, first, bytes.view_of(), tail, mut sent, until, listener, place, size, most) }
+    result?
+}
+
+// Shared content is the whole content, and only an ordinary reply has it.
+priv fn mixes_content(res: Response) -> bool {
+    res.hints || res.duplex_mode || res.echo_body || res.stream is .Some(_) || res.handoff is .Some(_) ||
+        res.text.len != 0 || res.body.len() != 0
+}
+
 pub trait Handler {
+    /// Reply with content that others may share, such as a stored file,
+    /// without copying it. Set the status and headers in res and return a
+    /// reference. The server releases it once the reply is sent. Return None
+    /// for a reply that is all in res.
+    fn handle_shared(app: Self, req: Request, selection: Option<HeaderSelection>, mut res: Response)
+        -> Option<std.sync.Shared<std.bytes.Bytes>> {
+        Handler.handle_selected(app, req, selection, mut res)
+        .None
+    }
+
     fn handle_stream_selected(app: Self, req: Request, _selection: Option<HeaderSelection>, mut res: Response,
         length: Option<u64>, read: (mut std.bytes.Bytes, BodyRead) -> BodyStep) {
         Handler.handle_stream(app, req, mut res, length, read)
@@ -693,11 +735,14 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             // RFC 9112 §9.3.2. Complete application effects before the next
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
             let prepared = prepared_reply(chosen)
-            if pull {
+            let shared: Option<std.sync.Shared<std.bytes.Bytes>> = if pull {
                 status = handle_input(peer, mut rx, mut req, app, chosen, mut res, mut cursor, mut exchange)?
                 // The upload may have earned time for a duplex reply (#101).
                 body_until = exchange.until
-            } else if prepared is .None { Handler.handle_selected(app, req.request, chosen, mut res) }
+                .None
+            } else if prepared is .None { Handler.handle_shared(app, req.request, chosen, mut res) } else { .None }
+            defer release_shared(move shared)
+            if shared is .Some(_) && mixes_content(res) { status = 500 }
             if std.tasks.scope_cancelled() { return }
             if status == 0 && res.hints {
                 // RFC 9112 §9.2. A 103 keeps this request outstanding. Its
@@ -745,7 +790,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 if !req.close && !res.duplex_mode && listener is .Some(full) {
                     req.close = hand_over(full, index, began, peer, mut rx)
                 }
-                let encoded = encode_response(mut tx, mut tail, output, req.head_only, req.close, req.te, req.willing, configured_protocol(options))
+                let encoded = encode_response(mut tx, mut tail, output, req.head_only, req.close, req.te, req.willing, configured_protocol(options), shared)
                 // RFC 9112 §6.1. An HTTP/1.0 client cannot read chunks. A
                 // stream of unknown length ends when we close. Take the
                 // framing back out of the encoded head, so the writer sends
@@ -787,9 +832,20 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                             let sent: u64 = 0
                             // Only what the listener itself must keep.
                             let size = tx.len() + tail.len() + if prepared is .Some(_) { 0 } else { res.body.len() }
-                            let content = if prepared is .Some(reply) { reply.body.view_of() } else { res.body.view_of() }
-                            visit.large = content.len >= LARGE_REPLY_BYTES
-                            if !deliver(peer, tx.view_of(), content, tail.view_of(), mut sent, until, full, index, size, options.max_buffered_body_bytes)? {
+                            let done = if shared is .Some(value) {
+                                // It counts in full, because a wait takes a copy.
+                                size += shared_size(value)
+                                visit.large = shared_size(value) >= LARGE_REPLY_BYTES
+                                deliver_shared(peer, tx.view_of(), value, tail.view_of(), mut sent, until, full, index, size, options.max_buffered_body_bytes)?
+                            } else {
+                                let content = if prepared is .Some(reply) { reply.body.view_of() } else { res.body.view_of() }
+                                visit.large = content.len >= LARGE_REPLY_BYTES
+                                deliver(peer, tx.view_of(), content, tail.view_of(), mut sent, until, full, index, size, options.max_buffered_body_bytes)?
+                            }
+                            if !done {
+                                // Only a client that reads slowly costs a copy. A later
+                                // PUT cannot change what it gets.
+                                if shared is .Some(value) { copy_shared(value, mut res.body) }
                                 let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
                                 let body = std.mem.replace<std.bytes.Bytes>(mut res.body, std.bytes.Bytes.new())
                                 wait_to_send(mut visit, until, Unsent { first: move first, body: move body, tail: move tail, sent, close: req.close, size }, sent)
@@ -797,7 +853,9 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                             }
                         }
                         else {
-                            if prepared is .Some(reply) { transmit_pair(peer, tx.view_of(), reply.body, until)? }
+                            if shared is .Some(value) {
+                                transmit_shared(peer, tx.view_of(), value, until)?
+                            } else if prepared is .Some(reply) { transmit_pair(peer, tx.view_of(), reply.body, until)? }
                             else { transmit_pair(peer, tx.view_of(), res.body, until)? }
                             transmit(peer, tail, until)?
                         }
