@@ -243,10 +243,27 @@ rules in the listener. The C port has no client or TLS implementation.
 
 ### How much memory does a C connection reserve?
 
+Since [e3684a36](https://github.com/davidfowl/wirelab/commit/e3684a36),
+a quiet C connection uses an 80-byte slot in the listener on Linux
+x86-64. The slot retains the descriptor, address key, event generation,
+start of the current head deadline and remaining request count. Its
+session pointer is null. The first readable event attaches a session.
+A partial message, pending output or buffered successor keeps that
+session attached. Between requests a worker can keep one spare session
+and returns any additional spare to the allocator.
+
+For 1,024 slots and eight workers, the slots take 80 KiB and the worker
+caches can hold another 1.62 MiB. In the worst case every socket is
+active and needs its own session too. Kernel sockets, allocation overhead
+and payloads are separate. The [ownership test](../src/c/test_quiet.c)
+checks the transfer between sockets and prints both structure sizes.
+The [C# heap study](../bench/deployment/heap/sustained/parked/live/)
+also found that quiet connections released their input buffers.
+
 At [2419650f](https://github.com/davidfowl/wirelab/commit/2419650f)
 with GCC 14.2 on Linux x86-64, each configured seat took 64 bytes.
 Accepting a socket allocated a further 211,880 bytes for its
-[session](../src/c/listener.c). The session keeps its buffers while
+[session](../src/c/listener.c). That session kept its buffers while
 waiting for the next request. Of those bytes, 67,360 hold the request
 head, 70,432 hold body state including trailers and 65,537 hold the
 response head. These three amounts are part of the same

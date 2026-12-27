@@ -55,7 +55,7 @@ and [RFC checks](#upgrade-and-connect) ran separately.
 
 [Three preliminary scale rounds](../../bench/scale/README.md#preliminary-c17-comparison)
 measured C17 alongside one- and four-worker nginx, C# and Blood.
-With 1,000 connections open, the C process ended at about 140 MiB PSS
+With 1,000 connections open, the original C process ended at about 140 MiB PSS
 in all three trials. See the [fixed storage breakdown](../../docs/ARCHITECTURE.md#how-much-memory-does-a-c-connection-reserve).
 Other jobs shared the host. Native Rattle is missing from those results.
 
@@ -316,6 +316,13 @@ and peeks again before retiring it. One send or receive never waits for
 readiness. A turn yields after 64 I/O iterations. The listener stages
 a FIN and discards input for at most another 100 ms before retirement
 (subject to scheduling and the 20 ms scan interval).
+
+[Quiet connections](../../docs/ARCHITECTURE.md#how-much-memory-does-a-c-connection-reserve)
+keep their slots and yield their request storage. Only the current worker
+can detach a session. It checks for an empty cursor at the next head,
+with no partial request, EOF or drain. A worker that wakes up without
+input preserves the original deadline. Borrowed handler views expire
+as before. Copy any request data needed after the response completes.
 
 Run `python3 tla/check-room.py` for the model and its four controls.
 Run `src/c/check.sh` for both socket adapters and the listener observations.
