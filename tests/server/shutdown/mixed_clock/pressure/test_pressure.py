@@ -124,9 +124,15 @@ class FirstReport(unittest.TestCase):
             replay.timing(self.row)
 
     def test_recovery_cannot_extend_stop_allowance(self):
-        self.row["observation"]["reports"][-1][1] = 2000.1
-        with self.assertRaisesRegex(ValueError, "recovery times"):
-            replay.timing(self.row)
+        for control in self.controls:
+            for elapsed in (2000.1, 1800.0):
+                with self.subTest(hold=control["hold"], elapsed=elapsed):
+                    # One exceeds the allowance, one is after the capture ended.
+                    control["observation"]["reports"][-1][1] = elapsed
+                    with self.assertRaisesRegex(ValueError, "recovery times"):
+                        replay.timing(projected(control))
+                    with self.assertRaisesRegex(ValueError, "recovery times|common stop origin"):
+                        report.traced(control)
 
 
 class Extended(unittest.TestCase):

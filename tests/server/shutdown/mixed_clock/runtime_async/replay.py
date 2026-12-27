@@ -42,6 +42,13 @@ def window(row, key, samples):
             limit = sum(len(text) + 1 for text, _ in row["observation"]["reports"])
         require(report["line"] == line, "different report")
         size = len(line.encode("ascii")) + 1
+    if (key == "2" and row["sampled"] and row["verdict"].get("type") == "ShortWrite"
+            and row["observation"]["writer"] == 3):
+        # Only "written 2\n" is consumed before the first reader 3 sample.
+        # Every other pending byte must still be there, even if more arrive.
+        later = row["points"]["3"]
+        require(later and type(later[0]["pending"]) is int, "missing next occupancy")
+        limit += later[0]["pending"]
     body = row["points"].get(key, [])
     if row["sampled"]:
         marks = [mark for mark in MARKS if mark <= length]
@@ -114,7 +121,9 @@ def failed_read(row):
             require(count == BODY and verdict["error"] == MISMATCH, "different first mismatch")
             first_outcome(lines)
         else:
-            require(count == BODY and lines == ("interrupted 1", "written 3", "stopped TimedOut 0")
+            # A full third body can still have a cancelled final check (#235).
+            require(count == BODY and len(lines) == 3 and lines[0] == "interrupted 1"
+                    and lines[1] in ("written 3", "interrupted 3") and lines[2] == "stopped TimedOut 0"
                     and verdict["error"] == "host control expected b'written 3', got b'interrupted 1'",
                     "different mismatch")
         after = row["reports"][str(writer)]["after"][0]
@@ -124,6 +133,19 @@ def failed_read(row):
 
 
 LATE_READS = "readable peers did not finish during grace"
+
+
+def client_windows(row, start, readers):
+    samples = []
+    windows = {key: window(row, key, samples) for key in readers}
+    ordered(row["begin"], start, *(s[0] for s in samples), row["end"])
+    for i in (1, 2):
+        values = [s[i] for s in samples]
+        require(all(type(v) is int and v >= 0 for v in values) and values == sorted(values),
+                "invalid scheduler counters")
+    require(sum(samples[-1][i] - samples[0][i] for i in (1, 2)) <= row["end"] - row["begin"],
+            "impossible scheduler charges")
+    return samples, windows
 
 
 def timing(row):
@@ -164,9 +186,7 @@ def timing(row):
         partial, two, three = verdict["bodyBytes"]
         require(0 < partial < BODY and two == three == BODY, "wrong delivery")
         exact_reads(row, row["client"]["2"][0][0], [])
-    samples = []
-    windows = {key: window(row, key, samples) for key in readers}
-    ordered(row["begin"], start, *(s[0] for s in samples), row["end"])
+    samples, windows = client_windows(row, start, readers)
     # A first mismatch is already a failed stop. Preserve a late report as
     # evidence without awarding credit for progress.
     if late_reads:
@@ -177,12 +197,6 @@ def timing(row):
         require(row["reports"]["2"]["after"][0] < start + SECOND, "late first report")
     if not late_reads and kind not in ("ShortWrite", "WriterMismatch"):
         require(samples[-1][0] < start + SECOND, "late reports")
-    for i in (1, 2):
-        values = [s[i] for s in samples]
-        require(all(type(v) is int and v >= 0 for v in values) and values == sorted(values),
-                "invalid scheduler counters")
-    require(sum(samples[-1][i] - samples[0][i] for i in (1, 2)) <= row["end"] - row["begin"],
-            "impossible scheduler charges")
     return windows
 
 
