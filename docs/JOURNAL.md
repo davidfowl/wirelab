@@ -5560,3 +5560,134 @@ eight separate process starts all 2,592 replies passed, but seven
 exceeded 10% quiet growth. The only pass failed on repeat. Keep the
 ordinary collector and leave [#257](https://github.com/davidfowl/wirelab/issues/257)
 open.
+
+## 483 · Can server CPU fall while clients wait longer?
+
+Yes. With the [same C# server](../bench/csharp/cpu/runnable/) and
+1,000 open connections, four senders used 35 µs less server CPU per
+GET than one sender and saw 908 µs higher p99, by median paired
+difference. The direction held in all six rounds. Client threads
+spent more time waiting for a CPU per GET.
+
+We held the sender count at four and changed only Go parallelism.
+The p99 difference ranged from −723 to +943 µs. Thread waits overlap
+and cannot explain individual slow requests. Keep the original settings.
+To locate the delay, match client and server timestamps on the same
+tail requests and preserve the early and later windows separately.
+
+## 484 · Was the writer finished when its report pipe was empty?
+
+[Paired .NET shutdown checks](../tests/server/shutdown/mixed_clock/runtime_async/report/)
+found seven empty samples at the end of writer 2's body. Four followed
+a successful final deadline check and three preceded it. By EOF all
+eight traced stops had ten bytes waiting. A full body and an empty
+pipe alone cannot identify which step is still pending.
+
+All eight ordinary stops passed. In the traced copy, one stop took
+2,097.0 ms and another delivered a short third body. Both failures
+remain in replay. The two placements passed twice in isolation.
+The original writer 2 mismatch still needs an unforced trace under
+build load in [#235](https://github.com/davidfowl/wirelab/issues/235).
+
+## 485 · Does an await do what the C# proofs assume?
+
+Yes, in every case we ran on .NET 11.0.1. The proofs read the call to
+`AsyncHelpers.Await` and assume what it does. [A new check](../verification/runtime_await/)
+runs all 12 kinds of await the library uses, completed and suspended,
+with a result, an exception and a cancellation: 335 cases, each with
+tiered and with fully optimized code. It catches 22 altered builds and
+fails if the library starts using a kind of await it does not test.
+
+The first version hit [a published runtime bug](https://github.com/dotnet/runtime/issues/135215).
+Awaiting a `Task<int>` call as a plain `Task` throws before the method
+runs. It is fixed for .NET 12. The runtime accepts all 127 runtime async
+methods in our two assemblies, and the check now tests that too.
+
+## 486 · Where does a slow streaming GET wait?
+
+The [matched probe](../bench/csharp/cpu/runnable/tail/) followed the
+slowest 200 client exchanges in each of 36 windows. In 34 windows
+more than half their combined time elapsed between the client starting
+its write and C# observing the read. That interval includes work on
+both sides of the socket. The next check is how much of the interval
+the client spends inside its write, allowing for a read that resumes
+before the write returns.
+
+Even the choice of endpoint mattered. In at least 5,382 of 720,000
+timed exchanges the client finished checking the body before the
+server recorded producer completion. The server can resume after the
+last byte has reached the client.
+We used the start of the body write for the nested timing
+and proved bounds on the overlap separately.
+
+## 487 · Can a control outlive the behavior it tests?
+
+Yes. [One control](../evidence/check-ext.py) lets a chunk size line end
+inside an open quote and checks that only the changed reader accepts it.
+It ran against the servers. Once they refused every chunk extension, no
+request could show the difference, and the control failed on `main`.
+It now runs the clients, which still read extensions in a response.
+Only the changed C#, Blood and Rattle clients accept the open quote,
+and Lean still rejects the changed C# table (#311).
+
+## 488 · Did a missing accept mean a missing worker?
+
+In the [.NET launch comparison](../tests/server/shutdown/slot_start/front/first_accept/followers/context/),
+the simulator checked capacity as soon as its queue drained. Moving
+the owner's continuation to the thread pool left only one visible
+attempt. Pumping the queue again after publication exposed every
+slot. When followers received a false decision, the count stayed
+at one. Keep the first failure in both cases.
+
+The stored gate and captured owner each passed 1,000 listener schedules
+twice. They differed in how often an idle peer had already replied.
+All 24 stop checks distinguished the three decisions. Keep the current
+gate until [#234](https://github.com/davidfowl/wirelab/issues/234)
+has evidence for first-reply latency and progress to the last handler.
+
+## 489 · Can a response start before the client observes its write returning?
+
+[Yes](../bench/csharp/cpu/runnable/tail/RECEIVE.md). In one loopback
+exchange, C# reached body submission by 4 ms. Go recorded the request
+write returning almost 16 ms after starting it. Subtracting the whole
+write would have assigned a negative wait to the read.
+
+The follow-up bounds the overlap directly. With four senders, the
+median share of tail time in the read after the write return stamp
+was 51.51–51.88%. With one it was 26.63–26.92%. The pre-read stamp
+preceded the send on all 7,200 tail requests. Socket readiness and
+runtime scheduling remain unresolved.
+
+## 490 · Did accepting the first connection sooner help?
+
+[Two .NET startup runs](../tests/server/shutdown/slot_start/front/first_accept/followers/context/timing/)
+compared a captured owner yield with the stored launch task. With 128
+queued requests, the candidate accepted sooner in 34 of 48 comparisons.
+In 33 of those 34 the wait from accept to handler grew. Most of the
+extra time came before session entry. Only four comparisons improved
+the complete front reply, eleven regressed and 33 were unclear.
+
+The independent repeat checked the owner options in the loaded
+assembly. A deliberately detached library kept the console label
+but failed that check. Keep the current gate. [#234](https://github.com/davidfowl/wirelab/issues/234)
+still needs a repeatable improvement or a reviewed startup budget.
+
+## 491 · What if two callbacks block the pool?
+
+[One blocking callback](../bench/csharp/DISPATCH.md) left eight
+independent probes responsive with the default .NET pool. With two
+blocking callbacks, [four of eight probes](../bench/csharp/cpu/readiness/)
+missed 500 ms. In one longer trial the socket had bytes by 0.095 ms
+and the read resumed at 935.286 ms. The measurement separates a late
+read from a late client send. It cannot identify the scheduler event.
+
+The fixed two-worker model stalls without an external release. Both
+async waits and bounded dedicated threads let every measured probe
+finish before release. The [C# example](../examples/blocking/) tests
+whether HTTP itself can carry that release. Reserve capacity for the
+dependency and refuse excess work. Keep the server defaults and the
+[CPU comparison](https://github.com/davidfowl/wirelab/issues/295) open.
+
+The first recovery check admitted one more job. A [deliberately lost
+slot](../bench/csharp/cpu/readiness/#would-a-lost-slot-pass) still passed.
+Requiring a second full batch exposed the missing capacity.

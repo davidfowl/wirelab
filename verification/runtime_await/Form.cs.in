@@ -1,0 +1,55 @@
+// One await form. check.py fills in NAME, STORE and OPERAND.
+static class NAME
+{
+    // The await sits in a try with a filter and a finally. The locals are
+    // set before it and read after it.
+    public static async Task<int> Body(Operand operand, Log log, bool accept)
+    {
+        int number = log.Seed;
+        string text = "text " + number;
+        var pair = (Low: number + 1, High: (long)number << 40);
+        var bytes = new ReadOnlyMemory<byte>([1, 2, 3, 4], 1, 2);
+        int value = Operand.Unset;
+        try
+        {
+            log.Add("before");
+            STOREawait OPERAND;
+            log.Add("after");
+        }
+        catch (Exception error) when (log.Filter(error, accept)) { log.Add("caught"); }
+        finally { log.Add("finally"); }
+        log.Locals(number, text, pair, bytes);
+        return value;
+    }
+
+    // An await in a finally keeps the exception that is already on its way,
+    // unless the await itself fails.
+    public static async Task Cleanup(Operand operand, Log log, bool fail)
+    {
+        try
+        {
+            if (fail) throw log.Earlier;
+        }
+        finally
+        {
+            log.Add("before");
+            await OPERAND;
+            log.Add("after");
+        }
+        log.Add("end");
+    }
+
+    // An await in a catch leaves the caught exception ready to rethrow.
+    public static async Task Recover(Operand operand, Log log)
+    {
+        try { throw log.Earlier; }
+        catch (InvalidOperationException)
+        {
+            log.Add("before");
+            await OPERAND;
+            log.Add("after");
+            throw;
+        }
+    }
+}
+

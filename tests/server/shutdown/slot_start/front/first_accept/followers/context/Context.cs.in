@@ -1,0 +1,50 @@
+using System.Text.Json;
+using Simulation;
+
+// One launch per process. No waits before the first capacity check on
+// the simulator thread. The "held" mutation blocks only the pool owner.
+static class LaunchLog
+{
+    internal static string Mode = "";
+    internal static ScheduleContext Queue = null!;
+    internal static int Thread;
+    static readonly List<object> events = [];
+    static readonly ManualResetEventSlim resume = new(false), published = new(false);
+
+    internal static void Mark(string kind, int slot = -1)
+    {
+        bool local = ReferenceEquals(SynchronizationContext.Current, Queue);
+        bool owner = Environment.CurrentManagedThreadId == Thread;
+        lock (events) events.Add(new { kind, slot, local, owner });
+    }
+
+    internal static void Broadcast()
+    {
+        if (Mode == "held")
+        {
+            if (Environment.CurrentManagedThreadId == Thread ||
+                !resume.Wait(TimeSpan.FromSeconds(5)))
+                throw new InvalidOperationException("expected pool owner");
+        }
+        Mark("broadcast");
+    }
+
+    internal static void Published() => published.Set();
+
+    internal static void Finish(ScriptedSocket server, Random random, int slots)
+    {
+        int first = server.Attempts;
+        Mark("drained");
+        resume.Set();
+        if (!published.Wait(TimeSpan.FromSeconds(5)))
+            throw new InvalidOperationException("owner did not publish");
+        // Diagnostic only. The first assertion already ran, and its
+        // failure propagates through finally regardless of this count.
+        var saved = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(Queue);
+        try { Queue.Drain(random); }
+        finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        lock (events)
+            Console.WriteLine(JsonSerializer.Serialize(new { slots, first, final = server.Attempts, events }));
+    }
+}
