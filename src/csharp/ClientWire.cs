@@ -115,6 +115,20 @@ sealed partial class Wire
         }
     }
 
+    // Our client's socket reads rent their buffer when the reply arrives.
+    readonly LateBuffer? late;
+
+    internal Wire(Stream transport, CancellationToken token, LateBuffer late) : this(transport, token) =>
+        this.late = transport is NetworkStream ? late : null;
+
+    Memory<byte> LateWindow => input.Length == 0 ? late!.Memory : ReadWindow;
+
+    // The read has ended, so nothing else uses the array. Dispose clears it.
+    void TakeLate()
+    {
+        if (input.Length == 0) input = late!.Take();
+    }
+
     // Each of these internal operations has one awaiter.
     internal async ValueTask<(ClientResponse Response, bool Reusable)> ExchangeAsync(
         ClientRequest request, ClientOptions options, CancellationTokenSource exchange)
@@ -130,6 +144,7 @@ sealed partial class Wire
         {
             await transport.WriteAsync(output.Written, token);
             token.ThrowIfCancellationRequested();
+            output.Dispose();
         }
         responseFields = [];
         if (request.ExpectContinue)
@@ -171,6 +186,7 @@ sealed partial class Wire
         if (writer.IsCompleted)
         {
             await writer;
+            output.Dispose();
             return await ReadClientReplyAsync(request.Method, remaining, null);
         }
 
@@ -204,6 +220,9 @@ sealed partial class Wire
     async ValueTask<(ClientResponse Response, bool Reusable)> ReadClientReplyAsync(
         string method, int remaining, CancellationTokenSource? upload)
     {
+        // Wait here and not inside the parser. Every nested call that waits
+        // keeps an object, and most of a slow request is this wait (#331).
+        if (pos == end) await Fill();
         var (status, mode, size, close) = await ReadFinalHeadAsync(method, remaining);
         // RFC 9112 §9.5. Stop at the error head. The peer may wait for
         // FIN before sending content. A general Stream has no half-close.

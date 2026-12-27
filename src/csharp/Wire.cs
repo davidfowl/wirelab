@@ -82,7 +82,7 @@ sealed partial class Wire(Stream transport, CancellationToken token,
                 if (!ready.IsCompleted) ReleaseBuffers();
                 await ready;
             }
-            end = await transport.ReadAsync(ReadWindow, readToken);
+            end = await transport.ReadAsync(late is null ? ReadWindow : LateWindow, readToken);
         }
         catch (OperationCanceledException) when (waiting is not null &&
             readToken.IsCancellationRequested && !token.IsCancellationRequested)
@@ -103,7 +103,11 @@ sealed partial class Wire(Stream transport, CancellationToken token,
             else
                 waiting = retiring;
         }
-        finally { waiting?.Resume(); }
+        finally
+        {
+            waiting?.Resume();
+            if (late is not null) TakeLate();
+        }
         if (end == 0) throw new EndOfStreamException();
         Arrive();
     }
