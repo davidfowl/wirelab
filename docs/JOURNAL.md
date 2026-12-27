@@ -5718,3 +5718,18 @@ first, two in each language. The first version of the test missed two.
 In Blood, the request that closes an expired connection is also first in
 line, so the early place came back to it. That mistake only shows when
 the pool holds a second connection that is still good.
+
+## 494 · When is an idle worker worth starting?
+
+[Four pairs of 32-slot hosts](../bench/csharp/cpu/readiness/standby/)
+used 753–1,080 KiB less proportional memory after warmup by waiting
+to create workers. Median time to first use rose from 4.167 to
+7.631 ms. Keep eager startup for the two-slot example. Applications
+with rarely used capacity can opt in to [on-demand startup](../examples/blocking/).
+
+Size workers from outstanding reservations. Two callers can both see
+an empty queue before either publishes. The TLC control missed one
+worker at state seven. The first compiled tests checked recovery but
+never asked whether an idle thread still held its previous callback.
+The new one-worker check exposed that gap. Both modes now release the
+completed callback and restore the original worker context.
