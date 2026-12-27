@@ -1,0 +1,100 @@
+"""Capture, validate and summarize the combined Blood experiment."""
+from argparse import ArgumentParser
+import os
+from pathlib import Path
+import re
+import sys
+from unittest.mock import patch
+
+from tests.library import slow_heads
+from tests.server.partial_heads.cursor import observe, replay, timing
+from tests.server.slow_replies.dispatch.report import require
+from .build import BASE, VARIANTS
+
+PINS = dict(copy=BASE, cursor=BASE)
+HERE = Path(__file__).parent
+
+# Cut the same maximum-length field at the buffer boundaries. This keeps
+# every cut a single positive receive on each design. Fail if TCP splits it.
+def aligned():
+    head = observe.FIRST + observe.FIELD
+    edges = [0, len(observe.FIRST), *(2**i for i in range(6, 14)), len(head)]
+    return tuple(head[i:j] for i, j in zip(edges, edges[1:])) + (b"\r", b"\nZ: ", b"z")
+
+
+CASES = dict(observe.CASES, limit=(aligned(),))
+
+
+def check(rows):
+    require([(r["variant"], r["case"]) for r in rows] ==
+            [(v, c) for v in VARIANTS for c in CASES], "schedule")
+    builds, layouts = {}, {}
+    for row in rows:
+        variant = row["variant"]
+        binary = row["binary"]
+        require(row["pin"] == BASE and re.fullmatch("[0-9a-f]{64}", binary)
+                and builds.setdefault(variant, binary) == binary, "trace build")
+        events = row["events"]
+        with patch.dict(replay.CASES, CASES):
+            replay.check_head(dict(row, events=[e[:9] for e in events]))
+        index = 0
+        for parts in CASES[row["case"]]:
+            for step in range(len(parts)):
+                event = events[index]
+                index += 1
+                length, (guest, slot), (copied, cap) = event[2], event[7:9], event[9:]
+                require(layouts.setdefault(variant, (guest, slot)) == (guest, slot), "layout")
+                require(type(copied) is int and copied in (0, length), "copy size")
+                require(type(cap) is int and length <= cap <= max(64, 2*length), "retained capacity")
+                if variant in ("copy", "recopy"):
+                    require(copied == length, "copy control")
+                else:
+                    require(cap >= 64 and cap & (cap - 1) == 0, "rounded")
+                    if step:
+                        require(copied == 0, "second copy")
+    require(len(set(builds.values())) == len(VARIANTS), "distinct traces")
+
+
+def report(root):
+    rows = replay.archive(root)
+    check(rows)
+    for row in rows:
+        events = row["events"]
+        print(row["variant"], row["case"], "cuts", len(events), "LF comparisons",
+              sum(e[4] for e in events), "copied", sum(e[9] for e in events),
+              "peak capacity", max(e[10] for e in events), "slot", events[0][8])
+
+
+def guards(root):
+    for variant in VARIANTS[:2]:
+        binary = root / "plain" / variant
+        print(variant, timing.digest(binary), flush=True)
+        with observe.server([str(binary), str(observe.PORT)], observe.PORT):
+            for case in (slow_heads.half, slow_heads.splits, slow_heads.trickle, slow_heads.deadline):
+                print(case.__name__, case(observe.PORT), flush=True)
+
+
+if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["observe", "guards", "report", "shared", "apart", "timing"])
+    parser.add_argument("root", type=Path, nargs="?")
+    args = parser.parse_args()
+    action = args.action
+    if not __debug__ or (not args.root and action not in ("report", "timing")):
+        parser.error("capture needs ROOT and all runs require assertions")
+    root = (args.root or HERE).resolve()
+    if action == "guards":
+        guards(root)
+    elif action == "observe":
+        for name in VARIANTS:
+            for case, heads in CASES.items():
+                observe.trial(root, name, case, heads, PINS)
+    elif action == "report":
+        report(root)
+    elif action == "timing":
+        timing.report(timing.archive(root), PINS)
+    else:
+        os.sched_setaffinity(0, timing.PLACEMENT[action][0])
+        missed = [c for c in timing.cases() if timing.trial(root, action, *c, PINS)]
+        if missed:
+            sys.exit(f"missed one-second probe deadline in {missed}")
