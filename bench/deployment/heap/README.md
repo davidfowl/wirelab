@@ -24,12 +24,18 @@ a warmup GET per connection and 20 waves of checked GETs on those sockets.
 We measured [quiet memory and wakeup](watch/wake.jsonl) and
 [repeated traffic](watch/active.jsonl) in separate uninstrumented launches.
 
-| Change | Live heap MiB | 8 KiB byte arrays | Quiet PSS MiB | Wake p99 ms | Active GET/s | Active CPU µs/GET | Active p99 ms |
+| Change | Live heap MiB | Arrays in 8,216 row | Quiet PSS MiB | Wake p99 ms | Active GET/s | Active CPU µs/GET | Active p99 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Stock | 18.61 | 2,001 | 55.80 | 59.71 | 38,267 | 52.83 | 49.45 |
 | Release input | 10.88 | 1,013 | 48.18 | 38.13 | 43,629 | 49.71 | 46.00 |
 | Release both | 3.02 | 11 | 38.18 | 51.57 | 36,532 | 59.35 | 64.64 |
 | Same stock executable again | — | — | 58.69 | 60.34 | 47,387 | 43.83 | 40.68 |
+
+The array column preserves the original grouped tool output. The row
+label 8,216 is a representative object size. Other sizes can be grouped
+under it. Use the [per-object follow-up](sustained/split/live/) for exact
+shallow sizes in the later run. The separate ClrMD ownership walk below
+checks actual array lengths where a process dump was collected.
 
 Heap counts are single observations after a forced collection. Timing
 and proportional set size (PSS) are medians across four rounds. Both
@@ -73,7 +79,7 @@ are both 8 KiB. These [GC samples](profiles.json) used the shared runtime
 from the [deployment archive](../trials.jsonl) and its NetworkStream path.
 Each row starts a fresh process.
 
-| Point sampled | Live heap MiB | 8 KiB byte arrays | Wire instances |
+| Point sampled | Live heap MiB | Arrays in 8,216 row | Wire instances |
 |---|---:|---:|---:|
 | Ready | 1.06 | 1 | 0 |
 | Before first request | 10.92 | 1,000 | 1,000 |

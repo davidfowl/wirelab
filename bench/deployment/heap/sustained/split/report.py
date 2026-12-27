@@ -62,7 +62,7 @@ def summarize(root):
         end = [median(t["end_kib"] for t in rows) / 1024 for rows in pairs]
         print(name, *(f"{x:.2f}" for x in warm + end), f"{end[1]/end[0]-1:+.1%}")
 
-    print("Live MiB, arrays, paused MiB, wake p99 ms, GET/s, CPU us, p99 ms, end MiB")
+    print("Live MiB, grouped array row (see live.report for exact sizes), paused MiB, wake p99 ms, GET/s, CPU us, p99 ms, end MiB")
     for name, samples in active.items():
         heap = profiles[name]["sample"] if name in profiles else None
         live = (f"{heap['live']/2**20:.2f}", heap["arrays"]) if heap else ("-", "-")

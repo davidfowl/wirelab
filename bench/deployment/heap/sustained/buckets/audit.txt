@@ -1,0 +1,19 @@
+build transport GET input-B response-B total-B (rented and returned)
+stock watch warmup 8192 8192 16384
+stock watch warm1 8192 8192 16384
+stock watch warm2 8192 8192 16384
+stock watch padded 8192 8192 16384
+stock portable warmup 8192 8192 16384
+stock portable warm1 8192 8192 16384
+stock portable warm2 8192 8192 16384
+stock portable padded 8192 8192 16384
+small watch warmup 512 256 768
+small watch warm1 512 256 768
+small watch warm2 512 256 768
+small watch padded 16896 256 17152
+small portable warmup 512 256 768
+small portable warm1 512 256 768
+small portable warm2 512 256 768
+small portable padded 16896 256 17152
+Caught on both transports: clear request omitted
+Caught on both transports: lease held at idle
