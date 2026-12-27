@@ -6549,3 +6549,18 @@ successors. The CPU comparison reversed on the independent run.
 Queue counts measure outstanding TCP data, and the client clock
 cannot tell which worker ran. The CPU target in
 [#297](https://github.com/davidfowl/wirelab/issues/297) stays open.
+
+## 542 · When is the first queued request faster?
+
+With 128 queued GETs and the reader on separate CPUs, the first
+client waited a median 234 ms on .NET 11 JIT and 27 ms on Native
+AOT. Across [360 fresh processes](../tests/server/shutdown/slot_start/front/native/)
+all three clocks improved together in six of twelve full-queue
+comparisons. Six were inconclusive. An independent rebuild repeated
+two full-queue comparisons and cleared the spread in one.
+
+The two builds agreed on 62 rollback and stop schedules. Both exposed
+early return on 18 altered schedules that omitted a join. Keep the
+launch gate. Precompiling the application helps cold starts here.
+It leaves the cost of launching another listener within a running
+process [open](https://github.com/davidfowl/wirelab/issues/234).
