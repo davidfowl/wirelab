@@ -6167,3 +6167,20 @@ Lean shows how identical client observations can hide arbitrarily
 different times to dispatch. We need both clocks and a separate driver
 for steady traffic. The guard still missed the quiet growth limit in
 12 of 16 starts. Keep the original thresholds and leave #257 open.
+
+## 520 · What does “during six uploads” mean?
+
+In the [separate driver experiment](../bench/soak/rattle/worker_recovery/progress/#do-gets-run-under-the-same-load-in-separate-processes)
+2,840 of 2,880 GETs overlapped an upload. Zero started with all six
+checksums outstanding. Even queuing the signal behind the six writers
+only got us to 791.
+
+The third schedule saved each final payload byte until all 20 GETs
+in the wave were verified. All 2,880 finished inside the six pauses.
+Lean relates that client interval to server dispatch and send entry.
+It cannot tell us how many workers were processing uploads.
+
+Holding back a byte makes a repeatable progress test. Keep the free
+running traffic for performance comparisons. The guard cut median
+final quiet RSS from 36,082 to 2,338 KiB in this control and failed
+the original growth check in all eight starts. No server change.

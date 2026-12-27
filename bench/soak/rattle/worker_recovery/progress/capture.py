@@ -1,6 +1,7 @@
 """Attach same-request clocks to the original eight-worker interval workload."""
 import argparse
 import asyncio
+from contextlib import nullcontext
 import csv
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ from time import monotonic_ns
 from unittest.mock import patch
 
 from bench.soak import run
+from . import isolated
 from ..handoff.capture import worker_log
 from ..idle_return import wake
 from ..pairs import plan
@@ -30,16 +32,7 @@ def instrument(base, records, yield_uploads):
             return self.timed_get(peer, b"?%d-%d" % (ordinal, index), row)
 
         async def timed_get(self, peer, marker, row):
-            request = b"GET /echo%s HTTP/1.1\r\nHost: a\r\n\r\n" % marker
-            row["entered"] = monotonic_ns()
-            peer.writer.write(request)
-            row["submitted"] = monotonic_ns()
-            if yield_uploads:
-                self.written += 1
-            status, head = await peer.head()
-            row["header"] = monotonic_ns()
-            await peer.finish(status, head, marker)
-            row["complete"] = monotonic_ns()
+            await isolated.get(peer, marker, row, self.wrote if yield_uploads else None)
             self.small.append((row["complete"] - row["entered"]) / 1e9)
             self.served += 1
 
@@ -47,6 +40,9 @@ def instrument(base, records, yield_uploads):
         return Timed
 
     class YieldUploads(Timed):
+        def wrote(self):
+            self.written += 1
+
         async def wave(self, wave, peers, clients, probe):
             self.batch = set(peers[1:-1])
             self.written = 0
@@ -62,16 +58,18 @@ def instrument(base, records, yield_uploads):
     return YieldUploads
 
 
-def series(folder, binary, arm, reverse, yield_uploads):
+def series(folder, binary, arm, reverse, mode):
     original = measure.trial
 
     def trial(work, record, scenario, *args, **kwargs):
         base, periods, seconds = scenario
         rows = []
-        measured = instrument(base, rows, yield_uploads), periods, seconds
+        timed = instrument(base, rows, mode == "yield-uploads")
+        driver = (isolated.driver(timed, rows, folder, work, mode)
+                  if mode in ("separate", "late", "held") else nullcontext(timed))
         try:
-            with worker_log(folder / f"{work}-server.txt"):
-                return original(work, record, measured, *args, **kwargs)
+            with driver as traffic, worker_log(folder / f"{work}-server.txt"):
+                return original(work, record, (traffic, periods, seconds), *args, **kwargs)
         finally:
             # Keep incomplete records on failure. No client log writes in a wave.
             with (folder / f"{work}-client.csv").open("x") as stream:
@@ -85,7 +83,7 @@ def series(folder, binary, arm, reverse, yield_uploads):
     return result
 
 
-def capture(folder, binary, yield_uploads):
+def capture(folder, binary, mode=None):
     require(run.WORKERS == 64 and measure.SLOTS == 8 and measure.WAVES == 3, "workload")
     measure.payloads()
     measure.payloads(1)
@@ -93,22 +91,29 @@ def capture(folder, binary, yield_uploads):
     status = 0
     for pair, arm, reverse in plan(ARMS):
         print(pair, arm, flush=True)
-        status |= series(folder / f"{pair}-{arm}", binary, arm, reverse, yield_uploads)
+        status |= series(folder / f"{pair}-{arm}", binary, arm, reverse, mode)
     return status
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--yield-uploads", action="store_true", help="send the 20 GETs before the batch bodies")
+    order = parser.add_mutually_exclusive_group()
+    for mode, help_text in (
+        ("separate", "run GETs in a separate process"),
+        ("late", "signal GET process after six upload starts"),
+        ("held", "hold back the last payload byte until all GETs finish"),
+        ("yield-uploads", "send the 20 GETs before the batch bodies"),
+    ):
+        order.add_argument("--" + mode, action="store_const", dest="mode", const=mode, help=help_text)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--trace", type=Path, help="instrumented native soak executable")
     group.add_argument("--single", nargs=2, type=Path, metavar=("ORDINARY", "GUARD"))
     args = parser.parse_args()
     if args.single:
-        if args.yield_uploads:
-            parser.error("--yield-uploads requires --trace")
+        if args.mode:
+            parser.error("changing GET scheduling requires --trace")
         with args.output.open("x") as stream:
             wake.capture(dict(zip(ARMS, args.single, strict=True)), ARMS, output=stream)
     else:
-        raise SystemExit(capture(args.output, args.trace, args.yield_uploads))
+        raise SystemExit(capture(args.output, args.trace, args.mode))

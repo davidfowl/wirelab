@@ -66,7 +66,8 @@ Do not add columns. The post-return interval is zero when the header
 wins the race. It excludes any time in the server send call and can
 include both loopback transport and the client waiting for a turn.
 The headers here are read by the same event loop that writes the uploads.
-The next useful control is a separate client process for the GETs.
+[Moving the GETs into a separate process](#do-gets-run-under-the-same-load-in-separate-processes)
+exposed a second problem with the workload.
 
 ## Did the guard pass the memory gates?
 
@@ -101,11 +102,98 @@ respectively. After a small GET it was 0.86 and 3.48 ms. Four starts per
 cell establish completion on the same socket. The guard cannot claim
 cleanup with only one worker.
 
+## Do GETs run under the same load in separate processes?
+
+**Overlap with one upload is a weak test.** We moved the 20 GET sockets
+to another process. The [first control](separate/) released the GETs
+as soon as the six writers were queued. Of 2,880 GETs, 2,840 overlapped
+an upload and 2,783 completed before the sixth writer even started.
+Forty finished before the first writer started. We kept them all.
+
+The [second control](late/) queued the release behind the six writers.
+Both controls record a parent trigger just after the initial credit
+check. The helper records receipt, task creation, write entry,
+header read and verification on the same monotonic clock as the server.
+For example, in [the first fixed wave](late/1-ordinary/fixed-windows.csv)
+the parent waited 33.454 ms to release the helper. [GET 0](late/1-ordinary/fixed-client.csv)
+took 3.849 ms from write entry and **39.929 ms** from the parent trigger.
+
+Only **791 of 2,880** later GETs started while the upload driver was
+still waiting for all six checksums. Some uploads could already have
+completed by the time the helper got a turn.
+
+The [held control](held/) withholds the last payload byte on each
+upload. The fixed-length writer has one declared byte left to send.
+The chunked writer also owes the end of the last data chunk and the
+zero chunk. Both drain the prefix before releasing the helper. No
+writer sends its last byte until all 20 GETs have been verified.
+This measures progress with incomplete uploads. It changes the traffic
+pattern by deliberately pausing the writers. The receipts and checksums
+alone cannot tell us how many bytes the server had read at release.
+
+| Release | Pool | Wait to release | Signal to receipt | Write to verified | Trigger to verified | Six outstanding |
+|---|---|---:|---:|---:|---:|---:|
+| Immediate | Ordinary | 0 | 0.079 | 0.972 | 2.373 | 0 |
+| Immediate | Guard | 0 | 0.071 | 1.126 | 2.675 | 0 |
+| Late | Ordinary | 23.065 | 0.374 | 2.089 | 27.760 | 400 |
+| Late | Guard | 27.366 | 0.317 | 1.664 | 32.366 | 391 |
+| Held | Ordinary | 21.276 | 0.141 | 0.657 | 24.344 | 1,440 |
+| Held | Guard | 23.680 | 0.128 | 0.697 | 26.859 | 1,440 |
+
+Times in ms are independent medians of 1,440 GETs per row. The last
+column counts GET writes that began with six client uploads outstanding.
+An upload interval starts just before the body writer runs and ends when
+the client verifies the checksum. This says nothing about how many
+workers were busy at once. The [checker](overlap.py) requires each of
+the 54 intervals per start to end before or at dispatch of the matching
+successor. It checks the credit probe bounds and rejects stale waves,
+missing records and early release in the second control. [Lean](Timeline.lean)
+proves that the parent clock includes the release wait under the checked
+timestamp order and supplies a counterexample to inferring late load
+from overlap alone. For every verified GET and held upload, the
+`heldThrough` theorem puts dispatch and send entry inside the pause.
+This assumes truthful timestamps and the stated final-byte behavior.
+The test compares both serialized bodies with the unpaused format.
+
+| Release | Pool | Quiet KiB | Peak KiB | Growth misses | Peak misses (+36 / +64 MiB) | CPU µs/reply | Worst-period p99 ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Immediate | Ordinary | 28,644 | 28,644 | 8 | 0 / 0 | 3,250 | 12.13 |
+| Immediate | Guard | 2,000 | 28,304 | 3 | 0 / 0 | 3,566 | 14.76 |
+| Late | Ordinary | 32,180 | 32,180 | 8 | 1 / 0 | 2,804 | 8.70 |
+| Late | Guard | 1,950 | 27,874 | 6 | 0 / 0 | 3,411 | 12.43 |
+| Held | Ordinary | 36,082 | 36,082 | 4 | 2 / 0 | 3,016 | 4.46 |
+| Held | Guard | 2,338 | 32,266 | 8 | 0 / 0 | 3,557 | 4.31 |
+
+Medians and limits follow the earlier memory table. **All three new
+series returned 1.** All 15,552 counted replies passed. No timed GET
+took two seconds. The held control verified all 2,880 GETs during all
+six pauses in their respective waves. Median final quiet RSS fell
+with the guard. Its growth from a low first sample still exceeded
+10% in every held start. Keep the guard experimental.
+
+In the late series, the guard had a shorter median from write entry
+and a longer median from the parent trigger. Keep both clocks. The
+series ran in sequence on a shared host and include deliberate changes
+to the arrival order. These data cannot establish a throughput ranking
+or a causal effect of cleanup on latency.
+
+The [helper](isolated.py) uses a Unix socket pair to receive the 20
+existing descriptors once per period. The parent pauses reading on
+those connections. The helper checks the same writers for three waves,
+closes its copies and returns verified results. The parent retains the
+final close. Each period still opens 29 HTTP connections. Server CPU
+uses child resource usage measured before the helper is reaped. The
+parent process clock excludes helper CPU. The window files record Linux
+scheduler CPU and runnable wait deltas around the helper's GET work.
+These coarse counters can stay at zero during a short wave and exclude
+startup, handoff and result reporting.
+
 ## What could change the result?
 
 Each series balances arm order and framing order across four pairs.
-All original-order starts preceded the control. Host load may have
-changed, and a brief Lean check overlapped the control series. The
+We ran the series in order, with uploads first, GETs first, immediate
+signal, late signal and held final bytes. Host load may have
+changed, and a brief Lean check overlapped the GETs-first series. The
 four-CPU quota was shared. The guard comparison cannot establish that
 cleanup caused the earlier latency increase. A worker choosing the
 ordinary mode in this diagnostic still runs the clock and log code.
@@ -148,9 +236,12 @@ cmp "$app"{,.verdict}
 ns=(taskset -c 0-4 unshare --user --map-root-user --net python tools/netns.py python -B -m)
 "${ns[@]}" "$m.capture" "$out/runs" --trace "$app"
 "${ns[@]}" "$m.capture" "$out/yielded" --trace "$app" --yield-uploads
+"${ns[@]}" "$m.capture" "$out/separate" --trace "$app" --separate
+"${ns[@]}" "$m.capture" "$out/late" --trace "$app" --late
+"${ns[@]}" "$m.capture" "$out/held" --trace "$app" --held
 ```
 
-Each mixed capture returns 1 on a missed threshold. Keep both outputs.
+Each mixed capture returns 1 on a missed threshold. Keep all outputs.
 For the single-worker control use the ordinary and guarded binaries from
 [the earlier build instructions](../keep_one/#reproduce), without the
 trace patch. Point `ordinary` and `guard` to those executables, each
@@ -158,10 +249,11 @@ beside its matching verdict.
 
 ```bash
 "${ns[@]}" "$m.capture" "$out/single.jsonl" --single "$ordinary" "$guard"
-python -B -m "$m.replay" "$out/runs" "$out/yielded" --single "$out/single.jsonl"
+python -B -m "$m.replay" "$out/runs" "$out/yielded" --separate "$out/separate" \
+    --late "$out/late" --held "$out/held" --single "$out/single.jsonl"
 # Replay the archived observations and check the controls independently.
 python -B -m "$m.replay"
-python -B -m unittest "$m.test_progress"
+python -B -m unittest "$m.test_progress" "$m.test_overlap"
 lean "$d/progress/Timeline.lean"
 ```
 

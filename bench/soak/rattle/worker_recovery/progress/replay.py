@@ -11,6 +11,7 @@ from ..report import read, require
 from ..room.eight.refund.interval import listener
 from ..room.replay import data
 from .capture import ARMS
+from . import overlap
 
 HERE = Path(__file__).parent
 LEGS = ("before_write", "to_dispatch", "to_send", "to_header", "to_verify")
@@ -63,11 +64,11 @@ def events(path, digest):
             yield dict(marker=marker, dispatch=int(dispatch), sending=int(sending), sent=int(sent))
 
 
-def verify(folder, pin=None):
+def verify(folder, pin=None, *, mode=None):
     previous = 0
     for pair, arm, reverse in plan(ARMS):
         path = folder / f"{pair}-{arm}"
-        attempts, samples, _ = data(path)
+        attempts, samples, waves = data(path)
         if pin is None:
             pin = attempts[0]["sha256"]
         metrics = listener.verify(path, pin, reverse)
@@ -80,7 +81,14 @@ def verify(folder, pin=None):
             clients = list(read(path, work + "-client.csv"))
             servers = list(events(path / (work + "-server.txt"), pin))
             joined = join(clients, servers, [s for s in samples if s["work"] == work], a)
-            yield dict(pair=pair, arm=arm, metrics=result, gets=joined)
+            stats = None
+            if mode:
+                stats = overlap.correlate(joined, list(read(path, work + "-windows.csv")),
+                                          list(read(path, work + "-bodies.csv")), servers,
+                                          [w for w in waves if w["work"] == work], a, mode=mode)
+            else:
+                require(not (path / (work + "-windows.csv")).exists(), "specify split driver mode")
+            yield dict(pair=pair, arm=arm, metrics=result, gets=joined, split=stats)
 
 
 def worst(trial):
@@ -102,6 +110,17 @@ def summarize(trials):
               median(r["complete"] - r["scheduled"] for r in all_gets) / 1e6)
         print("over half of timed GET after send return",
               sum(2 * r["after_return"] > r["elapsed"] for r in all_gets))
+        if group[0]["split"]:
+            print("GETs vs upload intervals", {k: sum(t["split"][k] for t in group)
+                  for k in ("before", "overlap", "gap", "after", "trigger_overlap")})
+            print("complete before last body starts", sum(r["before_last"] for r in all_gets))
+            print("six client uploads outstanding at write entry", sum(r["active"] == 6 for r in all_gets))
+            print("median before release ms", median(r["to_release"] for r in all_gets) / 1e6)
+            print("median signal to receive ms", median(r["to_receive"] for r in all_gets) / 1e6)
+            print("median trigger to verified ms", median(r["from_trigger"] for r in all_gets) / 1e6)
+            print("max trigger to verified ms", max(r["from_trigger"] for r in all_gets) / 1e6)
+            for k in ("helper_cpu_ns", "helper_queued_ns"):
+                print(k, "median per start", median(t["split"][k] for t in group))
         print("dispatch before client write return",
               sum(r["dispatch"] < r["submitted"] for r in all_gets))
         print("server send return stamp after client completion",
@@ -131,18 +150,26 @@ def single(path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", nargs="*", type=Path, default=[HERE / "runs", HERE / "yielded"])
+    parser.add_argument("folder", nargs="*", type=Path)
+    parser.add_argument("--separate", type=Path, help="also verify driver handoff and upload windows")
+    parser.add_argument("--late", type=Path, help="verify release after six upload tasks start")
+    parser.add_argument("--held", type=Path, help="verify six incomplete uploads across every GET")
     parser.add_argument("--single", type=Path, default=HERE / "single.jsonl")
     args = parser.parse_args()
     pin = None
     previous = 0
-    for folder in args.folder:
-        if folder.resolve() in ((HERE / "runs").resolve(), (HERE / "yielded").resolve()):
-            pin = (HERE / "sha256").read_text().strip()
+    modes = ("separate", "late", "held")
+    archive = {(HERE / name).resolve(): name if name in modes else None
+               for name in ("runs", "yielded", *modes)}
+    folders = [(p.resolve(), archive.get(p.resolve())) for p in args.folder]
+    folders.extend((getattr(args, name).resolve(), name) for name in modes if getattr(args, name))
+    for folder, mode in folders or archive.items():
         first = data(folder / "1-ordinary")[0][0]
         pin = pin or first["sha256"]
+        if folder in archive:
+            require(mode == archive[folder] and pin == (HERE / "sha256").read_text().strip(), "archive")
         require(first["begin_ns"] > previous, "series overlap")
         print(folder.name)
-        summarize(list(verify(folder, pin)))
+        summarize(list(verify(folder, pin, mode=mode)))
         previous = data(folder / "4-guard")[0][-1]["end_ns"]
     single(args.single)
