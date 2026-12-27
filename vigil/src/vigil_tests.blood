@@ -2,7 +2,7 @@
 namespace vigil
 
 fn opts(command: str, files: Vec<str>) -> Options {
-    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, max_states: 400000, unit: "ns" }
+    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, max_states: 400000, unit: "ns" }
 }
 
 fn names_of(src: str, broken: Vec<str>) -> Vec<str> fails { Bad } {
@@ -26,14 +26,14 @@ test "every scenario of every model meets its expectation" {
             "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil",
             "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
             "models/classics/detector.vigil", "models/classics/diehard.vigil",
-            "models/classics/fischer.vigil", "models/classics/peterson.vigil",
+            "models/classics/fischer.vigil", "models/classics/peterson.vigil", "models/classics/queue.vigil",
         ]
         let out = std.bytes.Bytes.new()
         assert cmd_check(opts("check", files), mut out)?
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 36
+        assert text.split("\nok  ").len() == 38
     }
 }
 
@@ -227,5 +227,111 @@ test "die hard is solved in six moves" {
         let moves: u64 = 0
         for e in trace_of(r, r.found[0].id) { if e.text.starts_with("choose action") { moves = moves + 1 } }
         assert moves == 6
+    }
+}
+
+// ── the sampler ──
+
+const SMALL: [str; 12] = [
+    "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil",
+    "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
+    "models/classics/detector.vigil", "models/classics/fischer.vigil", "models/classics/peterson.vigil",
+    "models/classics/queue.vigil",
+]
+
+test "a sampled run never reports what the exhaustive search rules out" {
+    provide { std.sys.Host } {
+        let runs: u64 = 0
+        for path in SMALL {
+            let prog = load(path)?
+            for i in 0..prog.scenarios.len() {
+                let m = Model.new(prog, i, [], [])?
+                let all = explore(m, 400000)?
+                let possible = all.names()
+                for seed in 0..40 {
+                    let r = sampled(m, seed, false, false)?
+                    for v in r.bad { assert possible.contains(v.name) }
+                    if r.bad.len() == 0 && r.last != 0 { assert all.finals.contains(key(r.w)) }
+                    runs = runs + 1
+                }
+            }
+        }
+        assert runs == 36 * 40
+    }
+}
+
+test "enough seeds reach every final state the exhaustive search finds" {
+    provide { std.sys.Host } {
+        let prog = load("models/tour.vigil")?
+        let m = Model.new(prog, 1, [], [])?
+        let all = explore(m, 400000)?
+        assert all.finals.len() == 8
+        let reached: Vec<str> = []
+        for seed in 0..200 {
+            let k = key(sampled(m, seed, false, false)?.w)
+            assert all.finals.contains(k)
+            if !reached.contains(k) { reached.push(move k) }
+        }
+        assert reached.len() == 8
+    }
+}
+
+test "a hundred-client queue matches its closed form under every seed" {
+    provide { std.sys.Host } {
+        let prog = load("models/classics/queue.vigil")?
+        let m = Model.new(prog, 0, [], [Bind { name: "clients", v: Val.Int(100) }])?
+        for seed in 0..10 {
+            let r = sampled(m, seed, false, false)?
+            assert r.bad.len() == 0
+            let waits = intervals(m, r.w.marks, prog.props[0])?
+            assert waits.len() == 100
+            for k in 0..100 { assert waits[k] == k.to_i64() * 2 }
+        }
+    }
+}
+
+test "the workload holds under 30 seeds and loses no request" {
+    provide { std.sys.Host } {
+        let prog = load("models/workload.vigil")?
+        let m = Model.new(prog, 0, [], [])?
+        for seed in 0..30 {
+            let r = sampled(m, seed, false, false)?
+            assert r.bad.len() == 0
+            assert r.last == 1
+            assert r.w.procs.len() == 400
+        }
+    }
+}
+
+test "the workload's broken builds are caught by sampling" {
+    provide { std.sys.Host } {
+        let prog = load("models/workload.vigil")?
+        let kept: Vec<str> = []
+        let stale: Vec<str> = []
+        for seed in 0..5 {
+            for v in sampled(Model.new(prog, 0, ["keep_worker"], [])?, seed, false, false)?.bad { if !kept.contains(v.name) { kept.push(v.name.clone()) } }
+            for v in sampled(Model.new(prog, 0, ["stale_reply"], [])?, seed, false, false)?.bad { if !stale.contains(v.name) { stale.push(v.name.clone()) } }
+        }
+        assert kept == ["holds"]
+        assert stale == ["assert"]
+    }
+}
+
+test "simulate repeats exactly and prints a replayable seed" {
+    provide { std.sys.Host } {
+        let o = opts("simulate", ["models/workload.vigil"])
+        o.scenario = 3
+        o.seeds = 5
+        let a = std.bytes.Bytes.new()
+        let b = std.bytes.Bytes.new()
+        assert cmd_simulate(o, mut a)?
+        assert cmd_simulate(o, mut b)?
+        let text = a.to_str()?
+        assert text == b.to_str()?
+        assert text.contains("replay: vigil run models/workload.vigil --scenario 3 --seed 0")
+        let again = sampled(Model.new(load("models/workload.vigil")?, 2, [], [])?, 0, false, false)?
+        let names: Vec<str> = []
+        for v in again.bad { if !names.contains(v.name) { names.push(v.name.clone()) } }
+        assert names.contains("every_request_answered")
     }
 }

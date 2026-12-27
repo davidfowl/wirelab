@@ -12,6 +12,60 @@ fn shown_key(k: Vec<Val>) -> str {
     show(Val.Tup(k.clone()))
 }
 
+// The marks of one name, grouped by their first `n` arguments.
+struct Grouped { n: u64, keys: Vec<str>, at: Map<str, u64>, times: Vec<Vec<i64>> }
+
+fn group(marks: Vec<Mark>, name: str, n: u64) -> Grouped {
+    let g = Grouped { n, keys: [], at: Map.new(), times: [] }
+    for mk in marks {
+        if mk.name != name || mk.args.len() < n { continue }
+        let k = show(Val.Tup(prefix(mk.args, n)))
+        match g.at.lookup(k) {
+            .Some(i) => g.times[i].push(mk.t),
+            .None => {
+                g.at.insert(k.clone(), g.keys.len())
+                g.keys.push(move k)
+                g.times.push([mk.t])
+            },
+        }
+    }
+    g
+}
+
+// The first time at or after `from` that this key was marked; -1 if never.
+fn Grouped.first_after(g: Grouped, k: str, start: i64) -> i64 {
+    let best: i64 = -1
+    if g.at.lookup(k) is .Some(i) {
+        for t in g.times[i] { if t >= start && (best < 0 || t < best) { best = t } }
+    }
+    best
+}
+
+// How long each `from` waited for its `to`, for the pairs that completed.
+pub fn intervals(m: Model, marks: Vec<Mark>, pr: Prop) -> Vec<i64> fails { Bad } {
+    let out: Vec<i64> = []
+    let filtered = false
+    let want: Vec<Val> = []
+    if pr.a_args is .Some(exprs) {
+        filtered = true
+        for e in exprs { want.push(cv(m, [], e)?) }
+    }
+    let ends: Vec<Grouped> = []
+    for s in marks {
+        if s.name != pr.a || (filtered && s.args != want) { continue }
+        let n = s.args.len()
+        let gi: i64 = -1
+        for i in 0..ends.len() { if ends[i].n == n { gi = i.to_i64() } }
+        if gi < 0 {
+            ends.push(group(marks, pr.b, n))
+            gi = ends.len().to_i64() - 1
+        }
+        let tb = ends[gi.to_u64()].first_after(show(Val.Tup(s.args.clone())), s.t)
+        if tb >= 0 { out.push(tb - s.t) }
+    }
+    out
+}
+
 // Deadline, fairness and leads-to over a set of marks.
 pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: Vec<i64>) -> Vec<Viol> fails { Bad } {
     let out: Vec<Viol> = []
@@ -26,13 +80,37 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
         }
         let limit = int(cv(m, [], pr.limit)?)?
         if pr.kind == "deadline" { limit = limit * m.scale }
+        let ends: Vec<Grouped> = []
+        // For fairness: when each key last started.
+        let started: Vec<str> = []
+        let started_at: Map<str, u64> = Map.new()
+        let last_start: Vec<i64> = []
+        if pr.kind == "fair" {
+            for s in marks {
+                if s.name != pr.a || (filtered && s.args != want) { continue }
+                let k = show(Val.Tup(s.args.clone()))
+                match started_at.lookup(k) {
+                    .Some(i) => { if s.t > last_start[i] { last_start[i] = s.t } },
+                    .None => {
+                        started_at.insert(k.clone(), started.len())
+                        started.push(move k)
+                        last_start.push(s.t)
+                    },
+                }
+            }
+        }
         for s in marks {
             if s.name != pr.a || (filtered && s.args != want) { continue }
             let n = s.args.len()
-            let tb: i64 = -1
-            for e in marks {
-                if e.name == pr.b && e.t >= s.t && prefix(e.args, n) == s.args && e.args.len() >= n && (tb < 0 || e.t < tb) { tb = e.t }
+            let gi: i64 = -1
+            for i in 0..ends.len() { if ends[i].n == n { gi = i.to_i64() } }
+            if gi < 0 {
+                ends.push(group(marks, pr.b, n))
+                gi = ends.len().to_i64() - 1
             }
+            let g = ends[gi.to_u64()]
+            let mine = show(Val.Tup(s.args.clone()))
+            let tb = g.first_after(mine, s.t)
             let ka = shown_key(s.args)
             if pr.kind == "deadline" {
                 let took = (if tb >= 0 { tb } else { now }) - s.t
@@ -46,17 +124,16 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
                     out.push(Viol { name: pr.name.clone(), text: "${pr.a}$ka at ${fmt(m, s.t)} was never followed by ${pr.b}$ka", since: s.t })
                 }
             } else {
+                // Keys that started after this one and finished before it.
                 let until = if tb >= 0 { tb } else { now + 1 }
                 let ahead: Vec<str> = []
-                for e in marks {
-                    if e.name != pr.b || e.t >= until || e.args.len() < n { continue }
-                    let k = prefix(e.args, n)
-                    let later = false
-                    for o in marks {
-                        if o.name == pr.a && (!filtered || o.args == want) && o.t > s.t && o.args != s.args && o.args == k { later = true }
+                for i in 0..started.len() {
+                    if last_start[i] <= s.t || started[i] == mine { continue }
+                    if g.at.lookup(started[i]) is .Some(e) {
+                        let first: i64 = -1
+                        for t in g.times[e] { if first < 0 || t < first { first = t } }
+                        if first >= 0 && first < until { ahead.push(started[i].clone()) }
                     }
-                    let text = show(Val.Tup(k))
-                    if later && !ahead.contains(text) { ahead.push(text) }
                 }
                 ahead.sort()
                 if ahead.len().to_i64() > limit {
@@ -167,6 +244,7 @@ pub struct Outcome {
     capped: bool,
     parent: Vec<i64>,
     evs: Vec<Vec<Ev>>,
+    finals: Vec<str>,
 }
 
 pub fn Outcome.names(r: Outcome) -> Vec<str> {
@@ -187,7 +265,7 @@ struct Item { w: World, id: u64 }
 
 // Breadth first over every schedule, so each counterexample is a shortest one.
 pub fn explore(m: Model, max_states: u64) -> Outcome fails { Bad } {
-    let r = Outcome { found: [], states: 0, runs: 0, worst: [], capped: false, parent: [-1], evs: [[]] }
+    let r = Outcome { found: [], states: 0, runs: 0, worst: [], capped: false, parent: [-1], evs: [[]], finals: [] }
     for p in m.prog.props { r.worst.push(-1) }
     let w0 = initial(m)?
     let seen: Map<str, u64> = Map.new()
@@ -201,11 +279,13 @@ pub fn explore(m: Model, max_states: u64) -> Outcome fails { Bad } {
             match successors(m, move item.w)? {
                 .Quiet(w) => {
                     r.runs = r.runs + 1
+                    r.finals.push(key(w))
                     let bad = check_state(m, w, 1, mut r.worst)?
                     record(mut r, bad, id, w)
                 },
                 .Horizon(w) => {
                     r.runs = r.runs + 1
+                    r.finals.push(key(w))
                     let bad = check_state(m, w, 2, mut r.worst)?
                     record(mut r, bad, id, w)
                 },
@@ -349,4 +429,44 @@ pub fn report(m: Model, r: Outcome, full: bool, mut out: std.bytes.Bytes) -> boo
         if !got.contains(vname) { out.push_str("   ✗ expected a violation of $vname, and every schedule satisfied it\n") }
     }
     ok
+}
+
+// ── sampled runs ──
+
+pub struct Sampled { w: World, last: u8, bad: Vec<Viol>, peak: Vec<i64>, steps: u64, events: Vec<Ev> }
+
+fn check_always(m: Model, w: World) -> Vec<Viol> fails { Bad } {
+    let out = w.viol.clone()
+    for pr in m.prog.props {
+        if pr.kind == "always" && !truth(ev(m, w, -1, [], [], pr.e)?) {
+            out.push(Viol { name: pr.name.clone(), text: "always ${pr.name} is false at ${fmt(m, w.now)}", since: -1 })
+        }
+    }
+    out
+}
+
+// One schedule, chosen by the seed. `always` properties and assertions are
+// checked at every step; the properties over marks when the run ends, or at
+// every step while the run is still short enough to print (`early`).
+pub fn sampled(m: Model, seed: u64, keep_events: bool, early: bool) -> Sampled fails { Bad } {
+    let rng = Rng.seeded(seed)
+    let r = Sampled { w: World.empty(), last: 0, bad: [], peak: [0 for c in m.cap], steps: 0, events: [] }
+    let worst: Vec<i64> = [-1 for p in m.prog.props]
+    let w = initial(m)?
+    loop {
+        let st = sample_one(m, move w, mut rng)?
+        w = move st.w
+        r.last = st.last
+        if st.last != 0 { break }
+        r.steps = r.steps + 1
+        if keep_events { for e in w.ev { r.events.push(e.clone()) } }
+        for i in 0..m.cap.len() {
+            if m.cap[i] - w.free[i] > r.peak[i] { r.peak[i] = m.cap[i] - w.free[i] }
+        }
+        r.bad = if early && w.marks.len() <= 64 { check_state(m, w, 0, mut worst)? } else { check_always(m, w)? }
+        if r.bad.len() > 0 { break }
+    }
+    if r.last != 0 { r.bad = check_state(m, w, r.last, mut worst)? }
+    r.w = move w
+    r
 }

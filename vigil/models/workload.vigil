@@ -1,0 +1,123 @@
+-- A workload: hundreds of keep-alive clients against one listener.
+--
+-- Too large to explore exhaustively. `simulate` runs it under many seeds;
+-- each seed fixes every arrival time, request count, think time, service
+-- time, delivery delay and scheduling order, and can be replayed with `run`.
+--
+--   bin/vigil simulate models/workload.vigil --seeds 200
+--   bin/vigil run      models/workload.vigil --scenario 3 --seed 7
+
+tick 1ms
+
+policy clients     = 200
+policy places      = 32          -- connections the listener holds at once
+policy workers     = 8
+policy ramp        = 2s          -- clients connect at some point in this window
+policy think_max   = 40ms        -- pause before each request
+policy service_max = 4ms
+policy idle_budget = 200ms       -- a quiet connection is closed after this
+policy head_budget = 100ms
+
+mutant keep_worker "a worker is not returned after the longest requests"
+mutant stale_reply "a reply to a two-write request carries the previous sequence number"
+
+pool place  = places fifo
+pool worker = workers fifo
+chan up[]   delay 0ms..2ms
+chan down[] delay 0ms..2ms
+
+proc Conn(id) daemon
+  wait backlog
+    owner kernel
+    holds nothing
+    on take place
+    forever "a queued connection has no deadline until the listener accepts it"
+  mark accepted(id)
+  loop
+    wait request
+      owner listener
+      holds place
+      on recv up[id] as (seq, part)
+      within idle_budget
+        mark idle_closed(id)
+        send down[id] <- (0, "close")
+        break
+    if part == "eof"
+      break
+    slow_head = part == "first byte"
+    if slow_head
+      wait rest_of_head
+        owner listener
+        holds place
+        on recv up[id] as (seq, part)
+        within head_budget
+          mark head_timeout(id)
+          send down[id] <- (0, "close")
+          break
+    wait dispatch
+      owner listener
+      holds place
+      on take worker
+      forever "the worker pool has no deadline of its own"
+    choose work in 1..service_max
+    sleep work
+    if broken stale_reply and slow_head
+      send down[id] <- (seq - 1, "200")
+    else
+      send down[id] <- (seq, "200")
+    if not (broken keep_worker and work == service_max)
+      give worker
+  give place
+
+proc Client(id)
+  choose start in 0..ramp
+  sleep start
+  mark connect(id)
+  spawn Conn(id)
+  choose requests in 1..5
+  choose kind in 0..9            -- one client in ten sends each head in two writes
+  for seq in 1..requests
+    choose think in 0..think_max
+    sleep think
+    mark sent(id, seq)
+    if kind == 0
+      send up[id] <- (seq, "first byte")
+      sleep 20ms
+    send up[id] <- (seq, "GET")
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as (got, status)
+        if status == "close"
+          mark closed_under(id, seq)     -- the server closed as our request was on its way
+          done
+        assert got == seq "each reply answers the request it follows"
+        mark answered(id, seq)
+      within 5s
+        assert false "a request got no reply and no close"
+  send up[id] <- (0, "eof")
+
+deadline admitted: from connect to accepted within 50ms
+deadline answered: from sent to answered within 100ms
+leads every_request_answered: from sent to answered
+always workers_bounded: held(worker) <= cap(worker)
+finally nothing_lost:   count(sent) == count(answered) + count(closed_under)
+finally places_return:  free(place) == cap(place)
+finally workers_return: free(worker) == cap(worker)
+
+scenario "200 clients, 32 places, 8 workers"
+  for i in 1..clients
+    spawn Client(i)
+  expect holds
+
+scenario "the same clients on 4 places"
+  let places = 4
+  for i in 1..clients
+    spawn Client(i)
+  expect violates admitted, answered
+
+scenario "clients that think longer than the idle timeout"
+  let think_max = 250ms
+  for i in 1..clients
+    spawn Client(i)
+  expect violates admitted, answered, every_request_answered

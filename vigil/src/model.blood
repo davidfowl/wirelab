@@ -552,9 +552,29 @@ fn note(mut w: World, who: str, text: str) {
     w.ev.push(Ev { t: w.now, who: who.clone(), text: text.clone(), dt: 0 })
 }
 
+// A generator of our own, so that a seed means the same schedule everywhere.
+// When `on` is false nothing is sampled: every alternative becomes a successor.
+pub struct Rng { on: bool, state: u64 }
+
+pub fn Rng.off() -> Rng { Rng { on: false, state: 0 } }
+
+pub fn Rng.seeded(seed: u64) -> Rng {
+    let r = Rng { on: true, state: seed * 2654435761 + 88172645463325252 }
+    let _ = r.below(2)
+    r
+}
+
+@overflow(wrap)
+pub fn Rng.below(mut r: Rng, n: u64) -> u64 {
+    r.state = r.state ^ (r.state << 13)
+    r.state = r.state ^ (r.state >> 7)
+    r.state = r.state ^ (r.state << 17)
+    (r.state >> 11) % n
+}
+
 // ── one process step: run until it blocks, forking at every choice ──
 
-fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64) -> () fails { Bad } {
+fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut rng: Rng) -> () fails { Bad } {
     let who = label(m, w.procs[pid])
     let proc = m.prog.procs[w.procs[pid].kind]
     let fuel = budget
@@ -642,33 +662,51 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64) -> (
                 let delays = m.delay[chan]
                 if delays.len() == 1 {
                     deliver(m, mut w, who, name, v, delays[0])
+                } else if rng.on {
+                    deliver(m, mut w, who, name, v, delays[rng.below(delays.len())])
                 } else {
                     for d in delays {
                         let w2 = w.clone()
                         deliver(m, mut w2, who, name, v, d)
-                        run(m, move w2, pid, mut out, fuel)?
+                        run(m, move w2, pid, mut out, fuel, mut rng)?
                     }
                     return
                 }
             },
             .Choose { slot, range, opts } => {
-                let vals: Vec<Val> = []
-                if range {
-                    let lo = int(pv(m, w, pid, opts[0])?)?
-                    let hi = int(pv(m, w, pid, opts[1])?)?
-                    let i = lo
-                    while i <= hi { vals.push(Val.Int(i)); i = i + 1 }
-                } else {
-                    for o in opts { vals.push(pv(m, w, pid, o)?) }
-                }
                 w.procs[pid].pc = pc + 1
-                for v in vals {
-                    let w2 = w.clone()
-                    w2.procs[pid].loc[slot] = v.clone()
-                    note(mut w2, who, "choose ${proc.locals[slot]} = ${show(v)}")
-                    run(m, move w2, pid, mut out, fuel)?
+                if rng.on {
+                    if range {
+                        // A wide range is sampled without listing it.
+                        let lo = int(pv(m, w, pid, opts[0])?)?
+                        let hi = int(pv(m, w, pid, opts[1])?)?
+                        if hi < lo { fail Bad { msg: "$who chooses from an empty range" } }
+                        let v = Val.Int(lo + rng.below((hi - lo + 1).to_u64()).to_i64())
+                        note(mut w, who, "choose ${proc.locals[slot]} = ${show(v)}")
+                        w.procs[pid].loc[slot] = move v
+                    } else {
+                        let v = pv(m, w, pid, opts[rng.below(opts.len())])?
+                        note(mut w, who, "choose ${proc.locals[slot]} = ${show(v)}")
+                        w.procs[pid].loc[slot] = move v
+                    }
+                } else {
+                    let vals: Vec<Val> = []
+                    if range {
+                        let lo = int(pv(m, w, pid, opts[0])?)?
+                        let hi = int(pv(m, w, pid, opts[1])?)?
+                        let i = lo
+                        while i <= hi { vals.push(Val.Int(i)); i = i + 1 }
+                    } else {
+                        for o in opts { vals.push(pv(m, w, pid, o)?) }
+                    }
+                    for v in vals {
+                        let w2 = w.clone()
+                        w2.procs[pid].loc[slot] = v.clone()
+                        note(mut w2, who, "choose ${proc.locals[slot]} = ${show(v)}")
+                        run(m, move w2, pid, mut out, fuel, mut rng)?
+                    }
+                    return
                 }
-                return
             },
             .Wait(at) => {
                 let wt = proc.waits[at]
@@ -732,7 +770,7 @@ fn deliver(m: Model, mut w: World, who: str, name: str, v: Val, d: i64) {
     note(mut w, who, "send $name <- ${show(v)}$arrives")
 }
 
-fn wake(m: Model, move w: World, pid: u64, mut out: Vec<World>) -> () fails { Bad } {
+fn wake(m: Model, move w: World, pid: u64, mut out: Vec<World>, mut rng: Rng) -> () fails { Bad } {
     let who = label(m, w.procs[pid])
     let wt = wait_of(m, w.procs[pid])
     let at = first_ready(m, w, pid)?
@@ -784,7 +822,7 @@ fn wake(m: Model, move w: World, pid: u64, mut out: Vec<World>) -> () fails { Ba
     w.procs[pid].wake = -1
     w.procs[pid].ready = -1
     w.procs[pid].due = -1
-    run(m, move w, pid, mut out, 20000)?
+    run(m, move w, pid, mut out, 20000, mut rng)?
 }
 
 // ── the scheduler: every successor of a world ──
@@ -825,11 +863,59 @@ pub fn successors(m: Model, move w: World) -> Step fails { Bad } {
         let outs: Vec<World> = []
         for pid in runnable {
             let w2 = w.clone()
-            if w2.procs[pid].status == 0 { run(m, move w2, pid, mut outs, 20000)? } else { wake(m, move w2, pid, mut outs)? }
+            let all = Rng.off()
+            if w2.procs[pid].status == 0 { run(m, move w2, pid, mut outs, 20000, mut all)? } else { wake(m, move w2, pid, mut outs, mut all)? }
         }
         return .Next(outs)
     }
-    // 3. Nobody can run: time passes to the next instant anything is due.
+    advance(m, move w)?
+}
+
+// One sampled successor: the seed decides every lag, every order, every
+// delay and every `choose`. Nothing is cloned, so large workloads are cheap.
+pub fn sample(m: Model, move w: World, mut rng: Rng) -> Step fails { Bad } {
+    w.ev.clear()
+    w.viol.clear()
+    let runnable: Vec<u64> = []
+    for pid in 0..w.procs.len() {
+        let status = w.procs[pid].status
+        if status == 1 && w.procs[pid].wake < 0 && first_ready(m, w, pid)? >= 0 {
+            let lags = m.lag[w.procs[pid].kind]
+            let d = lags[rng.below(lags.len())]
+            w.procs[pid].wake = w.now + d
+            w.procs[pid].ready = w.now
+            if lags.len() > 1 {
+                let how = if d == 0 { "at once" } else { "${fmt(m, d)} late" }
+                note(mut w, label(m, w.procs[pid]), "ready; the scheduler runs it $how")
+            }
+        }
+        if status == 0 || (status == 1 && w.procs[pid].wake >= 0 && w.procs[pid].wake <= w.now) { runnable.push(pid) }
+    }
+    if runnable.len() > 0 {
+        let pid = runnable[rng.below(runnable.len())]
+        let outs: Vec<World> = []
+        if w.procs[pid].status == 0 { run(m, move w, pid, mut outs, 20000, mut rng)? } else { wake(m, move w, pid, mut outs, mut rng)? }
+        return .Next(outs)
+    }
+    advance(m, move w)?
+}
+
+pub struct Stepped { w: World, last: u8 }
+
+// `sample`, flattened: the next world, and whether the run has ended.
+pub fn sample_one(m: Model, move w: World, mut rng: Rng) -> Stepped fails { Bad } {
+    match sample(m, move w, mut rng)? {
+        .Quiet(end) => Stepped { w: end, last: 1 },
+        .Horizon(end) => Stepped { w: end, last: 2 },
+        .Next(worlds) => {
+            let next = worlds.pop() catch { _ => fail Bad { msg: "a step produced no successor" } }
+            Stepped { w: next, last: 0 }
+        },
+    }
+}
+
+// Nobody can run: time passes to the next instant anything is due.
+fn advance(m: Model, move w: World) -> Step fails { Bad } {
     let best_t: i64 = -1
     let best_rank: i64 = 0
     let best_why = ""

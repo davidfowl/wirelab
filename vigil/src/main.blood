@@ -9,6 +9,7 @@ struct Options {
     broken: Vec<str>,
     defines: Vec<Bind>,
     full: bool,
+    seeds: u64,
     max_states: u64,
     unit: str,
 }
@@ -16,11 +17,12 @@ struct Options {
 const USAGE: str = "usage: vigil COMMAND FILE... [options]
   check   FILE...            run every scenario under every schedule, against its `expect`
   run     FILE               follow one sampled schedule (--scenario N, --seed S)
+  simulate FILE...           many sampled schedules of each scenario (--seeds N, from --seed S)
   explain FILE...            the five answers for every wait
   mutants FILE...            which scenario catches which broken build
   judge   FILE TRACES        recorded marks against the same properties (--unit ns|us|ms|s|tick)
   marks   reader-clock FILE  turn recorded reader-clock trials into traces for judge
-options: --scenario N  --seed S  --broken NAME  -D POLICY=TICKS  --full  --max-states N
+options: --scenario N  --seed S  --seeds N  --broken NAME  -D POLICY=TICKS  --full  --max-states N
 "
 
 fn number(text: str, what: str) -> u64 fails { Bad } {
@@ -28,14 +30,15 @@ fn number(text: str, what: str) -> u64 fails { Bad } {
 }
 
 fn options(args: Vec<str>) -> Options fails { Bad } {
-    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, max_states: 400000, unit: "ns" }
+    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, max_states: 400000, unit: "ns" }
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
-        let takes = a == "--scenario" || a == "--seed" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
+        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
         if takes && i + 1 >= args.len() { fail Bad { msg: "$a needs a value" } }
         if a == "--scenario" { o.scenario = number(args[i + 1], a)? }
         else if a == "--seed" { o.seed = number(args[i + 1], a)? }
+        else if a == "--seeds" { o.seeds = number(args[i + 1], a)? }
         else if a == "--max-states" { o.max_states = number(args[i + 1], a)? }
         else if a == "--broken" { o.broken.push(args[i + 1].clone()) }
         else if a == "--unit" { o.unit = args[i + 1].clone() }
@@ -81,41 +84,97 @@ fn cmd_check(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } 
     ok
 }
 
-// A small generator of our own, so that a seed means the same schedule everywhere.
-@overflow(wrap)
-fn next_random(mut state: u64) -> u64 {
-    state = state ^ (state << 13)
-    state = state ^ (state >> 7)
-    state = state ^ (state << 17)
-    state
-}
-
 fn cmd_run(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
     let prog = load(o.files[0])?
     let m = Model.new(prog, chosen(prog, o)?, o.broken, o.defines)?
-    let state: u64 = o.seed * 2654435761 + 88172645463325252
-    let worst: Vec<i64> = [-1 for p in prog.props]
-    let events: Vec<Ev> = []
-    let bad: Vec<Viol> = []
-    let w = initial(m)?
-    loop {
-        match successors(m, move w)? {
-            .Quiet(end) => { bad = check_state(m, end, 1, mut worst)?; break },
-            .Horizon(end) => { bad = check_state(m, end, 2, mut worst)?; break },
-            .Next(worlds) => {
-                let pick = (next_random(mut state) >> 11) % worlds.len()
-                w = worlds[pick].clone()
-                for e in w.ev { events.push(e.clone()) }
-                bad = check_state(m, w, 0, mut worst)?
-                if bad.len() > 0 { break }
-            },
+    let r = sampled(m, o.seed, true, true)?
+    out.push_str("${m.name} · seed ${o.seed}\n")
+    print_trace(m, r.events, -1, if o.full { 1000000000 } else { 200 }, true, mut out)
+    for v in r.bad { out.push_str("   ✗ ${v.name}: ${v.text}\n") }
+    if r.bad.len() == 0 { out.push_str("   every property held on this schedule\n") }
+    r.bad.len() == 0
+}
+
+struct Tally { name: str, seeds: u64, first: u64, text: str }
+
+fn percentile(sorted: Vec<i64>, p: u64) -> i64 { sorted[(sorted.len() - 1) * p / 100] }
+
+// Many sampled schedules of one scenario: a workload, run under many seeds.
+fn cmd_simulate(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    let ok = true
+    for path in o.files {
+        let prog = load(path)?
+        out.push_str("$path\n")
+        if o.scenario > 0 { let _ = chosen(prog, o)? }
+        for i in 0..prog.scenarios.len() {
+            if o.scenario > 0 && i + 1 != o.scenario { continue }
+            let m = Model.new(prog, i, o.broken, o.defines)?
+            let tallies: Vec<Tally> = []
+            let waits: Vec<Vec<i64>> = [[] for p in prog.props]
+            let peak: Vec<i64> = [0 for c in m.cap]
+            let clean: u64 = 0
+            let quiet: u64 = 0
+            let cut: u64 = 0
+            let steps: u64 = 0
+            let procs: u64 = 0
+            let marks: u64 = 0
+            let longest: i64 = 0
+            for k in 0..o.seeds {
+                let seed = o.seed + k
+                let r = sampled(m, seed, false, false)?
+                if r.bad.len() == 0 { clean = clean + 1 }
+                if r.last == 1 { quiet = quiet + 1 }
+                if r.last == 0 { cut = cut + 1 }
+                steps = steps + r.steps
+                marks = marks + r.w.marks.len()
+                if r.w.procs.len() > procs { procs = r.w.procs.len() }
+                if r.w.now > longest { longest = r.w.now }
+                for p in 0..m.cap.len() { if r.peak[p] > peak[p] { peak[p] = r.peak[p] } }
+                let named: Vec<str> = []
+                for v in r.bad {
+                    if named.contains(v.name) { continue }
+                    named.push(v.name.clone())
+                    let known = false
+                    for t in mut tallies { if t.name == v.name { t.seeds = t.seeds + 1; known = true } }
+                    if !known { tallies.push(Tally { name: v.name.clone(), seeds: 1, first: seed, text: v.text.clone() }) }
+                }
+                for p in 0..prog.props.len() {
+                    if prog.props[p].kind == "deadline" {
+                        for d in intervals(m, r.w.marks, prog.props[p])? { waits[p].push(d) }
+                    }
+                }
+            }
+            let got = [t.name.clone() for t in tallies]
+            got.sort()
+            let good = got == m.expect
+            if !good { ok = false }
+            let name = if m.broken.len() > 0 { "${m.name} [broken: ${std.text.join(m.broken, ", ")}]" } else { m.name.clone() }
+            let expectation = if m.expect.len() > 0 { "expected to violate ${std.text.join(m.expect, ", ")}" } else { "expected to hold" }
+            out.push_str("${if good { "ok  " } else { "FAIL" }} $name\n")
+            out.push_str("     ${o.seeds} seeds from ${o.seed}: $clean with every property holding; $expectation\n")
+            out.push_str("     up to $procs processes and ${fmt(m, longest)} of simulated time per seed; $steps steps and $marks marks in all\n")
+            let stopped = if cut > 0 { ", $cut stopped at a failed assertion or hold" } else { "" }
+            out.push_str("     $quiet seeds ended quiet, ${o.seeds - quiet - cut} at the horizon of ${fmt(m, m.horizon)}$stopped\n")
+            for p in 0..prog.props.len() {
+                if prog.props[p].kind != "deadline" || waits[p].len() == 0 { continue }
+                waits[p].sort()
+                let limit = int(cv(m, [], prog.props[p].limit)?)?
+                out.push_str("     ${prog.props[p].name}: ${waits[p].len()} waits; median ${fmt(m, percentile(waits[p], 50))}, p90 ${fmt(m, percentile(waits[p], 90))}, p99 ${fmt(m, percentile(waits[p], 99))}, longest ${fmt(m, percentile(waits[p], 100))}; ${fmt(m, limit)} allowed\n")
+            }
+            for p in 0..m.cap.len() {
+                out.push_str("     pool ${prog.pools[p].name}: at most ${peak[p]} of ${m.cap[p]} held\n")
+            }
+            for t in tallies {
+                let tag = if m.expect.contains(t.name) { "as expected" } else { "UNEXPECTED" }
+                out.push_str("   ✗ ${t.name} ($tag) in ${t.seeds} of ${o.seeds} seeds; first in seed ${t.first}: ${t.text}\n")
+                out.push_str("       replay: vigil run $path --scenario ${i + 1} --seed ${t.first}\n")
+            }
+            for e in m.expect {
+                if !got.contains(e) { out.push_str("   ✗ expected a violation of $e, and no seed produced one\n") }
+            }
         }
     }
-    out.push_str("${m.name} · seed ${o.seed}\n")
-    print_trace(m, events, -1, 1000000000, true, mut out)
-    for v in bad { out.push_str("   ✗ ${v.name}: ${v.text}\n") }
-    if bad.len() == 0 { out.push_str("   every property held on this schedule\n") }
-    bad.len() == 0
+    ok
 }
 
 fn cmd_explain(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
@@ -315,6 +374,7 @@ fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } f
     if o.command == "" || o.files.len() == 0 { fail Bad { msg: USAGE } }
     if o.command == "check" { cmd_check(o, mut out)? }
     else if o.command == "run" { cmd_run(o, mut out)? }
+    else if o.command == "simulate" { cmd_simulate(o, mut out)? }
     else if o.command == "explain" { cmd_explain(o, mut out)? }
     else if o.command == "mutants" { cmd_mutants(o, mut out)? }
     else if o.command == "judge" { cmd_judge(o, mut out)? }

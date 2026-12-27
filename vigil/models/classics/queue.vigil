@@ -1,0 +1,45 @@
+-- A queue whose answer is known without running it.
+--
+-- One worker, arrivals every `gap`, service time `service`, first come first
+-- served. Client k (from 0) waits exactly k * (service - gap) when service
+-- exceeds gap, and not at all otherwise. Each client asserts that number.
+-- If the simulator's clock, pool or ordering were off by a tick, it fails.
+--
+--   bin/vigil check    models/classics/queue.vigil
+--   bin/vigil simulate models/classics/queue.vigil -D clients=100
+
+tick 1ms
+
+policy gap     = 3ms
+policy service = 5ms
+policy clients = 8             -- small enough for `check`; simulate with -D clients=100
+
+pool worker = 1 fifo
+
+proc Client(k)
+  sleep k * gap
+  arrived = now
+  mark arrived(k)
+  wait turn
+    owner queue
+    holds nothing
+    on take worker
+    forever "first come, first served; the wait is what we are measuring"
+  mark started(k)
+  assert now - arrived == k * max(service - gap, 0) "the wait matches the closed form"
+  sleep service
+  give worker
+
+deadline longest_wait: from arrived to started within (clients - 1) * max(service - gap, 0)
+finally worker_returns: free(worker) == cap(worker)
+
+scenario "service longer than the gap: the queue grows by 2 ms per client"
+  for k in 0..clients - 1
+    spawn Client(k)
+  expect holds
+
+scenario "service shorter than the gap: nobody waits"
+  let service = 2ms
+  for k in 0..clients - 1
+    spawn Client(k)
+  expect holds
