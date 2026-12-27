@@ -7731,3 +7731,48 @@ A second stop command could also hit a closed pipe. With one command,
 the original listener passed 118/120 paired cases and the changed listener
 passed 120/120. The controlled schedule explains the upload. We still
 cannot attribute every incomplete large reply to the same cause (#339).
+
+## 619 · Can the first receive skip the idle wait?
+
+[Trying a full window on a new Linux socket](../bench/csharp/first_window/)
+cut receive calls from 241 to 163 for 80 closing GETs in a separate
+trace. Both .NET 11 builds kept 160 epoll control calls. When the
+first receive found nothing, the candidate had to return an unused
+buffer before waiting.
+
+Two stock launches missed the watcher observation. Keep that series
+and the complete repeat. In zero of six repeated rounds did both
+candidates beat both controls on CPU for closing GETs. The allocation
+samples overlap too. Keep the existing listener (#295, #296).
+
+## 620 · How much memory can a 12-byte record keep live?
+
+A Rattle worker received events into a stack buffer. [Keeping one event
+on the heap](../bench/soak/rattle/worker_recovery/poll_storage/) might
+let the worker reuse its allocator segment after idle cleanup. With
+64 workers that asks for at most 768 bytes of payload.
+
+Quiet memory rose in 21 of 22 matched samples. Both builds read on
+50 tasks in the first mixed period, yet the one keeping the record
+used 1,788 KiB more. Only once did it finish lower, when the stack
+build gained a 2 MiB huge page. We cannot tell which pages the
+allocation kept live.
+
+In both orders combined, retaining the record missed the growth limit
+five times in eight starts, against two on stack. Keep the stack
+buffer. The disposable builds predate the handoff fix in §618.
+No shipping change or relaxation of the recovery rule (#257).
+
+## 621 · How many connections survived the faster reply?
+
+[Checking Blood's oldest idle connection sooner](../bench/blood/eligibility/)
+cut the median for one queued GET from 184 to 128 ms. When the oldest
+owner also sent a request, the change helped in only two of eight
+pairs. In one trial both got replies in time, but two owners closed
+for one arrival. In another, the fifth newcomer got an unexpected
+close announcement. Keep the existing server (#303).
+
+The reader can miss a deadline with data already waiting. Pausing
+it for 550 ms made three verifications late. With delays on the
+server instead, the eighth connection was still waiting for accept
+at one second. Neither control explains the untraced failures.
