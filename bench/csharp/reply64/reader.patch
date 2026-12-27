@@ -1,0 +1,11 @@
+--- a/src/csharp/SocketWatch.cs
++++ b/src/csharp/SocketWatch.cs
+@@ -219,7 +219,7 @@
+             int served = 0;
+             while (batch.Take() is { } side)
+             {
+-                if (pool || served != 0 && (share || Stopwatch.GetTimestamp() - start > BatchTicks))
++                if (pool || served != 0 && ((share && side is not WatchedStream.ReadSide) || Stopwatch.GetTimestamp() - start > BatchTicks))
+                 {
+                     pool = true;
+                     ThreadPool.UnsafeQueueUserWorkItem(side, preferLocal: false);
