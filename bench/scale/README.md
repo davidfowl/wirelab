@@ -19,6 +19,17 @@ at 1, 10 and 60 seconds and checked a fresh GET.
 byte after 4,050 fixed or chunked uploads. It also compares one
 field with 50 and times a fresh connection through EOF.
 
+[Does sendfile explain the 64 KiB CPU gap?](copy_path/) The gap
+persisted in short trials after disabling it on pinned nginx. With
+the C# reader at 51223297, nginx without sendfile used clearly less
+CPU than both C# controls in three of five rounds. Keep these trials
+separate from the long warmup and the active-client comparisons.
+
+[Which CPU targets have evidence?](targets/) At 64 KiB all three
+servers tied four-worker nginx in the longer warmup and cost more CPU
+than single-process nginx. Replay the paired comparisons separately
+from the live matrix with `python -m bench.scale.targets.report`.
+
 ## Replay the scale comparisons
 
 From the repository root, `python -m bench.scale.matrix` checks the

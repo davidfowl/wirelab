@@ -1,0 +1,70 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1211,7 +1211,7 @@
+             if buffer && !input.is_complete() {
+                 let (payload, mut cursor) = input.parts();
+                 let mut source = Intake::body(payload, idle, partial);
+-                if cursor.collect_into(&mut source, &mut body) {
++                if cursor.collect_into(&mut source, &mut body, bytes) {
+                     cursor.swap_trailers(&mut trailers);
+                     input = RequestBody::new(source.done(), cursor);
+                 } else {
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -5,6 +5,19 @@
+
+ // The capacity of the reader's buffer. A read this large goes past it.
+ const DIRECT_BYTES: usize = 8192;
++
++// #257. One final allocation when ordinary vector growth would
++// cross the small-block limit in the pinned Rattle heap. The charge
++// bounds the decoded bytes. Larger configured limits keep normal growth.
++fn fit_upload(body: &mut Vec<u8>, additional: usize, charged: usize) {
++    const SMALL: usize = 258048;
++    let capacity = body.capacity();
++    let len = body.len();
++    if charged <= 4 << 20 && additional > capacity - len
++        && (capacity > SMALL / 2 || len.saturating_add(additional) > SMALL) {
++        body.reserve_exact(charged - len);
++    }
++}
+
+ /// Where a body comes from. A phase waits for a slow peer. An intake (room.rs)
+ /// can give the worker back instead.
+@@ -126,14 +139,17 @@
+
+     /// Read a whole body. Returns false on a fault, or if the worker must
+     /// leave a slow peer. The source knows which.
+-    pub(super) fn collect_into<S: Source>(&mut self, source: &mut S, body: &mut Vec<u8>) -> bool {
++    pub(super) fn collect_into<S: Source>(&mut self, source: &mut S, body: &mut Vec<u8>, charged: usize) -> bool {
+         // Ask for twice what came last. A slow peer costs no large clearing.
+         let mut window = DIRECT_BYTES;
+         while !self.is_complete() {
+             let taken = if self.left >= DIRECT_BYTES && body.len() >= DIRECT_BYTES {
+-                self.step_direct(source, window, body)
++                self.step_direct(source, window, body, charged)
+             } else {
+-                self.step(source, usize::MAX, |part| body.extend_from_slice(part))
++                self.step(source, usize::MAX, |part| {
++                    fit_upload(body, part.len(), charged);
++                    body.extend_from_slice(part);
++                })
+             };
+             let Ok(count) = taken else { return false; };
+             window = (count * 2).clamp(DIRECT_BYTES, 8 * DIRECT_BYTES);
+@@ -142,11 +158,13 @@
+     }
+
+     // Content of a large body, without a copy through the reader's buffer.
+-    fn step_direct<S: Source>(&mut self, source: &mut S, window: usize, body: &mut Vec<u8>) -> io::Result<usize> {
++    fn step_direct<S: Source>(&mut self, source: &mut S, window: usize, body: &mut Vec<u8>, charged: usize) -> io::Result<usize> {
+         if self.failed { return Err(io::ErrorKind::InvalidData.into()); }
+         self.failed = true;
+         let start = body.len();
+-        body.resize(start + window.min(self.left), 0);
++        let offer = window.min(self.left);
++        fit_upload(body, offer, charged);
++        body.resize(start + offer, 0);
+         let taken = source.direct(&mut body[start..]);
+         body.truncate(start + taken.as_ref().map_or(0, |count| *count));
+         let n = taken?;

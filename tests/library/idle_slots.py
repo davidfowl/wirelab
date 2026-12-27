@@ -11,7 +11,7 @@ import time
 from tests.interop import server
 from tests.library.consumers import EXAMPLES, HELLO, request, response
 
-# The default number of slots in each library.
+# Test at the C# default and at one place per worker in Blood and Rattle.
 SLOTS = {"csharp": 128, "blood": 8, "rattle": 8}
 # Blood and Rattle count connections apart from workers. Let the tests fill them
 # with as many as they have workers: no limit per address, then the limit for all.

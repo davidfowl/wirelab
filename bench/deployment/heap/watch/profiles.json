@@ -1,0 +1,23 @@
+{
+  "stock": {
+    "live": 19513609,
+    "arrays": 2001,
+    "wires": 1000,
+    "checked": 20000,
+    "watchers": 1000
+  },
+  "wait": {
+    "live": 11410069,
+    "arrays": 1013,
+    "wires": 1000,
+    "checked": 20000,
+    "watchers": 1000
+  },
+  "both": {
+    "live": 3165235,
+    "arrays": 11,
+    "wires": 1000,
+    "checked": 20000,
+    "watchers": 1000
+  }
+}

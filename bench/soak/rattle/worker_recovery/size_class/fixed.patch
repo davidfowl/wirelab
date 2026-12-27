@@ -1,0 +1,27 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -143,11 +143,22 @@
+         // Ask for twice what came last. A slow peer costs no large clearing.
+         let mut window = DIRECT_BYTES;
+         while !self.is_complete() {
+-            let taken = if self.left >= DIRECT_BYTES && body.len() >= DIRECT_BYTES {
++            // For a known large length, wait for actual bytes before
++            // outgrowing a buffer of at least 64 KiB. Use direct reads
++            // again as soon as the offer fits. A park never reaches accept.
++            let fixed = self.length.is_some() && charged > 258048 && charged <= 4 << 20
++                && body.capacity() >= 65536;
++            let grows = window.min(self.left) > body.capacity() - body.len();
++            let taken = if self.left >= DIRECT_BYTES && body.len() >= DIRECT_BYTES && !(fixed && grows) {
+                 self.step_direct(source, window, body, charged)
+             } else {
+                 self.step(source, usize::MAX, |part| {
+-                    fit_upload(body, part.len(), charged);
++                    if fixed && part.len() > body.capacity() - body.len() {
++                        let rest = charged - body.len();
++                        body.reserve_exact(rest);
++                    } else {
++                        fit_upload(body, part.len(), charged);
++                    }
+                     body.extend_from_slice(part);
+                 })
+             };

@@ -6335,7 +6335,269 @@ as the thread pool does, and no test could see a difference without it. The
 async methods already keep it to themselves, so we removed the reset and
 kept the test.
 
-## 529 · A slow upload needs no thread in Blood
+## 529 · The other 8 KiB
+
+A pending read explained only half the buffers. After a small GET,
+[heap inspection](../bench/deployment/heap/) found one 8 KiB input and
+one 8 KiB response array on each of 1,000 C# connections. After disconnect
+the remaining 140 arrays were all in the pool.
+
+On the new Linux watcher a suspended zero-byte read let us return the
+input and cut median quiet PSS from 55.8 to 48.2 MiB. Releasing the
+completed response too brought it to 38.2 MiB. That version had the
+highest active p99 across four rounds, 64.6 ms against 49.5 and 40.7 ms
+for two runs of stock. Keep the library unchanged. Repeat the reader
+alone under sustained load before deciding [#296](https://github.com/davidfowl/wirelab/issues/296).
+
+## 530 · One tick before a Blood watcher can choose
+
+At 599,999,999 ns an idle peer can still be protected by a handover.
+Skipping that peer can cost a younger client its connection. Waiting
+an extra tick at 600 ms also changes the decision. The [native check](../tests/server/admission/handover/window/watch/batch/departures/boundary.py)
+runs the generated refill watcher’s selection and budget functions on
+tables with ties, empty seats, closing peers and unfinished heads.
+Lean supplied 75 timing decisions and 201 budgets. Five altered
+functions diverged. A second checkout reproduced the result.
+
+These checks cover sampled tables. They leave the final readiness poll,
+live integration and the full server suite open for [#303](https://github.com/davidfowl/wirelab/issues/303).
+
+## 531 · How does a 4 MiB upload keep nearly 8 MiB?
+
+A fixed-length upload can finish with 8,384,704 slots because
+the Rattle vector doubles when another read needs space. In
+[the native experiment](../bench/soak/rattle/worker_recovery/size_class/)
+we asked for the charge once when growth would enter a large
+allocator class. With six uploads paused, this eliminated all eight
+quiet growth misses. The turnover comparison exposed five failing
+launches out of eight. A 258,047-byte chunked upload also asked
+for 4 MiB instead of 262,144 bytes.
+
+Returning unused pages when the last full upload restored credit cut
+median final quiet RSS in a second comparison from 33,650 to 4,352 KiB.
+The driver printed 10.0% in one run and correctly failed it. The rise
+from 4,784 to 5,264 KiB was 10.033%. An unfinished one-byte chunked
+upload kept the same cleanup guard from firing during overlap.
+
+Waiting for actual input before the large fixed allocation still missed
+both a rotating fixed run and a rotating chunked control. Keep
+[#257](https://github.com/davidfowl/wirelab/issues/257) open. The
+shipping collector has not changed.
+
+## 532 · Does a faster socket setup help the first queued client?
+
+In [720 fresh .NET 11 processes](../tests/server/shutdown/slot_start/front/watch/),
+portable sockets got from accept to session entry clearly sooner in
+17 of 24 matched groups. Only one group showed a clear improvement
+from first send to complete reply. Starting the Linux watch before
+offering the listener shortened that wait in four groups, but increased
+time from process launch to first reply in six.
+
+Only one of the 48 groups improved client wait, total startup time
+and last handler entry together. None did with a full queue. Build
+competition changed during the run. Keep the default listener and
+[#234](https://github.com/davidfowl/wirelab/issues/234) open.
+
+## 533 · Wait before renting
+
+A zero-byte read can wait for a socket while the connection holds no
+pooled buffers. The C# listener now gives back the receive window,
+partial-line scratch and completed response storage when that wait
+suspends. A cancelled idle wait needs no replacement unless it leads
+to a final read. [Lease checks and the Lean model](../bench/deployment/heap/sustained/)
+cover both paths. Readiness alone cannot decide EOF.
+
+Across 2,592,000 timed GETs, median memory at the final reply fell
+from about 99 to 78 MiB PSS. Total CPU per GET rose 2.7%, with a
+14.3% increase in the first group per process. Median group p99 rose
+from 36 and 44 ms in the two stock launches to 71 ms. Keep the
+[CPU](https://github.com/davidfowl/wirelab/issues/295) and
+[memory](https://github.com/davidfowl/wirelab/issues/296) targets open.
+
+## 534 · One receive per warm GET
+
+[Tracing the C# watcher](../bench/deployment/heap/sustained/receive/)
+counted two receives for each small GET. A disposable build read
+directly after the report and cut that to one in both mirrored trials.
+TLC caught a dropped report and a lease held while asleep.
+
+The one-call build cost 1.1% more CPU overall on the store. It beat the
+paired control mean with four senders and 64 KiB replies, but the same
+binary launched twice gave widely different times. Keep the current
+reader and repeat on a quieter machine before changing the library.
+
+## 535 · Which byte earns the large allocation?
+
+The [compact Rattle collector](../bench/soak/rattle/worker_recovery/compact/)
+waited for actual input and skipped intermediate heap sizes when
+the request gave a length. Sending byte 8,193 of a declared 4 MiB
+body increased the process’s virtual size by 4,608 KiB and resident
+size by 20 KiB. All four fixed turnover starts met the memory limits.
+Median final quiet RSS fell from 5,278 to 1,682 KiB against the
+previous refund build, while CPU per reply and GET p99 rose.
+
+With chunked input the large jump came at byte 258,049. Two of four
+turnover starts missed recovery. One also exceeded the peak allowance
+by 1,820 KiB. Both builds passed every launch with six uploads paused.
+Across both schedules 11,664 checked replies produced zero
+traffic errors. The samples cannot identify any particular allocation
+still held after a burst. Keep [#257](https://github.com/davidfowl/wirelab/issues/257)
+open and the change experimental.
+
+## 536 · How much does nginx gain from sendfile?
+
+The [64 KiB store comparison](../bench/scale/copy_path/) changed
+only the sendfile setting between nginx launches. Disabling it
+raised CPU clearly in four of five rounds on each of two series.
+The separate call counts showed file reads and vector writes in
+place of sendfile. The C# store used sendmsg.
+
+With the latest reader at 51223297, nginx without sendfile still
+used clearly less CPU than both C# controls in three of five rounds.
+The other two were inconclusive. There were about 20 replacement
+connections for nginx and 200 for C# per 20,000 GETs. These short
+runs include compilation and cannot settle the warmed CPU target
+in [#295](https://github.com/davidfowl/wirelab/issues/295).
+
+## 537 · Eight workers, 512 places
+
+The public isolation checks set the Blood connection limit to eight so
+that one upload can hold each worker. The [refill trial](../tests/server/admission/handover/window/watch/batch/qualification/)
+also ran the example without that override. With one place free all 511
+original connections answered again in each of three trials. Set the
+limit to 513 and the same check passed. Filling 512 places then caught
+the change. No client needed to leave.
+
+All 374 portable server schedules passed. The trial also preserved 511
+partial heads while the one idle client made room. The ordinary
+eight-place checks and all twelve altered handover and idle checks
+gave their expected results. Running the old changes directly against
+the refill watcher exposed two stale control targets and a check that
+tried to apply the same wait policy twice. The disposable build now
+checks the original and generated watchers separately. Coordinate the
+live integration with #270 and #291 before closing [#303](https://github.com/davidfowl/wirelab/issues/303).
+
+## 538 · Is a zero-byte read enough to save memory?
+
+For 1,000 warmed connections the [JIT reader comparison](../bench/deployment/heap/sustained/split/)
+originally reported 2,001 arrays before returning buffers and 18 after.
+The per-object correction in §540 gives 2,000 and 17.
+The live heap fell from 18.62 to 3.09 MiB. Total CPU per active GET was
+34.8% higher than the mean of two ordinary-reader controls in this short
+run. The [longer run](../bench/deployment/heap/sustained/) saw a 2.7%
+increase. Both estimates varied across rounds.
+
+All 1.28 million timed GETs passed in the separate eight-round rerun.
+Against the original deployment series, last-reply PSS fell from 66.27
+to 49.80 MiB on .NET 11 and from 36.17 to 17.42 MiB on Native AOT.
+Several library changes separate those builds. The comparison kept the
+original Blood, Rattle, nginx and Go driver binaries. The identical .NET
+repeat varied too much for a speed ranking. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open.
+
+## 539 · The same calls, in Rattle and Blood
+
+Rattle's client sent a small POST in two calls and read 64 KiB in nine.
+Blood read it in eleven. [Now](../bench/clients#which-system-calls-does-a-request-need)
+it is one, four and five or six (#328). In paired native runs Rattle's
+POST costs 14% less CPU, and 64 KiB costs Rattle 14% less and Blood 6%
+less. Each was lower in nine of nine rounds. hyper is still about a tenth
+cheaper on 64 KiB.
+
+The last 4 KiB go through the ordinary buffer, as in C#. One new test
+covers all three clients with scripted reads, cut replies, an extra byte
+and a 16 MiB length that never arrives. Our scripted reader had refused
+any buffer smaller than its next piece. A socket never does that, so the
+script now gives what fits.
+
+We had guessed that Blood's standard library opens an epoll set for each
+wait. Our own code does.
+
+## 540 · Which bytes survive an idle wait?
+
+Reading each [GC graph node](../bench/deployment/heap/sustained/split/live/)
+revealed two errors in treating a grouped size as an individual size.
+The byte array row includes one smaller array. The .NET runtime async
+continuations span 40 to 448 bytes. Multiplying the first size by 6,041
+would miss 810,232 bytes. Together the continuations account for 32.5%
+of the 3.09 MiB managed graph with 1,000 warmed connections.
+
+[Smaller initial rentals](../bench/deployment/heap/sustained/buckets/)
+cut the pooled bytes cleared for a tiny GET from 16,384 to 768. With
+a 1 KiB field the candidate used 17,152 bytes. A deliberately fixed
+512-byte reader passed every echo. Only the exact refill check caught
+that it never grew. Lean bounds growth between releases. Releasing a
+buffer permits another promotion on the same connection.
+
+The shared-runtime experiment used 7.9% more CPU overall. The Native
+AOT candidate failed to improve consistently over both controls.
+Keep the defaults. Leave [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+
+## 541 · What does a free worker cost?
+
+Eight paused 1 MiB downloads occupied the default Blood listener.
+In [two paired runs](../bench/blood/profile/copy/snapshot/listener/)
+a separate GET missed the 200 ms diagnostic window eight times out of
+eight. With a 2 MiB send buffer request on the inherited listener
+it completed eight times out of eight. The transmit queues held
+about 6.86 MiB more across those sockets. At 4 MiB per reply the
+larger queues held about 25.5 MiB more and both settings missed
+every window. With seven 1 MiB readers both settings worked.
+
+Keep automatic sizing. Each run checked 248 paused replies and their
+successors. The CPU comparison reversed on the independent run.
+Queue counts measure outstanding TCP data, and the client clock
+cannot tell which worker ran. The CPU target in
+[#297](https://github.com/davidfowl/wirelab/issues/297) stays open.
+
+## 542 · When is the first queued request faster?
+
+With 128 queued GETs and the reader on separate CPUs, the first
+client waited a median 234 ms on .NET 11 JIT and 27 ms on Native
+AOT. Across [360 fresh processes](../tests/server/shutdown/slot_start/front/native/)
+all three clocks improved together in six of twelve full-queue
+comparisons. Six were inconclusive. An independent rebuild repeated
+two full-queue comparisons and cleared the spread in one.
+
+The two builds agreed on 62 rollback and stop schedules. Both exposed
+early return on 18 altered schedules that omitted a join. Keep the
+launch gate. Precompiling the application helps cold starts here.
+It leaves the cost of launching another listener within a running
+process [open](https://github.com/davidfowl/wirelab/issues/234).
+
+## 543 · Can two cached prefixes cover a burst?
+
+A [native Rattle comparison](../bench/soak/rattle/worker_recovery/prefix/)
+kept each paused upload's staging buffer with its connection. Two
+idle slots passed all ten turnover starts, eight held starts and both
+mixed starts. With zero slots the rotating chunked case grew 16.6%
+once. Both mixed starts also missed quiet growth. The ordinary
+collector exceeded peak and quiet in both mixed starts.
+
+All 87,874 checked replies succeeded. At 64 workers the two-slot
+build still missed both partial starts and one one-byte start. At
+8,193 received bytes a parked chunked upload could hold 258,048
+slots. The chunked turnover median fell from 3,766 to 2,232 KiB
+after the bursts, but server CPU per reply rose. Keep the patch
+experimental and [#257](https://github.com/davidfowl/wirelab/issues/257)
+open.
+
+## 544 · Which CPU comparison is close?
+
+In the [paired replay](../bench/scale/targets/) of 940 existing
+measurements, all three servers tied four-worker nginx for CPU per
+64 KiB reply after the longer warmup. One nginx process cost less
+than any of the three. With 100 connections open the same warmed
+servers all used less CPU than four-worker nginx. For C# that result
+reversed with a short warmup.
+
+In the earlier 64 KiB comparison, Blood used less CPU than four-worker
+nginx in nine of ten rounds. Its paired median advantage was only
+6.28%. Keep the scale study’s 10% tie range. Lean checked all 90
+classifications. The CPU targets for [C#](https://github.com/davidfowl/wirelab/issues/295)
+and [Blood](https://github.com/davidfowl/wirelab/issues/297) remain open.
+
+## 545 · A slow upload needs no thread in Blood
 
 Bodies now wait like heads ([#291](https://github.com/davidfowl/wirelab/issues/291)).
 The connection keeps its head, the content so far and what it reserved.
@@ -6350,7 +6612,7 @@ that queued it then slept on the connections, and nobody else was free. It
 failed once in a full run and never alone. The new test does not wait for
 that luck: it measures how long after the close the report comes.
 
-## 530 · A slow reader needs no thread either
+## 546 · A slow reader needs no thread either
 
 A reply that the client does not take now waits with its connection in
 [Blood and Rattle](../spec/CONNECTIONS.md#what-if-the-client-reads-slowly)

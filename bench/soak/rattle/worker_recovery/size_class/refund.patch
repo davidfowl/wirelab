@@ -1,0 +1,59 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -835,6 +835,7 @@
+ struct Reservation<'a> {
+     available: &'a AtomicUsize,
+     bytes: usize,
++    trim_at: Option<usize>,
+ }
+
+ impl<'a> Reservation<'a> {
+@@ -843,19 +844,22 @@
+             available.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+                 |free| free.checked_sub(bytes)).ok()?;
+         }
+-        Some(Self { available, bytes })
++        Some(Self { available, bytes, trim_at: None })
+     }
+
+     // Capacity that outlives its worker. Exactly one `resume` gets it back.
+     fn keep(self) { std::mem::forget(self); }
+
+-    fn resume(available: &'a AtomicUsize, bytes: usize) -> Self { Self { available, bytes } }
++    fn resume(available: &'a AtomicUsize, bytes: usize) -> Self { Self { available, bytes, trim_at: None } }
+ }
+
+ impl Drop for Reservation<'_> {
+     fn drop(&mut self) {
+         if self.bytes != 0 {
+-            self.available.fetch_add(self.bytes, Ordering::Relaxed);
++            let prior = self.available.fetch_add(self.bytes, Ordering::Relaxed);
++            if self.trim_at == Some(prior) {
++                std::alloc::release_kept();
++            }
+         }
+     }
+ }
+@@ -1194,7 +1198,7 @@
+                 return self.reject(reader.get_mut(), "503 Service Unavailable");
+             };
+             let bytes = if !buffer { 0 } else if h.mode == policy::Mode::Chunks { limit } else { h.size };
+-            let Some(reservation) = self.reserve(bytes, upload.is_some()) else {
++            let Some(mut reservation) = self.reserve(bytes, upload.is_some()) else {
+                 exchange.outcome = ExchangeOutcome::Overloaded;
+                 return self.reject(reader.get_mut(), "503 Service Unavailable");
+             };
+@@ -1221,6 +1225,13 @@
+                 let (payload, mut cursor) = input.parts();
+                 let mut source = Intake::body(payload, idle, partial);
+                 if cursor.collect_into(&mut source, &mut body, bytes) {
++                    // Diagnostic only. Restore credit before returning kept
++                    // pages. Other requests can start during that call.
++                    if bytes == 4 << 20 && body.len() == bytes {
++                        let total = self.options.body_budget.as_ref()
++                            .map_or(self.options.max_buffered_body_bytes, RequestBodyBudget::capacity);
++                        reservation.trim_at = Some(total - bytes);
++                    }
+                     cursor.swap_trailers(&mut trailers);
+                     input = RequestBody::new(source.done(), cursor);
+                 } else {

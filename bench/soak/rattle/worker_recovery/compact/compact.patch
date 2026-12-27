@@ -1,0 +1,79 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -6,17 +6,31 @@
+ // The capacity of the reader's buffer. A read this large goes past it.
+ const DIRECT_BYTES: usize = 8192;
+
+-// #257. One final allocation when ordinary vector growth would
+-// cross the small-block limit in the pinned Rattle heap. The charge
+-// bounds the decoded bytes. Larger configured limits keep normal growth.
+-fn fit_upload(body: &mut Vec<u8>, additional: usize, charged: usize) {
+-    const SMALL: usize = 258048;
+-    let capacity = body.capacity();
++// The fixed length is already known and charged. For chunked input
++// choose the smallest of five stages before crossing the heap boundary.
++// Only bytes supplied to the decoder can require a new stage.
++fn compact_upload(body: &mut Vec<u8>, part: &[u8], charged: usize, fixed: bool) {
+     let len = body.len();
+-    if charged <= 4 << 20 && additional > capacity - len
+-        && (capacity > SMALL / 2 || len.saturating_add(additional) > SMALL) {
+-        body.reserve_exact(charged - len);
+-    }
++    let needed = len + part.len();
++    if charged <= 4 << 20 && needed > body.capacity() {
++        let target = if needed <= DIRECT_BYTES {
++            (body.capacity() * 2).max(8).max(needed).min(DIRECT_BYTES)
++        } else if fixed || needed > 258048 {
++            charged
++        } else if needed <= 16384 {
++            16384
++        } else if needed <= 32768 {
++            32768
++        } else if needed <= 65536 {
++            65536
++        } else if needed <= 131072 {
++            131072
++        } else {
++            258048
++        };
++        body.reserve_exact(target.min(charged.max(8)) - len);
++    }
++    body.extend_from_slice(part);
+ }
+
+ /// Where a body comes from. A phase waits for a slow peer. An intake (room.rs)
+@@ -142,14 +156,14 @@
+     pub(super) fn collect_into<S: Source>(&mut self, source: &mut S, body: &mut Vec<u8>, charged: usize) -> bool {
+         // Ask for twice what came last. A slow peer costs no large clearing.
+         let mut window = DIRECT_BYTES;
++        let fixed = self.length.is_some();
+         while !self.is_complete() {
+-            let taken = if self.left >= DIRECT_BYTES && body.len() >= DIRECT_BYTES {
+-                self.step_direct(source, window, body, charged)
++            let fits = window.min(self.left) <= body.capacity() - body.len();
++            let taken = if self.left >= DIRECT_BYTES && body.len() >= DIRECT_BYTES
++                && (fits || charged > 4 << 20) {
++                self.step_direct(source, window, body)
+             } else {
+-                self.step(source, usize::MAX, |part| {
+-                    fit_upload(body, part.len(), charged);
+-                    body.extend_from_slice(part);
+-                })
++                self.step(source, usize::MAX, |part| compact_upload(body, part, charged, fixed))
+             };
+             let Ok(count) = taken else { return false; };
+             window = (count * 2).clamp(DIRECT_BYTES, 8 * DIRECT_BYTES);
+@@ -158,12 +172,11 @@
+     }
+
+     // Content of a large body, without a copy through the reader's buffer.
+-    fn step_direct<S: Source>(&mut self, source: &mut S, window: usize, body: &mut Vec<u8>, charged: usize) -> io::Result<usize> {
++    fn step_direct<S: Source>(&mut self, source: &mut S, window: usize, body: &mut Vec<u8>) -> io::Result<usize> {
+         if self.failed { return Err(io::ErrorKind::InvalidData.into()); }
+         self.failed = true;
+         let start = body.len();
+         let offer = window.min(self.left);
+-        fit_upload(body, offer, charged);
+         body.resize(start + offer, 0);
+         let taken = source.direct(&mut body[start..]);
+         body.truncate(start + taken.as_ref().map_or(0, |count| *count));

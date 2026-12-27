@@ -88,6 +88,9 @@ python -u tla/check-effects.py
 python -u tla/check-isolation.py
 python -u tla/check-watch.py
 python -u tla/check-socket-watch.py
+lean -DwarningAsError=true bench/deployment/heap/sustained/Ready.lean
+python -B -m unittest bench.deployment.heap.sustained.test_sustained
+python -B -m bench.deployment.heap.sustained.audit
 python -u tla/check-room.py
 python -u tla/check-idle-batch.py
 python -m unittest tests.server.idle_reuse.test_reuse
@@ -220,6 +223,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.client_reuse
   python -u -m tests.library.client_close
   python -u -m tests.library.client_framing
+  python -u -m tests.library.client_long
   python -u -m tests.library.pipelines
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime
   python -u -m tests.library.handoff
