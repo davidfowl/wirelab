@@ -8764,3 +8764,35 @@ All four split schedules matched stock allocation. A length-only
 comparison still mislabelled the fourth field after Host. Keep #295
 open and the listener unchanged. Look for work paid by every short
 exchange before revisiting repeated names.
+
+## 682 · Is there a deployment switch for the C# memory gap?
+
+[The 1,000-socket Native AOT trial](../bench/deployment/footprint/conserve/)
+isolated GCConserveMemory from first-generation sizing. At 1,000 senders
+the median paired memory saving was 1.14%. Server CPU rose 6.84% and
+release p99 rose 12.07%. In both workloads the option used less memory
+than both defaults in only two rounds of six. Keep the default.
+
+Both stock copies held less memory than Go in every round. After one
+GET per socket the stock median was 8.22 MiB at 1,000 senders, below
+nginx at 8.75. After another 96 GETs per socket it was 17.46 MiB versus
+8.79. Track how anonymous memory grows through later waves before
+attributing that difference to idle connections. #296 stays open.
+
+## 683 · Does a smaller download frame pay for itself?
+
+[Share one immutable pattern](../bench/soak/rattle/worker_recovery/worker_frames/)
+across the staged Rattle listener's responses. The native callback
+reserved 40 bytes on the stack instead of 16,392. Both programs
+returned every byte with the same write sizes over all 251 offsets.
+Returning readers gained no extra pages in the measured stack bands
+by the final cut, down from 23 to 60 pages per start across those
+readers.
+
+Quiet misses fell from six of eight to one of eight. Keep an earlier
+interrupted observation and the original callback's miss with it.
+The shared listener delivered fewer replies per active second in
+all eight pairs and cost the client more CPU in each. Its remaining
+miss exceeded the limit by 72 KiB even after crediting all worker
+mapping growth. Keep #257 open and the original callback. Separate
+receiver costs from retained memory outside the worker mappings.
