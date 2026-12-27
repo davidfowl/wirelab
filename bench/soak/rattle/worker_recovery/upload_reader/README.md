@@ -1,5 +1,11 @@
 # Can a parked upload keep its own reader?
 
+**Reject this change.** Reuse still missed quiet recovery on both
+fixed-body starts. The excess shrank in one order and grew in the
+other. Both times it cost more server CPU per fixed reply and
+delivered fewer fixed replies per second. One mixed start also
+recorded six traffic errors. The listener remains unchanged.
+
 ## Expected behavior before measurement
 
 Start from the [staged request-body collector and guarded idle return](../fixed_stage/).
@@ -62,11 +68,49 @@ test the consequences of a handoff. They cannot count reader reuse
 or prove the branch was taken. In particular a no-op change can
 preserve those responses and pass the same framing checks.
 
+## Controls and failed attempts
+
+The [first control](rejected/stage-waits.jsonl) recorded three
+500 ms timeouts on the single worker. The existing check requires
+exactly two. At f3a7eb49 the first command also rebound the old
+manifest names during offline verification. Restricting the binding
+to timed capture restored the §650 check. The same first control
+still fails with `two quiet intervals`. The trace has no request
+timestamps to identify the extra gap. For two workers, two timeouts
+yielded exactly one 4.5 MiB unmap.
+
+We left that failure in place and ran the [control set](controls/)
+once more after both timed orders, under the same lock on a busy
+host. It passed. The ten [traces](controls/stage-trace.jsonl) were
+byte-identical across attempts. All 142 positive TCP reads and
+19 fixed windows were checked, including 16,383 / 16,384 / 32,768
+byte prefixes and the second pause. Grants, successor replies,
+two-worker unmap, one-shot timer and clean stop passed. Both
+held runs identified exactly one last arrival per wave, peer 0 of
+one and peer 63 of 64, twice each. The preflights cannot prove
+arbitrary workers will make progress.
+
+No timed starts were retried. The forward mixed candidate's
+[period 0](first/cold/inherit/work/samples.csv) had six errors.
+The [driver](driver.txt) shows the first three reasons, all slow-head
+deadlines. Its five misses count three displayed reasons plus
+peak and growth. The high column below includes sampler peaks of
+77,548 and 67,820 KiB on the two mixed peak misses, higher than
+the driver's 77,308 and 67,696. Replaying both schedules strictly
+stops at `progress or errors` on forward cold. The equal blocks and
+reverse cold passed the existing block checks separately, including
+recomputation of their memory failures. The table is arithmetic on
+the original samples, including the rejected block. There is no
+successful end-to-end proof replay for this pair.
+
 ## Reproduction
 
 Use the [native setup](../fixed_stage/BUILD.md) and the same graph,
 compiler and dependency pins. The current Git archive at 3d50286b
-has the same Rattle tree as §657. Retain that measured `stage` and
+has the same Rattle tree as §657. During review, 050fed0e brought
+new client exports and moved the trailer helper. The patch stack
+still applied to its archive. No native result here transfers to
+that changed source. Retain the measured §657 `stage` and
 launcher. For the new pair, run the §657 build through `publish stage`
 then apply `stage upload_reader/reuse`, `publish reuse`,
 `stage activation/hold` and `publish hold`. Only `hold` changes
@@ -142,8 +186,8 @@ assert len(set(pins.values())) == len(lines) == 4
 assert all(len(v) == 64 and bytes.fromhex(v).hex() == v for v in pins.values())
 assert all(pins[k] == base[k] for k in ("stage", "launch"))
 assert all(pins[k] not in base.values() for k in ("reuse", "hold"))
-capture.ARMS = replay.ARMS = ("stage", "reuse")
-capture.pins = replay.pins = lambda: pins
+replay.ARMS = ("stage", "reuse")
+replay.pins = lambda: pins
 
 def check(path, hashes):
     controls.ARMS = ("stage",)
@@ -169,9 +213,25 @@ if mode == "controls":
     check(data / mode, pins)
 else:
     assert mode in ("first", "review")
+    capture.ARMS, capture.pins = replay.ARMS, replay.pins
     raise SystemExit(capture.capture(root, data / mode, mode == "review"))
 PY
+# Expect progress or errors on forward cold.
 python -B - replay "$d" < "$pair"
+# Expect two quiet intervals on the original control.
+{ sed '/^mode, data/,$d' "$pair"; echo 'check(here / "rejected", pins)'; } | python -B -
+# Check the three other blocks separately with no changes to their data.
+for block in first/equal review/equal review/cold; do
+    { sed '/^mode, data/,$d' "$pair"; cat <<'PY'
+driver = replay.previous
+driver.ARMS = driver.COLD = replay.ARMS
+folder, plan = sys.argv[1].split("/")
+_, rows = driver.block(here / folder / plan, plan, folder == "review", pins)
+for row in rows:
+    print(row["work"], row["build"], row["misses"], row["over"])
+PY
+    } | python -B - "$block"
+done
 data=$(mktemp -d)
 manifest=$PWD/$d/hashes
 (cd "$n" && sha256sum -c "$manifest" && mkdir roles &&
@@ -194,3 +254,71 @@ ephemeral loopback directly. The two orders used CPUs 0, 1 and 4
 during unrelated native compilation on CPUs 2 and 3. The host and
 its memory and scheduler were shared. Compare within each order
 and avoid interpreting the absolute rates against earlier runs.
+
+## Native observations
+
+The one-worker control roles use `stage` for the candidate. Match
+the recorded digest to [the manifest](hashes). The §657 comparison
+still replays to 11 misses in 20 starts, with its misses and both
+original mapping policies preserved.
+
+The [forward](first/) and [reverse](review/) comparison uses fresh
+starts with inherited page settings. Quiet growth excess is the
+largest later quiet RSS above 110% of the first quiet reading,
+in whole KiB. High is the larger driver or sampler peak, including
+the retained kernel high-water reports. Short peaks can escape
+sampling. These limits apply independently.
+
+Throughput and server CPU use only active time and successful
+replies. The driver values separate its CPU and runnable delay.
+Observer CPU is separate in the raw samples. The worst period's
+p99 and slowest GET distinguish a percentile from a deadline.
+
+| Order | Work | Build | Quiet KiB | High / ceiling KiB | Replies | Replies/s | CPU µs/reply | p99 / max ms | Driver / queued ms | Excess KiB |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| first | equal | stage | 2916 / 3452 / 3500 | 38504 / 67212 | 6144 | 1262 | 683 | 67.6 / 251.97 | 2540 / 1817 | 293 |
+| first | equal | reuse | 3164 / 3140 / 3140 | 41040 / 67236 | 6144 | 1560 | 498 | 85.75 / 160.69 | 1968 / 1540 | 0 |
+| first | fixed | stage | 2556 / 2816 / 2884 | 33464 / 67224 | 144 | 255 | 5469 | 101.97 / 101.97 | 222 / 277 | 73 |
+| first | fixed | reuse | 2580 / 2984 / 3236 | 37652 / 67236 | 144 | 125 | 6789 | 167.24 / 167.24 | 673 / 350 | 398 |
+| first | tiny | stage | 2312 / 2284 / 2324 | 3812 / 67236 | 144 | 1150 | 287 | 18.03 / 18.03 | 56 / 25 | 0 |
+| first | tiny | reuse | 2272 / 2292 / 4296 | 7760 / 67236 | 144 | 1933 | 279 | 14.66 / 14.66 | 37 / 6 | 1797 |
+| first | partial | stage | 2464 / 2544 / 4308 | 37888 / 67188 | 144 | 310 | 3078 | 17.2 / 17.2 | 161 / 102 | 1598 |
+| first | partial | reuse | 2608 / 2468 / 2504 | 31940 / 67236 | 144 | 311 | 3304 | 20.59 / 20.59 | 189 / 110 | 0 |
+| first | mixed | stage | 4964 / 11268 | 57568 / 67236 | 11717 | 948 | 1070 | 197.89 / 266.01 | 5142 / 4713 | 5808 |
+| first | mixed | reuse | 7120 / 18184 | 77548 / 67236 | 14716 | 1200 | 915 | 145.85 / 503.54 | 5069 / 4801 | 10352 |
+| review | equal | reuse | 3080 / 3136 / 3372 | 38804 / 67148 | 6144 | 1409 | 419 | 84.5 / 121.12 | 1461 / 2599 | 0 |
+| review | equal | stage | 3308 / 3356 / 3400 | 43300 / 67064 | 6144 | 825 | 553 | 107.17 / 636.04 | 2437 / 4524 | 0 |
+| review | fixed | reuse | 2628 / 2660 / 2944 | 41144 / 67236 | 144 | 86 | 6958 | 201.27 / 201.27 | 493 / 1085 | 54 |
+| review | fixed | stage | 2792 / 3024 / 3160 | 29472 / 67236 | 144 | 98 | 6718 | 292.66 / 292.66 | 277 / 1025 | 89 |
+| review | tiny | reuse | 2264 / 2284 / 2300 | 7720 / 67240 | 144 | 294 | 359 | 88.85 / 88.85 | 105 / 205 | 0 |
+| review | tiny | stage | 2264 / 2304 / 2404 | 7796 / 67236 | 144 | 393 | 712 | 98.96 / 98.96 | 71 / 117 | 0 |
+| review | partial | reuse | 2560 / 2336 / 2272 | 36076 / 67240 | 144 | 220 | 3561 | 13.25 / 13.25 | 102 / 240 | 0 |
+| review | partial | stage | 2548 / 2472 / 2772 | 35776 / 67184 | 144 | 200 | 4356 | 24.14 / 24.14 | 243 / 208 | 0 |
+| review | mixed | reuse | 4568 / 9224 | 60268 / 67216 | 5061 | 412 | 2059 | 551.62 / 997.48 | 3806 / 6457 | 4200 |
+| review | mixed | stage | 4084 / 14640 | 67820 / 67236 | 6119 | 486 | 1837 | 409.29 / 928.12 | 4127 / 5671 | 10148 |
+
+Eleven of 20 starts exceeded quiet growth, six on stage and five
+on reuse. Both mixed comparisons failed on both builds. Equal work
+delivered the same 6,144 replies with less active server CPU on
+reuse in both orders. Driver scheduling varied. In the reverse equal start, the stage
+driver waited runnable for 4,524 ms versus 2,599 ms on reuse.
+
+The fixed starts had no anonymous huge pages at quiet cuts. The
+number of tasks with positive cumulative read bytes went from 37
+to 38 on stage and 29 to 41 on reuse in the first order. In reverse
+those counts went from 36 to 46 and 28 to 36. Matching request
+counts did not match worker coverage.
+
+In the forward tiny run, no one-byte upload could qualify for the
+new branch. Reuse still grew from 2,272 to 4,296 KiB with a
+2,048 KiB increase in anonymous huge pages. By contrast, forward
+mixed reuse gained 12,288 KiB of anonymous huge pages with 64
+positive readers at both quiet cuts. These observations cannot
+identify live allocations or show that reader storage caused the
+increase. Client scheduling and memory contention can also vary
+between starts.
+
+Keep #257, #4 and #9 open. A future change should first reduce
+the fixed path's per-visit work without retaining more per-socket
+storage. No sustained run, release verdict or new result for Blood
+or C# follows from this Rattle-only policy.
