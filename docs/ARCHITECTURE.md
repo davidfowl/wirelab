@@ -251,7 +251,7 @@ We read the cited code at the pinned commits. We did not run those projects' tes
 
 ## Are ours more secure or faster?
 
-**Not shown, and we should not say so yet.**
+**Not shown, and we should not say so yet.** [The security matrix](../evidence/SECURITY-MATRIX.md) puts all seven servers beside each other on the same questions, with a source for each cell. We are **ahead** on strict parsing and default deadlines, the **same** as nginx when full, and **behind** on slow streams, TLS and real traffic. Our CVE tests have not run on the other servers.
 
 What we can say about security:
 
@@ -294,6 +294,7 @@ What we can say about speed:
 - [Our client pools beside others](../bench/clients/pool), small GETs from up to 64 callers.
   - Blood and Rattle each have [a pool whose waiting requests hold no thread](../spec/CLIENT-POOL.md#how-does-a-request-wait-without-a-thread), beside the blocking one. C# never held one.
   - With a connection for each of 64 callers, CPU µs per request: Blood async 7, Rattle async 9, Rattle blocking 15, hyper 16, `HttpClient` 17, C# 19, Blood blocking 23, Go 30. All of ours are **ahead of** Go, and the two async pools **ahead of** hyper. Blood async calls back on its own loop, which [spares it a step the others take](../bench/clients/pool).
+  - With 1,000 requests waiting, C# peaks at 90 MiB, **ahead of** `HttpClient` at 112 and **behind** Go at 54. With Native AOT and a small first GC generation it takes [25, **ahead of** both](../bench/clients/pool#what-does-a-waiting-request-hold-in-c). Blood and Rattle async take 4.
   - With 64 callers on 8 connections: Blood async 9, Rattle async 13, hyper 20, `HttpClient` 24, C# 25, Go 28, Rattle blocking 30, Blood blocking 38. The two blocking pools are **behind** Go on CPU.
   - With one caller Rattle async takes 53, **behind** blocking Rattle (22) and hyper (26). Blood async takes 24.
   - C# is **about the same as** `HttpClient`. An earlier entry here had it behind Go, because .NET was [still compiling while we measured](../bench/clients/pool#why-did-net-look-slower-before).

@@ -307,6 +307,12 @@ if (args is ["client"])
     return;
 }
 
+if (args is ["waiting-client"])
+{
+    await WaitingClientChecks.Check();
+    return;
+}
+
 if (args is ["read-publication"])
 {
     await ReadPublicationChecks.Check();

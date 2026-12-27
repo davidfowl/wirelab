@@ -1,4 +1,4 @@
-"""Check that LongReplyChecks and ClientUploadChecks reject a C# client with one rule broken."""
+"""Check that LongReplyChecks, ClientUploadChecks and WaitingClientChecks reject a C# client with one rule broken."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
@@ -7,6 +7,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 WIRE, BUFFER = "src/csharp/ClientWire.cs", "src/csharp/BodyBuffer.cs"
+READER, WRITER, CONNECTION, LATE = "src/csharp/Wire.cs", "src/csharp/ResponseBuffer.cs", "src/csharp/ClientConnection.cs", "src/csharp/LateBuffer.cs"
+HELD, DIRTY = "waiting requests hold", "still hold a message"
 # What the client does wrong, the change, and what the checks must say.
 CHANGES = [
     ("read a long reply to its last byte directly", WIRE,
@@ -18,11 +20,19 @@ CHANGES = [
     ("believe the promised length", BUFFER, "if (CanMaterialize(received, declared)) Materialize(declared);\n        else", "if (declared > 0) Materialize(declared);\n        else", "A promise of 16 MiB took"),
     ("wait for a joined write before reading", WIRE, "if (joined) output.Append(request.Body.Span);", "if (joined) { output.Append(request.Body.Span); await transport.WriteAsync(output.Written, token); }", "Wrong pending state|Wrong terminal state"),
     ("send a short body apart from its head", WIRE, "request.Body.Length <= output.Free;", "request.Body.Length < 0;", "Upload changed|Wrong terminal state|Wrong pending state"),
+    ("keep the read buffer while the read waits", LATE, "if (!read.IsCompleted) Wait();", "", HELD),
+    ("keep the request head", WIRE, "token.ThrowIfCancellationRequested();\n            output.Dispose();", "token.ThrowIfCancellationRequested();", HELD),
+    ("keep a head sent with its body", WIRE, "await writer;\n            output.Dispose();", "await writer;", HELD),
+    ("return a reply uncleared", READER, "Shared.Return(input, clearArray: true)", "Shared.Return(input)", DIRTY),
+    ("return a request uncleared", WRITER, "if (storage != null) ArrayPool<byte>.Shared.Return(storage, clearArray: true)", "if (storage != null) ArrayPool<byte>.Shared.Return(storage)", DIRTY),
+    ("leave the old deadline running", CONNECTION, "timeout!.TryReset())", "timeout != null)", "An old deadline ended a new request"),
+    ("listen to an old caller", CONNECTION, "using var caller = ", "var caller = ", "An old caller cancelled a new request"),
 ]
 
 
 def run(change):
     name, file, old, new, expected = change
+    check = "waiting-client" if CHANGES.index(change) > 6 else "client"
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         for part in ("global.json", "Directory.Build.props"):
@@ -36,7 +46,7 @@ def run(change):
         subprocess.run(["dotnet", "build", "-c", "Release", "-v", "q", "--disable-build-servers"],
                        cwd=work / "tests/library/csharp", check=True, stdout=subprocess.DEVNULL)
         try:
-            result = subprocess.run(["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", "client"], cwd=work,
+            result = subprocess.run(["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", check], cwd=work,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
         except subprocess.TimeoutExpired:
             return f"{name}: no answer in 60 s", False
