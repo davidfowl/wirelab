@@ -228,7 +228,11 @@ until teardown, folding IPv4-mapped peers into IPv4 and grouping native
 IPv6 peers by /64. Stop closes admission and gives all validated requests
 one shared grace period. A handler doing long-running work must check
 `wl_cancelled`. The library joins all workers before returning.
-A synchronous upload handler holds a worker through its reads. A response
+A synchronous upload handler holds a worker through its reads. It may
+[transfer the remaining upload](../src/c/README.md#replying-during-an-upload)
+to a callback. After transfer, reads and writes alternate on the connection.
+Both wait in epoll under the earlier of the body and write deadlines.
+This lets a worker serve another socket while the upload is paused. A response
 producer supplies at most 8 KiB at a time. Between producer calls a slow
 socket waits in epoll. Under pressure the listener can retire the oldest
 idle peer after 250 ms.

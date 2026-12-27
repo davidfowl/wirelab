@@ -348,7 +348,13 @@ static unsigned pump(struct wl_listener *l, struct session *s, int fd)
         }
         enum wl_io io = wl_drive(c, &s->input, s->eof, now);
         if (wl_cancelled(l) || io == WL_DROP) return 0;
-        if (io == WL_AGAIN) continue;
+        if (io == WL_AGAIN) {
+            if (c->stage == WL_READING_HEAD && s->input.pos == s->input.n) {
+                s->idle = true;
+                s->idle_since = now;
+            }
+            continue;
+        }
         if (io == WL_FLUSH) {
             struct wl_transport io_ops = {&s->upload, channel_read, channel_send, channel_flush};
             if (!wl_publish(c, &s->input, io_ops)) return 0;

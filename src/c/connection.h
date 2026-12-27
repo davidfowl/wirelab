@@ -11,11 +11,16 @@ struct wl_writer;
 /* One nonempty block of at most WL_BLOCK per call. Empty writes are
  * ignored. Return true with no block to finish, false to abort. */
 bool wl_write(struct wl_writer *writer, struct wl_bytes data);
+enum wl_record { WL_OPEN_RECORD, WL_DATA_RECORD, WL_END_RECORD };
 struct wl_stream {
     bool (*produce)(void *context, struct wl_writer *writer, size_t offset);
     void *context;
     size_t length; /* SIZE_MAX for unknown length */
     struct wl_header trailer;
+    /* Pull handlers may transfer an unfinished upload to this callback
+     * instead of produce. Request bytes are borrowed for one call only. */
+    bool (*duplex)(void *context, struct wl_writer *writer, enum wl_record event,
+                   struct wl_bytes input, const struct wl_body *body);
 };
 
 struct wl_transport {
@@ -67,7 +72,8 @@ struct wl_config {
 
 enum wl_io { WL_READ, WL_WRITE, WL_FLUSH, WL_AGAIN, WL_FINISH, WL_DROP };
 enum wl_stage { WL_READING_HEAD, WL_GRANT, WL_READING_BODY, WL_REPLY_HEAD,
-                WL_REPLY_DATA, WL_HINT, WL_HINT_FLUSH, WL_RESUME, WL_SWITCHING, WL_CLOSING, WL_BROKEN };
+                WL_REPLY_DATA, WL_HINT, WL_HINT_FLUSH, WL_RESUME, WL_SWITCHING,
+                WL_DUPLEX_FLUSH, WL_DUPLEX, WL_CLOSING, WL_BROKEN };
 
 struct wl_connection {
     struct wl_config config;
@@ -91,6 +97,7 @@ struct wl_connection {
     struct wl_stream stream;
     size_t produced;
     bool chunked;
+    enum { WL_START_RECORDS, WL_READ_RECORDS, WL_LAST_CHUNK, WL_RECORDS_DONE } records;
     enum wl_stage stage;
     uint64_t deadline, body_start;
 };

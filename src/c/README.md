@@ -592,3 +592,26 @@ hint controls brought the direct count to 20. The [extra-slot
 control](../../evidence/MUTATION.md#c17-listener-capacity) adds a tenth
 altered listener. Four changes run through both paths, giving 26 distinct
 changes. The shared list still has gaps.
+
+### Replying during an upload
+
+A pull handler can set `stream.duplex` and `stream.length = SIZE_MAX`
+to transfer the remaining upload to the connection. It can also read an
+initial prefix synchronously with `wl_read`. The transfer fixes the earlier
+of the existing body deadline, including any time already earned, and the
+new write deadline. Later records earn no time.
+
+After flushing the response head, the driver calls the callback with
+`WL_OPEN_RECORD`, then `WL_DATA_RECORD` for each borrowed input block,
+then `WL_END_RECORD` after the complete request including trailers. Blocks
+need not match HTTP chunk boundaries. Each call can write one block with
+`wl_write` or return true without writing. A false return ends the exchange.
+Keep the callback context valid through completion. The input and writer
+are valid only during the call. With the listener, a wait for input or
+writable space goes back to epoll. Calls alternate on a connection.
+There are no concurrent callbacks on one upload.
+
+The driver checks the clock again after every callback. It requires
+`wl_publish` on each `WL_FLUSH`, including the last chunk, before moving
+on. Only a successful end callback permits the terminator. HTTP/1.0
+uses the close to delimit the content. See the [duplex rules](../../spec/DUPLEX-RESPONSE.md).

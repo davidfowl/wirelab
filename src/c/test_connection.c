@@ -281,6 +281,75 @@ static void hints(void)
     }
 }
 
+static atomic_int outcome;
+static unsigned events;
+
+static bool consume(void *context, struct wl_writer *w, enum wl_record event,
+                    struct wl_bytes data, const struct wl_body *body)
+{
+    assert(context == &events && (unsigned)event == events++);
+    if (event == WL_END_RECORD) assert(body->phase == WL_FINISHED);
+    return wl_write(w, data);
+}
+
+static struct wl_reply transfer(void *context, struct wl_connection *conn, uint64_t *now)
+{
+    (void)context;
+    assert(conn == &c && *now == 1);
+    return (struct wl_reply){.status = 200, .outcome = &outcome,
+        .stream = {.length = SIZE_MAX, .duplex = consume, .context = &events}};
+}
+
+static void duplex(void)
+{
+    for (unsigned mode = 0; mode < 4; mode++) {
+        events = 0;
+        outcome = WL_PENDING;
+        struct wl_config cfg = wl_defaults(wl_echo);
+        cfg.body_ms = mode ? 20 : 10;
+        cfg.write_ms = mode ? 10 : 20;
+        assert(wl_open(&c, cfg, 0));
+        c.pull = transfer;
+        struct wl_cursor in = bytes(POST "Content-Length: 1\r\n\r\n");
+        assert(wl_drive(&c, &in, false, 1) == WL_WRITE && c.deadline == 11);
+        struct wl_transport transport = {.flush = confirm};
+        bool ok = true;
+        transport.context = &ok;
+        assert(wl_written(&c, c.output.len, 2));
+        assert(wl_drive(&c, &in, false, 2) == WL_FLUSH && events == 0);
+        assert(wl_publish(&c, &in, transport));
+        assert(wl_drive(&c, &in, false, 3) == WL_AGAIN && events == 1);
+        assert(wl_drive(&c, &in, false, 3) == WL_READ);
+        if (!mode) {
+            assert(wl_drive(&c, &in, false, 11) == WL_DROP);
+        } else {
+            in = bytes("x" GET);
+            assert(wl_drive(&c, &in, false, 4) == WL_AGAIN && events == 2);
+            assert(wl_drive(&c, &in, false, 4) == WL_WRITE && c.output.len == 6);
+            assert(!memcmp(c.output.data, "1\r\nx\r\n", 6));
+            assert(wl_written(&c, 6, 5));
+            ok = mode != 1;
+            assert(wl_publish(&c, &in, transport) == ok);
+            if (ok) {
+                assert(wl_drive(&c, &in, false, 6) == WL_AGAIN && events == 3);
+                assert(wl_drive(&c, &in, false, 7) == WL_AGAIN);
+                assert(wl_drive(&c, &in, false, 8) == WL_WRITE && c.output.len == 5);
+                assert(!memcmp(c.output.data, "0\r\n\r\n", 5));
+                assert(wl_written(&c, 5, 9) && outcome == WL_PENDING);
+                ok = mode == 3;
+                assert(wl_publish(&c, &in, transport) == ok);
+                if (ok) {
+                    assert(wl_drive(&c, &in, false, 10) == WL_AGAIN);
+                    assert(c.stage == WL_READING_HEAD && outcome == WL_WRITTEN);
+                }
+            }
+            assert(in.pos == 1);
+        }
+        wl_dispose(&c);
+        assert(outcome == (mode == 3 ? WL_WRITTEN : WL_INTERRUPTED));
+    }
+}
+
 int main(void)
 {
     assert(!wl_http_date(-1));
@@ -295,5 +364,6 @@ int main(void)
     replies();
     legacy_limit();
     hints();
+    duplex();
     puts("connection checks passed");
 }

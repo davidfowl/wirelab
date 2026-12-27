@@ -166,22 +166,25 @@ static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
     unsigned status = reply.status;
     struct wl_stream stream = reply.stream;
     bool head = is_head(&c->head);
-    bool tail = stream.produce && stream.trailer.name && !head && !c->head.plan.request.legacy &&
+    if (stream.duplex && (!c->pull || head || c->hints || stream.produce ||
+        stream.length != SIZE_MAX || c->head.target.form == WL_AUTHORITY)) return false;
+    bool streaming = stream.produce || stream.duplex;
+    bool tail = streaming && stream.trailer.name && !head && !c->head.plan.request.legacy &&
                 c->head.options.te && c->head.options.trailers;
-    bool unknown = stream.produce && stream.length == SIZE_MAX;
+    bool unknown = streaming && stream.length == SIZE_MAX;
     bool chunked = (unknown || tail) && !head && !c->head.plan.request.legacy;
     bool switching = reply.owner != NULL;
     bool upgrade = status == 426 || (switching && c->head.target.form != WL_AUTHORITY);
     if (upgrade && !protocol_name(c->config.selection.protocol)) return false;
     bool length = !switching && status != 204 && status != 304 && !unknown && !chunked;
-    if (stream.produce && (reply.content.len || status == 204 || status == 205 || status == 304))
+    if (streaming && (reply.content.len || status == 204 || status == 205 || status == 304))
         return false;
     if (tail && (!valid_header(stream.trailer) ||
         !((stream.trailer.name[0] == 'X' || stream.trailer.name[0] == 'x') &&
           stream.trailer.name[1] == '-'))) return false;
     bool close = stop_at(c) || reply.close || c->head.options.close || c->exchange.remaining <= 1 ||
                  c->exchange.closing || c->exchange.peer_closed;
-    if (switching && (close || !c->exchange.eligible || stream.produce || reply.outcome ||
+    if (switching && (close || !c->exchange.eligible || streaming || reply.outcome ||
                       status != (upgrade ? 101u : 200u))) return false;
     if ((!switching && status < 200) || status > 599 || (reply.content.len && !reply.content.data) ||
         ((!length || status == 205) && reply.content.len) ||
@@ -232,7 +235,11 @@ static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
     c->chunked = chunked;
     c->pending = head ? (struct wl_bytes){0} : reply.content;
     c->exchange.closing = close;
-    if (!c->hints) c->deadline = until(now, c->config.write_ms);
+    if (stream.duplex) {
+        uint64_t write_end = until(now, c->config.write_ms);
+        if (write_end < c->deadline) c->deadline = write_end;
+        c->records = WL_START_RECORDS;
+    } else if (!c->hints) c->deadline = until(now, c->config.write_ms);
     c->stage = WL_REPLY_HEAD;
     return true;
 }
@@ -259,7 +266,7 @@ static void begin_body(struct wl_connection *c, uint64_t now)
 static bool hint(struct wl_connection *c, struct wl_reply r, uint64_t now)
 {
     if (r.status != 103 || !r.next || !r.fields || !r.count || r.count > WL_FIELDS ||
-        r.close || r.content.len || r.stream.produce || r.stream.trailer.name ||
+        r.close || r.content.len || r.stream.produce || r.stream.duplex || r.stream.trailer.name ||
         r.owner || r.outcome || c->head.target.form == WL_AUTHORITY ||
         c->body.phase != WL_FINISHED || c->interim >= c->config.max_interim) return false;
     static const char line[] = "HTTP/1.1 103 Early Hints\r\n";
@@ -307,6 +314,8 @@ static enum wl_io respond(struct wl_connection *c, struct wl_reply reply, uint64
     return WL_WRITE;
 }
 
+static enum wl_io records(struct wl_connection *, struct wl_cursor *, bool, uint64_t);
+
 enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, uint64_t now)
 {
     uint64_t stop = stop_at(c);
@@ -316,7 +325,9 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
         c->stage = WL_BROKEN;
         return WL_DROP;
     }
-    if (c->stage == WL_SWITCHING || c->stage == WL_HINT_FLUSH) return WL_FLUSH;
+    if (c->stage == WL_DUPLEX) return records(c, input, eof, now);
+    if (c->stage == WL_SWITCHING || c->stage == WL_HINT_FLUSH ||
+        c->stage == WL_DUPLEX_FLUSH) return WL_FLUSH;
     if (c->stage == WL_RESUME) {
         wl_continue next = c->next;
         c->next = NULL;
@@ -373,7 +384,12 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
         reply = c->pull(c->transport, c, &now);
         if (c->stage == WL_BROKEN) return WL_DROP;
         if (c->body.phase == WL_FAILED) return refuse(c, c->body.error, now);
-        if (c->body.phase != WL_FINISHED) reply.close = true;
+        if (c->body.phase != WL_FINISHED && !reply.stream.duplex) reply.close = true;
+        if (reply.stream.duplex && now >= c->deadline) {
+            if (reply.outcome) atomic_store(reply.outcome, WL_INTERRUPTED);
+            c->stage = WL_BROKEN;
+            return WL_DROP;
+        }
     } else {
         for (;;) {
             struct wl_span block;
@@ -430,14 +446,9 @@ bool wl_write(struct wl_writer *w, struct wl_bytes data)
     return true;
 }
 
-static bool produce(struct wl_connection *c)
+static bool last_chunk(struct wl_connection *c)
 {
-    struct wl_writer writer = {.c = c};
     struct wl_stream *s = &c->stream;
-    if (!s->produce(s->context, &writer, c->produced) || writer.failed) return false;
-    if (writer.emitted) return true;
-    if (s->length != SIZE_MAX && c->produced != s->length) return false;
-    s->produce = NULL;
     if (c->chunked) {
         struct wl_header t = s->trailer;
         int n = snprintf((char *)c->header, sizeof c->header, "0\r\n%s%s%s%s\r\n",
@@ -447,6 +458,80 @@ static bool produce(struct wl_connection *c)
         c->output = (struct wl_bytes){c->header, (size_t)n};
     }
     return true;
+}
+
+static bool produce(struct wl_connection *c)
+{
+    struct wl_writer writer = {.c = c};
+    struct wl_stream *s = &c->stream;
+    if (!s->produce(s->context, &writer, c->produced) || writer.failed) return false;
+    if (writer.emitted) return true;
+    if (s->length != SIZE_MAX && c->produced != s->length) return false;
+    s->produce = NULL;
+    return last_chunk(c);
+}
+
+static void complete(struct wl_connection *c, uint64_t now)
+{
+    release(c);
+    if (c->outcome) atomic_store(c->outcome, WL_WRITTEN);
+    c->outcome = NULL;
+    c->exchange.written = c->exchange.flushed = true;
+    if (stop_at(c) || c->exchange.closing || wl_after_reply(&c->head, &c->body, &c->exchange) != WL_REUSE)
+        c->stage = WL_CLOSING;
+    else {
+        /* The scanner writes a prefix. Keep the whole head zero-initialized
+         * for the next request without rewriting the untouched 64 KiB tail. */
+        struct wl_head *h = &c->head;
+        _Static_assert(offsetof(struct wl_head, section.bytes) == 0, "section bytes first");
+        memset(h->section.bytes, 0, h->section.used);
+        size_t start = sizeof h->section.bytes;
+        memset((unsigned char *)h + start, 0, sizeof *h - start);
+        c->exchange.remaining--;
+        reset(c, now);
+    }
+}
+
+/* Alternate one bounded input event with at most one output block. Never
+ * borrow input across a wait. Only a successful END permits the terminator. */
+static enum wl_io records(struct wl_connection *c, struct wl_cursor *input, bool eof, uint64_t now)
+{
+    if (c->records == WL_RECORDS_DONE) {
+        complete(c, now);
+        return WL_AGAIN;
+    }
+    if (c->records == WL_LAST_CHUNK) {
+        if (!last_chunk(c)) goto failed;
+        c->records = WL_RECORDS_DONE;
+        if (c->chunked) c->stage = WL_REPLY_DATA;
+        return WL_AGAIN;
+    }
+    struct wl_bytes data = {0};
+    enum wl_record record = WL_OPEN_RECORD;
+    if (c->records == WL_READ_RECORDS) {
+        struct wl_span block;
+        enum wl_event event = wl_body_read(&c->body, input, eof, &block);
+        if (event == WL_INPUT) return WL_READ;
+        if (event == WL_ABORT) goto failed;
+        if (event == WL_PAYLOAD) {
+            if (block.len > c->config.body_limit - c->size) goto failed;
+            c->size += block.len;
+            data = (struct wl_bytes){input->data + block.start, block.len};
+            record = WL_DATA_RECORD;
+        } else {
+            record = WL_END_RECORD;
+            c->exchange.peer_closed = eof && input->pos == input->n;
+        }
+    }
+    struct wl_writer writer = {.c = c};
+    if (!c->stream.duplex(c->stream.context, &writer, record, data, &c->body) ||
+        writer.failed) goto failed;
+    c->records = record == WL_END_RECORD ? WL_LAST_CHUNK : WL_READ_RECORDS;
+    if (writer.emitted) c->stage = WL_REPLY_DATA;
+    return WL_AGAIN;
+failed:
+    c->stage = WL_BROKEN;
+    return WL_DROP;
 }
 
 bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
@@ -467,6 +552,8 @@ bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
     } else if (c->owner) {
         c->exchange.written = true;
         c->stage = WL_SWITCHING;
+    } else if (c->stream.duplex) {
+        c->stage = WL_DUPLEX_FLUSH;
     } else if (c->stage == WL_REPLY_HEAD && c->pending.len) {
         c->stage = WL_REPLY_DATA;
         c->output = c->pending;
@@ -481,23 +568,7 @@ bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
                 return true;
             }
         }
-        release(c);
-        if (c->outcome) atomic_store(c->outcome, WL_WRITTEN);
-        c->outcome = NULL;
-        c->exchange.written = c->exchange.flushed = true;
-        if (stop_at(c) || c->exchange.closing || wl_after_reply(&c->head, &c->body, &c->exchange) != WL_REUSE)
-            c->stage = WL_CLOSING;
-        else {
-            /* The scanner writes a prefix. Keep the whole head zero-initialized
-             * for the next request without rewriting the untouched 64 KiB tail. */
-            struct wl_head *h = &c->head;
-            _Static_assert(offsetof(struct wl_head, section.bytes) == 0, "section bytes first");
-            memset(h->section.bytes, 0, h->section.used);
-            size_t start = sizeof h->section.bytes;
-            memset((unsigned char *)h + start, 0, sizeof *h - start);
-            c->exchange.remaining--;
-            reset(c, now);
-        }
+        complete(c, now);
     }
     return true;
 }
@@ -536,10 +607,11 @@ bool wl_send(struct wl_channel *ch, struct wl_bytes bytes)
 
 bool wl_publish(struct wl_connection *c, struct wl_cursor *input, struct wl_transport io)
 {
-    if (c->stage == WL_HINT_FLUSH) {
+    if (c->stage == WL_HINT_FLUSH || c->stage == WL_DUPLEX_FLUSH) {
+        bool hint = c->stage == WL_HINT_FLUSH;
         c->stage = WL_BROKEN;
         if (!io.flush || !io.flush(io.context)) return false;
-        c->stage = WL_RESUME;
+        c->stage = hint ? WL_RESUME : WL_DUPLEX;
         return true;
     }
     if (c->stage != WL_SWITCHING || !c->owner) return false;
