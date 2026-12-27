@@ -70,22 +70,34 @@ def drain(reader, data):
     return received, "complete"
 
 
-def observe(port, count, short):
+def boundary(extra):
+    assert extra in (0, 1)
+    return (LARGE + LARGE)[:(8 << 20) - 21 * 81 + extra]
+
+
+def observe(port, count, short, extra=None):
+    bodies = [SHORT] * short + [LARGE] * (count - short)
+    if extra is not None:
+        bodies[-1] = boundary(extra)
     with connect(port) as writer:
         exchange(writer, b"PUT", b"/large", LARGE, 201, b"")
         exchange(writer, b"PUT", b"/small", SMALL, 201, b"")
         if short:
             exchange(writer, b"PUT", b"/short", SHORT, 201, b"")
+        if extra is not None:
+            exchange(writer, b"PUT", b"/last", bodies[-1], 201, b"")
     successor = request(b"GET", b"/small", more=b"Connection: close\r\n")
     with ExitStack() as stack:
         start = time.monotonic_ns()
         readers, peers = [], []
-        for i in range(count):
-            data = SHORT if i < short else LARGE
+        for i, data in enumerate(bodies):
             peer = stack.enter_context(connect(port, 4096))
             reader = stack.enter_context(peer.makefile("rb", buffering=8192))
             readers.append(reader)
-            peer.sendall(request(b"GET", b"/short" if i < short else b"/large") + successor)
+            path = b"/short" if i < short else b"/large"
+            if extra is not None and i == count - 1:
+                path = b"/last"
+            peer.sendall(request(b"GET", path) + successor)
             envelope = head(reader, len(data))
             # Only one worker. It has to move off the big reply to answer this one.
             delay = probe(port)
@@ -94,10 +106,13 @@ def observe(port, count, short):
             assert 0 < pending and pending + window + 8192 < len(data), (pending, window)
             peers.append(dict(size=len(data), envelope=envelope, probe_ns=delay, tx=pending, window=window))
             time.sleep(.003)  # avoid equal deadlines on millisecond clocks
-        for reader, record in zip(readers, peers, strict=True):
-            record["bytes"], record["end"] = drain(reader, SHORT if record["size"] == len(SHORT) else LARGE)
+        for reader, record, body in zip(readers, peers, bodies, strict=True):
+            record["bytes"], record["end"] = drain(reader, body)
         final = probe(port)
-        return dict(count=count, short=short, peers=peers, final_ns=final, elapsed_ns=time.monotonic_ns() - start)
+        row = dict(count=count, short=short, peers=peers, final_ns=final, elapsed_ns=time.monotonic_ns() - start)
+        if extra is not None:
+            row["extra"] = extra
+        return row
 
 
 def check(row):
@@ -106,9 +121,13 @@ def check(row):
     assert 0 < row["elapsed_ns"] < 30 * 10**9, "write deadline may have expired"
     assert 0 < row["final_ns"] < 10**9
     assert (count, row["short"]) in CASES
+    if "extra" in row:
+        assert (count, row["short"]) == (21, 0)
     victims = []
     for index, record in enumerate(row["peers"], 1):
         size = len(SHORT if index <= row["short"] else LARGE)
+        if "extra" in row and index == count:
+            size = len(boundary(row["extra"]))
         assert record["size"] == size and record["window"] > 0
         assert 0 < record["envelope"] <= 4096
         assert 0 < record["probe_ns"] < 10**9
@@ -120,6 +139,8 @@ def check(row):
             victims.append(index)
     charges = [p["size"] + p["envelope"] for p in row["peers"]]
     held = sum(charges)
+    if "extra" in row:
+        assert held == LIMIT + row["extra"], "expected exact store envelope total"
     expected = []
     while held > LIMIT:
         held -= charges[len(expected)]
@@ -127,11 +148,11 @@ def check(row):
     assert victims == expected, f"{count} peers, interrupted {victims}, expected {expected}"
 
 
-def capture(name, path, port):
+def capture(name, path, port, edge=False):
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    for count, short in CASES:
+    for args in ([(21, 0, 0), (21, 0, 1)] if edge else CASES):
         with server([str(path.resolve()), str(port), "1"], port):
-            row = observe(port, count, short)
+            row = observe(port, *args)
         assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
         yield dict(server=name, binary=digest, **row)
 
@@ -143,9 +164,10 @@ if __name__ == "__main__":
     parser.add_argument("name", choices=PORTS)
     parser.add_argument("store", type=Path)
     parser.add_argument("--port", type=int)
+    parser.add_argument("--edge", action="store_true")
     args = parser.parse_args()
     rows = []
-    for result in capture(args.name, args.store, args.port or PORTS[args.name]):
+    for result in capture(args.name, args.store, args.port or PORTS[args.name], args.edge):
         print(json.dumps(result, separators=(",", ":")), flush=True)
         rows.append(result)
     for result in rows:
