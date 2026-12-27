@@ -7802,3 +7802,21 @@ callback or make the blocking hosts equivalent to the public listeners.
 All six programs passed the original schedules. The unchanged C# control
 varied by over threefold in one [matched store run](../bench/history/#did-sharing-the-fixture-session-change-the-public-store).
 The performance question remains open (#323).
+
+## 623 · Did one waiting GET cost two connections?
+
+A Blood worker about to announce close and a watcher about to retire
+an idle connection can both see the same waiting client. [Pausing
+each in turn](../bench/blood/return_seat/) made both give up a seat
+even though both replies arrived on time.
+
+Counting departures caught a refill that made the table look full
+again. The first guard also stopped the watcher after one retirement
+per scan. With 65 waiting clients the slowest reply took 9.2 seconds.
+Fill each place before checking for another waiter and count the
+watcher's own refills separately. The combined trial took 144 and
+186 ms on the shared-session build and all 512 survivors answered.
+
+Four recent eight-client bursts went from 1219–1274 to 854–929 ms,
+at a higher median server CPU cost. Advance the candidate to review.
+Public integration and the full server checks remain open (#303).
