@@ -25,6 +25,8 @@ python -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record b
 python -m unittest bench.csharp.runtime_async.test_report
 python -m bench.csharp.runtime_async.report
 python -m bench.csharp.runtime_async.report bench/csharp/runtime_async/repeat.jsonl
+python -B -m unittest bench.blood.profile.test_clocks bench.blood.profile.test_stacks bench.blood.profile.test_check
+python -B -m bench.blood.profile.check
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
@@ -89,6 +91,9 @@ python -B -m tests.server.admission.handover.window.gap.identity.model.check
 python -B -m unittest tests.server.admission.handover.window.floor.test_floor
 python -B -m unittest tests.server.admission.handover.window.watch.test_watch
 python -B -m unittest tests.server.admission.handover.window.watch.batch.test_batch
+python -B -m unittest tests.server.admission.handover.window.watch.batch.traffic.test_traffic
+python -B -m unittest tests.server.admission.handover.window.watch.batch.traffic.phases.test_phases
+bash tests/server/admission/handover/window/watch/batch/traffic/model/check.sh "${TLC_JAR:-../scratch/tla2tools.jar}"
 lean tests/server/admission/recheck/Recheck.lean
 python -m unittest tests.server.admission.recheck.test_replay
 python -u -m tests.server.admission.recheck.model

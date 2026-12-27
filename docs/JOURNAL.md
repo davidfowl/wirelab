@@ -5872,7 +5872,61 @@ One altered build passed every test: a scan that misses the end of a head
 when it arrives in pieces. It does no harm, because a parse follows at
 each end of a line and finds the end too. We dropped that build.
 
-## 503 · A slow upload needs no thread in Blood
+## 503 · Eight clients leave. Did the server need to retire anyone?
+
+The answer changed when we moved those departures by 200 ms. On a
+full 512-slot Blood listener, eight newcomers sent a GET. When eight
+original clients left 20 ms later, both builds kept every other socket.
+At 220 ms all eight newcomers already had their replies. They needed
+places before the others left. The current watcher had retired 64
+connections and the experimental one had retired eight.
+
+[Lean and TLC](../tests/server/admission/handover/window/watch/batch/traffic/)
+helped separate two questions. How many sockets had to leave, and did
+the watcher refill each vacancy before making another? The client can
+check the totals. It cannot distinguish eight retirements followed by
+eight admissions from eight alternating pairs.
+
+Over 30 waves the candidate kept 1,032 more GETs on existing sockets.
+It used more CPU per GET in all four comparisons at this load. Varying
+the idle pause changed which build had the slowest arrival. Keep the
+live watcher unchanged while we measure the CPU cost and check the
+order of events on the server (#303).
+
+## 504 · The same socket counts can hide a different order
+
+We [recorded the slot number](../tests/server/admission/handover/window/watch/batch/traffic/phases/)
+after each retirement and successful admission in five Blood bursts.
+Every one of 110 retirements was followed by an admission into the
+same slot. We then moved a second retirement ahead of the first
+admission. The slot lists, counts and timestamps still matched.
+Lean rejected the order. These traces cover fixed demand. Clients
+leaving voluntarily still need a different argument.
+
+The earlier CPU result also needed a control. Was current cheaper
+because more of its slots were empty by the time clients came back?
+We varied the order of restoration and reuse. We also held the same
+448 active clients and varied only the silent ones. Neither explained
+the difference consistently. Refill cost less CPU per GET in the
+long series and more in the short pairs. Keep the live rule unchanged
+pending a more stable CPU comparison (#303).
+
+## 505 · The busiest worker changed while we measured
+
+We tried to [profile the store](../bench/blood/profile/) by following
+the nginx worker that had used the most CPU through warmup. It once
+produced zero samples during the next 20,000 checked replies. We changed
+the harness to follow all four workers and kept the idle ones visible.
+
+Blood used less CPU than nginx in all ten 100-open pairs. At 64 KiB
+it used more in eight. Among 849 Blood samples for that reply, 428
+landed on send paths, 136 on synchronization and 22 on parsing.
+Separate timing runs also showed high runnable delay. Next isolate
+the store copy from the socket write. The native Rattle control is
+older and has no stack profile here. No server or release gate changed
+(#297).
+
+## 506 · A slow upload needs no thread in Blood
 
 Bodies now wait like heads ([#291](https://github.com/davidfowl/wirelab/issues/291)).
 The connection keeps its head, the content so far and what it reserved.
@@ -5887,7 +5941,7 @@ that queued it then slept on the connections, and nobody else was free. It
 failed once in a full run and never alone. The new test does not wait for
 that luck: it measures how long after the close the report comes.
 
-## 504 · A slow reader needs no thread either
+## 507 · A slow reader needs no thread either
 
 A reply that the client does not take now waits with its connection in
 [Blood and Rattle](../spec/CONNECTIONS.md#what-if-the-client-reads-slowly)
