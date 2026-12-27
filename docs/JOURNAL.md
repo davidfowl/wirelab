@@ -5871,3 +5871,24 @@ needed to be woken from a slow head.
 One altered build passed every test: a scan that misses the end of a head
 when it arrives in pieces. It does no harm, because a parse follows at
 each end of a line and finds the end too. We dropped that build.
+
+## 503 · Eight clients leave. Did the server need to retire anyone?
+
+The answer changed when we moved those departures by 200 ms. On a
+full 512-slot Blood listener, eight newcomers sent a GET. When eight
+original clients left 20 ms later, both builds kept every other socket.
+At 220 ms all eight newcomers already had their replies. They needed
+places before the others left. The current watcher had retired 64
+connections and the experimental one had retired eight.
+
+[Lean and TLC](../tests/server/admission/handover/window/watch/batch/traffic/)
+helped separate two questions. How many sockets had to leave, and did
+the watcher refill each vacancy before making another? The client can
+check the totals. It cannot distinguish eight retirements followed by
+eight admissions from eight alternating pairs.
+
+Over 30 waves the candidate kept 1,032 more GETs on existing sockets.
+It used more CPU per GET in all four comparisons at this load. Varying
+the idle pause changed which build had the slowest arrival. Keep the
+live watcher unchanged while we measure the CPU cost and check the
+order of events on the server (#303).

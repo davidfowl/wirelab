@@ -33,6 +33,10 @@ sustained mixed traffic. The small bursts show similar waits to the current
 listener, with less displacement. Two orders on one machine give little
 information about rare delays or CPU cost under sustained load.
 
+[Repeated waves with voluntary departures](traffic/) preserved 1,032
+more GETs on existing sockets over 30 waves. The candidate also used
+more CPU per GET in all four comparisons at 512 slots.
+
 ## How a turn works
 
 [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5)
