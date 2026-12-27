@@ -2,7 +2,7 @@
 
 # How many owners need to give up their places?
 
-**Four can be enough. Three cannot meet this schedule.** Eight clients
+**Four can be enough. Three cannot meet the traced schedule.** Eight clients
 were waiting to connect. When four current owners returned for a final
 reply, changing when the listener next checked for room brought the last
 client under one second in all four runs. With three returns the listener
@@ -60,7 +60,7 @@ possible last decision in this schedule is bounded below by
 
 The first two terms protect reuse and confirm demand. Each additional
 decision costs at least another 100 ms. [Lean](Queue.lean) proves the
-bound for natural nanosecond clocks with these hypotheses. For at most
+bound for natural nanosecond clocks with these hypotheses. For one to
 three returns, if S is at or after refresh began and every connect starts
 within 50 ms of refresh, at least one deadline must be missed even
 before accept. For four, S must precede the latest connect plus 50 ms
@@ -76,8 +76,13 @@ this instrumented binary cannot attribute a particular ordinary miss.
 [Replay](replay.py) matches accepts and first worker visits by slot
 and birth stamp. It checks the selected idle owner, departure counter,
 notice, confirmation, retirement and replacement. It feeds each partial
-trace to Lean and compares its bound with the last decision. The proof
-assumes the schedule. It does not verify the Blood compiler, clock
+trace to Lean and compares its bound with the last decision. All eight
+partial traces met the assumptions. The uninstrumented orders are
+measurements only. In particular, in the revised 70 ms phase with one
+return, the last connect started 58.15 ms after refresh began. Its miss
+counts in the table and falls outside the 50 ms premise.
+
+The proof assumes the schedule. It does not verify the Blood compiler, clock
 sampling or general listener progress. Client observations use Linux
 SO_TIMESTAMPNS for the first byte, assuming stable wall-to-monotonic
 offsets within the sample brackets, and a separate complete-reply stamp.
