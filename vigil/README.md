@@ -57,7 +57,7 @@ Alongside the others. [Lean](../lean) and [Rattle's contracts](../evidence/NATIV
 | Which request survives when the listener fills up? | [CONNECTIONS.md](../spec/CONNECTIONS.md), [first_accept](../tests/server/admission/handover/window/first_accept/README.md) | [ninth.vigil](models/ninth.vigil), [slow.vigil](models/slow.vigil), [workload.vigil](models/workload.vigil) | Compared with two traced Blood runs |
 | How much body may a listener admit, and does the memory come back? | [CONNECTIONS.md](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) | [credit.vigil](models/credit.vigil) | No |
 | Who sends the next byte? | [ContinuePipeline.md](../tla/ContinuePipeline.md) | [continue.vigil](models/continue.vigil) | No |
-| Where does a request end, and whose reply is this? | [FRAMING.md](../spec/FRAMING.md), [PIPELINING.md](../spec/PIPELINING.md), [REQUEST-END.md](../spec/REQUEST-END.md) | [framing.vigil](models/framing.vigil), [reuse.vigil](models/reuse.vigil) | No |
+| Where does a request end, and whose reply is this? | [FRAMING.md](../spec/FRAMING.md), [PIPELINING.md](../spec/PIPELINING.md), [REQUEST-END.md](../spec/REQUEST-END.md) | [framing.vigil](models/framing.vigil), [reuse.vigil](models/reuse.vigil) | Framing: [every cut, in C#, Blood and Rattle](../tests/framing/marks/README.md). Reuse: no. |
 | Who holds a worker while a client is slow to take a large reply? | [CONNECTIONS.md](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) | [pieces.vigil](models/pieces.vigil) | No |
 | Is the last worker available again? | [WORKER-RECOVERY.md](../spec/WORKER-RECOVERY.md) | [crash.vigil](models/crash.vigil), [restart.vigil](models/restart.vigil) | No |
 | When can a client send again? | [CLIENT-EOF.md](../spec/CLIENT-EOF.md), [CLIENT-POOL.md](../spec/CLIENT-POOL.md) | [retry.vigil](models/retry.vigil) | No |
@@ -279,7 +279,7 @@ Every one of these states its fix as a scenario that must hold and its mistake a
 
 Yes. An implementation is somebody else's to write, in whatever language they choose. The spec is where the hard decisions are written down once and held to more invariants than a test suite would think to check.
 
-[framing.vigil](models/framing.vigil) writes two requests with bodies on one connection and delivers the bytes in two pieces, cut at every one of the 94 places: inside a header name, inside the blank line, inside a body, exactly between the requests. Where a message ends ([RFC 9112 §6](https://www.rfc-editor.org/rfc/rfc9112#section-6)) is written as functions:
+[framing.vigil](models/framing.vigil) writes two requests with bodies on one connection and delivers the bytes in two pieces, cut at every one of the 112 places: inside a header name, inside the blank line, inside a body, exactly between the requests. Where a message ends ([RFC 9112 §6](https://www.rfc-editor.org/rfc/rfc9112#section-6)) is written as functions:
 
 ```
 fn after(text, marker) = slice(text, find(text, marker) + len(marker), len(text))
@@ -629,7 +629,7 @@ These are the outputs to look at, from strongest to weakest.
 | Sampling against exhaustive search | For every scenario small enough to explore (82), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
-| Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. Five recorded stops each of the C17, Blood and C# servers meet the shutdown scenario, and five controls of each miss its budget. | `judge` |
+| Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. Five recorded stops each of the C17, Blood and C# servers meet the shutdown scenario, and five controls of each miss its budget. C#, Blood and Rattle meet the framing scenario at all 112 cuts. | `judge` |
 | Broken simulators | Five deliberate breaks of the tool, each caught by the tests: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. | by hand; not automated |
 | Broken models | Two mutants of the workload model are caught in every scenario by sampling. | `mutants` |
 | The reduction switched off | All 82 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
@@ -637,7 +637,7 @@ These are the outputs to look at, from strongest to weakest.
 
 The ninth-client agreement is not a prediction. The model's 41 rounds and 30 ms pause were read from the experiment's description, so the match shows the model computes that arithmetic correctly and that nothing else contributed much.
 
-What none of this shows: that a model matches a server's code. A model is only as faithful as its author made it. The check on that is `judge`, on marks recorded from the real thing, and today that covers the clock model only.
+What none of this shows: that a model matches a server's code. A model is only as faithful as its author made it. The check on that is `judge`, on marks recorded from the real thing, and today that covers the clock, shutdown and framing models.
 
 ## What can a property say?
 
@@ -715,6 +715,8 @@ ok   control, handler ignores cancellation 1, wl_serve returned 1: violates gone
 
 In all five stops the request in hand got its 200, the one that could not finish was cut at the end of the grace period and its client told, the late client was refused, and nobody was left waiting. The listener reported 1,050 ms after stop with a 1,000 ms grace, each time. That is inside the 1,000 ms allowance of [SHUTDOWN.md](../spec/SHUTDOWN.md) and outside the model's own figure of exactly the grace period, which is why the allowance is now a named policy. [The same host exists for Blood and C#](../tests/server/shutdown/vigil/README.md), and their stops meet the scenario too, returning 1 to 8 ms after the grace period. Two things are not shown: that no worker was left behind, which is the pool property `judge` cannot ask, and that nothing started after stop under schedules other than this one.
 
+A third holds servers to a scenario that is about bytes. [This driver](../tests/framing/marks/README.md) sends the two requests of [framing.vigil](models/framing.vigil) to our C#, Blood and Rattle servers, cut at each of the 112 places. `judge` asks for the order of the replies, both of them, and an empty buffer. The two properties that read the model's variables are not judged. The driver covers what they and the client's `assert` say by comparing the method, target and body that each handler saw.
+
 ## How does it compare with other verification languages?
 
 Four standard examples from other tools are in [models/classics](models/classics). Each gives the verdict its original gives.
@@ -788,7 +790,7 @@ Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-e
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
 - **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 55 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
-- **Connected.** Two scenarios, through `judge`: the clock deadlines to 27 recorded .NET trials, and the shutdown scenario to five recorded stops each of the C17, Blood and C# servers on one machine and one schedule. Rattle has not been run. The other models are not connected to any build. They restate designs and add no evidence about C#, Blood, Rattle or C17.
+- **Connected.** Three scenarios, through `judge`: the clock deadlines to 27 recorded .NET trials, and the shutdown scenario to five recorded stops each of the C17, Blood and C# servers on one machine and one schedule. Rattle has not been run on that one. The third is the framing scenario, to C#, Blood and Rattle at each of its cuts, once each. The other models are not connected to any build. They restate designs and add no evidence about C#, Blood, Rattle or C17.
 
 Built and run here with Blood 0.0.19 and Clang 18.1.3 on Linux x64. The repository pins Clang 19.
 

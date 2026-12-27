@@ -9191,3 +9191,20 @@ A C# host that lent the library its own listening socket left the late
 client unanswered until the host closed it. The recorded runs let the
 library open the listener. A Blood handler has no clock, so a watcher
 stamps its marks up to 200 microseconds late. Rattle is not run yet.
+
+## 709 · Does a real server find the end of each request at every cut?
+
+Yes, for the scenario's two requests. [framing.vigil](../vigil/models/framing.vigil)
+cuts them at every place. We [sent the same pieces](../tests/framing/marks/README.md)
+to C#, Blood and Rattle, and `vigil judge` accepts all 112 cuts of each.
+A driver that swaps the two replies is refused. So is each server when
+altered to take a body to be one byte short, at every cut.
+
+The scenario needed a correction first. Its requests had no `Host`
+field, so a correct server must refuse them. With one there are 112 cuts
+in place of 94.
+
+The altered servers also corrected the driver. A byte left from a body
+joined the next method, and `oPOST` is a valid name. The driver compared
+only targets and bodies, so it called the buffer empty. It now compares
+methods too. #352.

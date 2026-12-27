@@ -12,3 +12,4 @@ bin/vigil judge models/clocks.vigil traces/reader_clock.trace --unit ns
 for server in c17 blood csharp; do
   bin/vigil judge models/shutdown.vigil traces/shutdown_$server.trace --unit ns
 done
+bin/vigil judge models/framing.vigil traces/framing.trace --unit ns

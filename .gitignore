@@ -43,3 +43,4 @@ BenchmarkDotNet.Artifacts/
 /private/
 /coverage.json
 /http11-kit.zip
+/tests/framing/marks/blood/marks

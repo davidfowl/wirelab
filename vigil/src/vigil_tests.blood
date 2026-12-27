@@ -725,7 +725,7 @@ test "framing holds at every cut, and each broken parser breaks several invarian
         let prog = load("models/framing.vigil")?
         let clean = explore(Model.new(prog, 0, [], [])?, 400000)?
         assert clean.names().len() == 0
-        assert clean.runs == 94
+        assert clean.runs == 112
         assert explore(Model.new(prog, 0, ["drops_what_it_read_ahead"], [])?, 400000)?.names().len() == 5
         assert explore(Model.new(prog, 0, ["reuses_the_length"], [])?, 400000)?.names() == ["assert", "each_request_seen_whole"]
         assert explore(Model.new(prog, 0, ["one_byte_short"], [])?, 400000)?.names() == ["assert", "each_request_seen_whole"]
