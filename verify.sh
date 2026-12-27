@@ -216,6 +216,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.client_reuse
   python -u -m tests.library.client_close
   python -u -m tests.library.client_framing
+  python -u -m tests.library.client_long
   python -u -m tests.library.pipelines
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime
   python -u -m tests.library.handoff
