@@ -171,6 +171,21 @@ space. Keeping both rows guards the two paths that produce 414. Match
 the input to the decision before counting a rule as covered. The rest
 of the [shared table](#altered-builds-in-three-languages) remains open.
 
+### Additional C17 socket checks
+
+At [f296847e](https://github.com/davidfowl/wirelab/commit/f296847e),
+two repeats of `python3 evidence/check-c17.py --sockets` each caught
+nine builds across 11 cases. Refusing one leading empty line changed a
+200 to 400. Adding three bytes to an empty error reply kept the status
+but failed the body check. The two builds changing 431 to 400 now have
+to fail both the head checks above and the corresponding
+[public trailer cases](../tests/library/cve_public.py) for CVE-2023-46589.
+
+Head and trailer checks share a scanner. They produce error replies through
+different paths, so testing a head alone could miss a wrong trailer
+response. Count each scanner change once. Including the 18 direct
+controls and subtracting four overlaps gives 23 distinct changes.
+
 ## Not done
 
 - The other C# files, among them the client, the switch and the duplex code.
