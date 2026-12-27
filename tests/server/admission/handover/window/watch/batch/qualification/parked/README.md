@@ -120,3 +120,10 @@ measure_refill() {
 measure_refill "$m.batch.controls" "$w" --wide >"$w/wide-controls.jsonl" || echo 'Keep every failed control'
 measure_refill "$q.parked.check" "$w" --capture "$w/wide/examples/blood/hello"
 ```
+
+Reviewer `root` independently extracted a clean archive of
+[4676a89f](https://github.com/davidfowl/wirelab/tree/4676a89f), rebuilt
+the native fixture and reproduced the 75 triples and 201 budgets.
+Ten Python tests passed. The reviewer also reproduced the five replay
+failures and exit status 1. This confirms the archived evidence. The
+reviewer did not repeat the live timing failures.

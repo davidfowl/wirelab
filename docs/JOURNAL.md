@@ -6788,3 +6788,19 @@ byte dropped the second pipelined reply. That example shows why
 checking only the error writer would miss a decision in the caller.
 The shipping listener is unchanged. [#296](https://github.com/davidfowl/wirelab/issues/296)
 still needs lifecycle checks and a better first-batch latency result.
+
+## 557 · Can we ship Blood’s change to refill one place at a time?
+
+No. [The trial](../tests/server/admission/handover/window/watch/batch/qualification/parked/)
+excluded parked uploads and replies from the idle count. A native
+fixture checked stale timestamps too. With 16 places and three new clients the
+first two verified replies within 130 ms. The third took 2,731 ms.
+The one-second rule still applies.
+
+In a repeat each of 242 arrivals displaced just one idle peer. The
+slowest reply took 276 ms rounded up. But two requests on reused
+connections went unanswered in separate eight-place tests. We know
+the client woke late in another trial. That cannot explain these two
+losses. We need the server's last readiness check alongside each
+client's wake and send times. Blood keeps its existing watcher and
+[#303](https://github.com/davidfowl/wirelab/issues/303) stays open.
