@@ -14,6 +14,10 @@ For an unavoidable synchronous dependency, try the [bounded worker
 example](../../../../examples/blocking/). It also checks overload and
 recovery through the unmodified public HTTP API.
 
+[Repeated traffic](mixed/) shows what happens to later requests on the
+same connection. In the first capture, 3,403 scheduled pings could
+not start by the deadline because a previous reply was outstanding.
+
 ## Which probes met their deadline?
 
 Each cell counts independent processes. Each process sends one measured

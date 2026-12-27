@@ -5691,3 +5691,17 @@ dependency and refuse excess work. Keep the server defaults and the
 The first recovery check admitted one more job. A [deliberately lost
 slot](../bench/csharp/cpu/readiness/#would-a-lost-slot-pass) still passed.
 Requiring a second full batch exposed the missing capacity.
+
+## 492 · How many late requests never got to start?
+
+With two synchronous waits, [3,403 of 4,096 scheduled requests](../bench/csharp/cpu/readiness/mixed/)
+were still behind an earlier reply at the 500 ms deadline. A second
+build found 3,304. Measuring from send alone hides that backlog.
+The synchronous server used less CPU per exchange and missed the
+most deadlines. All replies eventually arrived.
+
+Use the planned start, the previous reply on that connection and
+the actual send to separate backlog from client delay. Moving a single
+miss between those categories preserved the totals. The Lean replay
+caught the change. Its theorem covers sequential connection timing.
+Runtime progress and sustained throughput still need separate evidence.

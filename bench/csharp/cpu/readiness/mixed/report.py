@@ -47,8 +47,14 @@ def analyze(batch, ms):
     stamps = batch["stamps"]
     parts = list(split(stamps, window))
     sent, verified = zip(*stamps)
-    return dict(started=sum(t <= window for t in sent),
-                timely=sum(t <= window for t in verified),
+    # Each miss belongs to exactly one stage at the deadline.
+    # A request can only start once its own connection is free.
+    eligible = LANES + sum(t <= window for t in verified[:-LANES])
+    started = sum(t <= window for t in sent)
+    timely = sum(t <= window for t in verified)
+    return dict(window_ms=ms, started=started, queued=COUNT - eligible, unsent=eligible - started,
+                pending=started - timely, over100=sum(t > 100_000_000 for *_, t in parts),
+                timely=timely,
                 sent_before=sum(t < release for t in sent),
                 verified_before=sum(t < release for t in verified),
                 recovery=max(0, max(verified) - release),
@@ -86,6 +92,17 @@ def show(rows):
               round(row["allocated"] / EXCHANGES, 2),
               *(round(row[k] / 2**20, 2) for k in ("rss_start", "rss_end", "rss_peak")),
               row["workers"], round(row["elapsed_ns"] / 1e9, 3))
+    print("short_counts_whole_launch_costs mode scheduled timely queued unsent pending over100ms empty_batches",
+          "median_CPU_us/exch median_alloc_B/exch median_RSS_start_MiB median_RSS_end_MiB")
+    for mode in MODES:
+        trials = [r for r in rows if r["mode"] == mode]
+        short = [b for r in trials for b in r["batches"] if b["window_ms"] == 500]
+        print("500ms", mode, len(short) * COUNT,
+              *(sum(b[k] for b in short) for k in ("timely", "queued", "unsent", "pending", "over100")),
+              sum(not b["timely"] for b in short),
+              *(round(median(r[k] for r in trials) / divisor, 2) for k, divisor in
+                (("cpu_ns", EXCHANGES * 1000), ("allocated", EXCHANGES),
+                 ("rss_start", 2**20), ("rss_end", 2**20))))
     for label, selection in (("first", slice(1)), ("repeat", slice(1, 4)), ("long", slice(4, 5))):
         print(label, "mode sent verified sent_before verified_before blocked",
               "p99_ms(backlog dispatch response total) max_recovery_ms max_release_lag_ms")
