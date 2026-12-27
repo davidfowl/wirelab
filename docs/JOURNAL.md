@@ -7731,3 +7731,16 @@ A second stop command could also hit a closed pipe. With one command,
 the original listener passed 118/120 paired cases and the changed listener
 passed 120/120. The controlled schedule explains the upload. We still
 cannot attribute every incomplete large reply to the same cause (#339).
+
+## 619 · Can the first receive skip the idle wait?
+
+[Trying a full window on a new Linux socket](../bench/csharp/first_window/)
+cut receive calls from 241 to 163 for 80 closing GETs in a separate
+trace. Both .NET 11 builds kept 160 epoll control calls. When the
+first receive found nothing, the candidate had to return an unused
+buffer before waiting.
+
+Two stock launches missed the watcher observation. Keep that series
+and the complete repeat. In zero of six repeated rounds did both
+candidates beat both controls on CPU for closing GETs. The allocation
+samples overlap too. Keep the existing listener (#295, #296).
