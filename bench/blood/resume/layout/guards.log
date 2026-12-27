@@ -1,0 +1,10 @@
+cursor a5a1d277c2b62e90dec9c26ae9878386eded9a66e4f122b27a471025824d9dc7
+half 160 unfinished heads, a new client served 1077 ms after the first
+splits 130 splits
+trickle 32 clients, a prompt one waited at most 5 ms
+deadline ended within 11.0 s
+packed 2846619338990bc2c79a7540b6241eef9370e0fb5e8eba70609288c4f23657fb
+half 160 unfinished heads, a new client served 32 ms after the first
+splits 130 splits
+trickle 32 clients, a prompt one waited at most 15 ms
+deadline ended within 10.6 s
