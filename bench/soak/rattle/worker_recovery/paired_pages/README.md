@@ -8,7 +8,7 @@ only whether the listener process may use transparent huge pages
 and disabled eligibility with the same executables in both orders.
 Do not change the driver, global policy, runtime or shipping server.
 
-The second mixed readings in §635 grew by less than the added huge
+The reverse mixed runs in §635 exceeded their limits by less than the added huge
 pages on both builds. If those pages are necessary for such a miss,
 there should be no mixed growth miss without them. Conversely both
 partial-upload misses on the wider gate came with zero huge pages.
