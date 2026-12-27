@@ -8826,3 +8826,18 @@ The two builds passed the same reuse and handover checks. Only the
 original kept the three proof links for the first wait, EOF handling
 and head reads. Keep the current server and #296 open. Separate
 client and server cores before interpreting the timing.
+
+## 686 · Who turns off a failing canary when every client gets 200?
+
+[Watch the upstream result](../bench/rollout/canary/automatic/).
+After stopping each of the three example servers, nginx returned
+the local greeting and recorded a 502. The monitor removed the sample
+flag. All 60 selected requests among the next 6,000 stayed local.
+An independent rerun observed three fallbacks in one trial and an
+8.28 ms interval in another with a 5 ms poll. A controlled 503
+showed that an earlier forwarded request can finish
+after a later request has already been served locally.
+
+The first termination test left the switch on. The command now handles
+ordinary termination. Abrupt monitor death and a same-size wrong
+response remain outside the guarantee. This was loopback traffic.

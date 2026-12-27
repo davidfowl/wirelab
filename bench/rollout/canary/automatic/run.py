@@ -1,0 +1,138 @@
+"""Exercise the real 1% sample with a monitor independent of the client."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from hashlib import sha256
+from http.client import HTTPConnection
+import json
+from pathlib import Path
+import subprocess
+import time
+
+from .. import trial
+from .watch import watch
+
+COUNT = 2000
+WINDOW = 15
+MAX_DOWN = 5000
+
+
+def monitor(directory):
+    cause = watch(directory, window=WINDOW)
+    return cause, time.monotonic_ns()
+
+
+def persistent(client, original):
+    client.request("GET", trial.PATH)
+    response = client.getresponse()
+    if (response.version, response.status, response.read()) != (11, 200, trial.BODY):
+        raise ValueError("persistent reply")
+    if client.sock is not original:
+        raise ValueError("client reconnected")
+
+
+def account(rows, starts, stopped):
+    if not 0 < len(starts) <= MAX_DOWN or len(rows) != 2 * COUNT + len(starts):
+        raise ValueError("missing observations")
+    # The same peer starts the healthy and post-stop phases. Every other
+    # request uses a fresh connection. The driver never overlaps requests.
+    routes = []
+    for line in rows:
+        route, sample, upstream, status, size, _, _ = line.split()
+        if status != "200" or size != str(len(trial.BODY)):
+            raise ValueError("client status or size")
+        routes.append((route, sample, upstream))
+    local = ("local", "0", "-")
+    disabled = ("local", "1", "-")
+    candidate = ("candidate", "1", "200")
+    fallback = ("fallback", "1", "502")
+    first, during, last = routes[:COUNT], routes[COUNT:-COUNT], routes[-COUNT:]
+    if set(first) != {local, candidate} or set(last) != {local, disabled}:
+        raise ValueError("healthy sample or rollback")
+    if fallback not in during or not set(during) <= {local, disabled, fallback}:
+        raise ValueError("no masked upstream failure")
+    for start, row in zip(starts, during, strict=True):
+        if start >= stopped and row == fallback:
+            raise ValueError("post-stop upstream attempt")
+    at = during.index(fallback)
+    return dict(clients_200=len(rows), healthy_attempts=first.count(candidate),
+                outage_requests=len(during), fallbacks=during.count(fallback),
+                first_failed_get_start_to_off_us=(stopped - starts[at]) / 1000,
+                after_off=len(last), after_off_selected=last.count(disabled),
+                after_off_attempts=sum(r[2] != "-" for r in last))
+
+
+def exercise(nginx, app, origin):
+    with trial.edge(nginx, origin) as (port, flag, log), ThreadPoolExecutor(max_workers=1) as pool, \
+            closing(HTTPConnection(trial.HOST, port, timeout=2)) as peer:
+        future = pool.submit(monitor, flag.parent)
+        try:
+            until = time.monotonic() + 2
+            while not flag.exists() and not future.done() and time.monotonic() < until:
+                time.sleep(.001)
+            if not flag.exists():
+                raise RuntimeError("monitor did not arm")
+            peer.connect()
+            original = peer.sock
+            persistent(peer, original)
+            for _ in range(COUNT - 1):
+                trial.request(port, trial.PATH)
+            if app.poll() is not None or future.done():
+                raise RuntimeError("unexpected early stop")
+            trial.stop(app)
+            starts = []
+            while not future.done() and len(starts) < MAX_DOWN:
+                starts.append(time.monotonic_ns())
+                trial.request(port, trial.PATH)
+            cause, stopped = future.result(timeout=2)
+            if cause != "fallback" or flag.exists():
+                raise ValueError(f"expected automatic fallback stop, got {cause}")
+            persistent(peer, original)
+            for _ in range(COUNT - 1):
+                trial.request(port, trial.PATH)
+            until = time.monotonic() + 2
+            while time.monotonic() < until:
+                lines = log.read_text().splitlines()
+                if len(lines) >= 2 * COUNT + len(starts):
+                    return account(lines, starts, stopped)
+                time.sleep(.001)
+            raise RuntimeError("incomplete edge log")
+        finally:
+            if not future.done():
+                flag.unlink(missing_ok=True)
+
+
+def run(nginx, cmd):
+    origin = trial.free_port()
+    app = subprocess.Popen([*cmd, str(origin)], stdout=subprocess.DEVNULL)
+    try:
+        trial.wait_ready(app, origin)
+        trial.request(origin, "/")
+        return exercise(nginx, app, origin)
+    finally:
+        trial.stop(app)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("nginx", "csharp", "blood", "rattle", "verdict"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    files = dict(vars(args), library=args.csharp.with_name("Http11.dll"))
+    hashes = {name: sha256(path.read_bytes()).hexdigest() for name, path in files.items()}
+    if hashes["rattle"] != hashes["verdict"]:
+        raise ValueError("native Rattle verdict mismatch")
+    print(json.dumps(dict(sha256=hashes)), flush=True)
+    for name, cmd in (("csharp", ["dotnet", args.csharp]), ("blood", [args.blood]), ("rattle", [args.rattle])):
+        try:
+            result = run(args.nginx, cmd)
+        except Exception as error:
+            print(json.dumps(dict(server=name, failed=type(error).__name__)), flush=True)
+            raise
+        print(json.dumps(dict(server=name, **result)), flush=True)
+    if any(sha256(path.read_bytes()).hexdigest() != hashes[name] for name, path in files.items()):
+        raise ValueError("artifact changed")
+
+
+if __name__ == "__main__":
+    main()
