@@ -8642,3 +8642,17 @@ of eight staged starts still missed quiet recovery. Five of eight
 guarded starts missed. CPU costs changed direction, and a mapping
 size cannot identify its allocator. Keep #257 open. Isolate the
 first reservation before taking either change into the listener.
+
+## 673 · Can buffered request lines skip a second async wrapper?
+
+[Passing a pending ValueTask](../bench/csharp/buffered_head/)
+cost 128 more bytes whenever a split field read suspended.
+Passing just the stop offset restored the four stock allocation
+counts. A deliberately dropped result passed two schedules before
+suspension in the middle of Host caught it.
+
+The direct branch passed the first CPU window and cumulative cost
+through two windows. Through four, reductions of 19.27% and 37.09%
+missed stock spread. In the one flat JIT counter interval a matched
+tiering thread still recorded 25,568 ns strictly inside the client
+clock. Keep the stock server and #295 open.
