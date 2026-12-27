@@ -16,7 +16,7 @@ This page puts results that are already in the repository side by side ([#298](h
 | [Connections at once](#default-limits), default | 128 | 512 | 512 | 512 per worker | no limit | no limit | no limit | **Same** as nginx |
 | [16 clients, 8 places](#a-full-server): clients never served | 0 | 0 | 0 | 0 | 8 | 8 | not measured | **Same** as nginx, which is faster and breaks more reused connections |
 | [Slow streams](#slow-clients) hold a thread | no | yes | yes | no | no | no | no | Blood and Rattle **behind** |
-| [Proved rules](#proofs) | parts | parts | parts | none that we know | none that we know | none that we know | none that we know | **Ahead**, but no CVE is proved from the wire to the handler |
+| [Proved rules](#proofs) | parts | parts | parts | none that we know | none that we know | none that we know | none that we know | **Ahead**. [One rule](HEAD-PATHS.md) behind two CVEs is proved from the wire to the handler, in C# only |
 | [Deliberate faults caught](#deliberate-faults) | 87% in three files | by hand only | by hand only | not measured | not measured | not measured | not measured | **Open** |
 | TLS and HTTP/2 | none | none | none | yes | yes | yes | yes | **Behind.** TLS is [out of scope for now](../docs/ARCHITECTURE.md#how-does-this-compare-with-the-servers-we-study) |
 | Real traffic | none | none | none | decades | years | years | years | **Behind**, and no test replaces it |
@@ -70,6 +70,8 @@ Quiet connections, slow requests and slow readers hold no thread in Blood and Ra
 
 The framing and reuse decisions come from one proved table in all three. No server we read has that. We did not search for proofs elsewhere. [Which CVE has which property](CVE-TESTS.md), and [#7](https://github.com/davidfowl/wirelab/issues/7) for the missing link to the shipped readers.
 
+**One rule goes all the way.** [No C# handler runs](HEAD-PATHS.md) after a head with a bare CR or a bare LF, the mistake in CVE-2022-35256 and CVE-2023-30589. It covers compiled .NET IL and lists what it assumes.
+
 ### Deliberate faults
 
 [599 of 685](MUTATION.md) faults that compiled were caught in `Server.cs`, `HttpRequestBody.cs` and `Application.cs`. Every survivor has a reason, and one lacks a test. The revisions are 817c5c1 and 5884d05, so later lines were not tried. In Blood and Rattle we only remove named rules by hand.
@@ -81,7 +83,7 @@ The framing and reuse decisions come from one proved table in all three. No serv
 | The other 13 CVE records on other servers | Not planned. Those tests need our own limits, clients or proxies |
 | Slow streams in Blood and Rattle | [#291](https://github.com/davidfowl/wirelab/issues/291) |
 | Blood with more clients than places | [#270](https://github.com/davidfowl/wirelab/issues/270) |
-| A proof from the wire to the handler | [#7](https://github.com/davidfowl/wirelab/issues/7) |
+| The same proof for the other CVE records, and for Blood and Rattle | [#7](https://github.com/davidfowl/wirelab/issues/7) |
 | Sustained load | [#9](https://github.com/davidfowl/wirelab/issues/9) |
 | An idle client connection that ends | Done in the async pools. In the others it closes at its next use or when it expires, and nothing is planned |
 | TLS | Never here for now. A proxy in front ends it |
