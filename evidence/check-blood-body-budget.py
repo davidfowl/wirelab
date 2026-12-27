@@ -14,7 +14,7 @@ from tests.library.body_budget import check
 
 LISTENER, SHUTDOWN, SERVER = (f"src/blood/{name}.blood" for name in ("listener", "shutdown", "application"))
 OWN = "RequestBodyBudget.new(budget.capacity)"
-RETURN = "defer { if held { budget.release(charge) } }"
+RETURN = "defer { if held && !parted { budget.release(charge) } }"
 CHANGES = {
     "give a listener its own budget": (LISTENER,
         "    serve_forever(move listener, options, app, budget)",
@@ -26,10 +26,10 @@ CHANGES = {
         "listeners, chunks need three: status 100, expected 503"),
     "give each host its own budget": (LISTENER, "own: RequestBodyBudget.new(0), shared: .Some(budget)",
         f"own: {OWN}, shared: .None", "hosted connections, chunks need three: status 100, expected 503"),
-    "never return a charge": (SERVER, RETURN, "defer { if held && charge == 0 { budget.release(charge) } }",
+    "never return a charge": (SERVER, RETURN, "defer { if held && !parted && charge == 0 { budget.release(charge) } }",
         "listeners after completion: 0 of 4 bytes free"),
     "return a charge twice": (SERVER, RETURN,
-        "defer { if held { budget.release(charge); budget.release(charge) } }",
+        "defer { if held && !parted { budget.release(charge); budget.release(charge) } }",
         "more bytes free than the budget holds"),
     "charge a streaming body": (SERVER, "let charge = if pull { 0 } else if", "let charge = if",
         "a streaming body left 1 bytes free"),

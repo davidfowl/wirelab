@@ -59,6 +59,8 @@ impl wire.Handler for Endings {
             let _ = app.reports.try_send(.Entered)
             let _ = app.release.wait_cancel(.None)
         }
+        // More than both socket buffers hold.
+        if on(req, "/large") { res.body.resize(8388608, 120); return }
         let path = req.path.view_of()
         if path.len > 8 && std.bytes.eq(path[0..8], b"/stream/") {
             res.stream = .Some(wire.Stream { length: if on(req, "/stream/short") || on(req, "/stream/over") { .Some(4) } else { .None } })

@@ -1,0 +1,71 @@
+using System.Text;
+using Http11;
+using Simulation;
+using static Http11.ExchangeOutcome;
+
+const string Get = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+await Check("pre-head EOF", "", "", "end", "");
+await Check("partial line", "G", "ET / HT", "end", "400", Rejected);
+// Preserve the stock observation, not a normative outcome. Ignoring one
+// CRLF starts an exchange. EOF on its refill closes without writing.
+await Check("blank EOF", "\r\n", "", "end", "", TransportFailed);
+await Check("blank then GET", "\r\n", Get, "end", "200", Completed);
+await Check("split CR", "\r", "\n" + Get, "end", "200", Completed);
+await Check("split GET", Get[..4], Get[4..], "end", "200", Completed);
+await Check("pipelined EOF", Get + "G", "", "end", "200,400", Completed, Rejected);
+await Check("pipelined split", Get + "G", Get[1..], "end", "200,200", Completed, Completed);
+await Check("idle deadline", "", "", "expire", "");
+await Check("head deadline", "G", "ET", "expire", "", HeaderTimeout);
+await Check("blank deadline", "\r\n", "G", "expire", "", HeaderTimeout);
+await Check("idle cancellation", "", "", "stop", "");
+await Check("reuse cancellation", Get, "G", "stop", "200", Completed, Cancelled);
+
+static async Task Check(string name, string first, string second, string finish,
+    string statuses, params ExchangeOutcome[] outcomes)
+{
+    var clock = new ManualClock { HoldTimers = false };
+    var metrics = new ServerMetrics();
+    var options = new ServerOptions
+    {
+        TimeProvider = clock, Metrics = metrics, HeaderTimeout = TimeSpan.FromMilliseconds(10)
+    };
+    using var stream = new ScriptedStream { WriteAbandoned = () => throw new InvalidOperationException(name) };
+    using var stop = new CancellationTokenSource();
+    int calls = 0;
+    var serving = HttpServer.ServeConnectionAsync(stream, options, (request, _) =>
+    {
+        if (request.Method != "GET" || request.Path != "/") throw new InvalidDataException(name);
+        calls++;
+        return ValueTask.FromResult(new HttpResponse(200));
+    }, stop.Token);
+
+    // Advance the same deadline through two pieces of input. The wall-clock
+    // guard below catches a stuck server if a refill renewed the deadline.
+    clock.Advance(TimeSpan.FromMilliseconds(6));
+    stream.Feed(Encoding.ASCII.GetBytes(first));
+    clock.Advance(TimeSpan.FromMilliseconds(3));
+    stream.Feed(Encoding.ASCII.GetBytes(second));
+    if (!stream.Waiting || serving.IsCompleted) throw new InvalidDataException(name + " stopped early");
+    if (finish == "expire") clock.Advance(TimeSpan.FromMilliseconds(1));
+    else if (finish == "stop") stop.Cancel();
+    else stream.End();
+    try
+    {
+        await serving.WaitAsync(TimeSpan.FromSeconds(3));
+        if (finish != "end") throw new InvalidDataException(name + " missed cancellation");
+    }
+    catch (OperationCanceledException) when (finish != "end") { }
+
+    var heads = Encoding.ASCII.GetString(stream.Written).Split("\r\n\r\n");
+    if (heads[^1] != "" || heads[..^1].Any(h => !h.StartsWith("HTTP/1.1 ") ||
+        !h.Split("\r\n").Contains("Content-Length: 0"))) throw new InvalidDataException(name);
+    string actual = string.Join(",", heads[..^1].Select(h => h.Split(' ')[1]));
+    var events = Enum.GetValues<ExchangeOutcome>();
+    if (actual != statuses || calls != outcomes.Count(o => o == Completed) ||
+        events.Any(o => metrics[o] != outcomes.Count(e => e == o)))
+    {
+        string counts = string.Join(",", events.Where(o => metrics[o] > 0).Select(o => $"{o}={metrics[o]}"));
+        Console.WriteLine($"{name} status={actual} calls={calls} {counts}");
+        Environment.ExitCode = 1;
+    }
+}

@@ -54,7 +54,7 @@ def together(port, count):
 
 def graceful(checks, processes, workers, fits):
     port = free_port()
-    child = start([checks, "--outcomes", port, workers, 2000, 0, LONG, LONG, LONG, LONG], processes)
+    child = start([checks, "--outcomes", port, workers, 2000, 0, LONG, LONG, LONG, LONG, 4], processes)
     try:
         ready = child.stdout.readline().strip() == "ready"
         if ready != fits:

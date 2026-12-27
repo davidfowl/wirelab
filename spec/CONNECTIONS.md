@@ -317,18 +317,30 @@ A client can send half a request head and stop. Eight of those used to occupy al
 - **A full listener does not close it to make room.** It has begun a request, so only the deadline ends it.
 - **If every place holds an unfinished request, new clients stay in the kernel's queue.** Nobody can make room for them yet, and after a stop another process can still serve them. The [handover check](../evidence/check-listener-activation.py) lost such a client before this rule.
 
-**In Blood** the watch keeps the bytes with the connection. A worker first looks for the empty line that ends a head. If it is missing, it parses a copy, and only when a line has ended or a byte is wrong. A head that arrives in one piece is never copied. A request that ends while it waits is still [reported to the application](../src/blood/README.md).
+**In Blood** the watch keeps the bytes with the connection. A worker first looks for the empty line that ends a head. If it is missing, it parses a copy, and only when a line has ended or a byte is wrong. A head that arrives in one piece is parsed once. A request that ends while it waits is still [reported to the application](../src/blood/README.md).
 
-In Rattle a slow **body** works the same way when the server collects it for the handler. The connection keeps its head, the content so far and any unfinished chunk line. The next worker reads the head again, skips what was already decided and goes on.
+A slow **body** works the same way when the server collects it for the handler. The connection keeps its head, the content so far and any unfinished chunk line. The next worker reads the head again, skips what was already decided and goes on.
 
-- **What it reserved stays reserved.** That is its share of the [body budget](../src/rattle/README.md) and its place under an endpoint's limit. A chunked upload reserves the largest body allowed, so eight of those use up the default 128 MiB. The ninth gets a 503. Other requests go on.
+- **What it reserved stays reserved.** That is its share of the [body budget](#how-much-body-data-may-a-listener-admit) and its place under an endpoint's limit. A chunked upload reserves the largest body allowed, so eight of those use up the default 128 MiB. The ninth gets a 503. Other requests go on.
 - **`100 Continue` is sent once.**
-- **A fast upload stays with its worker.** Each 64 KiB of content earns another wait of 100 ms, or 1 ms when no other worker is free. A trickle earns nothing.
+- **A fast upload stays with its worker.** Each 64 KiB of content earns another wait of up to 100 ms, or 1 ms when no other worker is free. A trickle earns nothing.
 - **A stop leaves it the grace period.** It was admitted before the stop. When the grace period ends, a worker cancels it and returns what it reserved.
 
-Tests for [heads](../tests/library/slow_heads.py) and [bodies](../tests/library/slow_bodies.py) hold 160 unfinished requests on 8 workers and check that a new client is served. They cut requests at every position, send them byte by byte, repeat faults after a pause and check that capacity comes back. [Altered builds](../evidence/check-slow-requests.py) break fourteen of these rules, and each fails a test. The tests for heads and five altered builds also cover Blood. A [unit test](../src/rattle/src/room.rs) covers both ends of a stop.
+Tests for [heads](../tests/library/slow_heads.py) and [bodies](../tests/library/slow_bodies.py) hold 160 unfinished requests on 8 workers and check that a new client is served. They cut requests at every position, send them byte by byte, repeat faults after a pause and check that capacity comes back. [Altered builds](../evidence/check-slow-requests.py) break fourteen of these rules in Rattle and fifteen in Blood, and each fails a test. A body that came in time is served even if every worker was busy past its deadline. For a stop, Rattle has a [unit test](../src/rattle/src/room.rs) and Blood the [outcome test](../tests/library/outcomes.py).
 
-**What still holds a worker?** A handler that reads its own upload, and a client that reads its reply slowly. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit. In Blood a slow body holds one too, also when the server collects it.
+### What if the client reads slowly?
+
+A finished reply that the client does not take also leaves its worker, in Blood and in Rattle ([#291](https://github.com/davidfowl/wirelab/issues/291)). The connection waits with the rest of the reply until the kernel has room to send more. It uses the same waits as a slow body.
+
+- **One write deadline** covers the whole reply. Every wait spends it.
+- **Requests sent behind it wait too.** They stay in the read buffer, which moves with the connection.
+- **Waiting replies have a memory limit.** It equals the listener's body budget, 128 MiB by default. Past it the server ends the oldest waiting replies to make room. A single reply larger than the limit keeps its worker.
+- **A stop leaves it the grace period.** After that a worker cancels it.
+- **It is not free in Blood.** Replies up to 64 KiB cost [4% to 8% more CPU](../bench/scale/README.md#where-are-we-behind) than before, about half a microsecond on a small one.
+
+[Tests](../tests/library/slow_replies.py) stall 20 replies on 8 workers, read in small sips, disconnect halfway and go past the memory limit. The [outcome tests](../tests/library/outcomes.py) cover the deadline and both ends of a stop. [Altered builds](../evidence/check-slow-requests.py) break six of these rules in Rattle and seven in Blood, and each fails a test.
+
+**What still holds a worker?** A handler that reads its own upload or writes its own reply as a stream. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit.
 
 ### Why did one waiter displace 30 peers?
 

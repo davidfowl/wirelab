@@ -1,0 +1,350 @@
+{
+  "ready": {
+    "bytes": 1122264,
+    "nodes": 11322,
+    "groups": {
+      "accept": {
+        "Count": 2048,
+        "Bytes": 401408
+      },
+      "arrays8216": {
+        "Count": 1,
+        "Bytes": 8216
+      },
+      "cancellation": {
+        "Count": 2,
+        "Bytes": 96
+      },
+      "continuations": {
+        "Count": 1031,
+        "Bytes": 131472
+      },
+      "other": {
+        "Count": 5149,
+        "Bytes": 356800
+      },
+      "otherAsync": {
+        "Count": 2054,
+        "Bytes": 147888
+      },
+      "otherInBucket": {
+        "Count": 1,
+        "Bytes": 1560
+      },
+      "slots": {
+        "Count": 1024,
+        "Bytes": 73728
+      },
+      "sockets": {
+        "Count": 9,
+        "Bytes": 760
+      },
+      "transport": {
+        "Count": 3,
+        "Bytes": 336
+      }
+    },
+    "continuations": {
+      "40": 5,
+      "80": 1,
+      "120": 1,
+      "128": 1024
+    }
+  },
+  "cold": {
+    "bytes": 3069564,
+    "nodes": 31398,
+    "groups": {
+      "accept": {
+        "Count": 50,
+        "Bytes": 9800
+      },
+      "arrays8216": {
+        "Count": 1,
+        "Bytes": 8216
+      },
+      "cancellation": {
+        "Count": 7002,
+        "Bytes": 496096
+      },
+      "continuations": {
+        "Count": 6032,
+        "Bytes": 1051512
+      },
+      "other": {
+        "Count": 6222,
+        "Bytes": 311668
+      },
+      "otherAsync": {
+        "Count": 2054,
+        "Bytes": 147888
+      },
+      "otherInBucket": {
+        "Count": 1,
+        "Bytes": 1560
+      },
+      "slots": {
+        "Count": 1024,
+        "Bytes": 73728
+      },
+      "sockets": {
+        "Count": 5009,
+        "Bytes": 400760
+      },
+      "transport": {
+        "Count": 3003,
+        "Bytes": 336336
+      },
+      "wire": {
+        "Count": 1000,
+        "Bytes": 232000
+      }
+    },
+    "continuations": {
+      "40": 6,
+      "80": 1,
+      "96": 1000,
+      "104": 1000,
+      "112": 1000,
+      "120": 1,
+      "128": 1024,
+      "160": 1000,
+      "448": 1000
+    }
+  },
+  "both": {
+    "bytes": 3236783,
+    "nodes": 31918,
+    "groups": {
+      "accept": {
+        "Count": 50,
+        "Bytes": 9800
+      },
+      "arrays8216": {
+        "Count": 17,
+        "Bytes": 139672
+      },
+      "cancellation": {
+        "Count": 7002,
+        "Bytes": 496096
+      },
+      "continuations": {
+        "Count": 6041,
+        "Bytes": 1051872
+      },
+      "other": {
+        "Count": 6715,
+        "Bytes": 347007
+      },
+      "otherAsync": {
+        "Count": 2054,
+        "Bytes": 147888
+      },
+      "otherInBucket": {
+        "Count": 1,
+        "Bytes": 1560
+      },
+      "slots": {
+        "Count": 1024,
+        "Bytes": 73728
+      },
+      "sockets": {
+        "Count": 5014,
+        "Bytes": 401160
+      },
+      "transport": {
+        "Count": 3000,
+        "Bytes": 336000
+      },
+      "wire": {
+        "Count": 1000,
+        "Bytes": 232000
+      }
+    },
+    "continuations": {
+      "40": 15,
+      "80": 1,
+      "96": 1000,
+      "104": 1000,
+      "112": 1000,
+      "120": 1,
+      "128": 1024,
+      "160": 1000,
+      "448": 1000
+    }
+  },
+  "closed": {
+    "bytes": 1750493,
+    "nodes": 19856,
+    "groups": {
+      "accept": {
+        "Count": 2048,
+        "Bytes": 401408
+      },
+      "arrays8216": {
+        "Count": 13,
+        "Bytes": 106808
+      },
+      "cancellation": {
+        "Count": 2,
+        "Bytes": 96
+      },
+      "continuations": {
+        "Count": 1037,
+        "Bytes": 131712
+      },
+      "other": {
+        "Count": 8660,
+        "Bytes": 485797
+      },
+      "otherAsync": {
+        "Count": 2054,
+        "Bytes": 147888
+      },
+      "otherInBucket": {
+        "Count": 1,
+        "Bytes": 1560
+      },
+      "slots": {
+        "Count": 1024,
+        "Bytes": 73728
+      },
+      "sockets": {
+        "Count": 5014,
+        "Bytes": 401160
+      },
+      "transport": {
+        "Count": 3,
+        "Bytes": 336
+      }
+    },
+    "continuations": {
+      "40": 11,
+      "80": 1,
+      "120": 1,
+      "128": 1024
+    }
+  },
+  "stock": {
+    "bytes": 19513115,
+    "nodes": 33728,
+    "groups": {
+      "accept": {
+        "Count": 50,
+        "Bytes": 9800
+      },
+      "arrays8216": {
+        "Count": 2000,
+        "Bytes": 16432000
+      },
+      "cancellation": {
+        "Count": 7002,
+        "Bytes": 496096
+      },
+      "continuations": {
+        "Count": 6032,
+        "Bytes": 1051512
+      },
+      "other": {
+        "Count": 6551,
+        "Bytes": 331371
+      },
+      "otherAsync": {
+        "Count": 2054,
+        "Bytes": 147888
+      },
+      "otherInBucket": {
+        "Count": 1,
+        "Bytes": 1560
+      },
+      "slots": {
+        "Count": 1024,
+        "Bytes": 73728
+      },
+      "sockets": {
+        "Count": 5014,
+        "Bytes": 401160
+      },
+      "transport": {
+        "Count": 3000,
+        "Bytes": 336000
+      },
+      "wire": {
+        "Count": 1000,
+        "Bytes": 232000
+      }
+    },
+    "continuations": {
+      "40": 6,
+      "80": 1,
+      "96": 1000,
+      "104": 1000,
+      "112": 1000,
+      "120": 1,
+      "128": 1024,
+      "160": 1000,
+      "448": 1000
+    }
+  },
+  "wait": {
+    "bytes": 19525819,
+    "nodes": 33952,
+    "groups": {
+      "accept": {
+        "Count": 50,
+        "Bytes": 9800
+      },
+      "arrays8216": {
+        "Count": 2000,
+        "Bytes": 16432000
+      },
+      "cancellation": {
+        "Count": 7002,
+        "Bytes": 496096
+      },
+      "continuations": {
+        "Count": 6041,
+        "Bytes": 1051872
+      },
+      "other": {
+        "Count": 6766,
+        "Bytes": 343715
+      },
+      "otherAsync": {
+        "Count": 2054,
+        "Bytes": 147888
+      },
+      "otherInBucket": {
+        "Count": 1,
+        "Bytes": 1560
+      },
+      "slots": {
+        "Count": 1024,
+        "Bytes": 73728
+      },
+      "sockets": {
+        "Count": 5014,
+        "Bytes": 401160
+      },
+      "transport": {
+        "Count": 3000,
+        "Bytes": 336000
+      },
+      "wire": {
+        "Count": 1000,
+        "Bytes": 232000
+      }
+    },
+    "continuations": {
+      "40": 15,
+      "80": 1,
+      "96": 1000,
+      "104": 1000,
+      "112": 1000,
+      "120": 1,
+      "128": 1024,
+      "160": 1000,
+      "448": 1000
+    }
+  }
+}

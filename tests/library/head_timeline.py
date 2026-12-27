@@ -166,7 +166,8 @@ def verify_idle(server, budget):
     # A short budget goes directly to the epoll set. A silent peer with a
     # longer budget spends one receive timeout first (#131, #270).
     names = [e.name for e in server]
-    probe = ["armed", "EAGAIN"] if budget > PROBE else []
+    # So does any peer when no other worker is free.
+    probe = ["armed", "EAGAIN"] if budget > PROBE and names[1:2] != ["parted"] else []
     check(names == ["accepted", *probe, "parted", "FIN"], f"idle close got {names}")
     check(all(a.us <= b.us for a, b in zip(server, server[1:])), "idle clock order changed")
     if probe:
@@ -223,6 +224,14 @@ def verify(case, server, client, buffered=False):
         # The server collects this body itself. After a short wait the
         # connection gives its worker back, and the deadline finds another (#291).
         expected[case] = ["read", "armed", "EAGAIN", "parted", "parted", "BodyTimeout"]
+    # Without another free worker, a worker does not wait for a first byte.
+    # The connection comes back when the byte does (#270). Both orders are
+    # right, and the machine's load decides which one we see.
+    early = [i for i in range(1, len(names) - 1)
+             if names[i] == "parted" and names[i-1] in ("accepted", "Completed") and names[i+1] == "armed"]
+    resumed = {id(server[i+1]) for i in early}
+    server = [e for i, e in enumerate(server) if i not in early]
+    names = [e.name for e in server]
     if case == "probe elapsed" and names.count("parted") == 2:
         # strace counts reads per thread. A second worker took over and got
         # its own second read injected, before the client's end.
@@ -237,7 +246,8 @@ def verify(case, server, client, buffered=False):
     # after an interruption or when another worker continues the wait.
     for before, after in zip(server, server[1:]):
         if before.name in ("accepted", "Completed"):
-            check(after.value == PROBE * 1000, "wrong first-byte probe timeout")
+            check(after.value == PROBE * 1000 or id(after) in resumed and 0 < after.value < PROBE * 1000,
+                  "wrong first-byte probe timeout")
         elif before.name in ("EINTR", "parted") and not parts:
             check(0 < after.value <= PROBE * 1000, "wrong repeated probe timeout")
     limit = BUDGET * 1000
@@ -269,8 +279,11 @@ def verify(case, server, client, buffered=False):
 
 
 def check_probe_controls(case, server, client):
-    again = next(i for i, event in enumerate(server) if event.name in ("EINTR", "parted")) + 1
-    for index, reason in ((1, "wrong first-byte probe timeout"), (again, "wrong repeated probe timeout")):
+    done = [event.name for event in server].index("Completed")
+    again = next(i for i, event in enumerate(server) if event.name == "EINTR" or
+                 event.name == "parted" and i > done + 1) + 1
+    first = next(i for i, event in enumerate(server) if event.name == "armed")
+    for index, reason in ((first, "wrong first-byte probe timeout"), (again, "wrong repeated probe timeout")):
         changed = server.copy()
         changed[index] = Event(server[index].us, server[index].name, BUDGET * 1000)
         try:

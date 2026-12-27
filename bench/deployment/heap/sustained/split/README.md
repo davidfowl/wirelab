@@ -62,15 +62,16 @@ median of eight starts. Percentiles from separate intervals do not add.
 ## Same watcher, three readers
 
 **The savings on warmed connections came from returning the buffers.**
-Waiting for readiness alone left 2,001 live 8 KiB byte arrays. Returning
-the buffers left 18. Both the paused and last-reply readings for the
+[Counting individual objects](live/) found 2,000 byte arrays of shallow
+size 8,216 with readiness alone and 17 after returning the buffers.
+Both the paused and last-reply readings for the
 shipping JIT were lower than all three other entries in every round.
 
-| Reader | Live heap MiB | 8 KiB arrays | Paused MiB | Wake p99 ms | Last reply MiB | Active GET/s | CPU µs/GET | Active p99 ms |
+| Reader | Live heap MiB | 8,216-byte objects | Paused MiB | Wake p99 ms | Last reply MiB | Active GET/s | CPU µs/GET | Active p99 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Stock | 18.61 | 2,001 | 57.12 | 37.54 | 69.44 | 30,825 | 69.26 | 54.29 |
-| Wait | 18.62 | 2,001 | 57.27 | 61.47 | 68.81 | 42,882 | 50.71 | 47.23 |
-| Both | 3.09 | 18 | 38.70 | 86.95 | 49.96 | 26,766 | 83.79 | 71.57 |
+| Stock | 18.61 | 2,000 | 57.12 | 37.54 | 69.44 | 30,825 | 69.26 | 54.29 |
+| Wait | 18.62 | 2,000 | 57.27 | 61.47 | 68.81 | 42,882 | 50.71 | 47.23 |
+| Both | 3.09 | 17 | 38.70 | 86.95 | 49.96 | 26,766 | 83.79 | 71.57 |
 | Repeat | — | — | 58.41 | 54.49 | 69.28 | 37,338 | 58.54 | 54.04 |
 
 Each timing and PSS cell is a median of four starts. Across 320,000
@@ -104,8 +105,10 @@ The [wake runs](wake.jsonl) use 16 concurrent warmers and one measured
 wave after at least two seconds of quiet. The active runs use serial
 warmup and 20 waves. The [GC samples](profiles.json) use a fresh process
 per distinct build and a forced collection after 20 waves. Each must
-show 1,000 live Wire and WatchedStream instances. The 8 KiB array count
-includes any byte array of that size regardless of its owner. See the
+show 1,000 live Wire and WatchedStream instances. The original
+grouped counts in profiles.json were 2,001 and 18. Each included one
+1,560-byte object. The table uses the corrected [node counts](live.json)
+regardless of ownership. Live heap totals are unchanged. See the
 [lease check](../audit.py) for connection ownership. No diagnostics ran
 on the timed processes.
 
@@ -117,6 +120,7 @@ Replay from the repository root.
 source env.sh
 pkg=bench.deployment.heap
 python -B -m "$pkg.sustained.split.report"
+python -B -m "$pkg.sustained.split.live.report"
 python -B -m unittest "$pkg.sustained.split.test_split" "$pkg.test_heap" bench.deployment.test_deployment bench.scale.active.test_active
 ```
 
