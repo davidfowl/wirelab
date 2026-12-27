@@ -6581,3 +6581,18 @@ slots. The chunked turnover median fell from 3,766 to 2,232 KiB
 after the bursts, but server CPU per reply rose. Keep the patch
 experimental and [#257](https://github.com/davidfowl/wirelab/issues/257)
 open.
+
+## 544 · Which CPU comparison is close?
+
+In the [paired replay](../bench/scale/targets/) of 940 existing
+measurements, all three servers tied four-worker nginx for CPU per
+64 KiB reply after the longer warmup. One nginx process cost less
+than any of the three. With 100 connections open the same warmed
+servers all used less CPU than four-worker nginx. For C# that result
+reversed with a short warmup.
+
+In the earlier 64 KiB comparison, Blood used less CPU than four-worker
+nginx in nine of ten rounds. Its paired median advantage was only
+6.28%. Keep the scale study’s 10% tie range. Lean checked all 90
+classifications. The CPU targets for [C#](https://github.com/davidfowl/wirelab/issues/295)
+and [Blood](https://github.com/davidfowl/wirelab/issues/297) remain open.
