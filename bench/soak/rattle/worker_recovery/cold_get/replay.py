@@ -118,6 +118,11 @@ def replay(path):
         point["size_error"] = point["residual"] - old["residual"]
         point["fault_error"] = (point["resident"] - old["resident"]
                                 - 4 * (point["first"] + point["prior"] + point["idle"]))
+    for _, cuts in trials:
+        cumulative = 0
+        for point in cuts[1:]:
+            cumulative += point["fault_error"]
+            point["from_start"] = cumulative
     return trials
 
 
@@ -126,6 +131,6 @@ if __name__ == "__main__":
     parser.add_argument("path", type=Path, nargs="?", default=HERE / "first.jsonl")
     for summary, cuts in replay(parser.parse_args().path):
         print(summary)
-        print(*cuts[0], "outside size_error fault_error")
+        print(*cuts[0], "outside size_error fault_error from_start")
         for cut in cuts:
             print(*cut.values())
