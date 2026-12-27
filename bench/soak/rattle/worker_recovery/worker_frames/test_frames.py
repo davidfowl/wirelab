@@ -2,8 +2,9 @@
 from copy import deepcopy
 import subprocess
 from unittest import TestCase
+from unittest.mock import patch
 
-from . import controls, frames, replay
+from . import controls, frames, replay, interrupted
 from .capture import HERE, pins
 
 
@@ -28,6 +29,13 @@ class Frames(TestCase):
                            input=changed, capture_output=True, timeout=90)
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("error:", p.stdout)
+
+    def test_same_credit_strict(self):
+        # Tight pass, safe pass, exactly one KiB over after the subtraction.
+        cmd = ["lean", "-DwarningAsError=true", "--run", HERE / "Headroom.lean",
+               "2800,3080", "2800,3072", "2804,3083"]
+        self.assertEqual(subprocess.check_output(cmd, text=True, timeout=90).splitlines(),
+                         ["true", "false", "true"])
 
     def test_prologue_scope(self):
         listing = "\n\n".join(f"0 <{name}>:\n  sub $0x80,%rsp" for name in frames.NAMES)
@@ -89,3 +97,29 @@ class Evidence(TestCase):
         self.assertEqual(len(bad), len(pattern))
         self.assertNotEqual(bad[controls.BLOCK], pattern[controls.BLOCK])
         self.check()
+
+
+class Interrupted(TestCase):
+    def test_preserves_failure(self):
+        interrupted.check()
+
+    def test_missing_flag(self):
+        records = interrupted.paired.records
+
+        def damaged(file):
+            values = records(file)
+            return values[:-1] if file.name == "inherit.jsonl" else values
+        with patch.object(interrupted.paired, "records", damaged), self.assertRaisesRegex(
+                ValueError, "interrupted cut"):
+            interrupted.check()
+
+    def test_omitted_miss(self):
+        load = interrupted.paired.load
+
+        def altered(path):
+            data = load(path)
+            data[0][0]["misses"] = 0
+            return data
+        with patch.object(interrupted.paired, "load", altered), self.assertRaisesRegex(
+                ValueError, "missing driver miss"):
+            interrupted.check()

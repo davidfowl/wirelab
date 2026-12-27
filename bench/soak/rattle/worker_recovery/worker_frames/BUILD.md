@@ -71,3 +71,26 @@ lean -DwarningAsError=true "$w/keep_one/Guard.lean"
 TLC_JAR=../scratch/tla2tools.jar python -B -m "$m.idle_return.model.check"
 TLC_JAR=../scratch/tla2tools.jar python -B -m "$m.fixed_phases.model"
 ```
+
+## Sequence and interrupted observation
+
+All timed source came from 856feba1. The first forward run failed
+the [last poll frame check](../worker_spans/capture.py) on the
+first shared sample. [The archived attempt](interrupted/) retains
+the first three staged readings, both start flags, the additional
+quiet flag, the empty order file, status 1 and the terminal
+exception. No shared memory reading was validated for this start.
+The stage side did fail growth (2,716 → 2,760 → 4,840 KiB).
+[Replay](interrupted.py) requires the old two-arm check to reject
+this attempt and retains that miss with the original thresholds.
+
+Codex `root` ran the reverse from a separate archive after that
+attempt. We repeated just the complete forward command under the
+same lock into a new directory, preserving the failure. No retry
+loop or observer change. The complete records therefore run in
+reverse then forward chronological order. `first` always names
+the forward ordering. The ordinary replay command reads both
+complete orders and requires the archived partial rejection
+independently. For a clean reproduction the shell commands above
+write each complete order to one results folder. This does not
+require or predict another observer failure.

@@ -1,6 +1,7 @@
 """Compare stack usage on new and returning workers, preserving all cold verdicts."""
 import argparse
 from pathlib import Path
+import subprocess
 from unittest.mock import patch
 
 from ..fixed_phases import replay as phases
@@ -8,7 +9,7 @@ from ..guarded_residency import replay as bands
 from ..report import require
 from ..stage_pages import replay as stages
 from ..worker_spans import replay as spans
-from . import controls
+from . import controls, interrupted
 from .capture import ARMS, HERE, pins
 
 
@@ -36,6 +37,7 @@ def classify(samples):
 
 
 def activity(folder):
+    gaps = []
     for name in ("first", "review"):
         reverse = name == "review"
         for schedule in ("joint", "split"):
@@ -48,14 +50,28 @@ def activity(folder):
                     require([s["build"] for s in samples] == [arm]*3, "activity order")
                     cuts = [next(masks) for _ in samples]
                     result = classify(cuts)
+                    if arm == "shared":
+                        first = samples[0]["quiet_kib"]
+                        for row in samples[1:]:
+                            gaps.append((first, row["quiet_kib"]))
                     total = sum(s["served"] for s in samples)
                     rate = total * 1e9 / sum(s["active_ns"] for s in samples)
                     print("activity", name, schedule, mode, arm, *result,
                           "active replies/s", round(rate, 2))
             require(next(masks, None) is None, "extra worker cuts")
 
+    args = [f"{first},{later}" for first, later in gaps]
+    command = ["lean", "-DwarningAsError=true", "--run", HERE / "Headroom.lean", *args]
+    lines = subprocess.check_output(command, text=True, timeout=90).splitlines()
+    adjusted = [10 * later + 24 > 11 * first for first, later in gaps]
+    require(len(gaps) == 16 and lines == [str(fail).lower() for fail in adjusted], "constant overhead")
+    print("shared cuts newly failing if both readings were 24 KiB lower",
+          [pair for pair, fails in zip(gaps, adjusted, strict=True)
+           if fails and 10 * pair[1] <= 11 * pair[0]])
+
 
 def verify(path, checks):
+    interrupted.check()
     controls.check(checks)
     with patch.object(stages, "ARMS", ARMS), patch.object(stages, "pins", pins):
         status = phases.verify(path)
