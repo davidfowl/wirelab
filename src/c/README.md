@@ -38,6 +38,24 @@ companion modules from its script directory.
 
 ### Current evidence
 
+[86a6d807](https://github.com/davidfowl/wirelab/commit/86a6d807), with
+main through [83ef9cd4](https://github.com/davidfowl/wirelab/commit/83ef9cd4),
+passed the complete C run on Linux x86-64. This includes the staged
+short-stream shutdown, standalone consumer, Early Hints, alternating
+duplex and stored-reply replacement changes.
+
+| Check | Result |
+| --- | --- |
+| `src/c/preflight.sh` and `src/c/prove.sh` | Three CBMC harnesses passed. Eva reported zero alarms under the stated reader assumptions. |
+| `src/c/check.sh` | Release, ASan, UBSan and TSan passed. Each included 27 duplex observations, 16 replies through three replacements, and 130 requests for 11 public records. |
+| `src/c/suite.sh` | 374 server schedules, 48 request body and 3,486 handoff schedules passed. |
+| `python3 evidence/check-c17.py` and the socket controls in `check.sh` | 21 direct and ten socket changes with four overlaps. All 27 distinct changes were detected. |
+
+The complete native repository gate, remaining altered builds, independent
+reproduction and measurements including native Rattle are still open.
+
+### Earlier runs and what changed
+
 At [7516801a](https://github.com/davidfowl/wirelab/commit/7516801a),
 the updated listener passed the following checks on Linux x86-64.
 
@@ -108,9 +126,6 @@ chunk or dispatch of the next request. The direct test passed in all
 four builds. Three repeats of all 11 stream schedules per build passed.
 A new [control](../../evidence/MUTATION.md#c17-short-stream) checks the
 shutdown decision independently of loopback timing.
-
-The shared native gate, outstanding altered builds, independent reproduction
-and a full scale comparison including native Rattle remain open.
 
 ## Before reading an implementation
 
