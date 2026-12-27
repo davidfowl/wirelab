@@ -71,4 +71,46 @@ theorem overlappingReturns :
 #print axioms afterReturn
 #print axioms indistinguishable
 #print axioms overlappingReturns
+
+-- The parent can wait for the upload writers before signaling the
+-- helper. That wait stays visible even if the GET itself is fast.
+theorem parentClock (c : Client) (s : Server) (h : joined c s)
+    (trigger release received : Nat)
+    (hr : trigger ≤ release) (hs : release ≤ received) (hc : received ≤ c.scheduled) :
+    (release - trigger) + (received - release) + (c.scheduled - received) +
+      (c.entered - c.scheduled) + elapsed c = c.complete - trigger ∧
+    elapsed c ≤ c.complete - trigger := by
+  unfold joined at h
+  unfold elapsed
+  omega
+
+-- Intersection with a burst of six uploads does not imply the GET
+-- encountered all six. One example works for arbitrarily late last starts.
+theorem earlyCompletion (delay : Nat) :
+    let firstStart := 1
+    let lastStart := delay + 5
+    let firstFinish := lastStart + 1
+    let enter := 2
+    let finish := 4
+    max enter firstStart < min finish firstFinish ∧ finish < lastStart := by
+  simp only
+  omega
+
+#print axioms parentClock
+#print axioms earlyCompletion
+
+-- Instantiate once per joined GET and each of the six pause records.
+-- Paused means the client has withheld the final payload byte. The
+-- server may still be reading earlier bytes when the GET is written.
+theorem heldThrough (c : Client) (s : Server) (h : joined c s)
+    (paused release received resumed : Nat)
+    (hp : paused ≤ release) (hr : release ≤ received)
+    (hc : received ≤ c.scheduled) (hf : c.complete ≤ resumed) :
+    paused ≤ c.entered ∧ paused ≤ s.dispatch ∧ s.sending ≤ resumed ∧
+    c.complete ≤ resumed ∧ elapsed c ≤ resumed - paused := by
+  unfold joined at h
+  unfold elapsed
+  omega
+
+#print axioms heldThrough
 end Timeline

@@ -6167,3 +6167,54 @@ Lean shows how identical client observations can hide arbitrarily
 different times to dispatch. We need both clocks and a separate driver
 for steady traffic. The guard still missed the quiet growth limit in
 12 of 16 starts. Keep the original thresholds and leave #257 open.
+
+## 520 · What does “during six uploads” mean?
+
+In the [separate driver experiment](../bench/soak/rattle/worker_recovery/progress/#do-gets-run-under-the-same-load-in-separate-processes)
+2,840 of 2,880 GETs overlapped an upload. Zero started with all six
+checksums outstanding. Even queuing the signal behind the six writers
+only got us to 791.
+
+The third schedule saved each final payload byte until all 20 GETs
+in the wave were verified. All 2,880 finished inside the six pauses.
+Lean relates that client interval to server dispatch and send entry.
+It cannot tell us how many workers were processing uploads.
+
+Holding back a byte makes a repeatable progress test. Keep the free
+running traffic for performance comparisons. The guard cut median
+final quiet RSS from 36,082 to 2,338 KiB in this control and failed
+the original growth check in all eight starts. No server change.
+
+## 521 · What has passed on the way to release?
+
+The [dashboard](https://github.com/davidfowl/wirelab/tree/soak-history)
+now pairs each criterion with a result and the remaining work on a
+candidate. Blood and Rattle each served 320 connections on eight
+workers in the [socket test](../tests/library/quiet_connections.py).
+The default limit is 512. These numbers answer different questions.
+
+Replaying [the December 27 soak](https://github.com/davidfowl/wirelab/actions/runs/52050410983/attempts/1)
+showed 4,026,373 checked replies for C# and 2,593,956 for Blood. The
+[reporting check](../bench/soak/dashboard/test_record.py) caught a
+removed criterion and a dropped failure. Changing 374 schedules to
+375 passed. Reviewers still need to check the figures against the linked
+runs. No release decision changed.
+
+## 522 · The load generator has to prove its part too
+
+We ran the [same progress test](../bench/soak/held/) on three
+unmodified public libraries. The upload writer keeps one byte back on
+each of six connections. A separate process checks twenty small GETs
+before the writer releases those bytes. Lean checked the resulting
+19,440 interval containments and rejected a one-nanosecond early resume.
+
+All three served every GET in the required window. Native Rattle used
+the least median active server CPU per counted reply in both framings.
+Blood had the smallest final quiet footprint. The test includes large
+body checksums, startup effects and client pauses. It measures one
+schedule with spare capacity.
+
+We skipped forced collection for all three. Quiet RSS grew over 10% in
+16 of 18 starts. The C# thread count also exceeded the allowance in two
+chunked starts. Keep these local limits and distinguish startup growth
+from long-term retention in follow-up work.
