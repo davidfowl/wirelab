@@ -98,7 +98,7 @@ def host(root, arm, probe):
                 yield proc, None
 
 
-def measure(root, arm, lanes, probe):
+def measure(root, arm, lanes, probe, *, pacing=None):
     with host(root, arm, probe) as (proc, config):
         ids = identity(proc.pid)
         if len(ids) != (5 if arm == "nginx" else 1):
@@ -108,14 +108,20 @@ def measure(root, arm, lanes, probe):
         idle = pss(ids)
         store(PORT, bytes(range(3)))
         cmd = ["env", f"WIRELAB_SENDERS={lanes}", root / "client", str(PORT), str(PEERS), str(WAVES), "4"]
+        if pacing:
+            cmd = pacing.command(cmd)
         with run.child(cmd) as client:
             if run.line(client) != "ready":
                 raise ValueError("warmup")
+            if pacing:
+                pacing.check_affinity(ids, client.pid, root / "client")
             warm = pss(ids)
             before = connected(ids)
             if probe:
                 first = run.counters(proc, "sample")
             driver = process_clock(client.pid)
+            if pacing:
+                shared = pacing.throttling()
             driver_start = driver()
             start = sum(c() for c in clocks)
             client.stdin.write("go\n")
@@ -125,6 +131,10 @@ def measure(root, arm, lanes, probe):
             cpu = sum(c() for c in clocks) - start
             client_cpu = driver() - driver_start
             end = pss(ids)
+            if pacing:
+                delta = pacing.throttling()
+                delta.subtract(shared)
+                pacing.check_affinity(ids, client.pid, root / "client")
             after = connected(ids)
             result = {}
             if probe:
@@ -142,6 +152,8 @@ def measure(root, arm, lanes, probe):
                 if any(a[2] > b[0] for a, b in zip(wave, wave[lanes:])):
                     raise ValueError("overlapping requests in a lane")
             summary = active.summarize(trace, PEERS, WAVES)
+            if pacing:
+                summary.update(pacing.summarize(trace, PEERS, WAVES, delta))
             return dict(binary=binary, processes=len(ids), warm_peers=before, end_peers=after,
                         idle=idle, warm=warm, end=end, cpu_ns=cpu, client_cpu_ns=client_cpu, **summary, **result)
 
