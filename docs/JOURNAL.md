@@ -7152,3 +7152,16 @@ handoffs. In a separate comparison we saved most of the allocated
 bytes simply by asking for less space on reads. Other clients sometimes
 waited longer. Keep the existing listener while we measure that cost
 on the newer worker schedule (#291).
+
+## 579 · Which clock did we measure?
+
+[What we’ve learned about HTTP/1.1](reports/2026-12-27/) follows
+two late observations through the server and client. In one, the
+client had already seen the socket close before the 400 ms delay
+began. In the other, the timer itself ran late. The same distinction
+between an event and its measurement matters when we compare
+admission, keep-alive, CPU and memory recovery across the three servers.
+
+The [report](https://github.com/davidfowl/wirelab/issues/334) points
+to evidence at 2391602a. The [release criteria](READINESS.md) remain
+the place to check current status.
