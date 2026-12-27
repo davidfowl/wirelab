@@ -25,10 +25,7 @@ def order(smoke=False):
                 yield pos, reader, "aot" if arm == "stock" else "jit", count, trial
 
 
-def sample(folder, point):
-    _, reader, mode, count, _ = point
-    os.sched_setaffinity(0, run.READERS[reader])
-    counters = []
+def observe(counters):
     response = run.response
 
     def read(peer):
@@ -42,8 +39,15 @@ def sample(folder, point):
         counters.extend((end_cpu - cpu, end_wait - wait, monotonic_ns() - before))
         return stamp
 
+    return patch.object(run, "response", read)
+
+
+def sample(folder, point):
+    _, reader, mode, count, _ = point
+    os.sched_setaffinity(0, run.READERS[reader])
+    counters = []
     command = ["taskset", "-c", "0,1", folder / mode / "Cold", "direct", str(count)]
-    with patch.object(run, "response", read):
+    with observe(counters):
         client = process_time_ns()
         start = monotonic_ns()
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
@@ -61,7 +65,7 @@ def sample(folder, point):
     return dict(point=point, reader=counters, client=client, **report)
 
 
-def capture(folder, smoke):
+def capture(folder, smoke, *, schedule=order, measure=sample, timeout=60):
     affinity = os.sched_getaffinity(0)
     if not set(run.SERVER + run.READERS["separate"]) <= affinity:
         raise ValueError("need CPUs 0 to 3")
@@ -78,11 +82,11 @@ def capture(folder, smoke):
     hashes = identity()
     previous = signal.signal(signal.SIGALRM, run.timeout)
     try:
-        for point in order(smoke):
-            if not point[-1]:
+        for point in schedule(smoke):
+            if len(point) == 3 or not point[-1]:
                 print(point, file=sys.stderr, flush=True)
-            signal.alarm(60)
-            row = sample(folder, point)
+            signal.alarm(timeout)
+            row = measure(folder, point)
             signal.alarm(0)
             if hashes != identity():
                 raise ValueError("changed apphost")

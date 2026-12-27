@@ -7,7 +7,7 @@ import sys
 from ..watch.build import COLD, ROOT, instrument
 
 
-def build(folder):
+def prepare(folder):
     folder.mkdir()
     host = folder / COLD.relative_to(ROOT)
     for path in (ROOT / "src/csharp", COLD):
@@ -38,12 +38,20 @@ record Report(Window? prep, Window target, long cpu, long allocated, long rss, l
 [JsonSerializable(typeof(Report))]
 partial class Archive : JsonSerializerContext;
 """)
+    return host
+
+
+def publish(folder, host):
     for mode in ("jit", "aot"):
         flags = (["--self-contained", "-p:PublishAot=true", "-p:CppCompilerAndLinker=g++"]
                  if mode == "aot" else ["--no-self-contained"])
         subprocess.run(["dotnet", "publish", "-c", "Release", "--disable-build-servers",
                         "-r", "linux-x64", "--artifacts-path", folder / "artifacts" / mode,
                         "-o", folder / mode, *flags], cwd=host, check=True)
+
+
+def build(folder):
+    publish(folder, prepare(folder))
 
 
 if __name__ == "__main__":

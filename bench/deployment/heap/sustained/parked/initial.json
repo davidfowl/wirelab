@@ -1,0 +1,195 @@
+{
+  "stock": {
+    "bytes": 3154025,
+    "nodes": 31682,
+    "groups": {
+      "accept": {
+        "Count": 50,
+        "Bytes": 9800
+      },
+      "arrays8216": {
+        "Count": 9,
+        "Bytes": 73944
+      },
+      "cancellation": {
+        "Count": 7002,
+        "Bytes": 496096
+      },
+      "continuations": {
+        "Count": 6032,
+        "Bytes": 1051512
+      },
+      "other": {
+        "Count": 6496,
+        "Bytes": 330337
+      },
+      "otherAsync": {
+        "Count": 2054,
+        "Bytes": 147888
+      },
+      "otherInBucket": {
+        "Count": 1,
+        "Bytes": 1560
+      },
+      "slots": {
+        "Count": 1024,
+        "Bytes": 73728
+      },
+      "sockets": {
+        "Count": 5014,
+        "Bytes": 401160
+      },
+      "transport": {
+        "Count": 3000,
+        "Bytes": 336000
+      },
+      "wire": {
+        "Count": 1000,
+        "Bytes": 232000
+      }
+    },
+    "continuations": {
+      "40": 6,
+      "80": 1,
+      "96": 1000,
+      "104": 1000,
+      "112": 1000,
+      "120": 1,
+      "128": 1024,
+      "160": 1000,
+      "448": 1000
+    },
+    "checked": 20000,
+    "library": "f6c6472b599737a4a2c2f01d61d3d150d6f6035ab000b4e23c9977177dc3535e",
+    "app": "5e2195041662be121d3f4a41c3cb585794d1bc9bfcdec605acb361efb3cfe044",
+    "client": "7855825b56fcc5e909555862a2d9dcb64445ac7d7872b9b89dda3f804385e443"
+  },
+  "lift": {
+    "bytes": 3065341,
+    "nodes": 30657,
+    "groups": {
+      "accept": {
+        "Count": 50,
+        "Bytes": 9800
+      },
+      "arrays8216": {
+        "Count": 10,
+        "Bytes": 82160
+      },
+      "cancellation": {
+        "Count": 7002,
+        "Bytes": 496096
+      },
+      "continuations": {
+        "Count": 5033,
+        "Bytes": 955552
+      },
+      "other": {
+        "Count": 6469,
+        "Bytes": 329397
+      },
+      "otherAsync": {
+        "Count": 2054,
+        "Bytes": 147888
+      },
+      "otherInBucket": {
+        "Count": 1,
+        "Bytes": 1560
+      },
+      "slots": {
+        "Count": 1024,
+        "Bytes": 73728
+      },
+      "sockets": {
+        "Count": 5014,
+        "Bytes": 401160
+      },
+      "transport": {
+        "Count": 3000,
+        "Bytes": 336000
+      },
+      "wire": {
+        "Count": 1000,
+        "Bytes": 232000
+      }
+    },
+    "continuations": {
+      "40": 7,
+      "80": 1,
+      "104": 1000,
+      "112": 1000,
+      "120": 1,
+      "128": 1024,
+      "160": 1000,
+      "448": 1000
+    },
+    "checked": 20000,
+    "library": "e9e732aecf715818e55ca0b4b198d5c9f14a152b0b0d9aa11ef466db7157a43d",
+    "app": "4e581d4c6943473fc2f78aee626d1a464dd2aa86dd64bfc48d5c7c71459d33ba",
+    "client": "7855825b56fcc5e909555862a2d9dcb64445ac7d7872b9b89dda3f804385e443"
+  },
+  "split": {
+    "bytes": 2770453,
+    "nodes": 30674,
+    "groups": {
+      "accept": {
+        "Count": 50,
+        "Bytes": 9800
+      },
+      "arrays8216": {
+        "Count": 11,
+        "Bytes": 90376
+      },
+      "cancellation": {
+        "Count": 7002,
+        "Bytes": 496096
+      },
+      "continuations": {
+        "Count": 5033,
+        "Bytes": 651552
+      },
+      "other": {
+        "Count": 6485,
+        "Bytes": 330293
+      },
+      "otherAsync": {
+        "Count": 2054,
+        "Bytes": 147888
+      },
+      "otherInBucket": {
+        "Count": 1,
+        "Bytes": 1560
+      },
+      "slots": {
+        "Count": 1024,
+        "Bytes": 73728
+      },
+      "sockets": {
+        "Count": 5014,
+        "Bytes": 401160
+      },
+      "transport": {
+        "Count": 3000,
+        "Bytes": 336000
+      },
+      "wire": {
+        "Count": 1000,
+        "Bytes": 232000
+      }
+    },
+    "continuations": {
+      "40": 7,
+      "80": 1,
+      "104": 1000,
+      "112": 1000,
+      "120": 1,
+      "128": 1024,
+      "144": 1000,
+      "160": 1000
+    },
+    "checked": 20000,
+    "library": "2ad498fe3b922960d5da8dc883a951061714ed0a3e8b8eb927f23d0d171a02fc",
+    "app": "5dddc8eea6faa2a052b0e89751782871413890647d7de72ab60b47c0d3dd2b7a",
+    "client": "7855825b56fcc5e909555862a2d9dcb64445ac7d7872b9b89dda3f804385e443"
+  }
+}
