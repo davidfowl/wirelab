@@ -8428,3 +8428,19 @@ Removing one of nine checks from any client fails the test.
 The [RFC table](../evidence/RFC9112.md) had two sender rules marked as
 not binding our clients because they could not send trailers. That
 stopped being true with this change, and both rows now cite the test.
+
+## 660 · When is a hint any use?
+
+A server sends `103 Early Hints` with the address of a stylesheet and
+then works on the page. Our clients read the hint, counted it and threw
+it away. The caller could have fetched the stylesheet in the meantime.
+
+[A caller can now see each interim reply as it arrives](../examples/client/README.md#see-early-hints-as-they-arrive)
+([#342](https://github.com/davidfowl/wirelab/issues/342)). The test peer
+sends one hint and nothing more until the client has printed it, so a
+client that saves them for the end fails.
+
+An altered client that ignored the caller's failure passed at first. It
+kept waiting and closed the connection when its time ran out, and the
+test only asked whether the connection was closed. It now requires the
+close at once. All 15 altered clients fail.
