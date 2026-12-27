@@ -3,7 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using Http11;
 
-if (args is ["eager", "32", "retention", var waveRounds, "natural" or "forced"])
+if (args is ["eager", "32", "retention", var waveRounds, "natural" or "forced" or "external"])
 {
     Saturation.Run(false, int.Parse(waveRounds), args[4]);
     return;

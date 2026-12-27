@@ -69,7 +69,7 @@ def lane(peer, index, turn, start, retire):
     return stamps
 
 
-def batch(server, pool, owners, control, probes, turn, final):
+def batch(server, pool, owners, control, probes, turn, final, sample):
     command(server, "run")
     expect(server, "run")
     arm = now()
@@ -103,10 +103,10 @@ def batch(server, pool, owners, control, probes, turn, final):
     cpu, allocated = expect(server, "cost", 2)
     return dict(arm=ready - arm, notice=observed - ready, stamps=stamps, release=release - start,
                 ack=ack - release, drain=drained - release, cpu=cpu, allocated=allocated,
-                sample=snapshot(server))
+                sample=sample(server))
 
 
-def wave(server, port, mode, rounds):
+def wave(server, port, mode, rounds, sample=snapshot):
     def connect(stack):
         sock = stack.enter_context(socket.create_connection(("127.0.0.1", int(port)), TIMEOUT))
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -120,14 +120,14 @@ def wave(server, port, mode, rounds):
             send(peer, request(b"health", False), False)
             verify(peer, 200, b"ok", False)
         command(server, "begin")
-        before = snapshot(server)
+        before = sample(server)
         start = now()
         batches = []
         for turn in range(1, rounds + 1):
             if turn > 1 and (turn - 1) % RENEW == 0:
                 rotating.close()
                 probes = [connect(rotating) for _ in range(LANES)]
-            batches.append(batch(server, pool, owners, control, probes, turn, turn == rounds))
+            batches.append(batch(server, pool, owners, control, probes, turn, turn == rounds, sample))
         elapsed = now() - start
     return dict(mode=mode, warm=before, elapsed=elapsed, batches=batches)
 

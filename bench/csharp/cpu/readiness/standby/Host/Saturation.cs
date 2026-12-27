@@ -102,8 +102,13 @@ static class Saturation
         void Snapshot()
         {
             long before = GC.GetAllocatedBytesForCurrentThread();
-            process.Refresh();
-            Console.WriteLine($"sample {app.Started} {process.WorkingSet64} {process.Threads.Count}");
+            if (retention == "external")
+                Console.WriteLine($"workers {app.Started}");
+            else
+            {
+                process.Refresh();
+                Console.WriteLine($"sample {app.Started} {process.WorkingSet64} {process.Threads.Count}");
+            }
             snapshotBytes += GC.GetAllocatedBytesForCurrentThread() - before;
         }
     }
