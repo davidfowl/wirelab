@@ -2,6 +2,7 @@
 from argparse import ArgumentParser
 import gzip
 import hashlib
+import json
 import os
 import re
 from pathlib import Path
@@ -66,7 +67,9 @@ def report(root):
     if root == HERE:
         trace = gzip.decompress((root / "events.jsonl.gz").read_bytes())
         require(hashlib.sha256(trace).hexdigest() == TRACE_SHA256, "independent capture")
-    rows = replay.archive(None if root == HERE else root)
+        rows = [json.loads(line) for line in trace.splitlines()]
+    else:
+        rows = replay.archive(root)
     check(rows)
     for row in rows:
         events = row["events"]

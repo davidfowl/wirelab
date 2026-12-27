@@ -1,4 +1,6 @@
 """Reject work that reply-only checks miss."""
+from contextlib import redirect_stdout
+from io import StringIO
 from unittest import TestCase
 
 from . import run
@@ -8,6 +10,11 @@ class Resume(TestCase):
     def setUp(self):
         self.rows = run.replay.archive(run.HERE)
         self.line = self.rows[4]
+
+    def test_default_report(self):
+        with redirect_stdout(StringIO()) as output:
+            run.report(run.HERE)
+        self.assertEqual(len(output.getvalue().splitlines()), 16)
 
     def test_archived(self):
         run.check(self.rows)
