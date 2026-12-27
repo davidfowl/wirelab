@@ -33,12 +33,22 @@ static enum wl_scan advance(struct wl_section *s, uint8_t b)
     return s->used == WL_SECTION ? WL_TOO_MANY : WL_MORE;
 }
 
-enum wl_scan wl_scan_section(struct wl_section *s, struct wl_cursor *input)
+enum wl_scan wl_scan_line(struct wl_section *s, struct wl_cursor *input)
 {
     uint8_t b;
     while (wl_take(input, &b)) {
         enum wl_scan result = advance(s, b);
         if (result != WL_MORE) return result;
+        if (s->used && s->start == s->used) return WL_LINE_READY;
     }
     return WL_MORE;
+}
+
+enum wl_scan wl_scan_section(struct wl_section *s, struct wl_cursor *input)
+{
+    enum wl_scan result;
+    do {
+        result = wl_scan_line(s, input);
+    } while (result == WL_LINE_READY);
+    return result;
 }

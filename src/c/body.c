@@ -14,21 +14,19 @@ static bool forbidden(struct wl_cursor name)
     return false;
 }
 
-static bool normalize(struct wl_body *body)
+static bool normalize(struct wl_body *body, size_t i)
 {
     struct wl_section *s = &body->trailers;
-    if (s->count > WL_FIELDS) return false;
-    for (size_t i = 0; i < s->count; i++) {
-        struct wl_field field;
-        if (!wl_field_line(s, i, &field)) return false;
-        struct wl_cursor name = wl_view(s, field.name);
-        if (forbidden(name)) return false;
-        uint8_t b;
-        while (wl_take(&name, &b)) s->bytes[name.pos - 1] = wl_lower(b);
-        struct wl_cursor value = wl_trim(wl_view(s, field.value));
-        field.value = (struct wl_span){value.pos, value.n - value.pos};
-        body->normalized[i] = field;
-    }
+    if (i >= WL_FIELDS) return false;
+    struct wl_field field;
+    if (!wl_field_line(s, i, &field)) return false;
+    struct wl_cursor name = wl_view(s, field.name);
+    if (forbidden(name)) return false;
+    uint8_t b;
+    while (wl_take(&name, &b)) s->bytes[name.pos - 1] = wl_lower(b);
+    struct wl_cursor value = wl_trim(wl_view(s, field.value));
+    field.value = (struct wl_span){value.pos, value.n - value.pos};
+    body->normalized[i] = field;
     return true;
 }
 
@@ -135,10 +133,14 @@ enum wl_event wl_body_read(struct wl_body *body, struct wl_cursor *input,
             return WL_PAYLOAD;
         }
         if (body->phase == WL_TRAILERS) {
-            enum wl_scan result = wl_scan_section(&body->trailers, input);
+            enum wl_scan result = wl_scan_line(&body->trailers, input);
             if (result == WL_MORE) continue;
             if (result == WL_TOO_MANY) return fail(body, 431);
-            if (result != WL_COMPLETE || !normalize(body)) return fail(body, 400);
+            if (result == WL_LINE_READY) {
+                if (!normalize(body, body->trailers.count - 1)) return fail(body, 400);
+                continue;
+            }
+            if (result != WL_COMPLETE) return fail(body, 400);
             body->phase = WL_FINISHED;
             return WL_END;
         }

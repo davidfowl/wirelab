@@ -121,6 +121,7 @@ int main(void)
     reject("1;x=y\r\na\r\n0\r\n\r\n", 400);
     reject("1\r\na\n0\r\n\r\n", 400);
     reject("0\r\nX: ok\r\nHoSt: x\r\n\r\n", 400);
+    reject("0\r\nHost: x\r\n", 400);
     reject("0\r\nRange: x\r\n\r\n", 400);
     reject("1000001\r\n", 413);
     reject("ffffffffffffffffffffffff\r\n", 413);

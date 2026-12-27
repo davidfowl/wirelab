@@ -13,8 +13,4 @@ struct wl_plan {
     struct wl_span host;
 };
 
-/* Structural completion is a prerequisite. Success establishes the framing
- * plan only. Authority, target, and other admission rules are independent. */
-unsigned wl_framing(const struct wl_section *s, struct wl_plan *plan);
-
 #endif

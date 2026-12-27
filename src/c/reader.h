@@ -34,8 +34,11 @@ struct wl_section {
 };
 
 enum wl_scan {
-    WL_MORE, WL_COMPLETE, WL_LONG_START, WL_BAD = 400, WL_TOO_MANY = 431
+    WL_MORE, WL_COMPLETE, WL_LINE_READY, WL_LONG_START, WL_BAD = 400, WL_TOO_MANY = 431
 };
+
+/* Yield each nonempty line once for early semantic checks. */
+enum wl_scan wl_scan_line(struct wl_section *s, struct wl_cursor *input);
 
 /* Resume only on WL_MORE. On every return, input.pos names the first byte
  * not consumed in this call's buffer, including any pipelined suffix. */

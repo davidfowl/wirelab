@@ -21,12 +21,16 @@ for mode in release address undefined thread; do
     else
         set -- -O1 -g -fno-omit-frame-pointer "-fsanitize=$mode" -fno-sanitize-recover=all
     fi
-    for test in scan frame body target; do
-        "${CC:-cc}" -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread "$@" \
-            reader.c syntax.c framing.c body.c target.c "test_$test.c" -o "$work/$test-test"
+    set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread "$@"
+    for unit in reader syntax framing body target options; do
+        "${CC:-cc}" "$@" -c "$unit.c" -o "$work/$unit.o"
+    done
+    for test in scan frame body target head; do
+        "${CC:-cc}" "$@" "$work"/*.o "test_$test.c" -o "$work/$test-test"
     done
     "$work/scan-test"
     "$work/target-test"
+    "$work/head-test"
     "$work/body-test" < "$work/chunk-wire" > "$work/chunk-actual"
     diff -u "$work/chunk-expected" "$work/chunk-actual"
     echo "Matched $(wc -l < "$work/chunk-actual") Lean chunk prefixes"

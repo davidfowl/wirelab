@@ -59,7 +59,7 @@ static bool port(struct wl_cursor c, bool required)
     return true;
 }
 
-static bool authority(struct wl_cursor c, bool require_port)
+bool wl_authority(struct wl_cursor c, bool require_port)
 {
     uint8_t b;
     struct wl_cursor peek = c;
@@ -131,11 +131,10 @@ unsigned wl_target_parse(const struct wl_section *s, const struct wl_plan *plan,
                          struct wl_target *out)
 {
     *out = (struct wl_target){.authority = plan->host};
-    if (plan->host.len && !authority(wl_view(s, plan->host), false)) return 400;
     struct wl_cursor m = wl_view(s, plan->request.method);
     struct wl_cursor c = wl_view(s, plan->request.target);
     if (method(m, "CONNECT")) {
-        if (plan->request.legacy || !authority(c, true)) return 400;
+        if (plan->request.legacy || !wl_authority(c, true)) return 400;
         out->form = WL_AUTHORITY;
         out->authority = plan->request.target;
         return 0;
@@ -161,7 +160,7 @@ unsigned wl_target_parse(const struct wl_section *s, const struct wl_plan *plan,
                 break;
             }
         }
-        if (!authority(host, false)) return 400;
+        if (!wl_authority(host, false)) return 400;
         out->authority = (struct wl_span){host.pos, host.n - host.pos};
     }
     return path_query(c, out) ? 0 : 400;

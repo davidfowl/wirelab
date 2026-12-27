@@ -84,6 +84,15 @@ leading CRLF counts toward input consumption and is discarded before the
 request line. Trailer mode has no optional leading CRLF. The first empty
 line there ends the section.
 
+Use `wl_head_read` for requests. `wl_scan_section` checks structure alone
+and cannot decide when to refuse a line. The [early refusal cases](../../tests/library/early_refusal.py)
+require a response after a complete invalid line even when the peer never
+finishes the head. The C tests feed a byte at a time and assert the first
+result other than `WL_MORE`, including the case where a later error takes
+priority over a pending 417. HTTPS refusal and listener-specific limits
+remain decisions for the connection layer. The option parser uses the
+[Invitation](../../lean/Invitation.lean) fold after checking member syntax.
+
 The first trial matched 256 deterministic [Frame](../../lean/Frame.lean)
 reports in each of four builds. Seed 333 covers GET and POST, simple paths,
 localhost or missing Host, truncation, binary bodies and pipelined suffixes.
@@ -129,6 +138,12 @@ It also checks the 16 MiB decoded and 1 MiB metadata budgets. With
 `--drop-unused-functions`, 194 properties passed. The original CBMC run
 listed 487 including functions unreachable from this harness. Use the
 named assertions to judge coverage, as the totals include pointer checks.
+
+[The field harness](prove_field.c) passed 124 properties. Given arbitrary
+section counters, an index and a candidate span, a successful line cursor
+stays within the section. Starting at any possible colon in that line,
+the accepted name is nonempty and the value ends at the original end.
+This checks the boundary arithmetic independently of token recognition.
 
 The argument assumes a live, readable input allocation, distinct writable
 scanner state, exclusive access, valid C boolean values, and a compiler

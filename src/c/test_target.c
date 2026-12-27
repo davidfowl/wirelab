@@ -1,4 +1,4 @@
-#include "target.h"
+#include "head.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,19 +10,16 @@ static void check(const char *method, const char *target, const char *host,
     int n = snprintf((char *)wire, sizeof wire, "%s %s HTTP/1.1\r\nHost: %s\r\n\r\n",
                      method, target, host);
     assert(n > 0 && (size_t)n < sizeof wire);
-    struct wl_section s = {0};
+    struct wl_head h = {0};
     struct wl_cursor c = {wire, (size_t)n, 0};
-    struct wl_plan plan;
-    struct wl_target t;
-    assert(wl_scan_section(&s, &c) == WL_COMPLETE);
-    unsigned status = wl_framing(&s, &plan);
-    if (!status) status = wl_target_parse(&s, &plan, &t);
-    assert(status == expected);
-    if (status) return;
+    unsigned status = wl_head_read(&h, &c);
+    assert(status == (expected ? expected : WL_COMPLETE));
+    struct wl_target t = h.target;
+    if (expected) return;
     assert(t.authority.len == strlen(selected));
-    assert(!memcmp(s.bytes + t.authority.start, selected, t.authority.len));
+    assert(!memcmp(h.section.bytes + t.authority.start, selected, t.authority.len));
     assert(t.path.len == strlen(path));
-    assert(!memcmp(s.bytes + t.path.start, path, t.path.len));
+    assert(!memcmp(h.section.bytes + t.path.start, path, t.path.len));
     assert(t.https == (strncmp(target, "https:", 6) == 0));
     if (strcmp(method, "CONNECT") == 0) assert(t.form == WL_AUTHORITY);
     if (strcmp(target, "*") == 0) assert(t.form == WL_STAR);

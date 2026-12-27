@@ -22,6 +22,15 @@ static bool line_cursor(const struct wl_section *s, size_t i, struct wl_cursor *
     return true;
 }
 
+/* Cursor is just past the first colon of this line. */
+static bool split_field(size_t first, const struct wl_cursor *c, struct wl_field *field)
+{
+    if (c->pos - first == 1) return false;
+    field->name = (struct wl_span){first, c->pos - first - 1};
+    field->value = (struct wl_span){c->pos, c->n - c->pos};
+    return true;
+}
+
 bool wl_field_line(const struct wl_section *s, size_t index, struct wl_field *field)
 {
     struct wl_cursor c;
@@ -29,12 +38,7 @@ bool wl_field_line(const struct wl_section *s, size_t index, struct wl_field *fi
     size_t first = c.pos;
     uint8_t b;
     while (wl_take(&c, &b)) {
-        if (b == ':') {
-            if (c.pos - first == 1) return false;
-            field->name = (struct wl_span){first, c.pos - first - 1};
-            field->value = (struct wl_span){c.pos, c.n - c.pos};
-            return true;
-        }
+        if (b == ':') return split_field(first, &c, field);
         if (!wl_token(b)) return false;
     }
     return false;

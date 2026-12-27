@@ -1,6 +1,7 @@
 /* Shared subset of lean/Frame.lean. Read length-prefixed test cases from
  * stdin so one instrumented process exercises the entire corpus. */
 #include "body.h"
+#include "head.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -11,11 +12,9 @@ static void check(const char *fields, unsigned expected, enum wl_mode mode, size
     int n = snprintf((char *)wire, sizeof wire, "POST / HTTP/1.1\r\nHost: x\r\n%s\r\n", fields);
     assert(n > 0 && (size_t)n < sizeof wire);
     struct wl_cursor input = {wire, (size_t)n, 0};
-    struct wl_section s = {0};
-    struct wl_plan plan;
-    assert(wl_scan_section(&s, &input) == WL_COMPLETE);
-    assert(wl_framing(&s, &plan) == expected);
-    if (!expected) assert(plan.mode == mode && plan.length == length);
+    struct wl_head h = {0};
+    assert(wl_head_read(&h, &input) == (expected ? expected : WL_COMPLETE));
+    if (!expected) assert(h.plan.mode == mode && h.plan.length == length);
 }
 
 static void framing(void)
@@ -40,21 +39,20 @@ static void framing(void)
 
 static void report(struct wl_cursor c)
 {
-    struct wl_section s = {0};
-    struct wl_plan plan;
-    enum wl_scan result = wl_scan_section(&s, &c);
+    struct wl_head h = {0};
+    unsigned result = wl_head_read(&h, &c);
     if (result == WL_MORE) {
         printf("incomplete %zu\n", c.pos);
         return;
     }
-    if (result != WL_COMPLETE || wl_framing(&s, &plan)) {
+    if (result != WL_COMPLETE) {
         printf("reject %zu\n", c.pos);
         return;
     }
-    assert(plan.mode == WL_FIXED || plan.mode == WL_EMPTY);
+    assert(h.plan.mode == WL_FIXED || h.plan.mode == WL_EMPTY);
     struct wl_body body;
     struct wl_span payload;
-    wl_body_begin(&body, &plan);
+    wl_body_begin(&body, &h.plan);
     enum wl_event event;
     do {
         event = wl_body_read(&body, &c, false, &payload);

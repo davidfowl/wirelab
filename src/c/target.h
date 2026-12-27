@@ -11,7 +11,9 @@ struct wl_target {
     bool https;
 };
 
-/* Call after successful framing. A zero-length absolute path routes as /.
+bool wl_authority(struct wl_cursor c, bool require_port);
+
+/* Call after the request line. A zero-length absolute path routes as /.
  * Apply https refusal (421) only after other admission checks. CONNECT
  * requires separate listener authorization even for valid authority form. */
 unsigned wl_target_parse(const struct wl_section *s, const struct wl_plan *plan,
