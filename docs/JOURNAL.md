@@ -7028,3 +7028,19 @@ from 122 to 8.4 MiB with immediate handback. Server CPU rose from
 We kept both defaults. The next comparison for
 [#297](https://github.com/davidfowl/wirelab/issues/297) is to avoid
 the copy while keeping the stored version alive through the last send.
+
+## 572 · How small can the C# server get?
+
+[7 MiB with four connections and 38 with 1,000](../bench/deployment/smallest),
+with Native AOT and the server GC we use. Our usual build holds 57 and
+74 to 85, and nginx with four workers 9 and 10. The workstation collector
+gets 1,000 down to 21, but only with a small first generation. Without
+that it held 100. We keep server GC.
+
+Most of it is garbage. After a full collection the same 1,000
+connections fit in 9.1 MiB with server GC. .NET never ran one by itself,
+and memory was still growing with traffic. The library will not force
+one, because it stops every request (#296).
+
+We left out two series. The load client had let go of its connections
+before we read the memory, and our first fix let Go collect them.
