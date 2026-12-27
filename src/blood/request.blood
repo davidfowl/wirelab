@@ -3,7 +3,8 @@ namespace wire
 // The parser visits one direction per message. Reuse the ordered header
 // vector for client replies. Header-only consumers keep their own body path.
 @derive(Copy, std.Eq)
-priv enum Capture { None, Headers, Message }
+// Interim keeps the fields of a 1xx reply. Otherwise it is the same as Message.
+priv enum Capture { None, Headers, Message, Interim }
 
 priv struct Incoming {
     capture: Capture = .None,

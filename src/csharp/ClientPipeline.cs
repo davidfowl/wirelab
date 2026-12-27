@@ -31,6 +31,7 @@ namespace Http11
                 // Snapshot the method with its serialized head. The caller may
                 // change the list during an awaited callback (RFC 9112 §9.2).
                 var methods = new string[count];
+                var observers = new Func<ClientInterim, CancellationToken, ValueTask>?[count];
                 bool closing = false;
                 for (int i = 0; i < count; i++)
                 {
@@ -43,11 +44,12 @@ namespace Http11
                     closing = request.Close;
                     wire.PrepareRequest(authority, request, 0);
                     methods[i] = request.Method;
+                    observers[i] = request.OnInterim;
                 }
                 timeout.Token.ThrowIfCancellationRequested();
                 reusable = false;
                 CheckUnread();
-                reusable = await wire.PipelineAsync(methods, options.MaxInterim, deliver) && !closing;
+                reusable = await wire.PipelineAsync(methods, observers, options.MaxInterim, deliver) && !closing;
             }
             catch (Wire.Rejection ex)
             {
@@ -73,7 +75,8 @@ sealed partial class Wire
         return closing || buffered ? Retire : ReadyForSend;
     }
 
-    internal async ValueTask<bool> PipelineAsync(string[] methods, int maxInterim,
+    internal async ValueTask<bool> PipelineAsync(string[] methods,
+        Func<ClientInterim, CancellationToken, ValueTask>?[] observers, int maxInterim,
         Func<ClientResponse, CancellationToken, ValueTask> deliver)
     {
         await transport.WriteAsync(output.Written, token);
@@ -87,6 +90,7 @@ sealed partial class Wire
             // Head clears the field collection on each interim. Give every
             // final its own collection so a callback can retain its response.
             responseFields = [];
+            observer = observers[i];
             var (status, mode, size, close) = await ReadFinalHeadAsync(methods[i], maxInterim);
             var response = await CompleteClientReplyAsync(status, mode, size);
             await deliver(response, token);

@@ -1,0 +1,15 @@
+stock
+writer 144 array 56
+body 65536 held 200
+body 65536 held 200
+body 6291456 held 200
+local
+writer 144 array 56
+body 65536 held 200
+body 65536 held 200
+body 6291456 held 200
+early
+writer 144 array 56
+body 65536 held 200
+body 65536 held 200
+body 6291456 held 200

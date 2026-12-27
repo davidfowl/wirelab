@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Buffers.Text;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +13,49 @@ sealed partial class Wire
     // Chunked completion needs an actual EOF, even at the configured limit.
     static int SourceWindow(bool chunked, int remaining, int capacity) =>
         chunked && remaining == 0 ? 1 : remaining < capacity ? remaining : capacity;
+
+    // The names this request has announced. The caller's list may change later.
+    string[]? announced;
+
+    // Without chunks there is no place for a trailer (RFC 9112 §7.1.2). A
+    // name announced twice says nothing more, so it is taken for a mistake.
+    static string[]? AnnounceTrailers(ClientUpload? upload)
+    {
+        if (upload?.Trailers is not { } trailers) return null;
+        if (upload.Length != null) throw new InvalidDataException("Trailers need an upload without a length");
+        if (trailers.Names is not { Count: > 0 and <= Limits.Fields } || trailers.Read == null)
+            throw new InvalidDataException("Expected trailer names and a way to read them");
+        string[] names = [.. trailers.Names];
+        for (int i = 0; i < names.Length; i++)
+            if (!TrailerName(names[i]) || Announced(names.AsSpan(0, i), names[i]))
+                throw new InvalidDataException("Repeated or unsupported trailer name");
+        return names;
+    }
+
+    static bool Announced(ReadOnlySpan<string> names, string name)
+    {
+        foreach (var known in names)
+            if (string.Equals(known, name, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // Stage the last chunk and the whole trailer section. A bad field throws
+    // before any of it is sent, so the server never sees a complete request.
+    void StageLastChunk(IReadOnlyList<HttpField>? trailers)
+    {
+        output.Reset();
+        output.Append("0\r\n"u8);
+        int start = output.Count, count = 0;
+        if (trailers != null)
+            foreach (var (name, value) in trailers)
+            {
+                if (++count > Limits.Fields || !Announced(announced, name))
+                    throw new InvalidDataException("Too many trailers, or one that was not announced");
+                output.Field(name, value, start);
+            }
+        output.Append("\r\n"u8);
+        if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException("Trailers too large");
+    }
 
     async Task WriteSourceAsync(ClientUpload upload, int limit, bool expect,
         CancellationTokenSource exchange, CancellationToken cancellation)
@@ -44,8 +88,10 @@ sealed partial class Wire
                     if (!chunked) throw new EndOfStreamException("Upload ended before Content-Length");
                     if (expect && remaining == limit)
                         throw new InvalidDataException("100-continue requires nonempty content");
-                    output.Reset();
-                    output.Append("0\r\n\r\n"u8);
+                    var trailers = upload.Trailers is { } late ? await late.Read(cancellation) ??
+                        throw new InvalidDataException("No trailers") : null;
+                    cancellation.ThrowIfCancellationRequested();
+                    StageLastChunk(trailers);
                     await transport.WriteAsync(output.Written, cancellation);
                     break;
                 }

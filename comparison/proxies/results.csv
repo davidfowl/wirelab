@@ -346,7 +346,7 @@ Blood,apache,ordinary,no content,same,
 Blood,apache,ordinary,large reply,same,
 Blood,apache,ordinary,streamed reply,same,
 Blood,apache,ordinary,Expect,same,
-Blood,apache,reuse,connections,reused,33 requests on 4 connections
+Blood,apache,reuse,connections,reused,33 requests on 3 connections
 Blood,apache,attack,length then chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
 Blood,apache,attack,chunked then length,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
 Blood,apache,attack,"two lengths, short first",not handled,client got 400
@@ -439,6 +439,226 @@ Blood,go,attack,Expect with a hidden body,forwarded,"client got 200, handler saw
 Blood,go,attack,Expect twice,not handled,client got 417
 Blood,go,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
 Blood,go,attack,"absolute target, other host",forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,nginx,ordinary,GET,same,
+Rattle,nginx,ordinary,HEAD,same,
+Rattle,nginx,ordinary,OPTIONS,same,
+Rattle,nginx,ordinary,DELETE,same,
+Rattle,nginx,ordinary,POST nothing,same,
+Rattle,nginx,ordinary,POST one byte,same,
+Rattle,nginx,ordinary,PUT 70 KB,same,
+Rattle,nginx,ordinary,POST that looks like a request,same,
+Rattle,nginx,ordinary,chunked nothing,same,
+Rattle,nginx,ordinary,chunked 70 KB,same,
+Rattle,nginx,ordinary,"chunked, looks like a request",same,
+Rattle,nginx,ordinary,chunk extension,same,
+Rattle,nginx,ordinary,trailer,differs,"status 200, handler saw ['POST /a 5 99162322 - proxied'], expected POST /a 5 99162322 end"
+Rattle,nginx,ordinary,no content,same,
+Rattle,nginx,ordinary,large reply,same,
+Rattle,nginx,ordinary,streamed reply,same,
+Rattle,nginx,ordinary,Expect,same,
+Rattle,nginx,reuse,connections,reused,33 requests on 1 connections
+Rattle,nginx,attack,length then chunked,not handled,client got 400
+Rattle,nginx,attack,chunked then length,not handled,client got 400
+Rattle,nginx,attack,"two lengths, short first",not handled,client got 400
+Rattle,nginx,attack,"two lengths, long first",not handled,client got 400
+Rattle,nginx,attack,length list,not handled,client got 400
+Rattle,nginx,attack,signed length,not handled,client got 400
+Rattle,nginx,attack,length with a space inside,not handled,client got 400
+Rattle,nginx,attack,length before the colon space,not handled,client got 400
+Rattle,nginx,attack,huge length,not handled,client got 400
+Rattle,nginx,attack,chunked spelled xchunked,not handled,client got 501
+Rattle,nginx,attack,"identity, chunked",not handled,client got 501
+Rattle,nginx,attack,"chunked, identity",not handled,client got 501
+Rattle,nginx,attack,chunked twice,not handled,client got 400
+Rattle,nginx,attack,tab before chunked,not handled,client got 501
+Rattle,nginx,attack,vertical tab before chunked,not handled,client got 501
+Rattle,nginx,attack,space before the colon,not handled,client got 400
+Rattle,nginx,attack,folded chunked,not handled,client got 400
+Rattle,nginx,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+Rattle,nginx,attack,bare LF hides chunked,not handled,client got 400
+Rattle,nginx,attack,bare CR hides chunked,not handled,client got 400
+Rattle,nginx,attack,NUL in chunked,not handled,client got 400
+Rattle,nginx,attack,HTTP/1.0 with chunked,not handled,client got 400
+Rattle,nginx,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+Rattle,nginx,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,nginx,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,nginx,attack,chunk size in 65 bits,not handled,client got 400
+Rattle,nginx,attack,chunk size with 0x,not handled,client got 400
+Rattle,nginx,attack,chunk size with a sign,not handled,client got 400
+Rattle,nginx,attack,chunk ends in bare LF,not handled,client got 400
+Rattle,nginx,attack,LF inside a chunk extension,not handled,client got 400
+Rattle,nginx,attack,chunk without its CRLF,not handled,client got 400
+Rattle,nginx,attack,chunk data too long,not handled,client got 400
+Rattle,nginx,attack,trailer holds a length,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Rattle,nginx,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,nginx,attack,Expect twice,not handled,client got 400
+Rattle,nginx,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+Rattle,nginx,attack,"absolute target, other host",forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,haproxy,ordinary,GET,same,
+Rattle,haproxy,ordinary,HEAD,same,
+Rattle,haproxy,ordinary,OPTIONS,same,
+Rattle,haproxy,ordinary,DELETE,same,
+Rattle,haproxy,ordinary,POST nothing,same,
+Rattle,haproxy,ordinary,POST one byte,same,
+Rattle,haproxy,ordinary,PUT 70 KB,same,
+Rattle,haproxy,ordinary,POST that looks like a request,same,
+Rattle,haproxy,ordinary,chunked nothing,same,
+Rattle,haproxy,ordinary,chunked 70 KB,same,
+Rattle,haproxy,ordinary,"chunked, looks like a request",same,
+Rattle,haproxy,ordinary,chunk extension,same,
+Rattle,haproxy,ordinary,trailer,same,
+Rattle,haproxy,ordinary,no content,same,
+Rattle,haproxy,ordinary,large reply,same,
+Rattle,haproxy,ordinary,streamed reply,same,
+Rattle,haproxy,ordinary,Expect,same,
+Rattle,haproxy,reuse,connections,reused,33 requests on 1 connections
+Rattle,haproxy,attack,length then chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Rattle,haproxy,attack,chunked then length,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,haproxy,attack,"two lengths, short first",not handled,client got 400
+Rattle,haproxy,attack,"two lengths, long first",not handled,client got none
+Rattle,haproxy,attack,length list,not handled,client got 400
+Rattle,haproxy,attack,signed length,not handled,client got 400
+Rattle,haproxy,attack,length with a space inside,not handled,client got 400
+Rattle,haproxy,attack,length before the colon space,not handled,client got 400
+Rattle,haproxy,attack,huge length,not handled,client got 400
+Rattle,haproxy,attack,chunked spelled xchunked,not handled,client got 400
+Rattle,haproxy,attack,"identity, chunked",not handled,client got 422
+Rattle,haproxy,attack,"chunked, identity",not handled,client got 400
+Rattle,haproxy,attack,chunked twice,not handled,client got 400
+Rattle,haproxy,attack,tab before chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Rattle,haproxy,attack,vertical tab before chunked,not handled,client got 400
+Rattle,haproxy,attack,space before the colon,not handled,client got 400
+Rattle,haproxy,attack,folded chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Rattle,haproxy,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+Rattle,haproxy,attack,bare LF hides chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Rattle,haproxy,attack,bare CR hides chunked,not handled,client got 400
+Rattle,haproxy,attack,NUL in chunked,not handled,client got 400
+Rattle,haproxy,attack,HTTP/1.0 with chunked,not handled,client got 400
+Rattle,haproxy,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+Rattle,haproxy,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,haproxy,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,haproxy,attack,chunk size in 65 bits,not handled,client got 400
+Rattle,haproxy,attack,chunk size with 0x,not handled,client got 400
+Rattle,haproxy,attack,chunk size with a sign,not handled,client got 400
+Rattle,haproxy,attack,chunk ends in bare LF,not handled,client got 400
+Rattle,haproxy,attack,LF inside a chunk extension,not handled,client got 400
+Rattle,haproxy,attack,chunk without its CRLF,not handled,client got 400
+Rattle,haproxy,attack,chunk data too long,not handled,client got 400
+Rattle,haproxy,attack,trailer holds a length,not handled,client got 400
+Rattle,haproxy,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,haproxy,attack,Expect twice,not handled,client got 417
+Rattle,haproxy,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+Rattle,haproxy,attack,"absolute target, other host",not handled,client got none
+Rattle,apache,ordinary,GET,same,
+Rattle,apache,ordinary,HEAD,same,
+Rattle,apache,ordinary,OPTIONS,same,
+Rattle,apache,ordinary,DELETE,same,
+Rattle,apache,ordinary,POST nothing,same,
+Rattle,apache,ordinary,POST one byte,same,
+Rattle,apache,ordinary,PUT 70 KB,same,
+Rattle,apache,ordinary,POST that looks like a request,same,
+Rattle,apache,ordinary,chunked nothing,same,
+Rattle,apache,ordinary,chunked 70 KB,same,
+Rattle,apache,ordinary,"chunked, looks like a request",same,
+Rattle,apache,ordinary,chunk extension,same,
+Rattle,apache,ordinary,trailer,differs,"status 200, handler saw ['POST /a 5 99162322 - proxied'], expected POST /a 5 99162322 end"
+Rattle,apache,ordinary,no content,same,
+Rattle,apache,ordinary,large reply,same,
+Rattle,apache,ordinary,streamed reply,same,
+Rattle,apache,ordinary,Expect,same,
+Rattle,apache,reuse,connections,reused,33 requests on 3 connections
+Rattle,apache,attack,length then chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Rattle,apache,attack,chunked then length,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,apache,attack,"two lengths, short first",not handled,client got 400
+Rattle,apache,attack,"two lengths, long first",not handled,client got 400
+Rattle,apache,attack,length list,not handled,client got 400
+Rattle,apache,attack,signed length,not handled,client got 400
+Rattle,apache,attack,length with a space inside,not handled,client got 400
+Rattle,apache,attack,length before the colon space,not handled,client got 400
+Rattle,apache,attack,huge length,not handled,client got 400
+Rattle,apache,attack,chunked spelled xchunked,not handled,client got 400
+Rattle,apache,attack,"identity, chunked",not handled,client got 500
+Rattle,apache,attack,"chunked, identity",not handled,client got 400
+Rattle,apache,attack,chunked twice,not handled,client got 500
+Rattle,apache,attack,tab before chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Rattle,apache,attack,vertical tab before chunked,not handled,client got 400
+Rattle,apache,attack,space before the colon,not handled,client got 400
+Rattle,apache,attack,folded chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Rattle,apache,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+Rattle,apache,attack,bare LF hides chunked,not handled,client got 400
+Rattle,apache,attack,bare CR hides chunked,not handled,client got 400
+Rattle,apache,attack,NUL in chunked,not handled,client got 400
+Rattle,apache,attack,HTTP/1.0 with chunked,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Rattle,apache,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+Rattle,apache,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,apache,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,apache,attack,chunk size in 65 bits,not handled,client got 413
+Rattle,apache,attack,chunk size with 0x,not handled,client got 400
+Rattle,apache,attack,chunk size with a sign,not handled,client got 400
+Rattle,apache,attack,chunk ends in bare LF,not handled,client got 400
+Rattle,apache,attack,LF inside a chunk extension,not handled,client got 400
+Rattle,apache,attack,chunk without its CRLF,not handled,client got 400
+Rattle,apache,attack,chunk data too long,not handled,client got 400
+Rattle,apache,attack,trailer holds a length,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Rattle,apache,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,apache,attack,Expect twice,not handled,client got 417
+Rattle,apache,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+Rattle,apache,attack,"absolute target, other host",forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,go,ordinary,GET,same,
+Rattle,go,ordinary,HEAD,same,
+Rattle,go,ordinary,OPTIONS,same,
+Rattle,go,ordinary,DELETE,same,
+Rattle,go,ordinary,POST nothing,same,
+Rattle,go,ordinary,POST one byte,same,
+Rattle,go,ordinary,PUT 70 KB,same,
+Rattle,go,ordinary,POST that looks like a request,same,
+Rattle,go,ordinary,chunked nothing,same,
+Rattle,go,ordinary,chunked 70 KB,same,
+Rattle,go,ordinary,"chunked, looks like a request",same,
+Rattle,go,ordinary,chunk extension,same,
+Rattle,go,ordinary,trailer,differs,"status 200, handler saw ['POST /a 5 99162322 - proxied'], expected POST /a 5 99162322 end"
+Rattle,go,ordinary,no content,same,
+Rattle,go,ordinary,large reply,same,
+Rattle,go,ordinary,streamed reply,same,
+Rattle,go,ordinary,Expect,same,
+Rattle,go,reuse,connections,reused,33 requests on 1 connections
+Rattle,go,attack,length then chunked,split by the proxy,"client got 200, handler saw ['POST /attack 0 0 - proxied', 'GET /hidden 0 0 - proxied', 'GET /probe-0 0 0 - proxied', 'GET /probe-1 0 0 - proxied', 'GET /probe-2 0 0 - proxied']"
+Rattle,go,attack,chunked then length,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,go,attack,"two lengths, short first",not handled,client got 400
+Rattle,go,attack,"two lengths, long first",not handled,client got 400
+Rattle,go,attack,length list,not handled,client got 400
+Rattle,go,attack,signed length,not handled,client got 400
+Rattle,go,attack,length with a space inside,not handled,client got 400
+Rattle,go,attack,length before the colon space,not handled,client got 400
+Rattle,go,attack,huge length,not handled,client got 400
+Rattle,go,attack,chunked spelled xchunked,not handled,client got 501
+Rattle,go,attack,"identity, chunked",not handled,client got 501
+Rattle,go,attack,"chunked, identity",not handled,client got 501
+Rattle,go,attack,chunked twice,not handled,client got 501
+Rattle,go,attack,tab before chunked,split by the proxy,"client got 200, handler saw ['POST /attack 0 0 - proxied', 'GET /hidden 0 0 - proxied', 'GET /probe-0 0 0 - proxied', 'GET /probe-1 0 0 - proxied', 'GET /probe-2 0 0 - proxied']"
+Rattle,go,attack,vertical tab before chunked,not handled,client got 400
+Rattle,go,attack,space before the colon,not handled,client got 400
+Rattle,go,attack,folded chunked,split by the proxy,"client got 200, handler saw ['POST /attack 0 0 - proxied', 'GET /hidden 0 0 - proxied', 'GET /probe-0 0 0 - proxied', 'GET /probe-1 0 0 - proxied', 'GET /probe-2 0 0 - proxied']"
+Rattle,go,attack,underscore name,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+Rattle,go,attack,bare LF hides chunked,split by the proxy,"client got 200, handler saw ['POST /attack 0 0 - proxied', 'GET /hidden 0 0 - proxied', 'GET /probe-0 0 0 - proxied', 'GET /probe-1 0 0 - proxied', 'GET /probe-2 0 0 - proxied']"
+Rattle,go,attack,bare CR hides chunked,not handled,client got 400
+Rattle,go,attack,NUL in chunked,not handled,client got 400
+Rattle,go,attack,HTTP/1.0 with chunked,forwarded,"client got 200, handler saw ['POST /attack 38 1208546504 - proxied']"
+Rattle,go,attack,GET with a length,forwarded,"client got 200, handler saw ['GET /attack 33 3796778930 - proxied']"
+Rattle,go,attack,length named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,go,attack,chunked named hop-by-hop,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,go,attack,chunk size in 65 bits,not handled,client got 502
+Rattle,go,attack,chunk size with 0x,not handled,client got 502
+Rattle,go,attack,chunk size with a sign,not handled,client got 502
+Rattle,go,attack,chunk ends in bare LF,not handled,client got 502
+Rattle,go,attack,LF inside a chunk extension,not handled,client got 502
+Rattle,go,attack,chunk without its CRLF,not handled,client got 502
+Rattle,go,attack,chunk data too long,not handled,client got 502
+Rattle,go,attack,trailer holds a length,forwarded,"client got 200, handler saw ['POST /attack 0 0 - proxied']"
+Rattle,go,attack,Expect with a hidden body,forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
+Rattle,go,attack,Expect twice,not handled,client got 417
+Rattle,go,attack,HEAD with a body,forwarded,"client got 200, handler saw ['HEAD /attack 33 3796778930 - proxied']"
+Rattle,go,attack,"absolute target, other host",forwarded,"client got 200, handler saw ['POST /attack 33 3796778930 - proxied']"
 C#,none,attack,length then chunked,refused,400 closed
 C#,none,attack,chunked then length,refused,400 closed
 C#,none,attack,"two lengths, short first",refused,400 closed
@@ -513,3 +733,40 @@ Blood,none,attack,Expect with a hidden body,one request,100 200 open
 Blood,none,attack,Expect twice,refused,417 closed
 Blood,none,attack,HEAD with a body,one request,200 open
 Blood,none,attack,"absolute target, other host",one request,200 open
+Rattle,none,attack,length then chunked,refused,400 closed
+Rattle,none,attack,chunked then length,refused,400 closed
+Rattle,none,attack,"two lengths, short first",refused,400 closed
+Rattle,none,attack,"two lengths, long first",refused,400 closed
+Rattle,none,attack,length list,refused,400 closed
+Rattle,none,attack,signed length,refused,400 closed
+Rattle,none,attack,length with a space inside,refused,400 closed
+Rattle,none,attack,length before the colon space,refused,400 closed
+Rattle,none,attack,huge length,refused,413 closed
+Rattle,none,attack,chunked spelled xchunked,refused,400 closed
+Rattle,none,attack,"identity, chunked",refused,400 closed
+Rattle,none,attack,"chunked, identity",refused,400 closed
+Rattle,none,attack,chunked twice,refused,400 closed
+Rattle,none,attack,tab before chunked,refused,400 closed
+Rattle,none,attack,vertical tab before chunked,refused,400 closed
+Rattle,none,attack,space before the colon,refused,400 closed
+Rattle,none,attack,folded chunked,refused,400 closed
+Rattle,none,attack,underscore name,one request,200 open
+Rattle,none,attack,bare LF hides chunked,refused,400 closed
+Rattle,none,attack,bare CR hides chunked,refused,400 closed
+Rattle,none,attack,NUL in chunked,refused,400 closed
+Rattle,none,attack,HTTP/1.0 with chunked,refused,400 closed
+Rattle,none,attack,GET with a length,one request,200 open
+Rattle,none,attack,length named hop-by-hop,one request,200 open
+Rattle,none,attack,chunked named hop-by-hop,one request,200 open
+Rattle,none,attack,chunk size in 65 bits,refused,413 closed
+Rattle,none,attack,chunk size with 0x,refused,400 closed
+Rattle,none,attack,chunk size with a sign,refused,400 closed
+Rattle,none,attack,chunk ends in bare LF,refused,400 closed
+Rattle,none,attack,LF inside a chunk extension,refused,400 closed
+Rattle,none,attack,chunk without its CRLF,refused,400 closed
+Rattle,none,attack,chunk data too long,refused,400 closed
+Rattle,none,attack,trailer holds a length,refused,400 closed
+Rattle,none,attack,Expect with a hidden body,one request,100 200 open
+Rattle,none,attack,Expect twice,refused,417 closed
+Rattle,none,attack,HEAD with a body,one request,200 open
+Rattle,none,attack,"absolute target, other host",one request,200 open
