@@ -10,6 +10,7 @@ from tests.server.admission.handover.window.first_accept.retire.refill.qualifica
 from ..eligibility.build import watcher
 
 PIN = "9624ea8b57ac381f2b9e5a13913d99430c9c2048"
+SESSION = "83ef9cd442e3d949bf281e8ab5ff9fe3998e8683"
 LINE = "    let (_, won) = listener.claim.compare_exchange(held, claim_word(now, index), .SeqCst, .SeqCst)"
 PUBLISH = LINE + """
     if !won { return false }
@@ -132,12 +133,12 @@ def diagnose(dest, safe, refill):
     // Before looking at the table,"""))
 
 
-def prepare(root, name):
+def prepare(root, name, revision=PIN):
     if name not in ("stock", "safe", "stock_trace", "safe_trace", "refill", "refill_trace", "pair"):
         raise ValueError(name)
     dest = root/name
     dest.mkdir(parents=True)
-    data = subprocess.check_output(["git", "archive", PIN, "*.blood"], cwd=ROOT)
+    data = subprocess.check_output(["git", "archive", revision, "*.blood"], cwd=ROOT)
     subprocess.run(["tar", "-xC", dest], input=data, check=True)
     refill = name.startswith("refill")
     if refill or name == "pair":
@@ -154,8 +155,8 @@ def prepare(root, name):
     return dest
 
 
-def build(root, name):
-    dest = prepare(root, name)
+def build(root, name, revision):
+    dest = prepare(root, name, revision)
     example = dest/"examples/blood"
     db = dest/"db"
     db.mkdir()
@@ -165,4 +166,7 @@ def build(root, name):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]).resolve(), sys.argv[2])
+    root, name, *args = sys.argv[1:]
+    if args not in ([], ["--session"]):
+        raise ValueError(args)
+    build(Path(root).resolve(), name, SESSION if args else PIN)

@@ -29,3 +29,13 @@ def main (args : List String) : IO Unit := do
     unless before < 2^64 && current < 2^64 && full ≤ 1 do
       throw (IO.userError "expected u64 generations and a bit")
     IO.println (if Seat.allow_claim before current (full == 1) then 1 else 0)
+
+-- Refill variant. One increment per successful retirement, all increments
+-- under the table lock and no u64 overflow. A completed refill grants one
+-- credit only if the same watch just vacated its own selected seat.
+theorem exact_credit (start filled external : Nat)
+    (fits : start + filled + external < 2^64) :
+    (start + filled + external) % 2^64 = (start + filled) % 2^64 ↔ external = 0 := by
+  have base : start + filled < 2^64 := by omega
+  rw [Nat.mod_eq_of_lt fits, Nat.mod_eq_of_lt base]
+  omega
