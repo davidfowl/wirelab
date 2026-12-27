@@ -6035,3 +6035,20 @@ The candidate exceeded the smaller peak plan once and improved GET
 p99 in just two of eight pairs. All 5,184 checked replies succeeded.
 Keep the ordinary server. The proof covers one vector's capacity.
 Process memory after it is released is still open under #257.
+
+## 513 · An idle worker can still own a cleanup obligation
+
+[Returning unused pages after an idle wait](../bench/soak/rattle/worker_recovery/idle_return/)
+reduced median final quiet RSS from 30,118 to 2,148 KiB across eight
+matched starts per build. In a separate single-worker test an 8 MiB
+unmap appeared in a trace. The untraced RSS drop was 4,100 KiB. Mapping
+size, live request credit and physical memory each answer a different
+question.
+
+Keep this result experimental. The new policy missed the quiet growth
+limit six times. CPU per reply rose in five pairs. TLC found both
+workers able to begin cleanup before a request arrived. A modeled
+atomic reservation kept a worker available for that arrival. The
+native policy has no such reservation. The next test must cover
+worker availability during reclamation, including the single-worker
+case (#257).
