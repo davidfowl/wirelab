@@ -145,6 +145,17 @@ to check the tools separately. A successful probe only establishes that
 they start. The full suite regenerates the C tables, compares them with
 the checked-in copy and runs the proofs and tests.
 
+On a fresh workspace, populate the comparison package cache before the
+long proof run. From the repository root with `env.sh` loaded, run
+
+```sh
+(cd comparison/blood-http && blood pkg fetch && blood check)
+```
+
+The fetch verifies the four dependencies in [the lockfile](../comparison/blood-http/package.lock).
+A missing cache can surface as a failure to verify the HTTP package path
+even after the policy checks pass.
+
 Run the native suite in the provisioned workspace.
 
 ```sh
