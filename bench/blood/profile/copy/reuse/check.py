@@ -52,10 +52,12 @@ def run(binary, mode):
             receive(reader, 204, b"")
             receive(reader, 200, b"new")
             bigger = LARGE + b"x"
-            peer.sendall(put(bigger) + GET + PEEK)
+            last = request(b"GET", b"/capacity", b"Connection: close\r\n")
+            peer.sendall(put(bigger) + GET + last)
             receive(reader, 204, b"")
             receive(reader, 200, bigger)
             oversized = capacity(reader)
+            require(reader.read(1) == b"", "trailing data")
             return inline, resumed, oversized
 
 
