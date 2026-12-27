@@ -8070,3 +8070,20 @@ The narrower gate used less CPU per reply in only two of four
 mixed comparisons, with different amounts of work delivered.
 Leave #257 open. Compare equal completed work next while retaining
 the timed windows and the middle readings.
+
+## 638 · Can Blood save its place without a larger slot?
+
+The [packed cursor](../bench/blood/resume/packed/) kept the 376-byte
+slot. Over 1,094 handoffs it matched the larger design's 33 backward
+line-feed comparisons and 115 bytes explicitly copied. Stock used
+560,711 comparisons and copied 614,517 bytes. A maximum field still
+left 16,384 bytes of capacity parked instead of 8,233.
+
+Both packed launches used less proportional memory after fragmented
+replies than both stock launches in all 16 placement-round pairs.
+All 4,224 probes finished within one second. Ordinary GET throughput
+fell 8.0% shared and 2.6% apart by median paired change. Pooling the
+apart launches gave a much larger drop, from 54,639 to 39,151 GET/s.
+Paired p99 rose about 14% on both placements. Keep the shipping
+listener and #291 open. Compare the two cursor layouts directly
+with the same buffer policy next.
