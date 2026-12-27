@@ -123,7 +123,7 @@ def build(folder, ack=False):
         for args in (["check"], ["lint"], ["build", "-o", binary]):
             subprocess.run(["blood", "--db", Path(tmp)/"db", *args],
                            cwd=root/"examples/blood", check=True)
-    print("group", sha256(binary.read_bytes()).hexdigest())
+    print(binary.parent.name, sha256(binary.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":
