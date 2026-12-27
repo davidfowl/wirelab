@@ -25,6 +25,11 @@ the C# reader at 51223297, nginx without sendfile used clearly less
 CPU than both C# controls in three of five rounds. Keep these trials
 separate from the long warmup and the active-client comparisons.
 
+[Which CPU targets have evidence?](targets/) At 64 KiB all three
+servers tied four-worker nginx in the longer warmup and cost more CPU
+than single-process nginx. Replay the paired comparisons separately
+from the live matrix with `python -m bench.scale.targets.report`.
+
 ## Replay the scale comparisons
 
 From the repository root, `python -m bench.scale.matrix` checks the
