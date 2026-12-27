@@ -8302,3 +8302,16 @@ per 64 KiB GET rose 18.50% in one pair and fell 17.48% in the other.
 Later CPU and sampled peak server PSS rose in all four pairs across
 both series. Neither series cleared any CPU gate. Keep the shipping
 default and #295 open. Which methods compile twice remains unknown.
+
+## 652 · Does a full Blood buffer have to grow while it waits?
+
+The [one-byte probe](../bench/blood/resume/full/) kept 4 and
+8 KiB blocks at their original sizes when a receive found no data.
+Both orders agreed. On EOF the original and probe listeners
+returned an empty 400 and closed.
+
+One new byte still doubled the block. The probe spent an extra
+144 heap bytes across the wait and resumption. With 17 new bytes
+it took two positive reads where the previous listener took one.
+Both served the same ordered replies. Keep the shipping listener
+and the earlier receive check unchanged. Leave #291 open.

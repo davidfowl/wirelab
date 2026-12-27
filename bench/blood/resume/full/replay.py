@@ -43,6 +43,16 @@ def check(rows, reverse=False):
                 "resumed allocation")
 
 
+def check_eof(rows, first):
+    waiting = [r for r in first if r["size"] >= 4096 and r["extra"] == 1]
+    require(len(rows) == len(waiting) == 4, "EOF schedule")
+    for row, ref in zip(rows, waiting):
+        require((row["arm"], row["size"], row["binary"], row["extra"], row["cuts"]) ==
+                (ref["arm"], ref["size"], ref["binary"], 0, ref["cuts"][:2]), "EOF boundary")
+        require(re.fullmatch(r"HTTP/1\.1 400 \r\nDate: [^\r\n]+\r\nConnection: close\r\n"
+                             r"Content-Length: 0\r\n\r\n", row["reply"]), "EOF response")
+
+
 def guards(lines):
     build, half, splits, trickle, deadline = lines
     require(build == "probe " + BUILDS["plain"] and splits == "splits 130 splits", "plain build")
@@ -58,6 +68,9 @@ if __name__ == "__main__":
     for name in ("first", "reverse"):
         rows = [json.loads(s) for s in (HERE/f"{name}.jsonl").read_text().splitlines()]
         check(rows, name == "reverse")
+        if name == "first":
+            check_eof([json.loads(s) for s in (HERE/"eof.jsonl").read_text().splitlines()], rows)
+            print("4 truncated heads, each 400 and close")
         print(name, "parked bytes at exact capacity, bytes charged on last receive, positive reads on +17")
         for r in rows:
             if r["extra"] == 17:

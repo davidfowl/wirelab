@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from .replay import HERE, check, guards
+from .replay import HERE, check, check_eof, guards
 
 
 class Full(unittest.TestCase):
@@ -38,6 +38,13 @@ class Full(unittest.TestCase):
         self.rows[6]["cuts"][1][13] = 1
         with self.assertRaisesRegex(ValueError, "waiting"):
             check(self.rows)
+
+    def test_truncated_head(self):
+        rows = [json.loads(s) for s in (HERE/"eof.jsonl").read_text().splitlines()]
+        check_eof(rows, self.rows)
+        rows[-1]["reply"] += "x"
+        with self.assertRaisesRegex(ValueError, "EOF response"):
+            check_eof(rows, self.rows)
 
     def test_one_second_is_a_miss(self):
         lines = (HERE/"guards.log").read_text().splitlines()
