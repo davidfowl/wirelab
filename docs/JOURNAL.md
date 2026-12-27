@@ -9067,3 +9067,19 @@ change went from +6.3% to −15.8%. At 100 sockets even two copies of the
 same executable differed by 11.6%. The three runs checked 5,760,000
 measured GETs. Keep the release flags. The [test-only timing probe](../src/c/README.md#when-did-the-idle-clock-start)
 left the release binaries byte-identical. See [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 702 · Can a small reply skip the pending writer?
+
+The [.NET 11 experiment](../bench/csharp/scalar_write/) tried the socket
+before recording a single buffer. Both warmed writers already measured
+0 B/op. At 100 open connections, median server CPU rose from 30.75 to
+36.51 µs/GET. At 1,000 it fell from 36.46 to 31.26, but the improvement
+failed the repeat rule in both orders. Only four GETs were in flight.
+
+Keep the existing writer. Keep the new regression too. A full socket on
+the first send must preserve the whole buffer. A short send must preserve
+only its suffix. [Lean](../bench/csharp/scalar_write/Scalar.lean) shows
+how advancing one byte too little duplicates a byte. The loopback check
+caught that change in a real DLL. The next question for
+[#295](https://github.com/davidfowl/wirelab/issues/295) is how much
+reader and dispatch CPU remains when no client reconnects.
