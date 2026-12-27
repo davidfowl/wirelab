@@ -1,5 +1,7 @@
 # What changes when we add a proxy?
 
+Several of these questions also have a [Vigil scenario](../vigil/README.md#how-do-we-use-it-in-wirelab). TLC checks temporal formulas under fairness assumptions and can show refinement. Vigil has time, counted resources and deliberate mistakes in the language, and no unbounded "eventually". [Who sends the next byte?](ContinuePipeline.md) is in both.
+
 [Upgrade after an upload](../spec/HANDOFF.md#what-can-a-proxy-observe) separates two flushes from proxy and client observation. [UploadUpgrade.tla](UploadUpgrade.tla) checks the 100 grant, the complete request boundary and publication after 101. Run `python tests/server/upgrade/check_model.py ../scratch/tla2tools.jar` for the baseline, three faulty servers and a weakened specification.
 
 For listener lifecycle checks, see [idle retirement](#how-many-idle-peers-can-one-arriving-client-displace), [worker startup](Startup.tla), [the fault controls](../spec/SHUTDOWN.md#when-is-a-listener-ready), [per-slot recovery](Recovery.tla) and [listener activation](#who-serves-the-queued-request-during-a-restart). Run `python conformance/check.py --tlc ../scratch/tla2tools.jar` from the project root.

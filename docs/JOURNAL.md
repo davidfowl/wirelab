@@ -9105,7 +9105,62 @@ Blood and C# used less CPU than one nginx process on small replies in
 every round, and Rattle did on 64 KiB. The machine slowed during that
 run. See [#350](https://github.com/davidfowl/wirelab/issues/350).
 
-## 705 · Can a slow download leave its worker?
+## 705 · What does a waiting request promise?
+
+[The 27 December report](reports/2026-12-27/README.md) ends with five
+questions about every request: who owns it, what it holds, what can
+advance it, by when, and what happens if that never comes. Prose kept
+leaving one of them out. [Vigil](../vigil) is a small language in which
+the only way to block is a `wait` that answers all five, and the
+compiler refuses one that does not. It runs a scenario under every
+schedule on a clock of its own, or under many seeds when the scenario
+is too large, and each scenario states the outcome it expects.
+
+The compiler and explorer are Blood with the standard library only.
+Facts about the machine are not in the language. A processor, a thread
+per connection, an event loop, a crash and a supervisor are
+[modules written in Vigil](../vigil/std), and so is the HTTP listener.
+Thirty-two files hold 91 scenarios. A deliberate mistake is a `mutant`
+in the same file with a scenario that must fail.
+
+Two results came out that nobody put in. The first `100 Continue`
+client waited only for 100, so a 408 left it waiting for ever. Limiting
+a worker to two requests a connection did not stop a busy client
+overtaking a waiting one until the pool served waiters in the order
+they arrived.
+
+Only one scenario is checked against a build: three deadlines over the
+[27 recorded reader-clock trials](../tests/server/shutdown/reader_clock/README.md)
+give the recorded verdict on each. The ninth-client scenario gives
+1,221 ms at eight places beside 1,240 and 1,039 ms in the two traced
+Blood runs, with its 41 rounds and 30 ms pause read from that
+experiment. The rest restate designs and add no evidence about C#,
+Blood, Rattle or C17. Exhaustive search still cannot take five
+identical clients acting at one instant. [The README](../vigil/README.md#what-does-this-establish)
+lists what each check does and does not show.
+
+## 706 · Does the C17 listener stop the way the scenario says?
+
+The [shutdown scenario](../vigil/models/shutdown.vigil) was a model with
+round numbers. A [host](../tests/server/shutdown/vigil/README.md) for the
+C17 listener now records the scenario's marks through the public API,
+and `vigil judge` holds five recorded stops to it. In each, the request
+in hand got its 200, the one that could not finish was cut when the
+1,000 ms grace period ended and its client was told, and a client that
+came after stop was refused. Five controls whose handler ignores
+cancellation returned 2,900 ms after stop and fail `gone_in_time`.
+
+`wl_serve` returned 1,050 ms after stop every time. The model had said
+exactly the grace period. The allowance is now a named policy, set to
+the 1,000 ms of [SHUTDOWN.md](../spec/SHUTDOWN.md), and the client's
+patience is one too. The cause of the 50 ms was not looked for.
+
+`judge` used to apply deadlines only. It now also applies any `always`
+or `finally` that reads marks alone and names the properties it cannot
+ask of a recorded run. Here that is `workers_return`. This is one
+schedule on one machine, and C#, Blood and Rattle are still open. #351.
+
+## 707 · Can a slow download leave its worker?
 
 Yes, in Blood and Rattle, if the handler makes the content one piece at a
 time. A callback that writes a whole reply is stuck in its own loop, so

@@ -108,6 +108,18 @@ See [the field layout experiments](https://github.com/davidfowl/wirelab/issues/2
 for an example. Apply the [publication rule](AGENTS.md#protect-unpublished-findings)
 to research notes and attachments as well as code.
 
+### How do I check a rule about waiting?
+
+Use [Vigil](vigil) when the rule is about time, order, ownership or failure: a deadline, who gives up a place, what a client is owed at shutdown or after a crash. Lean and Rattle prove a decision for every input. TLC and Vigil explore the orders in which events can happen. Vigil also has time, counted resources and deliberate mistakes in the language itself.
+
+- **State the rule as a scenario.** Name each local choice as a `policy`. Every `wait` says who owns it, what it holds, what lets it go on, by when, and what follows otherwise. Give the scenario the outcome you expect.
+- **Write the mistake beside it.** Add a `mutant` and a scenario that must fail. `vigil mutants` shows which scenarios catch which mistake. One that every scenario passes is a `test-gap`.
+- **Reuse the facts.** Take the listener, processors, threads, crashes and restarts from [vigil/std](vigil/std). Add a fact there when a second spec needs it.
+- **Say what it establishes.** A scenario explored under every schedule is *Model checked*: give the file, the scenario, its sizes and the lags and delays it lists. One marked `sample` is *Tested*, with its seeds. Neither is *Connected*. For that, record the scenario's marks from the build and run `vigil judge`, or compare a measurement and say which of the model's numbers came from it.
+- **Run it.** `scripts/ci/vigil.sh` from the root with Blood on the path. `vigil observe` accounts for one run and can write it as OpenTelemetry spans.
+
+The agents writing an implementation still write it in their own language. The scenario is where the harder logic and the invariants are held, for all of them.
+
 ### What does the evidence establish?
 
 Use the terms that apply. Each claim has its own scope. A single change can carry several kinds of evidence.

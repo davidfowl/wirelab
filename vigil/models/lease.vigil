@@ -1,0 +1,78 @@
+-- A lease: who may write, and for how long?
+--
+-- Not HTTP. A lock service grants a lease for a fixed time. The holder checks
+-- its clock, sees time left, and writes. Between the check and the write the
+-- holder can be paused: by a collector, by the scheduler, by a slow disk.
+-- The lease runs out, someone else is granted it, and the first holder wakes
+-- and writes anyway. The remedy is a token that grows with every grant, which
+-- the store checks (Kleppmann, "How to do distributed locking", 2016).
+
+tick 1ms
+
+policy lease   = 20ms
+policy fencing = 0               -- 1: the store refuses a write with an old token
+
+chan ask
+chan grant[]
+var holder = 0                   -- the lock service's view
+var token = 0
+var newest_seen = 0              -- the store's view
+var stale_writes = 0
+
+proc Lock daemon
+  loop
+    wait request
+      owner lock
+      holds nothing
+      on recv ask as id if holder == 0
+        holder = id
+        token = token + 1
+        send grant[id] <- token
+        spawn Expiry(id, token)
+      forever "the lock service serves requests for as long as it lives"
+
+proc Expiry(id, issued)
+  sleep lease "was the length of a lease"
+  if holder == id and token == issued
+    holder = 0
+
+proc Node(id, at, pause)
+  sleep at
+  send ask <- id
+  wait granted
+    owner node
+    holds nothing
+    on recv grant[id] as mine
+    within 200ms
+      done
+  expires = now + lease
+  if now < expires                         -- the check
+    sleep pause "was paused between checking the lease and writing"
+    if fencing == 1 and mine < newest_seen
+      mark refused(id)                     -- the store has seen a newer token
+    else
+      newest_seen = max(newest_seen, mine)
+      if holder != id
+        stale_writes = stale_writes + 1
+      mark wrote(id)
+
+always only_the_holder_writes: stale_writes == 0
+
+scenario "no pause: each node writes while it holds the lease"
+  spawn Lock
+  spawn Node(1, 0ms, 0ms)
+  spawn Node(2, 25ms, 0ms)
+  expect holds
+
+scenario "a 40 ms pause after the check: the first node writes on a lease it no longer holds"
+  spawn Lock
+  spawn Node(1, 0ms, 40ms)
+  spawn Node(2, 25ms, 0ms)
+  expect violates only_the_holder_writes
+
+scenario "the same pause, and a store that checks the token"
+  let fencing = 1
+  spawn Lock
+  spawn Node(1, 0ms, 40ms)
+  spawn Node(2, 25ms, 0ms)
+  expect holds

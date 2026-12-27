@@ -1,0 +1,83 @@
+-- A world view: nobody owns a thread.
+--
+-- Something watches every connection and queues an event when one has a
+-- request. A few loop threads take events from that queue, one at a time.
+-- An idle connection costs an entry in a table. Whatever one event costs is
+-- paid on a loop thread, and everything queued behind it waits.
+--
+-- This is the idea behind epoll, kqueue and completion ports. None of them
+-- is named here, and the fact can be replaced: a model that wants one queue
+-- per loop, or events delivered more than once, supplies its own procs.
+--
+-- The file that uses this supplies `routine handle(id, what)`, which must
+-- reply on down[id], and spawns as many `Loop`s as it has `threads`.
+
+tick 1ms
+
+use "connection.vigil"
+use "threads.vigil"
+
+chan ready                       -- connections with a request, in order
+
+-- Readiness: when a connection has a request, say so. Holds no thread.
+proc Watched(id) daemon
+  mark accepted(id)
+  loop
+    wait request
+      owner kernel
+      holds nothing
+      on recv up[id] as what
+      forever "an idle connection costs an entry in a table, not a thread"
+    if what == "eof"
+      break
+    send ready <- (id, what)
+
+proc Loop(n) daemon
+  wait start
+    owner loop
+    holds nothing
+    on take thread
+    forever "a loop thread exists for the life of the server"
+  loop
+    wait event
+      owner loop
+      holds thread
+      on recv ready as (id, what)
+      forever "a loop with no events sleeps"
+    do handle(id, what)
+
+-- ── this module's own checks ──
+
+local routine handle(id, what)
+  sleep 3ms "was handling an event"
+  send down[id] <- what
+
+local proc Caller(id, start, think)
+  sleep start
+  mark called(id)
+  spawn Watched(id)
+  sleep think
+  send up[id] <- "hello"
+  wait reply
+    owner client
+    holds nothing
+    on recv down[id] as got
+      mark replied(id)
+    within 1s
+  send up[id] <- "eof"
+
+local deadline prompt: from called to replied within 12ms
+
+scenario "one loop thread, two callers that think at the same time"
+  let threads = 1
+  spawn Loop(1)
+  spawn Caller(1, 0ms, 5ms)
+  spawn Caller(2, 1ms, 5ms)
+  expect holds
+
+scenario "one loop thread, four events a millisecond apart: the last waits for three"
+  let threads = 1
+  spawn Loop(1)
+  for i in 1..4
+    spawn Caller(i, i * 1ms, 5ms)
+  expect violates prompt

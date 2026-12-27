@@ -1,0 +1,90 @@
+-- Threads, cores and backpressure.
+--
+-- Two things a server does not decide for itself. There are fewer cores than
+-- threads, so a thread with work to do waits in a run queue: `compute`, from
+-- std/cpu.vigil, takes a core for a while and gives it back. And a queue between a producer and a slower
+-- consumer fills up: a chan with a `cap` makes `on send` wait for room. That
+-- is all a full buffer means here; how any transport implements it is not
+-- modelled.
+
+tick 1ms
+
+use "../std/cpu.vigil"
+use "../std/threads.vigil"
+use "../std/connection.vigil"
+
+policy cores   = 2               -- restated
+policy threads = 5
+policy cpu     = 4ms             -- processor time one request needs
+policy buffer  = 2               -- parts in flight to a client before the writer waits
+policy send_budget = 200ms       -- how long a thread waits for room
+
+chan down[] cap buffer           -- restated: a reply queue that can fill
+
+proc Conn(id, parts) daemon
+  wait request
+    owner listener
+    holds nothing
+    on recv up[id] as target
+    forever "an idle connection holds no thread"
+  wait dispatch
+    owner listener
+    holds nothing
+    on take thread
+    forever "the thread pool has no deadline of its own"
+  mark started(id)
+  do compute(cpu)
+  for n in 1..parts
+    wait room_to_write
+      owner thread
+      holds thread
+      on send down[id] <- n
+      within send_budget
+        mark gave_up_writing(id)
+        break
+  give thread
+
+proc Client(id, start, parts, pause)
+  sleep start
+  mark sent(id)
+  spawn Conn(id, parts)
+  send up[id] <- "/reply"
+  for n in 1..parts
+    sleep pause                  -- a slow reader takes its time between reads
+    wait part
+      owner client
+      holds nothing
+      on recv down[id] as got
+        assert got == n "the parts arrive in order"
+      within 1s
+        mark stopped_reading(id)
+        done
+  mark received(id)
+
+finally threads_return: free(thread) == cap(thread)
+deadline started_soon:  from sent to started within 5ms
+deadline received_soon: from sent(9) to received within 7ms
+
+scenario "five requests a millisecond apart, five threads, five cores"
+  let cores = 5
+  for i in 5..9
+    spawn Client(i, (i - 5) * 1ms, 1, 0ms)
+  expect holds
+
+scenario "the same on two cores: threads queue for a processor"
+  for i in 5..9
+    spawn Client(i, (i - 5) * 1ms, 1, 0ms)
+  expect violates received_soon
+
+scenario "one thread, and a reader that takes 30 ms a part"
+  let threads = 1
+  spawn Client(1, 0ms, 6, 30ms)
+  spawn Client(9, 1ms, 1, 0ms)
+  expect violates started_soon, received_soon
+
+scenario "room for the whole reply frees the thread"
+  let threads = 1
+  let buffer = 6
+  spawn Client(1, 0ms, 6, 30ms)
+  spawn Client(9, 1ms, 1, 0ms)
+  expect holds

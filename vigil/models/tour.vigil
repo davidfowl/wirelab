@@ -1,0 +1,80 @@
+-- A tour of simulated time and concurrency.
+--
+-- One worker, two clients. Each scenario switches on one more source of
+-- nondeterminism, so you can watch what each adds:
+--
+--   bin/vigil run   models/tour.vigil --scenario 1 --seed 1    one schedule, as a timeline
+--   bin/vigil check models/tour.vigil                          every schedule
+
+tick 1ms
+
+policy service = 4ms             -- how long the handler takes
+policy patience = 20ms           -- how long a client waits for its reply
+
+pool worker = 1
+chan up[]                        -- client → server
+chan down[]                      -- server → client
+
+proc Conn(id) daemon
+  wait request
+    owner listener
+    holds nothing
+    on recv up[id] as target
+    forever "an idle connection holds nothing"
+  wait dispatch
+    owner listener
+    holds nothing
+    on take worker
+    forever "the worker pool has no deadline of its own"
+  mark started(id)
+  sleep service                  -- virtual time: nothing else is charged
+  send down[id] <- target
+  give worker
+
+proc Client(id, start)
+  sleep start
+  choose target in {"/a", "/b"}  -- an input we do not control
+  mark sent(id)
+  send up[id] <- target
+  wait reply
+    owner client
+    holds nothing
+    on recv down[id] as body
+      assert body == target "the reply answers this request"
+      mark answered(id)
+    within patience
+      mark gave_up(id)
+
+deadline answered_soon: from sent to answered within 10ms
+finally worker_returns:  free(worker) == cap(worker)
+
+scenario "1. time only: the second client arrives after the first is done"
+  spawn Conn(1)
+  spawn Conn(2)
+  spawn Client(1, 0ms)
+  spawn Client(2, 5ms)
+  expect holds
+
+scenario "2. concurrency: both arrive at once and race for the worker"
+  spawn Conn(1)
+  spawn Conn(2)
+  spawn Client(1, 0ms)
+  spawn Client(2, 0ms)
+  expect holds
+
+scenario "3. the network: each message takes 0 to 2 ms"
+  delay up 0ms..2ms
+  delay down 0ms..2ms
+  spawn Conn(1)
+  spawn Conn(2)
+  spawn Client(1, 0ms)
+  spawn Client(2, 0ms)
+  expect violates answered_soon
+
+scenario "4. the scheduler: a connection may run up to 3 ms after its event"
+  lag Conn 0ms | 3ms
+  spawn Conn(1)
+  spawn Conn(2)
+  spawn Client(1, 0ms)
+  spawn Client(2, 0ms)
+  expect violates answered_soon

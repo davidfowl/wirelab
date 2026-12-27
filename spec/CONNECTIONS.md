@@ -1165,3 +1165,5 @@ The idle rule above only closes a connection that has sent nothing of its next r
 - **It can hurt honest clients.** A client on a slow link that is halfway through its head looks the same as an attacker.
 
 What remains exposed: one address can still open every slot and stall on each. The defense is a [limit per client address](#can-one-address-take-all-the-slots).
+
+Four [Vigil scenarios](../vigil/README.md#how-do-we-use-it-in-wirelab) ask these questions of a model: [ninth](../vigil/models/ninth.vigil) for a newcomer outside a full listener, [slow](../vigil/models/slow.vigil) for which stalled reader gives up its place, [credit](../vigil/models/credit.vigil) for body credit and the memory behind it, and [workload](../vigil/models/workload.vigil) for 200 clients at once. Their policies have round numbers where this page has our limits.

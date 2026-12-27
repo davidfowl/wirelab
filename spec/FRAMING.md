@@ -132,3 +132,5 @@ A reply to a malformed request has a status line, `Date`, `Connection: close` an
 ### Repeated fields we still accept
 
 nginx also refuses a repeated `If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `If-Range` and `Content-Range`. We do not. `If-Match` and `If-None-Match` are lists, and [RFC 9110 §5.3](https://www.rfc-editor.org/rfc/rfc9110#section-5.3) lets a list arrive on several lines. For the date conditions, our rule is the RFC's: an invalid condition is ignored and the request is served without it. That fails toward sending the full reply, which is safe.
+
+[framing.vigil](../vigil/models/framing.vigil) writes two requests with bodies on one connection, cuts the bytes at each of 94 places and holds the run to six invariants. It is a model, and no build is checked against it yet.

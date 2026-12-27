@@ -1,0 +1,113 @@
+-- Framing: does the server take exactly the bytes of each request?
+--
+-- Two requests with bodies are written on one connection. The bytes arrive in
+-- two pieces, cut at every possible place: in the middle of a header name, in
+-- the middle of the blank line, in the middle of a body, exactly between the
+-- two requests. RFC 9112 §6 says where a message ends. A server that gets it
+-- wrong by one byte answers the wrong request, or reads the start of the
+-- next request as the end of this one.
+--
+-- The parsing is written here, as functions, so it is the same decision in
+-- every process and every property that uses it.
+
+tick 1ms
+
+chan wire[]                      -- pieces of the byte stream, as they arrive
+chan down[]
+
+mutant drops_what_it_read_ahead "bytes read past the end of a request are thrown away"
+mutant reuses_the_length "the body length of the first request is used for the next"
+mutant one_byte_short "a body is taken to be one byte shorter than it says"
+
+-- ── the rules, as functions ──
+
+fn after(text, marker) = slice(text, find(text, marker) + len(marker), len(text))
+fn line(text) = slice(text, 0, find(text, "\r\n"))
+fn head_len(buf) = if find(buf, "\r\n\r\n") < 0 then -1 else find(buf, "\r\n\r\n") + 4
+fn body_len(head) = if find(head, "content-length: ") < 0 then 0 else num(line(after(head, "content-length: ")))
+fn target(head) = slice(line(head), find(head, " ") + 1, find(head, " HTTP/1.1"))
+-- How many bytes the first whole message in buf takes; -1 if it is not all here yet.
+fn message_len(buf) = if head_len(buf) < 0 then -1 else if not well_formed(slice(buf, 0, head_len(buf))) then head_len(buf) else if len(buf) < head_len(buf) + body_len(buf) then -1 else head_len(buf) + body_len(buf)
+
+-- A head this server understands; anything else is answered 400 and the connection closed.
+fn well_formed(head) = find(head, "POST /") == 0 and find(head, " HTTP/1.1\r\n") > 0 and body_len(head) >= 0
+
+fn request(path, body) = "POST " + path + " HTTP/1.1\r\ncontent-length: " + str(len(body)) + "\r\n\r\n" + body
+
+-- ── the server ──
+
+var consumed = 0                 -- bytes the server has taken as requests
+map answered_with                -- request number → (target, body) the handler saw
+
+proc Server(id) daemon
+  buf = ""
+  seen = 0
+  first_length = -1
+  loop
+    -- Take every whole request already in hand before reading more.
+    while message_len(buf) >= 0
+      head = slice(buf, 0, head_len(buf))
+      if not well_formed(head)
+        mark rejected(id)
+        send down[id] <- (0, "400", "")
+        done
+      size = body_len(head)
+      if broken reuses_the_length and first_length >= 0
+        size = first_length
+      if broken one_byte_short and size > 0
+        size = size - 1
+      first_length = body_len(head)
+      if len(buf) < len(head) + size
+        break
+      body = slice(buf, len(head), len(head) + size)
+      seen = seen + 1
+      consumed = consumed + len(head) + size
+      answered_with[seen] = (target(head), body)
+      mark handled(id, seen)
+      send down[id] <- (seen, target(head), body)
+      if broken drops_what_it_read_ahead
+        buf = ""
+      else
+        buf = slice(buf, len(head) + size, len(buf))
+    wait more
+      owner listener
+      holds nothing
+      on recv wire[id] as piece
+        buf = buf + piece
+      within 50ms
+        mark left_over(id, len(buf))
+        done
+
+-- ── the client: two requests, cut anywhere ──
+
+proc Client(id)
+  stream = request("/a", "hello") + request("/b", "second body")
+  choose cut in 1..len(stream) - 1
+  mark sent(id, 1)
+  mark sent(id, 2)
+  send wire[id] <- slice(stream, 0, cut)
+  sleep 5ms
+  send wire[id] <- slice(stream, cut, len(stream))
+  for n in 1..2
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as (number, path, body)
+        mark answered(id, number)
+        if n == 1
+          assert path == "/a" and body == "hello" "the first reply is to the first request, whole"
+        else
+          assert path == "/b" and body == "second body" "the second reply is to the second request, whole"
+      within 100ms
+        mark unanswered(id, n)
+
+order    replies_in_request_order: from sent to answered
+finally  both_answered:            count(answered) == 2
+finally  every_byte_accounted_for: consumed == len(request("/a", "hello")) + len(request("/b", "second body"))
+finally  nothing_left_in_the_buffer: seen(left_over, 1, 0)
+always   each_request_seen_whole:  forall n in answered_with: len(item(answered_with[n], 1)) == (if n == 1 then 5 else 11)
+
+scenario "two requests, cut at every one of the 94 places"
+  spawn Server(1)
+  spawn Client(1)
+  expect holds

@@ -1,0 +1,313 @@
+// What one run did, exactly.
+//
+// The runtime owns the clock, the scheduler and every resource, so nothing
+// here is sampled or estimated: each number is a sum over the events of the
+// run, and each cause is the event that really let a process go on.
+namespace vigil
+
+struct Row { name: str, count: u64, total: i64, most: i64, kinds: Vec<str>, per_kind: Vec<u64> }
+
+fn row(mut rows: Vec<Row>, name: str) -> u64 {
+    for i in 0..rows.len() { if rows[i].name == name { return i } }
+    rows.push(Row { name: name.clone(), count: 0, total: 0, most: 0, kinds: [], per_kind: [] })
+    rows.len() - 1
+}
+
+fn add(mut rows: Vec<Row>, name: str, kind: str, d: i64) {
+    let i = row(mut rows, name)
+    rows[i].count = rows[i].count + 1
+    rows[i].total = rows[i].total + d
+    if d > rows[i].most { rows[i].most = d }
+    let k: i64 = find(rows[i].kinds, kind)
+    if k < 0 {
+        rows[i].kinds.push(kind.clone())
+        rows[i].per_kind.push(1)
+    } else {
+        rows[i].per_kind[k.to_u64()] = rows[i].per_kind[k.to_u64()] + 1
+    }
+}
+
+// Largest total first; equal totals keep their first appearance.
+fn by_total(rows: Vec<Row>) -> Vec<u64> {
+    let order: Vec<u64> = []
+    let used: Vec<bool> = [false for r in rows]
+    for round in 0..rows.len() {
+        let best: i64 = -1
+        for i in 0..rows.len() {
+            if !used[i] && (best < 0 || rows[i].total > rows[best.to_u64()].total) { best = i.to_i64() }
+        }
+        used[best.to_u64()] = true
+        order.push(best.to_u64())
+    }
+    order
+}
+
+fn kind_of(who: str) -> str { who.split("(")[0].clone() }
+
+fn base_of(chan: str) -> str { chan.split("[")[0].clone() }
+
+fn ended_by(kind: str) -> str {
+    if kind == "recv" { "a message" } else if kind == "take" { "getting the resource" } else if kind == "when" { "its condition" }
+    else if kind == "deadline" { "ITS DEADLINE" } else if kind == "send" { "room to send" } else { kind.clone() }
+}
+
+struct Seg { start: i64, end: i64, text: str }
+
+// Why did the event at `last` happen when it did? Walk back through causes:
+// a process that slept or ran out a deadline accounts for that time itself;
+// one that was woken by another process hands the question to that process.
+fn causal_path(m: Model, events: Vec<Ev>, last: u64, since: i64) -> Vec<Seg> {
+    let chain: Vec<Seg> = []
+    let cur = last
+    for guard in 0..100000 {
+        let who = events[cur].who.clone()
+        // The start of the step this event belongs to: where its process woke, or was spawned.
+        let woke: i64 = -1
+        let spawned: i64 = -1
+        let k = cur.to_i64()
+        while k >= 0 && woke < 0 && spawned < 0 {
+            let e = events[k.to_u64()]
+            if e.who == who && e.wait != "" { woke = k }
+            if e.kind == "spawn" && e.obj == who { spawned = k }
+            k = k - 1
+        }
+        if woke >= 0 {
+            let e = events[woke.to_u64()]
+            if e.cause >= 0 && e.cause.to_u64() < events.len() {
+                let c = events[e.cause.to_u64()]
+                if e.t > c.t {
+                    let text = if e.kind == "recv" { "a message on ${e.obj} was on its way to $who, or $who was not run" } else { "$who was not run after ${e.obj} came free" }
+                    chain.push(Seg { start: c.t, end: e.t, text })
+                }
+                cur = e.cause.to_u64()
+            } else {
+                if e.waited > 0 {
+                    let text = if e.kind == "slept" { "$who ${if e.wait == "sleep" { "chose to pause" } else { e.wait.clone() }}" }
+                        else if e.kind == "deadline" { "$who waited in ${e.wait} until its deadline" }
+                        else { "$who waited in ${e.wait}" }
+                    chain.push(Seg { start: e.t - e.waited, end: e.t, text })
+                }
+                // Go on from what this process did just before it began to wait.
+                let before: i64 = -1
+                let j = woke - 1
+                while j >= 0 && before < 0 {
+                    if events[j.to_u64()].who == who { before = j }
+                    j = j - 1
+                }
+                if before < 0 { break }
+                cur = before.to_u64()
+            }
+        } else if spawned >= 0 {
+            cur = spawned.to_u64()
+        } else {
+            break
+        }
+        if events[cur].t <= since { break }
+    }
+    chain
+}
+
+fn event_of_mark(events: Vec<Ev>, name: str, args: Vec<Val>, t: i64) -> i64 {
+    let text = if args.len() > 0 { "mark $name${show(Val.Tup(args.clone()))}" } else { "mark $name" }
+    for i in 0..events.len() {
+        if events[i].kind == "mark" && events[i].obj == name && events[i].t == t && events[i].text == text { return i.to_i64() }
+    }
+    -1
+}
+
+pub fn observe(m: Model, events: Vec<Ev>, end: World, mut out: std.bytes.Bytes) -> () fails { Bad } {
+    // ── every wait: how often, how long, and what ended it ──
+    let waits: Vec<Row> = []
+    let spent: Vec<Row> = []
+    for e in events {
+        if e.wait == "" { continue }
+        if e.kind == "slept" {
+            add(mut spent, "${kind_of(e.who)} ${if e.wait == "sleep" { "chose to pause" } else { e.wait.clone() }}", "", e.waited)
+        } else {
+            add(mut waits, "${kind_of(e.who)} · ${e.wait}", e.kind, e.waited)
+        }
+    }
+    for p in end.procs {
+        if p.status == 1 && !wait_of(m, p).sleep {
+            add(mut waits, "${m.prog.procs[p.kind].name} · ${wait_of(m, p).name}", "still waiting at the end", end.now - p.entered)
+        }
+    }
+    out.push_str("  waits: how often, for how long in all, the longest, and what ended them\n")
+    for i in by_total(waits) {
+        let r = waits[i]
+        let how: Vec<str> = []
+        for k in 0..r.kinds.len() { how.push("${ended_by(r.kinds[k])} ${r.per_kind[k]}") }
+        out.push_str("    ${pad_right(r.name, 30)} ${pad_left("${r.count}", 6)} × ${pad_left(fmt(m, r.total), 9)} ${pad_left(fmt(m, r.most), 8)}   ${std.text.join(how, ", ")}\n")
+    }
+    if spent.len() > 0 {
+        out.push_str("  time spent on purpose\n")
+        for i in by_total(spent) {
+            let r = spent[i]
+            out.push_str("    ${pad_right(r.name, 44)} ${pad_left("${r.count}", 6)} × ${pad_left(fmt(m, r.total), 9)} ${pad_left(fmt(m, r.most), 8)}\n")
+        }
+    }
+    // ── every pool: how full, for how long ──
+    if m.cap.len() > 0 { out.push_str("  pools: the most held, the average, time spent full, and time processes queued for it\n") }
+    for p in 0..m.cap.len() {
+        let name = m.prog.pools[p].name
+        let held: i64 = 0
+        let peak: i64 = 0
+        let area: i64 = 0
+        let full: i64 = 0
+        let at: i64 = 0
+        let takes: u64 = 0
+        let queued: i64 = 0
+        let longest: i64 = 0
+        for e in events {
+            if e.t > at {
+                area = area + held * (e.t - at)
+                if held >= m.cap[p] { full = full + (e.t - at) }
+                at = e.t
+            }
+            if e.obj != name { continue }
+            if e.kind == "take" {
+                held = held + e.n
+                takes = takes + 1
+                queued = queued + e.waited
+                if e.waited > longest { longest = e.waited }
+            }
+            if e.kind == "give" { held = held - e.n }
+            if held > peak { peak = held }
+        }
+        let tenths = if end.now > 0 { area * 10 / end.now } else { 0 }
+        out.push_str("    ${pad_right(name, 12)} $peak of ${m.cap[p]} at most, ${tenths / 10}.${tenths % 10} on average, full for ${fmt(m, full)} of ${fmt(m, end.now)}; taken $takes times after ${fmt(m, queued)} of queueing in all, ${fmt(m, longest)} at most\n")
+    }
+    // ── every queue: how deep, and how long a message sat ──
+    let bases: Vec<str> = []
+    for e in events {
+        if (e.kind == "send" || e.kind == "recv") && !bases.contains(base_of(e.obj)) { bases.push(base_of(e.obj)) }
+    }
+    if bases.len() > 0 { out.push_str("  queues: messages sent and received, the deepest any one got, and how long a message took to be received\n") }
+    for b in bases {
+        let sent: u64 = 0
+        let got: u64 = 0
+        let ages: Vec<i64> = []
+        let names: Vec<str> = []
+        let depth: Vec<i64> = []
+        let deepest: i64 = 0
+        for e in events {
+            if !(e.kind == "send" || e.kind == "recv") || base_of(e.obj) != b { continue }
+            let i: i64 = find(names, e.obj)
+            if i < 0 {
+                names.push(e.obj.clone())
+                depth.push(0)
+                i = names.len().to_i64() - 1
+            }
+            if e.kind == "send" {
+                sent = sent + 1
+                depth[i.to_u64()] = depth[i.to_u64()] + 1
+                if depth[i.to_u64()] > deepest { deepest = depth[i.to_u64()] }
+            } else {
+                got = got + 1
+                depth[i.to_u64()] = depth[i.to_u64()] - 1
+                ages.push(e.age)
+            }
+        }
+        ages.sort()
+        let age = if ages.len() > 0 { "median ${fmt(m, percentile(ages, 50))}, longest ${fmt(m, percentile(ages, 100))}" } else { "none received" }
+        out.push_str("    ${pad_right(b, 12)} $sent sent, $got received, ${sent - got} never read; deepest $deepest; $age\n")
+    }
+    // ── every deadline: the slowest case, and the chain of causes behind it ──
+    for pr in m.prog.props {
+        if pr.kind != "deadline" { continue }
+        let filtered = false
+        let want: Vec<Val> = []
+        if pr.a_args is .Some(exprs) {
+            filtered = true
+            for e in exprs { want.push(cv(m, [], e)?) }
+        }
+        let worst: i64 = -1
+        let a_at: i64 = -1
+        let b_at: i64 = -1
+        for s in end.marks {
+            if s.name != pr.a || (filtered && s.args != want) { continue }
+            for e in end.marks {
+                if e.name != pr.b || e.t < s.t || e.args.len() < s.args.len() || prefix(e.args, s.args.len()) != s.args { continue }
+                // The first later one is the match; marks are in the order they happened.
+                if e.t - s.t > worst {
+                    worst = e.t - s.t
+                    a_at = event_of_mark(events, s.name, s.args, s.t)
+                    b_at = event_of_mark(events, e.name, e.args, e.t)
+                }
+                break
+            }
+        }
+        if worst < 0 || a_at < 0 || b_at < 0 { continue }
+        let a = events[a_at.to_u64()]
+        let b = events[b_at.to_u64()]
+        if worst == 0 {
+            out.push_str("  ${pr.name}: no case took any time\n")
+            continue
+        }
+        out.push_str("  ${pr.name}: the slowest was ${a.text.split("mark ")[1]} at ${fmt(m, a.t)} → ${b.text.split("mark ")[1]} at ${fmt(m, b.t)}, ${fmt(m, worst)}. Why, from the start:\n")
+        let chain = causal_path(m, events, b_at.to_u64(), a.t)
+        let covered: i64 = 0
+        let i = chain.len()
+        while i > 0 {
+            i = i - 1
+            let from = if chain[i].start < a.t { a.t } else { chain[i].start }
+            if chain[i].end <= from { continue }
+            covered = covered + chain[i].end - from
+            out.push_str("    ${pad_left(fmt(m, chain[i].end - from), 8)}  ${pad_right("${fmt(m, from)} → ${fmt(m, chain[i].end)}", 16)} ${chain[i].text}\n")
+        }
+        if covered == 0 { out.push_str("           nothing on the way took any time\n") }
+    }
+}
+
+fn json_event(e: Ev) -> str {
+    let parts: Vec<str> = ["\"seq\":${e.seq}", "\"t\":${e.t}"]
+    if e.who != "" { parts.push("\"who\":${show(Val.Str(e.who.clone()))}") }
+    if e.kind != "" { parts.push("\"kind\":${show(Val.Str(e.kind.clone()))}") }
+    if e.obj != "" { parts.push("\"on\":${show(Val.Str(e.obj.clone()))}") }
+    if e.n != 0 { parts.push("\"n\":${e.n}") }
+    if e.dt != 0 { parts.push("\"passes\":${e.dt}") }
+    if e.wait != "" {
+        parts.push("\"wait\":${show(Val.Str(e.wait.clone()))}")
+        parts.push("\"waited\":${e.waited}")
+    }
+    if e.cause >= 0 { parts.push("\"cause\":${e.cause}") }
+    if e.age >= 0 { parts.push("\"age\":${e.age}") }
+    parts.push("\"text\":${show(Val.Str(e.text.clone()))}")
+    "{${std.text.join(parts, ",")}}"
+}
+
+fn cmd_observe(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    let prog = load(o.files[0])?
+    let index = chosen(prog, o)?
+    let m = Model.new(prog, index, o.broken, o.defines)?
+    let r = sampled(m, o.seed, true, false)?
+    out.push_str("${m.name} · seed ${o.seed} · ${r.events.len()} events over ${fmt(m, r.w.now)}, in ticks of ${fmt(m, 1)}\n")
+    observe(m, r.events, r.w, mut out)?
+    for v in r.bad { out.push_str("   ✗ ${v.name}: ${v.text}\n") }
+    if r.bad.len() == 0 { out.push_str("   every property held on this schedule\n") }
+    if o.trace != "" {
+        let lines = std.bytes.Bytes.new()
+        for e in r.events {
+            lines.push_str(json_event(e))
+            lines.push_str("\n")
+        }
+        std.sys.write_text(o.trace, lines.to_str() ?? "") catch { _ => fail Bad { msg: "cannot write ${o.trace}" } }
+        out.push_str("   ${r.events.len()} events written to ${o.trace}, one JSON object a line; times are in ticks\n")
+    }
+    if o.otlp != "" {
+        let spans = spans_of(m, r.events, r.w)?
+        let traces: Vec<u64> = []
+        let failed: u64 = 0
+        for s in spans {
+            if !traces.contains(s.ctx.trace) { traces.push(s.ctx.trace) }
+            if s.error != "" { failed = failed + 1 }
+        }
+        std.sys.write_text(o.otlp, otlp_json(m, spans, o.seed, epoch_ns(o.epoch))) catch { _ => fail Bad { msg: "cannot write ${o.otlp}" } }
+        out.push_str("   ${spans.len()} spans in ${traces.len()} traces written to ${o.otlp} as OTLP JSON; $failed of them failed\n")
+    }
+    if o.otlp_metrics != "" {
+        std.sys.write_text(o.otlp_metrics, metrics_json(m, r.events, r.w, o.seed, epoch_ns(o.epoch))?) catch { _ => fail Bad { msg: "cannot write ${o.otlp_metrics}" } }
+        out.push_str("   pools, queues and deadlines written to ${o.otlp_metrics} as OTLP JSON metrics\n")
+    }
+    r.bad.len() == 0
+}

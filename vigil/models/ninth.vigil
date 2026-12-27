@@ -1,0 +1,78 @@
+-- The ninth client needed a place to go.
+--
+-- Every place is held by a client that has sent the first byte of its next
+-- GET and paused. A connection with a started request is not idle, so it
+-- cannot be retired. A newcomer with a complete GET waits outside
+-- (tests/server/admission/handover/window/first_accept). The measured
+-- listener had eight places and eight workers; three keep the state space
+-- small and the answer is the same.
+--
+-- The listener and its connections come from std/http.vigil.
+
+tick 1ms
+
+use "../std/http.vigil"
+
+policy places  = 3               -- restated: a small listener
+policy workers = 3
+policy owners  = 3               -- clients that each hold a place with a started head
+policy service_min = 0ms         -- the handler's time is not the question here
+policy service_max = 0ms
+policy head_budget = 1s
+policy idle_budget = 5s
+policy rounds  = 4               -- replies each owner still wants
+policy pause   = 30ms            -- between the first byte of a GET and the rest
+
+proc Owner(id)
+  sleep id * 1ms
+  spawn Conn(id)
+  for r in 1..rounds
+    send up[id] <- (r, "first byte")
+    sleep pause
+    send up[id] <- (r, "GET")
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as (got, status)
+        mark owner_reply(id, r)
+      within 5s
+        assert false "an owner lost a reply"
+  send up[id] <- (0, "eof")
+
+proc Newcomer(id)
+  sleep 10ms
+  mark attempt(id)
+  spawn Conn(id)
+  send up[id] <- (1, "GET")
+  wait reply
+    owner client
+    holds nothing
+    on recv down[id] as (got, status)
+      mark received(id)
+    within 5s
+      mark newcomer_gave_up(id)
+  send up[id] <- (0, "eof")
+
+deadline admitted:    from attempt to accepted within 10ms
+deadline first_reply: from attempt to received within 100ms
+finally owners_served: count(owner_reply) == owners * rounds
+
+scenario "as many places as workers: the newcomer waits outside"
+  for i in 1..owners
+    spawn Owner(i)
+  spawn Newcomer(9)
+  expect violates admitted, first_reply
+
+scenario "more workers do not help"
+  let workers = 8
+  for i in 1..owners
+    spawn Owner(i)
+  spawn Newcomer(9)
+  expect violates admitted, first_reply
+
+scenario "one spare place, same workers"
+  let places = owners + 1
+  for i in 1..owners
+    spawn Owner(i)
+  spawn Newcomer(9)
+  expect holds

@@ -254,6 +254,8 @@ and independent rebuild checks remain blockers even if load tests pass.
 | Operations | Distinguish rejection, overload, timeout and application failure in metrics. Exercise failed startup, graceful drain, forced shutdown, restart and cross-version rollback under pressure. | [#10](https://github.com/davidfowl/wirelab/issues/10) |
 | Reproducibility and review | Rebuild from pinned sources on clean machines, explain artifact differences, rerun the applicable tests and proofs on the identified builds, and attach independent review and residual risks to the [release record](#what-goes-in-a-release-record). | [#11](https://github.com/davidfowl/wirelab/issues/11) |
 
+**A Vigil scenario does not close a criterion.** It states what a rule about waiting requires and shows that a design can meet it. A criterion closes on the candidate build. A scenario counts toward one when marks recorded from that build pass `vigil judge` against it, and [the coverage table](COVERAGE.md#rules-about-waiting) says which do.
+
 **Implementation comes before load testing.** We want the most secure and fastest server we can build from what the last 30 years have taught. So we first close the gaps we know about, using the reference servers and published CVEs. Tests under production traffic come after that, and nothing ships without them.
 
 **The bar is no known bugs.** Bug free is the aspiration. The bar we can check is that every bug we know of has a test that fails on the broken build, and a fix. That covers the published CVEs that apply, every disagreement the fuzzer or a reference server's tests show, and every open finding in the tracker.

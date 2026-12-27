@@ -1,0 +1,63 @@
+-- A world view: every connection owns a thread from accept to close.
+--
+-- The fact is one line: the wait for the next request `holds thread`. A
+-- connection that is only thinking still has its thread, and a new
+-- connection is not served until one is free.
+--
+-- What a request costs is not this module's business. The file that uses it
+-- supplies `routine handle(id, what)`, which must reply on down[id].
+
+tick 1ms
+
+use "connection.vigil"
+use "threads.vigil"
+
+proc Owned(id) daemon
+  wait a_thread
+    owner listener
+    holds nothing
+    on take thread
+    forever "a connection is not served until a thread is free for it"
+  mark accepted(id)
+  loop
+    wait request
+      owner thread
+      holds thread
+      on recv up[id] as what
+      forever "the thread stays with its connection while the client thinks"
+    if what == "eof"
+      break
+    do handle(id, what)
+  give thread
+
+-- ── this module's own checks ──
+
+local routine handle(id, what)
+  send down[id] <- what
+
+local proc Caller(id, think)
+  mark called(id)
+  spawn Owned(id)
+  sleep think
+  send up[id] <- "hello"
+  wait reply
+    owner client
+    holds nothing
+    on recv down[id] as got
+      mark replied(id)
+    within 1s
+  send up[id] <- "eof"
+
+local deadline prompt: from called to replied within 15ms
+local finally threads_return: free(thread) == cap(thread)
+
+scenario "one thread, one caller"
+  let threads = 1
+  spawn Caller(1, 10ms)
+  expect holds
+
+scenario "one thread: a second caller waits out the first one's thinking"
+  let threads = 1
+  spawn Caller(1, 30ms)
+  spawn Caller(2, 0ms)
+  expect violates prompt

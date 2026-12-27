@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# From the repository root with blood on PATH. Builds Vigil, runs its tests,
+# checks every scenario against what it expects, and judges the recorded trials.
+set -euo pipefail
+cd vigil
+# Optimised: the two tests that run several hundred clients take 16 s each
+# unoptimised here, and a test is stopped at 30 s.
+blood test src/vigil_tests.blood --release
+blood build -o bin/vigil
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil
+bin/vigil judge models/clocks.vigil traces/reader_clock.trace --unit ns
+bin/vigil judge models/shutdown.vigil traces/shutdown_c17.trace --unit ns

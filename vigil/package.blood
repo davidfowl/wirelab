@@ -1,0 +1,1 @@
+Package { name: "vigil", entry: "vigil.main", src: "src" }

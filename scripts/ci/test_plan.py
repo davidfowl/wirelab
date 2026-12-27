@@ -8,7 +8,10 @@ class Selection(unittest.TestCase):
     def test_no_unrelated_builds(self):
         self.assertEqual(select(["docs/guide.md", "src/csharp/README.md", "bench/soak/run.py"]), set())
         self.assertEqual(select(["src/csharp/Target.cs"]), {"csharp"})
-        self.assertEqual(select(["workspace.blood"]), {"blood"})
+        self.assertEqual(select(["workspace.blood"]), {"blood", "vigil"})
+        self.assertEqual(select(["vigil/models/shutdown.vigil"]), {"vigil"})
+        self.assertEqual(select(["vigil/src/model.blood", "vigil/README.md"]), {"vigil"})
+        self.assertEqual(select(["vigil/README.md"]), set())
         self.assertEqual(select(["examples/blood/main.blood"]), {"blood"})
         self.assertEqual(select(["src/rattle/examples/hello.rs"]), {"rattle"})
         self.assertEqual(select(["conformance/cases.json"]), SERVERS)

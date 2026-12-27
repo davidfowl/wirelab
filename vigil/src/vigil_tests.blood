@@ -1,0 +1,775 @@
+// Run from this package's folder: `blood test src/vigil_tests.blood --release`.
+// Unoptimised, the two tests over several hundred clients come close to the
+// 30 s at which a test is stopped.
+namespace vigil
+
+fn opts(command: str, files: Vec<str>) -> Options {
+    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", otlp_metrics: "", epoch: 0, max_states: 400000, unit: "ns" }
+}
+
+fn names_of(src: str, broken: Vec<str>) -> Vec<str> fails { Bad } {
+    let prog = parse("test", src)?
+    explore(Model.new(prog, 0, broken, [])?, 400000)?.names()
+}
+
+fn prop_at(prog: Program, name: str) -> u64 {
+    for i in 0..prog.props.len() { if prog.props[i].name == name { return i } }
+    0
+}
+fn admitted_at(prog: Program) -> u64 { prop_at(prog, "admitted") }
+fn dispatched_at(prog: Program) -> u64 { prop_at(prog, "dispatched") }
+
+fn refusal(src: str) -> str {
+    let _prog = parse("test", src) catch { Bad { msg } => return msg.clone() }
+    "accepted"
+}
+
+const HEAD: str = "
+pool slot = 1
+chan c[]
+"
+
+test "every scenario of every model meets its expectation" {
+    provide { std.sys.Host } {
+        let files: Vec<str> = [
+            "models/shutdown.vigil", "models/retry.vigil", "models/lease.vigil", "models/jobs.vigil", "models/framing.vigil", "models/idle.vigil",
+            "std/supervisor.vigil", "models/restart.vigil", "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
+            "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil",
+            "models/ninth.vigil", "models/os.vigil", "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
+            "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/diehard.vigil",
+            "models/classics/fischer.vigil", "models/classics/peterson.vigil", "models/classics/queue.vigil",
+        ]
+        let out = std.bytes.Bytes.new()
+        assert cmd_check(opts("check", files), mut out)?
+        let text = out.to_str()?
+        assert !text.contains("UNEXPECTED")
+        assert !text.contains("FAIL")
+        assert text.split("\nok  ").len() == 84
+    }
+}
+
+fn all_ok(path: str, scenarios: u64) -> bool needs { std.sys.Fs } fails { Bad } {
+    let out = std.bytes.Bytes.new()
+    let ok = cmd_check(opts("check", [path.clone()]), mut out)?
+    let text = out.to_str() ?? ""
+    ok && !text.contains("UNEXPECTED") && text.split("\nok  ").len() == scenarios + 1
+}
+
+// The sampled models are large, so each has a test of its own.
+test "the workload model meets its expectations" {
+    provide { std.sys.Host } { assert all_ok("models/workload.vigil", 3)? }
+}
+
+test "the two-designs model meets its expectations" {
+    provide { std.sys.Host } { assert all_ok("models/designs.vigil", 8)? }
+}
+
+test "a wrong expectation fails the check" {
+    provide { std.sys.Host } {
+        let prog = load("models/ninth.vigil")?
+        let m = Model.new(prog, 2, [], [Bind { name: "places", v: Val.Int(3) }])?
+        let out = std.bytes.Bytes.new()
+        assert !report(m, explore(m, 400000)?, false, mut out)?
+        assert out.to_str()?.contains("admitted (UNEXPECTED)")
+    }
+}
+
+test "the spare place is what helps, and workers are not" {
+    provide { std.sys.Host } {
+        let prog = load("models/ninth.vigil")?
+        let admitted: Vec<i64> = []
+        for i in 0..3 {
+            let r = explore(Model.new(prog, i, [], [])?, 400000)?
+            admitted.push(r.worst[admitted_at(prog)])
+            assert r.worst[dispatched_at(prog)] == 0
+        }
+        assert admitted == [111, 111, 0]
+        assert prog.props[admitted_at(prog)].name == "admitted"
+    }
+}
+
+test "the full eight places reproduce a wait of over a second" {
+    provide { std.sys.Host } {
+        let prog = load("models/ninth.vigil")?
+        let big: Vec<Bind> = [Bind { name: "places", v: Val.Int(8) }, Bind { name: "workers", v: Val.Int(8) }, Bind { name: "owners", v: Val.Int(8) }, Bind { name: "rounds", v: Val.Int(41) }]
+        let r = explore(Model.new(prog, 0, [], big)?, 400000)?
+        assert r.worst[admitted_at(prog)] == 1221
+        assert r.worst[dispatched_at(prog)] == 0
+    }
+}
+
+test "each reuse mutant passes identical requests and is caught exactly once" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        assert cmd_mutants(opts("mutants", ["models/reuse.vigil"]), mut out)?
+        let blocks = out.to_str()?.split("\n\n")
+        assert blocks.len() == 4
+        for i in 1..4 {
+            assert blocks[i].contains("PASSES      three identical GETs")
+            assert blocks[i].split("caught by").len() == 2
+        }
+    }
+}
+
+test "a count of survivors misses the reversed eviction" {
+    provide { std.sys.Host } {
+        let prog = load("models/slow.vigil")?
+        let found = explore(Model.new(prog, 0, ["evict_newest"], [])?, 400000)?.names()
+        assert found == ["the_oldest_goes"]
+    }
+}
+
+test "the two-sided wait names both waits and the cycle" {
+    provide { std.sys.Host } {
+        let o = opts("check", ["models/continue.vigil"])
+        o.scenario = 4
+        let out = std.bytes.Bytes.new()
+        assert cmd_check(o, mut out)?
+        assert out.to_str()?.contains("each waits for the next: Server(1) → Client(1, false) → Server(1)")
+    }
+}
+
+test "the clock scenarios blame different actors" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        assert cmd_check(opts("check", ["models/clocks.vigil"]), mut out)?
+        let text = out.to_str()?
+        assert text.contains("400ms  scheduler lag: Reader(1)")
+        assert text.contains("400ms  scheduler lag: Observer(1)")
+    }
+}
+
+fn clock_model(unit_ns: i64) -> Model needs { std.sys.Fs } fails { Bad } {
+    let m = Model.new(load("models/clocks.vigil")?, 0, [], [])?
+    m.unit_ns = unit_ns
+    m.scale = m.prog.tick_us * 1000 / unit_ns
+    m
+}
+
+test "the same deadlines separate the 27 recorded trials" {
+    provide { std.sys.Host } {
+        let traces = std.sys.Fs.read_text("traces/reader_clock.trace")?
+        let out = std.bytes.Bytes.new()
+        assert judge(clock_model(1)?, traces, mut out)?
+        let text = out.to_str()?
+        assert text.split("\nok  ").len() == 27
+        assert text.starts_with("ok  ")
+        assert text.split("every property holds").len() == 10
+        assert text.split("violates observed_on_time, seen_soon").len() == 10
+        assert text.split("violates observed_on_time, server_on_time").len() == 10
+    }
+}
+
+test "a recorded trace that misses a deadline fails" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        assert !judge(clock_model(1000000)?, "trace \"late\"\n  armed(1) 0\n  cancelled(1) 2460\n  seen(1) 2470\n", mut out)?
+        assert out.to_str()?.contains("server_on_time: armed(1) at 0.0ms → cancelled(1) must take at most 2450.0ms; it took 2460.0ms")
+    }
+}
+
+test "a wait must have a deadline or say forever" {
+    let msg = refusal("$HEAD\nproc A\n  send c[1] <- 1\nproc B\n  wait x\n    owner me\n    holds nothing\n    on recv c[1] as v\n")
+    assert msg.contains("has no deadline")
+}
+
+test "a wait must say who owns it and what it holds" {
+    let msg = refusal("$HEAD\nproc A\n  send c[1] <- 1\n  wait x\n    on recv c[1] as v\n    forever \"test\"\n")
+    assert msg.contains("does not say who owns it")
+    assert msg.contains("does not say what it holds")
+}
+
+test "an event nobody can cause is rejected" {
+    let recv = refusal("$HEAD\nproc B\n  wait x\n    owner me\n    holds nothing\n    on recv c[1] as v\n    forever \"test\"\n")
+    assert recv.contains("nothing ever sends there")
+}
+
+test "holdings are checked at every wait" {
+    let prog = parse("test", "$HEAD\nproc A\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"test\"\n  wait pause\n    owner me\n    holds nothing\n    within 1ms\n  give slot\nscenario \"s\"\n  spawn A\n")?
+    let r = explore(Model.new(prog, 0, [], [])?, 400000)?
+    assert r.names() == ["holds"]
+    assert r.found[0].text.contains("holding slot; the wait says nothing")
+}
+
+test "ending with a resource is a leak" {
+    let found = names_of("$HEAD\nproc A\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"test\"\n  if false\n    give slot\nscenario \"s\"\n  spawn A\n", [])?
+    assert found == ["leak"]
+}
+
+test "every interleaving is tried" {
+    let found = names_of("var x = 0\nproc A(v)\n  x = v\nfinally last_writer_is_two: x == 2\nscenario \"s\"\n  spawn A(1)\n  spawn A(2)\n", [])?
+    assert found == ["last_writer_is_two"]
+}
+
+test "every delivery delay in a range is tried" {
+    let prog = parse("test", "chan c[] delay 0ms..7ms\nproc A\n  mark sent\n  send c[1] <- 1\nproc B\n  wait x\n    owner me\n    holds nothing\n    on recv c[1] as v\n      mark got\n    within 1s\ndeadline quick: from sent to got within 5ms\nscenario \"s\"\n  spawn A\n  spawn B\n")?
+    let r = explore(Model.new(prog, 0, [], [])?, 400000)?
+    assert r.names() == ["quick"]
+    assert r.worst[0] == 7
+    assert r.runs == 8
+}
+
+test "when a process wakes late, the arm listed first wins" {
+    let head = "chan c[]\nproc A\n  sleep 10ms\n  send c[1] <- 1\nproc B\n  wait x\n    owner me\n    holds nothing\n"
+    let data = "    on recv c[1] as v\n      mark got\n"
+    let timer = "    within 5ms\n      mark timed_out\n"
+    let tail = "scenario \"s\"\n  lag B 20ms\n  spawn A\n  spawn B\n"
+    assert names_of("$head$data$timer${tail}finally f: count(got) == 1\n", [])?.len() == 0
+    assert names_of("$head$timer$data${tail}finally f: count(timed_out) == 1\n", [])?.len() == 0
+}
+
+test "a fifo pool serves the longest waiter" {
+    let src = "pool slot = 1 fifo when ordered == 1\npolicy ordered = 1\nproc Holder\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"test\"\n  sleep 5ms\n  give slot\nproc Waiter(id, start)\n  sleep start\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"test\"\n  mark got(id)\n  give slot\n  mark left(id)\nfair in_order: from got to left overtaken at most 0\nfinally first_come: count(got) == 2\nalways order: not seen(got, 2) or seen(got, 1)\nscenario \"s\"\n  spawn Holder\n  spawn Waiter(1, 1ms)\n  spawn Waiter(2, 2ms)\n"
+    assert names_of(src, [])?.len() == 0
+    assert names_of(src.replace("policy ordered = 1", "policy ordered = 0"), [])? == ["order"]
+}
+
+test "a sampled run repeats with its seed" {
+    provide { std.sys.Host } {
+        let o = opts("run", ["models/clocks.vigil"])
+        o.scenario = 2
+        o.seed = 5
+        let a = std.bytes.Bytes.new()
+        let b = std.bytes.Bytes.new()
+        let ra = cmd_run(o, mut a)?
+        let rb = cmd_run(o, mut b)?
+        assert ra == rb
+        assert a.to_str()? == b.to_str()?
+    }
+}
+
+test "the horizon bounds a run that never ends" {
+    let found = names_of("proc A\n  loop\n    sleep 1s\nscenario \"s\"\n  horizon 5s\n  spawn A\n", [])?
+    assert found == ["unfinished"]
+}
+
+test "die hard is solved in six moves" {
+    provide { std.sys.Host } {
+        let prog = load("models/classics/diehard.vigil")?
+        let m = Model.new(prog, 0, [], [])?
+        let r = explore(m, 400000)?
+        let moves: u64 = 0
+        for e in trace_of(r, r.found[0].id) { if e.text.starts_with("choose action") { moves = moves + 1 } }
+        assert moves == 6
+    }
+}
+
+// ── the sampler ──
+
+const SMALL: [str; 28] = [
+    "models/shutdown.vigil", "models/retry.vigil", "models/lease.vigil", "models/jobs.vigil", "models/framing.vigil", "models/idle.vigil",
+    "std/supervisor.vigil", "models/restart.vigil", "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
+    "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil", "models/os.vigil",
+    "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
+    "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/fischer.vigil",
+    "models/classics/peterson.vigil", "models/classics/queue.vigil",
+]
+
+test "a sampled run never reports what the exhaustive search rules out" {
+    provide { std.sys.Host } {
+        let runs: u64 = 0
+        for path in SMALL {
+            let prog = load(path)?
+            for i in 0..prog.scenarios.len() {
+                let m = Model.new(prog, i, [], [])?
+                let all = explore(m, 400000)?
+                let possible = all.names()
+                for seed in 0..40 {
+                    let r = sampled(m, seed, false, false)?
+                    for v in r.bad { assert possible.contains(v.name) }
+                    if r.bad.len() == 0 && r.last != 0 { assert all.finals.contains(key(m, r.w)) }
+                    runs = runs + 1
+                }
+            }
+        }
+        assert runs == 82 * 40
+    }
+}
+
+test "enough seeds reach every final state the exhaustive search finds" {
+    provide { std.sys.Host } {
+        let prog = load("models/tour.vigil")?
+        let m = Model.new(prog, 1, [], [])?
+        let all = explore(m, 400000)?
+        assert all.finals.len() == 8
+        let reached: Vec<str> = []
+        for seed in 0..200 {
+            let k = key(m, sampled(m, seed, false, false)?.w)
+            assert all.finals.contains(k)
+            if !reached.contains(k) { reached.push(move k) }
+        }
+        assert reached.len() == 8
+    }
+}
+
+test "a hundred-client queue matches its closed form under every seed" {
+    provide { std.sys.Host } {
+        let prog = load("models/classics/queue.vigil")?
+        let m = Model.new(prog, 0, [], [Bind { name: "clients", v: Val.Int(100) }])?
+        for seed in 0..10 {
+            let r = sampled(m, seed, false, false)?
+            assert r.bad.len() == 0
+            let waits = intervals(m, r.w.marks, prog.props[0])?
+            assert waits.len() == 100
+            for k in 0..100 { assert waits[k] == k.to_i64() * 2 }
+        }
+    }
+}
+
+test "the workload holds under 30 seeds and loses no request" {
+    provide { std.sys.Host } {
+        let prog = load("models/workload.vigil")?
+        let m = Model.new(prog, 0, [], [])?
+        for seed in 0..30 {
+            let r = sampled(m, seed, false, false)?
+            assert r.bad.len() == 0
+            assert r.last == 1
+            assert r.w.procs.len() == 400
+        }
+    }
+}
+
+test "the workload's broken builds are caught by sampling" {
+    provide { std.sys.Host } {
+        let prog = load("models/workload.vigil")?
+        let kept: Vec<str> = []
+        let stale: Vec<str> = []
+        for seed in 0..5 {
+            for v in sampled(Model.new(prog, 0, ["keep_worker"], [])?, seed, false, false)?.bad { if !kept.contains(v.name) { kept.push(v.name.clone()) } }
+            for v in sampled(Model.new(prog, 0, ["stale_reply"], [])?, seed, false, false)?.bad { if !stale.contains(v.name) { stale.push(v.name.clone()) } }
+        }
+        assert kept == ["holds"]
+        assert stale == ["assert"]
+    }
+}
+
+test "simulate repeats exactly and prints a replayable seed" {
+    provide { std.sys.Host } {
+        let o = opts("simulate", ["models/workload.vigil"])
+        o.scenario = 3
+        o.seeds = 5
+        let a = std.bytes.Bytes.new()
+        let b = std.bytes.Bytes.new()
+        assert cmd_simulate(o, mut a)?
+        assert cmd_simulate(o, mut b)?
+        let text = a.to_str()?
+        assert text == b.to_str()?
+        assert text.contains("replay: vigil run models/workload.vigil --scenario 3 --seed 0")
+        let again = sampled(Model.new(load("models/workload.vigil")?, 2, [], [])?, 0, false, false)?
+        let names: Vec<str> = []
+        for v in again.bad { if !names.contains(v.name) { names.push(v.name.clone()) } }
+        assert names.contains("every_request_answered")
+    }
+}
+
+// ── traces ──
+
+test "a trace that names its scenario is judged with that scenario and compared with the model" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/workload.vigil")?, 0, [], [])?
+        m.unit_ns = 1
+        m.scale = 1000000
+        let late = "trace \"t\"\n  from scenario 1 seed 0\n  connect(1) 0\n  accepted(1) 1000\n  sent(1, 1) 2000\n  answered(1, 1) 150002000\n"
+        let out = std.bytes.Bytes.new()
+        assert !judge(m, late, mut out)?
+        let text = out.to_str()?
+        assert text.contains("✗ answered: 1 times; first: sent(1, 1) at 0.0ms → answered(1, 1) must take at most 100.0ms; it took 150.0ms")
+        assert text.contains("model: ") && text.contains(" waits; median 5ms")
+        assert text.contains("trace: 1 waits; median 150.0ms")
+        let fine = std.bytes.Bytes.new()
+        assert judge(m, late.replace("150002000", "3000"), mut fine)?
+    }
+}
+
+// ── modules ──
+
+test "a file that uses a module gets its declarations and not its scenarios" {
+    provide { std.sys.Host } {
+        let module = load("std/http.vigil")?
+        let user = load("models/workload.vigil")?
+        assert module.scenarios.len() == 4
+        assert user.scenarios.len() == 3
+        let conn = false
+        for p in user.procs { if p.name == "Conn" { conn = true } }
+        assert conn
+        // The user restated the chans with a delay; the module's own have none.
+        let um = Model.new(user, 0, [], [])?
+        let mm = Model.new(module, 0, [], [])?
+        assert um.delay[0] == [0, 1, 2]
+        assert mm.delay[0] == [0]
+    }
+}
+
+test "a name can be declared once, except a module's policy restated by its user" {
+    assert refusal("policy a = 1\npolicy a = 2\n").contains("policy a is already declared")
+    assert refusal("pool a = 1\nvar a = 2\n").contains("already declared")
+    assert refusal("proc A\n  yield\nproc A\n  yield\n").contains("proc A is already declared")
+    assert refusal("always p: true\nalways p: true\n").contains("the property p is already declared")
+    assert refusal("use \"x.vigil\"\n").contains("resolved when a file is loaded")
+}
+
+// ── threads and backpressure ──
+
+test "a writer blocks when a bounded chan is full and resumes when the reader makes room" {
+    let src = "chan c[] cap 2\nproc Writer\n  for n in 1..4\n    wait room\n      owner me\n      holds nothing\n      on send c[1] <- n\n      within 1s\n        mark gave_up\n  mark wrote_all\nproc Reader\n  for n in 1..4\n    sleep 10ms\n    wait part\n      owner me\n      holds nothing\n      on recv c[1] as got\n        assert got == n \"in order\"\n      within 1s\n  mark read_all\ndeadline writer: from wrote_all to read_all within 20ms\nalways bounded: pending(c[1]) <= 2\nfinally done: count(wrote_all) == 1 and count(read_all) == 1 and count(gave_up) == 0\nscenario \"s\"\n  spawn Writer\n  spawn Reader\n"
+    let prog = parse("test", src)?
+    let r = explore(Model.new(prog, 0, [], [])?, 400000)?
+    assert r.names().len() == 0
+    // The writer finished at 20 ms, when the second read made room for the fourth part.
+    assert r.worst[0] == 20
+    assert refusal("chan c[] cap 1\nproc A\n  send c[1] <- 1\nproc B\n  wait x\n    owner me\n    holds nothing\n    on recv c[1] as v\n    forever \"t\"\n").contains("a send that can block must be an `on send`")
+}
+
+test "a routine is expanded where it is called and keeps what its caller holds" {
+    let src = "pool core = 1\npool key = 2\nroutine compute(d)\n  wait run_queue\n    owner scheduler\n    holds outer\n    on take core\n    forever \"t\"\n  sleep d \"was computing\"\n  give core\nproc T(id)\n  d = 100\n  wait k\n    owner me\n    holds nothing\n    on take key\n    forever \"t\"\n  mark start(id)\n  do compute(4ms)\n  assert d == 100 \"a routine's parameter does not touch the caller's variable\"\n  mark end(id)\n  give key\ndeadline all: from start to end within 12ms\nfinally back: free(core) == 1 and free(key) == 2\nscenario \"s\"\n  spawn T(1)\n  spawn T(2)\n"
+    let prog = parse("test", src)?
+    let r = explore(Model.new(prog, 0, [], [])?, 400000)?
+    assert r.names().len() == 0
+    assert r.worst[0] == 8
+    assert refusal("proc A\n  do nothing_here(1)\n").contains("A needs a routine named nothing_here")
+    assert refusal("routine r(x)\n  yield\nproc A\n  do r(1, 2)\n").contains("routine r takes 1 arguments, got 2")
+    assert refusal("routine r\n  do r\nproc A\n  do r\n").contains("cannot recurse")
+    assert refusal("pool core = 1\nproc A\n  wait x\n    owner me\n    holds outer\n    on take core\n    forever \"t\"\n  give core\n").contains("`holds outer` is for a wait inside a routine")
+}
+
+test "a module calls a routine that the file using it supplies" {
+    provide { std.sys.Host } {
+        // designs.vigil supplies `handle`; each std module has a `local` one for its own checks.
+        let designs = load("models/designs.vigil")?
+        let own = load("std/event_loop.vigil")?
+        assert designs.scenarios.len() == 8
+        assert own.scenarios.len() == 2
+        assert explore(Model.new(own, 0, [], [])?, 400000)?.names().len() == 0
+    }
+}
+
+// ── world views ──
+
+test "each design handles what breaks the other" {
+    provide { std.sys.Host } {
+        let prog = load("models/designs.vigil")?
+        let light = prop_at(prog, "light")
+        // One heavy request: behind it on a loop thread, beside it with a thread each.
+        let on_loop = explore(Model.new(prog, 3, [], [])?, 400000)?
+        let on_threads = explore(Model.new(prog, 4, [], [])?, 400000)?
+        assert on_loop.worst[light] > 10
+        assert on_threads.worst[light] == 2
+        // Idle connections: free on a loop, a thread each otherwise.
+        let fourth = explore(Model.new(prog, 1, [], [])?, 400000)?
+        let idle_loop = explore(Model.new(prog, 2, [], [])?, 400000)?
+        assert fourth.worst[prop_at(prog, "admitted")] == 41
+        assert idle_loop.worst[prop_at(prog, "admitted")] == 0
+    }
+}
+
+// ── crashes ──
+
+test "a stopped process ends where it is and what it held passes to whoever stopped it" {
+    let src = "pool lock = 1\nproc Holder(id)\n  wait get\n    owner self\n    holds nothing\n    on take lock\n    forever \"t\"\n  sleep 10ms\n  mark finished(id)\n  give lock\nproc Killer(tidy)\n  sleep 5ms\n  assert alive(Holder, 1) == 1 \"it runs until it is stopped\"\n  stop Holder(1)\n  assert alive(Holder, 1) == 0 \"and not after\"\n  assert mine(lock) == 1 \"what it held is now ours\"\n  if tidy\n    give all\nfinally back: free(lock) == 1\nfinally never_finished: count(finished) == 0\nscenario \"reclaimed\"\n  spawn Holder(1)\n  spawn Killer(true)\nscenario \"stranded\"\n  spawn Holder(1)\n  spawn Killer(false)\n"
+    let prog = parse("test", src)?
+    assert explore(Model.new(prog, 0, [], [])?, 400000)?.names().len() == 0
+    // Without `give all` the lock is gone, and the checker says so and goes on to say what follows.
+    assert explore(Model.new(prog, 1, [], [])?, 400000)?.names() == ["back", "leak"]
+}
+
+test "a crash at any moment is tried, and a sampled run agrees" {
+    provide { std.sys.Host } {
+        let prog = load("models/crash.vigil")?
+        let stranded = Model.new(prog, 3, [], [])?
+        let all = explore(stranded, 400000)?.names()
+        assert all == ["cores_return", "every_request_answered", "leak", "threads_return"]
+        let seen: Vec<str> = []
+        for seed in 0..60 {
+            for v in sampled(stranded, seed, false, false)?.bad {
+                assert all.contains(v.name)
+                if !seen.contains(v.name) { seen.push(v.name.clone()) }
+            }
+        }
+        seen.sort()
+        assert seen == all
+    }
+}
+
+// ── the reduction ──
+
+test "skipping orders that cannot differ changes no verdict and no worst case" {
+    provide { std.sys.Host } {
+        let fewer: u64 = 0
+        let more: u64 = 0
+        for path in SMALL {
+            let prog = load(path)?
+            for i in 0..prog.scenarios.len() {
+                let reduced = Model.new(prog, i, [], [])?
+                let every = Model.new(prog, i, [], [])?
+                every.reduce = false
+                let a = explore(reduced, 400000)?
+                let b = explore(every, 400000)?
+                assert a.names() == b.names()
+                assert a.worst == b.worst
+                assert a.states <= b.states
+                fewer = fewer + a.states
+                more = more + b.states
+            }
+        }
+        assert fewer < more
+    }
+}
+
+test "a pool that serves in order follows the order of arrival, whichever process was created first" {
+    // B is created second and asks first; it must be served first.
+    let src = "pool slot = 1 fifo\nproc Holder\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"t\"\n  sleep 10ms\n  give slot\nproc Asker(id, at)\n  sleep at\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"t\"\n  mark served(id)\n  sleep 1ms\n  give slot\nalways b_first: not seen(served, 1) or seen(served, 2)\nscenario \"s\"\n  spawn Holder\n  spawn Asker(1, 5ms)\n  spawn Asker(2, 2ms)\n"
+    assert names_of(src, [])?.len() == 0
+}
+
+test "a request in the queue survives a restart and the one being handled does not" {
+    provide { std.sys.Host } {
+        let prog = load("models/restart.vigil")?
+        // Restarted, one attempt: lost only when the loop died while handling it.
+        let once = explore(Model.new(prog, 2, [], [])?, 400000)?
+        assert once.names() == ["every_request_answered"]
+        assert once.finals.len() == 4
+        // Restarted, two attempts: always answered, 34 ms at worst.
+        let twice = explore(Model.new(prog, 3, [], [])?, 400000)?
+        assert twice.names().len() == 0
+        assert twice.worst[prop_at(prog, "settled_soon")] == 34
+    }
+}
+
+// ── observability ──
+
+test "a run is accounted for exactly: waits, pools, queues and the causes of the slowest case" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/os.vigil")?, 1, [], [])?
+        let r = sampled(m, 0, true, false)?
+        let out = std.bytes.Bytes.new()
+        observe(m, r.events, r.w, mut out)?
+        let text = out.to_str()?
+        // Five requests of 4 ms on two cores: 20 ms of computing, 8 ms of it queued for.
+        assert text.contains("Conn was computing on a core                      5 ×      20ms      4ms")
+        assert text.contains("Conn · run_queue                   5 ×       8ms      4ms   getting the resource 5")
+        assert text.contains("core         2 of 2 at most, 1.6 on average, full for 8ms of 12ms; taken 5 times after 8ms of queueing in all, 4ms at most")
+        assert text.contains("up           5 sent, 5 received, 0 never read")
+        // The last request waited for one that was computing, then computed.
+        assert text.contains("received_soon: the slowest was sent(9) at 4ms → received(9) at 12ms, 8ms.")
+        assert text.contains("4ms → 8ms      Conn(7, 1) was computing on a core")
+        assert text.contains("8ms → 12ms     Conn(9, 1) was computing on a core")
+        // Every event has its place in the run, and a cause is always an earlier event.
+        for i in 0..r.events.len() {
+            assert r.events[i].seq == i.to_i64()
+            assert r.events[i].cause < i.to_i64()
+        }
+        let line = json_event(r.events[r.events.len() - 1])
+        assert line.starts_with("{\"seq\":") && line.ends_with("}")
+        let _ = std.json.Cursor.new(std.bytes.of_str(line)).field("text")?.as_str()?
+    }
+}
+
+test "a queue that backs up shows in how long its messages waited" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/designs.vigil")?, 3, [], [])?
+        let r = sampled(m, 0, true, false)?
+        let out = std.bytes.Bytes.new()
+        observe(m, r.events, r.w, mut out)?
+        let text = out.to_str()?
+        assert text.contains("ready        3 sent, 3 received, 0 never read; deepest 2; median 39ms, longest 40ms")
+        assert text.contains("thread       1 of 1 at most, 1.0 on average, full for 45ms of 45ms")
+        assert text.contains("38ms  3ms → 41ms     Loop(1) was computing on a core")
+    }
+}
+
+// ── spans ──
+
+test "a run exports as spans: a deadline is the root, what it waited for is beneath it" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/os.vigil")?, 1, [], [])?
+        let r = sampled(m, 0, true, false)?
+        let spans = spans_of(m, r.events, r.w)?
+        assert spans.len() == 18
+        // The slow request: one failed span, and under it a wait for a core and the computing.
+        let root: i64 = -1
+        for i in 0..spans.len() { if spans[i].name == "received_soon (9)" { root = i.to_i64() } }
+        assert root >= 0
+        let slow = spans[root.to_u64()]
+        assert slow.start == 4 && slow.end == 12
+        assert slow.error == "took 8ms; at most 7ms allowed"
+        assert slow.notes.len() == 2
+        let under: Vec<str> = []
+        for s in spans {
+            // A parent is an earlier span of the same trace; a span never ends before it starts.
+            assert s.end >= s.start
+            if s.parent != 0 {
+                assert s.parent < s.ctx.span
+                assert spans[s.parent - 1].ctx.trace == s.ctx.trace
+            }
+            if s.parent == slow.ctx.span { under.push("${s.who}: ${s.name} ${s.start}-${s.end}") }
+        }
+        assert under == ["Conn(9, 1): wait run_queue 4-8", "Conn(9, 1): was computing on a core 8-12"]
+        // The wait for a core links to the request that was holding it.
+        let linked: u64 = 0
+        for s in spans { if s.link.span != 0 { linked = linked + 1 } }
+        assert linked == 3
+        let json = otlp_json(m, spans, 0, epoch_ns(0))
+        assert json.starts_with("{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\"")
+        assert json.contains("0000000000000009\",\"spanId\":")
+        // A source for each proc of the run, and each span says which process it was.
+        assert json.split("\"service.name\"").len() == 3
+        assert json.contains("{\"key\":\"service.instance.id\",\"value\":{\"stringValue\":\"os#2\"}}")
+        assert json.contains("{\"key\":\"vigil.process\",\"value\":{\"stringValue\":\"Conn(9, 1)\"}}")
+        // Another scenario of the same file gets other ids, so two runs can share a viewer.
+        let other = Model.new(load("models/os.vigil")?, 0, [], [])?
+        let theirs = otlp_json(other, spans_of(other, sampled(other, 0, true, false)?.events, r.w)?, 0, epoch_ns(0))
+        assert theirs.split("\"traceId\":\"")[1].split("\"")[0] != json.split("\"traceId\":\"")[1].split("\"")[0]
+        assert json.contains("\"status\":{\"code\":2,\"message\":\"took 8ms; at most 7ms allowed\"}")
+        assert json.contains("\"startTimeUnixNano\":\"1767225600004000000\",\"endTimeUnixNano\":\"1767225600012000000\"")
+        let _ = std.json.Cursor.new(std.bytes.of_str(json)).field("resourceSpans")?.index(0)?.field("scopeSpans")?
+        assert otlp_json(m, spans_of(m, sampled(m, 0, true, false)?.events, r.w)?, 0, epoch_ns(0)) == json
+        // Placed in real time, the same spans start at the second given.
+        assert otlp_json(m, spans, 0, epoch_ns(1800000000)).contains("\"startTimeUnixNano\":\"1800000000004000000\"")
+    }
+}
+
+test "a deadline that never finishes is a failed span that runs to the end" {
+    provide { std.sys.Host } {
+        // Neither side sends the next byte, so the request is never answered.
+        let m = Model.new(load("models/continue.vigil")?, 3, [], [])?
+        let r = sampled(m, 0, true, false)?
+        let spans = spans_of(m, r.events, r.w)?
+        let never: u64 = 0
+        for s in spans {
+            if s.error == "never finished" {
+                never = never + 1
+                assert s.name == "answered_in_time (1)"
+                assert s.end == r.w.now
+            }
+        }
+        assert never == 1
+    }
+}
+
+test "pools, queues and deadlines export as metrics that add up" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/os.vigil")?, 1, [], [])?
+        let r = sampled(m, 0, true, false)?
+        let json = metrics_json(m, r.events, r.w, 0, epoch_ns(0))?
+        let metrics = std.json.Cursor.new(std.bytes.of_str(json)).field("resourceMetrics")?.index(0)?.field("scopeMetrics")?.index(0)?.field("metrics")?
+        assert metrics.index(0)?.field("name")?.as_str()? == "vigil.pool.held"
+        assert metrics.index(2)?.field("name")?.as_str()? == "vigil.queue.depth"
+        assert metrics.index(3)?.field("name")?.as_str()? == "vigil.deadline"
+        // Two cores: one taken at 0 ms, both from 1 ms, none at the end.
+        assert json.contains("\"timeUnixNano\":\"1767225600001000000\",\"asInt\":\"2\"")
+        assert json.contains("{\"attributes\":[{\"key\":\"pool\",\"value\":{\"stringValue\":\"core\"}}],\"timeUnixNano\":\"1767225600012000000\",\"asInt\":\"0\"}")
+        // The one case of received_soon took 8 ms: the bucket up to 10 ms.
+        assert json.contains("\"count\":\"1\",\"sum\":8.000,\"bucketCounts\":[\"0\",\"0\",\"0\",\"1\",")
+    }
+}
+
+// ── correctness specs ──
+
+test "each way of getting shutdown wrong breaks a different promise" {
+    provide { std.sys.Host } {
+        let prog = load("models/shutdown.vigil")?
+        assert explore(Model.new(prog, 0, [], [])?, 400000)?.names().len() == 0
+        assert explore(Model.new(prog, 0, ["cut_at_once"], [])?, 400000)?.names() == ["nobody_left_in_the_dark", "work_in_hand_finishes"]
+        assert explore(Model.new(prog, 0, ["starts_after_stop"], [])?, 400000)?.names() == ["assert"]
+        assert explore(Model.new(prog, 0, ["leaves_silently"], [])?, 400000)?.names() == ["nobody_left_in_the_dark"]
+    }
+}
+
+test "sending a request again does the work twice only when the server died after doing it" {
+    provide { std.sys.Host } {
+        let prog = load("models/retry.vigil")?
+        let m = Model.new(prog, 2, [], [])?
+        let r = explore(m, 400000)?
+        assert r.names() == ["done_at_most_once"]
+        // The shortest way there: the work, the death, the timeout, the work again.
+        let did: u64 = 0
+        let died_between = false
+        for e in trace_of(r, r.found[0].id) {
+            if e.kind == "mark" && e.obj == "did" { did = did + 1 }
+            if e.kind == "stop" && did == 1 { died_between = true }
+        }
+        assert did == 2 && died_between
+    }
+}
+
+// ── harder logic ──
+
+test "functions, conditions, text and quantifiers compute what they say" {
+    let src = "fn after(text, marker) = slice(text, find(text, marker) + len(marker), len(text))\nfn line(text) = slice(text, 0, find(text, \"\\r\\n\"))\nfn length(head) = if find(head, \"content-length: \") < 0 then 0 else num(line(after(head, \"content-length: \")))\nfn fact(n) = if n <= 1 then 1 else n * fact(n - 1)\nmap seen\nproc A\n  head = \"POST /a HTTP/1.1\\r\\ncontent-length: 12\\r\\n\\r\\n\"\n  assert length(head) == 12 \"a function reads the length out of a head\"\n  assert length(\"GET / HTTP/1.1\\r\\n\\r\\n\") == 0 \"and gives 0 when there is none\"\n  assert fact(6) == 720 \"a function may call itself\"\n  assert num(\"12x\") == -1 and str(42) + \"!\" == \"42!\" \"text and numbers convert\"\n  assert len((1, 2) + (3, 4)) == 4 and item((7, 8, 9), 1) == 8 \"tuples join and index\"\n  seen[1] = 10\n  seen[2] = 20\n  assert (forall k in seen: seen[k] == k * 10) \"every entry\"\n  assert (exists k in seen: seen[k] == 20) and not (exists k in seen: seen[k] == 30) \"some entry\"\n  assert (forall i in 1..4: fact(i) <= 24) and (exists part in (1, 5, 9): part == 5) \"ranges and tuples\"\n  mark ok\nfinally ran: count(ok) == 1\nscenario \"s\"\n  spawn A\n"
+    assert names_of(src, [])?.len() == 0
+    // A function sees its parameters and shared state, not its caller's variables.
+    assert names_of("fn peek() = hidden\nproc A\n  hidden = 1\n  x = peek()\nscenario \"s\"\n  spawn A\n", [])? == ["error"]
+    assert names_of("fn loop(n) = loop(n + 1)\nproc A\n  x = loop(0)\nscenario \"s\"\n  spawn A\n", [])? == ["error"]
+}
+
+test "an error inside a run is a violation with a timeline, and the other runs go on" {
+    let src = "proc A\n  choose n in 1..3\n  mark tried(n)\n  x = slice(\"ab\", 0, n)\n  mark fine(n)\nfinally some_fine: count(fine) >= 1\nscenario \"s\"\n  spawn A\n"
+    let prog = parse("test", src)?
+    let r = explore(Model.new(prog, 0, [], [])?, 400000)?
+    assert r.names() == ["error"]
+    assert r.found[0].text.contains("slice(0, 3) is outside text of length 2")
+    assert r.runs == 2
+}
+
+test "replies in another order than their requests are noticed" {
+    let src = "proc A\n  mark asked(1, 1)\n  mark asked(1, 2)\n  mark asked(2, 1)\n  mark got(2, 1)\n  if swapped == 1\n    mark got(1, 2)\n    mark got(1, 1)\n  else\n    mark got(1, 1)\n    mark got(1, 2)\npolicy swapped = 0\norder in_order: from asked to got\nscenario \"in order\"\n  spawn A\nscenario \"swapped\"\n  let swapped = 1\n  spawn A\n"
+    let prog = parse("test", src)?
+    assert explore(Model.new(prog, 0, [], [])?, 400000)?.names().len() == 0
+    let r = explore(Model.new(prog, 1, [], [])?, 400000)?
+    assert r.names() == ["in_order"]
+    assert r.found[0].text.contains("got(1, 2) at 0ms came where got(1, 1) was due")
+}
+
+test "framing holds at every cut, and each broken parser breaks several invariants" {
+    provide { std.sys.Host } {
+        let prog = load("models/framing.vigil")?
+        let clean = explore(Model.new(prog, 0, [], [])?, 400000)?
+        assert clean.names().len() == 0
+        assert clean.runs == 94
+        assert explore(Model.new(prog, 0, ["drops_what_it_read_ahead"], [])?, 400000)?.names().len() == 5
+        assert explore(Model.new(prog, 0, ["reuses_the_length"], [])?, 400000)?.names() == ["assert", "each_request_seen_whole"]
+        assert explore(Model.new(prog, 0, ["one_byte_short"], [])?, 400000)?.names() == ["assert", "each_request_seen_whole"]
+    }
+}
+
+// ── a build held to a scenario ──
+
+fn shutdown_model() -> Model needs { std.sys.Fs } fails { Bad } {
+    let m = Model.new(load("models/shutdown.vigil")?, 1, [], [])?
+    m.unit_ns = 1000000
+    m.scale = 1
+    m
+}
+
+test "judge asks a recorded run the properties that read only marks, and lists the rest" {
+    provide { std.sys.Host } {
+        let m = shutdown_model()?
+        let good = "trace \"good\"\n  from scenario 2 seed 0\n  asked(1) 0\n  stop_began 200\n  answered(1) 600\n  stopped 1250\n"
+        let out = std.bytes.Bytes.new()
+        assert judge(m, good, mut out)?
+        assert out.to_str()?.contains("not judged, reads the model's own state: workers_return")
+        // The request in hand never got its reply.
+        let lost = "trace \"lost\"\n  from scenario 2 seed 0\n  expect violates work_in_hand_finishes\n  asked(1) 0\n  stop_began 200\n  told(1) 210\n  stopped 1250\n"
+        let two = std.bytes.Bytes.new()
+        assert judge(m, lost, mut two)?
+        // A client heard nothing, and without an expectation that fails the judgment.
+        let dark = "trace \"dark\"\n  from scenario 2 seed 0\n  asked(1) 0\n  stop_began 200\n  answered(1) 600\n  left_in_the_dark(2) 900\n  stopped 1250\n"
+        let three = std.bytes.Bytes.new()
+        assert !judge(m, dark, mut three)?
+        assert three.to_str()?.contains("nobody_left_in_the_dark")
+    }
+}
+
+test "five recorded stops of the C17 listener meet the shutdown scenario, and five controls miss its budget" {
+    provide { std.sys.Host } {
+        let traces = std.sys.Fs.read_text("traces/shutdown_c17.trace")?
+        let ns = shutdown_model()?
+        ns.unit_ns = 1
+        ns.scale = 1000000
+        let real = std.bytes.Bytes.new()
+        assert judge(ns, traces, mut real)?
+        let text = real.to_str()?
+        assert text.split("every property holds").len() == 6
+        assert text.split("violates gone_in_time (as recorded)").len() == 6
+    }
+}

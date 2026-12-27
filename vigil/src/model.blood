@@ -1,0 +1,1456 @@
+// A program bound to one scenario: the state of the world, how one process
+// steps, and every successor the scheduler allows.
+namespace vigil
+
+pub struct Proclet {
+    kind: u64,
+    args: Vec<Val>,
+    pc: u64,
+    loc: Vec<Val>,
+    holds: Vec<i64>,
+    status: u8,       // 0 can run, 1 waiting, 2 done
+    wake: i64,        // when the scheduler runs it; -1 while asleep
+    entered: i64,
+    due: i64,         // its deadline; -1 without one
+    ready: i64,
+    seq: u64,         // the order in which it began waiting, for pools that serve in order
+    born: i64 = -1,   // the event that spawned it; not part of the state
+}
+
+// `by` is the event that sent it and `sent` when; neither is part of the state.
+pub struct Msg { at: i64, v: Val, by: i64 = -1, sent: i64 = 0 }
+pub struct Chan { name: str, q: Vec<Msg> }
+pub struct Entry { k: Val, v: Val }
+pub struct Mark { name: str, args: Vec<Val>, t: i64 }
+// who == "" records time passing: dt ticks, and text says what everyone waited for.
+// Everything the runtime does is an event, and because the runtime owns time,
+// scheduling and every resource, an event can say exactly what it was, what it
+// acted on, how long the process had waited and which earlier event caused it.
+pub struct Ev {
+    t: i64,
+    who: str,
+    text: str,
+    dt: i64,
+    seq: i64 = -1,        // its place in the run
+    kind: str = "",       // send recv take give mark spawn stop deadline slept when choose lag time ...
+    obj: str = "",        // the chan, pool or mark it acted on
+    n: i64 = 0,           // how many units of a pool
+    wait: str = "",       // for a process that woke: the wait it was in,
+    waited: i64 = 0,      //   for how long,
+    cause: i64 = -1,      //   and the event that let it go on, if another process caused it
+    age: i64 = -1,        // for a message received: how long since it was sent
+    hide: bool = false,   // kept out of the printed timeline
+}
+pub struct Viol { name: str, text: str, since: i64 }
+
+pub struct World {
+    now: i64,
+    procs: Vec<Proclet>,
+    chans: Vec<Chan>,
+    free: Vec<i64>,
+    glob: Vec<Val>,
+    maps: Vec<Vec<Entry>>,
+    marks: Vec<Mark>,
+    ev: Vec<Ev>,
+    viol: Vec<Viol>,
+    seq: u64,
+    touched: bool,    // did the step just taken read or change anything another process can see?
+    evseq: i64 = 0,           // events so far in this run; not part of the state
+    gave: Vec<i64> = [],      // per pool: the event that last gave some back
+}
+
+pub fn World.empty() -> World {
+    World { now: 0, procs: [], chans: [], free: [], glob: [], maps: [], marks: [], ev: [], viol: [], seq: 0, touched: false }
+}
+
+pub struct Bind { name: str, v: Val }
+pub struct Spawn { proc: u64, args: Vec<Val> }
+
+pub struct Model {
+    prog: Program,
+    name: str,
+    broken: Vec<str>,
+    consts: Vec<Val>,
+    cap: Vec<i64>,
+    fifo: Vec<bool>,
+    lag: Vec<Vec<i64>>,
+    delay: Vec<Vec<i64>>,
+    room: Vec<i64>,   // per chan: how many messages fit; -1 for no bound
+    horizon: i64,
+    expect: Vec<str>,
+    spawns: Vec<Spawn>,
+    sample: u64,      // seeds to sample when the scenario is too large to explore; 0 explores
+    scale: i64,       // judge: trace units per tick
+    unit_ns: i64,     // judge: nanoseconds per trace unit; 0 when exploring
+    reduce: bool,     // skip orders that cannot differ
+    index: u64,       // which scenario of the file this is, from 0
+}
+
+pub fn truth(v: Val) -> bool {
+    match v {
+        .Bool(b) => b,
+        .Int(n) => n != 0,
+        .None => false,
+        .Str(s) => s.len() > 0,
+        .Tup(items) => items.len() > 0,
+    }
+}
+
+pub fn int(v: Val) -> i64 fails { Bad } {
+    match v {
+        .Int(n) => n,
+        _ => fail Bad { msg: "${show(v)} is not a number" },
+    }
+}
+
+fn less(a: Val, b: Val) -> bool {
+    if a is .Int(x) {
+        if b is .Int(y) { return x < y }
+    }
+    show(a) < show(b)
+}
+
+fn sorted(move items: Vec<i64>) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for x in items {
+        if !out.contains(x) { out.push(x) }
+    }
+    out.sort()
+    out
+}
+
+// The values a `lag` or `delay` line allows: listed amounts and `lo..hi` ranges.
+fn spans(m: Model, x: Vec<Bind>, exprs: Vec<Expr>) -> Vec<i64> fails { Bad } {
+    let out: Vec<i64> = []
+    for e in exprs {
+        match e {
+            .Call { name, args } => {
+                if name == ".." {
+                    let t = int(cv(m, x, args[0])?)?
+                    let hi = int(cv(m, x, args[1])?)?
+                    while t <= hi { out.push(t); t = t + 1 }
+                } else {
+                    out.push(int(cv(m, x, e)?)?)
+                }
+            },
+            _ => out.push(int(cv(m, x, e)?)?),
+        }
+    }
+    sorted(move out)
+}
+
+pub fn label(m: Model, p: Proclet) -> str {
+    let name = m.prog.procs[p.kind].name
+    if p.args.len() == 0 { return name.clone() }
+    "$name(${std.text.join([show(a) for a in p.args], ", ")})"
+}
+
+pub fn fmt(m: Model, t: i64) -> str {
+    if m.unit_ns > 0 {
+        let tenths = (t * m.unit_ns + 50000) / 100000
+        return "${tenths / 10}.${tenths % 10}ms"
+    }
+    let us = t * m.prog.tick_us
+    if us == 0 { return "0ms" }
+    if us % 1000000 == 0 { return "${us / 1000000}s" }
+    if us >= 1000 {
+        if us % 1000 == 0 { return "${us / 1000}ms" }
+        let frac = us % 1000
+        let digits = if frac % 100 == 0 { "${frac / 100}" } else if frac % 10 == 0 { "${frac / 100}${frac / 10 % 10}" } else { "${frac / 100}${frac / 10 % 10}${frac % 10}" }
+        return "${us / 1000}.${digits}ms"
+    }
+    "${us}us"
+}
+
+pub fn held(m: Model, holds: Vec<i64>) -> str {
+    let parts: Vec<str> = []
+    for i in 0..holds.len() {
+        if holds[i] == 1 { parts.push(m.prog.pools[i].name.clone()) }
+        if holds[i] > 1 { parts.push("${m.prog.pools[i].name}*${holds[i]}") }
+    }
+    parts.sort()
+    if parts.len() == 0 { return "nothing" }
+    std.text.join(parts, ", ")
+}
+
+// ── expressions ──
+
+fn name_arg(fname: str, args: Vec<Expr>) -> str fails { Bad } {
+    if args.len() > 0 {
+        if args[0] is .Name(n) { return n.clone() }
+    }
+    fail Bad { msg: "$fname takes a name" }
+}
+
+fn pool_arg(m: Model, fname: str, args: Vec<Expr>) -> u64 fails { Bad } {
+    let name = name_arg(fname, args)?
+    let at = find_named(m.prog.pools, name)
+    if at < 0 { fail Bad { msg: "$name is not a declared pool" } }
+    at.to_u64()
+}
+
+fn map_arg(m: Model, fname: str, args: Vec<Expr>) -> u64 fails { Bad } {
+    let name = name_arg(fname, args)?
+    let at = find(m.prog.maps, name)
+    if at < 0 { fail Bad { msg: "$name is not a declared map" } }
+    at.to_u64()
+}
+
+pub fn ev(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, e: Expr) -> Val fails { Bad } {
+    match e {
+        .Lit(v) => v.clone(),
+        .Now => .Int(w.now),
+        .Broken(n) => .Bool(m.broken.contains(n)),
+        .Name(n) => {
+            // The innermost binding wins.
+            let k = x.len()
+            while k > 0 {
+                k = k - 1
+                if x[k].name == n { return x[k].v.clone() }
+            }
+            if pid >= 0 {
+                let at = find(m.prog.procs[w.procs[pid.to_u64()].kind].locals, n)
+                if at >= 0 && at.to_u64() < loc.len() { return loc[at.to_u64()].clone() }
+            }
+            let g = find_named(m.prog.vars, n)
+            if g >= 0 && g.to_u64() < w.glob.len() { return w.glob[g.to_u64()].clone() }
+            let c = find_named(m.prog.policy, n)
+            if c >= 0 && c.to_u64() < m.consts.len() { return m.consts[c.to_u64()].clone() }
+            fail Bad { msg: "$n is not defined" }
+        },
+        .Not(a) => .Bool(!truth(ev(m, w, pid, loc, x, a)?)),
+        .Neg(a) => .Int(0 - int(ev(m, w, pid, loc, x, a)?)?),
+        .Tup(items) => {
+            let out: Vec<Val> = []
+            for it in items { out.push(ev(m, w, pid, loc, x, it)?) }
+            .Tup(out)
+        },
+        .Index { name, at } => {
+            let mi = find(m.prog.maps, name)
+            if mi < 0 { fail Bad { msg: "$name is not a declared map" } }
+            let k = ev(m, w, pid, loc, x, at)?
+            for entry in w.maps[mi.to_u64()] { if entry.k == k { return entry.v.clone() } }
+            .None
+        },
+        .Bin { op, a, b } => {
+            let l = ev(m, w, pid, loc, x, a)?
+            if op == "and" { if !truth(l) { return .Bool(false) } else { return .Bool(truth(ev(m, w, pid, loc, x, b)?)) } }
+            if op == "or" { if truth(l) { return .Bool(true) } else { return .Bool(truth(ev(m, w, pid, loc, x, b)?)) } }
+            let r = ev(m, w, pid, loc, x, b)?
+            if op == "==" { return .Bool(l == r) }
+            if op == "!=" { return .Bool(l != r) }
+            if op == "+" {
+                // Text and tuples join end to end.
+                if l is .Str(s) { if r is .Str(t) { return .Str("$s$t") } }
+                if l is .Tup(s) {
+                    if r is .Tup(t) {
+                        let both = s.clone()
+                        for part in t { both.push(part.clone()) }
+                        return .Tup(both)
+                    }
+                }
+            }
+            let p = int(l)?
+            let q = int(r)?
+            if op == "+" { .Int(p + q) }
+            else if op == "-" { .Int(p - q) }
+            else if op == "*" { .Int(p * q) }
+            else if op == "/" { if q == 0 { fail Bad { msg: "division by zero" } } else { .Int(p / q) } }
+            else if op == "%" { if q == 0 { fail Bad { msg: "division by zero" } } else { .Int(p % q) } }
+            else if op == "<" { .Bool(p < q) }
+            else if op == "<=" { .Bool(p <= q) }
+            else if op == ">" { .Bool(p > q) }
+            else { .Bool(p >= q) }
+        },
+        .Call { name, args } => call(m, w, pid, loc, x, name, args)?,
+        .If { cond, yes, no } => {
+            if truth(ev(m, w, pid, loc, x, cond)?) { ev(m, w, pid, loc, x, yes)? } else { ev(m, w, pid, loc, x, no)? }
+        },
+        .Each { name, over, upto, body, some } => {
+            // The things to try: every whole number in a range, or every key of a map.
+            let items: Vec<Val> = []
+            match upto {
+                .Some(hi) => {
+                    let i = int(ev(m, w, pid, loc, x, over)?)?
+                    let last = int(ev(m, w, pid, loc, x, hi)?)?
+                    while i <= last { items.push(Val.Int(i)); i = i + 1 }
+                },
+                .None => {
+                    let found = false
+                    if over is .Name(n) {
+                        let mi = find(m.prog.maps, n)
+                        if mi >= 0 {
+                            found = true
+                            for entry in w.maps[mi.to_u64()] { items.push(entry.k.clone()) }
+                        }
+                    }
+                    if !found {
+                        match ev(m, w, pid, loc, x, over)? {
+                            .Tup(parts) => { for part in parts { items.push(part.clone()) } },
+                            _ => fail Bad { msg: "forall and exists range over a map, a tuple or lo..hi" },
+                        }
+                    }
+                },
+            }
+            for item in items {
+                let inner = x.clone()
+                inner.push(Bind { name: name.clone(), v: item.clone() })
+                let holds = truth(ev(m, w, pid, loc, inner, body)?)
+                if some && holds { return .Bool(true) }
+                if !some && !holds { return .Bool(false) }
+            }
+            .Bool(!some)
+        },
+    }
+}
+
+fn text(v: Val, f: str) -> str fails { Bad } {
+    match v {
+        .Str(s) => s.clone(),
+        _ => fail Bad { msg: "$f takes text, not ${show(v)}" },
+    }
+}
+
+fn call(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, f: str, args: Vec<Expr>) -> Val fails { Bad } {
+    // A function of the program: its body sees its parameters and shared state,
+    // and none of the caller's own variables.
+    for func in m.prog.funcs {
+        if func.name != f { continue }
+        if args.len() != func.params.len() { fail Bad { msg: "fn $f takes ${func.params.len()} arguments, got ${args.len()}" } }
+        let depth: i64 = 0
+        for b in x { if b.name == "(depth)" { depth = int(b.v)? } }
+        if depth > 400 { fail Bad { msg: "fn $f calls itself more than 400 deep" } }
+        let inner: Vec<Bind> = [Bind { name: "(depth)", v: Val.Int(depth + 1) }]
+        for i in 0..args.len() { inner.push(Bind { name: func.params[i].clone(), v: ev(m, w, pid, loc, x, args[i])? }) }
+        return ev(m, w, -1, [], inner, func.body)?
+    }
+    // Text and tuples.
+    if f == "len" {
+        return match ev(m, w, pid, loc, x, args[0])? {
+            .Str(s) => .Int(s.len().to_i64()),
+            .Tup(parts) => .Int(parts.len().to_i64()),
+            other => fail Bad { msg: "len takes text or a tuple, not ${show(other)}" },
+        }
+    }
+    if f == "slice" {
+        let from = int(ev(m, w, pid, loc, x, args[1])?)?
+        let to = int(ev(m, w, pid, loc, x, args[2])?)?
+        match ev(m, w, pid, loc, x, args[0])? {
+            .Str(s) => {
+                if from < 0 || to < from || to.to_u64() > s.len() { fail Bad { msg: "slice($from, $to) is outside text of length ${s.len()}" } }
+                let out: Vec<u8> = []
+                for i in from.to_u64()..to.to_u64() { out.push(s.byte(i)) }
+                return .Str(std.text.from_utf8(out) ?? "")
+            },
+            .Tup(parts) => {
+                if from < 0 || to < from || to.to_u64() > parts.len() { fail Bad { msg: "slice($from, $to) is outside a tuple of ${parts.len()}" } }
+                return .Tup([parts[i].clone() for i in from.to_u64()..to.to_u64()])
+            },
+            other => fail Bad { msg: "slice takes text or a tuple, not ${show(other)}" },
+        }
+    }
+    if f == "find" {
+        // Where the second text first appears in the first; -1 if it does not.
+        let s = text(ev(m, w, pid, loc, x, args[0])?, f)?
+        let t = text(ev(m, w, pid, loc, x, args[1])?, f)?
+        if t.len() == 0 { return .Int(0) }
+        let i: u64 = 0
+        while i + t.len() <= s.len() {
+            let same = true
+            for k in 0..t.len() { if s.byte(i + k) != t.byte(k) { same = false } }
+            if same { return .Int(i.to_i64()) }
+            i = i + 1
+        }
+        return .Int(-1)
+    }
+    if f == "num" {
+        // Text of digits as a number; -1 for anything else.
+        let s = text(ev(m, w, pid, loc, x, args[0])?, f)?
+        if s.len() == 0 { return .Int(-1) }
+        let n: i64 = 0
+        for i in 0..s.len() {
+            let c = s.byte(i)
+            if c < 48 || c > 57 || n > 100000000000 { return .Int(-1) }
+            n = n * 10 + (c - 48).to_i64()
+        }
+        return .Int(n)
+    }
+    if f == "str" { return .Str("${int(ev(m, w, pid, loc, x, args[0])?)?}") }
+    if f == "item" {
+        let i = int(ev(m, w, pid, loc, x, args[1])?)?
+        match ev(m, w, pid, loc, x, args[0])? {
+            .Tup(parts) => {
+                if i < 0 || i.to_u64() >= parts.len() { fail Bad { msg: "item $i is outside a tuple of ${parts.len()}" } }
+                return parts[i.to_u64()].clone()
+            },
+            other => fail Bad { msg: "item takes a tuple, not ${show(other)}" },
+        }
+    }
+    if f == "free" { return .Int(w.free[pool_arg(m, f, args)?]) }
+    if f == "cap" { return .Int(m.cap[pool_arg(m, f, args)?]) }
+    if f == "held" {
+        let p = pool_arg(m, f, args)?
+        return .Int(m.cap[p] - w.free[p])
+    }
+    if f == "mine" {
+        if pid < 0 { fail Bad { msg: "mine() is for use inside a proc" } }
+        return .Int(w.procs[pid.to_u64()].holds[pool_arg(m, f, args)?])
+    }
+    if f == "alive" {
+        // How many processes of this kind, with these leading arguments, have not ended.
+        let given = name_arg(f, args)?
+        // The name of a proc, or a variable that holds one.
+        let name = given.clone()
+        let known = false
+        for p in m.prog.procs { if p.name == given { known = true } }
+        if !known {
+            if ev(m, w, pid, loc, x, args[0])? is .Str(s) { name = s.clone() }
+        }
+        let want: Vec<Val> = []
+        for i in 1..args.len() { want.push(ev(m, w, pid, loc, x, args[i])?) }
+        let n: i64 = 0
+        for p in w.procs {
+            if p.status == 2 || m.prog.procs[p.kind].name != name || p.args.len() < want.len() { continue }
+            let same = true
+            for k in 0..want.len() { if p.args[k] != want[k] { same = false } }
+            if same { n = n + 1 }
+        }
+        return .Int(n)
+    }
+    if f == "size" { return .Int(w.maps[map_arg(m, f, args)?].len().to_i64()) }
+    if f == "has" {
+        let k = ev(m, w, pid, loc, x, args[1])?
+        for entry in w.maps[map_arg(m, f, args)?] { if entry.k == k { return .Bool(true) } }
+        return .Bool(false)
+    }
+    if f == "oldest" || f == "newest" {
+        let entries = w.maps[map_arg(m, f, args)?]
+        if entries.len() == 0 { return .None }
+        let best: u64 = 0
+        for i in 1..entries.len() {
+            let before = less(entries[i].v, entries[best].v) || (entries[i].v == entries[best].v && less(entries[i].k, entries[best].k))
+            if (f == "oldest") == before { best = i }
+        }
+        return entries[best].k.clone()
+    }
+    if f == "count" {
+        let name = name_arg(f, args)?
+        let n: i64 = 0
+        for mk in w.marks { if mk.name == name { n = n + 1 } }
+        return .Int(n)
+    }
+    if f == "seen" {
+        let name = name_arg(f, args)?
+        let want: Vec<Val> = []
+        for i in 1..args.len() { want.push(ev(m, w, pid, loc, x, args[i])?) }
+        for mk in w.marks { if mk.name == name && mk.args == want { return .Bool(true) } }
+        return .Bool(false)
+    }
+    if f == "waiting" {
+        let name = name_arg(f, args)?
+        let n: i64 = 0
+        for p in w.procs {
+            if p.status == 1 && wait_of(m, p).owner == name { n = n + 1 }
+        }
+        return .Int(n)
+    }
+    if f == "pending" {
+        let name = match args[0] {
+            .Name(n) => n.clone(),
+            .Index { name, at } => "$name[${show(ev(m, w, pid, loc, x, at)?)}]",
+            _ => fail Bad { msg: "pending takes a chan" },
+        }
+        for c in w.chans { if c.name == name { return .Int(c.q.len().to_i64()) } }
+        return .Int(0)
+    }
+    if f == "min" || f == "max" {
+        let best = int(ev(m, w, pid, loc, x, args[0])?)?
+        for i in 1..args.len() {
+            let v = int(ev(m, w, pid, loc, x, args[i])?)?
+            if (f == "min" && v < best) || (f == "max" && v > best) { best = v }
+        }
+        return .Int(best)
+    }
+    fail Bad { msg: "no function named $f" }
+}
+
+// Evaluate for a process, against its own locals.
+fn pv(m: Model, w: World, pid: u64, e: Expr) -> Val fails { Bad } {
+    ev(m, w, pid.to_i64(), w.procs[pid].loc, [], e)?
+}
+
+// Evaluate with no process and no world: policies, limits, scenario lines.
+pub fn cv(m: Model, x: Vec<Bind>, e: Expr) -> Val fails { Bad } {
+    ev(m, World.empty(), -1, [], x, e)?
+}
+
+// ── binding a program to a scenario ──
+
+pub fn Model.new(prog: Program, sc: u64, extra: Vec<str>, overrides: Vec<Bind>) -> Model fails { Bad } {
+    let scenario = prog.scenarios[sc]
+    let m = Model {
+        prog: prog.clone(), name: scenario.name.clone(), broken: scenario.broken.clone(), consts: [], cap: [], fifo: [],
+        lag: [], delay: [], room: [], horizon: 10000000 / prog.tick_us, expect: [], spawns: [], sample: 0, scale: 1, unit_ns: 0, reduce: true, index: sc,
+    }
+    for b in extra { if !m.broken.contains(b) { m.broken.push(b.clone()) } }
+    m.broken.sort()
+    for p in prog.policy {
+        let v = cv(m, [], p.e)?
+        m.consts.push(move v)
+    }
+    let lets: Vec<Bind> = []
+    for n in scenario.body {
+        if n.toks[0].kind == Tk.Id && n.toks[0].text == "let" {
+            let p = P.of(n)
+            let _ = p.ident()?
+            let name = p.ident()?
+            p.need("=")?
+            let v = cv(m, [], p.expr()?)?
+            p.end()?
+            lets.push(Bind { name, v: move v })
+        }
+    }
+    for o in overrides { lets.push(Bind { name: o.name.clone(), v: o.v.clone() }) }
+    for b in lets {
+        if find_named(prog.policy, b.name) < 0 { fail Bad { msg: "scenario \"${m.name}\": ${b.name} is not a policy" } }
+    }
+    // Policies may be defined in terms of each other; settle them in order.
+    m.consts.clear()
+    for p in prog.policy {
+        let v = cv(m, [], p.e)?
+        for b in lets { if b.name == p.name { v = b.v.clone() } }
+        m.consts.push(move v)
+    }
+    for p in prog.procs { m.lag.push([0]) }
+    for c in prog.chans {
+        let ds = spans(m, [], c.delays)?
+        m.delay.push(move ds)
+        let room = match c.cap {
+            .Some(e) => int(cv(m, [], e)?)?,
+            .None => -1,
+        }
+        m.room.push(room)
+    }
+    for i in 0..prog.pools.len() {
+        m.cap.push(int(cv(m, [], prog.pools[i].e)?)?)
+        let on = match prog.fifo[i] {
+            .Some(e) => truth(cv(m, [], e)?),
+            .None => false,
+        }
+        m.fifo.push(on)
+    }
+    scenario_lines(mut m, scenario.body, [])?
+    m.expect.sort()
+    m
+}
+
+fn scenario_lines(mut m: Model, nodes: Vec<Node>, x: Vec<Bind>) -> () fails { Bad } {
+    for n in nodes {
+        let p = P.of(n)
+        let head = p.ident()?
+        if head == "let" {
+            continue
+        } else if head == "lag" {
+            let name = p.ident()?
+            let at = -1
+            for i in 0..m.prog.procs.len() { if m.prog.procs[i].name == name { at = i.to_i64() } }
+            if at < 0 { fail p.bad("no proc named $name") }
+            m.lag[at.to_u64()] = spans(m, x, p.durations()?)?
+        } else if head == "delay" {
+            let name = p.ident()?
+            let at = -1
+            for i in 0..m.prog.chans.len() { if m.prog.chans[i].name == name { at = i.to_i64() } }
+            if at < 0 { fail p.bad("$name is not a declared chan") }
+            m.delay[at.to_u64()] = spans(m, x, p.durations()?)?
+        } else if head == "horizon" {
+            m.horizon = int(cv(m, x, p.expr()?)?)?
+        } else if head == "sample" {
+            m.sample = int(cv(m, x, p.expr()?)?)?.to_u64()
+        } else if head == "spawn" {
+            let name = p.ident()?
+            let at = -1
+            for i in 0..m.prog.procs.len() { if m.prog.procs[i].name == name { at = i.to_i64() } }
+            if at < 0 { fail p.bad("no proc named $name") }
+            let args: Vec<Val> = []
+            if p.eat("(") {
+                while !p.eat(")") {
+                    args.push(cv(m, x, p.expr()?)?)
+                    let _ = p.eat(",")
+                }
+            }
+            if args.len() != m.prog.procs[at.to_u64()].params {
+                fail p.bad("$name takes ${m.prog.procs[at.to_u64()].params} arguments, got ${args.len()}")
+            }
+            m.spawns.push(Spawn { proc: at.to_u64(), args: move args })
+        } else if head == "for" {
+            let name = p.ident()?
+            p.need("in")?
+            let lo = int(cv(m, x, p.expr()?)?)?
+            p.need("..")?
+            let hi = int(cv(m, x, p.expr()?)?)?
+            p.end()?
+            let i = lo
+            while i <= hi {
+                let inner = x.clone()
+                inner.push(Bind { name: name.clone(), v: Val.Int(i) })
+                scenario_lines(mut m, n.kids, inner)?
+                i = i + 1
+            }
+            continue
+        } else if head == "expect" {
+            m.expect.clear()
+            if !p.eat("holds") {
+                p.need("violates")?
+                m.expect.push(p.ident()?)
+                while p.eat(",") { m.expect.push(p.ident()?) }
+            }
+        } else {
+            fail p.bad("a scenario has let, lag, delay, horizon, sample, spawn, for and expect; found '$head'")
+        }
+        p.end()?
+    }
+}
+
+fn spawn(m: Model, mut w: World, kind: u64, move args: Vec<Val>) {
+    let proc = m.prog.procs[kind]
+    let loc: Vec<Val> = []
+    for i in 0..proc.locals.len() {
+        if i < args.len() { loc.push(args[i].clone()) } else { loc.push(Val.None) }
+    }
+    let holds: Vec<i64> = []
+    for c in m.cap { holds.push(0) }
+    w.procs.push(Proclet { kind, args: move args, pc: 0, loc: move loc, holds: move holds, status: 0, wake: -1, entered: -1, due: -1, ready: -1, seq: 0 })
+}
+
+pub fn initial(m: Model) -> World fails { Bad } {
+    let w = World.empty()
+    w.free = m.cap.clone()
+    w.gave = [-1 for c in m.cap]
+    for name in m.prog.maps { w.maps.push([]) }
+    for v in m.prog.vars {
+        let value = ev(m, w, -1, [], [], v.e)?
+        w.glob.push(move value)
+    }
+    for s in m.spawns { spawn(m, mut w, s.proc, s.args.clone()) }
+    w
+}
+
+// ── waits ──
+
+pub fn wait_of(m: Model, p: Proclet) -> view Wait from { m } {
+    let proc = m.prog.procs[p.kind]
+    match proc.code[p.pc] {
+        .Wait(at) => proc.waits[at],
+        _ => proc.waits[0],
+    }
+}
+
+
+fn chan_name(m: Model, w: World, pid: u64, loc: Vec<Val>, chan: str, at: Option<Expr>) -> str fails { Bad } {
+    match at {
+        .Some(e) => "$chan[${show(ev(m, w, pid.to_i64(), loc, [], e)?)}]",
+        .None => chan.clone(),
+    }
+}
+
+fn chan_index(m: Model, name: str) -> u64 {
+    for i in 0..m.prog.chans.len() { if m.prog.chans[i].name == name { return i } }
+    0
+}
+
+fn chan_at(w: World, name: str) -> i64 {
+    for i in 0..w.chans.len() { if w.chans[i].name == name { return i.to_i64() } }
+    -1
+}
+
+fn bind(mut loc: Vec<Val>, arm: Arm, v: Val) -> () fails { Bad } {
+    if arm.single {
+        if arm.pat[0] >= 0 { loc[arm.pat[0].to_u64()] = v.clone() }
+        return
+    }
+    if v is .Tup(items) {
+        if items.len() == arm.pat.len() {
+            for i in 0..items.len() {
+                if arm.pat[i] >= 0 { loc[arm.pat[i].to_u64()] = items[i].clone() }
+            }
+            return
+        }
+    }
+    fail Bad { msg: "message ${show(v)} does not fit a pattern of ${arm.pat.len()} names" }
+}
+
+fn takes_from(m: Model, p: Proclet, pool: u64) -> bool {
+    for a in wait_of(m, p).arms { if a.kind == ArmKind.Take && a.pool == pool { return true } }
+    false
+}
+
+fn arm_ready(m: Model, w: World, pid: u64, arm: Arm) -> bool fails { Bad } {
+    let p = w.procs[pid]
+    if arm.kind == ArmKind.Timer { return p.due >= 0 && p.due <= w.now }
+    if arm.kind == ArmKind.Recv {
+        let at = chan_at(w, chan_name(m, w, pid, p.loc, arm.chan, arm.at)?)
+        if at < 0 { return false }
+        let head = w.chans[at.to_u64()].q[0]
+        if head.at > w.now { return false }
+        match arm.guard {
+            .None => return true,
+            .Some(g) => {
+                let loc = p.loc.clone()
+                bind(mut loc, arm, head.v)?
+                return truth(ev(m, w, pid.to_i64(), loc, [], g)?)
+            },
+        }
+    }
+    if arm.kind == ArmKind.Send {
+        let room = m.room[chan_index(m, arm.chan)]
+        if room < 0 { return true }
+        let at = chan_at(w, chan_name(m, w, pid, p.loc, arm.chan, arm.at)?)
+        return at < 0 || w.chans[at.to_u64()].q.len().to_i64() < room
+    }
+    if arm.kind == ArmKind.Take {
+        if w.free[arm.pool] < int(pv(m, w, pid, arm.e)?)? { return false }
+        if m.fifo[arm.pool] {
+            for i in 0..w.procs.len() {
+                let q = w.procs[i]
+                if i != pid && q.status == 1 && (q.entered < p.entered || (q.entered == p.entered && q.seq < p.seq)) && takes_from(m, q, arm.pool) {
+                    return false      // someone has waited longer for this pool
+                }
+            }
+        }
+        return true
+    }
+    truth(pv(m, w, pid, arm.e)?)
+}
+
+fn first_ready(m: Model, w: World, pid: u64) -> i64 fails { Bad } {
+    let wt = wait_of(m, w.procs[pid])
+    for i in 0..wt.arms.len() {
+        if arm_ready(m, w, pid, wt.arms[i])? { return i.to_i64() }
+    }
+    -1
+}
+
+struct NextTime { t: i64, recv: bool, chan: str }
+
+// The earliest later instant at which time alone could make an arm ready.
+fn next_time(m: Model, w: World, pid: u64) -> NextTime fails { Bad } {
+    let p = w.procs[pid]
+    let best = NextTime { t: -1, recv: false, chan: "" }
+    for arm in wait_of(m, p).arms {
+        if arm.kind == ArmKind.Timer {
+            if p.due > w.now && (best.t < 0 || p.due < best.t) { best = NextTime { t: p.due, recv: false, chan: "" } }
+        } else if arm.kind == ArmKind.Recv {
+            let name = chan_name(m, w, pid, p.loc, arm.chan, arm.at)?
+            let at = chan_at(w, name)
+            if at >= 0 {
+                let t = w.chans[at.to_u64()].q[0].at
+                if t > w.now && (best.t < 0 || t < best.t) { best = NextTime { t, recv: true, chan: name } }
+            }
+        }
+    }
+    best
+}
+
+// A routine's variable as its author wrote it.
+fn plain(name: str) -> str {
+    name.split("~")[0].clone()
+}
+
+// Does evaluating this read anything outside the process's own variables and
+// the scenario's fixed policies?
+fn shared(m: Model, kind: u64, e: Expr) -> bool {
+    match e {
+        .Lit(_) => false,
+        .Now => false,
+        .Broken(_) => false,
+        .Name(n) => find(m.prog.procs[kind].locals, n) < 0 && find_named(m.prog.vars, n) >= 0,
+        .Bin { op, a, b } => shared(m, kind, a) || shared(m, kind, b),
+        .Not(a) => shared(m, kind, a),
+        .Neg(a) => shared(m, kind, a),
+        .Tup(items) => {
+            for it in items { if shared(m, kind, it) { return true } }
+            false
+        },
+        .Index { name, at } => true,
+        .If { cond, yes, no } => shared(m, kind, cond) || shared(m, kind, yes) || shared(m, kind, no),
+        .Each { name, over, upto, body, some } => true,
+        .Call { name, args } => {
+            if name != "min" && name != "max" { return true }
+            for a in args { if shared(m, kind, a) { return true } }
+            false
+        },
+    }
+}
+
+fn note(mut w: World, who: str, text: str) {
+    w.ev.push(Ev { t: w.now, who: who.clone(), text: text.clone(), dt: 0, seq: w.evseq })
+    w.evseq = w.evseq + 1
+}
+
+// Say what the event just noted was.
+fn stamp(mut w: World, kind: str, obj: str, n: i64) {
+    let i = w.ev.len() - 1
+    w.ev[i].kind = kind.clone()
+    w.ev[i].obj = obj.clone()
+    w.ev[i].n = n
+}
+
+// A generator of our own, so that a seed means the same schedule everywhere.
+// When `on` is false nothing is sampled: every alternative becomes a successor.
+@derive(Copy)
+pub struct Rng { on: bool, state: u64 }
+
+pub fn Rng.off() -> Rng { Rng { on: false, state: 0 } }
+
+pub fn Rng.seeded(seed: u64) -> Rng {
+    let r = Rng { on: true, state: seed * 2654435761 + 88172645463325252 }
+    let _ = r.below(2)
+    r
+}
+
+@overflow(wrap)
+pub fn Rng.below(mut r: Rng, n: u64) -> u64 {
+    r.state = r.state ^ (r.state << 13)
+    r.state = r.state ^ (r.state >> 7)
+    r.state = r.state ^ (r.state << 17)
+    (r.state >> 11) % n
+}
+
+// ── one process step: run until it blocks, forking at every choice ──
+
+fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut rng: Rng) -> () fails { Bad } {
+    let who = label(m, w.procs[pid])
+    let proc = m.prog.procs[w.procs[pid].kind]
+    let fuel = budget
+    loop {
+        fuel = fuel - 1
+        if fuel < 0 { fail Bad { msg: "$who loops without waiting" } }
+        let pc = w.procs[pid].pc
+        match proc.code[pc] {
+            .Set { slot, e } => {
+                if shared(m, w.procs[pid].kind, e) { w.touched = true }
+                let v = pv(m, w, pid, e)?
+                w.procs[pid].loc[slot] = move v
+                w.procs[pid].pc = pc + 1
+            },
+            .SetGlobal { slot, e } => {
+                w.touched = true
+                let v = pv(m, w, pid, e)?
+                w.glob[slot] = move v
+                w.procs[pid].pc = pc + 1
+            },
+            .Jmp(to) => { w.procs[pid].pc = proc.labels[to] },
+            .Jf { cond, to } => {
+                if shared(m, w.procs[pid].kind, cond) { w.touched = true }
+                if truth(pv(m, w, pid, cond)?) { w.procs[pid].pc = pc + 1 } else { w.procs[pid].pc = proc.labels[to] }
+            },
+            .SetMap { map, k, v } => {
+                w.touched = true
+                let key = pv(m, w, pid, k)?
+                let value = pv(m, w, pid, v)?
+                let done = false
+                for i in 0..w.maps[map].len() {
+                    if w.maps[map][i].k == key { w.maps[map][i].v = value.clone(); done = true }
+                }
+                if !done { w.maps[map].push(Entry { k: move key, v: move value }) }
+                w.procs[pid].pc = pc + 1
+            },
+            .Del { map, k } => {
+                w.touched = true
+                let key = pv(m, w, pid, k)?
+                let kept: Vec<Entry> = []
+                for entry in w.maps[map] { if entry.k != key { kept.push(entry.clone()) } }
+                w.maps[map] = move kept
+                w.procs[pid].pc = pc + 1
+            },
+            .Mark { name, args } => {
+                w.touched = true
+                let vals: Vec<Val> = []
+                for a in args { vals.push(pv(m, w, pid, a)?) }
+                let shown = if vals.len() > 0 { show(Val.Tup(vals.clone())) } else { "" }
+                w.marks.push(Mark { name: name.clone(), args: move vals, t: w.now })
+                note(mut w, who, "mark $name$shown")
+                stamp(mut w, "mark", name, 0)
+                w.procs[pid].pc = pc + 1
+            },
+            .Assert { e, msg, line } => {
+                w.touched = true
+                if !truth(pv(m, w, pid, e)?) {
+                    w.viol.push(Viol { name: "assert", text: "$who line $line: $msg", since: -1 })
+                    note(mut w, who, "ASSERT FAILED $msg")
+                    stamp(mut w, "assert", "", 0)
+                    out.push(move w)
+                    return
+                }
+                w.procs[pid].pc = pc + 1
+            },
+            .Give { pool, n, line } => {
+                w.touched = true
+                let count = int(pv(m, w, pid, n)?)?
+                let have = w.procs[pid].holds[pool]
+                let pool_name = m.prog.pools[pool].name
+                if have < count {
+                    w.viol.push(Viol { name: "holds", text: "$who line $line gives $count $pool_name but holds $have", since: -1 })
+                    out.push(move w)
+                    return
+                }
+                w.procs[pid].holds[pool] = have - count
+                w.free[pool] = w.free[pool] + count
+                let amount = if count != 1 { " $count" } else { "" }
+                note(mut w, who, "give $pool_name$amount (${w.free[pool]} free)")
+                stamp(mut w, "give", pool_name, count)
+                w.gave[pool] = w.evseq - 1
+                w.procs[pid].pc = pc + 1
+            },
+            .Spawn { proc: kind, args } => {
+                w.touched = true
+                let vals: Vec<Val> = []
+                for a in args { vals.push(pv(m, w, pid, a)?) }
+                if vals.len() != m.prog.procs[kind].params {
+                    fail Bad { msg: "${m.prog.procs[kind].name} takes ${m.prog.procs[kind].params} arguments, got ${vals.len()}" }
+                }
+                spawn(m, mut w, kind, move vals)
+                born(m, mut w, who)
+                w.procs[pid].pc = pc + 1
+            },
+            .Send { chan, at, e } => {
+                w.touched = true
+                let name = chan_name(m, w, pid, w.procs[pid].loc, m.prog.chans[chan].name, at)?
+                let v = pv(m, w, pid, e)?
+                w.procs[pid].pc = pc + 1
+                let delays = m.delay[chan]
+                if delays.len() == 1 {
+                    deliver(m, mut w, who, name, v, delays[0])
+                } else if rng.on {
+                    deliver(m, mut w, who, name, v, delays[rng.below(delays.len())])
+                } else {
+                    for d in delays {
+                        let w2 = w.clone()
+                        deliver(m, mut w2, who, name, v, d)
+                        let before = w2.clone()
+                        if (try run(m, move w2, pid, mut out, fuel, mut rng)) is .Err(e) { broke(m, move before, pid, e.msg, mut out) }
+                    }
+                    return
+                }
+            },
+            .Choose { slot, range, opts } => {
+                w.touched = true
+                w.procs[pid].pc = pc + 1
+                if rng.on {
+                    if range {
+                        // A wide range is sampled without listing it.
+                        let lo = int(pv(m, w, pid, opts[0])?)?
+                        let hi = int(pv(m, w, pid, opts[1])?)?
+                        if hi < lo { fail Bad { msg: "$who chooses from an empty range" } }
+                        let v = Val.Int(lo + rng.below((hi - lo + 1).to_u64()).to_i64())
+                        note(mut w, who, "choose ${plain(proc.locals[slot])} = ${show(v)}")
+                        stamp(mut w, "choose", "", 0)
+                        w.procs[pid].loc[slot] = move v
+                    } else {
+                        let v = pv(m, w, pid, opts[rng.below(opts.len())])?
+                        note(mut w, who, "choose ${plain(proc.locals[slot])} = ${show(v)}")
+                        stamp(mut w, "choose", "", 0)
+                        w.procs[pid].loc[slot] = move v
+                    }
+                } else {
+                    let vals: Vec<Val> = []
+                    if range {
+                        let lo = int(pv(m, w, pid, opts[0])?)?
+                        let hi = int(pv(m, w, pid, opts[1])?)?
+                        let i = lo
+                        while i <= hi { vals.push(Val.Int(i)); i = i + 1 }
+                    } else {
+                        for o in opts { vals.push(pv(m, w, pid, o)?) }
+                    }
+                    for v in vals {
+                        let w2 = w.clone()
+                        w2.procs[pid].loc[slot] = v.clone()
+                        note(mut w2, who, "choose ${plain(proc.locals[slot])} = ${show(v)}")
+                        stamp(mut w2, "choose", "", 0)
+                        let before = w2.clone()
+                        if (try run(m, move w2, pid, mut out, fuel, mut rng)) is .Err(e) { broke(m, move before, pid, e.msg, mut out) }
+                    }
+                    return
+                }
+            },
+            .Wait(at) => {
+                let wt = proc.waits[at]
+                let due: i64 = -1
+                for arm in wt.arms {
+                    if arm.kind == ArmKind.Timer {
+                        let base = match arm.since {
+                            .Some(s) => int(pv(m, w, pid, s)?)?,
+                            .None => w.now,
+                        }
+                        due = base + int(pv(m, w, pid, arm.e)?)?
+                    }
+                }
+                w.procs[pid].status = 1
+                w.procs[pid].entered = w.now
+                w.seq = w.seq + 1
+                w.procs[pid].seq = w.seq
+                // Only a plain sleep is invisible to everyone else.
+                if !wt.sleep || wt.arms[0].kind != ArmKind.Timer || shared(m, w.procs[pid].kind, wt.arms[0].e) { w.touched = true }
+                w.procs[pid].wake = -1
+                w.procs[pid].ready = -1
+                w.procs[pid].due = due
+                if wt.has_holds {
+                    let want: Vec<i64> = []
+                    for c in m.cap { want.push(0) }
+                    for h in wt.holds { want[h.pool] = want[h.pool] + int(pv(m, w, pid, h.n)?)? }
+                    if want != w.procs[pid].holds {
+                        let text = "$who reaches wait ${wt.name} (line ${wt.line}) holding ${held(m, w.procs[pid].holds)}; the wait says ${held(m, want)}"
+                        w.viol.push(Viol { name: "holds", text, since: -1 })
+                        out.push(move w)
+                        return
+                    }
+                }
+                if first_ready(m, w, pid)? >= 0 {
+                    // Nothing to wait for: no trip through the scheduler.
+                    w.procs[pid].wake = w.now
+                    w.procs[pid].ready = w.now
+                }
+                out.push(move w)
+                return
+            },
+            .SpawnNamed { name, args } => {
+                w.touched = true
+                let kind = proc_named(m, w, pid, name)?
+                let vals: Vec<Val> = []
+                for a in args { vals.push(pv(m, w, pid, a)?) }
+                if vals.len() != m.prog.procs[kind].params {
+                    fail Bad { msg: "${m.prog.procs[kind].name} takes ${m.prog.procs[kind].params} arguments, got ${vals.len()}" }
+                }
+                spawn(m, mut w, kind, move vals)
+                born(m, mut w, who)
+                w.procs[pid].pc = pc + 1
+            },
+            .Stop { name, args } => {
+                w.touched = true
+                let kind = proc_named(m, w, pid, name)?
+                let vals: Vec<Val> = []
+                for a in args { vals.push(pv(m, w, pid, a)?) }
+                for i in 0..w.procs.len() {
+                    if i == pid || w.procs[i].status == 2 || w.procs[i].kind != kind { continue }
+                    let same = w.procs[i].args.len() >= vals.len()
+                    for k in 0..vals.len() { if same && w.procs[i].args[k] != vals[k] { same = false } }
+                    if !same { continue }
+                    let victim = label(m, w.procs[i])
+                    let at = if w.procs[i].status == 1 { " in wait ${wait_of(m, w.procs[i]).name}" } else { "" }
+                    let had = held(m, w.procs[i].holds)
+                    // Nothing held vanishes: it passes to whoever stopped the process.
+                    for pool in 0..m.cap.len() {
+                        w.procs[pid].holds[pool] = w.procs[pid].holds[pool] + w.procs[i].holds[pool]
+                        w.procs[i].holds[pool] = 0
+                    }
+                    w.procs[i].status = 2
+                    w.procs[i].wake = -1
+                    w.procs[i].ready = -1
+                    w.procs[i].due = -1
+                    note(mut w, who, "stop $victim$at, which held $had")
+                    stamp(mut w, "stop", victim, 0)
+                }
+                w.procs[pid].pc = pc + 1
+            },
+            .GiveAll => {
+                w.touched = true
+                for pool in 0..m.cap.len() {
+                    let count = w.procs[pid].holds[pool]
+                    if count == 0 { continue }
+                    w.free[pool] = w.free[pool] + count
+                    w.procs[pid].holds[pool] = 0
+                    let pool_name = m.prog.pools[pool].name
+                    let amount = if count != 1 { " $count" } else { "" }
+                    note(mut w, who, "give all: $pool_name$amount (${w.free[pool]} free)")
+                    stamp(mut w, "give", pool_name, count)
+                    w.gave[pool] = w.evseq - 1
+                }
+                w.procs[pid].pc = pc + 1
+            },
+            .Done => {
+                w.touched = true
+                w.procs[pid].status = 2
+                let left = held(m, w.procs[pid].holds)
+                if left != "nothing" { w.viol.push(Viol { name: "leak", text: "$who ended still holding $left", since: -1 }) }
+                out.push(move w)
+                return
+            },
+        }
+    }
+}
+
+// The model itself could not go on from here: a slice out of range, text where
+// a number was needed. That is a finding about this run, with a timeline, and
+// no reason to stop checking the others.
+fn broke(m: Model, move w: World, pid: u64, msg: str, mut out: Vec<World>) {
+    let who = label(m, w.procs[pid])
+    w.viol.push(Viol { name: "error", text: "$who: $msg", since: -1 })
+    note(mut w, who, "ERROR $msg")
+    w.procs[pid].status = 2
+    w.touched = true
+    out.push(move w)
+}
+
+// A proc by its name, or by a variable that holds its name.
+fn proc_named(m: Model, w: World, pid: u64, name: str) -> u64 fails { Bad } {
+    let wanted = name.clone()
+    let known = false
+    for p in m.prog.procs { if p.name == name { known = true } }
+    if !known {
+        match ev(m, w, pid.to_i64(), w.procs[pid].loc, [], Expr.Name(name.clone()))? {
+            .Str(s) => { wanted = s.clone() },
+            _ => fail Bad { msg: "$name is neither a proc nor a variable that names one" },
+        }
+    }
+    for i in 0..m.prog.procs.len() { if m.prog.procs[i].name == wanted { return i } }
+    fail Bad { msg: "no proc named $wanted" }
+}
+
+// Record who created the newest process, so that its first step has a cause.
+fn born(m: Model, mut w: World, who: str) {
+    let child = w.procs.len() - 1
+    note(mut w, who, "spawn ${label(m, w.procs[child])}")
+    stamp(mut w, "spawn", label(m, w.procs[child]), 0)
+    w.ev[w.ev.len() - 1].hide = true
+    w.procs[child].born = w.evseq - 1
+}
+
+fn deliver(m: Model, mut w: World, who: str, name: str, v: Val, d: i64) {
+    let at = chan_at(w, name)
+    if at < 0 {
+        w.chans.push(Chan { name: name.clone(), q: [] })
+        at = w.chans.len().to_i64() - 1
+    }
+    let c = at.to_u64()
+    let when = w.now + d
+    let n = w.chans[c].q.len()
+    if n > 0 && w.chans[c].q[n - 1].at > when { when = w.chans[c].q[n - 1].at }
+    w.chans[c].q.push(Msg { at: when, v: v.clone(), by: w.evseq, sent: w.now })
+    let arrives = if when > w.now { " (arrives ${fmt(m, when)})" } else { "" }
+    note(mut w, who, "send $name <- ${show(v)}$arrives")
+    stamp(mut w, "send", name, 0)
+}
+
+fn wake(m: Model, move w: World, pid: u64, mut out: Vec<World>, mut rng: Rng) -> () fails { Bad } {
+    let who = label(m, w.procs[pid])
+    let wt = wait_of(m, w.procs[pid])
+    let at = first_ready(m, w, pid)?
+    let late = if w.procs[pid].ready >= 0 { w.now - w.procs[pid].ready } else { 0 }
+    let tag = if late > 0 { " [ran ${fmt(m, late)} after it was ready]" } else { "" }
+    if at < 0 {
+        w.touched = true
+        w.procs[pid].wake = -1
+        w.procs[pid].ready = -1
+        note(mut w, who, "woke in ${wt.name}: nothing left for it$tag")
+        stamp(mut w, "spurious", "", 0)
+        out.push(move w)
+        return
+    }
+    let arm = wt.arms[at.to_u64()]
+    if !(wt.sleep && arm.kind == ArmKind.Timer) { w.touched = true }
+    let what = ""
+    let woke_kind = if wt.sleep { "slept" } else { "deadline" }
+    let woke_obj = ""
+    let woke_n: i64 = 0
+    let woke_cause: i64 = -1
+    let woke_age: i64 = -1
+    if arm.kind == ArmKind.Recv {
+        let name = chan_name(m, w, pid, w.procs[pid].loc, arm.chan, arm.at)?
+        let c = chan_at(w, name).to_u64()
+        let msg = w.chans[c].q[0].v.clone()
+        woke_kind = "recv"
+        woke_obj = name.clone()
+        woke_cause = w.chans[c].q[0].by
+        woke_age = w.now - w.chans[c].q[0].sent
+        if w.chans[c].q.len() == 1 {
+            let kept: Vec<Chan> = []
+            for i in 0..w.chans.len() { if i != c { kept.push(w.chans[i].clone()) } }
+            w.chans = move kept
+        } else {
+            let rest: Vec<Msg> = []
+            for i in 1..w.chans[c].q.len() { rest.push(w.chans[c].q[i].clone()) }
+            w.chans[c].q = move rest
+        }
+        let loc = w.procs[pid].loc.clone()
+        bind(mut loc, arm, msg)?
+        w.procs[pid].loc = move loc
+        what = "recv $name = ${show(msg)}"
+    } else if arm.kind == ArmKind.Take {
+        let n = int(pv(m, w, pid, arm.e)?)?
+        w.free[arm.pool] = w.free[arm.pool] - n
+        w.procs[pid].holds[arm.pool] = w.procs[pid].holds[arm.pool] + n
+        woke_kind = "take"
+        woke_obj = m.prog.pools[arm.pool].name.clone()
+        woke_n = n
+        woke_cause = w.gave[arm.pool]
+        let amount = if n != 1 { " $n" } else { "" }
+        what = "take ${m.prog.pools[arm.pool].name}$amount (${w.free[arm.pool]} free)"
+    } else if arm.kind == ArmKind.Send {
+        // Room appeared. The delay of this delivery is one more choice.
+        let name = chan_name(m, w, pid, w.procs[pid].loc, arm.chan, arm.at)?
+        let v = pv(m, w, pid, arm.e)?
+        let delays = m.delay[chan_index(m, arm.chan)]
+        let proc = m.prog.procs[w.procs[pid].kind]
+        let pick: u64 = if rng.on { rng.below(delays.len()) } else { 0 }
+        let from: u64 = if rng.on || delays.len() == 1 { pick } else { 1 }
+        // Every delay but the first goes to a copy of the world; the first continues here.
+        if !rng.on {
+            for i in from..delays.len() {
+                let w2 = w.clone()
+                deliver(m, mut w2, who, name, v, delays[i])
+                w2.procs[pid].status = 0
+                w2.procs[pid].pc = proc.labels[arm.target]
+                w2.procs[pid].wake = -1
+                w2.procs[pid].ready = -1
+                w2.procs[pid].due = -1
+                run(m, move w2, pid, mut out, 20000, mut rng)?
+            }
+        }
+        deliver(m, mut w, who, name, v, delays[pick])
+        let i = w.ev.len() - 1
+        w.ev[i].wait = wt.name.clone()
+        w.ev[i].waited = w.now - w.procs[pid].entered
+        w.procs[pid].status = 0
+        w.procs[pid].pc = proc.labels[arm.target]
+        w.procs[pid].wake = -1
+        w.procs[pid].ready = -1
+        w.procs[pid].due = -1
+        run(m, move w, pid, mut out, 20000, mut rng)?
+        return
+    } else if arm.kind == ArmKind.When {
+        what = "condition holds"
+        woke_kind = "when"
+    } else if wt.sleep {
+        what = "slept"
+    } else {
+        what = "DEADLINE of ${fmt(m, w.procs[pid].due - w.procs[pid].entered)} passed"
+    }
+    note(mut w, who, "${wt.name}: $what$tag")
+    let i = w.ev.len() - 1
+    w.ev[i].kind = woke_kind
+    w.ev[i].obj = woke_obj
+    w.ev[i].n = woke_n
+    w.ev[i].cause = woke_cause
+    w.ev[i].age = woke_age
+    w.ev[i].waited = w.now - w.procs[pid].entered
+    w.ev[i].wait = match wt.forever {
+        .Some(reason) => if wt.sleep { reason.clone() } else { wt.name.clone() },
+        .None => wt.name.clone(),
+    }
+    w.ev[i].hide = wt.sleep && late == 0 && arm.kind == ArmKind.Timer
+    let proc = m.prog.procs[w.procs[pid].kind]
+    w.procs[pid].status = 0
+    w.procs[pid].pc = proc.labels[arm.target]
+    w.procs[pid].wake = -1
+    w.procs[pid].ready = -1
+    w.procs[pid].due = -1
+    run(m, move w, pid, mut out, 20000, mut rng)?
+}
+
+// ── the scheduler: every successor of a world ──
+
+pub enum Step { Next(Vec<World>), Quiet(World), Horizon(World) }
+
+pub fn successors(m: Model, move w: World) -> Step fails { Bad } {
+    w.ev.clear()
+    w.viol.clear()
+    // 1. A sleeping process whose event has arrived: the scheduler decides how late it runs.
+    for pid in 0..w.procs.len() {
+        if w.procs[pid].status == 1 && w.procs[pid].wake < 0 && first_ready(m, w, pid)? >= 0 {
+            let lags = m.lag[w.procs[pid].kind]
+            if lags.len() == 1 {
+                w.procs[pid].wake = w.now + lags[0]
+                w.procs[pid].ready = w.now
+                continue
+            }
+            let outs: Vec<World> = []
+            for d in lags {
+                let w2 = w.clone()
+                w2.procs[pid].wake = w2.now + d
+                w2.procs[pid].ready = w2.now
+                let how = if d == 0 { "at once" } else { "${fmt(m, d)} late" }
+                note(mut w2, label(m, w2.procs[pid]), "ready; the scheduler runs it $how")
+                stamp(mut w2, "lag", "", 0)
+                outs.push(move w2)
+            }
+            return .Next(outs)
+        }
+    }
+    // 2. Everything that can run now, in every order.
+    let runnable: Vec<u64> = []
+    for pid in 0..w.procs.len() {
+        let p = w.procs[pid]
+        if p.status == 0 || (p.status == 1 && p.wake >= 0 && p.wake <= w.now) { runnable.push(pid) }
+    }
+    if runnable.len() > 0 {
+        let outs: Vec<World> = []
+        for pid in runnable {
+            let w2 = w.clone()
+            w2.touched = false
+            let all = Rng.off()
+            let mine: Vec<World> = []
+            let stepped = if w2.procs[pid].status == 0 { try run(m, move w2, pid, mut mine, 20000, mut all) } else { try wake(m, move w2, pid, mut mine, mut all) }
+            if stepped is .Err(e) { broke(m, w.clone(), pid, e.msg, mut mine) }
+            // A step that neither read nor changed anything another process can see
+            // commutes with every other step, so no other order needs trying from here.
+            if m.reduce && mine.len() == 1 && !mine[0].touched { return .Next(mine) }
+            for x in move mine { outs.push(x) }
+        }
+        return .Next(outs)
+    }
+    advance(m, move w)?
+}
+
+// One sampled successor: the seed decides every lag, every order, every
+// delay and every `choose`. Nothing is cloned, so large workloads are cheap.
+pub fn sample(m: Model, move w: World, mut rng: Rng) -> Step fails { Bad } {
+    w.ev.clear()
+    w.viol.clear()
+    let runnable: Vec<u64> = []
+    for pid in 0..w.procs.len() {
+        let status = w.procs[pid].status
+        if status == 1 && w.procs[pid].wake < 0 && first_ready(m, w, pid)? >= 0 {
+            let lags = m.lag[w.procs[pid].kind]
+            let d = lags[rng.below(lags.len())]
+            w.procs[pid].wake = w.now + d
+            w.procs[pid].ready = w.now
+            if lags.len() > 1 {
+                let how = if d == 0 { "at once" } else { "${fmt(m, d)} late" }
+                note(mut w, label(m, w.procs[pid]), "ready; the scheduler runs it $how")
+                stamp(mut w, "lag", "", 0)
+            }
+        }
+        if status == 0 || (status == 1 && w.procs[pid].wake >= 0 && w.procs[pid].wake <= w.now) { runnable.push(pid) }
+    }
+    if runnable.len() > 0 {
+        let pid = runnable[rng.below(runnable.len())]
+        let outs: Vec<World> = []
+        if w.procs[pid].status == 0 { run(m, move w, pid, mut outs, 20000, mut rng)? } else { wake(m, move w, pid, mut outs, mut rng)? }
+        return .Next(outs)
+    }
+    advance(m, move w)?
+}
+
+pub struct Stepped { w: World, last: u8 }
+
+// `sample`, flattened: the next world, and whether the run has ended.
+pub fn sample_one(m: Model, move w: World, mut rng: Rng) -> Stepped fails { Bad } {
+    match sample(m, move w, mut rng)? {
+        .Quiet(end) => Stepped { w: end, last: 1 },
+        .Horizon(end) => Stepped { w: end, last: 2 },
+        .Next(worlds) => {
+            let next = worlds.pop() catch { _ => fail Bad { msg: "a step produced no successor" } }
+            Stepped { w: next, last: 0 }
+        },
+    }
+}
+
+// Nobody can run: time passes to the next instant anything is due.
+fn advance(m: Model, move w: World) -> Step fails { Bad } {
+    let best_t: i64 = -1
+    let best_rank: i64 = 0
+    let best_why = ""
+    for pid in 0..w.procs.len() {
+        let p = w.procs[pid]
+        if p.status != 1 { continue }
+        let t: i64 = -1
+        let rank: i64 = 0
+        let why = ""
+        if p.wake >= 0 {
+            t = p.wake
+            why = "scheduler lag: ${label(m, p)} was ready at ${fmt(m, p.ready)}"
+        } else {
+            let nt = next_time(m, w, pid)?
+            if nt.t < 0 { continue }
+            t = nt.t
+            let wt = wait_of(m, p)
+            if nt.recv {
+                rank = 1
+                why = "delivery: ${nt.chan} in transit"
+            } else if wt.sleep {
+                rank = 3
+                why = match wt.forever {
+                    .Some(reason) => "${label(m, p)} $reason",
+                    .None => "${label(m, p)} chose to pause",
+                }
+            } else {
+                rank = 2
+                why = "${label(m, p)} in wait ${wt.name}, until its deadline"
+            }
+        }
+        if best_t < 0 || t < best_t || (t == best_t && rank < best_rank) {
+            best_t = t
+            best_rank = rank
+            best_why = why
+        }
+    }
+    if best_t < 0 { return .Quiet(w) }
+    if best_t > m.horizon { return .Horizon(w) }
+    w.ev.push(Ev { t: w.now, who: "", text: best_why, dt: best_t - w.now, seq: w.evseq, kind: "time" })
+    w.evseq = w.evseq + 1
+    w.now = best_t
+    .Next([move w])
+}
+
+// ── the canonical form of a state ──
+
+// Processes are listed in a fixed order of their own contents, so two worlds
+// that differ only in which process was created first are one state.
+pub fn key(m: Model, w: World) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_i64(w.now)
+    let procs: Vec<str> = []
+    for i in 0..w.procs.len() {
+        let p = w.procs[i]
+        let s = std.bytes.Bytes.new()
+        s.push_u64(p.kind)
+        s.push_str(",")
+        s.push_u64(p.pc)
+        s.push_str(",")
+        s.push_u64(p.status.to_u64())
+        for t in [p.wake, p.entered, p.due] { s.push_str(","); s.push_i64(t) }
+        for v in p.loc { s.push_str(";"); s.push_str(show(v)) }
+        s.push_str("/")
+        for h in p.holds { s.push_i64(h); s.push_str(",") }
+        // Where it stands in line, if it waits for a pool that serves in order.
+        if p.status == 1 {
+            let queued = false
+            for arm in wait_of(m, p).arms { if arm.kind == ArmKind.Take && m.fifo[arm.pool] { queued = true } }
+            if queued {
+                let ahead: u64 = 0
+                for q in w.procs { if q.status == 1 && q.entered == p.entered && q.seq < p.seq { ahead = ahead + 1 } }
+                s.push_str("#")
+                s.push_u64(ahead)
+            }
+        }
+        procs.push(s.to_str() ?? "")
+    }
+    procs.sort()
+    for p in procs { b.push_str("|p"); b.push_str(p) }
+    let chans: Vec<str> = []
+    for c in w.chans {
+        let s = std.bytes.Bytes.new()
+        s.push_str(c.name)
+        for msg in c.q { s.push_str("@"); s.push_i64(msg.at); s.push_str(show(msg.v)) }
+        chans.push(s.to_str() ?? "")
+    }
+    chans.sort()
+    for c in chans { b.push_str("|c"); b.push_str(c) }
+    b.push_str("|f")
+    for f in w.free { b.push_i64(f); b.push_str(",") }
+    b.push_str("|g")
+    for g in w.glob { b.push_str(show(g)); b.push_str(",") }
+    for entries in w.maps {
+        let items: Vec<str> = []
+        for entry in entries { items.push("${show(entry.k)}=${show(entry.v)}") }
+        items.sort()
+        b.push_str("|m")
+        b.push_str(std.text.join(items, ","))
+    }
+    let marks: Vec<str> = []
+    for mk in w.marks { marks.push("${mk.name}${show(Val.Tup(mk.args.clone()))}@${mk.t}") }
+    marks.sort()
+    b.push_str("|k")
+    b.push_str(std.text.join(marks, ","))
+    b.to_str() ?? ""
+}

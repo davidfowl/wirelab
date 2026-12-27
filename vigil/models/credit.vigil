@@ -1,0 +1,78 @@
+-- The credit came back. Did the memory?
+--
+-- The listener admits upload bytes against a credit. Finishing an upload
+-- returns the credit at once. The pages it used stay resident until the
+-- allocator gives them back (bench/soak/rattle/worker_recovery). Between
+-- those two moments the server is ready to admit another upload while the
+-- process is still as large as before.
+--
+-- This models the accounting, with the allocator as a delay. It says
+-- nothing about a particular allocator.
+
+tick 1ms
+
+policy ceiling      = 4          -- units of memory the process may keep resident
+policy trim_after   = 200ms      -- from free() to the pages leaving the process
+policy gate_on_resident = 0      -- 1: admit against resident memory, not credit
+
+pool credit = ceiling
+chan done_at[]
+var resident = 0
+
+mutant never_trim "freed pages are never returned to the operating system"
+
+proc Upload(id, start, size)
+  sleep start
+  mark asked(id)
+  if gate_on_resident == 1
+    wait memory
+      owner listener
+      holds nothing
+      on when resident + size <= ceiling
+        resident = resident + size
+      within 5s
+        mark refused(id)
+        done
+    mark admitted(id)
+    sleep 50ms
+    spawn Trim(size)
+  else
+    wait admission
+      owner listener
+      holds nothing
+      on take credit size
+      within 5s
+        mark refused(id)
+        done
+    mark admitted(id)
+    resident = resident + size
+    sleep 50ms                   -- the body arrives and is handled
+    give credit size
+    spawn Trim(size)
+  mark finished(id)
+
+proc Trim(size)
+  if broken never_trim
+    done
+  sleep trim_after
+  resident = resident - size
+
+always under_ceiling:     resident <= ceiling
+deadline admitted_soon:   from asked to admitted within 100ms
+finally credit_returns:   free(credit) == cap(credit)
+finally memory_returns:   resident == 0
+
+scenario "one burst, then quiet"
+  spawn Upload(1, 0ms, 4)
+  expect holds
+
+scenario "a second burst arrives as the first one's credit returns"
+  spawn Upload(1, 0ms, 4)
+  spawn Upload(2, 60ms, 4)
+  expect violates under_ceiling
+
+scenario "gate on resident memory instead: under the ceiling, and the second burst waits"
+  let gate_on_resident = 1
+  spawn Upload(1, 0ms, 4)
+  spawn Upload(2, 60ms, 4)
+  expect violates admitted_soon

@@ -1,0 +1,56 @@
+-- Idle: how long may a connection say nothing?
+--
+-- The walkthrough in the README builds this file. RFC 9112 §9.5 lets a server
+-- close a connection that has been idle, and leaves "how long" and "idle since
+-- when" to the server. Here: 50 ms since the last reply.
+
+tick 1ms
+
+policy idle_budget = 50ms        -- the choice, by name
+
+chan up[]                        -- requests
+chan down[]                      -- replies
+
+mutant counts_from_open "the idle time is counted from when the connection opened"
+
+proc Connection(id) daemon
+  opened = now
+  loop
+    budget = idle_budget
+    if broken counts_from_open
+      budget = max(1ms, opened + idle_budget - now)
+    wait next_request
+      owner listener
+      holds nothing
+      on recv up[id] as n
+        send down[id] <- n
+      within budget
+        mark closed(id)
+        done
+
+proc Client(id, gap)
+  for n in 1..3
+    mark asked(id, n)
+    send up[id] <- n
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as got
+        mark answered(id, got)
+      within 20ms
+        mark unanswered(id, n)
+    sleep gap "was the client thinking"
+
+deadline answered_promptly: from asked to answered within 5ms
+finally  closed_once_idle:  count(closed) == 1
+always   nobody_unanswered: count(unanswered) == 0
+
+scenario "three requests 30 ms apart: each is inside the budget"
+  spawn Connection(1)
+  spawn Client(1, 30ms)
+  expect holds
+
+scenario "three requests 60 ms apart: the connection has gone by the second"
+  spawn Connection(1)
+  spawn Client(1, 60ms)
+  expect violates answered_promptly, nobody_unanswered

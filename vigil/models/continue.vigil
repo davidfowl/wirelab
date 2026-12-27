@@ -1,0 +1,120 @@
+-- Who sends the next byte?
+--
+-- A client sends a POST head with `Expect: 100-continue` and waits for
+-- permission. RFC 9110 §10.1.1 lets it stop waiting; it does not say when.
+-- A server that reads the body before answering waits for the client.
+-- Sending the whole request in one write hides the mistake.
+-- Same question as tla/ContinuePipeline.md.
+
+tick 1ms
+
+policy client_patience = 0ms     -- 0 means the client waits for 100 indefinitely
+policy body_budget     = 2s      -- how long the server gives a body to arrive
+
+pool worker = 1
+chan up[]                        -- client → server
+chan down[]                      -- server → client
+
+mutant body_before_grant "the server waits for the body before it sends 100 Continue"
+mutant no_body_deadline  "the server waits for a body with no deadline"
+
+proc Client(id, one_write)
+  send up[id] <- ("head", "POST /echo", "expect")
+  mark asked(id)
+  if one_write
+    send up[id] <- ("body", "abc")
+  else
+    granted = true
+    if client_patience > 0
+      wait permission
+        owner client
+        holds nothing
+        on recv down[id] as (kind, _)
+          granted = kind == "100"
+        within client_patience
+          mark stopped_waiting(id)       -- RFC 9110 §10.1.1 lets the client go ahead
+    else
+      wait permission_unbounded
+        owner client
+        holds nothing
+        on recv down[id] as (kind, _)
+          granted = kind == "100"
+        forever "this client never sends a body without an answer"
+    if not granted
+      mark refused(id, kind)             -- a final reply instead of permission
+      done
+    send up[id] <- ("body", "abc")
+  loop
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as (kind, body)
+        if kind == "200"
+          assert body == "abc" "the echo returns the body"
+          mark answered(id)
+          break
+        if kind != "100"
+          mark refused(id, kind)
+          break
+      within 5s
+        mark client_gave_up(id)
+        break
+
+proc Server(id) daemon
+  wait head
+    owner listener
+    holds nothing
+    on recv up[id] as (kind, target, expect)
+    forever "an idle connection costs one slot and is retired under pressure (not modelled here)"
+  wait dispatch
+    owner listener
+    holds nothing
+    on take worker
+    forever "the worker pool has no deadline of its own"
+  if expect == "expect" and not broken body_before_grant
+    send down[id] <- ("100", "")
+  if broken no_body_deadline
+    wait body_unbounded
+      owner worker
+      holds worker
+      on recv up[id] as (kind, bytes)
+        send down[id] <- ("200", bytes)
+      forever "broken build: nothing bounds this wait"
+  else
+    wait body
+      owner worker
+      holds worker
+      on recv up[id] as (kind, bytes)
+        send down[id] <- ("200", bytes)
+      within body_budget
+        send down[id] <- ("408", "")
+  give worker
+
+deadline answered_in_time: from asked to answered within 100ms
+finally workers_return: free(worker) == cap(worker)
+
+scenario "split writes: head, then wait for 100, then body"
+  spawn Server(1)
+  spawn Client(1, false)
+  expect holds
+
+scenario "one write hides the mistake" with body_before_grant
+  spawn Server(1)
+  spawn Client(1, true)
+  expect holds
+
+scenario "split writes expose it: the server's own deadline ends the wait with 408" with body_before_grant
+  spawn Server(1)
+  spawn Client(1, false)
+  expect violates answered_in_time
+
+scenario "with no deadline on either side, neither will send the next byte" with body_before_grant, no_body_deadline
+  spawn Server(1)
+  spawn Client(1, false)
+  expect violates answered_in_time, stuck, workers_return
+
+scenario "a client that stops waiting after 1s is answered, but late" with body_before_grant, no_body_deadline
+  let client_patience = 1s
+  spawn Server(1)
+  spawn Client(1, false)
+  expect violates answered_in_time

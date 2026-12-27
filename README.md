@@ -46,6 +46,22 @@ The broken client can read the first five bytes of the next status line as a bod
 
 Our original specification left out a rule from [RFC 9112 §9.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.2). **Early Hints must leave the same request at the front of the queue.** [See the counterexample](evidence/OUTSTANDING.md), the [independent Lean model](lean/Outstanding.lean) and [what the proofs cover](spec/PROOFS.md).
 
+## What does a waiting request promise?
+
+The RFCs say what the bytes mean. They leave to the server what happens while something waits: who gives up a place when the listener is full, how long a slow body may take, what a client is owed at shutdown or after a crash. **[Vigil](vigil) is a small language we wrote for those rules.** Its only way to block is a `wait`, and the compiler refuses one that leaves out any of five answers.
+
+```
+wait rest_of_head
+  owner  listener                  -- who owns it
+  holds  place                     -- what it holds while it waits
+  on recv up[id] as rest           -- which events can advance it
+  within head_budget               -- when one of them must happen
+    mark head_timeout(id)          -- what follows if none does
+    break
+```
+
+A scenario runs on its own clock under every order of events, and each mistake is written beside it as a variant that must fail. HTTP, threads and crashes are [modules written in Vigil](vigil/std), not part of the language. The servers are still written in C#, Blood, Rattle and C. The scenario holds the harder logic once, for all of them. [Write your first one in five steps](vigil/README.md#how-do-i-write-my-first-scenario), or see [which of ours are checked against a build](vigil/README.md#how-do-we-use-it-in-wirelab).
+
 ## Explore the protocol fixtures
 
 The [demo](docs/guide.md#run-the-three-server-demo) uses fixed routes so the same requests work across languages. To write your own routes, start with the [handlers](examples) above.
@@ -66,7 +82,7 @@ The [demo](docs/guide.md#run-the-three-server-demo) uses fixed routes so the sam
 | Question | Start here |
 | --- | --- |
 | What does the RFC require? Where did we make a choice? | [Protocol decisions](spec) · [Coverage](docs/COVERAGE.md) · [Experiments](docs/experiments.md) |
-| What do the tools check? | [Rattle contracts](evidence/NATIVE.md) · [Lean proofs](lean) · [TLA+ models](tla) · [Trust assumptions](evidence/TRUST.md) |
+| What do the tools check? | [Rattle contracts](evidence/NATIVE.md) · [Lean proofs](lean) · [TLA+ models](tla) · [Vigil scenarios](vigil) · [Trust assumptions](evidence/TRUST.md) |
 | What did existing servers teach us? | [Pinned sources](comparison/README.md#production-server-sources) · [585 replay cases](comparison/replay) · [Architecture](docs/ARCHITECTURE.md) |
 | How do the implementations perform? | [CPU and memory](bench/LIBRARY.md) · [Benchmark history](bench/history/RESULTS.md) |
 | Can another server run the same tests? | [Portable conformance kit](conformance) · [Adapter setup for CI](conformance#replay-a-project-in-ci) |

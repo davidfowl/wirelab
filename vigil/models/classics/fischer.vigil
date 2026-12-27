@@ -1,0 +1,48 @@
+-- Timed automata and UPPAAL: Fischer's protocol.
+--
+-- Mutual exclusion from timing alone. A process that sees the lock free
+-- writes its own id within `write_max`, waits `pause`, and enters only if
+-- the id is still its own. It is safe exactly when pause > write_max.
+-- UPPAAL checks this over dense time; here time is discrete and the write
+-- takes every whole number of ticks from 0 to write_max.
+
+tick 1ms
+
+policy write_max = 2ms
+policy pause     = 3ms
+policy work      = 3ms          -- time spent inside
+
+var lock = 0
+var inside = 0
+
+proc P(me)
+  for attempt in 1..2
+    wait lock_free
+      owner self
+      holds nothing
+      on when lock == 0
+      within 50ms
+        done
+    choose slow in 0..write_max
+    sleep slow                           -- the write lands some time later
+    lock = me
+    sleep pause
+    if lock == me
+      inside = inside + 1
+      mark entered(me)
+      sleep work
+      inside = inside - 1
+      lock = 0
+
+always mutual_exclusion: inside <= 1
+
+scenario "pause longer than the slowest write"
+  for i in 1..2
+    spawn P(i)
+  expect holds
+
+scenario "pause equal to the slowest write"
+  let pause = 2ms
+  for i in 1..2
+    spawn P(i)
+  expect violates mutual_exclusion

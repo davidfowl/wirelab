@@ -1,0 +1,50 @@
+-- A supervisor: something notices that a process is gone and starts it again.
+--
+--   spawn Supervisor("Loop", 1, 10ms, 200ms)
+--
+-- looks every 10 ms, for 200 ms, and starts Loop(1) again whenever it is not
+-- running. How often it looks is the whole fact: a crash goes unnoticed for
+-- up to that long. A model that wants a supervisor told at once, or one that
+-- backs off, or one that gives up, supplies its own.
+
+tick 1ms
+
+proc Supervisor(victim, id, every, lifetime)
+  until = now + lifetime
+  while now < until
+    sleep every "was between a supervisor's checks"
+    if alive(victim, id) == 0
+      mark restarted(id)
+      spawn victim(id)
+
+-- ── this module's own checks ──
+
+local var beats = 0
+
+local proc Heart(id)
+  loop
+    sleep 4ms "was between beats"
+    beats = beats + 1
+    if beats >= 12
+      done
+
+local proc Stopper(id, at)
+  sleep at
+  stop Heart(id)
+
+local finally kept_beating: beats >= 12
+
+scenario "nothing stops it"
+  spawn Heart(1)
+  expect holds
+
+scenario "stopped at 10 ms with nobody watching: it never beats again"
+  spawn Heart(1)
+  spawn Stopper(1, 10ms)
+  expect violates kept_beating
+
+scenario "stopped at 10 ms, noticed within 5 ms, and it finishes"
+  spawn Heart(1)
+  spawn Stopper(1, 10ms)
+  spawn Supervisor("Heart", 1, 5ms, 100ms)
+  expect holds

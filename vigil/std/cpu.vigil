@@ -1,0 +1,48 @@
+-- Processors: fewer than the things that want one.
+--
+--   do compute(4ms)
+--
+-- waits for a core, keeps it for that long and gives it back. With fewer
+-- cores than callers there is a run queue. A caller keeps whatever else it
+-- holds while it waits and computes.
+--
+-- Replace this file to change the fact: a model that wants time slices or
+-- priorities supplies its own `routine compute(d)` instead of using this one.
+
+tick 1ms
+
+policy cores = 2
+
+pool core = cores
+
+routine compute(d)
+  wait run_queue
+    owner scheduler
+    holds outer
+    on take core
+    forever "a thread waits its turn for a processor"
+  sleep d "was computing on a core"
+  give core
+
+finally cores_return: free(core) == cap(core)
+
+-- ── this module's own checks ──
+
+local proc Job(id)
+  mark begun(id)
+  do compute(4ms)
+  mark ended(id)
+
+local deadline job_done: from begun to ended within 12ms
+
+scenario "three jobs on one core finish at 4, 8 and 12 ms"
+  let cores = 1
+  for i in 1..3
+    spawn Job(i)
+  expect holds
+
+scenario "four jobs on one core: the last takes 16 ms"
+  let cores = 1
+  for i in 1..4
+    spawn Job(i)
+  expect violates job_done

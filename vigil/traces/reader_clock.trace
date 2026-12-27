@@ -1,0 +1,140 @@
+-- The 27 recorded .NET reader-clock trials, as marks for `vigil judge`.
+-- Source: tests/server/shutdown/reader_clock/trials.jsonl in the WireLab repository.
+-- armed and cancelled are the instrumented host's start and callback for the oldest reader
+-- (the server's clock); seen is the observer's final sample (the client's clock).
+-- Each expectation follows from which side the trial deliberately held up. Times are ns.
+trace "trial 1, held: none"
+  expect holds
+  armed(1) 296935394089275
+  cancelled(1) 296937793360107
+  seen(1) 296937823779930
+trace "trial 2, held: observer"
+  expect violates observed_on_time, seen_soon
+  armed(1) 296939381262371
+  cancelled(1) 296941789207549
+  seen(1) 296942243592655
+trace "trial 3, held: server"
+  expect violates observed_on_time, server_on_time
+  armed(1) 296942959073842
+  cancelled(1) 296945781662445
+  seen(1) 296945809934544
+trace "trial 4, held: none"
+  expect holds
+  armed(1) 296946385042823
+  cancelled(1) 296948790771107
+  seen(1) 296948834096386
+trace "trial 5, held: observer"
+  expect violates observed_on_time, seen_soon
+  armed(1) 296949865475422
+  cancelled(1) 296952277022917
+  seen(1) 296952702647628
+trace "trial 6, held: server"
+  expect violates observed_on_time, server_on_time
+  armed(1) 296953300785396
+  cancelled(1) 296956101806072
+  seen(1) 296956139415289
+trace "trial 7, held: none"
+  expect holds
+  armed(1) 296957026658056
+  cancelled(1) 296959426712328
+  seen(1) 296959453751634
+trace "trial 8, held: observer"
+  expect violates observed_on_time, seen_soon
+  armed(1) 296960621027432
+  cancelled(1) 296963023765492
+  seen(1) 296963447028316
+trace "trial 9, held: server"
+  expect violates observed_on_time, server_on_time
+  armed(1) 296964403731417
+  cancelled(1) 296967209425632
+  seen(1) 296967229286838
+trace "trial 10, held: none"
+  expect holds
+  armed(1) 296968059661707
+  cancelled(1) 296970462243226
+  seen(1) 296970482337470
+trace "trial 11, held: observer"
+  expect violates observed_on_time, seen_soon
+  armed(1) 296971422391982
+  cancelled(1) 296973823395785
+  seen(1) 296974240581209
+trace "trial 12, held: server"
+  expect violates observed_on_time, server_on_time
+  armed(1) 296974743514162
+  cancelled(1) 296977543697144
+  seen(1) 296977568416854
+trace "trial 13, held: none"
+  expect holds
+  armed(1) 296978286936780
+  cancelled(1) 296980688137312
+  seen(1) 296980713388882
+trace "trial 14, held: observer"
+  expect violates observed_on_time, seen_soon
+  armed(1) 296982229280515
+  cancelled(1) 296984635022025
+  seen(1) 296985110246864
+trace "trial 15, held: server"
+  expect violates observed_on_time, server_on_time
+  armed(1) 296985898031388
+  cancelled(1) 296988699228940
+  seen(1) 296988728417693
+trace "trial 16, held: none"
+  expect holds
+  armed(1) 296989369847165
+  cancelled(1) 296991774937814
+  seen(1) 296991809659301
+trace "trial 17, held: observer"
+  expect violates observed_on_time, seen_soon
+  armed(1) 296992769231175
+  cancelled(1) 296995165953412
+  seen(1) 296995580678749
+trace "trial 18, held: server"
+  expect violates observed_on_time, server_on_time
+  armed(1) 296996222981290
+  cancelled(1) 296999022462165
+  seen(1) 296999067125402
+trace "trial 19, held: none"
+  expect holds
+  armed(1) 296999959645550
+  cancelled(1) 297002358245315
+  seen(1) 297002383047525
+trace "trial 20, held: observer"
+  expect violates observed_on_time, seen_soon
+  armed(1) 297003645263605
+  cancelled(1) 297006051441581
+  seen(1) 297006507449526
+trace "trial 21, held: server"
+  expect violates observed_on_time, server_on_time
+  armed(1) 297007191547070
+  cancelled(1) 297009996057138
+  seen(1) 297010014289673
+trace "trial 22, held: none"
+  expect holds
+  armed(1) 297010654969335
+  cancelled(1) 297013053597974
+  seen(1) 297013068819483
+trace "trial 23, held: observer"
+  expect violates observed_on_time, seen_soon
+  armed(1) 297014043383337
+  cancelled(1) 297016443806359
+  seen(1) 297016876848130
+trace "trial 24, held: server"
+  expect violates observed_on_time, server_on_time
+  armed(1) 297017461055195
+  cancelled(1) 297020264249409
+  seen(1) 297020312039361
+trace "trial 25, held: none"
+  expect holds
+  armed(1) 297020886572532
+  cancelled(1) 297023288955679
+  seen(1) 297023311435643
+trace "trial 26, held: observer"
+  expect violates observed_on_time, seen_soon
+  armed(1) 297024290610724
+  cancelled(1) 297026693384887
+  seen(1) 297027121095638
+trace "trial 27, held: server"
+  expect violates observed_on_time, server_on_time
+  armed(1) 297027679268108
+  cancelled(1) 297030476100991
+  seen(1) 297030499833360

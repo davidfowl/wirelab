@@ -1,0 +1,104 @@
+-- Can another client keep taking its turn?
+--
+-- A worker that stays with a client after a reply saves a handoff when the
+-- next request comes straight back (bench/scale, Blood). A client that
+-- always has another request ready can then keep the worker. `stay_limit`
+-- is the policy: how many requests in a row one connection may have before
+-- the worker goes back to the pool.
+
+tick 1ms
+
+policy handoff    = 2ms          -- cost of getting a worker from the pool
+policy stay       = 1ms          -- how long a worker waits for the next request
+policy stay_limit = 100
+policy queue      = 0            -- 1: the pool serves waiting connections in arrival order
+
+pool worker = 1 fifo when queue == 1
+chan up[]
+chan down[]
+
+proc Conn(id) daemon
+  loop
+    wait request
+      owner listener
+      holds nothing
+      on recv up[id] as seq
+      forever "an idle connection holds no worker"
+    if seq == 0
+      break
+    wait dispatch
+      owner listener
+      holds nothing
+      on take worker
+      forever "the worker pool has no deadline of its own"
+    sleep handoff
+    streak = 0
+    loop
+      mark served(id, seq)
+      send down[id] <- seq
+      streak = streak + 1
+      if streak >= stay_limit
+        break
+      wait linger
+        owner worker
+        holds worker
+        on recv up[id] as seq
+        within stay
+          break
+      if seq == 0
+        give worker
+        done
+    give worker
+
+proc Client(id, start, requests)
+  sleep start
+  mark started(id)
+  for seq in 1..requests
+    mark queued(id, seq)
+    send up[id] <- seq
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as got
+        assert got == seq "replies come back in order"
+      within 5s
+        assert false "a request was never answered"
+  mark finished(id)
+  send up[id] <- 0
+
+fair turn:           from queued to served overtaken at most 2
+deadline busy_done:  from started(1) to finished within 10ms
+finally worker_returns: free(worker) == cap(worker)
+
+scenario "stay with the client, no limit"
+  spawn Conn(1)
+  spawn Conn(2)
+  spawn Client(1, 0ms, 6)
+  spawn Client(2, 1ms, 1)
+  expect violates turn
+
+scenario "a limit alone is not enough: the same connection takes the worker straight back"
+  let stay_limit = 2
+  spawn Conn(1)
+  spawn Conn(2)
+  spawn Client(1, 0ms, 6)
+  spawn Client(2, 1ms, 1)
+  expect violates turn
+
+scenario "stay for at most two requests, and hand the worker to whoever waited longest"
+  let stay_limit = 2
+  let queue = 1
+  spawn Conn(1)
+  spawn Conn(2)
+  spawn Client(1, 0ms, 6)
+  spawn Client(2, 1ms, 1)
+  expect holds
+
+scenario "never stay: fair, and the busy client pays a handoff every time"
+  let stay_limit = 1
+  let queue = 1
+  spawn Conn(1)
+  spawn Conn(2)
+  spawn Client(1, 0ms, 6)
+  spawn Client(2, 1ms, 1)
+  expect violates busy_done

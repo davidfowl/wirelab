@@ -1,0 +1,76 @@
+-- A crash: a process stops wherever it is, with no chance to tidy up.
+--
+-- The language provides only `stop NAME(args)`, and one rule: nothing held
+-- vanishes. What the stopped process held passes to whoever stopped it.
+-- What a crash means is the fact stated here, and there are two of them.
+--
+--   spawn Crash("Owned", 1, 5ms)           the system takes back what it held
+--   spawn CrashStranded("Owned", 1, 5ms)   what it held is gone for good
+--
+-- The first is a process that dies under an operating system. The second is
+-- a thread that dies holding a lock. The checker reports the second as a
+-- `leak`, which is what it is.
+--
+-- Use `choose` for the moment of the crash to try several. To restart what
+-- crashed, a model spawns it again; `alive(NAME, args)` says whether it runs.
+
+tick 1ms
+
+proc Crash(victim, id, at)
+  sleep at
+  stop victim(id)
+  give all
+
+proc CrashStranded(victim, id, at)
+  sleep at
+  stop victim(id)
+
+-- The same two facts for a process that decides for itself when to do it.
+routine crash(victim, id)
+  stop victim(id)
+  give all
+
+-- ── this module's own checks ──
+
+local pool lock = 1
+
+local proc Holder(id)
+  wait get
+    owner self
+    holds nothing
+    on take lock
+    forever "the lock has no deadline of its own"
+  mark got(id)
+  sleep 10ms "was working under the lock"
+  give lock
+  mark finished(id)
+
+local finally lock_returns: free(lock) == cap(lock)
+local finally one_finished: count(finished) >= 1
+
+scenario "nobody crashes"
+  spawn Holder(1)
+  expect holds
+
+scenario "a crash under the lock, and the lock comes back"
+  spawn Holder(1)
+  spawn Crash("Holder", 1, 5ms)
+  spawn Holder(2)
+  expect holds
+
+scenario "a crash that strands the lock: the next holder waits for ever"
+  spawn Holder(1)
+  spawn CrashStranded("Holder", 1, 5ms)
+  spawn Holder(2)
+  expect violates leak, lock_returns, one_finished, stuck
+
+local proc AnyMoment(victim, id)
+  choose at in 0..12
+  sleep at
+  do crash(victim, id)
+
+scenario "a crash at any moment, reclaimed: someone always finishes"
+  spawn Holder(1)
+  spawn Holder(2)
+  spawn AnyMoment("Holder", 1)
+  expect holds

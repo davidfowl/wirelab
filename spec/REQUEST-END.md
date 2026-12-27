@@ -105,3 +105,5 @@ python evidence/check-request-end-native.py
 python evidence/check-native-grant.py --outbound
 python conformance/check.py --lean --tlc ../scratch/tla2tools.jar
 ```
+
+[reuse.vigil](../vigil/models/reuse.vigil) and [framing.vigil](../vigil/models/framing.vigil) state as scenarios what must be kept and what forgotten between two requests on one connection. They are models, and no build is checked against them yet.

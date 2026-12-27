@@ -122,6 +122,8 @@ Go, Node and nginx sent the same field name before and after the body. A reader 
 
 We turn the rule into a property that can fail, check it against code or a model, and deliberately introduce a mistake.
 
+When the rule is about what happens while something waits, we write it as a [Vigil](../vigil) scenario: who holds what, which event lets it go on, by when, and what follows otherwise. The scenario states the outcome it expects, and the mistake is written beside it as a variant that must fail. HTTP leaves most of these choices to the server, so the scenario is also where the choice gets a name and a value.
+
 If the check still passes, we ask which observation is missing. In the echo example, checking the payload misses the read position. In a client, counting every request can still miss **which request owns the next response**.
 
 **[Next · Three kinds of ambiguity →](DECISIONS.md)**
