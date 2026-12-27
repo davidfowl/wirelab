@@ -8881,3 +8881,18 @@ One window had flat compilation counters. A matched tiering thread
 still spent 1.31 seconds on CPU strictly inside it. The shared host
 gave no matched quiet comparison. Keep #295 open and both changes
 outside the shipping listener.
+
+## 690 · When does a 40 ms burst miss a 50 ms target?
+
+[Repeat the C# first-read comparison beside nginx](../bench/deployment/footprint/first_fill/paced/).
+A burst starting 20 ms late and finishing in 40 ms misses its target
+by 10 ms. Across 4,608,000 timed GETs, 279 of the 557 missed waves
+fit inside 50 ms once released. Lean and Python agreed on all 5,376
+wave decisions including separate allocation probes.
+
+The inline wait used less process memory than both stock launches
+in every round. At four senders its paired CPU rose 1.43%, missing
+the same gate as §685. The stock Native AOT store used less idle
+memory and CPU than four-worker nginx in all 24 pairings and ended
+above it on memory in every one. Keep #296 open. This experiment
+changed no shipping code or proof links.

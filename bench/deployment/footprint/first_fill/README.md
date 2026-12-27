@@ -9,6 +9,11 @@ experimental build also lost three links to the C# proofs.
 [Ordinary runs](trials.jsonl) · [Allocation probes](probe.jsonl) ·
 [Replay](report.py)
 
+[A paced repeat with four-worker nginx](paced/) put the client on a
+separate core. The memory saving repeated and the four-sender CPU gate
+still failed. Half the missed wave deadlines were hidden by measuring
+only from actual release.
+
 ## A request after an idle interval
 
 The [earlier JIT heap walk](../idle/) found a 104-byte continuation for
