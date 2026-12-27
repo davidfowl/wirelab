@@ -11,6 +11,7 @@ struct Options {
     full: bool,
     reduce: bool,
     seeds: u64,
+    trace: str,
     max_states: u64,
     unit: str,
 }
@@ -19,6 +20,9 @@ const USAGE: str = "usage: vigil COMMAND FILE... [options]
   check   FILE...            run every scenario under every schedule, against its `expect`
   run     FILE               follow one sampled schedule (--scenario N, --seed S)
   simulate FILE...           many sampled schedules of each scenario (--seeds N, from --seed S)
+  observe FILE               one schedule, accounted for exactly: every wait, pool and queue,
+                             and the chain of causes behind the slowest case of each deadline
+                             (--scenario N, --seed S, --trace OUT for every event as JSON)
   explain FILE...            the five answers for every wait
   mutants FILE...            which scenario catches which broken build
   judge   FILE TRACES        marks recorded from a real run against the same properties
@@ -32,15 +36,16 @@ fn number(text: str, what: str) -> u64 fails { Bad } {
 }
 
 fn options(args: Vec<str>) -> Options fails { Bad } {
-    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, max_states: 400000, unit: "ns" }
+    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", max_states: 400000, unit: "ns" }
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
-        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
+        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--trace" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
         if takes && i + 1 >= args.len() { fail Bad { msg: "$a needs a value" } }
         if a == "--scenario" { o.scenario = number(args[i + 1], a)? }
         else if a == "--seed" { o.seed = number(args[i + 1], a)? }
         else if a == "--seeds" { o.seeds = number(args[i + 1], a)? }
+        else if a == "--trace" { o.trace = args[i + 1].clone() }
         else if a == "--max-states" { o.max_states = number(args[i + 1], a)? }
         else if a == "--broken" { o.broken.push(args[i + 1].clone()) }
         else if a == "--unit" { o.unit = args[i + 1].clone() }
@@ -457,6 +462,7 @@ fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } f
     if o.command == "check" { cmd_check(o, mut out)? }
     else if o.command == "run" { cmd_run(o, mut out)? }
     else if o.command == "simulate" { cmd_simulate(o, mut out)? }
+    else if o.command == "observe" { cmd_observe(o, mut out)? }
     else if o.command == "explain" { cmd_explain(o, mut out)? }
     else if o.command == "mutants" { cmd_mutants(o, mut out)? }
     else if o.command == "judge" { cmd_judge(o, mut out)? }

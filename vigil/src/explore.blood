@@ -370,6 +370,7 @@ pub fn print_trace(m: Model, events: Vec<Ev>, since: i64, limit: u64, timeline: 
         for i in skipped..events.len() { if events[i].who.len() > width { width = events[i].who.len() } }
         for i in skipped..events.len() {
             let e = events[i]
+            if e.hide { continue }
             let what = if e.who == "" { "· ${fmt(m, e.dt)} pass (${e.text})" } else { e.text.clone() }
             out.push_str("      ${pad_left(fmt(m, e.t), 8)}  ${pad_right(e.who, width)}  $what\n")
         }

@@ -22,6 +22,7 @@ The same program runs three ways.
 | --- | --- | --- |
 | `check` | Every schedule of a small scenario | Finding the one order of events that breaks a rule |
 | `simulate` | Many seeded schedules of a large one | A workload: hundreds of clients, distributions of waits |
+| `observe` | One schedule, accounted for exactly | Seeing where every millisecond went, and why |
 | `judge` | Marks recorded from a real run | Holding a real server to the same properties |
 
 **The goal is verification.** A Vigil file is a specification that runs. It says what a system must do while things wait, and each scenario states the outcome it expects. Anyone can then write the real thing in the language of their choice and hold it to the same file.
@@ -30,7 +31,7 @@ There are three layers, and only the first is fixed.
 
 | Layer | What it is | Can it be replaced? |
 | --- | --- | --- |
-| The language | Processes, `wait` with its five answers, queues, counted pools, a clock, properties | No. About 3,100 lines of [Blood](src), no packages beyond Blood's standard library. |
+| The language | Processes, `wait` with its five answers, queues, counted pools, a clock, properties | No. About 3,700 lines of [Blood](src), no packages beyond Blood's standard library. |
 | [std](std) | Facts written in Vigil: what a processor is, what a thread per connection means, what an event loop means, an HTTP listener | Yes. Each is a module. Use another file, or supply a routine of the same name. |
 | [models](models) | Clients, policies and scenarios with expected outcomes | They are yours. |
 
@@ -40,7 +41,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood   # 42 tests
+blood test src/vigil_tests.blood   # 44 tests
 blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 79 scenarios, about 8 s
 ```
@@ -320,6 +321,55 @@ A model restarts what crashed by spawning it again, and `alive(NAME, args)` says
 
 That is a statement any implementation of this design can be held to: a queued request survives a restart, and the one in hand does not.
 
+## What can I see of a run?
+
+Everything, exactly. The runtime owns the clock, the scheduler and every resource, so there is nothing to sample and nothing to infer. Each event knows what it was, what it acted on, how long its process had waited, and which earlier event let it go on.
+
+`observe` runs one schedule and accounts for it. This is five 4 ms requests on two cores:
+
+```
+$ bin/vigil observe models/os.vigil --scenario 2
+the same on two cores: threads queue for a processor · seed 0 · 85 events over 12ms, in ticks of 1ms
+  waits: how often, for how long in all, the longest, and what ended them
+    Client · part                      5 ×      28ms      8ms   a message 5
+    Conn · run_queue                   5 ×       8ms      4ms   getting the resource 5
+    Conn · dispatch                    5 ×       0ms      0ms   getting the resource 5
+  time spent on purpose
+    Conn was computing on a core                      5 ×      20ms      4ms
+  pools: the most held, the average, time spent full, and time processes queued for it
+    core         2 of 2 at most, 1.6 on average, full for 8ms of 12ms; taken 5 times after 8ms of queueing in all, 4ms at most
+    thread       4 of 5 at most, 2.3 on average, full for 0ms of 12ms; taken 5 times after 0ms of queueing in all, 0ms at most
+  queues: messages sent and received, the deepest any one got, and how long a message took to be received
+    up           5 sent, 5 received, 0 never read; deepest 1; median 0ms, longest 0ms
+  received_soon: the slowest was sent(9) at 4ms → received(9) at 12ms, 8ms. Why, from the start:
+         4ms  4ms → 8ms      Conn(7, 1) was computing on a core
+         4ms  8ms → 12ms     Conn(9, 1) was computing on a core
+```
+
+| Section | What it answers |
+| --- | --- |
+| Waits | For every `wait` in the program: how often it was entered, how long processes spent in it, and what ended it: an event, or its deadline. These are the five answers, as they turned out. |
+| Time spent on purpose | Every `sleep`, by the reason it gives |
+| Pools | How full each got, for how long it was full, and how long processes queued for it |
+| Queues | How deep each got and how long a message sat before it was read |
+| Each deadline | The slowest case in the run and the chain of causes behind it |
+
+The last is not an attribution by guesswork. A process that slept or ran out a deadline accounts for that time itself. One that was woken by another process hands the question to that process, through the event that woke it. Above, the last request spent 4 ms behind a request that held the core and 4 ms computing. After a crash and a restart, the same report on [restart.vigil](models/restart.vigil) reads:
+
+```
+  settled_soon: the slowest was asked(1) at 5ms → settled(1) at 39ms, 34ms. Why, from the start:
+        30ms  5ms → 35ms     Client(1, 5) waited in reply until its deadline
+         4ms  35ms → 39ms    Loop(1) was handling a request
+```
+
+`--trace FILE` writes every event as one JSON object a line, with its place in the run and the place of its cause.
+
+```
+{"seq":9,"t":5,"who":"Watched(1)","kind":"recv","on":"up[1]","wait":"request","waited":0,"cause":7,"age":0,"text":"request: recv up[1] = \"GET\""}
+```
+
+This describes one schedule. `check` covers all of them and `simulate` many, and both report less about each.
+
 ## How do I simulate a workload?
 
 [workload.vigil](models/workload.vigil) has 200 keep-alive clients. Each picks when to connect, how many requests to make, how long to think before each, and whether to send its head in two writes. The listener has 32 places, 8 workers, an idle timeout and a head timeout. That is far too many schedules to enumerate, so each scenario says `sample 20` and `check` runs 20 seeds of it. `simulate --seeds N` runs more.
@@ -499,7 +549,7 @@ So they do not compete. A Rattle contract is the stronger statement about a deci
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 42 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 44 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** Only the clock deadlines, and only to the recorded .NET trials through `judge`. The other models are not connected to any build. They restate results measured elsewhere in this repository and do not add evidence about C#, Blood, Rattle or C17. An earlier revision of this branch drove Go's `net/http` and the C17 server over real sockets with the workload model's clients; that code was removed so that the language stays free of transports.
 
@@ -558,7 +608,7 @@ scenario "title" [with MUTANT, ...]
 
 Values are integers, booleans, strings, `none` and tuples. `now` is the current time. Functions: `free`, `held`, `cap` and `mine` for pools; `size`, `has`, `oldest` and `newest` for maps; `count(mark)`, `seen(mark, args)`, `waiting(owner)`, `pending(chan)`, `alive(proc, args)`, `min`, `max`. Comments start with `--`. A string may escape `\r`, `\n`, `\t`, `\"` and `\\`.
 
-Commands: `check`, `run`, `simulate`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
+Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--trace OUT`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
 
 | Source | Contents |
 | --- | --- |
@@ -567,6 +617,7 @@ Commands: `check`, `run`, `simulate`, `explain` (the five answers for every wait
 | [compile.blood](src/compile.blood) | Procs to instructions, and the static five-question check |
 | [model.blood](src/model.blood) | State, one process step, the scheduler, the seeded sampler |
 | [explore.blood](src/explore.blood) | Properties, exhaustive search, sampled runs, the report |
+| [observe.blood](src/observe.blood) | One run accounted for: waits, pools, queues, causes |
 | [main.blood](src/main.blood) | Commands, and loading a file with the modules it uses |
 
 ## What would make it useful beyond this experiment?

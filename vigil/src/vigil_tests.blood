@@ -2,7 +2,7 @@
 namespace vigil
 
 fn opts(command: str, files: Vec<str>) -> Options {
-    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, max_states: 400000, unit: "ns" }
+    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", max_states: 400000, unit: "ns" }
 }
 
 fn names_of(src: str, broken: Vec<str>) -> Vec<str> fails { Bad } {
@@ -528,5 +528,47 @@ test "a request in the queue survives a restart and the one being handled does n
         let twice = explore(Model.new(prog, 3, [], [])?, 400000)?
         assert twice.names().len() == 0
         assert twice.worst[prop_at(prog, "settled_soon")] == 34
+    }
+}
+
+// ── observability ──
+
+test "a run is accounted for exactly: waits, pools, queues and the causes of the slowest case" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/os.vigil")?, 1, [], [])?
+        let r = sampled(m, 0, true, false)?
+        let out = std.bytes.Bytes.new()
+        observe(m, r.events, r.w, mut out)?
+        let text = out.to_str()?
+        // Five requests of 4 ms on two cores: 20 ms of computing, 8 ms of it queued for.
+        assert text.contains("Conn was computing on a core                      5 ×      20ms      4ms")
+        assert text.contains("Conn · run_queue                   5 ×       8ms      4ms   getting the resource 5")
+        assert text.contains("core         2 of 2 at most, 1.6 on average, full for 8ms of 12ms; taken 5 times after 8ms of queueing in all, 4ms at most")
+        assert text.contains("up           5 sent, 5 received, 0 never read")
+        // The last request waited for one that was computing, then computed.
+        assert text.contains("received_soon: the slowest was sent(9) at 4ms → received(9) at 12ms, 8ms.")
+        assert text.contains("4ms → 8ms      Conn(7, 1) was computing on a core")
+        assert text.contains("8ms → 12ms     Conn(9, 1) was computing on a core")
+        // Every event has its place in the run, and a cause is always an earlier event.
+        for i in 0..r.events.len() {
+            assert r.events[i].seq == i.to_i64()
+            assert r.events[i].cause < i.to_i64()
+        }
+        let line = json_event(r.events[r.events.len() - 1])
+        assert line.starts_with("{\"seq\":") && line.ends_with("}")
+        let _ = std.json.Cursor.new(std.bytes.of_str(line)).field("text")?.as_str()?
+    }
+}
+
+test "a queue that backs up shows in how long its messages waited" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/designs.vigil")?, 3, [], [])?
+        let r = sampled(m, 0, true, false)?
+        let out = std.bytes.Bytes.new()
+        observe(m, r.events, r.w, mut out)?
+        let text = out.to_str()?
+        assert text.contains("ready        3 sent, 3 received, 0 never read; deepest 2; median 39ms, longest 40ms")
+        assert text.contains("thread       1 of 1 at most, 1.0 on average, full for 45ms of 45ms")
+        assert text.contains("38ms  3ms → 41ms     Loop(1) was computing on a core")
     }
 }
