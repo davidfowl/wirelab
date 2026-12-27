@@ -19,7 +19,16 @@ HARNESSES = ("representation_test_harness", "representation_test_io_harness")
 
 
 def prepare(project):
-    # Only the disposable BUILD file changes. Use the normal :http11 contracts.
+    # Rattle disallows a partial move across Response's private fields.
+    checks = project / "checks/representations.rs"
+    text = checks.read_text()
+    move = "|response| { bodies.push(response.body); Ok(()) }"
+    take = "|mut response| { bodies.push(std::mem::take(&mut response.body)); Ok(()) }"
+    if text.count(move) != 1:
+        raise ValueError("expected one pipeline body transfer")
+    checks.write_text(text.replace(move, take))
+
+    # Use the normal :http11 contracts.
     build = project / "BUILD.bazel"
     build.write_text('load("@rattle//bazel:rules.bzl", "rattle_test")\n' + build.read_text() + """
 rattle_library(

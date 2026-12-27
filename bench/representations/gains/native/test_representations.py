@@ -6,7 +6,7 @@ from .representations import prepare, verify
 
 
 class RepresentationTests(unittest.TestCase):
-    def test_proved_pair_uses_original_sources(self):
+    def test_proved_pair_adapts_only_pipeline_transfer(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             build = project / "BUILD.bazel"
@@ -14,7 +14,14 @@ class RepresentationTests(unittest.TestCase):
             build.write_text(original)
             source = project / "checks/representations.rs"
             source.parent.mkdir()
-            source.write_text("#[test]\nfn example() {}\n")
+            original_test = "client.pipeline(&batch, |response| { bodies.push(response.body); Ok(()) }).unwrap();"
+            for invalid in ("", original_test * 2):
+                source.write_text(invalid)
+                with self.assertRaisesRegex(ValueError, "one pipeline body transfer"):
+                    prepare(project)
+                self.assertEqual(build.read_text(), original)
+                self.assertEqual(source.read_text(), invalid)
+            source.write_text(original_test)
             prepare(project)
             text = build.read_text()
             self.assertIn(original, text)
@@ -22,7 +29,9 @@ class RepresentationTests(unittest.TestCase):
             self.assertIn('deps = ["@rattle//library/std", ":http11"]', text)
             self.assertIn('crate = ":representation_checks"', text)
             self.assertEqual(text.count("proved = True"), 3)
-            self.assertEqual(source.read_text(), "#[test]\nfn example() {}\n")
+            self.assertEqual(source.read_text(),
+                             "client.pipeline(&batch, |mut response| { "
+                             "bodies.push(std::mem::take(&mut response.body)); Ok(()) }).unwrap();")
 
     def test_require_matching_verdicts_and_complete_run(self):
         with tempfile.TemporaryDirectory() as tmp:

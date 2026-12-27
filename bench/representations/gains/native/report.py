@@ -1,6 +1,7 @@
 """Check the exact gains driver schedule before comparing the two readers."""
 import argparse
 import csv
+from hashlib import sha256
 from math import isfinite
 from pathlib import Path
 from statistics import median
@@ -66,7 +67,17 @@ def changes(rows, case, metric):
             for i in range(6)]
 
 
+def check_captures(root):
+    expected = []
+    for name, *_ in TRIALS:
+        file = name + ".csv"
+        expected.append(f"{sha256((root / file).read_bytes()).hexdigest()}  {file}")
+    if (root / "captures.sha256").read_text().splitlines() != expected:
+        raise ValueError("capture digest or order differs from the driver output")
+
+
 def validate(root):
+    check_captures(root)
     signatures = reference()
     trials = {}
     for name, cases, n, interleave in TRIALS:

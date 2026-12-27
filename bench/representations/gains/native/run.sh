@@ -18,6 +18,8 @@ clean_tree "$before" fc62fa15cc488ab87e4aaf76fb59d23b24ccb263
 clean_tree "$after" 3df935bb050d78f93f70f7b9bb2984f687b96d04
 echo "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  ../.tools/rattle/rattle/build/rattle" | sha256sum -c -
 mkdir "$out"
+git rev-parse HEAD > "$out/driver.txt"
+for tree in "$before" "$after"; do git -C "$tree" rev-parse HEAD >> "$out/driver.txt"; done
 
 for tree in "$before" "$after"; do
     (
@@ -52,10 +54,21 @@ done
         python -B -m "$m.specialize.check" "$out/$version" native
     done
     python -B -m "$m.paths.check" "$out" native
-    taskset -c "$client_cpu" python -B -m "$m.gains.run" "$out" native --server-cpu "$server_cpu" > "$out/all.csv"
-    taskset -c "$client_cpu" python -B -m "$m.gains.run" "$out" native --server-cpu "$server_cpu" \
-        --rounds 128 --cases small wide one large mixed > "$out/current.csv"
-    taskset -c "$server_cpu" python -B -m "$m.gains.control" "$out" native --identical > "$out/identical.csv"
-    taskset -c "$server_cpu" python -B -m "$m.gains.control" "$out" native > "$out/interleaved.csv"
+    capture() {
+        local file=$1 cpu=$2 module=$3 second=after
+        shift 3
+        if [[ ${1:-} == --identical ]]; then second=before; fi
+        (
+            cd "$out"
+            echo "$file taskset -c $cpu python -B -m $m.gains.$module \$out native${*:+ $*}"
+            sha256sum before/native "$second/native"
+        ) >> "$out/driver.txt"
+        taskset -c "$cpu" python -B -m "$m.gains.$module" "$out" native "$@" > "$out/$file"
+        (cd "$out" && sha256sum "$file") >> "$out/captures.sha256"
+    }
+    capture all.csv "$client_cpu" run --server-cpu "$server_cpu"
+    capture current.csv "$client_cpu" run --server-cpu "$server_cpu" --rounds 128 --cases small wide one large mixed
+    capture identical.csv "$server_cpu" control --identical
+    capture interleaved.csv "$server_cpu" control
 )
 python -B -m "$m.gains.native.report" "$out"

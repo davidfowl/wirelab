@@ -18,7 +18,13 @@ It builds the ordinary library and consumers with contracts, compares all
 seven binaries with their verdicts and runs the public ownership, framing,
 admission and boundary tests. [The in-memory test runner](representations.py)
 adds a native test target in a disposable tree. Its inputs are each
-revision's own representation checks. This matters because two socket sends
+revision's own representation checks. In both disposable test copies, the
+pipeline callback takes the response body with `std::mem::take`. Moving
+one field directly out of a struct with private fields conflicts with
+[the pinned compiler's ownership rule](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/cli/src/messages/compile.rt#L358-L359).
+The library, assertions and timing consumer remain unchanged.
+
+The in-memory tests matter because two socket sends
 can coalesce. The candidate tests also force field refills and check the
 line limit on an ignored field.
 
@@ -34,7 +40,11 @@ alternating the order of the builds and rotating the first workload.
 | identical.csv | Two processes running the original binary, 4,096 each on small GET, short or large selected field and mixed traffic | Shared core |
 | interleaved.csv | Same short bursts as identical.csv, with one process per revision | Shared core |
 
-The [report](report.py) checks the exact schedule, reply signatures,
+The driver records the driver and source revisions, arguments and timing
+binary digests in `driver.txt`. It hashes each CSV as the run finishes.
+The [report](report.py) checks `captures.sha256` to catch accidental swaps
+between the two control files, which have the same schedule. It also checks
+the exact schedule, reply signatures,
 request counts, positive finite measurements and percentile order.
 It compares the reply signatures with the published fixtures. All
 performance ratios use only native results. For the interleaved run,
