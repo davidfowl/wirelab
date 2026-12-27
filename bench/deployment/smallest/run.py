@@ -51,7 +51,7 @@ def held(pids):
 
 
 def sockets(pids):
-    """Sockets the server holds. A client that has left would leave too few."""
+    """Sockets the server holds, to see that the client has not left."""
     count = 0
     for pid in pids:
         for entry in Path(f"/proc/{pid}/fd").iterdir():
@@ -70,7 +70,9 @@ def measure(arm, build, work, case):
         # env replaces itself, so this is the server.
         assert "env" != Path(f"/proc/{proc.pid}/comm").read_text().strip()
         pids = processes(proc.pid)
-        ready = held(pids)
+        # Let it close the connection that asked whether it was up.
+        time.sleep(.1)
+        ready, own = held(pids), sockets(pids)
         store(port, (bytes(range(256)) * (size // 256 + 1))[:size])
         clocks = [process_clock(pid) for pid in pids]
         args = [build / "load", port, "/stored-body", size, connections, 4, warmup, requests]
@@ -82,7 +84,7 @@ def measure(arm, build, work, case):
             line = client.stdout.readline().strip()
             spent = sum(clock() for clock in clocks) - begin
             after = held(pids)
-            assert sockets(pids) >= connections, "the connections were not open"
+            assert sockets(pids) - own >= connections, f"{arm}: the connections were not open"
             # The client keeps its connections open until it gets a byte.
             client.stdin.write("x")
             client.stdin.close()
