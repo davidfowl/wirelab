@@ -9024,3 +9024,18 @@ This experiment trades a simple call check for a trusted comparison
 of two IL layouts. The timed Native AOT executable remains separate.
 The [four-sender CPU gate](../bench/deployment/footprint/first_fill/paced/)
 still failed by 1.43%. We kept the shipped code and #296 open.
+
+## 699 · Did the Native AOT compiler see the code we checked?
+
+The timed server was a native executable. The first replay of the
+proofs used a separately built DLL. We [rebuilt both servers](../bench/deployment/footprint/first_fill/checked/native/)
+in clean trees and kept the exact DLL named in each compiler response
+file. Both DLLs matched the proof inputs. Both executables matched
+the three measurement archives. The folded IL checks and Lean passed
+again. The compiler, linker and runtime remain trusted.
+
+The first loopback pass used a control route. We repeated the check
+on the measured GET with the actual stored bytes. Each build passed
+535 EOF cases, including waiting for previous replies before starting
+the next request. The paired CPU gate still failed. This changes the
+evidence for #296 and leaves the server unchanged.

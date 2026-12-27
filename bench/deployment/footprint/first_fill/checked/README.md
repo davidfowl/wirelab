@@ -3,8 +3,10 @@
 **Yes, for the pinned .NET 11 Release IL with an extra trusted comparison.**
 Keep the current library. The [experiment](../) saved about 104 allocated
 bytes per GET but [missed the four-sender CPU gate](../paced/).
-The benchmark ran Native AOT. This check reads IL in the companion JIT
-libraries. The published native executable still needs its own link.
+The [Native AOT replay](native/) matched both timed executables byte
+for byte and ran these checks on the DLLs supplied to the native
+compiler. Both servers passed 535 EOF cases each on the measured GET.
+Native code generation remains trusted.
 
 ## Why did the original checks fail?
 
