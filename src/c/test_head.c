@@ -48,6 +48,7 @@ int main(void)
     check(POST "Authorization: Basic a, Basic b\r\n", 400);
     check(POST "Authorization: Basic a\r\nAuthorization: Basic b\r\n", 400);
     check(POST "Authorization: Digest a=\"a,b\", nc=1, qop = auth\r\n\r\n", WL_COMPLETE);
+    check(POST "Authorization: AWS4-HMAC-SHA256 Credential=AK/test, SignedHeaders=host;range, Signature=abc\r\n\r\n", WL_COMPLETE);
     check("GET / HTTP/1.0\r\nExpect: 100-continue\r\nTE: chunked\r\n\r\n", WL_COMPLETE);
     assert(h.options.close && !h.options.invitation);
     static const uint8_t wire[] = POST "Host: y\r\nNEXT";

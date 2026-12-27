@@ -55,7 +55,13 @@ static bool credentials(struct wl_cursor c, bool *seen)
         space(&c);
         if (!eat(&c, '=')) return false;
         space(&c);
-        if (!argument(&c)) return false;
+        /* SignedHeaders in the shared AWS4 case is a semicolon list. */
+        if (eat(&c, '"')) {
+            if (!quoted_tail(&c)) return false;
+        } else {
+            if (!word(&c)) return false;
+            while (eat(&c, ';')) if (!word(&c)) return false;
+        }
         space(&c);
         struct wl_cursor next = c;
         if (wl_stored(&next, &b) && b != ',') return false;
