@@ -2,6 +2,8 @@
 
 # What happens when the application blocks a socket thread?
 
+**Since [#295](https://github.com/davidfowl/wirelab/issues/295) no setting stalls another client on Linux.** The listener [waits for its own connections](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), and a second thread takes over when a handler blocks. `python -m bench.csharp.dispatch --check` now requires all eight probes to finish in every case, with the default settings and with one inline socket thread. The rest of this page is from before that change. It still describes listeners on other systems.
+
 The [small-response experiment](writer_cost) measured lower CPU with inline completions. A [slow reader](../PRESSURE.md) still let the other connections run. Then we changed who was waiting. We made application code on the server wait for an external signal.
 
 **In every trial with inline completions and a synchronous wait, two of eight unrelated requests stalled until release.** With one socket thread, all eight stalled. This happened both before the handler returned and after the response producer wrote its first byte. With an asynchronous wait, every independent request finished while the first callback was suspended.
@@ -50,4 +52,4 @@ python -m bench.csharp.dispatch > "$out/dispatch.csv"
 python -m bench.csharp.dispatch --report "$out/dispatch.csv"
 ```
 
-The regression check uses a longer window and the single-loop control. It requires every probe to finish before release in async mode and none to finish before release with the deliberately blocking callback. If the callback runs on a pool thread instead, the environment did not reproduce the control and the check fails.
+The regression check uses a longer window. It requires every probe to finish before release, whether the callback blocks or not.

@@ -254,7 +254,12 @@ sealed partial class Wire
 
         phase = ExchangeOutcome.ResponseTimeout;
         if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);
-        await deadline.WriteAsync(transport, output.Written[headStart..]);
+        if (placement == BodyWrite.Separate && transport is WatchedStream both)
+        {
+            await deadline.WriteAsync(both, output.Written[headStart..], data);
+            placement = BodyWrite.Omit;
+        }
+        else await deadline.WriteAsync(transport, output.Written[headStart..]);
         if (streaming != null)
         {
             // Only normal producer completion can authorize the staged zero chunk

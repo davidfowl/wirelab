@@ -28,9 +28,16 @@ Set `MaxConnectionsPerAddress` to a positive number to bound accepted connection
 
 The default is zero (disabled). A reverse proxy may be the only peer the server sees. The [counter](../AddressLimit.cs) ignores forwarded headers and is private to each listener invocation, including those on borrowed sockets. Hosts calling `ServeConnectionAsync` directly own admission.
 
-[Three 10,000-connection runs](../../../bench/connection_ceiling/README.md#how-much-do-10000-idle-connections-cost) measured about 21 KiB of additional resident process memory per occupied slot after collection. Size for your busiest request mix, socket descriptors and kernel buffers as well. Each connection can still hold [large headers and trailers](../../../spec/CONNECTIONS.md#what-can-a-connection-hold-besides-its-body).
+When a listener waits for the first byte of a request, it can wait without
+a rented receive array. A suspended zero-byte read returns the previous
+request buffer, partial-line scratch and completed response staging array
+to the shared pool with clearing requested. A buffered successor or an
+active request keeps its data. The next positive-size read rents on demand.
+See [idle buffer ownership and CPU cost](../../../bench/deployment/heap/sustained/).
 
-Use asynchronous waits in both handlers and response producers. Avoid blocking on a task or holding a shared lock while waiting for a peer. With inline socket completions enabled, a callback can run on the event thread needed by unrelated requests. The [dispatch experiment](../../../bench/csharp/DISPATCH.md) reproduces this before the first write and after a body prefix. The library leaves runtime socket scheduling unchanged.
+[Three earlier 10,000-connection runs](../../../bench/connection_ceiling/README.md#how-much-do-10000-idle-connections-cost) measured about 21 KiB of additional resident process memory per occupied slot after collection. Size for your busiest request mix, socket descriptors and kernel buffers as well. Each connection can still hold [large headers and trailers](../../../spec/CONNECTIONS.md#what-can-a-connection-hold-besides-its-body).
+
+Use asynchronous waits in both handlers and response producers. Avoid blocking on a task or holding a shared lock while waiting for a peer. On Linux your handler starts on the thread that [waits for every connection](../../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), which is not a thread pool thread. If it blocks, another thread takes over the waiting within a few milliseconds, so other clients are still served. No runtime setting is needed or changed. To use .NET's own sockets instead, set the `AppContext` switch `Http11.PortableSockets` to `true` before the first listener starts.
 
 `MaxBufferedBodyBytes` limits [shared request reservations](../../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) on a listener. It defaults to 128 MiB. Each chunked upload reserves `MaxBodyBytes` (16 MiB by default) through completion of the response. Fixed requests reserve the declared length. A listener without sufficient capacity returns 503 and closes before granting Continue.
 
