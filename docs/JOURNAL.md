@@ -6184,3 +6184,18 @@ Holding back a byte makes a repeatable progress test. Keep the free
 running traffic for performance comparisons. The guard cut median
 final quiet RSS from 36,082 to 2,338 KiB in this control and failed
 the original growth check in all eight starts. No server change.
+
+## 521 · What has passed on the way to release?
+
+The [dashboard](https://github.com/davidfowl/wirelab/tree/soak-history)
+now pairs each criterion with a result and the remaining work on a
+candidate. Blood and Rattle each served 320 connections on eight
+workers in the [socket test](../tests/library/quiet_connections.py).
+The default limit is 512. These numbers answer different questions.
+
+Replaying [the December 27 soak](https://github.com/davidfowl/wirelab/actions/runs/52050410983/attempts/1)
+showed 4,026,373 checked replies for C# and 2,593,956 for Blood. The
+[reporting check](../bench/soak/dashboard/test_record.py) caught a
+removed criterion and a dropped failure. Changing 374 schedules to
+375 passed. Reviewers still need to check the figures against the linked
+runs. No release decision changed.
