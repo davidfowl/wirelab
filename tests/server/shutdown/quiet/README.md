@@ -112,7 +112,17 @@ the shutdown suite and an EOF before the buffered upload reply in an
 isolated multi-CPU run. Four alternating runs of the upload and both reply
 stop cases passed on each build. Those passes do not explain the failures.
 A final run allowing CPUs 0–4 passed all 134 on stock and then on the
-changed build. The earlier misses remain unexplained.
+changed build.
+
+A subsequent integration check ran the two stop cases concurrently in
+both modes against both binaries for ten rounds, reversing submission
+order each round. The buffered upload ended before its reply in 5/10
+stock and 1/10 changed runs. The reply check raised a broken control
+pipe in 4/20 stock and 6/20 changed runs. Both symptoms therefore predate
+the keeper change. The upload and reply checks each send two stop commands
+to an adapter that reads one. A second command can race with exit.
+That would not explain an early EOF while still waiting for a response.
+Both observations remain open under [#10](https://github.com/davidfowl/wirelab/issues/10).
 
 Lean rechecked [ListenerDrain](../../../../lean/ListenerDrain.lean) and
 [Shutdown](../../../../lean/Shutdown.lean). TLC rechecked Shutdown

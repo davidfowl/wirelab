@@ -9,13 +9,12 @@ import socket
 import subprocess
 import tempfile
 import time
-from unittest.mock import patch
 
 from bench.library import process_clock
-from bench.scale.active.run import (CONTROL, ENGINES, SAMPLE_SECONDS, WAVES, plan,
-                                    processes, quantiles, resident, summarize)
-from bench.scale.run import NGINX, PATH, command, listener, store
-from comparison.boundary.run import PORTS, TIMEOUT, programs, receive
+from bench.scale.active.run import (CONTROL, SAMPLE_SECONDS, WAVES, parse_servers, plan,
+                                    processes, quantiles, resident, store_command, summarize)
+from bench.scale.run import NGINX, PATH, listener, store
+from comparison.boundary.run import TIMEOUT, receive
 from tests.interop import server
 from .clocks import Clocks
 
@@ -28,16 +27,14 @@ BODY = bytes(range(3))
 
 
 @contextmanager
-def launch(name, size, go, nginx, *, upload_limit=None):
+def launch(name, size, go, nginx, *, hyper=None, upload_limit=None):
     engine = "nginx x4" if name == CONTROL else name
-    host = "nginx" if engine in NGINX else engine
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
-        with patch.dict(PORTS, {host: port}):
-            cmd = command(engine, programs(work, go, nginx)[host], work, size)
+        cmd = store_command(engine, work, port, size, go, nginx, hyper)
         if engine in NGINX and upload_limit is not None:
             config = work / "nginx.conf"
             text = config.read_text()
@@ -150,12 +147,12 @@ def matrix(args, load):
     with ThreadPoolExecutor(max_workers=27) as tails, ExitStack() as cleanup:
         for n in range(1, args.rounds + 1):
             for size in args.size or SIZES:
-                names = [name for rnd, _, name in plan(n, args.server or ENGINES, [size]) if rnd == n]
+                names = [name for rnd, _, name in plan(n, args.server, [size]) if rnd == n]
                 batch = []
                 for name in names:
                     row = dict(round=n, clients=size, server=name, **listener(name, size))
                     stack = cleanup.enter_context(ExitStack())
-                    port, pids = stack.enter_context(launch(name, size, args.go_origin, args.nginx))
+                    port, pids = stack.enter_context(launch(name, size, args.go_origin, args.nginx, hyper=args.hyper))
                     if size == 100:
                         batch.append((stack, row, port, pids))
                     else:
@@ -183,9 +180,8 @@ def main():
     parser.add_argument("--go-origin", required=True, type=Path)
     parser.add_argument("--nginx", required=True, type=Path)
     parser.add_argument("--rounds", type=int, default=5)
-    parser.add_argument("--server", choices=ENGINES, action="append")
     parser.add_argument("--size", type=int, choices=SIZES, action="append")
-    args = parser.parse_args()
+    args = parse_servers(parser)
     if not __debug__ or args.rounds < 1:
         parser.error("requires assertions and at least one round")
     with tempfile.TemporaryDirectory() as folder:

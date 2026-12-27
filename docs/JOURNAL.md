@@ -7629,6 +7629,37 @@ in three rounds out of three, because a quiet connection no longer holds
 a thread (#270). The slowest first reply takes about a second in Blood
 and 2.8 in C#, where 128 places are the default.
 
+## 612 · What does packing two segments on the stack save?
+
+[A disposable .NET 11 writer](../bench/csharp/stack_pair/) saved eight
+managed bytes per connection and 56 more after a separate body send.
+Two builds matched on short writes, suspended 6 MiB writes and a
+shifted-body control. Both first stopped in the allocation probe
+before we warmed the constructor invocation.
+
+At 64 KiB paired median server CPU fell 14% on a busy host. Comparing
+the two independent medians gave the opposite answer. In zero of six
+rounds did both candidates beat both controls. Keep the portable API
+and Linux writer unchanged (#296, #295).
+
+## 613 · What do the fastest GETs cost while nobody is asking?
+
+The [Hyper comparison](../bench/scale/hyper/) added a second event-driven
+store and repeated the whole schedule at 7780e93a. Earlier results
+excluded Blood beyond 190 connections. All ten entries now completed
+all five rounds. Replaying a new run rejects a missing server or an old
+worker-limit placeholder. The original archives still replay separately.
+
+At 1,000 active clients Hyper used 9.39 µs per GET against native
+Rattle’s 11.33. With 10,000 quiet connections Hyper held 102.86 MiB
+of process memory against Rattle’s 3.83. On a fresh connection C#
+spent 300.56 µs of server CPU per GET against 28.81 on a reused
+connection. Follow accept and teardown in [#295](https://github.com/davidfowl/wirelab/issues/295).
+The same nginx build moved 3.86× on paired p99. Use the
+[gap report](../bench/scale/hyper/#follow-a-gap-to-github) to select
+experiments. The [sustained load gate](https://github.com/davidfowl/wirelab/issues/9)
+still needs a separate client machine.
+
 ## 614 · Why did a drained listener wait two seconds?
 
 Eight clients saw EOF almost immediately. The native Rattle keeper

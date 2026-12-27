@@ -1,0 +1,46 @@
+// Disposable Linux x64 implementation. Both spans are backed by arrays.
+static unsafe class StackPair
+{
+    struct Vector
+    {
+        public byte* Start;
+        public nuint Length;
+    }
+
+    // Linux x86-64 msghdr, including padding after msg_namelen.
+    [StructLayout(LayoutKind.Explicit, Size = 56)]
+    struct Message
+    {
+        [FieldOffset(16)] public Vector* Vectors;
+        [FieldOffset(24)] public nuint Count;
+    }
+
+    [DllImport("libc", SetLastError = true)]
+    static extern nint sendmsg(SafeSocketHandle socket, ref Message message, int flags);
+
+    internal static int Send(Socket socket, ReadOnlySpan<byte> head, ReadOnlySpan<byte> body,
+                             out SocketError status)
+    {
+        const int NoSignal = 0x4000, Again = 11, Interrupted = 4;
+        Vector* vectors = stackalloc Vector[2];
+        fixed (byte* first = head, second = body)
+        {
+            vectors[0] = new() { Start = first, Length = (nuint)head.Length };
+            vectors[1] = new() { Start = second, Length = (nuint)body.Length };
+            Message message = new() { Vectors = vectors, Count = 2 };
+            while (true)
+            {
+                nint sent = sendmsg(socket.SafeHandle, ref message, NoSignal);
+                if (sent > 0)
+                {
+                    status = SocketError.Success;
+                    return checked((int)sent);
+                }
+                int error = sent < 0 ? Marshal.GetLastPInvokeError() : 0;
+                if (error == Interrupted) continue;
+                status = error == Again ? SocketError.WouldBlock : SocketError.SocketError;
+                return 0;
+            }
+        }
+    }
+}
