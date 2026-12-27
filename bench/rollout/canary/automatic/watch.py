@@ -8,6 +8,7 @@ import signal
 import time
 
 from ..trial import BODY
+from .lease import lease
 
 # Seven unbuffered fields from nginx.conf.in. This endpoint always returns
 # the same small body. Neither log timing field is an end-to-end deadline.
@@ -42,9 +43,8 @@ def watch(directory: Path, *, window: float, poll: float = .005, cancelled=None)
         if start.st_size or flag.exists():
             raise ValueError("start with a fresh empty log and sampling off")
         until = time.monotonic() + window
-        flag.touch(exist_ok=False)
-        try:
-            while flag.exists():
+        with lease(flag, until) as active:
+            while active():
                 if cancelled is not None and cancelled():
                     return "manual"
                 remaining = until - time.monotonic()
@@ -63,9 +63,9 @@ def watch(directory: Path, *, window: float, poll: float = .005, cancelled=None)
                 stop = reason(line) if len(line) <= MAX_LINE else "invalid"
                 if stop:
                     return stop
+            if time.monotonic() >= until:
+                return "deadline"
             return "manual"
-        finally:
-            flag.unlink(missing_ok=True)
 
 
 def main():

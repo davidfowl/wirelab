@@ -28,6 +28,14 @@ class Accounting(unittest.TestCase):
         self.rows[3] = OFF
         self.assertEqual(run.account(self.rows, [10, 20], 20)["fallbacks"], 1)
 
+    def test_switch_off_before_helper_exit(self):
+        with self.assertRaisesRegex(ValueError, "post-stop"):
+            run.account(self.rows, [10, 20], 30, observed=15)
+        self.rows[3] = OFF
+        result = run.account(self.rows, [10, 20], 30, observed=15)
+        self.assertEqual(result["first_failed_get_start_to_observed_off_us"], .005)
+        self.assertEqual(result["first_failed_get_start_to_monitor_return_us"], .02)
+
     def test_status_only_would_pass(self):
         self.rows[-1] = MASKED
         self.assertTrue(all(line.split()[3] == "200" for line in self.rows))
