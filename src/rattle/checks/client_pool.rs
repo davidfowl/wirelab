@@ -1,10 +1,51 @@
 //! One pool driven by lines on standard input. tests/library/client_pool.py is the peer.
-use http11::{ClientOptions, ClientPool, ClientPoolError, ClientPoolOptions, ClientRequest};
-use std::io::{self, BufRead};
+use http11::{ClientOptions, ClientPool, ClientPoolError, ClientPoolOptions, ClientRequest, ClientTransport, TimedRead};
+use std::io::{self, BufRead, Read, Write};
 use std::net::TcpStream;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-fn send(pool: &ClientPool, method: &str, path: &str) {
+// Lets every close through once the test says so.
+#[derive(Default)]
+struct Release { given: Mutex<bool>, changed: Condvar }
+
+/// Says that it is closing, and stays open until the test lets it.
+struct Held { inner: TcpStream, release: Arc<Release> }
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let given = self.release.given.lock().unwrap();
+        if !*given { println!("closing"); }
+        // The socket itself closes when this returns.
+        let _given = self.release.changed.wait_while(given, |given| !*given).unwrap();
+    }
+}
+
+impl Read for Held {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.inner.read(dst) }
+}
+
+impl TimedRead for Held {
+    fn read_timeout(&self, timeout: Duration) -> io::Result<()> { TimedRead::read_timeout(&self.inner, timeout) }
+}
+
+impl Write for Held {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { self.inner.write(bytes) }
+    fn flush(&mut self) -> io::Result<()> { self.inner.flush() }
+}
+
+impl ClientTransport for Held {
+    type Writer = TcpStream;
+    fn configure(&self, timeout: Duration) -> io::Result<()> { self.inner.configure(timeout) }
+    fn write_wait(&self, timeout: Duration) -> io::Result<()> { self.inner.write_wait(timeout) }
+    fn try_upload(&mut self, bytes: &[u8]) -> io::Result<usize> { self.inner.try_upload(bytes) }
+    fn upload_writer(&self) -> io::Result<TcpStream> { self.inner.upload_writer() }
+    fn unread(&self) -> io::Result<bool> { self.inner.unread() }
+    fn shutdown_write(&self) -> io::Result<()> { ClientTransport::shutdown_write(&self.inner) }
+    fn abort_upload(writer: &TcpStream) { TcpStream::abort_upload(writer); }
+}
+
+fn send<T: ClientTransport>(pool: &ClientPool<T>, method: &str, path: &str) {
     let mut request = ClientRequest::new(method, path);
     if method == "POST" { request.body = b"ok"; }
     // One call per line, so that threads do not mix their lines.
@@ -27,7 +68,16 @@ pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
     };
     let authority = format!("127.0.0.1:{port}");
     let peer = authority.clone();
-    let pool = &ClientPool::new(&authority, options, move || TcpStream::connect(&peer))?;
+    let release = Arc::new(Release::default());
+    if args.get(3).is_some_and(|stream| stream == "held") {
+        let held = release.clone();
+        let open = move || Ok(Held { inner: TcpStream::connect(&peer)?, release: held.clone() });
+        return serve(&ClientPool::new(&authority, options, open)?, &release);
+    }
+    serve(&ClientPool::new(&authority, options, move || TcpStream::connect(&peer))?, &release)
+}
+
+fn serve<T: ClientTransport + Send>(pool: &ClientPool<T>, release: &Release) -> io::Result<()> {
     std::thread::scope(|scope| {
         for line in io::stdin().lock().lines() {
             let line = line?;
@@ -38,6 +88,10 @@ pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
                     // The next line has to find it closed. Only the waiting is on a thread.
                     pool.close();
                     scope.spawn(move || { pool.wait_closed(); println!("closed"); });
+                }
+                None if line == "release" => {
+                    *release.given.lock().unwrap() = true;
+                    release.changed.notify_all();
                 }
                 _ => return Err(io::ErrorKind::InvalidInput.into()),
             }
