@@ -27,6 +27,15 @@ each passed their own `src/c/check.sh`, `src/c/prove.sh` and
 `python3 evidence/check-c17.py`. These were local repeats by the same
 builder. Independent reproduction is open.
 
+The next repeat used main at [c49d9c92](https://github.com/davidfowl/wirelab/commit/c49d9c92).
+The [reader](https://github.com/davidfowl/wirelab/commit/56ef6f0b),
+[connection](https://github.com/davidfowl/wirelab/commit/8103b1c0) and
+[listener](https://github.com/davidfowl/wirelab/commit/6e80e937) passed
+those checks and the 93 conformance runner tests. The reader run also
+passed the 44 tests in the other changed Python test modules. Invoke
+`python conformance/test_runner.py` separately because it imports its
+companion modules from its script directory.
+
 ### Current evidence
 
 At [7516801a](https://github.com/davidfowl/wirelab/commit/7516801a),
@@ -59,6 +68,17 @@ passed the 3,908 portable server schedules again. The [hint](#sending-early-hint
 and [capacity](#checking-the-default-listener) checks below are additional.
 [Changing the worker count](../../bench/scale/README.md#how-many-workers-help-with-four-senders)
 also changed the comparison with nginx, even with the same C binary.
+
+The [hint revision](https://github.com/davidfowl/wirelab/commit/9228eb59)
+passed the full C checks. After adding the separate consumer and
+default-capacity checks, the [next run](https://github.com/davidfowl/wirelab/commit/fc1a950d)
+passed release, ASan and UBSan. The TSan build saw EOF on follow-up 12
+during the eight-slot busy test. The client measured 55 ms from the
+prior reply to the next send, 51 ms from that send to failure and
+471 ms from the previous send to failure. These observations do not
+establish when the listener began waiting. Three isolated TSan repeats
+passed without changing the 250 ms retirement threshold or the test.
+Each repeat finished with no additional descriptors.
 
 The shared native gate, outstanding altered builds, independent reproduction
 and a full scale comparison including native Rattle remain open.
