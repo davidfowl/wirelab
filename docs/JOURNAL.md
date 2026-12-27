@@ -5819,3 +5819,22 @@ request and Blood from 39 to 32. Both pass Go on throughput and p99, but
 not on CPU, because a waiting request still holds a thread. An altered
 pool that forgets the wakeup now fails. The old test would have passed
 it, because its wait was short enough to end by itself (#320).
+
+## 500 · How long should Blood wait for a returning client?
+
+With eight slots full, one client finishes its last request and a
+ninth takes its place. A tenth client is waiting. In [ten trials on the
+shared watcher](../tests/server/admission/handover/window/watch/),
+the tenth had its entire reply before the oldest idle client tried
+another GET. That client lost its turn ten times.
+
+A 600 ms minimum idle interval **only after a handover during that
+interval** preserved all ten returns. Without a return the next client
+waited another 404 ms. Keeping a full second instead missed both
+one-second deadlines. Lean checked the threshold decisions against a
+separate diagnostic build. The proof assumes enough time for the
+watcher to run and the reply to finish.
+
+The original load comparison lost one reused request. A repeat without
+compilation lost none and the CPU ordering reversed between rounds.
+Keep the current default pending larger listener and sustained tests.

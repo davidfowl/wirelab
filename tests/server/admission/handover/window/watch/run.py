@@ -1,4 +1,5 @@
 """Run ordinary native builds at an explicit eight-connection limit."""
+import argparse
 from hashlib import sha256
 import json
 import os
@@ -57,12 +58,14 @@ def passed(case, row):
     return row["passed"]
 
 
-def main(work):
+def main(work, cost_only):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "enable assertions and pin CPUs 0,1")
     require(FULL["blood"] == ["0", "8"], "need full listener")
     os.sched_setaffinity(0, {0})
     failed = False
     for block, case, name in schedule():
+        if cost_only and case != "cost":
+            continue
         binary = work / name / "examples/blood/probe"
         result = execute(binary, block, case, name)
         result.update(block=block, case=case, policy=name, sha256=sha256(binary.read_bytes()).hexdigest())
@@ -72,4 +75,8 @@ def main(work):
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1]).resolve()))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("work", type=Path)
+    parser.add_argument("--cost-only", action="store_true")
+    args = parser.parse_args()
+    sys.exit(main(args.work.resolve(), args.cost_only))
