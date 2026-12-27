@@ -2,10 +2,10 @@
 import argparse
 import filecmp
 import hashlib
-import io
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tarfile
 import tempfile
 
@@ -61,7 +61,31 @@ def verify(project, count):
         raise ValueError(f"expected {count} passing representation tests")
 
 
-def run(root, analysis_only):
+SERVERS = ("wire", "hello", "store", "handler_checks", "client_example", "activation", "duplex_progress")
+
+
+def verify_servers(project):
+    for name in SERVERS:
+        binary = project / "bazel-bin" / name
+        if not binary.stat().st_size or not filecmp.cmp(binary, binary.with_suffix(".verdict"), shallow=False):
+            raise ValueError(f"{name} empty or different from verdict")
+
+
+def server_checks(project, bazel, options):
+    root = project.parents[1]
+    subprocess.run([*bazel, "build", *options, *(":" + name for name in SERVERS)], cwd=project, check=True)
+    verify_servers(project)
+    subprocess.run(["sha256sum", "bazel-bin/wire", "bazel-bin/hello"], cwd=project, check=True)
+    subprocess.run([sys.executable, "-B", "evidence/check-rattle-borrow.py"], cwd=root, check=True)
+    env = dict(os.environ, RATTLE_EXAMPLE="src/rattle/bazel-bin/hello", RATTLE_EXE="src/rattle/bazel-bin/wire")
+    for suite in ("consumers", "handlers", "framing_edges", "early_refusal", "client_framing",
+                  "chunk_metadata", "boundaries", "body_budget"):
+        engine = "Native Rattle" if suite == "body_budget" else "rattle"
+        subprocess.run([sys.executable, "-B", "-u", "-m", "tests.library." + suite, engine],
+                       cwd=root, env=env, check=True)
+
+
+def run(root, analysis_only, with_server=False):
     if not root.is_absolute():
         raise ValueError("expected an absolute checkout path")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
@@ -74,15 +98,21 @@ def run(root, analysis_only):
 
     # Keep MODULE.bazel's relative override. Archive tracked sources only.
     with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
-        source = subprocess.check_output(["git", "archive", revision, "src/rattle"], cwd=root)
-        with tarfile.open(fileobj=io.BytesIO(source)) as archive:
+        paths = [] if with_server else ["src/rattle"]
+        source = Path(tmp) / "source.tar"
+        subprocess.run(["git", "archive", "--output", source, revision, *paths], cwd=root, check=True)
+        with tarfile.open(source) as archive:
             archive.extractall(tmp, filter="data")
         project = Path(tmp) / "src/rattle"
-        prepare(project)
         cache = Path(os.environ["XDG_CACHE_HOME"]) / "bazel"
         bazel = ["bazel", f"--output_user_root={cache}", f"--output_base={tmp}/output", "--batch"]
         # Bazel 9.3.1's host profiler can fail where network interfaces are hidden.
         options = ["--noexperimental_collect_system_network_usage", "--jobs=3"]
+        # Build the untouched server targets first. Only the test harness needs
+        # the extra targets. Both invocations use this revision's private output.
+        if with_server and not analysis_only:
+            server_checks(project, bazel, options)
+        prepare(project)
         if analysis_only:
             query = 'mnemonic("RattleVerdict", deps(:representation_test))'
             graph = subprocess.check_output(bazel + ["aquery", *options, query], cwd=project, text=True)
@@ -101,5 +131,6 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("checkout", type=Path)
     cli.add_argument("--analysis-only", action="store_true", help="show the action graph without compiling")
+    cli.add_argument("--with-server", action="store_true", help="also verify the seven ordinary binaries first")
     args = cli.parse_args()
-    run(args.checkout, args.analysis_only)
+    run(args.checkout, args.analysis_only, args.with_server)

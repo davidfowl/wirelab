@@ -26,20 +26,8 @@ for tree in "$before" "$after"; do
         cd "$tree"
         source env.sh
         python -B evidence/check-rattle-plan.py
-        targets=(wire hello store handler_checks client_example activation duplex_progress)
-        (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build --jobs=3 "${targets[@]/#/:}")
-        for target in "${targets[@]}"; do
-            cmp "src/rattle/bazel-bin/$target.verdict" "src/rattle/bazel-bin/$target"
-        done
-        sha256sum src/rattle/bazel-bin/{wire,hello}
-        python -B evidence/check-rattle-borrow.py
-        export RATTLE_EXAMPLE=src/rattle/bazel-bin/hello RATTLE_EXE=src/rattle/bazel-bin/wire
-        for suite in consumers handlers framing_edges early_refusal client_framing chunk_metadata boundaries; do
-            python -B -u -m "tests.library.$suite" rattle
-        done
-        python -B -u -m tests.library.body_budget "Native Rattle"
     )
-    python -B -m "$m.gains.native.representations" "$tree"
+    python -B -m "$m.gains.native.representations" "$tree" --with-server
 done
 
 # The specialized benchmark consumers have no verdict. Only use them for

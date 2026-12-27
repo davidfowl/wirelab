@@ -2,10 +2,31 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from .representations import prepare, verify
+from .representations import SERVERS, prepare, verify, verify_servers
 
 
 class RepresentationTests(unittest.TestCase):
+    def test_every_server_requires_a_nonempty_matching_verdict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / "bazel-bin").mkdir()
+            for name in SERVERS:
+                binary = project / "bazel-bin" / name
+                binary.write_bytes(name.encode())
+                binary.with_suffix(".verdict").write_bytes(name.encode())
+            verify_servers(project)
+            for name in SERVERS:
+                binary = project / "bazel-bin" / name
+                binary.write_bytes(b"changed!")
+                with self.assertRaisesRegex(ValueError, name):
+                    verify_servers(project)
+                binary.write_bytes(b"")
+                binary.with_suffix(".verdict").write_bytes(b"")
+                with self.assertRaisesRegex(ValueError, name):
+                    verify_servers(project)
+                binary.write_bytes(name.encode())
+                binary.with_suffix(".verdict").write_bytes(name.encode())
+
     def test_proved_pair_adapts_only_pipeline_transfer(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

@@ -17,7 +17,11 @@ after each workload, including any storage retained from preceding ones.
 It builds the ordinary library and consumers with contracts, compares all
 seven binaries with their verdicts and runs the public ownership, framing,
 admission and boundary tests. [The in-memory test runner](representations.py)
-adds a native test target in a disposable tree. Its inputs are each
+adds a native test target after those checks. Each revision has a disposable
+source tree and Bazel output directory. The test build can reuse unchanged
+actions from its own server build. The directory goes away before the next
+revision so two full proof builds never need to fit on disk at once.
+The test runner uses each
 revision's own representation checks. In both disposable test copies, the
 pipeline callback takes the response body with `std::mem::take`. Moving
 one field directly out of a struct with private fields conflicts with
