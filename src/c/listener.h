@@ -6,7 +6,8 @@
 struct wl_listener;
 struct wl_settings {
     struct wl_config http;
-    unsigned workers, slots;
+    unsigned workers, slots, per_address;
+    size_t body_budget;
 };
 
 struct wl_settings wl_settings(wl_handler handler);

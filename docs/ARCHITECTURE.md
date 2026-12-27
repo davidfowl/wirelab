@@ -221,7 +221,10 @@ A slow peer keeps a slot and its buffers. A blocking callback also keeps
 one worker. Like [nginx](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default),
 the listener bounds concurrent connections. The default slot count alone
 says little about memory use. Each buffered request can retain up to 16 MiB
-of body storage until the connection closes.
+of body storage through its final write. The listener reserves up to
+128 MiB across requests and separately allows 128 MiB for waiting reply
+payloads. An optional per-address limit counts each accepted IPv4 socket
+until teardown.
 
 The [reader checks](../src/c/README.md) combine generated Lean decisions,
 CBMC and Frama-C Eva. Those results cover the stated reader inputs and

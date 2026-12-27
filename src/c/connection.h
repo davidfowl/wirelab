@@ -2,6 +2,7 @@
 #define WL_CONNECTION_H
 
 #include "exchange.h"
+#include <stdatomic.h>
 
 struct wl_bytes { const uint8_t *data; size_t len; };
 struct wl_header { const char *name, *value; };
@@ -35,7 +36,8 @@ struct wl_connection {
     struct wl_head head;
     struct wl_body body;
     uint8_t *storage;
-    size_t capacity, size;
+    size_t capacity, size, charge;
+    atomic_size_t *available;
     uint8_t header[WL_SECTION + 1];
     struct wl_bytes output, pending;
     enum wl_stage stage;

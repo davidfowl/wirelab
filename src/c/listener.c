@@ -24,8 +24,10 @@ struct session {
 
 struct seat {
     int fd;
+    in_addr_t address;
     bool owned;
-    uint64_t turn;
+    uint64_t turn, parked_at;
+    size_t parked;
     struct session *session;
 };
 
@@ -36,6 +38,9 @@ struct wl_listener {
     pthread_mutex_t lock;
     atomic_bool stopping, failed;
     unsigned active;
+    atomic_size_t available;
+    size_t waiting;
+    uint64_t order;
     struct seat seats[];
 };
 
@@ -48,7 +53,7 @@ static uint64_t clock_ms(void)
 
 struct wl_settings wl_settings(wl_handler handler)
 {
-    return (struct wl_settings){wl_defaults(handler), 8, 512};
+    return (struct wl_settings){wl_defaults(handler), 8, 512, 0, 128u * 1024 * 1024};
 }
 
 static void notify(struct wl_listener *l)
@@ -83,6 +88,7 @@ struct wl_listener *wl_bind(struct wl_settings cfg, struct sockaddr_in addr)
     }
     atomic_init(&l->stopping, false);
     atomic_init(&l->failed, false);
+    atomic_init(&l->available, cfg.body_budget);
     l->settings = cfg;
     for (unsigned i = 0; i < cfg.slots; i++) l->seats[i].fd = -1;
     l->events = epoll_create1(EPOLL_CLOEXEC);
@@ -122,10 +128,17 @@ static bool arm(struct wl_listener *l, unsigned i, int op, unsigned interest)
     return epoll_ctl(l->events, op, seat->fd, &event) == 0;
 }
 
+static void unpark(struct wl_listener *l, struct seat *seat)
+{
+    l->waiting -= seat->parked;
+    seat->parked = 0;
+}
+
 static void retire(struct wl_listener *l, struct seat *seat)
 {
     bool full = l->active == l->settings.slots;
     epoll_ctl(l->events, EPOLL_CTL_DEL, seat->fd, NULL);
+    unpark(l, seat);
     close(seat->fd);
     wl_dispose(&seat->session->http);
     free(seat->session);
@@ -141,10 +154,24 @@ static bool admit(struct wl_listener *l)
     unsigned i = 0;
     while (i < l->settings.slots && l->seats[i].fd >= 0) i++;
     if (i == l->settings.slots) return false;
-    int fd = accept4(l->socket, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    struct sockaddr_in peer;
+    socklen_t length = sizeof peer;
+    int fd = accept4(l->socket, (void *)&peer, &length, SOCK_NONBLOCK | SOCK_CLOEXEC);
     if (fd < 0) {
         if (errno != EAGAIN && errno != EINTR && errno != ECONNABORTED) fail(l);
         return false;
+    }
+    if (l->settings.per_address) {
+        unsigned live = 0;
+        for (unsigned j = 0; j < l->settings.slots; j++)
+            if (l->seats[j].fd >= 0 && l->seats[j].address == peer.sin_addr.s_addr) live++;
+        if (live >= l->settings.per_address) {
+            static const char busy[] = "HTTP/1.1 503 Service Unavailable\r\n"
+                "Content-Length: 0\r\nConnection: close\r\n\r\n";
+            send(fd, busy, sizeof busy - 1, MSG_NOSIGNAL);
+            close(fd);
+            return true;
+        }
     }
     struct session *s = calloc(1, sizeof *s);
     uint64_t now = clock_ms();
@@ -153,10 +180,12 @@ static bool admit(struct wl_listener *l)
         close(fd);
         return false;
     }
+    s->http.available = &l->available;
     s->input.data = s->bytes;
     s->idle = true;
     s->idle_since = now;
     struct seat *seat = &l->seats[i];
+    seat->address = peer.sin_addr.s_addr;
     seat->fd = fd;
     seat->session = s;
     l->active++;
@@ -217,6 +246,30 @@ static unsigned pump(struct session *s, int fd)
     }
 }
 
+/* Charge the whole borrowed allocation while its reply waits, even after
+ * a short send. The address of its first byte must remain valid. */
+static bool park(struct wl_listener *l, struct seat *seat, unsigned interest)
+{
+    if (interest != EPOLLOUT) return true;
+    struct wl_connection *c = &seat->session->http;
+    size_t bytes = c->stage == WL_GRANT ? 0 : c->pending.len;
+    if (bytes > l->settings.body_budget) return false;
+    while (l->waiting > l->settings.body_budget - bytes) {
+        struct seat *oldest = NULL;
+        for (unsigned i = 0; i < l->settings.slots; i++) {
+            struct seat *other = &l->seats[i];
+            if (other->parked && (!oldest || other->parked_at < oldest->parked_at))
+                oldest = other;
+        }
+        if (!oldest) return false;
+        retire(l, oldest);
+    }
+    seat->parked = bytes;
+    seat->parked_at = ++l->order;
+    l->waiting += bytes;
+    return true;
+}
+
 static void *worker(void *arg)
 {
     struct wl_listener *l = arg;
@@ -232,11 +285,13 @@ static void *worker(void *arg)
             pthread_mutex_unlock(&l->lock);
             continue;
         }
+        unpark(l, seat);
         seat->owned = true;
         pthread_mutex_unlock(&l->lock);
         unsigned interest = pump(seat->session, seat->fd);
         pthread_mutex_lock(&l->lock);
-        if (!interest || !arm(l, i, EPOLL_CTL_MOD, interest)) retire(l, seat);
+        if (!interest || !park(l, seat, interest) || !arm(l, i, EPOLL_CTL_MOD, interest))
+            retire(l, seat);
         pthread_mutex_unlock(&l->lock);
     }
     return NULL;

@@ -128,9 +128,10 @@ A handler can borrow decoded bytes through the current response. To retain
 them across a later request it must copy them, as the
 [ownership check](test_connection.c) does.
 
-Storage grows geometrically from 8 KiB up to the configured body limit,
-at most 16 MiB. It stays with the connection for reuse and is freed by
-`wl_dispose`. During growth realloc may need both the previous and next
+Storage starts at the smaller of 8 KiB and the reservation. It grows
+geometrically up to the declared length or, for chunks, the configured
+body limit (at most 16 MiB). Release follows the final write on reuse
+or `wl_dispose` on teardown. During growth realloc may need both the previous and next
 allocations. The data is contiguous, with valid length `size` and reserved
 length `capacity`. No block padding is exposed. The request head, trailer
 section and staged response each have their own 64 KiB budget.
@@ -263,3 +264,23 @@ never exercised. The busy-client check exposed a timing problem with
 separate head and body writes. TCP_NODELAY and MSG_MORE now let the
 listener send them together. The Linux thread-count observation includes
 one helper in the GCC TSan build. All four modes still require eight workers.
+
+### Admission and waiting replies
+
+The listener charges the declared length or full chunk allowance against
+a shared 128 MiB default before granting Continue. A separate allowance
+of the same size covers borrowed payloads awaiting socket writability.
+Retire the oldest waiting replies first. A single payload too large to
+park closes on backpressure. Applications must bound their own allocations.
+Neither allowance includes fixed buffers, allocator overhead or kernel queues.
+
+The optional per_address setting counts live IPv4 sockets under the same
+lock that handles admission and retirement. Zero disables it. The example
+accepts PORT [LIMIT]. The listener currently binds only IPv4.
+
+The pressure profile passed before either shared byte allowance existed.
+The [slow upload](../../tests/library/slow_bodies.py) check then timed out
+waiting for the ninth chunked admission to fail. The [slow reply](../../tests/library/slow_replies.py)
+check completed all 100 replies when only a bounded subset should fit.
+[listener_checks.py](listener_checks.py) now runs both, plus slow heads
+and concurrent address admission, in every build mode.

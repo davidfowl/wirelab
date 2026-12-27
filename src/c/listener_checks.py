@@ -4,6 +4,7 @@ import socket
 import sys
 
 from tests.interop import server
+from tests.library import address_limit, slow_heads, slow_bodies, slow_replies
 from tests.library import consumers, framing_edges, idle_slots, quiet_connections
 
 
@@ -18,6 +19,11 @@ def main(binary):
         raise RuntimeError("socket observations require assertions")
     addr = port()
     consumers.EXAMPLES["c"] = ([binary], addr)
+    address_limit.check("c")
+    slow_heads.check("c")
+    slow_bodies.check("c")
+    slow_replies.STORES["c"] = ([binary, "--replies"], addr)
+    slow_replies.check("c")
     framing_edges.check("c")
     consumers.check("c")
     quiet_connections.OTHERS[addr] = 2 if sys.argv[2:] == ["thread"] else 1  # TSan helper

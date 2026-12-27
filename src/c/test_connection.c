@@ -119,8 +119,35 @@ static void replies(void)
     wl_dispose(&c);
 }
 
+static void budget(void)
+{
+    atomic_size_t left = 3;
+    for (unsigned size = 3; size <= 4; size++) {
+        start(2);
+        c.available = &left;
+        struct wl_cursor in = bytes(size == 3 ?
+            POST "Content-Length: 3\r\nExpect: 100-continue\r\n\r\nabc" :
+            POST "Content-Length: 4\r\nExpect: 100-continue\r\n\r\nabcd");
+        assert(wl_drive(&c, &in, false, 1) == WL_WRITE);
+        if (size == 3) {
+            assert(c.stage == WL_GRANT && left == 0);
+            partial(&in, 2);
+            assert(wl_drive(&c, &in, false, 3) == WL_WRITE && left == 0);
+            assert(c.capacity == 3);
+            partial(&in, 4);
+            assert(left == 3 && !c.storage && calls == 1);
+        } else {
+            assert(c.stage == WL_REPLY_HEAD && !memcmp(c.output.data, "HTTP/1.1 503 ", 13));
+            assert(left == 3 && !calls && in.n - in.pos == 4);
+        }
+        wl_dispose(&c);
+        assert(left == 3);
+    }
+}
+
 int main(void)
 {
+    budget();
     pipeline();
     deadlines();
     replies();

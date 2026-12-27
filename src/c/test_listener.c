@@ -9,7 +9,7 @@
  * concurrently. They remain valid through the last response write. */
 struct resource {
     atomic_int state;
-    uint8_t bytes[1048576];
+    uint8_t bytes[6 * 1048576];
     size_t size;
 };
 static struct resource large, small;
@@ -46,10 +46,18 @@ int main(int argc, char **argv)
 {
     if (argc != 2 && argc != 3) return 2;
     struct wl_settings settings = wl_settings(wl_echo);
-    if (argc == 3) {
+    char *end;
+    if (argc == 3 && argv[1][0] != '-') {
+        long limit = strtol(argv[2], &end, 10);
+        if (*end || limit < 0 || limit > 65535) return 2;
+        settings.per_address = (unsigned)limit;
+        argc--;
+    } else if (argc == 3) {
         if (!strcmp(argv[1], "--store")) {
             settings.http.handle = store;
             settings.workers = settings.slots = 8;
+        } else if (!strcmp(argv[1], "--replies")) {
+            settings.http.handle = store;
         } else if (!strcmp(argv[1], "--single")) {
             settings.http.handle = store;
             settings.workers = 1;
@@ -58,7 +66,6 @@ int main(int argc, char **argv)
             settings.slots = 8;
         } else return 2;
     }
-    char *end;
     long port = strtol(argv[argc-1], &end, 10);
     if (*end || port < 1 || port > 65535) return 2;
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port),

@@ -30,6 +30,8 @@ bool wl_open(struct wl_connection *c, struct wl_config config, uint64_t now)
     if (!config.handle || !config.requests || config.body_limit > WL_BODY_LIMIT ||
         !config.head_ms || !config.body_ms || !config.write_ms) return false;
     c->config = config;
+    c->available = NULL;
+    c->charge = 0;
     c->storage = NULL;
     c->capacity = 0;
     c->exchange.remaining = config.requests;
@@ -37,22 +39,42 @@ bool wl_open(struct wl_connection *c, struct wl_config config, uint64_t now)
     return true;
 }
 
-void wl_dispose(struct wl_connection *c)
+static bool reserve(struct wl_connection *c)
+{
+    size_t bytes = c->head.plan.mode == WL_CHUNKS ? c->config.body_limit : c->head.plan.length;
+    if (bytes && c->available) {
+        size_t left = atomic_load(c->available);
+        do {
+            if (left < bytes) return false;
+        } while (!atomic_compare_exchange_weak(c->available, &left, left - bytes));
+    }
+    c->charge = bytes;
+    return true;
+}
+
+static void release(struct wl_connection *c)
 {
     free(c->storage);
     c->storage = NULL;
     c->capacity = 0;
+    if (c->charge && c->available) atomic_fetch_add(c->available, c->charge);
+    c->charge = 0;
+}
+
+void wl_dispose(struct wl_connection *c)
+{
+    release(c);
     c->stage = WL_BROKEN;
 }
 
 static bool append(struct wl_connection *c, struct wl_bytes data)
 {
-    if (data.len > c->config.body_limit - c->size) return false;
+    if (c->size > c->charge || data.len > c->charge - c->size) return false;
     size_t need = c->size + data.len;
     if (need > c->capacity) {
         size_t cap = c->capacity ? c->capacity : WL_BLOCK;
         while (cap < need) cap *= 2;
-        if (cap > c->config.body_limit) cap = c->config.body_limit;
+        if (cap > c->charge) cap = c->charge;
         uint8_t *next = realloc(c->storage, cap);
         if (!next) return false;
         c->storage = next;
@@ -202,6 +224,7 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
         if (c->head.target.form == WL_AUTHORITY) return refuse(c, 501, now);
         if (c->head.plan.length > c->config.body_limit) return refuse(c, 413, now);
         if (c->head.target.https) return refuse(c, 421, now);
+        if (!reserve(c)) return refuse(c, 503, now);
         if (c->head.options.invitation && (c->head.plan.length || c->head.plan.mode == WL_CHUNKS)) {
             static const uint8_t grant[] = "HTTP/1.1 100 Continue\r\n\r\n";
             c->output = (struct wl_bytes){grant, sizeof grant - 1};
@@ -250,6 +273,7 @@ bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
         if (c->exchange.closing || wl_after_reply(&c->head, &c->body, &c->exchange) != WL_REUSE)
             c->stage = WL_CLOSING;
         else {
+            release(c);
             c->exchange.remaining--;
             reset(c, now);
         }
