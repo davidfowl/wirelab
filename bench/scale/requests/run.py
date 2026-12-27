@@ -8,7 +8,7 @@ import tempfile
 import time
 
 from bench.library import process_clock
-from bench.scale.active.run import ENGINES, plan, resident
+from bench.scale.active.run import parse_servers, plan, resident
 from bench.scale.idle.run import launch
 
 HERE = Path(__file__).parent
@@ -66,18 +66,18 @@ def main():
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--start", type=int, default=1, help="first round to run, inclusive")
     parser.add_argument("--case", choices=CASES, action="append")
-    parser.add_argument("--server", choices=ENGINES, action="append")
-    args = parser.parse_args()
+    args = parse_servers(parser)
     if not __debug__ or not 1 <= args.start <= args.rounds:
         parser.error("requires assertions and valid round range")
     with tempfile.TemporaryDirectory() as folder:
         client = Path(folder) / "client"
         subprocess.run(["go", "build", "-o", client, HERE/"main.go", HERE/"wire.go"], check=True)
-        for n, case, name in plan(args.rounds, args.server or ENGINES, args.case or CASES):
+        for n, case, name in plan(args.rounds, args.server, args.case or CASES):
             if n < args.start:
                 continue
             row = dict(round=n, case=case, server=name)
-            with launch(name, 4, args.go_origin, args.nginx, upload_limit=16 << 20) as (port, pids):
+            with launch(name, 4, args.go_origin, args.nginx, hyper=args.hyper,
+                        upload_limit=16 << 20) as (port, pids):
                 row["status"] = capture(row, client, port, pids)
             print(json.dumps(row, separators=(",", ":")), flush=True)
 
