@@ -1,8 +1,36 @@
 # Starting the C server
 
 [Issue 333](https://github.com/davidfowl/wirelab/issues/333) tracks the four stages.
-The reader and buffered connection drive a C handler. The serial socket
-adapter isolates those two stages. It does not implement the worker pool.
+The library runs on Linux with C17, libc, pthreads and epoll. It serves
+HTTP/1.1 through a C handler. TLS and a client are outside this port.
+[Build the library](#require-c-in-the-portable-suite) or
+[run the example](#run-the-linux-listener).
+
+## Progress on issue 333
+
+These checkpoints are on the [development branch](https://github.com/davidfowl/wirelab/tree/c17-http11-333).
+They are separate from release approval and the four landings on main.
+
+| Stage | Branch checkpoint | Evidence |
+| --- | --- | --- |
+| Reader | [73ce1689](https://github.com/davidfowl/wirelab/commit/73ce1689) | CBMC and Eva checks, 256 Lean frame reports, 48 chunk prefixes and nine altered builds. |
+| Connection | [e9ceb0f2](https://github.com/davidfowl/wirelab/commit/e9ceb0f2) | The serial adapter passed 297 server and 28 storage schedules in release and each sanitizer mode. |
+| Listener | [1ad28a97](https://github.com/davidfowl/wirelab/commit/1ad28a97) | The epoll adapter passed the same schedules, pressure and socket checks in all four modes. |
+| Lifecycle | [acafedef](https://github.com/davidfowl/wirelab/commit/acafedef) | The release adapters passed all six portable server profiles plus request body and handoff probes. |
+
+The portable suite counted **3,908 schedules** across the six profiles
+(374), request bodies (48) and handoff (3,486). The public regressions
+covered 130 requests for 11 records and 699 coding chains. Those observations
+come from development runs as each feature was added. Rerun on the exact
+revision proposed for release.
+
+Open work includes the shared native gate, full sanitizer reruns on the
+integrated code, remaining applicable altered builds, independent review
+and scale measurements. An ASan timing run saw a 331 ms client pause
+exceed the 250 ms pressure threshold. Three isolated repeats passed.
+Retain the miss when interpreting the repeats. The first four-server
+scale run checked the harness while other builds ran. It cannot establish
+a performance ranking.
 
 ## Before reading an implementation
 
