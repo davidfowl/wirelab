@@ -8423,3 +8423,16 @@ On fixed work, stage used less active server CPU per upload in
 both inherited runs and more in both disabled runs. Only one
 comparison kept its sign under every single-period omission.
 Keep all 13 misses in 32 starts, the original defaults and #257 open.
+
+## 660 · Does the C# Watch comparison settle after a pause?
+
+[Compilation counters](../bench/csharp/jit_quiet/) advanced across
+all 16 request brackets and by 617–670 methods per one-second
+pause. A separate stock control with tiering disabled reached
+three quiet brackets. First use of a fresh method still registered
+after each run.
+
+Early Watch beat both stock copies in the final window but lost
+both pairs in the preceding one. Neither cumulative CPU comparison
+passed. The brackets include warmup, so the counts cannot isolate
+compilation during the timed GETs. Keep the defaults and #295 open.
