@@ -8525,3 +8525,38 @@ Keep #234 open. Reported process peak memory decreased in three of
 192 processes, each switching from 128 requests to one. Keep both
 rejected archives. Compare the process and kernel readings at batch
 boundaries before deciding how to qualify the unchanged listener.
+
+## 667 · What does the C reader prove before it has a socket?
+
+The first stage of [#333](https://github.com/davidfowl/wirelab/issues/333)
+adds a [bounded C17 reader](../src/c/README.md) for Linux. A checked
+cursor reports the consumed prefix and leaves the next request in
+place. Lean supplies the framing and exchange decisions. The reader
+matched 256 frame reports and 48 chunk prefixes in release, ASan,
+UBSan and TSan builds. Nine direct altered builds were detected.
+
+CBMC checked three transition harnesses. Eva reported zero alarms
+under the [reader assumptions](../src/c/README.md#what-the-proof-establishes).
+The [local installer](../src/c/setup-proofs.py) reproduced those checks
+in a fresh directory. These results cover the reader. Connection
+handling and socket ownership come in later stages.
+
+The wider run also caught two stale test dependencies. Supply the
+ordinary mode in the Rattle first-byte fixture and follow all eight
+Blood wrappers to their four shared encoders. The timeline and outbound
+checks passed separately. The native repository gate is still open.
+
+## 668 · When can the C handler see the next request?
+
+Stage two of [#333](https://github.com/davidfowl/wirelab/issues/333)
+adds the [buffered connection](../src/c/connection.h) and a C handler.
+The transport reports how many bytes it wrote. The connection holds
+the next request until the last write completes, even when the next
+head is already in its input buffer. A handler can borrow the body
+until the response ends. The [direct checks](../src/c/test_connection.c)
+cover short writes, the interim grant, absolute deadlines and storage.
+
+The serial adapter passed 297 server and 28 storage schedules from
+the unchanged kit in release, ASan, UBSan and TSan builds. The reader
+proofs passed again and 14 direct changes were detected. This adapter
+isolates connection behavior. It cannot measure progress under contention.

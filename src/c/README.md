@@ -1,0 +1,244 @@
+# Starting the C server
+
+[Issue 333](https://github.com/davidfowl/wirelab/issues/333) tracks the four stages.
+The reader and buffered connection drive a C handler. The serial socket
+adapter isolates those two stages. It does not implement the worker pool.
+
+## Before reading an implementation
+
+Record the starting revision, allowed references and experiment role in the claim.
+For [the paired experiment](https://github.com/davidfowl/wirelab/issues/332),
+the coordinator sets aside cases first and gives each builder a clean checkout
+with only their allowed materials. Neither builder sees existing server code.
+A builder who has read project guidance cannot supply an RFC-only baseline.
+If there is no assigned arm or agreed holdout, report an ordinary port and
+exclude its timings from paired results.
+
+This run starts at `17c0eade` as an ordinary port. The claim had no assigned
+arm or holdout. We can use the specification, Lean tables, models and public
+tests. Start with [the scope](../../spec/NOT-SUPPORTED.md), then
+[start lines](../../spec/START-LINES.md), [fields](../../spec/SECTIONS.md)
+and [framing](../../spec/FRAMING.md). Compare the decisions with
+[Lean](../../lean/Policy.lean) before generating C tables.
+
+## Check the host
+
+From the repository root in Bash, load the [toolchains](../../docs/guide.md#toolchains)
+and run the probe before attributing a failure to the reader.
+
+```sh
+source env.sh
+src/c/preflight.sh
+```
+
+Set CC to a compiler executable if needed. Each sanitizer builds and runs
+separately. A failed compile, runtime startup or missing Lean tool returns
+a nonzero exit status. The proof scripts require CBMC and Frama-C with Eva on PATH. If LeakSanitizer reports tracing, repeat on an
+untraced host and record both outcomes. Keep all checks enabled.
+
+## What counts as passing
+
+Record a revision, command, result and any skipped checks at each handoff.
+The host probe only checks setup. Confirm the C adapter actually ran in
+each applicable suite before counting a pass from [verify.sh](../../verify.sh).
+
+| Stage | Evidence to add before marking complete |
+| --- | --- |
+| Reader | Reproduce generated tables, compare decisions and byte counts with Lean, record buffer proof bounds and compiler assumptions. |
+| Connection | Run framing, reuse, interim response, deadline and storage checks through the C handler. |
+| Listener | Run socket tests with more quiet peers than workers and with slow readers and senders. |
+| Lifecycle | Check stop, address limits, handover and streaming against the shared cases. |
+
+At every stage run warnings as errors and the tests under ASan, UBSan and
+TSan. Track applicable public regression cases and C altered builds alongside
+the unchanged suites. For release, include the full gate, the architecture
+comparison and scale results beside nginx and the other servers.
+
+Copy this into each stage report alongside the [claim update](../../CONTRIBUTING.md#keep-it-visible).
+Apply the [publication rule](../../AGENTS.md#protect-unpublished-findings) first.
+
+```text
+Stage, revision and elapsed time:
+Reused unchanged (link the rule, model or test):
+Needed adaptation or a judgment call:
+Failed runs by cause (setup, build, test):
+What the original checks missed and what caught it:
+Improvement and command that demonstrates it:
+Skipped checks and next step:
+```
+
+## Reproduce the first reader checks
+
+Run these from the repository root after loading the environment. The trial
+used Lean 4.19.0, GCC 14.2, CBMC 6.11.0 and Frama-C Manganese (Debian 20220511-manganese-3+b4) on Linux x86-64.
+
+```sh
+python3 tools/generate.py
+git diff --exit-code -- src/c/policy.h
+src/c/check.sh
+src/c/prove.sh
+```
+
+The scanner saves complete lines as offsets in a fixed 65,536-byte section.
+The checked cursor records consumption of the current fragment. One optional
+leading CRLF counts toward input consumption and is discarded before the
+request line. Trailer mode has no optional leading CRLF. The first empty
+line there ends the section.
+
+Use `wl_head_read` for requests. `wl_scan_section` checks structure alone
+and cannot decide when to refuse a line. The [early refusal cases](../../tests/library/early_refusal.py)
+require a response after a complete invalid line even when the peer never
+finishes the head. The C tests feed a byte at a time and assert the first
+result other than `WL_MORE`, including the case where a later error takes
+priority over a pending 417. HTTPS refusal and listener-specific limits
+remain decisions for the connection layer. The option parser uses the
+[Invitation](../../lean/Invitation.lean) fold after checking member syntax.
+
+The first trial matched 256 deterministic [Frame](../../lean/Frame.lean)
+reports in each of four builds. Seed 333 covers GET and POST, simple paths,
+localhost or missing Host, truncation, binary bodies and pipelined suffixes.
+The comparison uses only the overlap with Frame. Its 8 KiB head and 1 MiB
+body caps differ from the server limits. The original driver counted fixed
+bytes itself. It now feeds the production body reader, so a consumption
+error in that code affects the comparison. No connection is involved.
+The C tests separately cover all 100 version pairs, all octets before and
+after CR, split reads, framing field combinations and section limits.
+
+[ChunkStream](../../lean/ChunkStream.lean) supplies another 48 observations.
+At each prefix of its binary example, compare the delivered bytes and the
+completion flag. The final CRLF must arrive before completion. The example
+has no trailer fields. Independent C tests check trailer ordering, trimming,
+forbidden names, early EOF, pipelined bytes and framing costs one byte
+below, at and above 1 MiB. Each payload span borrows at most 8 KiB from the
+current input. Callers must finish using the span before refilling the buffer.
+
+Target checks include [authority cases](../../tests/framing/authority.py)
+and percent escapes. A valid Host is still required for HTTP/1.1 when the
+absolute URI supplies a different authority. The IPvFuture table comes from
+[Literal](../../lean/Literal.lean). IPv6 uses libc's inet_pton. These are
+reader tests. The complete authority socket suite still needs the C listener.
+
+### Buffered connection and socket checks
+
+[connection.h](connection.h) separates input, output and transport teardown.
+The transport keeps the cursor suffix while a response is outstanding.
+After a short send it reports the exact count. The next request starts
+only after the final write. A grant is a separate write before body input.
+A handler can borrow decoded bytes through the current response. To retain
+them across a later request it must copy them, as the
+[ownership check](test_connection.c) does.
+
+Storage starts at the smaller of 8 KiB and the reservation. It grows
+geometrically up to the declared length or, for chunks, the configured
+body limit (at most 16 MiB). Release follows the final write, even on close,
+or `wl_dispose` on abort. During growth realloc may need both the previous and next
+allocations. The data is contiguous, with valid length `size` and reserved
+length `capacity`. No block padding is exposed. The request head, trailer
+section and staged response each have their own 64 KiB budget.
+
+Deadlines use monotonic milliseconds. The default head budget is 10 s.
+The 30 s body budget earns a second per complete 64 KiB of decoded content
+from the original start. A byte at the deadline earns no credit. A partial
+write leaves its 30 s deadline unchanged. Date uses the UTC wall clock.
+The test adapter shuts down output and discards input for at most 100 ms
+as described in [teardown](../../spec/TEARDOWN.md).
+
+The release, ASan, UBSan and TSan builds each passed 237 request-line,
+51 chunked reuse, 9 binary fixed-length and 28 storage schedules from
+the unchanged [portable runner](../../conformance/run.py). The driver
+is [test_socket.c](test_socket.c) with the [echo handler](echo.c).
+This tests framing and storage on one connection at a time. It cannot
+establish isolation under concurrent load. The tests also step the clock
+and acknowledge output one byte at a time, since a socket can coalesce
+writes or accept the full response at once.
+
+The runner uses `tools/netns.py` by default. If the host denies namespace
+creation, use `WL_SHARED_LOOPBACK=1 src/c/check.sh` on an isolated host.
+These two profiles select ephemeral ports. The local trial used this
+fallback because the host denied unshare.
+
+### What the proof establishes
+
+[The harness](prove_scan.c) checks one arbitrary step of the actual section
+scanner and one independent cursor read. The section starts with ordered
+offsets bounded by 65,536, at most 100 fields and at most one request line.
+The zero state meets those conditions. Each transition preserves them and
+any new span lies within the written prefix. The cursor starts at or before
+its end in an array of 65,536 bytes with a logical length no larger than
+the array. It advances exactly once on a successful read and stays put on
+exhaustion. The trial passed 219 properties. Using symbolic arrays avoids
+expanding a 64 KiB array into individual bytes for the solver.
+
+[The body harness](prove_body.c) checks the size and delimiter transitions
+and the span arithmetic of the payload step. It assumes the cursor is
+nonempty for the payload step, the remaining bytes fit the decoded budget
+and the framing counters are within their phase bounds. It checks the
+returned block against the available input, remaining bytes and block limit.
+It also checks the 16 MiB decoded and 1 MiB metadata budgets. With
+`--drop-unused-functions`, 194 properties passed. The original CBMC run
+listed 487 including functions unreachable from this harness. Use the
+named assertions to judge coverage, as the totals include pointer checks.
+
+[The field harness](prove_field.c) passed 131 properties. Given arbitrary
+section counters, an index and a candidate span, a successful line cursor
+stays within the section. Starting at any possible colon in that line,
+the accepted name is nonempty and the value ends at the original end.
+This checks the boundary arithmetic independently of token recognition.
+
+[The whole-reader driver](prove_reader.c) gives Frama-C Eva a zeroed
+request and body, plus a 65,536-byte input allocation. On each refill it
+chooses arbitrary contents and a logical length from zero to 65,536. It
+repeats until a head is complete or refused, then checks the body and
+trailer access with arbitrary EOF observations. The header, target,
+option, framing and body paths run together. The handover choice uses
+the fixed strings `localhost:18094` and `fixture/1`. The exchange flags
+and remaining quota vary independently.
+
+Eva reported zero alarms and no warnings for this entry point. The proof
+script checks the report because an analysis can return exit code zero
+with unresolved alarms. The scanner and field CBMC checks distinguish
+logical consumption from physical allocation bounds. The transport must
+supply live readable fragments and the application must finish with each
+borrowed span before that allocation changes.
+
+These are source-level results. They assume the x86-64 data model,
+Frama-C's libc specifications (including inet_pton), an exclusive owner,
+valid C booleans and a compiler preserving C17 semantics. They do not
+establish protocol correctness, termination, safety of different callers,
+a compiled binary, or a listener. Recheck the driver if buffer sizes,
+callback ownership or the selected handover strings change.
+
+### When may the connection change hands?
+
+[Decisions.lean](Decisions.lean) emits the reuse decision from
+[Cycle.next](../../lean/Cycle.lean), proves the local gate satisfies
+[ServerHandoff.Refines](../../lean/ServerHandoff.lean) and emits the
+publication table. A protocol offer is matched by case-insensitive name
+and exact version. CONNECT compares the target and Host with one local
+authority. The reader makes no outbound connection.
+
+[The exchange checks](test_exchange.c) exercise 512 combinations of body
+completion, reply progress, switch authorization, closure and quota, then
+repeat each with a failed body. A grant becomes a handover only after
+the reply is written and flushed. A failed switch cannot resume HTTP.
+These checks supply progress flags directly. A socket test still needs to
+verify that the transport supplies those flags at the right time.
+
+### What changed during the port
+
+The shared Lean tables transferred directly. The server exception for
+HTTP/1.0 and the single leading CRLF required separate handling. A check of
+the version table alone would miss the exception. The existing
+[framing cases](../../tests/library/framing_edges.py) clarified both
+decisions, so the C tests check the caller as well. The older Frame model
+cannot establish authority selection, request admission, chunk handling,
+reuse or handover. Keep those obligations separate when recording results.
+
+### Reader handoff
+
+Run `python3 evidence/check-c17.py`. The original must pass before nine
+altered builds are scored. Each change must fail at the intended assertion.
+A compiler error, a timeout or the wrong assertion is a failed check.
+The public transfer and authorization cases added two distinctions beyond
+the first Lean framing comparison. A quoted comma belongs to its transfer
+parameter. A semicolon can occur in SignedHeaders. Both now have C checks.

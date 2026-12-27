@@ -1,0 +1,282 @@
+#define _POSIX_C_SOURCE 200809L
+#include "connection.h"
+#include "field.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+static uint64_t until(uint64_t start, uint64_t ms)
+{
+    return ms > UINT64_MAX - start ? UINT64_MAX : start + ms;
+}
+
+struct wl_config wl_defaults(wl_handler handler)
+{
+    return (struct wl_config){handler, NULL, 100, WL_BODY_LIMIT, 10000, 30000, 30000};
+}
+
+static void reset(struct wl_connection *c, uint64_t now)
+{
+    c->head = (struct wl_head){0};
+    c->stage = WL_READING_HEAD;
+    c->deadline = until(now, c->config.head_ms);
+    c->size = 0;
+    c->exchange = (struct wl_exchange){.remaining = c->exchange.remaining};
+}
+
+bool wl_open(struct wl_connection *c, struct wl_config config, uint64_t now)
+{
+    if (!config.handle || !config.requests || config.body_limit > WL_BODY_LIMIT ||
+        !config.head_ms || !config.body_ms || !config.write_ms) return false;
+    c->config = config;
+    c->available = NULL;
+    c->charge = 0;
+    c->storage = NULL;
+    c->capacity = 0;
+    c->exchange.remaining = config.requests;
+    reset(c, now);
+    return true;
+}
+
+static bool reserve(struct wl_connection *c)
+{
+    size_t bytes = c->head.plan.mode == WL_CHUNKS ? c->config.body_limit : c->head.plan.length;
+    if (bytes && c->available) {
+        size_t left = atomic_load(c->available);
+        do {
+            if (left < bytes) return false;
+        } while (!atomic_compare_exchange_weak(c->available, &left, left - bytes));
+    }
+    c->charge = bytes;
+    return true;
+}
+
+static void release(struct wl_connection *c)
+{
+    free(c->storage);
+    c->storage = NULL;
+    c->capacity = 0;
+    if (c->charge && c->available) atomic_fetch_add(c->available, c->charge);
+    c->charge = 0;
+}
+
+void wl_dispose(struct wl_connection *c)
+{
+    release(c);
+    c->stage = WL_BROKEN;
+}
+
+static bool append(struct wl_connection *c, struct wl_bytes data)
+{
+    if (c->size > c->charge || data.len > c->charge - c->size) return false;
+    size_t need = c->size + data.len;
+    if (need > c->capacity) {
+        size_t cap = c->capacity ? c->capacity : WL_BLOCK;
+        while (cap < need) cap *= 2;
+        if (cap > c->charge) cap = c->charge;
+        uint8_t *next = realloc(c->storage, cap);
+        if (!next) return false;
+        c->storage = next;
+        c->capacity = cap;
+    }
+    memcpy(c->storage + c->size, data.data, data.len);
+    c->size = need;
+    return true;
+}
+
+static bool is_head(const struct wl_head *h)
+{
+    struct wl_span m = h->plan.request.method;
+    return m.len == 4 && !memcmp(h->section.bytes + m.start, "HEAD", 4);
+}
+
+static const char *reason(unsigned status)
+{
+    switch (status) {
+    case 200: return "OK";
+    case 204: return "No Content";
+    case 205: return "Reset Content";
+    case 304: return "Not Modified";
+    case 400: return "Bad Request";
+    case 403: return "Forbidden";
+    case 404: return "Not Found";
+    case 405: return "Method Not Allowed";
+    case 413: return "Content Too Large";
+    case 414: return "URI Too Long";
+    case 417: return "Expectation Failed";
+    case 421: return "Misdirected Request";
+    case 431: return "Request Header Fields Too Large";
+    case 500: return "Internal Server Error";
+    case 501: return "Not Implemented";
+    case 503: return "Service Unavailable";
+    case 505: return "HTTP Version Not Supported";
+    default: return "";
+    }
+}
+
+static bool date(char text[30])
+{
+    static const char *const days[] = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
+    static const char *const months[] = {
+        "Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"
+    };
+    time_t now = time(NULL);
+    struct tm t;
+    if (now < 0 || !gmtime_r(&now, &t) || t.tm_year > 8099) return false;
+    return snprintf(text, 30, "%s, %02d %s %04d %02d:%02d:%02d GMT",
+                    days[t.tm_wday], t.tm_mday, months[t.tm_mon], t.tm_year + 1900,
+                    t.tm_hour, t.tm_min, t.tm_sec) == 29;
+}
+
+static bool valid_header(struct wl_header f)
+{
+    if (!f.name || !*f.name || !f.value) return false;
+    size_t n = strnlen(f.name, WL_LINE);
+    if (n > WL_LINE - 2) return false;
+    for (size_t i = 0; i < n; i++) if (!wl_token((uint8_t)f.name[i])) return false;
+    struct wl_cursor name = {(const uint8_t *)f.name, n, 0};
+    if (wl_matches(name, "date") || wl_matches(name, "connection") ||
+        wl_matches(name, "content-length") || wl_matches(name, "transfer-encoding") ||
+        wl_matches(name, "upgrade") || wl_matches(name, "trailer")) return false;
+    for (size_t i = 0; f.value[i]; i++) {
+        uint8_t b = (uint8_t)f.value[i];
+        if (i >= WL_LINE - n - 2 || (b < 32 && b != 9) || b == 127) return false;
+    }
+    return true;
+}
+
+static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
+{
+    unsigned status = reply.status;
+    bool length = status != 204 && status != 304;
+    bool close = reply.close || c->head.options.close || c->exchange.remaining <= 1 ||
+                 c->exchange.closing || c->exchange.peer_closed;
+    if (status < 200 || status > 599 || (reply.content.len && !reply.content.data) ||
+        ((!length || status == 205) && reply.content.len) ||
+        !wl_guard_table[(status == 204 ? 3 : 0) + length] ||
+        reply.count > WL_FIELDS - 1u - length - close || (reply.count && !reply.fields))
+        return false;
+    char stamp[30];
+    if (!date(stamp)) return false;
+    char *dst = (char *)c->header;
+    int wrote = snprintf(dst, sizeof c->header, "HTTP/1.1 %u %s\r\nDate: %s\r\n%s",
+                         status, reason(status), stamp, close ? "Connection: close\r\n" : "");
+    if (wrote < 0 || (size_t)wrote >= sizeof c->header) return false;
+    size_t used = (size_t)wrote;
+    if (length) {
+        wrote = snprintf(dst + used, sizeof c->header - used,
+                         "Content-Length: %zu\r\n", reply.content.len);
+        if (wrote < 0 || (size_t)wrote >= sizeof c->header - used) return false;
+        used += (size_t)wrote;
+    }
+    for (size_t i = 0; i < reply.count; i++) {
+        struct wl_header f = reply.fields[i];
+        if (!valid_header(f)) return false;
+        wrote = snprintf(dst + used, sizeof c->header - used, "%s: %s\r\n", f.name, f.value);
+        if (wrote < 0 || (size_t)wrote >= sizeof c->header - used) return false;
+        used += (size_t)wrote;
+    }
+    if (used > WL_SECTION - 2) return false;
+    memcpy(dst + used, "\r\n", 3);
+    c->output = (struct wl_bytes){c->header, used + 2};
+    c->pending = is_head(&c->head) ? (struct wl_bytes){0} : reply.content;
+    c->exchange.closing = close;
+    c->stage = WL_REPLY_HEAD;
+    c->deadline = until(now, c->config.write_ms);
+    return true;
+}
+
+static enum wl_io refuse(struct wl_connection *c, unsigned status, uint64_t now)
+{
+    static const uint8_t required[] = "HTTP/1.1 required\n";
+    struct wl_reply reply = {.status = status, .close = true};
+    if (status == 505) reply.content = (struct wl_bytes){required, sizeof required - 1};
+    if (stage(c, reply, now)) return WL_WRITE;
+    c->stage = WL_BROKEN;
+    return WL_DROP;
+}
+
+static void begin_body(struct wl_connection *c, uint64_t now)
+{
+    c->stage = WL_READING_BODY;
+    c->body_start = now;
+    c->deadline = until(now, c->config.body_ms);
+    wl_body_begin(&c->body, &c->head.plan);
+}
+
+enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, uint64_t now)
+{
+    if (c->stage == WL_CLOSING) return WL_FINISH;
+    if (c->stage == WL_BROKEN || now >= c->deadline) {
+        c->stage = WL_BROKEN;
+        return WL_DROP;
+    }
+    if (c->stage == WL_READING_HEAD) {
+        unsigned result = wl_head_read(&c->head, input);
+        if (result == WL_MORE) {
+            if (!eof) return WL_READ;
+            if (c->head.section.used) return refuse(c, 400, now);
+            c->stage = WL_CLOSING;
+            return WL_FINISH;
+        }
+        if (result != WL_COMPLETE) return refuse(c, result, now);
+        if (c->head.target.form == WL_AUTHORITY) return refuse(c, 501, now);
+        if (c->head.plan.length > c->config.body_limit) return refuse(c, 413, now);
+        if (c->head.target.https) return refuse(c, 421, now);
+        if (!reserve(c)) return refuse(c, 503, now);
+        if (c->head.options.invitation && (c->head.plan.length || c->head.plan.mode == WL_CHUNKS)) {
+            static const uint8_t grant[] = "HTTP/1.1 100 Continue\r\n\r\n";
+            c->output = (struct wl_bytes){grant, sizeof grant - 1};
+            c->stage = WL_GRANT;
+            c->deadline = until(now, c->config.write_ms);
+            return WL_WRITE;
+        }
+        begin_body(c, now);
+    }
+    if (c->stage != WL_READING_BODY) return WL_WRITE;
+    for (;;) {
+        struct wl_span block;
+        enum wl_event event = wl_body_read(&c->body, input, eof, &block);
+        if (event == WL_INPUT) return WL_READ;
+        if (event == WL_ABORT) return refuse(c, c->body.error, now);
+        if (event == WL_END) break;
+        if (block.len > c->config.body_limit - c->size) return refuse(c, 413, now);
+        if (!append(c, (struct wl_bytes){input->data + block.start, block.len}))
+            return refuse(c, 503, now);
+        c->deadline = until(until(c->body_start, c->config.body_ms), (c->size / 65536) * 1000);
+    }
+    c->exchange.peer_closed = eof && input->pos == input->n;
+    struct wl_reply reply = c->config.handle(c->config.context, &c->head, &c->body,
+                                             (struct wl_bytes){c->storage, c->size});
+    if (!stage(c, reply, now)) return refuse(c, 500, now);
+    return WL_WRITE;
+}
+
+bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
+{
+    if ((c->stage != WL_REPLY_HEAD && c->stage != WL_REPLY_DATA && c->stage != WL_GRANT) ||
+        !sent || sent > c->output.len || now >= c->deadline) {
+        c->stage = WL_BROKEN;
+        return false;
+    }
+    c->output.data += sent;
+    c->output.len -= sent;
+    if (c->output.len) return true;
+    if (c->stage == WL_GRANT) {
+        begin_body(c, now);
+    } else if (c->stage == WL_REPLY_HEAD && c->pending.len) {
+        c->stage = WL_REPLY_DATA;
+        c->output = c->pending;
+    } else {
+        release(c);
+        c->exchange.written = c->exchange.flushed = true;
+        if (c->exchange.closing || wl_after_reply(&c->head, &c->body, &c->exchange) != WL_REUSE)
+            c->stage = WL_CLOSING;
+        else {
+            c->exchange.remaining--;
+            reset(c, now);
+        }
+    }
+    return true;
+}
