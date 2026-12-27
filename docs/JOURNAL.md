@@ -6335,7 +6335,21 @@ as the thread pool does, and no test could see a difference without it. The
 async methods already keep it to themselves, so we removed the reset and
 kept the test.
 
-## 529 · One tick before a Blood watcher can choose
+## 529 · The other 8 KiB
+
+A pending read explained only half the buffers. After a small GET,
+[heap inspection](../bench/deployment/heap/) found one 8 KiB input and
+one 8 KiB response array on each of 1,000 C# connections. After disconnect
+the remaining 140 arrays were all in the pool.
+
+On the new Linux watcher a suspended zero-byte read let us return the
+input and cut median quiet PSS from 55.8 to 48.2 MiB. Releasing the
+completed response too brought it to 38.2 MiB. That version had the
+highest active p99 across four rounds, 64.6 ms against 49.5 and 40.7 ms
+for two runs of stock. Keep the library unchanged. Repeat the reader
+alone under sustained load before deciding [#296](https://github.com/davidfowl/wirelab/issues/296).
+
+## 530 · One tick before a Blood watcher can choose
 
 At 599,999,999 ns an idle peer can still be protected by a handover.
 Skipping that peer can cost a younger client its connection. Waiting
