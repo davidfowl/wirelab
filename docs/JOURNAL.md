@@ -6613,3 +6613,18 @@ links that one choice to the compiled caller. The existing head and
 EOF extractors still reject the split layout. Keep the listener
 unchanged and [#296](https://github.com/davidfowl/wirelab/issues/296)
 open.
+
+## 546 · Does a smaller socket reader fix quiet growth?
+
+With a [4 KiB reader](../bench/soak/rattle/worker_recovery/visit/)
+the native Rattle server passed all six one-byte starts. With the
+ordinary 8 KiB reader it passed four. Both readers missed quiet
+growth on every partial and mixed start. The smaller reader reduced
+mixed peaks but still exceeded both allowances for those starts.
+
+The 52 socket probes took 795 successful reads with 8 KiB and
+1,406 with 4 KiB. Small chunks accounted for 565 of the extra 611
+reads. The direct-read threshold stayed at 8 KiB. All 69,961 checked
+replies in the separate recovery trials passed. Keep the original
+reader and [#257](https://github.com/davidfowl/wirelab/issues/257)
+open.

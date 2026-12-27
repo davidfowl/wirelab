@@ -4,18 +4,24 @@ from pathlib import Path
 
 from .probe import ARMS, HERE, credit
 from .replay import records
-from ..allocation.measure import EXTRA, measure
+from ..allocation.measure import EXTRA, ExtraClock, measure
+from ..burst.measure import compare
 from ..burst.replay import replay
 from ..report import read, require
 from ..room.eight.refund.parked import replay as parked
 
 ORDER = (*ARMS, *reversed(ARMS))
+TINY = {"tiny": EXTRA["tiny"]}
+REPEAT = ORDER + ORDER[2:] + ORDER[:2]
 
 
-def capture(folder, apps):
+def capture(folder, apps, repeat=False):
     binaries = dict(zip(ARMS, apps, strict=True))
     hashes = {name: credit.pins("Rattle", path) for name, path in binaries.items()}
-    rc = measure(binaries, ORDER, folder, True)
+    if repeat:
+        rc = compare(binaries, folder, order=REPEAT, work=TINY, observe=ExtraClock)
+    else:
+        rc = measure(binaries, ORDER, folder, True)
     require(hashes == {name: credit.pins("Rattle", path) for name, path in binaries.items()},
             "changed build")
     return rc
@@ -34,12 +40,13 @@ def verify_credit(folder, hashes):
             require(row["free"] == proof[:4] + [proof[3]] + proof[i:i+2], "credit projection")
 
 
-def verify(attempts, samples, hashes):
-    trials = replay(attempts, samples, order=ORDER, work_plan=EXTRA)
+def verify(attempts, samples, hashes, repeat=False):
+    order, work = (REPEAT, TINY) if repeat else (ORDER, EXTRA)
+    trials = replay(attempts, samples, order=order, work_plan=work)
     require({r["build"]: r["sha256"] for r in attempts} == hashes, "changed executable")
     periods = iter(samples)
     for trial in trials:
-        rows = [next(periods) for _ in range(EXTRA[trial["work"]][1])]
+        rows = [next(periods) for _ in range(work[trial["work"]][1])]
         for r in rows:
             require(r["threads"] == 66 and r["driver_ns"] > 0 and r["queued_ns"] >= 0,
                     "worker or scheduler counts")
@@ -66,12 +73,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, nargs="?", default=HERE)
     parser.add_argument("--capture", type=Path, nargs=2, metavar=("EIGHT", "FOUR"))
+    parser.add_argument("--repeat", action="store_true", help="eight additional one-byte starts")
     args = parser.parse_args()
     if args.capture:
-        raise SystemExit(capture(args.folder, args.capture))
+        raise SystemExit(capture(args.folder, args.capture, args.repeat))
     pins = {arm: records(args.folder, arm)[0] for arm in ARMS}
     verify_credit(args.folder, pins)
-    results = verify(*data(args.folder / "work"), pins)
+    results = verify(*data(args.folder / ("repeat" if args.repeat else "work")), pins, args.repeat)
     print(*results[0])
     for trial in results:
         print(*trial.values())
