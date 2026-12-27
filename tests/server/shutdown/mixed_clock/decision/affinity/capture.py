@@ -47,7 +47,9 @@ def stop(app, client, server, jobs):
             masks.update(client=sorted(os.sched_getaffinity(0)),
                          server=sorted(os.sched_getaffinity(proc.pid)))
             for name, job in jobs.items():
-                masks[name] = sorted(os.sched_getaffinity(job.pid))
+                # A compiler may finish between launch and this barrier.
+                # Do not sample a reaped PID or drop the portable outcome.
+                masks[name] = None if job.poll() is not None else sorted(os.sched_getaffinity(job.pid))
 
     def receive(proc, expected, **kwargs):
         if expected not in ("written 2", "written 3"):
@@ -68,7 +70,7 @@ def emit(data):
     print(json.dumps(data, separators=(",", ":")), flush=True)
 
 
-def run(app, tree, graph):
+def run(app, tree, graph, *, until_exit=False):
     original = os.sched_getaffinity(0)
     cpus = sorted(original)[:2]
     command, env = theorem(tree, graph)
@@ -82,9 +84,15 @@ def run(app, tree, graph):
     def block(phase, jobs):
         passed = True
         for client in PLAN[phase]:
+            if until_exit and any(job.poll() is not None for job in jobs.values()):
+                break
             row = stop(app, cpus[client], cpus[1-client], jobs)
             emit(dict(phase=phase, cpus=cpus, binaries=binaries, **row))
             passed &= "error" not in row["verdict"]
+            if until_exit and None in row["after"].values():
+                # The tail is retained but cannot qualify as a loaded stop.
+                passed = False
+                break
             for key in row["client"]:
                 stamps = row["portable"][key]
                 for name in jobs:
