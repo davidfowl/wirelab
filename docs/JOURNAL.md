@@ -8988,3 +8988,20 @@ The [test build](../src/c/tests/idle_timing.py) joins the two clocks by
 peer port. The [direct check](../src/c/tests/test_quiet.c) exercises 249
 and 250 ms without sleeps. A queued byte kept the connection alive.
 The listener and shared test are unchanged. See [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 697 · Did the sample reach the application?
+
+A 200 response with the expected length can still carry the wrong
+body. The [opt-in monitor](../bench/rollout/canary/automatic/#try-a-sample-without-stopping-the-application)
+now probes the running example directly while watching nginx.
+A changed last byte switched the original client connection back
+to the local reply without restarting either process. A late body
+also stopped the sample.
+
+Across two loopback runs all 24,000 replies matched. Only 125 of
+12,000 requests in the enabled windows went upstream. Of the next
+12,000, nginx selected 132 and forwarded none. The direct probes
+are excluded from those counts. A run with zero candidate replies
+is inconclusive. A real trial still needs an approved route and
+window, an operator and checks from outside the proxy. #346 covers
+the local command only.
