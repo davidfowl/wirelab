@@ -6219,7 +6219,37 @@ We skipped forced collection for all three. Quiet RSS grew over 10% in
 chunked starts. Keep these local limits and distinguish startup growth
 from long-term retention in follow-up work.
 
-## 523 · Count the system calls first
+## 523 · A new baseline can hide a thread increase
+
+In the [C# repeat](../bench/soak/held/threads/) we counted the same
+threads immediately before and after each of 48 quiet observations.
+The net increase across eight processes was 40 pool workers and 13
+GC threads. Seven processes exceeded their original allowance and
+none returned within it by the end of the second batch.
+
+If we had reset the allowance to the fourth observation plus four,
+every repeat would have passed the thread check. We kept the original
+baseline. An increase during startup and a leak can both produce
+rising counts in this short window. The thread labels alone tell us
+neither the cause nor how long those threads will stay.
+
+## 524 · The smallest C# startup footprint still grew under load
+
+The [deployment comparison](../bench/deployment/) took the same .NET 11
+store through four publishing options. Native AOT used 6.25 MiB before
+the first HTTP request, below four-worker nginx at 8.19 MiB. With 1,000
+warmed connections after 20 waves it used 36.17 MiB beside nginx at
+8.78 MiB. Changing how the application ships leaves most of the cost
+of serving those connections unexplained.
+
+We included Blood despite an older benchmark's worker limit. All three
+public libraries served the same workload. Repeating the identical C#
+build kept the final memory reading within 3% in every pair. Its p99
+latency varied by more than a factor of five in one pair. This is why
+we can report a repeatable memory saving while leaving CPU and latency
+claims open.
+
+## 525 · Count the system calls first
 
 Our C# client sent a POST in two calls and read 64 KiB in ten. A
 profile had only said "sockets". [Counting calls](../bench/clients#which-system-calls-does-a-request-need)
