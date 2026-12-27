@@ -334,3 +334,32 @@ The 1,000-socket median stayed below 1.6 MiB. Median throughput rose
 with 100 and 1,000 sockets but fell with four. The same baseline varied
 between the two comparisons. Repeat under controlled load before
 attributing the changes in throughput or latency to the reset alone.
+
+### Compare the redesigned C listener
+
+[Three new rounds](c17-reuse.csv) at [21d8ba7e](https://github.com/davidfowl/wirelab/commit/21d8ba7e)
+used the same five workloads and four senders as the preliminary run.
+The C executable matched the one used for the reset comparison byte
+for byte. C# and Blood were rebuilt from this checkout. The nginx
+build stayed pinned. Each row below gives the medians at 1,000 open
+connections with three-byte replies. All 15 samples made zero new
+connections during measurement.
+
+| Server | GET/s | CPU µs/GET | p99 µs | End PSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| C17 | 36,084 | 26.02 | 857 | 1,588 |
+| nginx | 18,019 | 24.43 | 2,735 | 3,312 |
+| nginx ×4 | 24,024 | 28.64 | 1,892 | 8,857 |
+| C# | 15,220 | 61.11 | 3,635 | 52,965 |
+| Blood | 40,259 | 14.08 | 847 | 2,372 |
+
+C had the lowest median end PSS in this case. At 64 KiB it used
+41.28 µs of CPU per GET against 20.11 for one-process nginx.
+For 1 MiB replies the median trial p99 was 31.38 ms in C and
+11.86 ms in C#. Compiler and verification jobs shared the four-CPU
+quota, so these latency and throughput differences need a quiet repeat.
+Native Rattle was still building.
+
+Replay all five workloads with
+`python -m bench.scale.c17 bench/scale/c17-reuse.csv --trials 3 --without-rattle`.
+Use the preliminary capture command and give `--c17` its own binary path.
