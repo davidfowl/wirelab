@@ -39,8 +39,13 @@ The [seven altered listeners](../../evidence/MUTATION.md#what-reached-the-socket
 at [09142570](https://github.com/davidfowl/wirelab/commit/09142570)
 each failed the intended shared assertion in two runs.
 
-Open work includes the shared native gate, rerunning the integrated
-checks after those additions, further altered builds, independent review
+At [09142570](https://github.com/davidfowl/wirelab/commit/09142570)
+the integrated rerun passed all four build modes and all 3,908 portable
+schedules. Later [deadline and upload checks](#what-the-socket-checks-add)
+and [RFC checks](#upgrade-and-connect) ran separately.
+
+Open work includes the shared native gate, another integrated run
+after the admission callback change, further altered builds, independent review
 and scale measurements. An ASan timing run saw a 331 ms client pause
 exceed the 250 ms pressure threshold. Three isolated repeats passed.
 Retain the miss when interpreting the repeats. The first four-server
@@ -397,7 +402,10 @@ increases admission latency when all slots have just become idle.
 ### Upgrade and CONNECT
 
 Configure a single local authority or protocol in `wl_config.selection`.
-The optional admission callback can turn down a request before Continue.
+The optional `wl_config.admit` callback runs before body reservation and
+Continue. Return `WL_ADMIT` to proceed, `WL_FORBID` for a 403 or
+`WL_NOT_FOUND` for a 404. Both refusals close the connection.
+Code using the earlier boolean callback must switch to these enum values.
 The handler accepts by supplying a channel owner and status 101 for
 Upgrade or 200 for CONNECT. A CONNECT here never dials another host.
 The owner borrows a synchronous channel on the worker. Reads consume
@@ -409,6 +417,15 @@ actual flush operation and the unconsumed cursor. A partial head, failed
 flush or prior stop prevents publication. The in-memory adapter checks
 both the fetch position and the committed byte count. The shared socket
 checks split the last CRLF and send opaque bytes with the LF.
+
+The [handoff checks](../../tests/streaming/handoff_checks.py) require a
+4xx for an ineligible request. The original boolean hook always gave 403
+and passed. The [RFC suite](../../tests/library/rfc9112.py) distinguishes
+a forbidden CONNECT destination from a route with no matching Upgrade.
+Four cases expected 404. At [2419650f](https://github.com/davidfowl/wirelab/commit/2419650f)
+the demo made that distinction. All four modes passed 113 requests from
+31 RFC sections, 13 switch cases, two handler refusals and the
+[HTTP/1.0 stream cases](../../tests/library/legacy.py).
 
 ### Require C in the portable suite
 
