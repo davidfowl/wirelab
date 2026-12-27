@@ -6476,3 +6476,21 @@ the refill watcher exposed two stale control targets and a check that
 tried to apply the same wait policy twice. The disposable build now
 checks the original and generated watchers separately. Coordinate the
 live integration with #270 and #291 before closing [#303](https://github.com/davidfowl/wirelab/issues/303).
+
+## 538 · Is a zero-byte read enough to save memory?
+
+For 1,000 warmed connections the [JIT reader comparison](../bench/deployment/heap/sustained/split/)
+counted 2,001 live 8 KiB arrays with either an ordinary read or a zero-byte
+wait that kept the leases. Returning buffers on suspension left 18 arrays.
+The live heap fell from 18.62 to 3.09 MiB. Total CPU per active GET was
+34.8% higher than the mean of two ordinary-reader controls in this short
+run. The [longer run](../bench/deployment/heap/sustained/) saw a 2.7%
+increase. Both estimates varied across rounds.
+
+All 1.28 million timed GETs passed in the separate eight-round rerun.
+Against the original deployment series, last-reply PSS fell from 66.27
+to 49.80 MiB on .NET 11 and from 36.17 to 17.42 MiB on Native AOT.
+Several library changes separate those builds. The comparison kept the
+original Blood, Rattle, nginx and Go driver binaries. The identical .NET
+repeat varied too much for a speed ranking. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open.
