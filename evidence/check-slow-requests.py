@@ -78,7 +78,7 @@ BLOOD_REPLIES = {
     "keep the worker": (
         "                if may_wait(listener, size, most) { return false }\n", "", replies.stall),
     "send a byte twice": (
-        "    rest.sent = sent\n", "    rest.sent = if sent > 0 { sent - 1 } else { 0 }\n", replies.sips),
+        "    rest.sent = sent\n    visit.until", "    rest.sent = if sent > 0 { sent - 1 } else { 0 }\n    visit.until", replies.sips),
     "forget the request behind it": (
         "    visit.head.push_bytes(rx.view_of())\n}", "}", replies.stall),
     "wait for input instead of room": (

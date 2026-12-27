@@ -32,14 +32,14 @@ CONTROLS = {
     "blood": {
         "close without saying so": (APP, "let encoded = encode_response(mut tx, mut tail, output, req.head_only, req.close,",
                                     "let encoded = encode_response(mut tx, mut tail, output, req.head_only, false,", SILENT),
-        "never announce": (IDLE, "if rx.len() != 0 || !is_full(listener) { return false }", "if index < 65536 { return false }", SILENT),
+        "never announce": (IDLE, "if (!served && rx.len() != 0) || !is_full(listener) { return false }", "if index < 65536 { return false }", SILENT),
         "announce to newcomers": (IDLE, "if now - began < CROWD_INTERVAL_NS { return false }", "if now < began { return false }", EARLY),
         "do not look for a waiting client": (IDLE, "claim_live(held, now) || !has_queued_peer(listener)", "claim_live(held, now)", NOBODY),
-        "ignore a request in the buffer": (IDLE, "if rx.len() != 0 || !is_full(listener)", "if !is_full(listener)", CUT),
+        "ignore a request in the buffer": (IDLE, "if (!served && rx.len() != 0) || !is_full(listener)", "if !is_full(listener)", CUT),
     },
     "rattle": {
-        "close without saying so": (SESSION, "let Some(envelope) = response.envelope(close, head_only,", "let Some(envelope) = response.envelope(close && index == 99, head_only,", SILENT),
-        "never announce": (SESSION, "slot.hand_over(|| reader.buffer().is_empty() && !ready(reader.get_ref(), 0))", "{ let _ = (slot, ready); false }", SILENT),
+        "close without saying so": (SESSION, "let mut envelope = response.envelope(close, head_only,", "let mut envelope = response.envelope(close && index == 99, head_only,", SILENT),
+        "never announce": (SESSION, "slot.hand_over(|| index + 1 >= FAIR_REQUESTS", "false && slot.hand_over(|| index + 1 >= FAIR_REQUESTS", SILENT),
         "announce to newcomers": (ROOM, "if now.saturating_sub(self.began) < IDLE_MILLIS * MILLI { return false; }", "", EARLY),
         "do not look for a waiting client": (ROOM, "if !waiting || !silent()", "if !silent()", NOBODY),
         "ignore a request in the buffer": (SESSION, "reader.buffer().is_empty() && !ready", "!ready", CUT),

@@ -9113,4 +9113,5 @@ the server cannot take the worker away. The new handler gives the next
 piece [when asked](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes).
 Twenty clients that stopped reading 24 MiB downloads kept four workers
 free, and a new client waited 1 ms. Uploads that a handler reads itself
-still hold a worker. See [#291](https://github.com/davidfowl/wirelab/issues/291).
+still hold a worker ([#356](https://github.com/davidfowl/wirelab/issues/356)).
+See [#291](https://github.com/davidfowl/wirelab/issues/291).

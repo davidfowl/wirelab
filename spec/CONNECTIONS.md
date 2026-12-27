@@ -363,7 +363,7 @@ A handler in Blood or Rattle can write a reply in a callback, but that callback 
 
 [Tests](../tests/library/pieces.py) stop reading 20 downloads of 24 MiB on 4 workers and check that a new client gets its reply within a second. Then they read the rest and compare every byte. [Altered builds](../evidence/check-slow-requests.py) break seven of these rules in Rattle and eight in Blood. See how to use it in [Blood](../src/blood/README.md#making-a-reply-in-pieces) and [Rattle](../src/rattle/README.md#making-a-reply-in-pieces).
 
-**What still holds a worker?** A handler that reads its own upload, writes its reply in a callback or waits for events. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit.
+**What still holds a worker?** A handler that reads its own upload, writes its reply in a callback or waits for events. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit. Uploads are next ([#356](https://github.com/davidfowl/wirelab/issues/356)).
 
 ### Why did one waiter displace 30 peers?
 
