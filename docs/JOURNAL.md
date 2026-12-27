@@ -8867,3 +8867,17 @@ cut upload counts as complete.
 One control had gone stale. Blood moved the code that collects an upload,
 so the build meant to accept a cut one no longer did. It is repaired, and
 all nine faults are caught again (#79).
+
+## 689 · Can C# move less work around a 64 KiB reply?
+
+[Keeping slices local until a send blocked](../bench/csharp/reply64/)
+lost both forward pairs and won both reversed pairs. Neither order
+cleared stock spread or beat the pinned nginx sendfile process.
+Keeping ready reads on the watcher until its budget check also
+missed the CPU rule. Both listeners served eight probes while an
+unrelated handler was blocked.
+
+One window had flat compilation counters. A matched tiering thread
+still spent 1.31 seconds on CPU strictly inside it. The shared host
+gave no matched quiet comparison. Keep #295 open and both changes
+outside the shipping listener.

@@ -106,3 +106,93 @@ python -B -m unittest bench.csharp.stack_pair.test_report bench.scale.copy_path.
 lean -DwarningAsError=true bench/csharp/stack_pair/Suffix.lean
 python -B -m bench.csharp.reply64.report
 ```
+
+## Native repeat
+
+Linux x64, .NET SDK 11.0.101 and runtime 11.0.1, server GC, stock
+tiering, Go 1.27.5 and Lean 4.19.0. Use fresh scratch outside the
+checkout. Set `client` and `nginx` as in [copy_path](../../scale/copy_path/)
+and `hook` and `checker` to the Hook.dll and stock/check directory
+from [§673](../buffered_head/). This host denied network namespaces
+with EPERM. We used the shared timing lock, exclusive loopback ports
+and CPUs 0–1 after the launcher failed.
+
+```sh
+set -e
+export DOTNET_PROCESSOR_COUNT=2 UseSharedCompilation=false
+r=$(mktemp -d)
+b=$PWD/bench/csharp/reply64
+mkdir "$r/tree"
+git archive 3d50286b global.json Directory.Build.props src/csharp comparison/boundary/csharp | tar -xC "$r/tree"
+app="$r/tree/comparison/boundary/csharp"
+build_reply_store() { dotnet build "$1" -c Release --disable-build-servers -o "$2" -v:q; }
+build_reply_store "$app" "$r/stock"
+for arm in local early; do
+    patch=local
+    if [ "$arm" = early ]; then patch=reader; fi
+    git -C "$r/tree" apply "$b/$patch.patch"
+    build_reply_store "$r/tree/src/csharp/Http11" "$r/$arm"
+    cp "$r/stock"/Store.{dll,deps.json,runtimeconfig.json} "$r/$arm"
+    if [ "$arm" = local ]; then git -C "$r/tree" apply -R "$b/$patch.patch"; fi
+done
+(cd "$r" && sha256sum stock/Http11.dll local/Http11.dll stock/Store.{dll,runtimeconfig.json,deps.json} >manifest)
+for order in 1 2; do
+    python tools/netns.py taskset -c 0,1 python -B -m bench.csharp.reply64.run "$r" "$client" "$nginx" "$order" > "$r/$order.jsonl"
+done
+for arm in stock early; do
+    mkdir "$r/$arm/check"
+    cp "$checker"/AllocationProbe.{dll,deps.json,runtimeconfig.json} "$r/$arm/Http11.dll" "$r/$arm/check/"
+done
+m=bench.csharp.buffered_head
+python tools/netns.py taskset -c 0,1 python -B -m "$m.control" "$r" --held > "$r/held.jsonl"
+python tools/netns.py taskset -c 0,1 python -B -m "$m.capture" "$r" "$hook" "$client" > "$r/trials.jsonl"
+python -B -c 'import sys, pathlib; from bench.csharp.buffered_head.control import controls; controls(pathlib.Path(sys.argv[1]), ("stock", "early"))' "$r" > "$r/split.jsonl"
+cp bench/csharp/stack_pair/Check.cs.in "$app/Program.cs"
+build_reply_store "$app" "$r/check"
+for arm in stock local early; do
+    echo "$arm"
+    cp "$r/$arm/Http11.dll" "$r/check/"
+    python tools/netns.py dotnet "$r/check/Store.dll"
+done > "$r/controls.txt"
+python -B -m bench.csharp.reply64.report "$r"
+```
+
+The writer and reader were compiled in separate exported trees.
+Only the shared host and stock libraries were carried over. The
+commands use one export and reverse the first patch. Local rebuilds
+can have different digests. The replay expects the pinned client,
+nginx, checker and hook, and cannot detect systematic relabeling.
+
+[The offset and blocked-send control](../stack_pair/Check.cs.in)
+verified nonzero offsets, reused segment storage with cleared
+references, and a pending 6 MiB write through completion on each
+build. Writer + pair accounted for 200 bytes in this probe.
+[Suffix.lean](../stack_pair/Suffix.lean) still checks the two
+slices after each send. It assumes stable buffers, a valid count
+and no consumption on would-block. It does not verify that the
+compiled writer stored the right suffix. The existing blocked-send
+case need not split in the middle of the response head.
+
+Replacing the fourth forward sample with the first, substituting
+stock hashes for the local sender and setting client CPU to zero
+failed replay with sample, identity and process CPU errors. Codex
+root independently reproduced the 29 tests and all CPU misses
+with Lean at 3aa289d6. The native launches were not repeated.
+
+The reader uses the existing [socket watch model](../../../tla/SocketWatch.tla).
+Both dispatch branches still claim each side once in Batch.Take
+before direct execution or queuing. The model represents direct
+execution in Take, and pool execution specifically after TakeOver.
+It omits ordinary cost-based pool decisions. The run therefore
+checks the unchanged core ownership and wake protocol only.
+It assumes strongly fair collection and weakly fair ownership and
+processing steps, and excuses a stuck handler from eventual service.
+It omits actual durations, scheduler fairness in the runtime and
+kernel send behavior. TLC completed without error at three connections
+and two sends each, with 44,109 distinct states. The 96 MiB heap
+triggered a low-memory warning during liveness checking.
+Run TLC from the repository root.
+
+```sh
+java -jar "$TLC_JAR" -workers 1 -config tla/SocketWatch.cfg tla/SocketWatch.tla
+```
