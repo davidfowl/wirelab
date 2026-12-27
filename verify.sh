@@ -18,6 +18,7 @@ test -x "$root/.tools/rattle/rattle/build/cargo/release/antt" || {
   echo "Both verification modes need AnTT. Run scripts/setup-toolchains.sh --rattle." >&2
   exit 1
 }
+src/c/preflight.sh
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
 python -m bench.history.report
 # The recorder refuses a soak workload that nobody reviewed. It reads the commit, not uncommitted edits.
@@ -146,6 +147,10 @@ python -u evidence/cve_matrix.py --check
 python -u evidence/check-rfc9112.py
 python evidence/check-switch-screen.py
 python tools/generate.py
+git diff --exit-code -- src/c/policy.h
+src/c/prove.sh
+src/c/check.sh
+python3 evidence/check-c17.py
 bash verification/prove.sh
 python -u evidence/check-buffered-line.py
 python -u evidence/check-request-fields.py

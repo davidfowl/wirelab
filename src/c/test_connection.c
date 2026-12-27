@@ -1,0 +1,163 @@
+#include "echo.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static struct wl_connection c;
+static unsigned calls;
+static uint8_t retained[16];
+
+static struct wl_reply handler(void *context, const struct wl_head *head,
+                               const struct wl_body *body, struct wl_bytes content)
+{
+    assert(context == &calls);
+    calls++;
+    if (calls == 1 && content.len == 3) memcpy(retained, content.data, 3);
+    return wl_echo(NULL, head, body, content);
+}
+
+static struct wl_cursor bytes(const char *s)
+{
+    return (struct wl_cursor){(const uint8_t *)s, strlen(s), 0};
+}
+
+static void start(unsigned quota)
+{
+    calls = 0;
+    struct wl_config cfg = wl_defaults(handler);
+    cfg.requests = quota;
+    cfg.context = &calls;
+    assert(wl_open(&c, cfg, 0));
+}
+
+static void partial(struct wl_cursor *in, uint64_t now)
+{
+    size_t pos = in->pos;
+    while (c.stage == WL_REPLY_HEAD || c.stage == WL_REPLY_DATA || c.stage == WL_GRANT) {
+        assert(wl_drive(&c, in, false, now) == WL_WRITE);
+        assert(in->pos == pos && c.output.len);
+        assert(wl_written(&c, 1, now));
+    }
+}
+
+#define POST "POST /echo HTTP/1.1\r\nHost: x\r\n"
+#define GET "GET / HTTP/1.1\r\nHost: x\r\n\r\n"
+static void pipeline(void)
+{
+    start(2);
+    struct wl_cursor in = bytes(POST "Expect: 100-continue\r\nContent-Length: 3\r\n\r\nabc"
+                                POST "Content-Length: 3\r\n\r\ndef" GET);
+    assert(wl_drive(&c, &in, false, 1) == WL_WRITE && c.stage == WL_GRANT);
+    assert(c.output.len == 25 && !memcmp(c.output.data, "HTTP/1.1 100 Continue\r\n\r\n", 25));
+    assert(!calls && in.data[in.pos] == 'a');
+    partial(&in, 2);
+    assert(wl_drive(&c, &in, false, 3) == WL_WRITE && calls == 1);
+    assert(!memcmp(c.pending.data, "abc", 3));
+    partial(&in, 4);
+    assert(c.exchange.remaining == 1 && c.stage == WL_READING_HEAD);
+    assert(wl_drive(&c, &in, false, 5) == WL_WRITE && calls == 2);
+    assert(!memcmp(c.pending.data, "def", 3));
+    assert(strstr((const char *)c.header, "Connection: close\r\n"));
+    partial(&in, 6);
+    assert(wl_drive(&c, &in, false, 7) == WL_FINISH);
+    assert(in.n - in.pos == sizeof GET - 1);
+    wl_dispose(&c);
+    assert(!memcmp(retained, "abc", 3) && !c.storage);
+}
+
+static void deadlines(void)
+{
+    start(1);
+    struct wl_cursor in = bytes("GET / HTTP/1.1\r\n");
+    assert(wl_drive(&c, &in, false, 9999) == WL_READ && c.deadline == 10000);
+    in = bytes("Host: x\r\n\r\n");
+    assert(wl_drive(&c, &in, false, 10000) == WL_DROP && !calls && !in.pos);
+    wl_dispose(&c);
+
+    static const uint8_t data[65536];
+    for (unsigned late = 0; late <= 1; late++) {
+        start(1);
+        in = bytes(POST "Content-Length: 65537\r\n\r\n");
+        assert(wl_drive(&c, &in, false, 1) == WL_READ && c.deadline == 30001);
+        in = (struct wl_cursor){data, sizeof data - 1, 0};
+        assert(wl_drive(&c, &in, false, 29999) == WL_READ && c.deadline == 30001);
+        in = bytes("a");
+        if (late) {
+            assert(wl_drive(&c, &in, false, 30001) == WL_DROP && !in.pos);
+        } else {
+            assert(wl_drive(&c, &in, false, 30000) == WL_READ && c.deadline == 31001);
+            in = bytes("b");
+            assert(wl_drive(&c, &in, false, 31000) == WL_WRITE && calls == 1);
+            assert(wl_written(&c, 1, 60999));
+            assert(!wl_written(&c, 1, 61000) && c.stage == WL_BROKEN);
+        }
+        wl_dispose(&c);
+    }
+}
+
+static struct wl_reply invalid(void *ctx, const struct wl_head *head,
+                               const struct wl_body *body, struct wl_bytes content)
+{
+    (void)ctx; (void)head; (void)body; (void)content;
+    static const struct wl_header field = {"Content-Length", "1"};
+    return (struct wl_reply){.status = 200, .fields = &field, .count = 1};
+}
+
+static void replies(void)
+{
+    assert(wl_open(&c, wl_defaults(invalid), 0));
+    struct wl_cursor in = bytes(GET);
+    assert(wl_drive(&c, &in, false, 0) == WL_WRITE);
+    assert(!memcmp(c.output.data, "HTTP/1.1 500 ", 13) && c.exchange.closing);
+    wl_dispose(&c);
+    start(2);
+    in = bytes("HEAD / HTTP/1.1\r\nHost: x\r\n\r\n" GET);
+    assert(wl_drive(&c, &in, false, 1) == WL_WRITE && !c.pending.len);
+    assert(strstr((const char *)c.header, "Content-Length: 12\r\n"));
+    partial(&in, 2);
+    assert(wl_drive(&c, &in, false, 3) == WL_WRITE && c.pending.len == 12);
+    wl_dispose(&c);
+}
+
+static void budget(void)
+{
+    atomic_size_t left = 3;
+    start(1);
+    c.available = &left;
+    struct wl_cursor last = bytes(POST "Content-Length: 3\r\n\r\nabc");
+    assert(wl_drive(&c, &last, false, 1) == WL_WRITE && left == 0);
+    partial(&last, 2);
+    assert(c.stage == WL_CLOSING && left == 3 && !c.storage);
+    wl_dispose(&c);
+    assert(left == 3);
+    for (unsigned size = 3; size <= 4; size++) {
+        start(2);
+        c.available = &left;
+        struct wl_cursor in = bytes(size == 3 ?
+            POST "Content-Length: 3\r\nExpect: 100-continue\r\n\r\nabc" :
+            POST "Content-Length: 4\r\nExpect: 100-continue\r\n\r\nabcd");
+        assert(wl_drive(&c, &in, false, 1) == WL_WRITE);
+        if (size == 3) {
+            assert(c.stage == WL_GRANT && left == 0);
+            partial(&in, 2);
+            assert(wl_drive(&c, &in, false, 3) == WL_WRITE && left == 0);
+            assert(c.capacity == 3);
+            partial(&in, 4);
+            assert(left == 3 && !c.storage && calls == 1);
+        } else {
+            assert(c.stage == WL_REPLY_HEAD && !memcmp(c.output.data, "HTTP/1.1 503 ", 13));
+            assert(left == 3 && !calls && in.n - in.pos == 4);
+        }
+        wl_dispose(&c);
+        assert(left == 3);
+    }
+}
+
+int main(void)
+{
+    budget();
+    pipeline();
+    deadlines();
+    replies();
+    puts("connection checks passed");
+}
