@@ -73,17 +73,26 @@ def period_metrics(name, samples, waves, gets):
         for k, rank in (("p50_ms", 30), ("p99_ms", 59), ("slowest_ms", 59)):
             require(row[k] == round(elapsed[rank] * 1000, 2), "latency")
         misses += elapsed[-1] > run.SLOWEST
-    growth = max(r["quiet_kib"] for r in samples[1:]) > first["quiet_kib"] * run.GROWTH
+    half = len(samples) // 2
+    baseline = max(r["quiet_kib"] for r in samples[:half])
+    growth = max(r["quiet_kib"] for r in samples[half:]) > baseline * run.GROWTH
     original = max(r[k] for r in samples for k in ("peak_kib", "quiet_kib", "before_settle_kib"))
     peak = max(original, *(r[k] for r in samples for k in (
         "rss_kib", "hwm_kib", "rollup_kib", "quiet_rollup_kib", "wave_peak_kib")))
     return misses + growth + (original > ceiling), growth, peak, peak > ceiling
 
 
-def verify(tables, status):
-    order = list(schedule())
-    require(len(tables["starts"]) == len(order) == 18, "trial count")
-    for key, count in SIZES.items():
+def section(trial, batch, key, field, offset):
+    """Keep absolute timestamps and rebase only the expected sequence number."""
+    width = SIZES[key]
+    rows = trial[key][batch * width:(batch + 1) * width]
+    return [dict(row, **{field: row[field] - offset}) for row in rows]
+
+
+def verify_starts(tables, order, batches):
+    require(len(tables["starts"]) == len(order), "trial count")
+    sizes = {key: batches * n for key, n in SIZES.items()}
+    for key, count in sizes.items():
         require(len(tables[key]) == len(order) * count, key + " count")
     previous = 0
     pins, results, lines = {}, [], []
@@ -95,13 +104,18 @@ def verify(tables, status):
         pin = start["sha256"]
         require(len(bytes.fromhex(pin)) == 32 and pins.setdefault(name, pin) == pin, "binary")
         trial = {}
-        for key, count in SIZES.items():
+        for key, count in sizes.items():
             group = tables[key][i * count:(i + 1) * count]
             index = "trial" if key in ("windows", "bodies") else "start"
             require(all(r[index] == i for r in group), "trial identity")
             trial[key] = group
         windows, gets, waves = trial["windows"], trial["gets"], trial["waves"]
-        lines.extend(boundaries(start, windows, trial["bodies"], gets))
+        # Each invocation checks exactly three periods. Keep absolute
+        # timestamps and verify sequence numbers across the batch boundary.
+        for batch in range(batches):
+            lines.extend(boundaries(start, section(trial, batch, "windows", "turn", batch * 9),
+                                    section(trial, batch, "bodies", "turn", batch * 9),
+                                    section(trial, batch, "gets", "period", batch * 3)))
         for turn, (w, window) in enumerate(zip(waves, windows, strict=True)):
             require(w["work"] == work, "framing")
             elapsed = max(g["complete"] for g in gets[turn * 20:(turn + 1) * 20]) - window["trigger"]
@@ -115,14 +129,22 @@ def verify(tables, status):
         require(cpu <= 1000 * (start["process_cpu_us"] + 1), "process cpu")
         period_bounds(start, samples, windows)
         threads = max(r["threads"] for r in samples) - samples[0]["threads"]
+        replies = sum(r["served"] for r in samples)
         results.append(dict(**start, growth=growth, quiet=samples[-1]["quiet_kib"],
                             thread_miss=threads > run.POOL_THREADS[name],
-                            cpu_us=cpu / 324_000, rate=324e9 / active,
+                            cpu_us=cpu / (1000 * replies), rate=replies * 1e9 / active,
                             p99=max(s["p99_ms"] for s in samples),
                             timed=[(g["complete"] - g["entered"]) / 1e6 for g in gets],
                             total=[(g["complete"] - windows[j // 20]["trigger"]) / 1e6
                                    for j, g in enumerate(gets)]))
-    require(len(set(pins.values())) == 3, "same executable")
+    require(len(set(pins.values())) == len(pins), "same executable")
+    return results, lines
+
+
+def verify(tables, status):
+    order = list(schedule())
+    require(len(order) == 18, "schedule")
+    results, lines = verify_starts(tables, order, batches=1)
     failed = any(r["misses"] or r["over_plan"] for r in results)
     require(status == f"{int(failed)}\n", "capture status")
     return results, lines

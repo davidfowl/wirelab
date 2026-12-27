@@ -107,7 +107,7 @@ Use [Blood](https://github.com/anomalyco/blood) 0.0.19 with Clang and LLD 19 on 
 
 ### Native Rattle · port 18092
 
-Use Bazel 9.3.1 and the [bootstrapped Rattle toolchain](#toolchains). The [Bazel module](../src/rattle/MODULE.bazel) expects the Rattle checkout at `../.tools/rattle` relative to this repository. The native build checks the [component libraries](../src/rattle).
+Use Bazel 9.3.1 and the [pinned Rattle toolchain](#toolchains). The [Bazel module](../src/rattle/MODULE.bazel) expects the Rattle checkout at `../.tools/rattle` relative to this repository. The native build checks the [component libraries](../src/rattle).
 
 ```sh
 (cd src/rattle && bazel build :wire) && src/rattle/bazel-bin/wire
@@ -141,10 +141,10 @@ From the repository root in the provisioned workspace, run the native suite.
 This verifies Lean, generates the policy, checks the compiled C# table, builds
 Kestrel and Blood, builds the native Rattle target with Bazel, runs the
 loopback suite and checks the [restricted regression profile](PROFILE.md).
-The native suite requires the bootstrapped Rattle compiler. For a separate
+The native suite requires the pinned Rattle compiler. For a separate
 rustc compatibility run, use `./verify.sh compat`. This skips native Rattle verification.
 Both modes run the [AnTT checks](../evidence/check-antt.sh) and need the
-AnTT executable from the [Rattle bootstrap](#toolchains).
+AnTT executable from the [Rattle installer](#toolchains).
 
 For individual services after a compatibility build, run one command per terminal.
 
@@ -278,15 +278,48 @@ source references, separate from runtime binaries.
 [scripts/setup-toolchains.sh](../scripts/setup-toolchains.sh) installs the pinned Lean,
 Dafny, Bazel, TLA+ and Blood releases and the SDK beside the checkout, checking each download
 against a recorded SHA-256. Install Clang 19, LLD 19, rustup and Java first. Pass `--rattle` to
-bootstrap the Rattle compiler too and compare it with the [recorded hash](../evidence/rattle-bootstrap.log).
+install Rattle and AnTT too.
 
 See [env.sh](../env.sh) for workspace-local paths. Versions used here are Lean
 4.19.0, Blood 0.0.19 with Clang/LLD 19, .NET SDK 11.0.101, Dafny 4.11.0,
 Rust 1.100.1 for compatibility, Bazel 9.3.1 and anthropics/rattle
 3237c1496bb7566637d2bacf51c67d8c984d4e56 in ../.tools/rattle.
-The Rattle bootstrap uses its pinned nightly and musl target. Check
-../scratch/bootstrap.log before running another bootstrap. Upstream's
-bootstrap script deletes intermediate stage directories on restart.
+
+### Reuse the Rattle compiler
+
+On x86-64 Linux with AVX2, run [scripts/setup-rattle.sh](../scripts/setup-rattle.sh)
+to install just these tools. Sibling checkouts share an installation. The
+installer takes a workspace lock with `flock` and checks the upstream revision.
+The compiler must match the [SHA-256 recorded by the source build](../evidence/rattle-bootstrap.log).
+
+1. Reuse the installed compiler or a copy in `../scratch/downloads/rattle-<sha256>`.
+2. Otherwise, request `rattle-linux-x86_64` from the WireLab GitHub release
+   tagged `rattle-<full upstream commit>`. The installer checks the downloaded
+   bytes before making them executable. A mismatch or failed transfer stops installation.
+3. If the asset is absent (HTTP 404), bootstrap from the pinned source. This
+   can take hours. The log is in `../scratch/bootstrap.log`. Avoid running
+   upstream's bootstrap separately because it deletes intermediate stages.
+
+Use `scripts/setup-rattle.sh --require-prebuilt` to exclude the long bootstrap.
+Use `scripts/setup-rattle.sh --source` to skip the cache and release lookup
+when the compiler is missing. Both verification modes also need the standalone
+AnTT checker. The installer builds it locally from the pinned source when
+missing, using upstream's nightly and musl target. A cached compiler supplies
+no proof results. Continue to run the normal build and verification commands.
+
+#### Prepare a compiler release
+
+From a clean, trusted source bootstrap, run
+`scripts/setup-rattle.sh --prepare-release ../scratch/rattle-assets` with
+a new output directory. The command compares both final stages and the
+installed executable with the compiler pin. It runs upstream's networked
+notice collector with the original Cargo lockfile and prepares the compiler,
+`notices.tar.gz` and `SHA256SUMS`. Review all three files and publish them
+together under the printed tag as a toolchain prerelease. The command does
+not publish anything. Keep the source checkout, caches, AnTT executable
+and intermediate stages out of the release.
+
+Run `python -B -m unittest scripts.test_setup_rattle` for offline installer checks.
 
 See the [coverage matrix](COVERAGE.md) for remaining work.
 

@@ -48,7 +48,7 @@ def settle(port, pid):
     require(asyncio.run(run.ask(port, b"/free")) == str(run.BUDGET).encode(), "settle credit")
 
 
-def trial(log, start, name, work, pin):
+def trial(log, start, name, work, pin, *, batches=1):
     require(digest(name) == pin, "binary changed")
     observer = Snapshot()
     gets, waves, periods = [], [], []
@@ -66,7 +66,7 @@ def trial(log, start, name, work, pin):
         with isolated.driver(timed, gets, folder, work, "held") as traffic:
             begin = monotonic_ns()
             before = child_cpu_us()
-            _, misses = run.soak(name, count, watchdog, record, resources=True,
+            _, misses = run.soak(name, count * batches, watchdog, record, resources=True,
                                  traffic_factory=traffic, observe=observer, settle=settle)
             cpu = child_cpu_us() - before
             end = monotonic_ns()

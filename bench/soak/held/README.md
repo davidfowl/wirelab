@@ -13,7 +13,8 @@ parent trigger through verification was 251.29 ms.
 **17 of 18 starts failed a resource check.** Quiet RSS grew more than
 10% in 16 of 18 starts. In two C# chunked starts the quiet thread
 count rose from 22 to 27. One of those also missed memory growth.
-No start exceeded its peak budget. Keep exit status 1. Three periods
+The [thread follow-up](threads/) repeated each framing twice per
+process. No start exceeded its peak budget. Keep exit status 1. Three periods
 do not distinguish a rising baseline during startup from a leak.
 
 | Framing | Server | Server µs/reply | Replies/s | GET ms | From trigger ms | Worst-period p99 ms |
