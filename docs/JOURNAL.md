@@ -7814,3 +7814,164 @@ callback or make the blocking hosts equivalent to the public listeners.
 All six programs passed the original schedules. The unchanged C# control
 varied by over threefold in one [matched store run](../bench/history/#did-sharing-the-fixture-session-change-the-public-store).
 The performance question remains open (#323).
+
+## 623 · Did one waiting GET cost two connections?
+
+A Blood worker about to announce close and a watcher about to retire
+an idle connection can both see the same waiting client. [Pausing
+each in turn](../bench/blood/return_seat/) made both give up a seat
+even though both replies arrived on time.
+
+Counting departures caught a refill that made the table look full
+again. The first guard also stopped the watcher after one retirement
+per scan. With 65 waiting clients the slowest reply took 9.2 seconds.
+Fill each place before checking for another waiter and count the
+watcher's own refills separately. The combined trial took 144 and
+186 ms on the shared-session build and all 512 survivors answered.
+
+Four recent eight-client bursts went from 1219–1274 to 854–929 ms,
+at a higher median server CPU cost. Advance the candidate to review.
+Public integration and the full server checks remain open (#303).
+
+## 624 · What did it cost to release a worker's upload buffer?
+
+On the Rattle listener after §618, a paused upload can outlive
+its first worker's turn. [Moving its prefix into mapped storage](../bench/soak/rattle/worker_recovery/resident_entry/)
+at the pause worked in all four eligible probes. It cost five more
+reads in each than the earlier staged build. Keep the first rejected
+timer trace too. A small unmap came after the final wake.
+
+In two mixed runs the shipping listener used 93,204 and 99,292 KiB
+at final quiet. With shared staging, guarded reclamation and the
+new pause together that fell to 14,644 and 13,096 KiB. Both still
+missed the growth limit. One also exceeded peak. Every candidate reader in
+both last periods had already read in the first.
+
+Reviewer `root` reversed the order from f71d2ac2. In both orders
+the candidate completed fewer replies per active second and spent
+more server CPU per reply. Reject it. The builds predate §622.
+Recovery remains open (#257).
+
+## 625 · How long should a slow batch affect the next request?
+
+A single 16 ms operation alone can leave the .NET watch sharing for
+47 more batches, even if each costs nothing. [Voting on four recent
+batches](../bench/csharp/batch_vote/) forgets the delay after two
+light ones. We saw the vote send a ready side to the pool before
+the 200 µs cutoff. All 64 independent probes per build finished
+while another callback waited. Without standby, all 16 waited too.
+
+Twice on tiny replies both vote copies used less CPU than either
+original. Each time the originals differed by more than the saving.
+At 64 KiB the paired median saving was 1.46%. With an expensive
+handler the median cost rose 7.18%. None of 18 comparisons cleared
+the existing CPU rule. Only one of 72 runs had a watch thread we
+could match across both scans. Keep the current listener and count
+handoffs through watcher turnover before tuning again (#295).
+
+## 626 · When does an accepted socket belong to the old generation?
+
+A successful send still [does not establish dispatch](../bench/rollout/first_request/).
+On the [native Rattle listener](../spec/ACTIVATION.md#preparing-an-inherited-rattle-listener)
+we now separate giving back the queue from closing request admission.
+The old generation must count an accept that won the lock even before
+a worker has published the socket. Otherwise an apparently empty
+listener can retire while it owns the first client.
+
+In [eight matched pairs](../tests/server/shutdown/handover/rattle/) at
+2b786b13 the replacement replied first. Finishing the old head then
+worked eight times with preparation and zero times with direct stop.
+Replacement median latency rose from 11.63 to 18.50 ms on a shared
+host. The ranges overlap. Combined median child CPU was 3.09 and
+3.14 ms respectively. Neither run bounds the cost under sustained load.
+
+Reviewer `address_blood` compared the archived sources to the build inputs,
+checked the executable against its verdict, replayed 112 rows and reran
+all 14 schedules independently with that binary. The reviewer asked what
+happens if expiry precedes the keeper's wake. In a disposable native build
+we paused the keeper at expiry. The worker refused the late head. Removing
+its deadline check admitted it. In the separate accept barrier, ignoring an
+unpublished accept lost the first GET. TLC checks the ownership rules in a
+[bounded model](../tests/server/shutdown/handover/rattle/model/). Refinement
+to the compiled scheduler remains open.
+
+The server suite passed on Blood and Rattle. On .NET, setup consumed
+the separation needed for `olderFixed.finish` during builds. A .NET-only
+rerun alongside other checks instead recorded `held.expire` at 2,137 ms
+against 2,000 ms. With the other runs finished, all 24 .NET shutdown
+schedules passed. A separate native buffered read-failure timeline saw
+unexpected response bytes once. All 22 timelines passed when repeated.
+No threshold changed and neither cause is established (#10, #291).
+
+## 627 · Did fewer transfers to the pool save CPU?
+
+[Counting dispatch decisions](../bench/csharp/watch_ledger/) survived
+44 watch replacements in 10,000 small GETs and 13 in the same number
+with 64 KiB bodies. Leaving out the replacement counter still passed
+the blocked-handler check. Reconciling ownership counts caught it.
+
+The watcher tried a second ready side itself before sharing on cost,
+keeping the original 200 µs budget and standby. Pool dispatches fell
+from 4,755 to 2,781 on the 64 KiB windows. In separate runs without
+counters, both copies used more CPU and had worse p99 than either
+original. Client scheduling and JIT cost also varied sharply, and the
+candidate occupied the middle two runs. Keep the original policy.
+The counts explain where transfers occur, without isolating how much
+CPU they cost (#295).
+
+## 628 · Can a late reader explain the wrong writer report?
+
+The [mixed shutdown experiment](../tests/server/shutdown/mixed_clock/pressure/)
+now puts either endpoint or both on the CPU shared with a Blood build
+and a native Rattle theorem action. All twelve loaded stops passed
+with the original 1,000 ms grace. The longest client runnable wait
+during read 2 was 260.35 ms. In that stop the server had already
+returned from printing by 442.83 ms. The client observed EOF at
+491.84 ms and consumed the expected report at 492.49 ms. Waiting to
+read a line cannot change its position in a FIFO.
+
+The .NET diagnostic had stopped compiling. Its source edit selected
+the final deadline check of a different overload. We now follow the
+sampled transport call. Reviewer `allocation_review` rebuilt both
+adapters at d279f9fd and reproduced the forced controls in reverse.
+Both deliver all of body 2 and report interruption of 3 first. One
+passes the final check on 2 and one fails it. Lean distinguishes
+orders forced by disjoint print intervals from overlapping intervals
+that admit either order.
+
+These builds did not reproduce the unforced mismatch. Leave #235 and
+#10 open. A future failure needs the remaining lines and the write
+decision on the same stop. None of these observations identifies the
+cause of the separate held-handler overrun in §626.
+
+## 629 · Can the eighth waiter still get a reply in time?
+
+The [guarded Blood refill](../bench/blood/public_refill/) passed the
+six public server profiles, 26 pressure checks and 13 ordinary bursts.
+All 242 arrivals got a complete reply within 151 ms. A second build
+matched the public programs and repeated the capacity and reuse checks.
+
+Eight waiters behind eight owners need seven intervals between turns.
+With two deliberate 35 ms pauses per cycle, one can overlap the wait.
+Lean puts the earliest eighth accept 995 ms after first notice. All
+four runs missed one second before the server began that accept. In
+three the measured completion intervals alone were already enough to
+miss. Every admitted client could reuse its connection. Preserve both
+checks and keep the candidate outside shipping (#303).
+
+## 630 · Did the worker need five more reads?
+
+[Resizing at the buffered append](../bench/soak/rattle/worker_recovery/worker_pages/)
+saved five reads at each of four eligible pauses compared with the
+first promotion in §624. All four still mapped one 512 KiB unit. Two
+matched shipping read counts and two needed one more read.
+
+In one mixed run all 57 second-period readers had already served.
+Anonymous huge pages rose 10,240 KiB while other RSS fell 140 KiB.
+A fresh listener with huge pages disabled still missed quiet growth
+by 234 KiB. Reviewer `root` reversed the order and all eight candidate
+starts passed. Across both orders the candidate missed four of 16
+growth checks and no peaks. Shipping missed 15 and four respectively.
+
+Keep the read repair for further tests. The native builds include
+§622 and predate §626. The changes stay outside shipping (#257).

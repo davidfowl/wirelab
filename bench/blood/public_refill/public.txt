@@ -1,0 +1,34 @@
+hello dc6ad5fec12529d8c85312c6f1baf9ef9789c155acc387a1fdbde74f7753bfc8
+store 2c2f3d78dfa3635c44eb5e319885f43fb34cd8e717c74ceed3f676668b850d49
+checks fd3541286079acb82d85064fd955b7a04fd96a3fab2920c8ae0b6232df09e789
+wire da08f6710db2249f30926f0ca68cdb2d0749b7a53c68a3d84c995a9aebbd31c4
+probe c3fff69a7c9374291c2803d1071eb086d4502bed61a95ba134b84668965d7fe2
+Default 1: 511 peers reused after an independent reply
+Default 2: 511 peers reused after an independent reply
+Default 3: 511 peers reused after an independent reply
+Default silent=False: 68.38 ms, client ns {'start': 139767458218549, 'connected': 139767464162330, 'port': 45548, 'sent': 139767464228728, 'received': 139767526599953}
+Default silent=True: 52.03 ms, client ns {'start': 139769182587539, 'connected': 139769183073819, 'port': 50032, 'sent': 139769183102191, 'received': 139769234616700}
+Default 511 partial heads preserved, EOF at 185.74 ms, waiter 183.89 ms
+Extra place passed free-place reuse, then caught closed 0 connections for one client
+1 idle, 3 independent replies and reuse
+4 idle, 3 independent replies and reuse
+7 idle, 3 independent replies and reuse
+Waited for release of one of 8 uploads
+Replaced idle peer at 8
+Shared store updates during idle keep-alive and paused PUT
+32 overlapping pairs, exactly one admitted, charge held during paused response
+blood fixture fixed and chunked closed on response 3
+blood hello fixed and chunked closed on response 3
+blood half: 160 unfinished bodies, a new client served 48 ms after the first
+blood splits: 268 splits
+blood large: 14 uploads of 200800 bytes
+blood budget: 8 at once, three times over
+blood trickle: 32 clients, a prompt one waited at most 50 ms
+blood refusals: 10 faults answered
+blood expected: one interim response
+blood stall: 20 stalled replies, a new client served in 57 ms
+blood sips: 16 clients
+blood replaced: 16 replies through three replacements
+blood leave: none left a mark
+blood many: 96 replies in turn
+blood crowd: 23 of 100 replies of 6 MiB

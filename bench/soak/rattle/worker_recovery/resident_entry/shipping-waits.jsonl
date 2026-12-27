@@ -1,0 +1,1 @@
+{"arm":"shipping","sha256":"3a85327232bafb8b41541a4429f4fc5683286eb7c01d22f9f394ce56274a91a4","stop_ns":114443946,"waits":[[[["wait",-1,1],["wait",-1,1],["wait",-1,1],["wait",-1,1]],[["wait",-1,1],["wait",-1,1],["wait",-1,1],["wait",-1,1],["madvise",2097136],["munmap",2097136],["munmap",2104]]]]}
