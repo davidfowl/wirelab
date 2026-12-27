@@ -25,6 +25,33 @@ With no target, `src/c/build.sh` builds both sets of executables. The
 only the listed dependencies. The [socket checks](tests/listener_checks.py)
 verify that only the fixture serves `/health`.
 
+## Memory safety and release builds
+
+**C17 still requires manual bounds and lifetime checks.** Treat the
+[handler contract](core/connection.h) as part of the server interface.
+
+* Keep reply buffers, field strings and callback contexts alive through
+  the final write. A handler's local array expires when it returns.
+* Copy request bytes before retaining them beyond the exchange. Duplex
+  input has a shorter lifetime, just one callback.
+* Keep shared application state safe for concurrent workers. Stop the
+  listener and wait for `wl_serve` to return before destroying it.
+
+The [release flags](core/release.sh) request libc fortification at level 3,
+strong stack protection and stack clash protection. Coverage depends on
+compiler, libc and target support. The [build test](tests/build.sh) uses
+GNU `readelf` to require position-independent executables, a non-executable
+stack and full RELRO with immediate binding for the example and all four
+suite adapters. Applications linking the archive supply their own linker
+flags. Earlier benchmark results describe the builds at their cited commits.
+
+The [reader proofs](#what-the-proof-establishes) cover specific operations
+and assumptions. They stop short of the threaded listener, application
+callbacks and compiled binary. ASan, UBSan and TSan exercise separate
+instrumented builds. Passing those runs cannot establish memory safety
+for every input or thread schedule. Keep production deployment blocked
+pending [independent review and release checks](../../docs/READINESS.md).
+
 ## Progress on issue 333
 
 The [reader](https://github.com/davidfowl/wirelab/commit/0da1d448),
@@ -101,6 +128,13 @@ three isolated repeats. We separated the compiler and test CPU sets
 for the later socket runs. All runs kept the same 250 ms idle threshold.
 The timing observations alone cannot identify when the server began
 waiting or establish the cause of the early closes.
+
+The same busy-client check later saw EOF under ASan on both sides of
+the directory split. At `33cb8683` the observer measured 241 ms from reply
+to send and 430 ms between sends. At `c1fe2e02` it measured 200 ms and
+303 ms respectively. Neither run reported an ASan error. Three isolated
+repeats on the first checkout passed with maximum pauses of 34, 69 and
+36 ms. They did not reproduce the same timing.
 
 ### Earlier runs and what changed
 

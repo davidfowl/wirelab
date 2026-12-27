@@ -19,7 +19,17 @@ test ! -e "$work/core/bin/listener"
 test -x "$work/app/bin/example"
 test ! -e "$work/app/bin/listener"
 test ! -e "$work/fixtures/bin/example"
-for adapter in listener shutdown upload handoff; do
-    test -x "$work/fixtures/bin/$adapter"
-done
 echo "C17 core, app and fixtures built independently"
+
+# Inspect the linked consumers. An archive cannot impose linker policy.
+for name in example listener shutdown upload handoff; do
+    exe="$work/fixtures/bin/$name"
+    if [ "$name" = example ]; then exe="$work/app/bin/example"; fi
+    test -x "$exe"
+    echo "Checking release ELF settings for ${exe##*/}"
+    LC_ALL=C readelf -W -l -d "$exe" > "$work/elf"
+    grep -Eq 'GNU_STACK .* RW ' "$work/elf"
+    grep -q GNU_RELRO "$work/elf"
+    grep -Eq 'BIND_NOW|FLAGS_1.*NOW' "$work/elf"
+    grep -q 'FLAGS_1.*PIE' "$work/elf"
+done
