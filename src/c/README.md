@@ -32,7 +32,7 @@ src/c/preflight.sh
 
 Set CC to a compiler executable if needed. Each sanitizer builds and runs
 separately. A failed compile, runtime startup or missing Lean tool returns
-a nonzero exit status. The scanner proof also requires CBMC on PATH. If LeakSanitizer reports tracing, repeat on an
+a nonzero exit status. The proof scripts require CBMC and Frama-C with Eva on PATH. If LeakSanitizer reports tracing, repeat on an
 untraced host and record both outcomes. Keep all checks enabled.
 
 ## What counts as passing
@@ -69,7 +69,7 @@ Skipped checks and next step:
 ## Reproduce the first reader checks
 
 Run these from the repository root after loading the environment. The trial
-used Lean 4.19.0, GCC 14.2 and CBMC 6.11.0 on Linux x86-64.
+used Lean 4.19.0, GCC 14.2, CBMC 6.11.0 and Frama-C Manganese (Debian 20220511-manganese-3+b4) on Linux x86-64.
 
 ```sh
 python3 tools/generate.py
@@ -126,7 +126,7 @@ The zero state meets those conditions. Each transition preserves them and
 any new span lies within the written prefix. The cursor starts at or before
 its end in an array of 65,536 bytes with a logical length no larger than
 the array. It advances exactly once on a successful read and stays put on
-exhaustion. The trial passed 213 properties. Using symbolic arrays avoids
+exhaustion. The trial passed 219 properties. Using symbolic arrays avoids
 expanding a 64 KiB array into individual bytes for the solver.
 
 [The body harness](prove_body.c) checks the size and delimiter transitions
@@ -139,17 +139,50 @@ It also checks the 16 MiB decoded and 1 MiB metadata budgets. With
 listed 487 including functions unreachable from this harness. Use the
 named assertions to judge coverage, as the totals include pointer checks.
 
-[The field harness](prove_field.c) passed 124 properties. Given arbitrary
+[The field harness](prove_field.c) passed 131 properties. Given arbitrary
 section counters, an index and a candidate span, a successful line cursor
 stays within the section. Starting at any possible colon in that line,
 the accepted name is nonempty and the value ends at the original end.
 This checks the boundary arithmetic independently of token recognition.
 
-The argument assumes a live, readable input allocation, distinct writable
-scanner state, exclusive access, valid C boolean values, and a compiler
-preserving C17 semantics on the modeled target. It does not check compiler
-output, the caller's ownership, or the syntax and framing passes. The full
-reader proof remains open.
+[The whole-reader driver](prove_reader.c) gives Frama-C Eva a zeroed
+request and body, plus a 65,536-byte input allocation. On each refill it
+chooses arbitrary contents and a logical length from zero to 65,536. It
+repeats until a head is complete or refused, then checks the body and
+trailer access with arbitrary EOF observations. The header, target,
+option, framing and body paths run together. The handover choice uses
+the fixed strings `localhost:18094` and `fixture/1`. The exchange flags
+and remaining quota vary independently.
+
+Eva reported zero alarms and no warnings for this entry point. The proof
+script checks the report because an analysis can return exit code zero
+with unresolved alarms. The scanner and field CBMC checks distinguish
+logical consumption from physical allocation bounds. The transport must
+supply live readable fragments and the application must finish with each
+borrowed span before that allocation changes.
+
+These are source-level results. They assume the x86-64 data model,
+Frama-C's libc specifications (including inet_pton), an exclusive owner,
+valid C booleans and a compiler preserving C17 semantics. They do not
+establish protocol correctness, termination, safety of different callers,
+a compiled binary, or a listener. Recheck the driver if buffer sizes,
+callback ownership or the selected handover strings change.
+
+### When may the connection change hands?
+
+[Decisions.lean](Decisions.lean) emits the reuse decision from
+[Cycle.next](../../lean/Cycle.lean), proves the local gate satisfies
+[ServerHandoff.Refines](../../lean/ServerHandoff.lean) and emits the
+publication table. A protocol offer is matched by case-insensitive name
+and exact version. CONNECT compares the target and Host with one local
+authority. The reader makes no outbound connection.
+
+[The exchange checks](test_exchange.c) exercise 512 combinations of body
+completion, reply progress, switch authorization, closure and quota, then
+repeat each with a failed body. A grant becomes a handover only after
+the reply is written and flushed. A failed switch cannot resume HTTP.
+These checks supply progress flags directly. A socket test still needs to
+verify that the transport supplies those flags at the right time.
 
 ### What changed during the port
 

@@ -15,9 +15,23 @@ struct wl_cursor {
 
 static inline bool wl_take(struct wl_cursor *c, uint8_t *out)
 {
-    if (c->pos >= c->n) return false;
+    if (c->pos >= c->n) {
+        *out = 0;
+        return false;
+    }
     *out = c->data[c->pos++];
     return true;
+}
+
+/* A cursor over a saved line also has the section's physical bound.
+ * The transport cursor can span larger buffers and multiple requests. */
+static inline bool wl_stored(struct wl_cursor *c, uint8_t *out)
+{
+    if (c->pos >= WL_SECTION) {
+        *out = 0;
+        return false;
+    }
+    return wl_take(c, out);
 }
 
 struct wl_span { size_t start, len; };

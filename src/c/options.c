@@ -6,7 +6,7 @@ static bool eat(struct wl_cursor *c, uint8_t ch)
 {
     struct wl_cursor next = *c;
     uint8_t b;
-    if (!wl_take(&next, &b) || b != ch) return false;
+    if (!wl_stored(&next, &b) || b != ch) return false;
     *c = next;
     return true;
 }
@@ -21,16 +21,16 @@ static bool word(struct wl_cursor *c)
     size_t first = c->pos;
     struct wl_cursor next = *c;
     uint8_t b;
-    while (wl_take(&next, &b) && wl_token(b)) *c = next;
+    while (wl_stored(&next, &b) && wl_token(b)) *c = next;
     return first != c->pos;
 }
 
 static bool quoted_tail(struct wl_cursor *c)
 {
     uint8_t b;
-    while (wl_take(c, &b)) {
+    while (wl_stored(c, &b)) {
         if (b == '"') return true;
-        if (b == '\\' && !wl_take(c, &b)) return false;
+        if (b == '\\' && !wl_stored(c, &b)) return false;
     }
     return false;
 }
@@ -47,7 +47,7 @@ static bool credentials(struct wl_cursor c, bool *seen)
     if (*seen) return false;
     *seen = true;
     uint8_t b;
-    while (wl_take(&c, &b)) {
+    while (wl_stored(&c, &b)) {
         if (b == '"' && !quoted_tail(&c)) return false;
         if (b != ',') continue;
         space(&c);
@@ -58,7 +58,7 @@ static bool credentials(struct wl_cursor c, bool *seen)
         if (!argument(&c)) return false;
         space(&c);
         struct wl_cursor next = c;
-        if (wl_take(&next, &b) && b != ',') return false;
+        if (wl_stored(&next, &b) && b != ',') return false;
     }
     return true;
 }

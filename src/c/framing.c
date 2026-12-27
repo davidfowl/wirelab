@@ -6,7 +6,7 @@ static bool length_value(struct wl_cursor c, size_t *value)
     if (c.pos == c.n) return false;
     size_t n = 0;
     uint8_t b;
-    while (wl_take(&c, &b)) {
+    while (wl_stored(&c, &b)) {
         if (b < '0' || b > '9') return false;
         /* Saturate but validate the suffix, even on 32-bit size_t. */
         if (n <= WL_BODY_LIMIT) n = n * 10 + (b - '0');
@@ -21,7 +21,7 @@ static unsigned codings(struct wl_cursor c, bool *unsupported)
     for (;;) {
         struct wl_cursor item = c;
         uint8_t b;
-        while (wl_take(&c, &b)) {
+        while (wl_stored(&c, &b)) {
             if (b == ',') {
                 item.n = c.pos - 1;
                 break;
@@ -31,7 +31,7 @@ static unsigned codings(struct wl_cursor c, bool *unsupported)
         item = wl_trim(item);
         if (item.pos == item.n) return 3;
         bool chunked = wl_matches(item, "chunked");
-        while (wl_take(&item, &b)) if (!wl_token(b)) return 3;
+        while (wl_stored(&item, &b)) if (!wl_token(b)) return 3;
         if (!chunked) *unsupported = true;
         state = wl_coding_table[2 * state + chunked];
         if (!more) break;
@@ -44,7 +44,7 @@ static unsigned field_line(struct wl_head *h)
 {
     const struct wl_section *s = &h->section;
     struct wl_plan *plan = &h->plan;
-    struct wl_field field;
+    struct wl_field field = {0};
     if (!wl_field_line(s, s->count - 1, &field)) return 400;
     struct wl_cursor name = wl_view(s, field.name);
     struct wl_cursor value = wl_trim(wl_view(s, field.value));

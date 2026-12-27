@@ -11,7 +11,7 @@ static bool hex(uint8_t b)
 static bool escaped(struct wl_cursor *c)
 {
     uint8_t a, b;
-    return wl_take(c, &a) && wl_take(c, &b) && hex(a) && hex(b) &&
+    return wl_stored(c, &a) && wl_stored(c, &b) && hex(a) && hex(b) &&
            (a != '0' || b != '0');
 }
 
@@ -25,10 +25,10 @@ static bool literal(struct wl_cursor c)
 {
     uint8_t b;
     struct wl_cursor peek = c;
-    if (!wl_take(&peek, &b)) return false;
+    if (!wl_stored(&peek, &b)) return false;
     if (wl_lower(b) == 'v') {
         unsigned state = 0;
-        while (wl_take(&c, &b)) {
+        while (wl_stored(&c, &b)) {
             if (b >= 128) return false;
             state = wl_literal_table[128 * state + b];
             if (state == 5) return false;
@@ -37,7 +37,7 @@ static bool literal(struct wl_cursor c)
     }
     char text[INET6_ADDRSTRLEN];
     size_t len = 0;
-    while (wl_take(&c, &b)) {
+    while (wl_stored(&c, &b)) {
         if (len >= sizeof text - 1 || !b || b >= 128) return false;
         text[len++] = (char)b;
     }
@@ -51,7 +51,7 @@ static bool port(struct wl_cursor c, bool required)
     if (required && c.pos == c.n) return false;
     unsigned value = 0;
     uint8_t b;
-    while (wl_take(&c, &b)) {
+    while (wl_stored(&c, &b)) {
         if (b < '0' || b > '9') return false;
         value = value * 10 + b - '0';
         if (value > 65535) return false;
@@ -63,20 +63,20 @@ bool wl_authority(struct wl_cursor c, bool require_port)
 {
     uint8_t b;
     struct wl_cursor peek = c;
-    if (!wl_take(&peek, &b)) return false;
+    if (!wl_stored(&peek, &b)) return false;
     if (b == '[') {
         struct wl_cursor inside = peek;
-        while (wl_take(&peek, &b)) {
+        while (wl_stored(&peek, &b)) {
             if (b != ']') continue;
             inside.n = peek.pos - 1;
             if (!literal(inside)) return false;
-            if (!wl_take(&peek, &b)) return !require_port;
+            if (!wl_stored(&peek, &b)) return !require_port;
             return b == ':' && port(peek, require_port);
         }
         return false;
     }
     bool dot = true, any = false;
-    while (wl_take(&c, &b)) {
+    while (wl_stored(&c, &b)) {
         if (b == ':') return any && port(c, require_port);
         if (b == '.') {
             if (dot) return false;
@@ -95,7 +95,7 @@ static bool scheme(struct wl_cursor *target, const char *prefix)
     struct wl_cursor c = *target;
     uint8_t b;
     while (*prefix) {
-        if (!wl_take(&c, &b) || wl_lower(b) != (uint8_t)*prefix++) return false;
+        if (!wl_stored(&c, &b) || wl_lower(b) != (uint8_t)*prefix++) return false;
     }
     *target = c;
     return true;
@@ -107,7 +107,7 @@ static bool path_query(struct wl_cursor c, struct wl_target *out)
     out->path = (struct wl_span){start, c.n - start};
     bool query = false;
     uint8_t b;
-    while (wl_take(&c, &b)) {
+    while (wl_stored(&c, &b)) {
         if (b == '?' && !query) {
             query = true;
             out->path.len = c.pos - 1 - start;
@@ -122,7 +122,7 @@ static bool path_query(struct wl_cursor c, struct wl_target *out)
 static bool method(struct wl_cursor c, const char *word)
 {
     uint8_t b;
-    while (wl_take(&c, &b))
+    while (wl_stored(&c, &b))
         if (!*word || b != (uint8_t)*word++) return false;
     return !*word;
 }
@@ -141,7 +141,7 @@ unsigned wl_target_parse(const struct wl_section *s, const struct wl_plan *plan,
     }
     struct wl_cursor peek = c;
     uint8_t b;
-    if (!wl_take(&peek, &b)) return 400;
+    if (!wl_stored(&peek, &b)) return 400;
     if (b == '*') {
         if (peek.pos != peek.n || !method(m, "OPTIONS")) return 400;
         out->form = WL_STAR;
@@ -154,7 +154,7 @@ unsigned wl_target_parse(const struct wl_section *s, const struct wl_plan *plan,
         }
         out->form = WL_ABSOLUTE;
         struct wl_cursor host = c;
-        while (wl_take(&c, &b)) {
+        while (wl_stored(&c, &b)) {
             if (b == '/' || b == '?') {
                 host.n = --c.pos;
                 break;

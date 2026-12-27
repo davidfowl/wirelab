@@ -40,4 +40,5 @@ done
 check Lean lean --version
 check leanc command -v leanc
 check CBMC cbmc --version
+check Frama-C frama-c -no-autoload-plugins -load-module Inout,Eva,Scope -version
 exit "$failed"

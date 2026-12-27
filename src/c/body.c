@@ -3,7 +3,7 @@
 
 static bool forbidden(struct wl_cursor name)
 {
-    static const char *const deny[] = {
+    static const char deny[][24] = {
         "host", "content-length", "transfer-encoding", "connection", "te",
         "trailer", "upgrade", "expect", "authorization", "proxy-authorization",
         "content-type", "content-encoding", "range", "if-range", "if-match",
@@ -18,12 +18,16 @@ static bool normalize(struct wl_body *body, size_t i)
 {
     struct wl_section *s = &body->trailers;
     if (i >= WL_FIELDS) return false;
-    struct wl_field field;
+    struct wl_field field = {0};
     if (!wl_field_line(s, i, &field)) return false;
     struct wl_cursor name = wl_view(s, field.name);
     if (forbidden(name)) return false;
     uint8_t b;
-    while (wl_take(&name, &b)) s->bytes[name.pos - 1] = wl_lower(b);
+    while (name.pos < name.n) {
+        size_t at = name.pos;
+        if (at >= WL_SECTION || !wl_stored(&name, &b)) return false;
+        s->bytes[at] = wl_lower(b);
+    }
     struct wl_cursor value = wl_trim(wl_view(s, field.value));
     field.value = (struct wl_span){value.pos, value.n - value.pos};
     body->normalized[i] = field;
