@@ -143,3 +143,5 @@ run_qualification --controls >"$work/controls.jsonl"
 run_qualification >"$work/isolated.jsonl"
 python -B -m "$m.replay" "$work"
 ```
+
+[What happens if the watcher sleeps using an old clock?](poll/)
