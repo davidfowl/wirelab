@@ -97,8 +97,8 @@ proc Client(id)
         assert false "a request got no reply and no close"
   send up[id] <- (0, "eof")
 
--- For `drive`: which marks are the client's side of an HTTP exchange.
-drive: open connect -> accepted, request sent -> answered
+-- For `plan`: which marks are the client's side of an exchange with a real server.
+plan: open connect -> accepted, request sent -> answered
 
 deadline admitted: from connect to accepted within 50ms
 deadline answered: from sent to answered within 100ms

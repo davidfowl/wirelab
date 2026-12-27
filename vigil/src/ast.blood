@@ -91,8 +91,8 @@ pub struct Named { name: str, e: Expr }
 pub struct ChanDecl { name: str, delays: Vec<Expr> }
 pub struct Mutant { name: str, about: str }
 
-// Which marks are the client's side of an HTTP exchange, for `drive`.
-pub struct Drive { open: str, opened: str, request: str, reply: str }
+// Which marks are the client's side of an exchange, for `plan`.
+pub struct Exchange { open: str, opened: str, request: str, reply: str }
 
 pub struct Program {
     path: str,
@@ -104,7 +104,7 @@ pub struct Program {
     vars: Vec<Named>,
     maps: Vec<str>,
     mutants: Vec<Mutant>,
-    drive: Option<Drive>,
+    exchange: Option<Exchange>,
     procs: Vec<Proc>,
     props: Vec<Prop>,
     scenarios: Vec<Scenario>,

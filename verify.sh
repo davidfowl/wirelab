@@ -21,7 +21,8 @@ test -x "$root/.tools/rattle/rattle/build/cargo/release/antt" || {
 src/c/preflight.sh
 (cd vigil && blood test src/vigil_tests.blood && blood build -o bin/vigil)
 vigil/bin/vigil check vigil/models/*.vigil vigil/models/classics/*.vigil > /dev/null
-python tools/netns.py vigil/drive-check.sh
+(cd vigil/drivers/http && blood test src/http_tests.blood && blood build -o bin/vigil-http)
+python tools/netns.py vigil/drivers/http/check.sh
 python -m unittest bench.scale.test_c17
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
 python -m bench.history.report

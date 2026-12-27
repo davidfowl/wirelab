@@ -10,9 +10,6 @@ struct Options {
     defines: Vec<Bind>,
     full: bool,
     seeds: u64,
-    port: u64,
-    path: str,
-    save: str,
     max_states: u64,
     unit: str,
 }
@@ -25,8 +22,8 @@ const USAGE: str = "usage: vigil COMMAND FILE... [options]
   mutants FILE...            which scenario catches which broken build
   judge   FILE TRACES        recorded marks against the same properties (--unit ns|us|ms|s|tick)
   marks   reader-clock FILE  turn recorded reader-clock trials into traces for judge
-  drive   FILE --port P      play a seeded workload against a real HTTP server on 127.0.0.1
-                             and judge what it did (--scenario N, --seed S, --path /, --out TRACE)
+  plan    FILE               the client side of one seeded run, for a driver to carry out
+                             against a real server (--scenario N, --seed S)
 options: --scenario N  --seed S  --seeds N  --broken NAME  -D POLICY=TICKS  --full  --max-states N
 "
 
@@ -35,18 +32,15 @@ fn number(text: str, what: str) -> u64 fails { Bad } {
 }
 
 fn options(args: Vec<str>) -> Options fails { Bad } {
-    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, port: 0, path: "/", save: "", max_states: 400000, unit: "ns" }
+    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, max_states: 400000, unit: "ns" }
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
-        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--port" || a == "--path" || a == "--out" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
+        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
         if takes && i + 1 >= args.len() { fail Bad { msg: "$a needs a value" } }
         if a == "--scenario" { o.scenario = number(args[i + 1], a)? }
         else if a == "--seed" { o.seed = number(args[i + 1], a)? }
         else if a == "--seeds" { o.seeds = number(args[i + 1], a)? }
-        else if a == "--port" { o.port = number(args[i + 1], a)? }
-        else if a == "--path" { o.path = args[i + 1].clone() }
-        else if a == "--out" { o.save = args[i + 1].clone() }
         else if a == "--max-states" { o.max_states = number(args[i + 1], a)? }
         else if a == "--broken" { o.broken.push(args[i + 1].clone()) }
         else if a == "--unit" { o.unit = args[i + 1].clone() }
@@ -306,10 +300,11 @@ fn cmd_judge(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } 
     if o.files.len() != 2 { fail Bad { msg: "judge takes a model and a file of traces" } }
     let prog = load(o.files[0])?
     if prog.scenarios.len() == 0 { fail Bad { msg: "${prog.path} needs a scenario to fix its policies" } }
+    let unit_ns = unit_in_ns(o.unit, prog.tick_us)?
+    if (prog.tick_us * 1000) % unit_ns != 0 { fail Bad { msg: "a tick must be a whole number of trace units" } }
     let m = Model.new(prog, 0, [], o.defines)?
-    m.unit_ns = unit_in_ns(o.unit, prog.tick_us)?
-    if (prog.tick_us * 1000) % m.unit_ns != 0 { fail Bad { msg: "a tick must be a whole number of trace units" } }
-    m.scale = prog.tick_us * 1000 / m.unit_ns
+    m.unit_ns = unit_ns
+    m.scale = prog.tick_us * 1000 / unit_ns
     let src = std.sys.Fs.read_text(o.files[1]) catch { _ => fail Bad { msg: "cannot read ${o.files[1]}" } }
     judge(m, src, mut out)?
 }
@@ -326,10 +321,21 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         let marks: Vec<Mark> = []
         let expected = false
         let expect: Vec<str> = []
+        // `from scenario N seed S`: the run of the model this trace carried out.
+        let scenario: u64 = 0
+        let seed: u64 = 0
+        let planned = false
         for n in t.kids {
             let q = P.of(n)
             let head = q.ident()?
-            if head == "expect" {
+            if head == "from" {
+                q.need("scenario")?
+                scenario = int(cv(m, [], q.expr()?)?)?.to_u64()
+                q.need("seed")?
+                seed = int(cv(m, [], q.expr()?)?)?.to_u64()
+                if scenario == 0 || scenario > prog.scenarios.len() { fail q.bad("${prog.path} has no scenario $scenario") }
+                planned = true
+            } else if head == "expect" {
                 expected = true
                 if !q.eat("holds") {
                     q.need("violates")?
@@ -356,8 +362,13 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
             mk.t = mk.t - first
             if mk.t > now { now = mk.t }
         }
+        // Judge with the policies of the scenario the trace came from.
+        let model = Model.new(prog, if planned { scenario - 1 } else { 0 }, [], [])?
+        let jm = model.clone()
+        jm.unit_ns = m.unit_ns
+        jm.scale = m.scale
         let worst: Vec<i64> = [-1 for pr in prog.props]
-        let bad = check_marks(m, marks, now, true, mut worst)?
+        let bad = check_marks(jm, marks, now, true, mut worst)?
         let names: Vec<str> = []
         for v in bad { if !names.contains(v.name) { names.push(v.name.clone()) } }
         names.sort()
@@ -367,7 +378,24 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         let verdict = if names.len() > 0 { "violates ${std.text.join(names, ", ")}" } else { "every property holds" }
         let recorded = if expected && good && names.len() > 0 { " (as recorded)" } else { "" }
         out.push_str("${if good { "ok  " } else { "FAIL" }} $name: $verdict$recorded\n")
-        for v in bad { out.push_str("       ${v.name}: ${v.text}\n") }
+        if planned {
+            // A whole workload: show the waits, beside the model's for the same seed.
+            let sim = sampled(model, seed, false, false)?
+            for pr in prog.props {
+                if pr.kind != "deadline" { continue }
+                out.push_str("     ${pr.name}, at most ${fmt(model, int(cv(model, [], pr.limit)?)?)}\n")
+                out.push_str("       model: ${spread(model, intervals(model, sim.w.marks, pr)?)}\n")
+                out.push_str("       trace: ${spread(jm, intervals(jm, marks, pr)?)}\n")
+            }
+            for name in names {
+                let count: u64 = 0
+                let first = ""
+                for v in bad { if v.name == name { count = count + 1; if first == "" { first = v.text.clone() } } }
+                out.push_str("   ✗ $name: $count times; first: $first\n")
+            }
+        } else {
+            for v in bad { out.push_str("       ${v.name}: ${v.text}\n") }
+        }
     }
     ok
 }
@@ -399,12 +427,12 @@ fn reader_clock_trial(line: str, n: u64) -> str fails { std.json.Bad } {
     "trace \"trial $n, held: $hold\"\n  expect $expect\n  armed(1) ${reader.field("start")?.as_u64()?}\n  cancelled(1) ${reader.field("callback")?.as_u64()?}\n  seen(1) $seen\n"
 }
 
-fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
     if o.command == "" || o.files.len() == 0 { fail Bad { msg: USAGE } }
     if o.command == "check" { cmd_check(o, mut out)? }
     else if o.command == "run" { cmd_run(o, mut out)? }
     else if o.command == "simulate" { cmd_simulate(o, mut out)? }
-    else if o.command == "drive" { cmd_drive(o, mut out)? }
+    else if o.command == "plan" { cmd_plan(o, mut out)? }
     else if o.command == "explain" { cmd_explain(o, mut out)? }
     else if o.command == "mutants" { cmd_mutants(o, mut out)? }
     else if o.command == "judge" { cmd_judge(o, mut out)? }
@@ -413,7 +441,7 @@ fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs, st
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host } {
         let out = std.bytes.Bytes.new()
         let problem = ""
         let ok = try {

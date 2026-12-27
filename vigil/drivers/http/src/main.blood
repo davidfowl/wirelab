@@ -1,0 +1,245 @@
+// An HTTP/1.1 driver for Vigil plans.
+//
+// Vigil itself knows no protocol. `vigil plan` prints the client side of one
+// seeded run; this program carries it out against 127.0.0.1 with real sockets
+// and prints a trace that `vigil judge` checks with the model's properties.
+//
+//     vigil plan models/workload.vigil --seed 0 > plan.txt
+//     vigil-http plan.txt --port 18180 > trace.txt
+//     vigil judge models/workload.vigil trace.txt --unit ns
+//
+// Everything about HTTP lives in this file: what a request is, and where a
+// reply ends. A driver for another protocol replaces those two things.
+namespace vigil_http
+
+struct Ask { args: str, gap: u64 }                // pause before the request, in ticks
+struct Client { args: str, open_at: u64, asks: Vec<Ask> }
+
+struct Plan {
+    scenario: str,
+    seed: str,
+    tick_ns: u64,
+    open: str,
+    opened: str,
+    request: str,
+    reply: str,
+    clients: Vec<Client>,
+}
+
+struct Bad { msg: str }
+
+fn number(text: str) -> u64 fails { Bad } {
+    std.num.parse_u64(text) catch { _ => fail Bad { msg: "'$text' is not a number" } }
+}
+
+fn read_plan(src: str) -> Plan fails { Bad } {
+    let p = Plan { scenario: "", seed: "", tick_ns: 0, open: "", opened: "", request: "", reply: "", clients: [] }
+    let lines = src.lines()
+    if lines.len() == 0 || lines[0] != "vigil-plan 1" { fail Bad { msg: "this is not a vigil-plan 1 file" } }
+    for line in lines {
+        let w = line.split(" ")
+        if w[0] == "scenario" && w.len() == 6 {
+            p.scenario = w[1].clone()
+            p.seed = w[3].clone()
+            p.tick_ns = number(w[5])?
+        } else if w[0] == "marks" && w.len() == 5 {
+            p.open = w[1].clone()
+            p.opened = w[2].clone()
+            p.request = w[3].clone()
+            p.reply = w[4].clone()
+        } else if (w[0] == "open" || w[0] == "ask") && w.len() >= 3 {
+            // The arguments are everything after the number, copied into the trace as they are.
+            let args: str = line[w[0].len() + w[1].len() + 2..line.len()].clone()
+            if w[0] == "open" {
+                p.clients.push(Client { args, open_at: number(w[1])?, asks: [] })
+            } else {
+                if p.clients.len() == 0 { fail Bad { msg: "an ask line came before any open line" } }
+                p.clients[p.clients.len() - 1].asks.push(Ask { args, gap: number(w[1])? })
+            }
+        }
+    }
+    if p.tick_ns == 0 || p.open == "" { fail Bad { msg: "the plan has no scenario or marks line" } }
+    p
+}
+
+// ── HTTP: what a request is, and where a reply ends ──
+
+fn request(path: str, port: u64) -> std.bytes.Bytes {
+    let tx = std.bytes.Bytes.new()
+    tx.push_str("GET $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n")
+    tx
+}
+
+// Where a complete response ends in `rx`, or 0 while it is still arriving.
+// Understands Content-Length only; -1 for anything else.
+fn response_end(rx: std.bytes.Bytes) -> i64 {
+    let text = rx.view_of()
+    let n = text.len()
+    let head: u64 = 0
+    let i: u64 = 0
+    while i + 3 < n {
+        if text[i] == 13 && text[i + 1] == 10 && text[i + 2] == 13 && text[i + 3] == 10 { head = i + 4; break }
+        i = i + 1
+    }
+    if head == 0 { return 0 }
+    // Find "content-length:" at the start of a line, in any letter case.
+    let want = "content-length:"
+    let length: i64 = -1
+    let at: u64 = 0
+    while at + want.len() < head {
+        if at == 0 || text[at - 1] == 10 {
+            let same = true
+            for k in 0..want.len() {
+                let c = text[at + k]
+                let lower = if c >= 65 && c <= 90 { c + 32 } else { c }
+                if lower != want.byte(k) { same = false }
+            }
+            if same {
+                let j = at + want.len()
+                length = 0
+                while j < head && text[j] == 32 { j = j + 1 }
+                while j < head && text[j] >= 48 && text[j] <= 57 {
+                    length = length * 10 + (text[j] - 48).to_i64()
+                    j = j + 1
+                }
+            }
+        }
+        at = at + 1
+    }
+    if length < 0 { return -1 }
+    let end = head + length.to_u64()
+    if n >= end { end.to_i64() } else { 0 }
+}
+
+fn status_of(rx: std.bytes.Bytes) -> i64 {
+    let text = rx.view_of()
+    if text.len() < 12 { return 0 }
+    (text[9] - 48).to_i64() * 100 + (text[10] - 48).to_i64() * 10 + (text[11] - 48).to_i64()
+}
+
+// ── carrying out the plan ──
+
+struct Mark { name: str, args: str, t: u64 }
+struct Driven { marks: Vec<Mark>, statuses: Vec<i64>, problem: str }
+
+fn drive(p: Plan, port: u64, path: str, mut fds: Vec<std.os.Fd>) -> Driven needs { std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let out = Driven { marks: [], statuses: [], problem: "" }
+    let n = p.clients.len()
+    // 0 not yet open, 1 pausing, 2 waiting for a reply, 3 finished
+    let state: Vec<u8> = [0 for c in p.clients]
+    let socket: Vec<u64> = [0 for c in p.clients]
+    let asked: Vec<u64> = [0 for c in p.clients]
+    let due: Vec<u64> = [0 for c in p.clients]
+    let rx: Vec<std.bytes.Bytes> = [std.bytes.Bytes.new() for c in p.clients]
+    let left = n
+    let start = std.sys.Clock.now()
+    while left > 0 {
+        let moved = false
+        for i in 0..n {
+            let now = std.sys.Clock.now()
+            if state[i] == 0 && now - start >= p.clients[i].open_at * p.tick_ns {
+                out.marks.push(Mark { name: p.open.clone(), args: p.clients[i].args.clone(), t: now - start })
+                fds.push_linear(std.sys.Net.connect(std.sys.SocketAddr.localhost(port.to_u16()), .None)?)
+                socket[i] = fds.len() - 1
+                std.sys.Net.set_nonblocking(fds[socket[i]], true)?
+                let connected = std.sys.Clock.now()
+                out.marks.push(Mark { name: p.opened.clone(), args: p.clients[i].args.clone(), t: connected - start })
+                moved = true
+                if p.clients[i].asks.len() == 0 {
+                    state[i] = 3
+                    left = left - 1
+                    std.sys.Net.shutdown_write(fds[socket[i]]) ?? ()
+                } else {
+                    state[i] = 1
+                    due[i] = now + p.clients[i].asks[0].gap * p.tick_ns
+                }
+            } else if state[i] == 1 && now >= due[i] {
+                let tx = request(path, port)
+                out.marks.push(Mark { name: p.request.clone(), args: p.clients[i].asks[asked[i]].args.clone(), t: now - start })
+                let sent = std.sys.Net.send_from(fds[socket[i]], tx, 0)?
+                if sent != tx.len() { out.problem = "a request did not fit in one write"; return out }
+                state[i] = 2
+                due[i] = now + 5000000000
+                moved = true
+            } else if state[i] == 2 {
+                let got = try std.sys.Net.recv_upto(fds[socket[i]], mut rx[i], 65536)
+                let closed = false
+                match got {
+                    .Ok(count) => { closed = count == 0; moved = true },
+                    .Err(e) => { if !(e.kind is .WouldBlock) { closed = true } },
+                }
+                let end = response_end(rx[i])
+                if end < 0 { out.problem = "a response had no Content-Length; this driver reads only those"; return out }
+                if end > 0 {
+                    let seen = std.sys.Clock.now()
+                    out.marks.push(Mark { name: p.reply.clone(), args: p.clients[i].asks[asked[i]].args.clone(), t: seen - start })
+                    out.statuses.push(status_of(rx[i]))
+                    rx[i].clear()
+                    asked[i] = asked[i] + 1
+                    if asked[i] < p.clients[i].asks.len() {
+                        state[i] = 1
+                        due[i] = seen + p.clients[i].asks[asked[i]].gap * p.tick_ns
+                    } else {
+                        state[i] = 3
+                        left = left - 1
+                        std.sys.Net.shutdown_write(fds[socket[i]]) ?? ()
+                    }
+                } else if closed || now >= due[i] {
+                    // The server closed, or said nothing for five seconds.
+                    out.marks.push(Mark { name: if closed { "closed" } else { "silent" }, args: p.clients[i].asks[asked[i]].args.clone(), t: now - start })
+                    state[i] = 3
+                    left = left - 1
+                }
+            }
+        }
+        if !moved { std.tasks.sleep(std.time.nanos(50000)) ?? () }
+    }
+    out
+}
+
+fn work(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.tasks.Tasks, std.sys.Stdio } fails { Bad } {
+    let file = ""
+    let port: u64 = 0
+    let path = "/"
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == "--port" && i + 1 < args.len() { port = number(args[i + 1])?; i = i + 2 }
+        else if args[i] == "--path" && i + 1 < args.len() { path = args[i + 1].clone(); i = i + 2 }
+        else { file = args[i].clone(); i = i + 1 }
+    }
+    if file == "" || port == 0 { fail Bad { msg: "usage: vigil-http PLAN --port P [--path /]   (the server must be listening on 127.0.0.1)" } }
+    let src = std.sys.Fs.read_text(file) catch { _ => fail Bad { msg: "cannot read $file" } }
+    let p = read_plan(src)?
+    let fds = Vec.new_linear<std.os.Fd>()
+    let outcome = try drive(p, port, path, mut fds)
+    Vec.drain_with(move fds) { move fd => std.sys.Net.close_quiet(move fd) }
+    let real = match move outcome {
+        .Ok(r) => r,
+        .Err(_) => fail Bad { msg: "could not talk to 127.0.0.1:$port; is a server listening there?" },
+    }
+    if real.problem != "" { fail Bad { msg: real.problem.clone() } }
+    // What only this driver knows goes to stderr; the trace is protocol-neutral.
+    let codes: Vec<i64> = []
+    for s in real.statuses { if !codes.contains(s) { codes.push(s) } }
+    codes.sort()
+    for c in codes {
+        let count: u64 = 0
+        for s in real.statuses { if s == c { count = count + 1 } }
+        std.sys.Stdio.eprintln("vigil-http: status $c: $count replies")
+    }
+    let closed: u64 = 0
+    for mk in real.marks { if mk.name == "closed" { closed = closed + 1 } }
+    if closed > 0 { std.sys.Stdio.eprintln("vigil-http: $closed requests met a closed connection") }
+    let trace = std.bytes.Bytes.new()
+    trace.push_str("trace \"http 127.0.0.1:$port$path\"\n  from scenario ${p.scenario} seed ${p.seed}\n")
+    for mk in real.marks { trace.push_str("  ${mk.name}${mk.args} ${mk.t}\n") }
+    trace.to_str() ?? ""
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let trace = try { work(std.os.args())? } catch { Bad { msg } => { std.sys.Stdio.eprintln("vigil-http: $msg"); return 2 } }
+        std.sys.Stdio.write_out(std.bytes.of_str(trace)) catch { std.sys.IoError { .. } => return 1 }
+        0
+    }
+}
