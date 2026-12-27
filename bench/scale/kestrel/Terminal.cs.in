@@ -1,0 +1,22 @@
+// Fixed-workload comparison only. Use the normal Kestrel server and
+// WebApplication, with no route binding, conditional GET or result helper.
+app.Run(async context =>
+{
+    string key = context.Request.Path.Value!;
+    if (context.Request.Method == "PUT")
+    {
+        using var data = new MemoryStream();
+        await context.Request.Body.CopyToAsync(data, context.RequestAborted);
+        context.Response.StatusCode = items.TryAdd(key, data.ToArray()) ? 201 : 409;
+        context.Response.ContentLength = 0;
+        return;
+    }
+    if (context.Request.Method != "GET" || !items.TryGetValue(key, out var bytes))
+    {
+        context.Response.StatusCode = 404;
+        return;
+    }
+    context.Response.ContentLength = bytes.Length;
+    await context.Response.BodyWriter.WriteAsync(bytes, context.RequestAborted);
+});
+await app.RunAsync();
