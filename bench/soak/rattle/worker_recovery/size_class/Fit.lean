@@ -47,4 +47,17 @@ example : step 4194304 129025 129025 8192 = (4194304, 1) ∧
 -- A single byte under the same credit needs only the minimum.
 example : step 4194304 0 0 1 = (8, 0) := by decide
 
+-- Connect refund.patch to Refund.wave for a uniform 4 MiB charge.
+-- The old value returned by fetch_add is the only observed balance.
+def armed (total charge decoded : Nat) : Option Nat :=
+  if charge = 4194304 ∧ decoded = charge then some (total - charge) else none
+
+theorem finalRefund (total decoded prior : Nat) (enough : 4194304 ≤ total) :
+    armed total 4194304 decoded = some prior ↔
+    prior + 4194304 = total ∧ decoded = 4194304 := by
+  unfold armed
+  split <;> simp <;> omega
+
+example : armed 33554432 4194304 1 = none := by decide
+
 end Fit

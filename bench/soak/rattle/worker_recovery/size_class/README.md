@@ -186,3 +186,66 @@ binaries, including checksums and refunds. The held measurements ran
 on loopback on CPUs 2–4. A concurrent #235 compiler experiment on CPU 0
 ended partway through the capture. These processes shared the host.
 Timing may include interference. There is no sustained release run here.
+
+### What changed when the upload connections rotated?
+
+The [eight-worker control](../room/eight/) alternates builds,
+inverts the order on a second visit and includes one-byte chunked
+uploads. It probes before the eighth grant, sends all bodies after
+Continue and issues 20 GETs per wave without the six pauses. Every
+launch covers three periods of three waves. No cleanup or settling
+step was added. [All 20 launches](turnover/) counted 6,480 successful
+responses, no traffic errors, four tiny passes and no +64 MiB miss.
+Capture exited 1. The earlier measurements on the held schedule alone
+would have missed five failing candidate launches.
+
+|Full-size starts|10% growth misses|+36 MiB misses|Median last quiet KiB|Median server µs/reply|Worst GET ms|Median driver CPU / wait ms|
+|---|---:|---:|---:|---:|---:|---:|
+|Ordinary (baseline)|7/8|6/8|46,530|4,908|74.59|514 / 268|
+|Fit (bounded)|4/8|3/8|37,270|4,284|54.76|598 / 316|
+
+All three candidate peak misses were fixed uploads. The excesses
+were **8, 4 and 152 KiB** in launch order. Both rotating chunked
+starts missed growth, from 24,196 to 32,408 KiB and from 23,928
+to 32,396 KiB. The samples do not identify how many mappings were
+alive together. One allocation class does not ensure the same
+resident high-water mark in each period. Driver runnable wait is a
+separate schedstat measurement across the active windows. This test
+does not join individual GETs to the server clock.
+
+```sh
+python tools/netns.py python -B -m "$m.room.measure" "$ordinary" "$out/turnover" --bounded "$fit" --eight
+t=bench/soak/rattle/worker_recovery/size_class
+python -B -m "$m.room.replay" "$t/turnover" --sha256 "$(head -1 "$t/sha256")" --bounded "$(tail -1 "$t/sha256")" --eight --lean
+```
+
+### Follow-up criterion before collecting a third arm
+
+The fit collector by itself still missed on socket turnover.
+Add the [last refund policy](../room/eight/refund/) to the fit build
+using [one more disposable patch](refund.patch). Expect less quiet RSS
+growth after synchronized rounds when the atomic refund that restores
+the full budget belongs to a 4 MiB body. Leave smaller bodies, faults
+before completion and tiny chunked bodies unarmed. Expect no benefit
+while credit remains in use. Recheck the same limits and keep every
+miss. The release is global to the allocator and may cost unrelated
+threads more page faults. Treat that as a deployment risk.
+
+The patch only arms a completed upload whose length and charge
+are both 4 MiB. For that charge the new Lean lemma equates
+`prior == total - charge` with the [atomic refund guard](../room/eight/refund/Refund.lean).
+Assume a validated total at least as large as the charge and the
+existing single refund per grant. The [two-worker model](../room/eight/refund/model/)
+gave 85 states each for full, tiny and disabled. TLC kept the five
+counterexamples for a wrong owner, using a later balance, charging a
+tiny body as full, refund before all grants and overlapping arrivals.
+The [grant ordering model](../room/eight/model/) had 86 distinct
+states at 8 workers and 7 grants, 137 at 9 and 8, and reproduced the
+8 and 8 deadlock. These models do not prove that the patch executes
+a release, nor what it returns.
+
+```sh
+lean -DwarningAsError=true "$d/room/eight/refund/Refund.lean"
+python -B -m "$m.room.eight.model.check"
+python -B -m "$m.room.eight.refund.model.check"
+```

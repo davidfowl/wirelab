@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from . import compare, capacity
+from ..room import replay as room
 from ..room.eight.refund.parked import capture as credit, replay
 
 
@@ -65,6 +66,16 @@ class Fit(TestCase):
         self.assertEqual(sum(r["gets"] for r in rows), 2880)
         self.assertEqual(sum(r["served"] for r in rows), 5184)
         self.assertEqual(sum(r["errors"] for r in rows), 0)
+
+    def test_turnover(self):
+        trials = room.verify(*room.data(compare.HERE / "turnover"), *self.pins.values(), eight=True)
+        self.assertEqual(len(trials), 20)
+        self.assertEqual(sum(t["served"] for t in trials), 6480)
+        for build, growth, peak in (("baseline", 7, 6), ("bounded", 4, 3)):
+            group = [t for t in trials if t["build"] == build]
+            self.assertEqual(sum(t["cold_miss"] for t in group), growth)
+            self.assertEqual(sum(t["over_plan"] for t in group), peak)
+            self.assertEqual(sum(t["over64"] for t in group), 0)
 
     def test_swapped_binaries(self):
         swapped = dict(zip(compare.ARMS, reversed(self.pins.values())))
