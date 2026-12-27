@@ -66,6 +66,8 @@ pub fn {key}(mut b: std.perf.Bencher) -> u64 {{
             setup += "\n        let ordinary = Response {}"
             reply = f"ordinary, .Some({reply})"
         head, close = case == "head", case == "close"
+        # The candidate changes encode_response. Today the content comes on its own.
+        call = f"encode_response(mut tx, mut tail, {reply}" if trial else f"encode_with(mut tx, mut tail, {reply}, {reply}.body.view_of()"
         mode = ".SeparateBody" if case == "large" else ".Buffered"
         # Check the complete encoded buffer, including Date, after each batch.
         suffix = "Connection: close\r\n" if close else ""
@@ -82,7 +84,7 @@ pub fn {key}(mut b: std.perf.Bencher) -> u64 {{
         let tail = std.bytes.Bytes.new()
         let n: u64 = 0
         while b.step() {{
-            let result = encode_response(mut tx, mut tail, {reply},
+            let result = {call},
                 {str(head).lower()}, {str(close).lower()}, false, false, "")
             if !(result is {mode}) || tail.len() != 0 {{ return 0 }}
             n = tx.len().black_box()
