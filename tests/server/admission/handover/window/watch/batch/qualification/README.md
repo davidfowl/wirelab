@@ -62,8 +62,11 @@ the fresh GET alone. These runs shared a CPU quota with other builds.
 Reviewer `root` rebuilt the example independently at `2ef10b17`.
 All three 511-client reuse trials passed. The two full-idle times were
 163.85 and 56.52 ms. With 511 partial heads the waiter got a reply in
-196.44 ms. The eight-slot run also passed. The reviewer noted that
-these tests alone permit 64 closures for one waiter at 512 slots.
+196.44 ms. The eight-slot run passed. The reviewer also replayed eight
+tests and 28 Lean decisions at
+`f23da044`. Using the same independently built example with the
+513-place control again exposed zero retirements. The reviewer noted
+that the default saturation checks alone permit 64 closures for one waiter at 512 slots.
 The [separate departure replay](../departures/) checks actual closures.
 
 ## What would break on integration?
