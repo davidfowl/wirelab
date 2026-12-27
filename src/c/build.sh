@@ -7,9 +7,10 @@ case ${1:-all} in
     *) target=all; out=$1 ;; # Legacy benchmark output path
 esac
 mkdir -p bin
-set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread -O2
+. ./core/release.sh
+set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread $release_cflags
 core/archive.sh bin/libwirelab.a "$@"
-set -- -Icore -Ihandlers "$@"
+set -- -Icore -Ihandlers $release_ldflags "$@"
 if [ "$target" = core ]; then exit 0; fi
 if [ "$target" != fixtures ]; then
     "${CC:-cc}" "$@" app/example.c handlers/echo.c bin/libwirelab.a -o bin/example

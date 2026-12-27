@@ -26,21 +26,24 @@ run_local() {
     fi
 }
 run_local ../../evidence/check-c17.py --sockets
+. ./core/release.sh
 for mode in release address undefined thread; do
     echo "Checking $mode"
     if [ "$mode" = release ]; then
-        set -- -O2
+        set -- $release_cflags
+        ldflags=$release_ldflags
     else
+        ldflags=
         set -- -O1 -g -fno-omit-frame-pointer "-fsanitize=$mode" -fno-sanitize-recover=all
     fi
     set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread "$@"
     core/archive.sh "$work/libwirelab.a" "$@"
     set -- -Icore -Ihandlers "$@"
     "${CC:-cc}" "$@" -c handlers/echo.c -o "$work/echo.o"
-    "${CC:-cc}" "$@" app/example.c "$work/echo.o" "$work/libwirelab.a" -o "$work/example"
+    "${CC:-cc}" "$@" $ldflags app/example.c "$work/echo.o" "$work/libwirelab.a" -o "$work/example"
     for source in fixtures/test_*.c tests/test_*.c; do
         name=${source##*/test_}
-        "${CC:-cc}" "$@" "$source" "$work/echo.o" "$work/libwirelab.a" -o "$work/${name%.c}-test"
+        "${CC:-cc}" "$@" $ldflags "$source" "$work/echo.o" "$work/libwirelab.a" -o "$work/${name%.c}-test"
     done
     "$work/quiet-test"
     "$work/scan-test"
