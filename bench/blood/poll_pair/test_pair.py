@@ -169,3 +169,18 @@ class Pair(TestCase):
         tags(row, "B")[2][6] = 0
         with self.assertRaisesRegex(ValueError, "join report"):
             check(row)
+
+    def test_time_between_drains(self):
+        forward = sample(arm=CANDIDATE+"_all_trace")
+        dispatch = next(e for e in tags(forward, "P") if e[1] == 5)
+        visit = next(e for e in tags(forward, "V") if key(e) == key(dispatch) and e[3] == 2)
+        close = next(e for e in tags(forward, "C") if key(e) == key(dispatch))
+        self.assertGreater(visit[-1]-dispatch[-1], 33*MS)
+        self.assertGreater(close[3]-100*MS-visit[-1], 96*MS)
+        self.assertGreater(close[3], dispatch[5])
+        reverse = sample("backwards", CANDIDATE+"_all_trace")
+        drain = next(e for e in tags(reverse, "D") if e[1] == 3)
+        self.assertGreater(drain[-1]-drain[3], 35*MS)
+        last = tags(reverse, "P")[-1]
+        prior_due = next(e[3] for e in tags(reverse, "D") if e[1] == 6)
+        self.assertLess(last[-1], prior_due)
