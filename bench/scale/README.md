@@ -6,9 +6,10 @@
 four GETs in flight. The [active-client comparison](active/) releases
 100 or 1,000 clients together on warmed sockets. It checked 890,000
 replies. Repeating the same nginx build reversed the throughput
-comparison with C# and Rattle at 1,000 clients. Blood is missing at
-1,000 clients there and in the idle series, because it could not hold
-that many connections when we recorded them.
+comparison with C# and Rattle at 1,000 clients. The original runs
+skipped Blood at that size. The [eight-worker repeat](workers/)
+checked 1,000 active and 10,000 quiet connections. Blood used less
+CPU per GET than four-worker nginx and served fewer GETs per second.
 
 [What does an idle connection cost?](idle/) compares an empty
 listener, a pause on up to 10,000 warmed sockets and the next
@@ -50,8 +51,9 @@ python -m bench.scale.matrix --replay "$job/results"
 ```
 
 A successful replay validates the records. It leaves unsupported
-workloads visible, including Blood at 1,000 connections. See the
-[release criteria](../../docs/READINESS.md#production-exit-criteria)
+workloads visible in the archives. Fresh captures attempt those Blood
+rows. Replay the focused comparison with `python -m bench.scale.workers.report`.
+See the [release criteria](../../docs/READINESS.md#production-exit-criteria)
 for the additional deployment evidence.
 
 ## All servers

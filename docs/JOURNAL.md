@@ -6854,7 +6854,22 @@ replies and full credit after each period. Rattle keeps its current
 collector and [#257](https://github.com/davidfowl/wirelab/issues/257)
 stays open.
 
-## 561 · Did the client miss its turn or plan to come back too late?
+## 561 · Did Blood still need a worker per connection?
+
+Our scale driver was still answering yes before starting the listener.
+The [new run](../bench/scale/workers/) used eight workers. Blood held
+10,000 warmed connections in 5.73 MiB of process memory at the median
+and answered every client after the pause. With 1,000 clients released
+together, Blood used about 23% less CPU per GET than either four-worker
+nginx run and served about 30% fewer GETs per second.
+
+Replay now distinguishes the old unsupported cases from new attempts.
+Lean also showed how to check latency when the slowest client to start
+writing and the slowest exchange belong to different requests. We kept
+24 spare slots, so the [admission misses](https://github.com/davidfowl/wirelab/issues/303)
+remain open alongside the [broader comparison](https://github.com/davidfowl/wirelab/issues/294).
+
+## 562 · Did the client miss its turn or plan to come back too late?
 
 [Two Blood clients](../tests/server/admission/handover/window/watch/batch/qualification/parked/trace/)
 sent at about 950 ms. Both sends succeeded. Neither got a reply.
