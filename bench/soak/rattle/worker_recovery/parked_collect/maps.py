@@ -88,7 +88,29 @@ def check(events, spans):
         previous = at
 
 
-def summary(events, rows, *, charged):
+def first_crossing(plan):
+    # The seventh pair carries exactly 258,049 bytes. Exclude the pipelined
+    # credit query and, for chunks, the final data CRLF and terminating chunk.
+    start = 0
+    for kind, n, wire, _, _ in plan:
+        if n == 258049:
+            ending = (b"" if kind == "fixed" else b"\r\n0\r\n\r\n") + probe.credit.FREE
+            require(wire.endswith(ending), "unexpected payload suffix")
+            return start + len(wire) - len(ending)
+        start += len(wire)
+    raise ValueError("no threshold pair")
+
+
+def direct(spans):
+    # Visit.projection has already established a single contiguous payload
+    # range for any non-buffer-width socket offer. Pending BufReader bytes
+    # must have been drained for a direct read to reach the socket.
+    for width, head, _, cursor, offer, _ in spans:
+        if offer != width and cursor <= head + 258048:
+            require(cursor + offer <= head + 258048, "direct first crossing")
+
+
+def summary(events, crossing, *, charged):
     # The pinned heap maps large blocks in 512 KiB units. Count these
     # spans without assuming that each corresponds to a specific object.
     unit = 1 << 19
@@ -96,8 +118,7 @@ def summary(events, rows, *, charged):
              if op != "munmap" and size % unit == 0]
     require(large, "missing large mapping")
     if charged:
-        through_small = sum(got for _, n, calls in rows if n <= 258048 for _, got in calls)
-        require(large[0][0] > through_small, "large mapping during a small request")
+        require(large[0][0] >= crossing, "large mapping before crossing")
         require(all(op == "mmap" for _, op, _, _ in large), "intermediate remap")
         require(any(size == sizes.LIMIT + unit for _, _, size, _ in large), "no full reservation")
     return large
@@ -111,9 +132,12 @@ def verify(path, *, charged=False):
             digest = digest or row["sha256"]
             require(digest == row["sha256"] and len(digest) == 64 and
                     bytes.fromhex(digest).hex() == digest, "changed build")
-            spans = list(replay.projection(8192, row["reads"], cases(kind)))
+            plan = cases(kind)
+            spans = list(replay.projection(8192, row["reads"], plan))
             check(row["maps"], spans)
-            print(kind, len(spans), summary(row["maps"], row["reads"], charged=charged))
+            if charged:
+                direct(spans)
+            print(kind, len(spans), summary(row["maps"], first_crossing(plan), charged=charged))
             all_spans.extend(spans)
     print(digest, replay.lean(all_spans))
     return digest

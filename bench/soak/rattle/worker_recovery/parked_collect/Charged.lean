@@ -45,6 +45,13 @@ theorem direct (h : History charge n c) (fits : x ≤ c - n)
   have next := History.append h (n := n + y) (by omega) (by omega)
   rwa [fits' y read] at next
 
+-- Thus a non-buffer-width socket offer cannot be the first crossing.
+theorem belowGate (h : History charge n c) (small : n ≤ 258048)
+    (fits : x ≤ c - n) : n + x ≤ 258048 := by
+  have b := bound h
+  unfold bounded at b
+  omega
+
 -- One crossing and no further growth thereafter, even after parking.
 theorem finalCapacity (h : History charge n c) (large : 258048 < n)
     (valid : next ≤ charge) : capacity charge c next = charge := by
