@@ -7,6 +7,7 @@ import sys
 from ...replay import sockets
 from .. import replay as traffic
 from ..run import CAPACITY, CASES, CYCLES, DRAIN, MS, require, rest
+from . import held
 from .run import pairs, schedule
 
 HERE = Path(__file__).parent
@@ -42,7 +43,11 @@ def costs(row, *, short=False):
         require(w["start"] + w["scan"] <= wall(names[3]) <= wall("end") <= w["start"] + w["end"],
                 "reuse outside interval")
         for a, b in zip(names, names[1:]):
-            result[a] += marks[b][0] - marks[a][0]
+            cpu = marks[b][0] - marks[a][0]
+            # Pinned to one CPU. The process and wall samples are not
+            # atomic. Flag discrepancies over one millisecond for review.
+            require(cpu <= wall(b) - wall(a) + MS, "CPU exceeds elapsed interval")
+            result[a] += cpu
     result["other"] = totals[0] - sum(result.values())
     require(result["other"] >= 0 and result["reuse"] > 0, "invalid CPU balance")
     return result
@@ -86,6 +91,31 @@ def lean(events):
                     *(str(x) for pair in events for x in pair)], check=True, capture_output=True)
 
 
+def check_held(rows, builds):
+    for i, (row, name) in enumerate(zip(rows, held.ORDER, strict=True)):
+        traffic.check_build(row, name, builds)
+        require(row["block"] == i // 2 and row["peak_kib"] > 0, "wrong block or missing peak")
+        levels = (n for triple in held.schedule(row["block"]) for n in triple)
+        for s, expected in zip(row["samples"], levels, strict=True):
+            require(s["held"] == expected and s["replies"] == held.ROUNDS * held.ACTIVE, "occupancy workload")
+            require(all(type(s[k]) is int and s[k] > 0 for k in
+                        ("elapsed_ns", "client_ns", "server_ns", "pss_kib")), "missing interval cost")
+
+
+def report_held(rows):
+    for name in ("current", "wide"):
+        group = [r for r in rows if r["policy"] == name]
+        triples = []
+        for row in group:
+            samples = row["samples"]
+            for j in range(0, len(samples), 3):
+                triples.append({s["held"]: s["server_ns"]/s["replies"]/1000 for s in samples[j:j+3]})
+        print(name, "median server µs/GET for held", held.LEVELS,
+              *(round(median(t[n] for t in triples), 2) for n in held.LEVELS),
+              "last slot more expensive in", sum(t[CAPACITY] > t[CAPACITY-1] for t in triples),
+              "of", len(triples))
+
+
 def review(path):
     from .trace import CASES as bursts
     rows = traffic.read(path / "phases.jsonl")
@@ -100,7 +130,9 @@ def review(path):
         events.append(history(r, *point))
     require(len(set(builds.values())) == 3, "diagnostic must be separate")
     lean(events)
-    return rows, short, events
+    control = traffic.read(path / "held.jsonl")
+    check_held(control, builds)
+    return rows, short, events, control
 
 
 def summarize(rows, short):
@@ -126,7 +158,8 @@ def summarize(rows, short):
               *(round(n, 2) for n in (min(baseline), median(baseline), max(baseline))))
 
 
-def report(rows, short, events):
+def report(rows, short, events, control):
+    report_held(control)
     summarize(rows, False)
     summarize(short, True)
     print("successful retire/accept pairs per burst", [n for n, _ in events])

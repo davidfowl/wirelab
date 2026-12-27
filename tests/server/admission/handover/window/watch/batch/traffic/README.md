@@ -8,6 +8,10 @@ per GET in all four comparisons at 512 slots. Keep the current listener
 while we investigate that cost and measure longer runs with independently
 paced senders.
 
+[Separating admission from reuse](phases/) changed the CPU result
+when we shortened the runs. A native trace also checked that the
+watcher refilled each slot before the next retirement in five bursts.
+
 ## Eight new clients at a full listener
 
 Our [first experiment](../) held every original connection open. Here

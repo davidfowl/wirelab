@@ -5892,3 +5892,21 @@ It used more CPU per GET in all four comparisons at this load. Varying
 the idle pause changed which build had the slowest arrival. Keep the
 live watcher unchanged while we measure the CPU cost and check the
 order of events on the server (#303).
+
+## 504 · The same socket counts can hide a different order
+
+We [recorded the slot number](../tests/server/admission/handover/window/watch/batch/traffic/phases/)
+after each retirement and successful admission in five Blood bursts.
+Every one of 110 retirements was followed by an admission into the
+same slot. We then moved a second retirement ahead of the first
+admission. The slot lists, counts and timestamps still matched.
+Lean rejected the order. These traces cover fixed demand. Clients
+leaving voluntarily still need a different argument.
+
+The earlier CPU result also needed a control. Was current cheaper
+because more of its slots were empty by the time clients came back?
+We varied the order of restoration and reuse. We also held the same
+448 active clients and varied only the silent ones. Neither explained
+the difference consistently. Refill cost less CPU per GET in the
+long series and more in the short pairs. Keep the live rule unchanged
+pending a more stable CPU comparison (#303).

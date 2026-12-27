@@ -10,7 +10,8 @@ def first(file):
 
 class PhaseTests(unittest.TestCase):
     def test_archive(self):
-        runs, short, histories = replay.review(replay.HERE)
+        runs, short, histories, control = replay.review(replay.HERE)
+        self.assertEqual(sum(len(r["samples"]) for r in control), 72)
         self.assertEqual((len(runs), len(short)), (8, 24))
         self.assertEqual([n for n, _ in histories], [3, 1, 8, 33, 65])
         for row in runs + short:
@@ -19,10 +20,24 @@ class PhaseTests(unittest.TestCase):
             self.assertEqual(sum(len(w["closed"]) for w in row["waves"]),
                              (192 if row["policy"] == "current" else 20) * (len(row["waves"]) // 5))
 
+    def test_missing_active_client(self):
+        runs = replay.traffic.read(replay.HERE / "held.jsonl")
+        runs[0]["samples"][0]["replies"] -= 1
+        with self.assertRaisesRegex(ValueError, "occupancy workload"):
+            replay.check_held(runs, {})
+
     def test_cpu_reversal(self):
         row = first("phases")
         row["waves"][1]["marks"]["send"][0] = 0
         with self.assertRaisesRegex(ValueError, "phase clocks"):
+            replay.costs(row)
+
+    def test_relabel_reuse_as_restoration(self):
+        row = first("phases")
+        for w in row["waves"]:
+            if w["extra"]:
+                w["marks"]["restore"][0] = w["marks"]["reuse"][0]
+        with self.assertRaisesRegex(ValueError, "CPU exceeds"):
             replay.costs(row)
 
     def test_swapped_order(self):
