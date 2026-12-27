@@ -7492,3 +7492,17 @@ Without the peek and with the limit at 50 µs, [a 64 KiB reply costs 22%
 less CPU](../bench/scale/README.md#c-compiled-ahead-of-time) and small
 replies about 1 µs less. A new altered build drops the bytes behind an
 empty read, and the watch checks catch it (#295).
+
+## 602 · Did doubling the .NET worker minimum help the front client?
+
+Keep the default. With 128 queued GETs, [raising the minimum from two
+to four](../tests/server/shutdown/slot_start/front/native/workers/)
+improved the first reply and last handler across all five clocks in
+two of 24 comparisons. A second agent reversed the order with the
+same binaries. None of 24 improved. Each run served 46,440 GETs.
+
+With Native AOT and a shared reader the first reply from the host
+decision fell from 7.59 to 3.53 ms, then rose from 5.29 to 6.98 ms
+in reverse. Managed allocation rose in 35 of 48 full-queue comparisons
+and fell in none. The timed builds lacked the socket watch change in
+entry 601. The release budget stays open (#234).

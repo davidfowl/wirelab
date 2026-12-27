@@ -2,6 +2,7 @@ from copy import deepcopy
 import json
 import unittest
 
+from ...cold.replay import check_listener
 from .capture import order, verify_pool
 from .replay import checked, CLOCKS, decisions, HERE
 
@@ -40,6 +41,26 @@ class Archive(unittest.TestCase):
     def test_complete(self):
         self.assertEqual(720, len(list(checked(self.rows))))
 
+    def test_both_orders(self):
+        with (HERE / "review.jsonl").open() as stream:
+            review = list(map(json.loads, stream))
+        self.assertEqual(review[0]["hashes"], self.rows[0]["hashes"])
+        with self.assertRaisesRegex(ValueError, "wrong launch order"):
+            next(checked(review))
+        for rows, reverse, expected in ((self.rows, False, (3, 2)), (review, True, (0, 0))):
+            samples = list(checked(rows, reverse))
+            wins = [0, 0]
+            args = []
+            for runtime in ("jit", "aot"):
+                for placement in ("overlap", "separate"):
+                    group = [(p, m) for r, p, m in samples
+                             if r == runtime and p[1] == placement and p[3] == 128]
+                    three, five = decisions(group, args)
+                    wins[0] += three
+                    wins[1] += five
+            self.assertEqual(tuple(wins), expected)
+            self.assertEqual(len(args), 120)
+
     def test_faults(self):
         for field, value in (("workers", 2), ("mode", "default"), ("oldIO", 0), ("jit", False),
                              ("io", -1), ("serverGC", False), ("returnedWorkers", True)):
@@ -68,17 +89,30 @@ class Archive(unittest.TestCase):
         next(checked([row]))
 
     def test_private_controls(self):
-        for name in ("smoke", "omit"):
-            with (HERE / (name + ".jsonl")).open() as stream:
-                schedule = order(smoke=True, omit=name == "omit")
-                for point, row in zip(schedule, map(json.loads, stream), strict=True):
-                    self.assertEqual(list(point), row["point"])
-                    self.assertEqual(row["hashes"], self.rows[0]["hashes"])
-                    self.assertEqual(row["jit"], point[3] == "jit")
-                    self.assertEqual(row["target"]["calls"], point[4])
-                    if name == "omit":
-                        self.assertEqual(row["workers"], 2)
-                        with self.assertRaisesRegex(ValueError, "wrong worker minimum"):
-                            verify_pool(row, "omit")
-                    else:
-                        verify_pool(row, point[0])
+        for prefix in ("", "integration-"):
+            with (HERE / (prefix + "smoke.jsonl")).open() as stream:
+                hashes = json.loads(next(stream))["hashes"]
+            self.assertEqual(hashes == self.rows[0]["hashes"], not prefix)
+            for name in ("smoke", "omit"):
+                with (HERE / (prefix + name + ".jsonl")).open() as stream:
+                    schedule = order(smoke=True, omit=name == "omit")
+                    self.check_controls(hashes, schedule, stream)
+
+    def check_controls(self, hashes, schedule, stream):
+        for point, row in zip(schedule, map(json.loads, stream), strict=True):
+            self.assertEqual(list(point), row["point"])
+            self.assertEqual(row["hashes"], hashes)
+            self.assertIs(row["jit"], point[3] == "jit")
+            self.assertIs(row["serverGC"], True)
+            self.assertEqual(row["runtime"], "11.0.1")
+            target = row["target"]
+            decision = target.pop("decision")
+            self.assertLessEqual(target["armed"], decision)
+            self.assertLessEqual(decision, target["start"])
+            check_listener(target, point[4])
+            if point[0] == "omit":
+                self.assertEqual(row["workers"], 2)
+                with self.assertRaisesRegex(ValueError, "wrong worker minimum"):
+                    verify_pool(row, "omit")
+            else:
+                verify_pool(row, point[0])
