@@ -2,7 +2,7 @@
 from hashlib import sha256
 from pathlib import Path
 
-from ..build import ROOT, candidate, patch, probe
+from ..build import ROOT, candidate, patch, pins, probe
 
 HELPERS = """
 // free counts waiters less queued jobs. One attempt, never spin.
@@ -55,10 +55,17 @@ def dispatch(source):
 def materialize(work, single=False, ordinary=False):
     probe.prepare(work, ROOT)
     path = work / "src/blood/room.blood"
-    guarded = candidate(patch(path.read_text(), wide=True))
-    if sha256(guarded.encode()).hexdigest() != "cc6ee3db1273ca16dc13cdafd2ea88f51c42127ef88059f8eef6665dadc8212e":
+    source = path.read_text()
+    expected = pins(source)
+    if sha256(source.encode()).hexdigest() != expected.source:
+        raise ValueError("different listener")
+    guarded = candidate(patch(source, wide=True))
+    if sha256(guarded.encode()).hexdigest() != expected.guarded:
         raise ValueError("different guarded watcher")
-    path.write_text(guarded if ordinary else dispatch(guarded))
+    direct = dispatch(guarded)
+    if sha256(direct.encode()).hexdigest() != expected.dispatch:
+        raise ValueError("different dispatch watcher")
+    path.write_text(guarded if ordinary else direct)
     if single:
         app = work / probe.HELLO / "main.blood"
         app.write_text(probe.change(app.read_text(), "let options = wire.ServerOptions {}",
