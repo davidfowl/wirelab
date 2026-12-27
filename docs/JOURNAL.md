@@ -6947,3 +6947,19 @@ An independent test at 16 places saw an announced close on a new
 connection. A complete repeat passed that case. We kept the failed
 run and the earlier lost requests. Blood keeps its current listener
 and [#303](https://github.com/davidfowl/wirelab/issues/303) stays open.
+
+## 567 · A shorter wait left more memory behind
+
+[Blood can hand a blocked write back sooner](../tests/server/slow_replies/wait/).
+That sounded useful after the worker delay in entry 563. Neither
+alternative consistently helped the waiting GET. One second after
+the second burst of 6 MiB replies to prompt readers, the ordinary
+server used 56 MiB of process PSS. A 1 ms cap left 110 MiB resident.
+Immediate handback left 116 MiB. We kept the original policy.
+
+One detail mattered in every version. After clearing a writable
+notification, try the send again before leaving the connection.
+TLC showed exactly where a worker that skipped this step could miss
+the only notification. A native Blood test now plays that order
+and rejects the altered build. The [earlier progress misses](https://github.com/davidfowl/wirelab/issues/291)
+still need an explanation.

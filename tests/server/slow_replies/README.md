@@ -219,3 +219,11 @@ The [Blood dispatch experiment](dispatch/) keeps the original 300 ms
 pause and adds a GET immediately after the burst. The original pause
 usually outlasted all 20 copies. Sending sooner exposed two separate
 waits, first for a worker and then for the application's map lock.
+
+### Should the worker wait less before handing a reply back?
+
+[Shortening Blood's write wait](wait/) did little for a new GET.
+With prompt readers, the two alternatives left roughly twice as much
+memory resident after repeated large transfers. The same experiment
+checks the notification order for handing work back and compares the
+native choice of bytes to send with a Lean proof.
