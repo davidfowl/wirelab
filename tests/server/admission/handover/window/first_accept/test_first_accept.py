@@ -1,0 +1,109 @@
+from collections import Counter
+from copy import deepcopy
+import gzip
+import json
+import unittest
+from unittest.mock import patch
+
+from . import replay
+
+
+def rows(name):
+    with gzip.open(replay.HERE / f"{name}.jsonl.gz", "rt") as file:
+        return list(map(json.loads, file))
+
+
+class First(unittest.TestCase):
+    def test_captures(self):
+        builds = {"plain": "8ce80654ab7749edb3fc0b818ad5645bee048e56eb3ff6e81b1df8622e67c344",
+                  "trace": "f7fa08e1f927d1ae3d9967df7475a74edfe85b4f871993227654b4c2db2b3ec0"}
+        outcomes = Counter()
+        for name, misses in (("first", 1), ("repeat", 2)):
+            failed = []
+            for row, point in zip(rows(name), replay.schedule(name == "repeat"), strict=True):
+                self.assertEqual((row["case"], row["slots"], row["name"]), point)
+                self.assertEqual(row["sha256"], builds[row["name"]])
+                total, samples, floor = replay.audit(row)
+                if row["case"] == "split":
+                    self.assertGreaterEqual(floor, 10**9)
+                    self.assertEqual(total[0] >= 10**9, row["slots"] == 8)
+                    if row["slots"] == 8 and samples:
+                        self.assertGreaterEqual(replay.charge(samples[0])[0], 10**9)
+                else:
+                    outcomes.update((end, how) for end, how, *_ in replay.returns(row))
+                if not row["passed"]:
+                    failed.append(row["error"])
+            self.assertEqual(failed, ["a silent close"] * misses)
+        self.assertEqual(outcomes, {("lost", "before wake"): 4, ("lost", "unknown at wake"): 2,
+                                    ("noticed", "before target"): 3, ("noticed", "before wake"): 3})
+
+    def test_cost_repeat(self):
+        for row, point, count in zip(rows("cost"), replay.schedule(cost_only=True), (399, 389), strict=True):
+            self.assertEqual((row["case"], row["slots"], row["name"]), point)
+            total, samples, _ = replay.audit(row)
+            self.assertEqual(len(total), count)
+            self.assertTrue(row["passed"])
+            self.assertLess(max(total), 10**9)
+            self.assertEqual(replay.returns(row), [])
+
+    def test_ambiguous_worker(self):
+        row = rows("first")[1]
+        place = row["trace"]["waiter"]["port"]
+        stamp = next(t for k, _, t, p, *_ in row["events"] if k == "A" and p == place)
+        i = next(i for i, e in enumerate(row["events"]) if e[0] == "W" and e[2] == stamp)
+        missing = deepcopy(row)
+        del missing["events"][i]
+        with self.assertRaisesRegex(ValueError, "missing waiter visit"):
+            replay.audit(missing)
+        row["events"].insert(i, row["events"][i])
+        with self.assertRaisesRegex(ValueError, "ambiguous visit"):
+            replay.audit(row)
+
+    def test_missing_cost_worker(self):
+        row = rows("repeat")[4]
+        del row["events"][next(i for i in range(len(row["events"])-1, -1, -1) if row["events"][i][0] == "W")]
+        with self.assertRaisesRegex(ValueError, "missing first worker"):
+            replay.audit(row)
+
+    def test_early_accept(self):
+        row = rows("first")[1]
+        first = min(c["sends"][-1] for c in row["trace"]["clients"])
+        event = next(e for e in row["events"] if e[0] == "A" and e[3] == row["trace"]["waiter"]["port"])
+        event[-1] = first - 1
+        with self.assertRaisesRegex(ValueError, "reused occupied place"):
+            replay.audit(row)
+
+    def test_causality(self):
+        row = rows("first")[1]
+        visit = next(e for e in row["events"] if e[0] == "W")
+        visit[-1] = visit[2] - 1
+        with self.assertRaisesRegex(ValueError, "unordered clock"):
+            replay.audit(row)
+
+    def test_client_verdict(self):
+        row = rows("repeat")[-1]
+        row["passed"] = True
+        with self.assertRaisesRegex(ValueError, "incorrect verdict"):
+            replay.audit(row)
+
+    def test_decomposition(self):
+        # Write completed before, during and after the accept bracket.
+        cases = [(1, sent, 3, 5, 6, 9) for sent in (2, 3, 4, 5, 7)]
+        replay.compare(cases)
+        # Time through accept includes client work. Charging all of
+        # it to the wait after writing must disagree with the proof.
+        with patch.object(replay, "charge", return_value=(4, 4, 1, 3)):
+            with self.assertRaisesRegex(ValueError, "Lean disagrees"):
+                replay.compare(cases)
+
+    def test_client_sleep_bounds(self):
+        row = rows("first")[-1]
+        for end, how, late, send, write in replay.returns(row):
+            if end == "lost":
+                self.assertEqual(how, "before wake")
+                self.assertGreater(late, 600_000_000)
+                self.assertLess(send, 1_000_000)
+                self.assertGreater(write, 0)
+            else:
+                self.assertIsNone(send)
+                self.assertIsNone(write)
