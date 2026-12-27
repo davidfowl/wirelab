@@ -8192,3 +8192,16 @@ All 4,224 timed probes passed. A separate guard reported 1,077 ms
 starting before 160 slow connections opened. In twelve fresh
 runs the total stayed under 95 ms and the first verified GET
 under 57 ms. The original wait remains unexplained.
+
+## 645 · Does time spent queuing work change the next decision?
+
+The [C# watcher experiment](../bench/csharp/watch_prefix/) stopped
+the cost clock just before the first pool submission. Six of 911
+mixed batches crossed the 50 µs threshold in the one-step comparison.
+In five of those six, serving the prefix had already used more than
+the 200 µs budget.
+
+Both orders disagreed on CPU in every comparison. Later in the same
+process the 64 KiB candidate cost 44% less in one pair and 26% more
+in the other. All 288 warmed probes finished within 500 ms with a
+callback blocked. Keep the original rule and leave #295 open.
