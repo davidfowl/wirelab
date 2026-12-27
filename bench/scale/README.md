@@ -160,6 +160,30 @@ Every server was slower here than in the tables above, so compare within a table
 
 In its first second C# still serves about half as many small replies as nginx: 29,346 against 57,431. Rattle and Blood start at full speed. Compare numbers only within one run. This one has no build from before the changes.
 
+### C# compiled ahead of time
+
+.NET normally compiles a server while it runs, which made C# slow in its first second. With [Native AOT](https://learn.microsoft.com/dotnet/core/deploying/native-aot/) it is compiled before. We ran both builds beside nginx, and Kestrel both ways too, for 7 short rounds and 5 with the long warmup. [All 360 trials](native-aot.csv) passed. Medians:
+
+| First second | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open | MB held, 1,000 open |
+|---|---:|---:|---:|---:|---:|---:|
+| C#, requests per second | 29,230 | 21,339 | 3,770 | 28,643 | 28,126 | 55 |
+| **C# with AOT** | **59,320** | **30,392** | **4,435** | **55,387** | **45,872** | **23** |
+| nginx, 1 process | 59,746 | 32,812 | 3,115 | 50,356 | 43,762 | 3.6 |
+| Kestrel | 20,931 | 8,206 | 1,411 | 19,328 | 18,260 | 116 |
+| Kestrel with AOT | 34,538 | 12,404 | 1,766 | 29,772 | 27,871 | 81 |
+
+| After the long warmup | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open | MB held, 1,000 open |
+|---|---:|---:|---:|---:|---:|---:|
+| C#, requests per second | 54,309 | 29,251 | 4,217 | 50,720 | 47,928 | 75 |
+| **C# with AOT** | **51,193** | **29,975** | **4,024** | **50,201** | **48,397** | **43** |
+| nginx, 1 process | 56,480 | 31,095 | 2,965 | 49,750 | 42,283 | 3.6 |
+
+In the first second a small reply costs 14.6 µs of CPU with AOT, 64.4 without and 13.6 in nginx. With four connections AOT holds 12 MB instead of 45 to 59.
+
+**What it costs.** After a long warmup small replies were 6% slower and their p99 rose from 256 to 301 µs. .NET can tune code while it runs, and AOT cannot. Other cases differed by 5% or less in either direction, about the noise here. Building takes longer and the result runs on one platform.
+
+Compiling only the library and the store ahead (ReadyToRun) changed little in a short trial: 29,559 small replies in the first second against 30,792 without.
+
 ### Blood after it stays with a client
 
 A Blood worker now [stays with its client](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) for up to 5 ms after a large reply, and the store copies a value outside its lock ([#297](https://github.com/davidfowl/wirelab/issues/297)). Medians of 15 rounds in random order on a quiet machine:
@@ -180,8 +204,8 @@ In a shorter run on a busy machine the first change gave about half of the gain 
 - **Slow clients.** These connections rest for some milliseconds and then send whole requests. This benchmark does not show slow ones. They need no worker in Blood and Rattle, unless a handler streams ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit.
 - **Small replies in Blood.** Since slow requests and slow readers stopped holding a worker, a reply up to 64 KiB costs 4% to 8% more CPU, about half a microsecond on a small one. Throughput fell by 4% or less, and 1 MiB replies did not change. Rattle did not change beyond the noise. [Ten rounds](slow-clients.csv) beside the build before, which ran twice in each round (`again`). Those two copies differed by up to 3%. The tables above are older than that change.
 - **CPU for 64 KiB replies in Blood.** Several workers now send at once. That serves 35% more requests and costs 14% more CPU for each.
-- **C# in its first second.** Small replies cost about three times the CPU of nginx with four workers until .NET has compiled the server. After that they cost less.
-- **C# memory.** With 1,000 open it holds 85 MB, less than Kestrel and more than twice Go ([#296](https://github.com/davidfowl/wirelab/issues/296)).
+- **C# in its first second, without AOT.** Small replies cost over four times nginx's CPU until .NET has compiled the server. [With AOT](#c-compiled-ahead-of-time) they start level with nginx.
+- **C# memory.** With 1,000 open it held 85 MB in the run of all servers, less than Kestrel and more than twice Go. With AOT it holds 23 to 43, still far more than nginx ([#296](https://github.com/davidfowl/wirelab/issues/296)).
 
 ## What this does not show
 
@@ -195,4 +219,4 @@ In a shorter run on a busy machine the first change gave about half of the gain 
 
 Memory is what the process holds after the last request, with shared pages counted once. 1 MB is 1,024 KiB.
 
-[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 200000` for a server that has run for a while, or `--server Rattle` to measure only some
+[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 200000` for a server that has run for a while, or `--server Rattle` to measure only some, or `--aot` to add the .NET servers with Native AOT

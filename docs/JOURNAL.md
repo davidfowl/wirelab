@@ -7262,3 +7262,134 @@ of a whole GET. Each original client received both replies. The waiter
 took 160.457 and 198.522 ms from the respective fresh idle marks.
 These controlled schedules leave the earlier loaded misses open.
 Only the test changed (#335).
+
+## 586 · Would smaller pages fix worker recovery?
+
+We [disabled transparent huge pages](../bench/soak/rattle/worker_recovery/process_pages/)
+only in the native Rattle listener. The guarded shared-stage
+experiment stayed below its peak plan. It still missed cold growth
+in **four of eight starts**, by 8 to 50 KiB. One set of paused uploads
+settled at 2,340, 2,592 and 2,488 KiB. Checking only the last reading
+would have missed the failure.
+
+In the reverse mixed run the listener gained 452 KiB with no new
+readers. Mappings with huge-page advice gained 468 KiB without
+reporting a single anonymous huge page. All 153,301 counted replies
+passed. The client polls left time for a 500 ms timeout in fixed-count
+periods, but the measurements cannot say which workers timed out.
+Keep the timer, listener and deployment settings unchanged. The
+[recovery issue](https://github.com/davidfowl/wirelab/issues/257) remains open.
+
+## 587 · Did the Blood client return before the server made room?
+
+[A native clock on each side of the last poll](../tests/server/admission/handover/window/first_accept/retire/)
+separates two lost GETs. In one the listener retired the connection
+before the intended return. In the other it retired it after that
+target while the client was still waiting to send. Both local
+writes succeeded.
+
+Giving a returning client 400 ms after another reply freed a place
+saved the 850 ms return in both orders. The disposable watcher passed
+26 existing controls. It still took 1,400 ms for the slowest of
+eight arrivals, and at 512 places it closed 64 connections for one
+arrival. Keep the six burst failures, the invalid client schedule
+and the existing server. [Blood admission](https://github.com/davidfowl/wirelab/issues/303)
+remains open.
+
+## 588 · Does keeping one header make the store faster?
+
+The C# comparison store only needs one initial field. Giving it that
+field [preserved the tested replies](../bench/scale/store_projection/).
+Giving it the wrong field still passed every ordinary GET. Following a
+conditional GET or HEAD with another request exposed six wrong statuses.
+
+With 50 fields, median server CPU fell from 150 to 111 µs per GET.
+Two launches of the unchanged store in a single round differed by
+93 µs. Only one of five rounds separated the two designs. The 64 KiB
+nginx comparison with the full store cleared the CPU threshold in
+all five rounds. Keep the store unchanged and the broader
+[scale comparison](https://github.com/davidfowl/wirelab/issues/294) open.
+
+## 589 · What does waiting for the next request cost?
+
+About 200 bytes per GET on the C# server, in two saved calls. One of
+them belonged to the method that reads a line, which had nothing to do
+yet. The session now waits itself. A GET allocates 96 bytes less, and
+[a Native AOT server with 1,000 connections](../bench/csharp/continuations)
+holds 34 MiB instead of 38. CPU did not rise (#296).
+
+The step was already known. An earlier experiment had measured it as
+half of a larger change and left both out, because the proofs did not
+accept the new layout. This half needed changes to two extractors and
+one Lean file. The other half stays an experiment.
+
+## 590 · Did the slower requests even run the changed code?
+
+A Blood worker counted 527,872 backward comparisons as one field grew
+a letter at a time. [Saving a position](../tests/server/partial_heads/cursor/)
+cut that to four. Skipping the search when the entire prefix fits in
+one line cut it to zero. Lean checked both length decisions. The latter
+also kept the original slot size.
+
+That version used less CPU for fragmented requests. With the server
+and client on separate CPUs, ordinary GET throughput fell 10.1% and
+6.5% in two batches. Separate diagnostics counted 240,000 whole GETs
+and zero visits to the changed branch. Splitting the first byte
+activated the counter. The timings alone cannot tell us why throughput
+fell. We kept the original listener and added the boundary tests (#291).
+
+## 591 · Why was C# slow in its first second?
+
+.NET was still compiling the server. With
+[Native AOT](../bench/scale/README.md#c-compiled-ahead-of-time) the
+first second goes from 29,230 small replies to 59,320, level with
+nginx, and a small server holds 12 MB instead of 45. Kestrel gains from
+AOT too, up to 34,538. Once warm, AOT is about 6% slower on small replies.
+
+The library needed no change to its code. The conformance kit, the CVE
+tests and the socket tests [run unchanged](../tests/library/native.py)
+on the compiled programs. One check failed at first because it counts
+buffers through event tracing, which AOT leaves out by default (#295).
+
+## 592 · Can Blood keep returning clients and make room for new ones?
+
+[Combining the recent-handover wait with one refill per vacancy](../tests/server/admission/handover/window/first_accept/retire/refill/)
+kept 252 additional original connections across four bursts at 512
+places. Eight arrivals at eight places took at most 852 ms in both
+orders, down from more than 1,200 ms. The diagnostic watcher retired
+all 74 clients in measured idle order.
+
+One reverse return started with its waiter 239 ms late. The retry
+met the intended schedule. Keep that invalid setup and all six earlier
+policy failures. The disposable watcher passed 26 existing controls.
+[Qualification](https://github.com/davidfowl/wirelab/issues/303)
+and the shipping decision remain open.
+
+## 593 · When does the first client start waiting?
+
+The client already had a GET in the queue when the host decided to
+[start the C# listener](../tests/server/shutdown/slot_start/front/caller/).
+In the independent run with 128 clients and a separate reader,
+scheduling the call on the thread pool looked faster from inside the
+call. The median front reply dropped from 2.36 to 1.06 ms. From the
+host decision, it rose from 2.36 to 4.03 ms.
+
+None of the 24 full-queue comparisons improved both the front reply
+and the last handler. Keep the direct call. The scheduled caller
+preserved the backlog in the tested launch failures. The held-worker
+control caught all 18 skipped joins. The [startup budget](https://github.com/davidfowl/wirelab/issues/234)
+remains open.
+
+## 594 · Did saving a continuation shrink the heap?
+
+[Two pairs of .NET 11 GC graphs](../bench/deployment/heap/sustained/parked/live/)
+gave different answers. Both versions already used runtime async.
+Moving the wait into the session removed 1,000 continuations of 96
+bytes with 1,000 open peers in each pair. In one pair 12 more array
+objects outweighed that saving. Total live bytes fell by 88,454 in one
+pair and rose by 25,008 in the other.
+
+In a separate run the shared pool held all 11 of the 8 KiB arrays.
+After disconnect the server had zero Wire objects, yet the heap still
+contained 1,003 socket objects. Checking their disposal flags left one
+active socket, the listener. The process memory target in #296 stays open.

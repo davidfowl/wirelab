@@ -24,6 +24,7 @@ python -m bench.history.report
 python -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast
 python -m unittest bench.csharp.runtime_async.test_report
 python -B -m unittest bench.deployment.smallest.test_smallest
+python -B -m unittest bench.csharp.continuations.test_continuations
 python -m bench.csharp.runtime_async.report
 python -m bench.csharp.runtime_async.report bench/csharp/runtime_async/repeat.jsonl
 python -B -m unittest bench.blood.profile.test_clocks bench.blood.profile.test_stacks bench.blood.profile.test_check
@@ -426,6 +427,11 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.response_injection
   python -u -m tests.library.targets
   python -u -m tests.library.early_refusal
+  # The C# server again, compiled ahead of time.
+  python -u -m tests.library.native bash -e -c '
+    python conformance/suite.py conformance/project.json --servers-only ".NET 11"
+    for name in cve_public rfc9112 framing_edges deadlines idle_slots; do python -u -m tests.library.$name csharp; done
+    for mode in watch waiting-client request-body response-edges listener-stop; do dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll $mode; done'
   python -u -m tests.library.upgrade_required
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py
