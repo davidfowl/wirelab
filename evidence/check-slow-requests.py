@@ -35,13 +35,13 @@ BODIES = {
     "read the last chunk twice": (
         "            if !self.ending {", "            if self.left == 0 {", bodies.splits),
     "lose the content so far": (
-        "slot.keep_upload(room::Upload { head: whole, body,", "slot.keep_upload(room::Upload { head: whole, body: Vec::new(),", bodies.half),
+        "room::Stage::Body(body, cursor.pause", "room::Stage::Body(Vec::new(), cursor.pause", bodies.half),
     "count a direct read twice": (
         "        let n = taken?;\n", "        let n = taken?;\n        self.left = self.left.saturating_sub(n);\n", bodies.large),
     "take capacity again": (
         "        if held { return Some(Reservation::resume(available, bytes)); }\n", "", bodies.budget),
     "return capacity early": (
-        "                        reservation.keep();\n", "", bodies.budget),
+        "    reservation.keep();\n", "", bodies.budget),
     "ask for the body again": (
         "if upload.is_none() && h.expect", "if h.expect", bodies.expected),
 }
