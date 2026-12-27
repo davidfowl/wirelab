@@ -196,3 +196,30 @@ In a shorter run on a busy machine the first change gave about half of the gain 
 Memory is what the process holds after the last request, with shared pages counted once. 1 MB is 1,024 KiB.
 
 [Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 200000` for a server that has run for a while, or `--server Rattle` to measure only some
+
+## Measure the C17 port
+
+[Issue 333](https://github.com/davidfowl/wirelab/issues/333) adds C17 as
+an opt-in target of the four-sender runner. Prepare the other stores and
+the pinned nginx and Go binaries as in [the build steps](active/#reproduce).
+From the root, with env.sh loaded, run
+
+```sh
+src/c/build.sh
+python tools/netns.py python -m bench.scale.run \
+  --go-origin "$job/go-origin" --nginx "$job/nginx-build/objs/nginx" \
+  --c17 src/c/bin/listener --server C17 --server nginx --server 'nginx x4' \
+  --server 'C#' --server Blood --server Rattle > "$job/c17.csv"
+```
+
+The C fixture stores the initial PUT in memory and keeps those bytes
+immutable while serving concurrent GETs. The listener uses eight workers
+and the larger of 512 slots or the requested connections plus 24. As with
+the other engines, the load generator verifies each complete response.
+On kernels without the per-task children file the runner uses PPid from
+each process status file and still requires the expected process count.
+
+A single three-byte smoke run completed with C17, C#, Blood and pinned
+nginx on the development host. Other builds shared the four-CPU quota.
+That run verified the runner and byte checks only. Comparative measurements
+including native Rattle are pending. Keep these trials separate from #332.
