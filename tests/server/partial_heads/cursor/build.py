@@ -9,10 +9,7 @@ from ...slow_replies.dispatch.build import ROOT, edit
 from .timing import COMPACT, PINS, SHORT, parse, digest
 
 
-def instrument(wire, variant, pins=PINS):
-    old = variant == "copy" or pins == SHORT
-    if variant == "forget":
-        edit(wire / "shutdown.blood", ("line_start: guest.line_start,", "line_start: 0,"))
+def enable_output(wire):
     for name in ("listener.blood", "shutdown.blood"):
         path = wire / name
         for line in path.read_text().splitlines():
@@ -20,6 +17,13 @@ def instrument(wire, variant, pins=PINS):
                                 "priv fn room_workers<", "priv fn serve_forever<", "priv fn abandon<",
                                 "priv fn end_upload<", "priv fn visit_guest<")):
                 edit(path, (line, line.replace("needs { ", "needs { std.sys.Stdio, ")))
+
+
+def instrument(wire, variant, pins=PINS):
+    old = variant == "copy" or pins == SHORT
+    if variant == "forget":
+        edit(wire / "shutdown.blood", ("line_start: guest.line_start,", "line_start: 0,"))
+    enable_output(wire)
     edit(wire / "room.blood", ("priv linear struct Visit {", """priv linear struct Visit {
     prefix: u64 = 0,
     prior_start: u64 = 0,

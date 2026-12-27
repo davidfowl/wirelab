@@ -94,9 +94,17 @@ Replay can check counts and offsets. The live driver checks wire bytes.
 per reply for fragmented heads in both batches and placements.
 Ordinary GET throughput fell on separate CPUs in both short-prefix
 batches. A complete head normally takes the earlier `whole_head` exit.
-These measurements cannot explain the difference. A useful next
-check is to count visits to each branch in a separate prompt build
-and repeat with the same binaries on an otherwise quiet host.
+A [separate count](short/counts.jsonl) on the original and short-prefix
+builds confirmed **zero visits to the changed branch in 240,000 GETs**
+including warmup. Splitting a GET after the G and waiting for the first
+worker return produced one partial and one whole decision every time.
+
+We had to wait for the second event too. The initial split control failed
+when we stopped the server immediately after reading the response.
+The [counter](prompt.py) now waits for the worker to log its return.
+These instrumented runs change the binary and scheduling. They cannot
+explain the throughput difference. Repeat the plain runs on a quiet
+host before considering a change.
 
 Each cell below shows the first batch and its repeat. In each of eight
 rounds we compared the mean of two launches of a candidate with the
@@ -184,6 +192,8 @@ the first placement. The other pins the client to 0 and the server to 1.
 ```sh
 out=$(mktemp -d)
 python -B -m tests.server.partial_heads.client "$out/load"
+python -B -m "$m.prompt" "$out" --build
+python tools/netns.py python -B -m "$m.prompt" "$out" > "$out/counts.jsonl"
 for design in wide compact short; do
     run="$out/$design"
     mkdir -p "$run/repeat"

@@ -114,6 +114,20 @@ class Timing(unittest.TestCase):
                         self.assertEqual(a["binary"], control["binary"])
                 self.assertLess(first[placement][-1]["finish"], rows[0]["begin"])
 
+    def test_prompt_branch_counts(self):
+        rows = timing.read(Path(__file__).parent / "short/counts.jsonl")
+        matrix = [(pin, place) for pin in timing.SHORT.values() for place in timing.PLACEMENT]
+        self.assertEqual([(r["pin"], r["placement"]) for r in rows], matrix)
+        loader = next(r["load"] for r in self.data["shared"] if r["case"] == "prompt")
+        builds = {}
+        for r in rows:
+            self.assertEqual(r["load"], loader)
+            self.assertEqual(builds.setdefault(r["pin"], r["binary"]), r["binary"])
+            self.assertEqual(r["split"], [1, 1])
+            self.assertEqual(r["requests"], timing.WARM + timing.COUNT)
+            self.assertEqual((r["whole"], r["partial"]), (r["requests"], 0))
+        self.assertEqual(len(set(builds.values())), 2)
+
     def test_strict_deadline(self):
         self.data["shared"][0]["periods"][0][1] = timing.TARGET
         with self.assertRaisesRegex(ValueError, "probe"):
