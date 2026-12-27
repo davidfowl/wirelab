@@ -7641,3 +7641,19 @@ At 64 KiB paired median server CPU fell 14% on a busy host. Comparing
 the two independent medians gave the opposite answer. In zero of six
 rounds did both candidates beat both controls. Keep the portable API
 and Linux writer unchanged (#296, #295).
+
+## 613 · Can fewer initial readers prevent Rattle's later growth?
+
+[Let pending returns through an idle worker gate](../bench/soak/rattle/worker_recovery/active_return/).
+All 64 blocked handlers could still enter. In a separate four-worker
+trace, each worker reached its 500 ms expiry before a second wave.
+The gate passed every cold start in one order. Reversing the builds
+kept fixed upload RSS 408 KiB below the comparison at the last
+reading but still missed the growth limit by 48 KiB.
+
+In the reverse mixed pair the gated process added **no** readers.
+All 53 returned, yet quiet RSS grew 824 KiB. Anonymous huge pages
+rose 2,048 KiB while unnamed mappings with huge pages disabled fell
+1,224 KiB. The gate missed two of eight starts, the control four.
+Tiny uploads cost more server CPU in both orders. Keep the server
+unchanged (#257).
