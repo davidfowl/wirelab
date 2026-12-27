@@ -165,6 +165,23 @@ fn block(names: Names, mut proc: Proc, nodes: Vec<Node>, mut loops: Vec<u64>) ->
             proc.waits.push(Wait { name: "sleep", line: n.line, owner: "self", has_holds: false, holds: [], arms: [move arm], forever: .None, sleep: true })
             proc.code.push(Ins.Wait(proc.waits.len() - 1))
             place(mut proc, after)
+        } else if head == "work" {
+            // CPU time: wait for a core, keep it for the duration, give it back.
+            let d = p.expr()?
+            p.end()?
+            let core = find(names.pools, "core")
+            if core < 0 { fail p.bad("`work` needs `pool core = N`: the number of CPU cores") }
+            let got = new_label(mut proc)
+            let take = Arm { kind: .Take, e: Expr.Lit(Val.Int(1)), since: .None, chan: "", at: .None, pat: [], single: true, guard: .None, pool: core.to_u64(), target: got }
+            proc.waits.push(Wait { name: "run queue", line: n.line, owner: "scheduler", has_holds: false, holds: [], arms: [move take], forever: .Some("a thread waits its turn for a core"), sleep: true })
+            proc.code.push(Ins.Wait(proc.waits.len() - 1))
+            place(mut proc, got)
+            let after = new_label(mut proc)
+            let spend = Arm { kind: .Timer, e: move d, since: .None, chan: "", at: .None, pat: [], single: true, guard: .None, pool: 0, target: after }
+            proc.waits.push(Wait { name: "work", line: n.line, owner: "self", has_holds: false, holds: [], arms: [move spend], forever: .None, sleep: true })
+            proc.code.push(Ins.Wait(proc.waits.len() - 1))
+            place(mut proc, after)
+            proc.code.push(Ins.Give { pool: core.to_u64(), n: Expr.Lit(Val.Int(1)), line: n.line })
         } else if head == "wait" {
             wait(names, mut proc, n, mut p, mut loops)?
         } else if p.eat("=") {
@@ -256,8 +273,16 @@ fn wait(names: Names, mut proc: Proc, n: Node, mut p: P, mut loops: Vec<u64>) ->
                 } else if what == "when" {
                     arm.kind = .When
                     arm.e = q.expr()?
+                } else if what == "send" {
+                    // Room in a bounded chan: the peer has read enough for this to fit.
+                    arm.kind = .Send
+                    arm.chan = q.ident()?
+                    let _ = index_in(names.chans, arm.chan, "chan", c.line)?
+                    arm.at = chan_key(mut q)?
+                    q.need("<-")?
+                    arm.e = q.expr()?
                 } else {
-                    fail q.bad("an event is `recv CHAN as NAME`, `take POOL` or `when EXPR`")
+                    fail q.bad("an event is `recv CHAN as NAME`, `send CHAN <- VALUE`, `take POOL` or `when EXPR`")
                 }
             }
             q.end()?
@@ -345,15 +370,17 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
         } else if head == "chan" {
             let name = p.ident()?
             if p.eat("[") { p.need("]")? }
+            let cap: Option<Expr> = if p.eat("cap") { .Some(p.unary()?) } else { .None }
             let delays: Vec<Expr> = if p.eat("delay") { p.durations()? } else { [Expr.Lit(Val.Int(0))] }
             p.end()?
             let at = find(names.chans, name)
             if at < 0 {
                 names.chans.push(name.clone())
                 chan_from.push(n.file.clone())
-                prog.chans.push(ChanDecl { name, delays: move delays })
+                prog.chans.push(ChanDecl { name, delays: move delays, cap: move cap })
             } else if chan_from[at.to_u64()] != n.file && n.file == "" {
                 prog.chans[at.to_u64()].delays = move delays
+                if cap is .Some(_) { prog.chans[at.to_u64()].cap = move cap }
                 chan_from[at.to_u64()] = ""
             } else {
                 fail p.bad("chan $name is already declared")
@@ -489,6 +516,23 @@ fn lint(prog: Program) -> () fails { Bad } {
             }
         }
     }
+    let receivers: Vec<str> = []
+    for proc in prog.procs {
+        for w in proc.waits {
+            for arm in w.arms {
+                if arm.kind == ArmKind.Send { senders.push(find([c.name.clone() for c in prog.chans], arm.chan).to_u64()) }
+                if arm.kind == ArmKind.Recv { receivers.push(arm.chan.clone()) }
+                if arm.kind == ArmKind.Take && w.sleep { givers.push(arm.pool) }
+            }
+        }
+        for ins in proc.code {
+            if ins is .Send { chan, .. } {
+                if prog.chans[chan].cap is .Some(_) {
+                    errors.push("${proc.name} sends on ${prog.chans[chan].name}, which has a cap, outside a wait: a send that can block must be an `on send` with its five answers")
+                }
+            }
+        }
+    }
     for proc in prog.procs {
         for w in proc.waits {
             if w.sleep { continue }
@@ -509,6 +553,8 @@ fn lint(prog: Program) -> () fails { Bad } {
                     if chan >= 0 && !senders.contains(chan.to_u64()) {
                         errors.push("$here waits on ${a.chan}, and nothing ever sends there")
                     }
+                } else if a.kind == ArmKind.Send && !receivers.contains(a.chan) {
+                    errors.push("$here waits for room on ${a.chan}, and nothing ever receives there")
                 } else if a.kind == ArmKind.Take && !givers.contains(a.pool) {
                     errors.push("$here waits to take ${prog.pools[a.pool].name}, and nothing ever gives it back")
                 }

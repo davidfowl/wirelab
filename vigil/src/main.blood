@@ -263,6 +263,8 @@ fn cmd_explain(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs 
                         events.push("a message on ${arm.chan}$at$guard")
                     } else if arm.kind == ArmKind.Take {
                         events.push("a free ${prog.pools[arm.pool].name}")
+                    } else if arm.kind == ArmKind.Send {
+                        events.push("room on ${arm.chan}")
                     } else if arm.kind == ArmKind.When {
                         events.push(unparse(arm.e))
                     } else {

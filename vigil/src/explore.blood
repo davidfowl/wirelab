@@ -186,6 +186,8 @@ fn five(m: Model, w: World, pid: u64) -> str fails { Bad } {
             events.push("take ${m.prog.pools[arm.pool].name} (${w.free[arm.pool]} free)")
         } else if arm.kind == ArmKind.When {
             events.push("when ${unparse(arm.e)}")
+        } else if arm.kind == ArmKind.Send {
+            events.push("room on ${arm.chan}")
         }
     }
     let by = if p.due >= 0 { "by ${fmt(m, p.due)}" } else { "never (\"${wt.forever ?? ""}\")" }
@@ -206,6 +208,13 @@ fn wait_cycle(m: Model, w: World) -> Vec<u64> {
                 for ins in m.prog.procs[k].code {
                     match ins {
                         .Send { chan, .. } => { if arm.kind == ArmKind.Recv && m.prog.chans[chan].name == arm.chan { can = true } },
+                        .Wait(at) => {
+                            for other in m.prog.procs[k].waits[at].arms {
+                                // A reader makes room; a bounded writer is a sender too.
+                                if arm.kind == ArmKind.Send && other.kind == ArmKind.Recv && other.chan == arm.chan { can = true }
+                                if arm.kind == ArmKind.Recv && other.kind == ArmKind.Send && other.chan == arm.chan { can = true }
+                            }
+                        },
                         .Give { pool, .. } => { if arm.kind == ArmKind.Take && pool == arm.pool { can = true } },
                         _ => {},
                     }

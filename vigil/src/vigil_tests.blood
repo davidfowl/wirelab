@@ -30,7 +30,7 @@ chan c[]
 test "every scenario of every model meets its expectation" {
     provide { std.sys.Host } {
         let files: Vec<str> = [
-            "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/http.vigil", "models/ninth.vigil",
+            "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/http.vigil", "models/ninth.vigil", "models/os.vigil",
             "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil", "models/workload.vigil",
             "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/diehard.vigil",
             "models/classics/fischer.vigil", "models/classics/peterson.vigil", "models/classics/queue.vigil",
@@ -40,7 +40,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 47
+        assert text.split("\nok  ").len() == 51
     }
 }
 
@@ -238,8 +238,8 @@ test "die hard is solved in six moves" {
 
 // ── the sampler ──
 
-const SMALL: [str; 14] = [
-    "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/http.vigil", "models/ninth.vigil",
+const SMALL: [str; 15] = [
+    "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/http.vigil", "models/ninth.vigil", "models/os.vigil",
     "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
     "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/fischer.vigil",
     "models/classics/peterson.vigil", "models/classics/queue.vigil",
@@ -262,7 +262,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
                 }
             }
         }
-        assert runs == 42 * 40
+        assert runs == 46 * 40
     }
 }
 
@@ -454,4 +454,27 @@ test "a reply can instead end at a delimiter, for a protocol of lines" {
     assert w.write == "PING\n"
     assert reply_end(bytes_of("PON"), w) == 0
     assert reply_end(bytes_of("PONG\nPONG\n"), w) == 5
+}
+
+// ── operating system concepts ──
+
+test "a writer blocks when a bounded chan is full and resumes when the reader makes room" {
+    let src = "chan c[] cap 2\nproc Writer\n  for n in 1..4\n    wait room\n      owner me\n      holds nothing\n      on send c[1] <- n\n      within 1s\n        mark gave_up\n  mark wrote_all\nproc Reader\n  for n in 1..4\n    sleep 10ms\n    wait part\n      owner me\n      holds nothing\n      on recv c[1] as got\n        assert got == n \"in order\"\n      within 1s\n  mark read_all\ndeadline writer: from wrote_all to read_all within 20ms\nalways bounded: pending(c[1]) <= 2\nfinally done: count(wrote_all) == 1 and count(read_all) == 1 and count(gave_up) == 0\nscenario \"s\"\n  spawn Writer\n  spawn Reader\n"
+    let prog = parse("test", src)?
+    let r = explore(Model.new(prog, 0, [], [])?, 400000)?
+    assert r.names().len() == 0
+    // The writer finished at 20 ms, when the second read made room for the fourth part.
+    assert r.worst[0] == 20
+    assert refusal("chan c[] cap 1\nproc A\n  send c[1] <- 1\nproc B\n  wait x\n    owner me\n    holds nothing\n    on recv c[1] as v\n    forever \"t\"\n").contains("a send that can block must be an `on send`")
+}
+
+test "work takes a core for its duration, so threads queue when cores are fewer" {
+    let src = "pool core = cores\npolicy cores = 1\nproc T(id)\n  mark start(id)\n  work 4ms\n  mark end(id)\ndeadline all: from start to end within 12ms\nfinally back: free(core) == cap(core)\nscenario \"one core\"\n  spawn T(1)\n  spawn T(2)\n  spawn T(3)\nscenario \"three cores\"\n  let cores = 3\n  spawn T(1)\n  spawn T(2)\n  spawn T(3)\n"
+    let prog = parse("test", src)?
+    let one = explore(Model.new(prog, 0, [], [])?, 400000)?
+    let three = explore(Model.new(prog, 1, [], [])?, 400000)?
+    assert one.names().len() == 0 && three.names().len() == 0
+    assert one.worst[0] == 12
+    assert three.worst[0] == 4
+    assert refusal("proc A\n  work 1ms\n").contains("`work` needs `pool core = N`")
 }

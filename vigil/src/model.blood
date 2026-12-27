@@ -51,6 +51,7 @@ pub struct Model {
     fifo: Vec<bool>,
     lag: Vec<Vec<i64>>,
     delay: Vec<Vec<i64>>,
+    room: Vec<i64>,   // per chan: how many messages fit; -1 for no bound
     horizon: i64,
     expect: Vec<str>,
     spawns: Vec<Spawn>,
@@ -307,7 +308,7 @@ pub fn Model.new(prog: Program, sc: u64, extra: Vec<str>, overrides: Vec<Bind>) 
     let scenario = prog.scenarios[sc]
     let m = Model {
         prog: prog.clone(), name: scenario.name.clone(), broken: scenario.broken.clone(), consts: [], cap: [], fifo: [],
-        lag: [], delay: [], horizon: 10000000 / prog.tick_us, expect: [], spawns: [], sample: 0, scale: 1, unit_ns: 0,
+        lag: [], delay: [], room: [], horizon: 10000000 / prog.tick_us, expect: [], spawns: [], sample: 0, scale: 1, unit_ns: 0,
     }
     for b in extra { if !m.broken.contains(b) { m.broken.push(b.clone()) } }
     m.broken.sort()
@@ -342,6 +343,11 @@ pub fn Model.new(prog: Program, sc: u64, extra: Vec<str>, overrides: Vec<Bind>) 
     for c in prog.chans {
         let ds = spans(m, [], c.delays)?
         m.delay.push(move ds)
+        let room = match c.cap {
+            .Some(e) => int(cv(m, [], e)?)?,
+            .None => -1,
+        }
+        m.room.push(room)
     }
     for i in 0..prog.pools.len() {
         m.cap.push(int(cv(m, [], prog.pools[i].e)?)?)
@@ -464,6 +470,11 @@ fn chan_name(m: Model, w: World, pid: u64, loc: Vec<Val>, chan: str, at: Option<
     }
 }
 
+fn chan_index(m: Model, name: str) -> u64 {
+    for i in 0..m.prog.chans.len() { if m.prog.chans[i].name == name { return i } }
+    0
+}
+
 fn chan_at(w: World, name: str) -> i64 {
     for i in 0..w.chans.len() { if w.chans[i].name == name { return i.to_i64() } }
     -1
@@ -506,6 +517,12 @@ fn arm_ready(m: Model, w: World, pid: u64, arm: Arm) -> bool fails { Bad } {
                 return truth(ev(m, w, pid.to_i64(), loc, [], g)?)
             },
         }
+    }
+    if arm.kind == ArmKind.Send {
+        let room = m.room[chan_index(m, arm.chan)]
+        if room < 0 { return true }
+        let at = chan_at(w, chan_name(m, w, pid, p.loc, arm.chan, arm.at)?)
+        return at < 0 || w.chans[at.to_u64()].q.len().to_i64() < room
     }
     if arm.kind == ArmKind.Take {
         if w.free[arm.pool] < int(pv(m, w, pid, arm.e)?)? { return false }
@@ -812,14 +829,45 @@ fn wake(m: Model, move w: World, pid: u64, mut out: Vec<World>, mut rng: Rng) ->
         w.procs[pid].holds[arm.pool] = w.procs[pid].holds[arm.pool] + n
         let amount = if n != 1 { " $n" } else { "" }
         what = "take ${m.prog.pools[arm.pool].name}$amount (${w.free[arm.pool]} free)"
+    } else if arm.kind == ArmKind.Send {
+        // Room appeared. The delay of this delivery is one more choice.
+        let name = chan_name(m, w, pid, w.procs[pid].loc, arm.chan, arm.at)?
+        let v = pv(m, w, pid, arm.e)?
+        let delays = m.delay[chan_index(m, arm.chan)]
+        let proc = m.prog.procs[w.procs[pid].kind]
+        let pick: u64 = if rng.on { rng.below(delays.len()) } else { 0 }
+        let from: u64 = if rng.on || delays.len() == 1 { pick } else { 1 }
+        // Every delay but the first goes to a copy of the world; the first continues here.
+        if !rng.on {
+            for i in from..delays.len() {
+                let w2 = w.clone()
+                deliver(m, mut w2, who, name, v, delays[i])
+                w2.procs[pid].status = 0
+                w2.procs[pid].pc = proc.labels[arm.target]
+                w2.procs[pid].wake = -1
+                w2.procs[pid].ready = -1
+                w2.procs[pid].due = -1
+                run(m, move w2, pid, mut out, 20000, mut rng)?
+            }
+        }
+        deliver(m, mut w, who, name, v, delays[pick])
+        w.procs[pid].status = 0
+        w.procs[pid].pc = proc.labels[arm.target]
+        w.procs[pid].wake = -1
+        w.procs[pid].ready = -1
+        w.procs[pid].due = -1
+        run(m, move w, pid, mut out, 20000, mut rng)?
+        return
     } else if arm.kind == ArmKind.When {
         what = "condition holds"
+    } else if wt.sleep && arm.kind == ArmKind.Take {
+        what = "got a core"
     } else if wt.sleep {
         what = "slept"
     } else {
         what = "DEADLINE of ${fmt(m, w.procs[pid].due - w.procs[pid].entered)} passed"
     }
-    if !(wt.sleep && late == 0) { note(mut w, who, "${wt.name}: $what$tag") }
+    if !(wt.sleep && late == 0 && arm.kind == ArmKind.Timer) { note(mut w, who, "${wt.name}: $what$tag") }
     let proc = m.prog.procs[w.procs[pid].kind]
     w.procs[pid].status = 0
     w.procs[pid].pc = proc.labels[arm.target]
@@ -940,6 +988,9 @@ fn advance(m: Model, move w: World) -> Step fails { Bad } {
             if nt.recv {
                 rank = 1
                 why = "delivery: ${nt.chan} in transit"
+            } else if wt.sleep && wt.name == "work" {
+                rank = 3
+                why = "${label(m, p)} was computing on a core"
             } else if wt.sleep {
                 rank = 3
                 why = "${label(m, p)} chose to pause"

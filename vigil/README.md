@@ -28,9 +28,9 @@ Vigil is one program, about 3,300 lines of [Blood](src) plus tests, with no pack
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood   # 35 tests
+blood test src/vigil_tests.blood   # 37 tests
 blood build -o bin/vigil
-bin/vigil check models/*.vigil models/classics/*.vigil    # 16 models, 46 scenarios, about 6 s
+bin/vigil check models/*.vigil models/classics/*.vigil    # 17 models, 50 scenarios, about 6 s
 ./check-servers.sh                 # real servers; needs Go
 ```
 
@@ -150,6 +150,40 @@ Two things came out of the tool that we did not put in. The first draft of the `
 - **Resources are counted.** A process takes from a `pool` only in a wait and must `give` back what it took. At every wait the tool compares what the process holds with what the wait declares. Ending with something in hand is a `leak`.
 - **`check` is exhaustive within the scenario.** It explores breadth first, so a counterexample is a shortest one. `run --seed N` follows one sampled schedule instead. A scenario that says `sample N` is too large to explore, and `check` runs `N` seeds of it.
 - **Exhaustive search does not scale with symmetric clients.** A hundred processes that can all run at the same instant have too many orders. `simulate` handles 400 processes; `check` is for a handful.
+
+## What does the runtime simulate of the operating system?
+
+| Concept | In Vigil | What it stands for |
+| --- | --- | --- |
+| Time | A virtual clock in ticks; `sleep`, `within`, `now` | Elapsed time, timers, deadlines |
+| Scheduling | Every order of processes that can run at one instant; `lag PROC ...` | A thread that is ready and has not been run yet |
+| Threads and cores | `pool core = N` and `work D` | A thread needs a processor for `D`. With fewer cores than threads it waits in a run queue. |
+| Socket buffers | `chan NAME[] cap N` and `on send` | A writer blocks when its peer has stopped reading |
+| The network | `chan ... delay LO..HI` | Delivery takes time, and order on one connection is kept |
+| Counted resources | `pool`, `take`, `give`, `fifo` | Connection slots, worker threads, descriptors, memory credit |
+| Queues with no deadline | a `wait ... forever` on a pool | The accept backlog |
+| Reclaimed memory | a process that returns units after a delay | Pages freed by the program and still resident |
+
+[os.vigil](models/os.vigil) has five threads and a 4 ms request.
+
+```
+ok   five requests a millisecond apart, five threads, five cores
+     received_soon: worst case 4ms of 7ms allowed
+ok   the same on two cores: threads queue for a processor
+     received_soon: worst case 8ms of 7ms allowed
+   ✗ received_soon: sent(9) at 4ms → received(9) must take at most 7ms; it had not happened 8ms later
+    where the time went:
+           3ms  Conn(7, 1) was computing on a core
+           3ms  Conn(9, 1) was computing on a core
+ok   one thread, and a reader that takes 30 ms a part
+     started_soon: worst case 119ms of 5ms allowed
+ok   a socket buffer that holds the whole reply frees the thread
+     started_soon: worst case 3ms of 5ms allowed
+```
+
+In the third scenario a client reads one part every 30 ms from a socket that holds two. The thread writing to it blocks, and a second client waits 119 ms for that thread. With a buffer that holds all six parts the thread is free after 4 ms.
+
+Not simulated: preemption and time slices (`work` runs to completion on its core), priorities, a crash or restart of a process, lost or reordered packets, clocks that disagree with each other, file systems and page faults.
 
 ## How do I simulate a workload?
 
@@ -272,7 +306,7 @@ These are the outputs to look at, from strongest to weakest.
 | Evidence | What it shows | Where |
 | --- | --- | --- |
 | A queue with a known answer | One worker, arrivals every 3 ms, 5 ms of service: client `k` must wait exactly `2k` ms. Each of 100 clients asserts its own number, under every seed. | [queue.vigil](models/classics/queue.vigil) |
-| Sampling against exhaustive search | For every scenario small enough to explore (42), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
+| Sampling against exhaustive search | For every scenario small enough to explore (46), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. | `judge` |
@@ -409,7 +443,7 @@ So they do not compete. A Rattle contract is the stronger statement about a deci
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The three workload scenarios are sampled, 20 seeds each, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 35 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 37 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, `drive` and the classics came after and have no second implementation.
 - **Connected.** The clock deadlines to the recorded .NET trials through `judge`, and the workload's client side to Go and the C17 server through `drive`. The other models are not connected to any build. They restate results measured elsewhere in this repository and do not add evidence about C#, Blood, Rattle or C17.
 
@@ -430,7 +464,7 @@ Known limits:
 tick 1ms                                   -- time unit; durations are 5ms, 2s, 250us
 policy NAME = expr                         -- a named decision; `let` in a scenario overrides it
 pool NAME = expr [fifo [when expr]]        -- counted resource; fifo serves the longest waiter first
-chan NAME[] [delay D | D | LO..HI]         -- ordered queues, one per key: NAME[key]
+chan NAME[] [cap N] [delay D | D | LO..HI] -- ordered queues, one per key; cap bounds each
 var NAME = expr                            -- shared variable
 map NAME                                   -- shared table: NAME[k] = v, del NAME[k]
 mutant NAME "what is broken"
@@ -444,11 +478,13 @@ proc NAME(params) [daemon]                 -- a daemon may still be waiting when
   send CH[k] <- expr  give POOL [n]        mark NAME(args)
   assert expr "why"   choose x in {a, b}   choose x in a..b
   spawn NAME(args)    sleep D              yield              done
+  work D                                   -- D of processor time on one of `pool core`
   wait NAME
     owner LABEL
     holds POOL [* n], ... | nothing
     on recv CH[k] as x | (x, y, _) [if expr]
     on take POOL [n]
+    on send CH[k] <- expr                  -- room in a chan that has a cap
     on when expr
     within D [since expr]                  -- or: forever "reason"
 

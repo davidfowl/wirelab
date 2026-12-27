@@ -20,9 +20,9 @@ pub enum Expr {
 pub struct Hold { pool: u64, n: Expr }
 
 @derive(Copy, std.Eq)
-pub enum ArmKind { Timer, Recv, Take, When }
+pub enum ArmKind { Timer, Recv, Take, When, Send }
 
-// One way out of a wait. `e` is the duration, the count or the condition.
+// One way out of a wait. `e` is the duration, the count, the condition or the message.
 pub struct Arm {
     kind: ArmKind,
     e: Expr,
@@ -88,7 +88,8 @@ pub struct Prop {
 
 pub struct Scenario { name: str, broken: Vec<str>, line: u64, body: Vec<Node> }
 pub struct Named { name: str, e: Expr }
-pub struct ChanDecl { name: str, delays: Vec<Expr> }
+// `cap` bounds how many messages the queue holds, like a socket buffer.
+pub struct ChanDecl { name: str, delays: Vec<Expr>, cap: Option<Expr> }
 pub struct Mutant { name: str, about: str }
 
 // The client's side of an exchange with a real server: which marks record it,
