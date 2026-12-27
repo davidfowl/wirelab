@@ -69,6 +69,8 @@ CASES = {
 
 # Shared public rows, with the complete mismatch required on the changed server.
 SOCKET_CASES = {
+    "quoted-comma": (r'Authorization: Digest username="a, Basic b", realm="x\", y", nc=1 , qop = auth',
+                     "status 400, expected 200"),
     "leading-line": ("one empty line before the request", "status 400, expected 200"),
     "error-text": ("space inside Content-Length", "the error reply has a body of 3 bytes"),
     "method-status": ("a method of 9000 bytes", "status 414, expected 501"),
@@ -85,6 +87,8 @@ TRAILERS = {
     "section-status": "a trailer section of 65537 bytes",
 }
 SOCKET_ONLY = {
+    "quoted-comma": ("options", "if (b == '\"') return true;",
+                     "if (b == '\"' || b == ',') return b != ',';"),
     "leading-line": ("reader", "if (s->skipped) return WL_BAD;", "return WL_BAD;"),
     "error-text": ("connection", "if (status == 505) reply.content",
                    "if (status == 400) reply.content = (struct wl_bytes){required, 3};"
@@ -93,6 +97,14 @@ SOCKET_ONLY = {
     "field-status": ("reader", "!s->trailers) return WL_TOO_MANY;",
                      "!s->trailers) return WL_BAD;"),
     "section-status": ("reader", "? WL_TOO_MANY : WL_MORE", "? WL_BAD : WL_MORE"),
+}
+
+
+TARGET_CASES = {
+    "https-status": ("connection", "return refuse(c, 421, now);", "return refuse(c, 400, now);",
+                     "c: https target: status [400]"),
+    "scheme-case": ("target", "wl_lower(b) != (uint8_t)*prefix++", "b != (uint8_t)*prefix++",
+                    "c: absolute-form, scheme in capitals: /authority gave [(400, b'')], expected b'b.test'"),
 }
 
 
@@ -128,7 +140,7 @@ def check(work, reader, sockets):
         subprocess.run([*flags, "-c", SOURCE / (unit + ".c"), "-o", obj], check=True)
 
     def link(test, changed=None):
-        exe = work / "observe"
+        exe = work / ("changed" if changed else "observe")
         inputs = [work / "change.o" if name == changed else obj for name, obj in objects.items()]
         subprocess.run([*flags, SOURCE / ("test_" + test + ".c"), *inputs, "-o", exe], check=True)
         return exe
@@ -152,10 +164,27 @@ def check(work, reader, sockets):
         observe(original_exe, SOCKET_CASES)
         observe(original_exe, TRAILERS, trailers=True)
         from tests.interop import server
+        from tests.library import targets
         from tests.library.isolation import OverCapacity, capacity
         from tests.library.outcomes import free_port
 
         port = free_port()
+
+        def check_targets(exe):
+            targets.APPS["c"] = ([str(exe), "--targets"], port)
+            targets.check("c")
+
+        check_targets(original_exe)
+        for name, (unit, old, new, mismatch) in TARGET_CASES.items():
+            altered(unit, old, new, name)
+            try:
+                check_targets(link("listener", unit))
+            except AssertionError as error:
+                if str(error) != mismatch:
+                    raise
+                print(f"{name} detected by targets", flush=True)
+            else:
+                failures.append(f"targets missed {name}")
         with server([str(original_exe), str(port)], port):
             capacity(("127.0.0.1", port), 512)
         altered("listener", "wl_defaults(handler), 8, 512,", "wl_defaults(handler), 8, 513,",
