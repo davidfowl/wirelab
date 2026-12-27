@@ -7279,3 +7279,19 @@ passed. The client polls left time for a 500 ms timeout in fixed-count
 periods, but the measurements cannot say which workers timed out.
 Keep the timer, listener and deployment settings unchanged. The
 [recovery issue](https://github.com/davidfowl/wirelab/issues/257) remains open.
+
+## 587 · Did the Blood client return before the server made room?
+
+[A native clock on each side of the last poll](../tests/server/admission/handover/window/first_accept/retire/)
+separates two lost GETs. In one the listener retired the connection
+before the intended return. In the other it retired it after that
+target while the client was still waiting to send. Both local
+writes succeeded.
+
+Giving a returning client 400 ms after another reply freed a place
+saved the 850 ms return in both orders. The disposable watcher passed
+26 existing controls. It still took 1,400 ms for the slowest of
+eight arrivals, and at 512 places it closed 64 connections for one
+arrival. Keep the six burst failures, the invalid client schedule
+and the existing server. [Blood admission](https://github.com/davidfowl/wirelab/issues/303)
+remains open.
