@@ -39,18 +39,17 @@ def samples(path, experiment, engine, signatures, smoke=False):
         reader = csv.DictReader(file)
         if reader.fieldnames != prefix + COLUMNS:
             raise ValueError(f"{path} unexpected columns")
-        for row in reader:
+        schedule = ((i, case, pos, build)
+                    for i, order in enumerate(orders)
+                    for case in cases[i % len(cases):] + cases[:i % len(cases)]
+                    for pos, build in enumerate(order))
+        for row, (index, case, position, build) in zip(reader, schedule, strict=True):
             where = f"{path} line {reader.line_num}"
-            case = row["case"]
-            if None in row or None in row.values() or row["engine"] != engine or case not in groups:
+            if None in row or None in row.values() or row["engine"] != engine or row["case"] != case:
                 raise ValueError(f"{where} unexpected sample")
-            index = int(row[prefix[0]])
-            if not 0 <= index < len(orders) or int(row["n"]) != count:
+            if int(row[prefix[0]]) != index or int(row["n"]) != count:
                 raise ValueError(f"{where} wrong round or exchange count")
-            group = groups[case][index]
-            position = len(group)
-            if (position >= len(orders[index]) or row["build"] != orders[index][position]
-                    or (control and int(row["order"]) != position)):
+            if row["build"] != build or (control and int(row["order"]) != position):
                 raise ValueError(f"{where} duplicate or out-of-order build")
             sig = row["signature"]
             if not re.fullmatch("[0-9a-f]{16}", sig) or signatures.setdefault((study, case), sig) != sig:
@@ -58,11 +57,7 @@ def samples(path, experiment, engine, signatures, smoke=False):
             costs = [float(row[key]) for key in (*METRICS, "p50_us", "warm_kib")]
             if not all(isfinite(x) and x > 0 for x in costs) or float(row["p50_us"]) > float(row["p99_us"]):
                 raise ValueError(f"{where} invalid cost or latency")
-            group[row["build"]] = row
-    for case, groups_by_round in groups.items():
-        for i, group in enumerate(groups_by_round):
-            if tuple(group) != orders[i]:
-                raise ValueError(f"{path} incomplete {case} round {i}")
+            groups[case][index][build] = row
     return groups
 
 

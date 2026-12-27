@@ -78,7 +78,9 @@ class ReportTest(unittest.TestCase):
     def test_bad_captures(self):
         for name in ("storage/serial", "lifetime/serial"):
             rows = historical(name)
+            width = 3 if name == "lifetime/serial" else 2
             for error, group in [
+                ("swapped cases", rows[width:2 * width] + rows[:width] + rows[2 * width:]),
                 ("missing round", rows[3:]),
                 ("missing case", [r for r in rows if r["case"] != rows[0]["case"]]),
                 ("duplicate", [rows[0], *rows]),
