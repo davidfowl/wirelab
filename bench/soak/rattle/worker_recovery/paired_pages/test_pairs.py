@@ -104,3 +104,34 @@ class Paired(TestCase):
         points = dict(replay.pair(rows))
         self.assertEqual(points["first", "fixed", "port", 1][:2], (2576, 2664))
         self.assertEqual(points["first", "fixed", "port", 2][:2], (2576, 2592))
+
+    def test_archive_growth(self):
+        missed = set()
+        for series in ("first", "review"):
+            for mode in replay.pages.MODES:
+                root = replay.HERE / series
+                order = replay.load(root / mode)
+                flags = replay.records(root / f"{mode}.jsonl")
+                rows = replay.block(order, flags, mode, series == "review")
+                for row in rows:
+                    self.assertEqual(row["over"], 0)
+                    if replay.failed(row):
+                        self.assertEqual(row["build"], "port")
+                        missed.add((series, mode, row["work"], row["needed"]))
+        self.assertEqual(missed, {
+            ("first", "inherit", "mixed", 2107), ("first", "disable", "partial", 6),
+            ("first", "disable", "mixed", 146), ("review", "disable", "fixed", 15),
+            ("review", "inherit", "fixed", 30), ("review", "inherit", "partial", 1996),
+            ("review", "inherit", "mixed", 2175),
+        })
+
+    def test_middle_miss_even_after_recovery(self):
+        root = replay.HERE / "review"
+        order = replay.load(root / "inherit")
+        flags = replay.records(root / "inherit.jsonl")
+        row = replay.block(order, flags, "inherit", True)[1]
+        self.assertEqual(row["quiet_series"], [2544, 2828, 2672])
+        self.assertEqual(row["needed"], 30)
+        order[0][1]["misses"] = 0
+        with self.assertRaisesRegex(ValueError, "missing driver miss"):
+            replay.block(order, flags, "inherit", True)
