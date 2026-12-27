@@ -8,6 +8,7 @@
 struct example {
     struct wl_listener *listener;
     const char *action;
+    bool metadata;
 };
 
 static struct wl_reply pull(void *arg, const struct wl_head *head, struct wl_upload *upload,
@@ -33,12 +34,14 @@ static struct wl_reply pull(void *arg, const struct wl_head *head, struct wl_upl
     size_t used = 1;
     int n;
     while ((n = wl_read(upload, bytes, sizeof bytes)) > 0) {
-        if (!strcmp(example->action, "read"))
+        if (example->metadata) {
+            for (int i = 0; i < n; i++) assert(bytes[i] == 'z');
+        } else if (!strcmp(example->action, "read"))
             assert((size_t)n <= 3 - used && !memcmp(bytes, "abc" + used, (size_t)n));
         used += (size_t)n;
     }
     if (!n) {
-        assert(used == 3);
+        assert(used == (example->metadata ? 128u : 3u));
         printf("complete %zu\n", body->trailers.count);
     }
     if (n || head->options.close) wl_stop(example->listener);
@@ -47,8 +50,9 @@ static struct wl_reply pull(void *arg, const struct wl_head *head, struct wl_upl
 
 int main(int argc, char **argv)
 {
-    assert(argc == 2);
-    struct example example = {.action = argv[1]};
+    bool metadata = argc == 3 && !strcmp(argv[1], "--metadata");
+    assert(argc == 2 || (metadata && !strcmp(argv[2], "drain")));
+    struct example example = {.action = argv[argc - 1], .metadata = metadata};
     struct wl_settings settings = wl_settings(wl_echo);
     settings.pull = pull;
     settings.http.context = &example;
