@@ -6304,3 +6304,33 @@ observed order in a separate instrumented build. TLC caught stale checks
 of both demand and occupancy. Earlier CPU comparisons reversed during
 reuse. Keep [#303](https://github.com/davidfowl/wirelab/issues/303)
 open until the listener change can be integrated and verified.
+
+## 528 · One thread waits and serves in C#
+
+The C# server cost three to four times nginx's CPU for a small reply. We
+knew why: .NET reads a socket event on one thread and continues the
+request on another. A loop of 40 lines that waits and answers on the same
+thread cost 6 µs per request where our server cost 36, so the runtime was
+not the limit.
+
+The listener now has [its own epoll loop](../src/csharp/SocketWatch.cs) on
+Linux, built like the watch in Blood
+([#295](https://github.com/davidfowl/wirelab/issues/295)). Once .NET has
+compiled the server, a small reply costs 13.0 µs instead of 37.7. One nginx
+process took 12.7 in the same run.
+
+**What went wrong on the way.** The first version was barely faster. A
+second thread takes over when the first is stuck for a millisecond, and
+the pool then serves everything for a while. Compiling a method, or losing
+the processor, also takes a millisecond. The server spent most of its time
+in that fallback. Now the second thread asks the kernel whether the first
+one is asleep.
+
+**What got worse.** In the first second of a process, small replies are up
+to 6% slower, while .NET is still compiling the server. We measured this
+and left it. Memory did not change.
+
+One rule needed no code. We reset a handler's context after each request,
+as the thread pool does, and no test could see a difference without it. The
+async methods already keep it to themselves, so we removed the reset and
+kept the test.

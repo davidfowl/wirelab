@@ -111,15 +111,14 @@ def measure(binary, runtime, phase, mode, peers, window):
 
 
 def check(binary, peers, window):
-    # The single-loop control makes every socket share the owner's dispatcher.
+    # One socket thread that also continues requests was the worst case for a
+    # handler that blocks. Since #295 the listener has its own watch, which
+    # leaves a blocked thread behind, so no setting may stall another client.
     # The fixture has a separate release path even if no further HTTP can run.
-    for phase in PHASES:
-        for mode in ("async", "sync"):
-            trial = measure(binary, "single", phase, mode, peers, window)
-            expected = peers if mode == "async" else 0
-            equal(trial["pool"], 0, f"{phase} {mode} expected inline callback")
-            equal(trial["complete"], expected, f"{phase} {mode} probe completions")
-            print(phase, mode, f"{expected}/{peers} completed before release, all recovered")
+    for runtime, phase, mode in product(("default", "single"), PHASES, ("async", "sync")):
+        trial = measure(binary, runtime, phase, mode, peers, window)
+        equal(trial["complete"], peers, f"{runtime} {phase} {mode} probe completions")
+        print(runtime, phase, mode, f"{peers}/{peers} completed before release, all recovered")
 
 
 def report(rows):
@@ -153,7 +152,7 @@ def report(rows):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group()
-    actions.add_argument("--check", action="store_true", help="run the single-loop progress and blocking controls")
+    actions.add_argument("--check", action="store_true", help="require every probe to finish while a handler blocks")
     actions.add_argument("--report", type=Path, help="validate and summarize a recorded CSV")
     parser.add_argument("--binary", type=Path, default=Path("tests/library/csharp/bin/Release/net11.0/Checks.dll"))
     parser.add_argument("--trials", type=int, default=4)

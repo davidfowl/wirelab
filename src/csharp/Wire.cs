@@ -67,7 +67,7 @@ sealed partial class Wire(Stream transport, CancellationToken token,
             var retiring = waiting;
             waiting = null;
             end = 0;
-            if (transport is NetworkStream { DataAvailable: true })
+            if (transport is NetworkStream { DataAvailable: true } or WatchedStream { DataAvailable: true })
                 end = await transport.ReadAsync(ReadWindow, token);
             if (end == 0)
                 retiring.EndIdleRead();
