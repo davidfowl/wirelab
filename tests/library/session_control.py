@@ -63,7 +63,7 @@ def blood(work, altered):
     (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "examples/blood"] }\n')
     for member in members:
         (work / member).mkdir(parents=True)
-        for source in (ROOT / member).glob("*.blood"):
+        for source in (ROOT / member).glob("[!.]*.blood"):
             shutil.copy(source, work / member)
     if altered:
         change(work / "src/blood/application.blood", "close: i + 1 == options.max_requests,", "close: i + 1 == 2,")
