@@ -241,6 +241,24 @@ CBMC and Frama-C Eva. Those results cover the stated reader inputs and
 assumptions. Socket schedules and TSan exercise the separate ownership
 rules in the listener. The C port has no client or TLS implementation.
 
+### How much memory does a C connection reserve?
+
+At [2419650f](https://github.com/davidfowl/wirelab/commit/2419650f)
+with GCC 14.2 on Linux x86-64, each configured seat took 64 bytes.
+Accepting a socket allocated a further 211,880 bytes for its
+[session](../src/c/listener.c). The session keeps its buffers while
+waiting for the next request. Of those bytes, 67,360 hold the request
+head, 70,432 hold body state including trailers and 65,537 hold the
+response head. These three amounts are part of the same
+[connection](../src/c/connection.h). The transport also keeps an 8 KiB
+input buffer. The separate payload budgets above exclude these costs.
+
+At 1,000 live sessions that works out to about 202 MiB of session
+storage before payloads. Pages can remain untouched. Compare that
+calculation with proportional set size (PSS) in the
+[scale measurements](../bench/scale/README.md#measure-the-c17-port),
+which counts resident pages and apportions shared pages across processes.
+
 ## What keeps a live stream open?
 
 The [same application](../examples/live) publishes one message at a time. A subscriber has its own event counter. Each connection consumes one slot, including while the subscriber waits. Eight event streams on an eight-slot listener leave no room for a publisher. Reserve headroom for polls and updates when choosing the slot budget.
