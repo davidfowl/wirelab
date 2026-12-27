@@ -2,7 +2,7 @@
 namespace vigil
 
 fn opts(command: str, files: Vec<str>) -> Options {
-    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, max_states: 400000, unit: "ns" }
+    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, port: 0, path: "/", save: "", max_states: 400000, unit: "ns" }
 }
 
 fn names_of(src: str, broken: Vec<str>) -> Vec<str> fails { Bad } {
@@ -333,5 +333,48 @@ test "simulate repeats exactly and prints a replayable seed" {
         let names: Vec<str> = []
         for v in again.bad { if !names.contains(v.name) { names.push(v.name.clone()) } }
         assert names.contains("every_request_answered")
+    }
+}
+
+// ── driving a real server ──
+
+fn bytes_of(text: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_str(text)
+    b
+}
+
+test "a response is complete only when its whole body has arrived" {
+    let head = "HTTP/1.1 200 OK\r\ncontent-LENGTH: 12\r\nX: y\r\n\r\n"
+    assert response_end(bytes_of("HTTP/1.1 200 OK\r\nContent-Le")) == 0
+    assert response_end(bytes_of("${head}Hello")) == 0
+    assert response_end(bytes_of("${head}Hello World!")) == (head.len() + 12).to_i64()
+    assert response_end(bytes_of("${head}Hello World!HTTP/1.1 200")) == (head.len() + 12).to_i64()
+    assert response_end(bytes_of("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")) == 46
+    assert response_end(bytes_of("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n")) == -1
+    assert response_end(bytes_of("HTTP/1.1 200 OK\r\nX-Content-Length: 5\r\n\r\n")) == -1
+    assert status_of(bytes_of("HTTP/1.1 404 Not Found\r\n")) == 404
+}
+
+test "the plan is the client side of the simulated run" {
+    provide { std.sys.Host } {
+        let prog = load("models/workload.vigil")?
+        let m = Model.new(prog, 0, [], [])?
+        let sim = sampled(m, 0, false, false)?
+        let d = prog.drive ?? Drive { open: "", opened: "", request: "", reply: "" }
+        let plans = plan(m, d, sim.w.marks)
+        assert plans.len() == 200
+        let asks: u64 = 0
+        for p in plans {
+            assert p.asks.len() >= 1 && p.asks.len() <= 5
+            for a in p.asks {
+                assert a.gap >= 0 && a.gap <= 40
+                asks = asks + 1
+            }
+        }
+        assert asks == 586
+        let sent: u64 = 0
+        for mk in sim.w.marks { if mk.name == "sent" { sent = sent + 1 } }
+        assert asks == sent
     }
 }

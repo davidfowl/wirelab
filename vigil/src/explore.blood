@@ -448,7 +448,7 @@ fn check_always(m: Model, w: World) -> Vec<Viol> fails { Bad } {
 // One schedule, chosen by the seed. `always` properties and assertions are
 // checked at every step; the properties over marks when the run ends, or at
 // every step while the run is still short enough to print (`early`).
-pub fn sampled(m: Model, seed: u64, keep_events: bool, early: bool) -> Sampled fails { Bad } {
+priv fn sampled(m: Model, seed: u64, keep_events: bool, early: bool) -> Sampled fails { Bad } {
     let rng = Rng.seeded(seed)
     let r = Sampled { w: World.empty(), last: 0, bad: [], peak: [0 for c in m.cap], steps: 0, events: [] }
     let worst: Vec<i64> = [-1 for p in m.prog.props]

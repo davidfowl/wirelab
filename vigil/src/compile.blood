@@ -291,7 +291,7 @@ fn proc_head(n: Node) -> Proc fails { Bad } {
 
 pub fn parse(path: str, src: str) -> Program fails { Bad } {
     let tree = read_tree(src)?
-    let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], procs: [], props: [], scenarios: [] }
+    let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], drive: .None, procs: [], props: [], scenarios: [] }
     let names = Names { globals: [], maps: [], pools: [], chans: [], procs: [], fixed: [] }
     // Declarations first, so a proc may come before the things it uses.
     for n in tree.top {
@@ -338,6 +338,20 @@ pub fn parse(path: str, src: str) -> Program fails { Bad } {
             let name = p.ident()?
             prog.mutants.push(Mutant { name, about: p.string()? })
             p.end()?
+        } else if head == "drive" {
+            // drive: open connect -> accepted, request sent -> answered
+            p.need(":")?
+            p.need("open")?
+            let open = p.ident()?
+            p.need("->")?
+            let opened = p.ident()?
+            p.need(",")?
+            p.need("request")?
+            let request = p.ident()?
+            p.need("->")?
+            let reply = p.ident()?
+            p.end()?
+            prog.drive = .Some(Drive { open, opened, request, reply })
         } else if head == "proc" {
             let h = proc_head(n)?
             names.procs.push(h.name.clone())

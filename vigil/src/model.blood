@@ -557,6 +557,7 @@ fn note(mut w: World, who: str, text: str) {
 
 // A generator of our own, so that a seed means the same schedule everywhere.
 // When `on` is false nothing is sampled: every alternative becomes a successor.
+@derive(Copy)
 pub struct Rng { on: bool, state: u64 }
 
 pub fn Rng.off() -> Rng { Rng { on: false, state: 0 } }
