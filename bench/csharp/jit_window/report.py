@@ -53,6 +53,12 @@ def excess(w):
             end["after"] - start["before"] - w["wall_ns"]]
 
 
+def unaccounted(w):
+    server = w["server"]
+    groups = server["groups_ns"]
+    return max(0, server["cpu_ns"] - sum(n for k, n in groups.items() if k != "jit"))
+
+
 def quiet(w):
     return previous.quiet({"first": w["go"], "last": w["done"]})
 
@@ -111,6 +117,13 @@ def report(folder, ids):
             for k in previous.ALL:
                 readings.append(",".join(str(w[label][k]) for label in PHASES))
                 deltas.append(" ".join(map(str, phases(w, k))))
+            groups = w["server"]["groups_ns"]
+            cpu = w["server"]["cpu_ns"]
+            readings.append(f'{cpu},{sum(groups.values())},{groups.get("jit", 0)}')
+            deltas.append(str(unaccounted(w)))
+            if quiet(w):
+                print("quiet, matched JIT ns, minimum JIT or unassigned CPU ns",
+                      groups.get("jit", 0), unaccounted(w))
             bounds = [w[s][k] for s in ("go", "done") for k in ("before", "after")]
             readings.append(",".join(map(str, [*bounds, w["wall_ns"]])))
             deltas.append(" ".join(map(str, excess(w))))

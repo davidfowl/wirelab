@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from .capture import driver, measured
-from .report import HERE, controls, phases, previous, quiet, reference, validate
+from .report import HERE, controls, phases, previous, quiet, reference, unaccounted, validate
 
 
 class Boundaries(unittest.TestCase):
@@ -113,6 +113,14 @@ class Replay(unittest.TestCase):
         second, third = self.rows[0]["windows"][1:3]
         third["lifetime_ns"] = second["lifetime_ns"] + third["server"]["cpu_ns"]
         self.reject("outside measured")
+
+    def test_flat_counters_can_hide_named_thread_progress(self):
+        w = self.rows[0]["windows"][-1]
+        self.assertTrue(quiet(w))
+        self.assertEqual(w["server"]["groups_ns"]["jit"], 255155084)
+        self.assertEqual(unaccounted(w), 238941590)
+        w["server"]["groups_ns"]["other"] += 238941591
+        self.assertEqual(unaccounted(w), 0)
 
     def test_offset_without_delta_survives(self):
         for w in self.rows[0]["windows"]:

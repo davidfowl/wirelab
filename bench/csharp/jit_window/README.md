@@ -110,3 +110,61 @@ python -B -m "$m.report" "$d" --probe --rebuilt "$@"
 python tools/netns.py taskset -c 0,1 python -B -m "$m.capture" "$@" > "$d/trials.jsonl"
 python -B -m "$m.report" "$d" --rebuilt "$@"
 ```
+
+## Results
+
+All [16 timed windows](trials.jsonl) completed 4,096 checked 64 KiB
+GETs each, in addition to 1,024 or 8,192 warmup GETs. Per-process
+totals cover 34,816 GETs. Before and after sum the four method
+deltas. Pause covers the gap between calls two and three. Inner
+counts are separated by window.
+The final column includes all process CPU through the four windows.
+
+| Dynamic PGO | Before | Inner | After | Pause | Server µs/GET per window | Total µs/GET |
+|---|---:|---|---:|---:|---|---:|
+| Default | 252 | 60, 43, 152, 0 | 0 | 634 | 171.98, 61.14, 177.33, 95.51 | 148.13 |
+| Off | 308 | 5, 128, 13, 7 | 0 | 375 | 134.88, 106.98, 55.79, 167.10 | 134.24 |
+| Off | 227 | 84, 105, 31, 0 | 14 | 261 | 122.42, 82.47, 96.53, 24.91 | 96.11 |
+| Default | 248 | 4, 35, 152, 38 | 4 | 669 | 108.80, 87.93, 237.90, 69.21 | 137.45 |
+
+Only the third CPU comparison passed, down 68.54% and 59.42%.
+The fourth reversed one pair. Cumulative CPU after two windows
+increased 8.67% and 17.27%. After four it fell 9.38% and 30.08%,
+missing the 10% requirement in the first pair. No comparison was
+impossible on stock spread alone. No set of four matching windows
+was quiet. Client CPU was 30.28–121.92 µs/GET and matched client
+wait 33.05–358.79 µs/GET. Client p99 ranged from 0.92 to 13.07 ms.
+Sampled PSS reached 49,100 KiB. Keep the default and #295 open.
+Changing a process-wide runtime setting would affect unrelated code.
+
+### A counterexample to treating quiet as idle
+
+All 16 outer brackets recorded compilation. Two inner ones were
+quiet, each following a nonzero warmup delta. Across the 16, the
+largest inner bracket excess over client wall time was between
+4.33 and 8.55 ms. The observer thread's method count stayed flat
+during all 16 and increased by one in each forced control. Two
+controls saw two additional global methods. No attribution of all
+changes to the forced call is possible.
+
+In the first process's final window, with flat JitInfo counters,
+the [matched .NET Tiered JIT group](../cpu/runnable/clocks.py)
+recorded 255.155 ms of CPU in 512 slices. Other matched threads
+accounted for 152.269 ms. Process CPU during the narrower interval
+was 391.211 ms. If the wider non-JIT group totals bound their CPU
+inside the clock, at least **238,941,590 ns** belong to the named JIT
+group or unassigned work. The latter includes threads absent at both
+scans and possible accounting error. Without an upper bound on those,
+the named group's contribution inside the clock can be zero. Thread
+names alone do not identify compiler execution. The other quiet
+window showed zero scheduled time for that group.
+
+[Tests](test_report.py) exercise actual driver ordering against a
+scripted pipe, reject changed tier labels and a clock short by one
+nanosecond, and preserve a uniform counter shift that passes. Trust
+in the raw observations remains necessary. Codex root independently
+replayed the original 36 tests and all six gates at bdce555b.
+No independent live timings, new production reference, full suite,
+sustained run or protocol change. Before changing Watch again,
+measure scheduled time of the named JIT threads strictly within
+the client clock and track thread turnover separately.
