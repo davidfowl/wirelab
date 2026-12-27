@@ -140,6 +140,7 @@ python tools/generate.py
 git diff --exit-code -- src/c/policy.h
 src/c/prove.sh
 src/c/check.sh
+src/c/suite.sh
 python3 evidence/check-c17.py
 bash verification/prove.sh
 python -u evidence/check-buffered-line.py

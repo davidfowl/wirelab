@@ -380,8 +380,7 @@ archive after its objects. The build links each adapter against that same
 archive. Run the unmodified suite from the repository root.
 
 ```sh
-src/c/build.sh
-python3 tools/netns.py python3 conformance/suite.py conformance/c17.json --servers-only C17
+src/c/suite.sh > "$root/scratch/c17-results.json"
 ```
 
 The full project manifest requires client support from every entry.
