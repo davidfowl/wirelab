@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 WIRE, BUFFER = "src/csharp/ClientWire.cs", "src/csharp/BodyBuffer.cs"
-READER, WRITER, CONNECTION = "src/csharp/Wire.cs", "src/csharp/ResponseBuffer.cs", "src/csharp/ClientConnection.cs"
+READER, WRITER, CONNECTION, LATE = "src/csharp/Wire.cs", "src/csharp/ResponseBuffer.cs", "src/csharp/ClientConnection.cs", "src/csharp/LateBuffer.cs"
 HELD, DIRTY = "waiting requests hold", "still hold a message"
 # What the client does wrong, the change, and what the checks must say.
 CHANGES = [
@@ -20,7 +20,7 @@ CHANGES = [
     ("believe the promised length", BUFFER, "if (CanMaterialize(received, declared)) Materialize(declared);\n        else", "if (declared > 0) Materialize(declared);\n        else", "A promise of 16 MiB took"),
     ("wait for a joined write before reading", WIRE, "if (joined) output.Append(request.Body.Span);", "if (joined) { output.Append(request.Body.Span); await transport.WriteAsync(output.Written, token); }", "Wrong pending state|Wrong terminal state"),
     ("send a short body apart from its head", WIRE, "request.Body.Length <= output.Free;", "request.Body.Length < 0;", "Upload changed|Wrong terminal state|Wrong pending state"),
-    ("rent before the reply arrives", READER, "late is null ? ReadWindow : LateWindow", "ReadWindow", HELD),
+    ("keep the read buffer while the read waits", LATE, "if (!read.IsCompleted) Wait();", "", HELD),
     ("keep the request head", WIRE, "token.ThrowIfCancellationRequested();\n            output.Dispose();", "token.ThrowIfCancellationRequested();", HELD),
     ("keep a head sent with its body", WIRE, "await writer;\n            output.Dispose();", "await writer;", HELD),
     ("return a reply uncleared", READER, "Shared.Return(input, clearArray: true)", "Shared.Return(input)", DIRTY),

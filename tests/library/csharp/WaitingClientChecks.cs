@@ -12,19 +12,25 @@ static class WaitingClientChecks
 {
     const int Connections = 32;
     const string Marker = "marker-7d1f";
+    static readonly byte[] MarkerBytes = Encoding.Latin1.GetBytes(Marker);
     static readonly byte[] Reply = Encoding.Latin1.GetBytes($"HTTP/1.1 200 OK\r\nX-Note: {Marker}\r\nContent-Length: 2\r\n\r\nok");
-    static readonly ConcurrentBag<byte[]> kept = []; // Dead arrays could turn up in a new one.
 
     public static async Task Check()
     {
+        // First, while no thread has kept an array that we do not know.
+        await Cleared();
         await Buffers("GET");
         await Buffers("POST");
         await Clock();
         Console.WriteLine($"{2 * Connections} waiting requests held no buffer, 3 reused deadlines passed");
     }
 
-    static ClientRequest Request(string method, string target) =>
-        new(method, target) { Headers = [new("X-Note", Marker)], Body = method == "POST" ? "hello"u8.ToArray() : default };
+    static ClientRequest Request(string method, string target)
+    {
+        var request = new ClientRequest(method, target) { Body = method == "POST" ? "hello"u8.ToArray() : default };
+        request.Headers.Add(new("X-Note", Marker));
+        return request;
+    }
 
     static async Task Buffers(string method)
     {
@@ -45,10 +51,20 @@ static class WaitingClientChecks
         foreach (var reply in await Task.WhenAll(waiting)) Good(reply);
         foreach (var client in clients) await client.DisposeAsync();
         if (meter.Seen < 2 * Connections || meter.Out != 0) throw new Exception($"{meter.Out} of {meter.Seen} buffers did not come back");
-        var arrays = Enumerable.Range(0, 1024).Select(_ => ArrayPool<byte>.Shared.Rent(8192)).ToArray();
-        int dirty = arrays.Count(array => array.AsSpan().IndexOf(Encoding.Latin1.GetBytes(Marker)) >= 0);
-        foreach (var array in arrays) ArrayPool<byte>.Shared.Return(array, clearArray: true);
-        if (dirty != 0) throw new Exception($"{dirty} returned buffers still hold a message");
+    }
+
+    // One connection, so that nobody writes to an array as we look at it.
+    static async Task Cleared()
+    {
+        // Put arrays into the pool that we know, then look at each as it comes back.
+        var known = Enumerable.Range(0, 256).Select(_ => ArrayPool<byte>.Shared.Rent(8192)).ToArray();
+        foreach (var array in known) ArrayPool<byte>.Shared.Return(array, clearArray: true);
+        using var meter = new Meter { Known = known.ToDictionary(array => array.GetHashCode()) };
+        await using var origin = new Origin();
+        await using var client = await origin.Connect(TimeSpan.FromSeconds(20));
+        for (int i = 0; i < 100; i++) Good(await client.SendAsync(Request(i % 2 == 0 ? "GET" : "POST", "/")));
+        if (meter.Looked < 200) throw new Exception($"Looked at only {meter.Looked} returned buffers");
+        if (meter.Dirty != 0) throw new Exception($"{meter.Dirty} returned buffers still hold a message");
     }
 
     static async Task Clock()
@@ -125,7 +141,6 @@ static class WaitingClientChecks
         {
             using var owned = socket;
             var input = new byte[4096];
-            kept.Add(input);
             try
             {
                 while (true)
@@ -160,7 +175,10 @@ static class WaitingClientChecks
     sealed class Meter : EventListener
     {
         readonly ConcurrentDictionary<int, bool> rented = new();
-        int seen;
+        int seen, looked, dirty;
+        public Dictionary<int, byte[]> Known { get; init; } = [];
+        public int Looked => looked;
+        public int Dirty => dirty;
         public int Out => rented.Count;
         public int Seen => seen;
 
@@ -178,7 +196,13 @@ static class WaitingClientChecks
                 rented[(int)values[0]!] = true;
                 Interlocked.Increment(ref seen);
             }
-            else if (e.EventName == "BufferReturned") rented.TryRemove((int)values[0]!, out _);
+            else if (e.EventName == "BufferReturned")
+            {
+                rented.TryRemove((int)values[0]!, out _);
+                if (Known?.GetValueOrDefault((int)values[0]!) is not { } array) return;
+                Interlocked.Increment(ref looked);
+                if (array.AsSpan().IndexOf(MarkerBytes) >= 0) Interlocked.Increment(ref dirty);
+            }
         }
     }
 }

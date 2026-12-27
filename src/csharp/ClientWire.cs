@@ -121,8 +121,6 @@ sealed partial class Wire
     internal Wire(Stream transport, CancellationToken token, LateBuffer late) : this(transport, token) =>
         this.late = transport is NetworkStream ? late : null;
 
-    Memory<byte> LateWindow => input.Length == 0 ? late!.Memory : ReadWindow;
-
     // The read has ended, so nothing else uses the array. Dispose clears it.
     void TakeLate()
     {
