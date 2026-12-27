@@ -8,6 +8,10 @@ and the existing proof extractors reject the experimental layout.
 
 **The lift is now in the server**, [measured again](../../../../csharp/continuations). The split is not. This page and its checks describe revision 7b391216. The shipping extractors have moved on, so replay [link.py](link.py) and the [proof](proof) at [61ffac65](https://github.com/davidfowl/wirelab/tree/61ffac65).
 
+[What remains live in the shipping store?](live/) The 96-byte continuation
+disappeared once per waiting peer. Array counts varied enough to reverse
+the change in total managed bytes in one of two pairs.
+
 ## Move the wait in two steps
 
 The [shipping listener](../) already returns pooled buffers when its
