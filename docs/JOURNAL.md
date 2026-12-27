@@ -6218,3 +6218,26 @@ We skipped forced collection for all three. Quiet RSS grew over 10% in
 16 of 18 starts. The C# thread count also exceeded the allowance in two
 chunked starts. Keep these local limits and distinguish startup growth
 from long-term retention in follow-up work.
+
+## 523 · Count the system calls first
+
+Our C# client sent a POST in two calls and read 64 KiB in ten. A
+profile had only said "sockets". [Counting calls](../bench/clients#which-system-calls-does-a-request-need)
+beside hyper and `HttpClient` showed both in a minute. Now one call
+sends the POST and four or five read the reply (#271). Rattle and Blood
+have the same work waiting (#328).
+
+Reading straight into the body would hide bytes sent past the end. The
+last 4 KiB therefore go through the ordinary buffer. Seven altered
+builds test this. The first version of the test missed a reply cut in
+the middle, because it only ever dropped the last byte.
+
+One run said the new POST cost 19% more. Nine more rounds said the same
+as before. We publish both.
+
+We had also written that .NET cannot go below Go's memory. With Native
+AOT and a 1 MiB first generation the client peaks at 9.8 MiB, Go at 13
+([#299](../bench/clients/memory#how-small-can-it-get)).
+
+A refactor for #321 had broken an altered-build check we did not rerun.
+After moving code, search the check scripts for the old text.
