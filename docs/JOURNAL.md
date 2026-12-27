@@ -6725,3 +6725,18 @@ All three capacity results matched Lean. Removing the clear still
 failed in both reuse modes. The original timing samples remain tied
 to the original binaries. This restores replay of the old experiment
 and leaves the current listener’s CPU target [open](https://github.com/davidfowl/wirelab/issues/297).
+
+## 553 · How much faster is the stored GET than Kestrel?
+
+The [Kestrel source comparison](../bench/scale/kestrel/) found that
+our reference application hashed every value on each GET. Removing
+the ETag cut its paired CPU per 64 KiB reply by 31.6%. Going on to
+a minimal delegate still left WireLab C# ahead on that body by
+29–35% in throughput, using about 32% less CPU. Switching WireLab
+to portable sockets put both metrics within 10% of the delegate.
+
+With three bytes the throughput lead reversed on the identical repeat.
+Kestrel used less CPU in both paired summaries. Compiler activity,
+connection replacement and shared CPUs matter. All 2,160,000 measured
+replies passed. The [comparison](https://github.com/davidfowl/wirelab/issues/294)
+does not establish a steady-state or tail latency win.
