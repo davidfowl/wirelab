@@ -5838,3 +5838,22 @@ watcher to run and the reply to finish.
 The original load comparison lost one reused request. A repeat without
 compilation lost none and the CPU ordering reversed between rounds.
 Keep the current default pending larger listener and sustained tests.
+
+## 501 · How many clients are waiting when the listener is readable?
+
+One is enough to make it readable. With all 512 slots occupied,
+Blood used that single observation to retire 64 idle connections.
+Waiting longer after a previous handover made no difference in a
+fresh room.
+
+We tried [filling each vacancy](../tests/server/admission/handover/window/watch/batch/)
+before deciding whether to make another. Across 468 arrivals this
+preserved 556 more connections that answered a further GET. A ceiling
+of 32 attempts made bursts of 33 wait about 300 ms. Raising the ceiling
+to 64 kept the same connections and brought the wait back to 150–154 ms.
+
+Lean bounds closures in a turn with fixed demand. The experiment
+checks the set of closed sockets. It cannot establish closure order
+or pair each vacancy with a particular arrival. Keep the live policy
+unchanged until the candidate faces sustained traffic and peers that
+leave while the watcher is deciding (#303).

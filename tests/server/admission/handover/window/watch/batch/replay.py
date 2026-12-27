@@ -23,7 +23,7 @@ def sockets(row, slots, waiting):
         require(begin < sent < end and end - begin < 1_000_000_000, "admission deadline")
     closed = row["closed"]
     require(closed == list(range(len(closed))) and waiting <= len(closed) <= slots,
-            "expected oldest clients first")
+            "wrong set of closed clients")
     require(row["reused"] == slots - len(closed) + waiting, "missing survivor or newcomer")
     require(len(row["pss_kib"]) == 2 and min(row["pss_kib"]) > 0 and row["peak_kib"] > 0
             and (row["server_ns"] > 0 if waiting else row["server_ns"] >= 0), "missing cost")
@@ -70,7 +70,9 @@ def series(path, builds, wide):
     samples = []
     events = "wide-trace.jsonl" if wide else "turns.jsonl"
     for row, point in zip(read(path / events), trace.CASES, strict=True):
-        require(builds.setdefault(events, row["sha256"]) == row["sha256"], "different diagnostic build")
+        digest = row["sha256"]
+        require(len(bytes.fromhex(digest)) == 32 and builds.setdefault(events, digest) == digest,
+                "different diagnostic build")
         sockets(row, *point)
         samples.extend(turns(row))
     lean(samples, 64 if wide else 32)

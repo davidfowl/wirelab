@@ -35,7 +35,7 @@ class BatchTests(unittest.TestCase):
     def test_closed_younger_peer(self):
         row = replay.read(HERE / "runs.jsonl")[0]
         row["closed"] = [1]
-        with self.assertRaisesRegex(ValueError, "oldest"):
+        with self.assertRaisesRegex(ValueError, "wrong set"):
             replay.sockets(row, 8, 1)
 
     def test_deadline_includes_connect(self):

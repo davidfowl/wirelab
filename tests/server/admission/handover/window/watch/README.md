@@ -22,6 +22,10 @@ allowed, both orders ran on one shared machine and the CPU results
 changed direction. The default 512-slot watcher can retire several
 peers per turn. This schedule covers one.
 
+[At 512 slots](batch/), one arrival ended 64 idle connections. Filling
+each vacancy before deciding whether to make another brought that down
+to one. The size of the batch still mattered for the 33rd arrival.
+
 ## Reproduce the choice
 
 The [driver](run.py) uses the real listener at `PORT 0 8`. The eight
