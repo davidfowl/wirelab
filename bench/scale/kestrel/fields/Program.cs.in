@@ -1,0 +1,103 @@
+using System.Buffers.Binary;
+using System.Net;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Http11;
+using Endpoint = Http11.Endpoint;
+using Response = Http11.HttpResponse;
+
+int port = int.Parse(args[1]);
+string mode = args[3];
+const string Key = "x-field-24", Path = "/stored-body";
+var bodies = new byte[][] { "nil"u8.ToArray(), "one"u8.ToArray(), "two"u8.ToArray(),
+    "1,2"u8.ToArray(), "2,1"u8.ToArray(), "???"u8.ToArray() };
+
+Response Reply(string method, string target, string host, Pick pick) =>
+    method == "GET" && target == Path && host == "example.org"
+        ? new Response(200, bodies[pick.Code]) : new Response(404);
+
+Pick Read(IReadOnlyList<HttpField> fields)
+{
+    Pick result = default;
+    for (int i = 0; i < fields.Count; ++i)
+    {
+        var field = fields[i];
+        if (field.Name == Key) result.Push(field.Value);
+    }
+    return result;
+}
+
+ValueTask<Response> Project(ProjectedRequest request, CancellationToken _) =>
+    new(Reply(request.Method, request.Target, request.Authority, Read(request.SelectedHeaders)));
+
+BorrowedReply Borrow(BorrowedRequest request)
+{
+    Pick result = default;
+    foreach (var line in request.SelectedHeaders)
+    {
+        result.Push(line.Value);
+        if (mode == "first") break;
+    }
+    return Reply(request.Method, request.Target, request.Authority, result);
+}
+
+if (args[0] == "Kestrel" && mode == "kestrel")
+{
+    var builder = WebApplication.CreateSlimBuilder();
+    builder.Logging.ClearProviders();
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        options.AddServerHeader = false;
+        options.Listen(IPAddress.Loopback, port, e => e.Protocols = HttpProtocols.Http1);
+    });
+    var app = builder.Build();
+    app.Run(context =>
+    {
+        var request = context.Request;
+        if (request.Method != "GET" || request.Path.Value != Path || request.Host.Value != "example.org")
+        {
+            context.Response.StatusCode = 404;
+            return Task.CompletedTask;
+        }
+        Pick pick = default;
+        foreach (var value in request.Headers[Key]) pick.Push(value);
+        byte[] bytes = bodies[pick.Code];
+        context.Response.ContentLength = bytes.Length;
+        return context.Response.Body.WriteAsync(bytes, 0, bytes.Length);
+    });
+    app.StartAsync().GetAwaiter().GetResult();
+}
+else if (args[0] == "C#")
+{
+    var options = new ServerOptions { Port = port };
+    var selection = HeaderProjection.Select(Key);
+    Task listener = mode switch {
+        "full" => HttpServer.ListenAsync(options, (request, _) =>
+            ValueTask.FromResult(Reply(request.Method, request.Target, request.Authority, Read(request.Headers)))),
+        "project" => HttpServer.ListenProjectedAsync(options, selection, Project),
+        "route" => new EndpointPlan(options, [Endpoint.Buffered("GET", Path, selection, Project)]).ListenAsync(),
+        "borrow" or "first" or "neighbor" => new EndpointPlan(options, [
+            Endpoint.Borrowed("GET", Path, EndpointField.Many(mode == "neighbor" ? "x-field-25" : Key), Borrow)
+        ]).ListenAsync(),
+        _ => throw new ArgumentException()
+    };
+    if (listener.IsCompleted) listener.GetAwaiter().GetResult();
+}
+else throw new ArgumentException();
+
+using var input = Console.OpenStandardInput();
+using var output = Console.OpenStandardOutput();
+Span<byte> sample = stackalloc byte[sizeof(long)];
+while (input.ReadByte() == '?')
+{
+    BinaryPrimitives.WriteInt64LittleEndian(sample, GC.GetTotalAllocatedBytes(precise: true));
+    output.Write(sample);
+    output.Flush();
+}
+
+struct Pick
+{
+    public int Code;
+    public void Push(string? value) => Code = (Code, value) switch {
+        (0, "value") => 1, (0, "two") => 2, (1, "two") => 3, (2, "value") => 4, _ => 5
+    };
+}
