@@ -42,6 +42,21 @@ using var check = new CancellationTokenSource(timeout);
 
 try
 {
+    await RunBatch();
+    // A single follow-up could miss a lost slot. Require both workers again.
+    released.Reset();
+    await RunBatch();
+}
+finally
+{
+    stop.Cancel();
+    if (await serving.WaitAsync(timeout) != ShutdownResult.Drained)
+        throw new InvalidOperationException("Listener failed to drain");
+}
+Console.WriteLine("Both batches completed at full capacity and the listener drained.");
+
+async Task RunBatch()
+{
     var done = "done"u8.ToArray();
     var pending = Task.WhenAll(GetWork(), GetWork());
     try
@@ -59,17 +74,9 @@ try
         released.Set();
         await pending;
     }
-    await GetWork();
 
     Task GetWork() => Expect("GET", "/work", 200, done);
 }
-finally
-{
-    stop.Cancel();
-    if (await serving.WaitAsync(timeout) != ShutdownResult.Drained)
-        throw new InvalidOperationException("Listener failed to drain");
-}
-Console.WriteLine("Both jobs finished, another job succeeded and the listener drained.");
 
 async Task Expect(string method, string path, int status, ReadOnlyMemory<byte> body = default)
 {

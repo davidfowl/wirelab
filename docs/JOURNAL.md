@@ -5687,3 +5687,7 @@ finish before release. The [C# example](../examples/blocking/) tests
 whether HTTP itself can carry that release. Reserve capacity for the
 dependency and refuse excess work. Keep the server defaults and the
 [CPU comparison](https://github.com/davidfowl/wirelab/issues/295) open.
+
+The first recovery check admitted one more job. A [deliberately lost
+slot](../bench/csharp/cpu/readiness/#would-a-lost-slot-pass) still passed.
+Requiring a second full batch exposed the missing capacity.

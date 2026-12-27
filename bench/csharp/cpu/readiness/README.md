@@ -112,3 +112,24 @@ The report separates reads and replies before the actual release stamp
 from replies within the deadline. It rejects missing trials, clock
 inconsistencies, missed async or dedicated deadlines and inconclusive
 starvation controls. Default synchronous timing remains descriptive.
+
+## Would a lost slot pass?
+
+Yes, with the original [single follow-up](https://github.com/davidfowl/wirelab/tree/21b13cd6/examples/blocking).
+After the first two jobs, that example required just one more successful
+job. A reviewer pointed out that one surviving slot would suffice.
+
+To check this, build a disposable copy of each example. In
+`BlockingWorkers`, add an `int finished` field. Replace only the
+`available.Release();` immediately before `completion.SetResult();`
+with the following line. This withholds the first successful credit.
+
+```csharp
+if (Interlocked.Increment(ref finished) > 1) available.Release();
+```
+
+The altered single follow-up passed. The current example closes the
+gate and requires another full batch. With the same change one request
+got an unexpected 503 and the example failed on cleanup. The unaltered
+example passed ten repetitions with both batches. The sample checks
+two successive batches, leaving sustained admission and fairness open.

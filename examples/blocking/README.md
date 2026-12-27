@@ -15,7 +15,7 @@ dotnet run -c Release --project examples/blocking
 ```
 
 The program starts an ordinary WireLab listener on a temporary loopback
-port. WireLab's client makes six HTTP/1.1 requests on separate connections.
+port. WireLab's client runs this batch twice over separate HTTP/1.1 connections.
 
 | Request | Expected behavior |
 |---|---|
@@ -23,11 +23,13 @@ port. WireLab's client makes six HTTP/1.1 requests on separate connections.
 | Third `GET /work` | 503 with `busy` |
 | `GET /health` | 200 with `ok` while both calls are pending |
 | `POST /release` | 204 and both earlier requests return 200 with `done` |
-| Another `GET /work` | 200 with `done`, then the listener drains |
 
-The gate stays open after release. The release route and the 15-second
-watchdog belong to the demonstration. The example exits after checking
-all six responses. Concurrent responses may print in a different order.
+After both responses complete, the program closes the gate again.
+The second batch must enter both workers before the HTTP release.
+One successful follow-up could miss a lost slot. The release route
+and the 15-second watchdog belong to this demonstration. After ten
+checked responses the listener drains. Concurrent responses may
+print in a different order.
 
 ## Where the bound comes from
 
