@@ -32,7 +32,7 @@ def rest(cycle, vary):
     return REST + (OFFSETS[cycle] if vary else 0)
 
 
-def launch(binary, policy, block, vary):
+def launch(binary, policy, block, vary, *, phases=False, restore_first=False, cycles=range(CYCLES)):
     with socket.socket() as pick:
         pick.bind(("127.0.0.1", 0))
         port = pick.getsockname()[1]
@@ -55,14 +55,25 @@ def launch(binary, policy, block, vary):
         peers = [fill() for _ in range(CAPACITY)]
         samples = []
         start, host, cpu = now(), process_time_ns(), clock()
+
+        def stamp(name):
+            # The client samples cumulative process clocks. Work still in
+            # flight at a boundary gets charged when it actually runs.
+            marks[name] = [clock() - cpu, process_time_ns() - host, now() - start]
+
         pss = [memory(proc.pid, "smaps_rollup", "Pss")]
-        for cycle in range(CYCLES):
+        for cycle in cycles:
             for arrivals, leaving, delay in CASES:
+                if phases:
+                    marks = {}
+                    stamp("start")
                 sleep(rest(cycle, vary) / 1000)
                 require(not any(c.closed() for c in peers), "loss between waves")
                 newcomers, stamps = [], []
                 originals = peers[:CAPACITY - leaving]
                 departing = peers[CAPACITY - leaving:]
+                if phases:
+                    stamp("send")
                 base = now()
                 departure = None
                 with DefaultSelector() as pending:
@@ -91,6 +102,8 @@ def launch(binary, policy, block, vary):
                             keep(newcomers[key.data].reply())
                             stamps[key.data][2] = now() - base
 
+                if phases:
+                    stamp("settle")
                 sleep(DRAIN / 1000)
                 scan = now() - base
                 closed, live = [], []
@@ -100,21 +113,30 @@ def launch(binary, policy, block, vary):
                         peer.close()
                     else:
                         live.append(peer)
-                peers = live + newcomers
-                reused = 0
-                for peer in peers:
-                    keep(peer.get())
-                    reused += 1
-                # Restore the next wave's initial state. Count each replacement
-                # separately, never as reuse of the socket that just ended.
-                extra = 0
-                while len(peers) < CAPACITY:
-                    peers.append(fill())
-                    extra += 1
+                returning = live + newcomers
+                peers = list(returning)
+                extra = reused = 0
+                # Keep the same client list and GET count in both orders.
+                # Replacements never get credit for a successful reuse.
+                for stage in (("restore", "reuse") if restore_first else ("reuse", "restore")):
+                    if phases:
+                        stamp(stage)
+                    if stage == "reuse":
+                        for peer in returning:
+                            keep(peer.get())
+                            reused += 1
+                    else:
+                        while len(peers) < CAPACITY:
+                            peers.append(fill())
+                            extra += 1
+                if phases:
+                    stamp("end")
                 require(len(peers) == CAPACITY and proc.poll() is None, "capacity or process changed")
                 samples.append(dict(start=base-start, departures=leaving, delay=delay, stamps=stamps,
                                     departure=departure, scan=scan, closed=closed, reused=reused,
                                     extra=extra, end=now()-base))
+                if phases:
+                    samples[-1]["marks"] = marks
             pss.append(memory(proc.pid, "smaps_rollup", "Pss"))
         return dict(policy=policy, block=block, pid_cpu_ns=clock()-cpu, client_ns=process_time_ns()-host,
                     elapsed_ns=now()-start, pss_kib=pss, peak_kib=memory(proc.pid, "status", "VmHWM"),
