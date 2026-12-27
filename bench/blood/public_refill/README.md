@@ -102,6 +102,26 @@ budget still stops after the sole waiter is served. Use the historical
 whole-table fault with the original final poll. This tests over-retirement
 as a whole, without isolating a budget defect.
 
+The unaltered idle checks passed and the [seven adapted faults](controls.txt)
+were caught. The partial-head change failed on a ten-second wait, which
+satisfies the existing unspecific error check. This does not show which
+socket closed. Skipping the demand checks cost one peer with nobody waiting.
+The whole-table fault closed eight for one arrival. However,
+[removing only the final veto](veto.py) [passed every idle test](veto.txt).
+Both previous observations still ask about demand. This suite alone cannot
+establish the last check happened. Keep the earlier
+[ownership and generation controls](../return_seat/) too.
+
+**Decision for [#303](https://github.com/davidfowl/wirelab/issues/303).**
+Retain the shipping listener and all deadlines. The independent review
+confirmed that the two historical source checks reject a new watcher
+as their baseline. Before integration, keep generating the original time
+variants from a pinned preimage, check the new sources independently
+and run the five handover changes as well as these idle controls.
+Coordinate with #270 and #297, update policy and architecture, and
+rerun the full cross-language server checks. This trial changes no
+shipping code, CI or release decisions.
+
 ## Reproduction
 
 Use Linux x86-64, Blood 0.0.19, Lean 4.19.0 and Python 3.12.14 with
@@ -131,6 +151,7 @@ python -B -m "$k.build" "$out/base"
 python -B -m "$k.build" "$out/diag" --delay
 app="$out/base/refill"
 python -B -m "$k.controls" "$app"
+python -B -m "$k.veto" "$out/veto"
 measure_public() {
   flock "$TIMING_LOCK" taskset -c 0,1 python -B "$@"
 }
@@ -144,6 +165,7 @@ measure_public() {
   measure_public -m tests.library.slow_replies blood
   measure_public conformance/suite.py conformance/project.json --servers-only Blood > "$out/servers.json"
   taskset -c 4 python -B evidence/check-idle-slots.py blood
+  BLOOD_EXAMPLE="$out/veto/refill/examples/blood/hello" measure_public -m tests.library.idle_slots blood
 )
 mkdir -p "$out/wide/examples/blood"
 cp "$app/examples/blood/hello" "$out/wide/examples/blood/probe"

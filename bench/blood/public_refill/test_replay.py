@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from pathlib import Path
 
-from . import controls, replay
+from . import controls, replay, veto
 from .build import PIN, seat
 
 
@@ -39,6 +39,16 @@ class Evidence(unittest.TestCase):
             worker[3] = row["start"]
             with self.subTest(index=index), self.assertRaisesRegex(ValueError, reason):
                 replay.delayed(row, 0, [], [])
+
+    def test_old_queue_fault_keeps_initial_observation(self):
+        with TemporaryDirectory() as tmp:
+            dest = veto.prepare(Path(tmp))
+            room = (dest/"src/blood/room.blood").read_text()
+            self.assertIn(".Ok(waiting) => .Some(waiting)", room)
+            self.assertIn("pressure_hint(demand, state.noticed)", room)
+            self.assertNotIn(" || !has_queued_peer(listener) {", room)
+            self.assertEqual(controls.function(room, "give_up"),
+                             controls.function(controls.original("src/blood/room.blood"), "give_up"))
 
     def test_fault_sites(self):
         with TemporaryDirectory() as tmp:
