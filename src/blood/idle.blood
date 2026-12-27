@@ -21,12 +21,18 @@ priv enum Next { Request, End, Parked }
 // starts a head from its first byte.
 priv fn await_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, seen: u64, until: u64, listener: Acceptor, mut visit: Visit, place: u64, served: bool, policy: Buffered) -> Next needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let judged = seen
+    // A pipelined successor can already have bytes, but none judged
+    // for this head (RFC 9112 §9.3.2). Only a resumed prefix has a cursor.
+    let start = if seen == 0 { 0 } else { visit.line_start }
     // Nothing has come in most cases right after a reply, so wait first.
     if served && rx.len() == 0 { let _ = stay(peer, until, listener, mut visit)? }
     while true {
         if rx.len() != judged {
             if whole_head(rx.view_of(), judged) { return .Request }
-            if !lengthens(rx.view_of(), judged) && decided(peer, rx, policy, false) { return .Request }
+            if !lengthens(rx.view_of(), judged, start) {
+                if decided(peer, rx, policy, false) { return .Request }
+                start = line_after(rx.view_of(), judged, start)
+            }
             judged = rx.len()
         }
         forget_news(listener.room, place)
@@ -39,6 +45,7 @@ priv fn await_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, seen: u64, until: u
     }
     if rx.len() != 0 {
         visit.head.push_bytes(rx.view_of())
+        visit.line_start = start
         // Only its deadline ends a request that has begun. It is never
         // closed to make room.
         visit.since = NEVER
@@ -113,12 +120,22 @@ priv fn whole_head(bytes: [u8], from: u64) -> bool {
     false
 }
 
+// RFC 9112 §2.2. Only the parser decides which lines to accept.
+// For the next length check, find the last LF in the new bytes. If
+// none arrived, the old start still applies. Never rescan the prefix.
+priv fn line_after(bytes: [u8], from: u64, start: u64) -> u64 {
+    let i = bytes.len
+    while i > from {
+        if bytes[i-1] == 10 { return i }
+        i -= 1
+    }
+    start
+}
+
 // Whether the bytes since from only lengthen an unfinished line. Then a
 // parse would learn nothing, and a head sent byte by byte costs no parse per
 // byte. The parser sees every end of line, bad byte and line over the limit.
-priv fn lengthens(bytes: [u8], from: u64) -> bool {
-    let start = from
-    while start > 0 && bytes[start-1] != 10 { start -= 1 }
+priv fn lengthens(bytes: [u8], from: u64, start: u64) -> bool {
     if bytes.len - start > MAX_LINE_BYTES { return false }
     let after_cr = from > 0 && bytes[from-1] == 13
     for i in from..bytes.len {
@@ -325,7 +342,7 @@ priv fn take_framing(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming
     if rx.len() == judged { return .None }
     let bytes = rx.view_of()
     let whole = (bytes.len >= 2 && bytes[0] == 13 && bytes[1] == 10) || whole_head(bytes, judged)
-    if !whole && (lengthens(bytes, judged) || !decided(peer, rx, Buffered { protocol: "" }, true)) {
+    if !whole && (lengthens(bytes, judged, line_after(bytes[0..judged], 0, 0)) || !decided(peer, rx, Buffered { protocol: "" }, true)) {
         judged = rx.len()
         return .None
     }

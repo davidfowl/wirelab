@@ -40,6 +40,8 @@ priv linear struct Guest {
     used: u64,
     // A request head that has begun, from its first byte.
     head: std.bytes.Bytes = std.bytes.Bytes.new(),
+    // Offset after the last LF in an unfinished request head (#291).
+    line_start: u64 = 0,
     // The body that follows it, if the listener collects one. The rest of
     // what was read is then in head too.
     upload: Option<Upload> = .None,
@@ -62,6 +64,8 @@ priv linear struct Visit {
     parked: bool = false,
     upload: Option<Upload> = .None,
     head: std.bytes.Bytes = std.bytes.Bytes.new(),
+    // Offset after the last LF in an unfinished request head (#291).
+    line_start: u64 = 0,
     large: bool = false,
     astray: bool = false,
     // The poll set of a worker that stays, with this connection alone.

@@ -18,3 +18,34 @@ test "an idle worker is patient only while last replies make room" {
     assert patience(5000 * ms, 5100 * ms - 1) == QUIET_NS
     assert patience(5000 * ms, 5100 * ms) == CROWD_INTERVAL_NS
 }
+
+// RFC 9112 §2.1. Each suspension leaves a prefix of the same head.
+test "each pair of splits keeps the start of the unfinished line" {
+    let bytes = b"GET / HTTP/1.1\r\nHost: local\r\nX-Note: split\r"
+    for cut in 0..(bytes.len + 1) {
+        let start = line_after(bytes[0..cut], 0, 0)
+        for stop in cut..(bytes.len + 1) {
+            let part = bytes[0..stop]
+            let next = if lengthens(part, cut, start) { start } else { line_after(part, cut, start) }
+            let reference: u64 = 0
+            for i in 0..stop {
+                if bytes[i] == 10 { reference = i + 1 }
+            }
+            assert next == reference
+        }
+    }
+}
+
+test "the extension limit is local even when the next read ends in CR" {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str("Host: local\r\n")
+    let start = bytes.len()
+    bytes.push_str("X: ")
+    while bytes.len() < start + MAX_LINE_BYTES { bytes.push_byte(97) }
+    assert lengthens(bytes.view_of(), bytes.len() - 1, start)
+    bytes.push_byte(13)
+    assert !lengthens(bytes.view_of(), bytes.len() - 1, start)
+    assert line_after(bytes.view_of(), bytes.len() - 1, start) == start
+    bytes.push_byte(10)
+    assert line_after(bytes.view_of(), bytes.len() - 1, start) == bytes.len()
+}
