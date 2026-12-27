@@ -77,6 +77,18 @@ def trace(row, digest, case):
     return windows, (total, unit if remaps else prior.STAGE)
 
 
+def rejected(row, digest, case):
+    # Apply the old final-growth check to this same trace. The label
+    # selects the rule. The digest stays that of the measured binary.
+    try:
+        prior.trace(dict(row, arm="stage"), "stage", digest, case)
+    except ValueError as exc:
+        if str(exc) != "unexpected remap":
+            raise
+        return True
+    return False
+
+
 def check(path, hashes):
     digest = hashes["initial"]
     expiry, = prior.records(path / "timers.jsonl")
@@ -84,16 +96,22 @@ def check(path, hashes):
     prior.previous.grants(path, {"initial": digest})
     waiting, = prior.records(path / "initial-waits.jsonl")
     prior.verify_waits(waiting, digest)
-    windows, points = [], []
+    windows, points, losses = [], [], []
     for row, case in zip(prior.records(path / "initial-trace.jsonl"), prior.CASES, strict=True):
         reads, point = trace(row, digest, case)
         windows.extend(reads)
         if point:
             points.append(point)
+            fail = rejected(row, digest, case)
+            require(fail == (case[2] > prior.STAGE), "staged control sensitivity")
+            if fail:
+                losses.append(case)
     prior.prove(windows)
     cmd = ["lean", "-DwarningAsError=true", "--run", HERE / "Initial.lean"]
     out = subprocess.check_output([*cmd, *(str(n) for n, _ in points)], text=True, timeout=90)
     require(points and list(map(int, out.splitlines())) == [c for _, c in points], "boundary model")
+    print("Initial-only traces rejected by staged final-growth check", losses)
+    return losses
 
 
 if __name__ == "__main__":

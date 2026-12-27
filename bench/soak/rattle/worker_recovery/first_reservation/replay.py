@@ -1,4 +1,4 @@
-"""Replay all three schedules per policy. Never select only the best order or cut."""
+"""Replay all three builds per schedule and policy. Never select only the best order or cut."""
 import argparse
 from itertools import combinations
 from pathlib import Path
@@ -69,7 +69,7 @@ def project(path):
 
 
 def verify(path, traces):
-    controls.check(traces, pins())
+    losses = controls.check(traces, pins())
     misses = 0
     with (patch.object(stages, "ARMS", ARMS), patch.object(stages, "pins", pins),
           patch.object(stages, "prove", prove),
@@ -91,7 +91,7 @@ def verify(path, traces):
                       row.get("cut_peak"), row.get("first_pages"), "MISS" if failed else "PASS")
     project(path)
     print(misses, "of 24 starts missed")
-    return int(misses > 0)
+    return int(misses > 0 or bool(losses))
 
 
 if __name__ == "__main__":

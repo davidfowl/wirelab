@@ -1,0 +1,4 @@
+work,start,build,sha256,process_cpu_us,misses,over_peak
+fixed,0,guarded,760b2ca11dcfebbfb00bb45ccc758dfc79bca08201953619c43014987ca5bd1d,1742179,0,0
+fixed,1,initial,4080dbb3b597368b2b3d1b7d1d83d2390f77c3d05cdabaffda8758ddbec1a3b4,1315264,0,0
+fixed,2,stage,c993704bd4955a0ad1e9ede859e33ad3659d5f218096cb9b774a9c9e3c28e73f,1224099,0,0
