@@ -62,6 +62,51 @@ Here the origin waits 100 ms before each reply, and 1,000 callers may open 1,000
 
 Blocking Rattle keeps up because this machine can hold 1,000 threads. Blood's runtime ran about 254 blocking callers at a time, so the others had not started, and their wait is missing from the p99. Blood's async pool has neither problem ([#321](https://github.com/davidfowl/wirelab/issues/321)). The .NET clients got more warmup than the rest, and peak memory includes it. All rows are in [slow.csv](slow.csv).
 
+**The C# row is from before the next change.**
+
+## What does a waiting request hold in C#?
+
+Almost nothing now ([#331](https://github.com/davidfowl/wirelab/issues/331)). It used to hold two 8 KiB buffers it had no use for. Median of five runs with the same 1,000 callers and 100 ms, and the lowest and highest:
+
+| Client | Peak MiB | CPU per request, µs |
+|---|---:|---:|
+| C# before | 150 (148 to 150) | 23.5 (23 to 26) |
+| **C# now** | **90** (90 to 90) | **19.5** (18 to 22) |
+| HttpClient | 112 (111 to 118) | 20.0 (20 to 22) |
+| C# now, 1 MiB gen0 | 61 (61 to 62) | 20.0 (19 to 20) |
+| Go net/http | 54 (53 to 55) | 38.5 (38 to 40) |
+| C# before, Native AOT, 1 MiB gen0 | 60 (59 to 63) | 28.0 (28 to 30) |
+| **C# now, Native AOT, 1 MiB gen0** | **25** (25 to 26) | **18.5** (18 to 19) |
+| HttpClient, Native AOT, 1 MiB gen0 | 36 (36 to 39) | 20.0 (18 to 24) |
+
+With Native AOT and a small first generation our client takes less than half of Go's memory. Native AOT alone is not enough: with the default generation it peaks at 79. On the JIT runtime we are above Go. An empty program already takes 31 MiB there, and .NET keeps far more heap than the 4 MiB that are in use.
+
+What changed:
+
+- **No buffers while waiting.** The request's buffer goes back once it is sent. [The read buffer](../../../src/csharp/LateBuffer.cs) goes back while the read waits, and comes again with the reply. That needs no extra system call.
+- **One timer per connection.** Each request made a new one.
+- **The wait is near the top.** In .NET every nested call that waits keeps an object.
+
+| | Before | Now |
+|---|---:|---:|
+| In use with 1,000 waiting, MiB | 19.5 | 3.7 |
+| Allocated per request, bytes | 3,277 | 1,842 |
+
+`HttpClient` had 11.2 and 1,995. These come from one run each of a changed benchmark.
+
+CPU per small GET in µs without a delay. "Copy" is the old build again:
+
+| Callers | Before | Copy | Now | HttpClient |
+|---|---:|---:|---:|---:|
+| 1 | 68.0 | 65.3 | 67.7 | 70.3 |
+| 8 | 21.2 | 20.8 | 21.2 | 21.2 |
+| 64 | 15.3 | 15.5 | **13.8** | 13.7 |
+| 64, Native AOT | 15.8 | 15.7 | **13.8** | 14.1 |
+
+With 64 callers the new build was lower in 7 of 7 rounds. With 1 and 8 there is no clear change. [waiting.csv](waiting.csv) has all rows. [A test](../../../tests/library/csharp/WaitingClientChecks.cs) checks that waiting requests hold no buffer, that what goes back is cleared, and that a reused timer cannot end a later request.
+
+Settings: `dotnet publish -c Release -r linux-x64 -p:PublishAot=true -p:ServerGarbageCollection=false -p:InvariantGlobalization=true` and `DOTNET_GCgen0size=0x100000`. The JIT row with a 1 MiB gen0 also has `DOTNET_gcServer=0`. JIT clients got 60,000 requests of warmup here, 200,000 with 8 and 64 callers and 150,000 with one. The others got 20,000 to 40,000.
+
 ## What does a waiting request cost?
 
 In the blocking Rattle and Blood pools each waiting request [holds a thread](../../../spec/CLIENT-POOL.md#where-do-they-differ), and a free connection goes to the one that has waited longest. So a request sleeps twice, once for its turn and once for its reply.

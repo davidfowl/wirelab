@@ -251,7 +251,7 @@ We read the cited code at the pinned commits. We did not run those projects' tes
 
 ## Are ours more secure or faster?
 
-**Not shown, and we should not say so yet.**
+**Not shown, and we should not say so yet.** [The security matrix](../evidence/SECURITY-MATRIX.md) puts all seven servers beside each other on the same questions, with a source for each cell. We are **ahead** on strict parsing and default deadlines, the **same** as nginx when full, and **behind** on slow streams, TLS and real traffic. Our CVE tests have not run on the other servers.
 
 What we can say about security:
 
@@ -284,7 +284,7 @@ What we can say about speed:
   - **1,000 open connections:** Rattle and Blood are **the same as** one nginx process on throughput and CPU, and **ahead of** nginx with four workers. They hold 2 MB, where nginx needs 4 and 9. That holds for clients that rest between whole requests. Slow requests and slow readers need no worker either. Handlers that stream do, and there both are **behind** ([#291](https://github.com/davidfowl/wirelab/issues/291)).
   - **C#, once .NET has compiled it:** with its [socket watch](../bench/scale/README.md#c-after-its-own-socket-watch) a small reply costs 13.0 µs of CPU instead of 37.7, a 64 KiB reply 23.0 instead of 55.1, and one of 1,000 open connections 15.3 instead of 47.5. That is **the same as** one nginx process on small replies and with 1,000 open, slightly **ahead of** nginx with four workers there, and well **ahead of** Go and Kestrel. At 64 KiB one nginx process uses about a fifth less CPU.
   - **C# in its first second** is **behind** nginx by about three times on CPU, and serves up to 6% fewer small replies than before the change.
-  - **C# memory** is **behind** all of them. With 1,000 open it held 130 MB, Kestrel 97 and one nginx process 4 ([#296](https://github.com/davidfowl/wirelab/issues/296)).
+  - **C# memory** is **behind** nginx and Go and **ahead of** Kestrel. With 1,000 open it holds [85 MB](../bench/scale/README.md#all-three-after-the-slow-client-and-buffer-changes), Kestrel 96, Go 40 and one nginx process 4. It held 130 before quiet connections gave their buffers back ([#296](https://github.com/davidfowl/wirelab/issues/296)).
 - In both of those comparisons Kestrel used .NET's server GC and our C# server used workstation GC. Ours now [uses server GC too](../bench/csharp/collector). That takes 12% to 17% less memory with four connections and about 13% more with 1,000 open, with no clear change in CPU. The comparison of small GETs above is from before the change.
 - Each of those runs lasted seconds, on loopback. Sustained load beside nginx and Kestrel is not measured. [#9](https://github.com/davidfowl/wirelab/issues/9) has the rest.
 - [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: Rattle 19, hyper 20, Blood 22, `HttpClient` 68, C# 70, Go 73. The last three overlap.
@@ -294,9 +294,10 @@ What we can say about speed:
 - [Our client pools beside others](../bench/clients/pool), small GETs from up to 64 callers.
   - Blood and Rattle each have [a pool whose waiting requests hold no thread](../spec/CLIENT-POOL.md#how-does-a-request-wait-without-a-thread), beside the blocking one. C# never held one.
   - With a connection for each of 64 callers, CPU µs per request: Blood async 7, Rattle async 9, Rattle blocking 15, hyper 16, `HttpClient` 17, C# 19, Blood blocking 23, Go 30. All of ours are **ahead of** Go, and the two async pools **ahead of** hyper. Blood async calls back on its own loop, which [spares it a step the others take](../bench/clients/pool).
+  - With 1,000 requests waiting, C# peaks at 90 MiB, **ahead of** `HttpClient` at 112 and **behind** Go at 54. With Native AOT and a small first GC generation it takes [25, **ahead of** both](../bench/clients/pool#what-does-a-waiting-request-hold-in-c). Blood and Rattle async take 4.
   - With 64 callers on 8 connections: Blood async 9, Rattle async 13, hyper 20, `HttpClient` 24, C# 25, Go 28, Rattle blocking 30, Blood blocking 38. The two blocking pools are **behind** Go on CPU.
   - With one caller Rattle async takes 53, **behind** blocking Rattle (22) and hyper (26). Blood async takes 24.
   - C# is **about the same as** `HttpClient`. An earlier entry here had it behind Go, because .NET was [still compiling while we measured](../bench/clients/pool#why-did-net-look-slower-before).
-  - With 1,000 requests waiting 100 ms each, Rattle async needs 2 threads and 4 MiB, Blood async 3 and 4, hyper 3 and 25, Go 6 and 55, C# 16 and 159. Ours are **ahead of** hyper on CPU and memory, except C#. Blocking Rattle takes 1,001 threads, and blocking Blood ran only about 253 requests at a time.
+  - With 1,000 requests waiting 100 ms each, Rattle async needs 2 threads and 4 MiB, Blood async 3 and 4, hyper 3 and 25, Go 6 and 55, C# 16 and 159 before the change above. Ours are **ahead of** hyper on CPU and memory, except C#. Blocking Rattle takes 1,001 threads, and blocking Blood ran only about 253 requests at a time.
 
 The honest summary: these servers are small, strict and unusually well checked for their size. Whether that makes them safer or faster than nginx or Kestrel in production is the question the [burn-down list](https://github.com/davidfowl/wirelab/issues/1) exists to answer.

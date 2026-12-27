@@ -1,0 +1,22 @@
+Default 1: 511 peers reused after an independent reply
+Default 2: 511 peers reused after an independent reply
+Default 3: 511 peers reused after an independent reply
+Default silent=False: 170.84 ms, client ns {'start': 121646464628491, 'connected': 121646464839692, 'port': 35130, 'sent': 121646464860393, 'received': 121646635471038}
+Default silent=True: 151.64 ms, client ns {'start': 121649301302411, 'connected': 121649301742653, 'port': 39700, 'sent': 121649301778155, 'received': 121649452946484}
+Default 511 partial heads preserved, EOF at 186.65 ms, waiter 186.43 ms
+Extra place passed free-place reuse, then caught closed 0 connections for one client
+blood 8 idle after a reply, new client in 89 ms
+blood 8 never sent a byte, new client in 249 ms
+blood 7 partial requests finished, EOF by 249.88 ms, new client in 250 ms
+blood 8 busy clients finished, longest pause 301.03 ms, new client in 28 ms
+blood 8 queued clients behind 8 idle, slowest 144 ms
+blood 400 waits and 160 connections, 0 more descriptors
+Traceback (most recent call last):
+  File "<stdin>", line 5, in <module>
+  File "<frozen runpy>", line 287, in run_path
+  File "<frozen runpy>", line 98, in _run_module_code
+  File "<frozen runpy>", line 88, in _run_code
+  File "evidence/check-idle-slots.py", line 99, in <module>
+    assert error and (expected is None or expected in error), f"{name}, {change}: {error}"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: blood, retire after 10 ms: a new client waited 1.722644 s, client ns {'start': 121929857193881, 'connected': 121931207498931, 'port': 37530, 'sent': 121931211744762, 'received': 121931579837774}

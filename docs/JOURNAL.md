@@ -6740,3 +6740,82 @@ Kestrel used less CPU in both paired summaries. Compiler activity,
 connection replacement and shared CPUs matter. All 2,160,000 measured
 replies passed. The [comparison](https://github.com/davidfowl/wirelab/issues/294)
 does not establish a steady-state or tail latency win.
+
+## 554 · A waiting request holds nothing
+
+With 1,000 requests waiting, our C# client peaked at 150 MiB. `HttpClient`
+took 112. Each request held two 8 KiB buffers it had no use for. Now it
+holds none, and [the peak is 90](../bench/clients/pool#what-does-a-waiting-request-hold-in-c)
+(#331). With Native AOT and a 1 MiB first generation it is 25, against 54
+for Go. CPU per request is the same with 1 and 8 callers and 10% lower
+with 64.
+
+We thought .NET touches the memory of a read only when bytes arrive. It
+touches it when the read starts. The first version looked good in the
+benchmark, 113 MiB, and still held a buffer for every request. The test
+that counts rented buffers said so on its first run. Now the array goes
+back while the read waits.
+
+That test needed three tries itself. .NET does not clear a new large
+array, so old bytes in one prove nothing. And one array served every step,
+so the last step wiped what an earlier one had left. The test now looks at
+each array as it comes back.
+
+## 555 · What can we say about security?
+
+Less than we hoped. [One matrix](../evidence/SECURITY-MATRIX.md) now has our
+three servers beside nginx, Kestrel, Go and Node, from results we already
+had (#298). We parse more strictly and have shorter default deadlines.
+We are behind on slow streams, TLS and real traffic.
+
+The most important row is empty. We never ran our tests for published CVEs
+on the other servers, so passing them all is no lead. The row where we look
+best uses a kit we wrote ourselves, and the page says so.
+
+## 556 · What if the wait and the error handler live in different methods?
+
+The [split C# proof](../bench/deployment/heap/sustained/parked/proof/)
+follows the first wait through Session and the retry through
+ProcessRequest. Moving the handler changed the selector’s local slot
+and shortened two instructions. The writer still emitted 400, but
+the old decoder read the wrong offset. Counting back from the checked
+end of the handler works on both builds.
+
+Lean checked the measured JIT library and the managed input to Native
+AOT. The stock and split fixtures each passed 312 loopback cuts.
+The checks caught all five deliberate changes. Inverting one branch
+byte dropped the second pipelined reply. That example shows why
+checking only the error writer would miss a decision in the caller.
+The shipping listener is unchanged. [#296](https://github.com/davidfowl/wirelab/issues/296)
+still needs lifecycle checks and a better first-batch latency result.
+
+## 557 · What did we save by removing a receive?
+
+The [client’s LateBuffer on the Linux listener](../bench/deployment/heap/sustained/late/)
+cut warmed socket calls from two receives per GET to one. Across
+2,592,000 checked timed GETs it still used 1.7% more CPU than the
+paired controls. Median p99 rose. Memory between requests barely
+changed. We kept the zero-byte read and left [#296](https://github.com/davidfowl/wirelab/issues/296)
+open.
+
+The cancellation model explained why testing only a queued client
+misses a decision. We held the original connection’s worker until the
+first byte of its next request arrived. The worker recovered that byte
+and served both clients. An altered build skipped the check and closed
+the first connection. The queued client still got its reply.
+
+## 558 · Can we ship Blood’s change to refill one place at a time?
+
+No. [The trial](../tests/server/admission/handover/window/watch/batch/qualification/parked/)
+excluded parked uploads and replies from the idle count. A native
+fixture checked stale timestamps too. With 16 places and three new clients the
+first two verified replies within 130 ms. The third took 2,731 ms.
+The one-second rule still applies.
+
+In a repeat each of 242 arrivals displaced just one idle peer. The
+slowest reply took 276 ms rounded up. But two requests on reused
+connections went unanswered in separate eight-place tests. We know
+the client woke late in another trial. That cannot explain these two
+losses. We need the server's last readiness check alongside each
+client's wake and send times. Blood keeps its existing watcher and
+[#303](https://github.com/davidfowl/wirelab/issues/303) stays open.

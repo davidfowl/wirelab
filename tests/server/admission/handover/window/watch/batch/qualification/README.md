@@ -1,5 +1,10 @@
 # Can the refill watcher pass the public Blood checks?
 
+**Update after #291.** The [trial with parked uploads and replies](parked/)
+missed one admission deadline and lost two reused requests. The public
+results below apply to the earlier revision. The candidate remains
+outside the shipping listener.
+
 ## Expected behavior before the run
 
 RFC 9112 §9.5 permits asynchronous close. Our stricter [local policy](../../../../../../../../spec/CONNECTIONS.md)
