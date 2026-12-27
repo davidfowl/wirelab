@@ -1,0 +1,67 @@
+-- A job queue: is each job's effect applied once?
+--
+-- Not HTTP. A worker takes a job and must acknowledge it within a visibility
+-- timeout, or the queue hands the job out again. That guards against a worker
+-- that died. It cannot tell a dead worker from a slow one, so a slow worker
+-- and its replacement can both finish the same job. The queue promises "at
+-- least once". "Exactly once" has to come from whoever applies the effect.
+
+tick 1ms
+
+policy visibility = 20ms         -- how long a worker has to acknowledge
+policy dedupe     = 0            -- 1: the effect is applied by a sink that remembers job ids
+
+chan jobs
+map acked
+map applied
+var twice = 0
+
+proc Redelivery(job)
+  sleep visibility "was the visibility timeout"
+  if not has(acked, job)
+    send jobs <- job
+
+proc Worker(id, speed)
+  loop
+    wait job
+      owner worker
+      holds nothing
+      on recv jobs as job
+      within 100ms
+        done
+    spawn Redelivery(job)
+    sleep speed "was working on a job"
+    if dedupe == 1 and has(applied, job)
+      mark skipped(job, id)
+    else
+      if has(applied, job)
+        twice = twice + 1
+      applied[job] = id
+      mark applied_by(job, id)
+    acked[job] = now
+
+proc Producer(count)
+  for job in 1..count
+    send jobs <- job
+
+always  effect_applied_once: twice == 0
+finally every_job_applied:   size(applied) == 2
+
+scenario "two prompt workers"
+  spawn Producer(2)
+  spawn Worker(1, 5ms)
+  spawn Worker(2, 5ms)
+  expect holds
+
+scenario "one worker takes 30 ms a job: the queue gives its job to the other as well"
+  spawn Producer(2)
+  spawn Worker(1, 30ms)
+  spawn Worker(2, 5ms)
+  expect violates effect_applied_once
+
+scenario "the same slow worker, and a sink that remembers what it has applied"
+  let dedupe = 1
+  spawn Producer(2)
+  spawn Worker(1, 30ms)
+  spawn Worker(2, 5ms)
+  expect holds

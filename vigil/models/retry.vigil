@@ -1,0 +1,84 @@
+-- When is it safe to send a request again?
+--
+-- A client sends a request that changes something, and hears nothing. The
+-- server may have died before reading it, or after doing the work and before
+-- replying. The client cannot tell which. RFC 9110 §9.2.2 says a request
+-- that is not idempotent must not be retried automatically, for this reason.
+--
+-- The property is about effects, not replies: the work is done at most once.
+
+tick 1ms
+
+use "../std/connection.vigil"
+use "../std/crash.vigil"
+
+policy patience = 20ms
+policy keys     = 0              -- 1: the server remembers which requests it has done
+
+map done_already                 -- request → its result, when keys == 1
+var effects = 0                  -- times the work was really done
+
+mutant retry_blindly "the client sends a request that changes something again after a timeout"
+
+proc Conn(id) daemon
+  wait request
+    owner listener
+    holds nothing
+    on recv up[id] as request
+    forever "an idle connection waits for its client"
+  if keys == 1 and has(done_already, request)
+    send down[id] <- "200"       -- done before: say so, do nothing
+    done
+  effects = effects + 1
+  mark did(request)
+  if keys == 1
+    done_already[request] = now
+  sleep 2ms "was writing the reply"
+  send down[id] <- "200"
+
+proc Client(request)
+  mark asked(request)
+  for attempt in 1..2
+    spawn Conn(attempt)
+    send up[attempt] <- request
+    wait reply
+      owner client
+      holds nothing
+      on recv down[attempt] as status
+        mark answered(request)
+        done
+      within patience
+        mark heard_nothing(request, attempt)
+    if not (broken retry_blindly or keys == 1)
+      mark outcome_unknown(request)      -- report it; do not guess
+      done
+  mark outcome_unknown(request)
+
+-- The first connection's server dies at some moment: before the request,
+-- after doing the work, or after replying.
+proc Chaos
+  choose at in {0ms, 1ms, 5ms}
+  spawn Crash("Conn", 1, at)
+
+always  done_at_most_once: effects <= 1
+finally client_knows:      count(answered) + count(outcome_unknown) == 1
+
+scenario "no crash"
+  spawn Client("transfer 7")
+  expect holds
+
+scenario "a crash at any moment, and a client that does not guess"
+  spawn Client("transfer 7")
+  spawn Chaos
+  expect holds
+
+scenario "the same, with a client that just sends it again" with retry_blindly
+  spawn Client("transfer 7")
+  spawn Chaos
+  expect violates done_at_most_once
+
+scenario "sending it again is safe when the server remembers what it has done"
+  let keys = 1
+  spawn Client("transfer 7")
+  spawn Chaos
+  expect holds

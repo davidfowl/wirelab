@@ -1,0 +1,95 @@
+-- Graceful shutdown: what is every client owed when a server is told to stop?
+--
+-- The promise: a request already being handled gets its reply if it can
+-- finish within the grace period. Every other client is told the server is
+-- closing. Nobody is left waiting for a reply that will never come, nothing
+-- new starts after stop, and the server is gone when the grace period ends.
+
+tick 1ms
+
+use "../std/connection.vigil"
+
+policy grace = 30ms              -- how long work in hand may run after stop
+
+pool worker = 2
+var stopping = false
+map in_hand                      -- connection → when its request started
+
+mutant cut_at_once   "stop ends requests in hand immediately and silently"
+mutant starts_after_stop "a request that arrives after stop is still handled"
+mutant leaves_silently "at the end of the grace period, work still running is ended without telling its client"
+
+proc Conn(id) daemon
+  wait request
+    owner listener
+    holds nothing
+    on recv up[id] as work
+    forever "an idle connection waits for its client"
+  if stopping and not broken starts_after_stop
+    send down[id] <- "closing"
+    mark refused(id)
+    done
+  wait dispatch
+    owner listener
+    holds nothing
+    on take worker
+    forever "the worker pool has no deadline of its own"
+  assert not stopping "nothing new starts after stop"
+  in_hand[id] = now
+  mark started(id)
+  sleep work "was handling a request"
+  del in_hand[id]
+  send down[id] <- "200"
+  give worker
+
+proc Shutdown(at)
+  sleep at
+  stopping = true
+  mark stop_began
+  if broken cut_at_once
+    while size(in_hand) > 0
+      id = oldest(in_hand)
+      stop Conn(id)
+      give all
+      del in_hand[id]
+  sleep grace "was the grace period"
+  -- Whatever is still running is ended, and its client is told.
+  while size(in_hand) > 0
+    id = oldest(in_hand)
+    stop Conn(id)
+    give all
+    del in_hand[id]
+    if not broken leaves_silently
+      send down[id] <- "closing"
+    mark cut(id)
+  mark stopped
+
+proc Client(id, at, work)
+  sleep at
+  spawn Conn(id)
+  mark asked(id)
+  send up[id] <- work
+  wait reply
+    owner client
+    holds nothing
+    on recv down[id] as status
+      if status == "200"
+        mark answered(id)
+      else
+        mark told(id)            -- free to try another server
+    within 200ms
+      mark left_in_the_dark(id)
+
+finally nobody_left_in_the_dark: count(left_in_the_dark) == 0
+finally work_in_hand_finishes:   seen(answered, 1)
+deadline gone_in_time:           from stop_began to stopped within grace
+finally workers_return:          free(worker) == cap(worker)
+
+-- Stop comes at 10 ms. Client 1 is 5 ms into a 20 ms request. Client 2 is
+-- 2 ms into one that needs 100 ms. Client 3 asks 5 ms after stop.
+scenario "stop with one request that can finish, one that cannot, and one that comes late"
+  spawn Client(1, 5ms, 20ms)
+  spawn Client(2, 8ms, 100ms)
+  spawn Client(3, 15ms, 5ms)
+  spawn Shutdown(10ms)
+  expect holds

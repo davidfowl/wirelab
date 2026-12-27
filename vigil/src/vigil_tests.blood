@@ -30,6 +30,7 @@ chan c[]
 test "every scenario of every model meets its expectation" {
     provide { std.sys.Host } {
         let files: Vec<str> = [
+            "models/shutdown.vigil", "models/retry.vigil", "models/lease.vigil", "models/jobs.vigil",
             "std/supervisor.vigil", "models/restart.vigil", "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
             "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil",
             "models/ninth.vigil", "models/os.vigil", "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
@@ -41,7 +42,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 69
+        assert text.split("\nok  ").len() == 80
     }
 }
 
@@ -253,7 +254,8 @@ test "die hard is solved in six moves" {
 
 // ── the sampler ──
 
-const SMALL: [str; 22] = [
+const SMALL: [str; 26] = [
+    "models/shutdown.vigil", "models/retry.vigil", "models/lease.vigil", "models/jobs.vigil",
     "std/supervisor.vigil", "models/restart.vigil", "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
     "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil", "models/os.vigil",
     "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
@@ -278,7 +280,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
                 }
             }
         }
-        assert runs == 67 * 40
+        assert runs == 78 * 40
     }
 }
 
@@ -656,5 +658,34 @@ test "pools, queues and deadlines export as metrics that add up" {
         assert json.contains("{\"attributes\":[{\"key\":\"pool\",\"value\":{\"stringValue\":\"core\"}}],\"timeUnixNano\":\"1767225600012000000\",\"asInt\":\"0\"}")
         // The one case of received_soon took 8 ms: the bucket up to 10 ms.
         assert json.contains("\"count\":\"1\",\"sum\":8.000,\"bucketCounts\":[\"0\",\"0\",\"0\",\"1\",")
+    }
+}
+
+// ── correctness specs ──
+
+test "each way of getting shutdown wrong breaks a different promise" {
+    provide { std.sys.Host } {
+        let prog = load("models/shutdown.vigil")?
+        assert explore(Model.new(prog, 0, [], [])?, 400000)?.names().len() == 0
+        assert explore(Model.new(prog, 0, ["cut_at_once"], [])?, 400000)?.names() == ["nobody_left_in_the_dark", "work_in_hand_finishes"]
+        assert explore(Model.new(prog, 0, ["starts_after_stop"], [])?, 400000)?.names() == ["assert"]
+        assert explore(Model.new(prog, 0, ["leaves_silently"], [])?, 400000)?.names() == ["nobody_left_in_the_dark"]
+    }
+}
+
+test "sending a request again does the work twice only when the server died after doing it" {
+    provide { std.sys.Host } {
+        let prog = load("models/retry.vigil")?
+        let m = Model.new(prog, 2, [], [])?
+        let r = explore(m, 400000)?
+        assert r.names() == ["done_at_most_once"]
+        // The shortest way there: the work, the death, the timeout, the work again.
+        let did: u64 = 0
+        let died_between = false
+        for e in trace_of(r, r.found[0].id) {
+            if e.kind == "mark" && e.obj == "did" { did = did + 1 }
+            if e.kind == "stop" && did == 1 { died_between = true }
+        }
+        assert did == 2 && died_between
     }
 }

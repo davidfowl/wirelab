@@ -41,9 +41,9 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood   # 47 tests
+blood test src/vigil_tests.blood   # 49 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 79 scenarios, about 8 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 90 scenarios, about 8 s
 ```
 
 ## What does a whole program look like?
@@ -162,6 +162,32 @@ Two things came out of the tool that we did not put in. The first draft of the `
 - **Resources are counted.** A process takes from a `pool` only in a wait and must `give` back what it took. At every wait the tool compares what the process holds with what the wait declares. Ending with something in hand is a `leak`.
 - **`check` is exhaustive within the scenario.** It explores breadth first, so a counterexample is a shortest one. `run --seed N` follows one sampled schedule instead. A scenario that says `sample N` is too large to explore, and `check` runs `N` seeds of it.
 - **Exhaustive search does not scale with symmetric clients.** Five processes that all act at the same instant already have too many orders. `simulate` handles 600 processes; `check` is for a handful, arriving apart.
+
+## What does a correctness spec look like?
+
+These four say what must be true, not how fast. Two are not about HTTP.
+
+| Spec | The promise | What breaks it |
+| --- | --- | --- |
+| [shutdown.vigil](models/shutdown.vigil) | When a server is told to stop, work in hand finishes if it can within the grace period, every other client is told, nothing new starts, and the server is gone on time | Ending work at once; starting a request that arrived after stop; ending work at the deadline without telling its client. Each breaks a different promise. |
+| [retry.vigil](models/retry.vigil) | A request that changes something is done at most once, though its server may die at any moment | A client that hears nothing and sends it again. The shortest way: the work, the death, the timeout, the work again. It is safe once the server remembers what it has done. |
+| [lease.vigil](models/lease.vigil) | Only the holder of a lease writes | A 40 ms pause between checking the lease and writing, on a 20 ms lease. A store that checks a growing token refuses the late write. |
+| [jobs.vigil](models/jobs.vigil) | A job's effect is applied once | A worker slower than the visibility timeout: the queue hands its job to another worker and both finish it. A sink that remembers job ids applies it once. |
+
+The shutdown spec, with stop at 10 ms and a 30 ms grace period:
+
+```
+  5ms  Conn(1)            mark started(1)                 a 20 ms request
+  8ms  Conn(2)            mark started(2)                 a 100 ms request
+ 10ms  Shutdown(10)       mark stop_began
+ 15ms  Conn(3)            send down[3] <- "closing"       arrived after stop: told at once
+ 25ms  Client(1, 5, 20)   mark answered(1)                work in hand finished
+ 40ms  Shutdown(10)       stop Conn(2) in wait sleep, which held worker
+ 40ms  Shutdown(10)       send down[2] <- "closing"       could not finish: told, not dropped
+ 40ms  Shutdown(10)       mark stopped
+```
+
+Every one of these states its fix as a scenario that must hold and its mistake as one that must fail, so the spec cannot quietly stop checking either.
 
 ## How do I state a fact once and reuse it?
 
@@ -469,13 +495,13 @@ These are the outputs to look at, from strongest to weakest.
 | Evidence | What it shows | Where |
 | --- | --- | --- |
 | A queue with a known answer | One worker, arrivals every 3 ms, 5 ms of service: client `k` must wait exactly `2k` ms. Each of 100 clients asserts its own number, under every seed. | [queue.vigil](models/classics/queue.vigil) |
-| Sampling against exhaustive search | For every scenario small enough to explore (67), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
+| Sampling against exhaustive search | For every scenario small enough to explore (78), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. | `judge` |
 | Broken simulators | Five deliberate breaks of the tool, each caught by the tests: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. | by hand; not automated |
 | Broken models | Two mutants of the workload model are caught in every scenario by sampling. | `mutants` |
-| The reduction switched off | All 67 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
+| The reduction switched off | All 78 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
 | A second implementation | Byte-identical output from the Blood build and the removed Python prototype on the seven report models, before and after the property checker was rewritten for speed. | by hand |
 
 The ninth-client agreement is not a prediction. The model's 41 rounds and 30 ms pause were read from the experiment's description, so the match shows the model computes that arithmetic correctly and that nothing else contributed much.
@@ -606,7 +632,7 @@ So they do not compete. A Rattle contract is the stronger statement about a deci
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 47 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 49 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** Only the clock deadlines, and only to the recorded .NET trials through `judge`. The other models are not connected to any build. They restate results measured elsewhere in this repository and do not add evidence about C#, Blood, Rattle or C17. An earlier revision of this branch drove Go's `net/http` and the C17 server over real sockets with the workload model's clients; that code was removed so that the language stays free of transports.
 
