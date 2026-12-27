@@ -35,6 +35,28 @@ from 656 to 1,312 KiB with only a 2 KiB difference in RSS. Page accounting
 cannot establish allocation costs. The original measurements give no
 repeatable speed improvement.
 
+## After the listener change
+
+On [5d1969a](5d1969a/) both sides include the quiet-connection change.
+The seven ordinary executables matched their verdicts. The native build
+passed the same public cases plus client framing and idle connection
+checks, including 320 connections on eight workers. The timing consumers
+again passed the endpoint checks and five pipelined requests.
+
+| Fixed body | CPU µs per exchange | Paired CPU | CPU wins | Final RSS KiB | p99 µs |
+|---|---:|---:|---:|---:|---:|
+| Short | 8.25 → 8.31 | +0.4% | 3/6 | 980 → 1,026 | 150 → 158 |
+| Longer | 57.31 → 54.60 | +0.1% | 3/6 | 1,016 → 1,006 | 2,001 → 2,115 |
+| 1,024 digits | 16.81 → 17.70 | +7.1% | 1/6 | 1,014 → 1,036 | 471 → 487 |
+
+The small GET moved +14.4% then −16.9%. The chunked echo moved −5.3%
+then +32.1%. The short and longer fixed-body changes are small relative
+to those controls. The padded input again used more CPU in five pairs.
+Both versions check every digit. The trial also updates the bounded
+count for each leading zero. The original strips those zeros before
+converting the remaining digit twice. The measurements cover the entire
+exchange and cannot isolate the cost of either loop.
+
 ## Reproduce the historical pairs
 
 Use the pinned compiler from [setup-rattle.sh](../../../../scripts/setup-rattle.sh).
@@ -45,7 +67,8 @@ Rust test files run under the rustc compatibility toolchain.
 
 Use two fresh sibling paths per pair. The first comparison used `cdbdca5e`
 for the baseline and `d89f8edc` plus the patches for the trial. For a later
-pair, set both revisions to the same public commit. Run with exclusive
+pair, set both revisions to the same public commit. At `5d1969a`, append
+`client_framing quiet_connections` to the suite list. Run with exclusive
 loopback ports and choose available CPUs.
 
 ```sh
