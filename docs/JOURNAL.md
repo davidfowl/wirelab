@@ -6645,7 +6645,20 @@ All 1,080,000 timed replies passed, with similar end PSS across the
 three modes. No change to the live listener or the CPU target in
 [#297](https://github.com/davidfowl/wirelab/issues/297).
 
-## 548 · Does the waiting method matter after native compilation?
+## 548 · Does Native AOT help a second listener?
+
+Both [repeated listener builds](../tests/server/shutdown/slot_start/front/native/repeat/)
+checked 139,320 replies each. Native AOT beat ordinary JIT on resident
+memory in all 24 triples per build and on allocated bytes in every
+full-queue triple. Front reply and last-handler medians improved
+together beyond control variation just twice on each build. In one
+such group only 12 of 25 launches cleared both thresholds at once.
+
+Keep precompilation as a deployment option. Retain the ordinary JIT
+comparison and the reader accounting discrepancies for
+[#234](https://github.com/davidfowl/wirelab/issues/234).
+
+## 549 · Does the waiting method matter after native compilation?
 
 The [Native AOT repeat](../bench/deployment/heap/sustained/parked/native/)
 ran stock twice and split once in every launch order. After one GET

@@ -1,5 +1,8 @@
 # Can .NET 11 precompilation reduce first reply time?
 
+[Repeated starts](repeat/) retain the RSS saving. Only two of 24 triples
+on each build improved both listener clocks beyond JIT variation.
+
 ## Expectation before measurement
 
 For [#234](https://github.com/davidfowl/wirelab/issues/234), keep
