@@ -2,6 +2,12 @@
 
 # What happens with large replies and many connections?
 
+[Five rounds with Hyper](hyper/) checked 1,791,000 responses across
+710 trials. At 1,000 active clients Hyper spent the least CPU per GET.
+At 10,000 quiet clients native Rattle held the least process memory.
+[Replay those measurements](hyper/#where-should-we-spend-the-next-cpu-budget)
+separately from the older series below.
+
 **How many clients are asking for a reply?** The tables below keep
 four GETs in flight. The [active-client comparison](active/) releases
 100 or 1,000 clients together on warmed sockets. It checked 890,000
