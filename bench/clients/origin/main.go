@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strings"
+	"sync/atomic"
 )
 
 var replies = map[string][]byte{
@@ -65,11 +67,18 @@ func main() {
 		panic(err)
 	}
 	fmt.Println(listener.Addr().(*net.TCPAddr).Port)
+	var accepted atomic.Int64
+	go func() { // Each input line asks for the number of connections so far.
+		for input := bufio.NewScanner(os.Stdin); input.Scan(); {
+			fmt.Println(accepted.Load())
+		}
+	}()
 	for {
 		peer, err := listener.Accept()
 		if err != nil {
 			panic(err)
 		}
+		accepted.Add(1)
 		go serve(peer)
 	}
 }
