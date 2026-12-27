@@ -1,0 +1,21 @@
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:01:09.99
+Server.cs candidate 2157821bb367d7fc7ee89c95df7e1b8ea046f7328a341139863ef9a434279458
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:01:19.57
+{'stock': '7c7c2d4c9d2928d8b62eef4d437d472ada810b9deae8ed3d9ec20ab6bad1d356', 'Store.dll': '943d6589cb1897d260cb5cc1f036fdb6cd7bf8d44ab6d1114160cc7891914ae1', 'Store.deps.json': 'fbfcec30b3bd28507d4c86bb139169ee723ae264e756e0e3c4266328dc7b6579', 'Store.runtimeconfig.json': '61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9', 'early': '283b2f7275dc9424f045668889b522ec3fda0e00eec797ac0b0bcd9363221f65'}
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.69
+906 bodies, changes Wire.Session
+906 bodies, changes

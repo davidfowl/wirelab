@@ -7963,3 +7963,508 @@ growth checks and no peaks. Shipping missed 15 and four respectively.
 
 Keep the read repair for further tests. The native builds include
 §622 and predate §626. The changes stay outside shipping (#257).
+
+## 631 · How much does an empty connection slot cost?
+
+[Holding four clients constant](../bench/deployment/footprint/) exposed
+a second variable in our earlier C# memory comparison. We raised the
+connection limit as we added clients. In two orders the collected JIT
+heap grew 1.40 MiB just raising capacity from 28 to 1,024. Filling 996
+more slots at that capacity added 1.30 and 1.32 MiB.
+
+At 1,000 clients the unmodified JIT dumps each contained 2,000 Wire
+objects. In separate runs after collection we found 1,000. None held
+nonempty buffers. A control skipping the idle return retained 2,000
+arrays. Codex session_review reproduced both ownership results.
+
+The 3 MiB collected heap leaves much of the process footprint unexplained.
+Keep the two interrupted runs separate. Measure pending accepts next
+and preserve rollback before publication. No shipping change (#296).
+
+## 632 · Can compiling two transport loops sooner save CPU?
+
+Kestrel asks for full optimization on two long-lived socket loops.
+[Trying that hint in the .NET 11 store](../bench/csharp/early_tier/)
+changed the initial tier on the watch and send loops. All 903 method
+bodies matched in IL. Both builds served eight independent probes
+while a synchronous callback was blocked.
+
+First-window CPU was 54% and 22% lower in the two pairs. Including
+startup and warmup through both windows, the differences shrank to
+4% and 11%. Later CPU changed direction between pairs. The tiered
+JIT thread was still active, and client scheduling varied sharply.
+None of the three comparisons cleared the existing repeatability
+rule. Leave the runtime default and #295 open.
+
+## 633 · How many idle connections should one queued GET cost?
+
+A batch limit controls how many owners a watcher can retire. It cannot
+tell the watcher when demand has run out. [With 24 idle peers](../bench/blood/one_waiter/),
+shipping Blood closed three for a single arrival. Refilling between
+retirements closed two when the last queue check was missing. Keeping
+the check closed just one. At eight slots all three looked identical.
+
+A reviewer rebuilt all three and reproduced the counts in reverse
+order. All 54 arrivals across both orders met one second. The refill
+kept eight more connections than shipping but spent more server CPU in
+these short runs. Keep the standalone regression and the earlier four
+delayed admission misses. No listener change. Leave #303 open.
+
+## 634 · Can four pending accepts feed 1,024 slots?
+
+[Yes, if the permit returns before the handler runs](../bench/deployment/footprint/accepts/).
+Holding it through the handler stopped a 16-way barrier at four, in
+TLC and on loopback. Both ordinary builds reached all 16 handlers,
+refilled the slots and left the queued client to the next generation.
+
+With four peers, capping pending accepts saved about 397 kB on the
+collected JIT heap. With 1,000 peers only 24 slots were still waiting.
+Replacing 20 accepts with semaphore waiters saved 6,080 shallow bytes
+in those queues. Total managed savings changed sign across orders.
+
+Keep the existing listener. Across 54 launches the limited copy never
+beat both controls on PSS in either persistent workload. Retain the
+interrupted timing series and the failed Linux thread-name check on
+both builds. A separate managed count found six live watchers. #296
+remains open.
+
+## 635 · How much did delaying one worker save?
+
+The [post-handover Rattle comparison](../bench/soak/rattle/worker_recovery/worker_accept/)
+kept two workers eligible when quiet and tried one spare instead of
+two while busy. With four held requests, the third worker first
+polled after the second connection instead of the first. The narrower
+gate still admitted all 64 blocked handlers and passed 14 handover
+schedules.
+
+It passed both partial-upload runs that missed quiet growth with
+the previous gate. But mixed replies per second fell from 1,186 to
+1,036 and from 1,256 to 1,075 in reverse. The repeat still missed
+growth by 1,400 KiB. Anonymous huge pages rose 2,048 KiB while
+other RSS fell 232 KiB. That identifies a mapping class without
+identifying its owner.
+
+Across eight starts each, shipping missed seven quiet checks, the
+previous gate three and the narrower gate one. Keep the experiments
+outside shipping and leave #257 open.
+
+## 636 · How did zero threads serve the other requests?
+
+The [failed Linux count](../bench/deployment/footprint/accepts/#a-failed-linux-check) and the managed counter disagreed. Setting the name before thread startup left the host name visible to Linux on this runtime. Moving the assignment into the running watcher made six threads visible with twelve handlers blocked on four processors. Reverting just that change restored zero.
+
+[Three deliberate changes](../bench/csharp/watch_count/) separate the questions. Hiding names produced zero, removing the worker cap produced fourteen, and preventing takeover timed out. A generic failure in the same test used to conflate them. All 288 warmed probes completed within 500 ms. The earlier listener already passed the smaller dispatch check, so this is better evidence about worker counts, with no demonstrated speedup. [#295](https://github.com/davidfowl/wirelab/issues/295) still needs the CPU comparison.
+
+## 637 · Can resident memory grow without another reader?
+
+[Yes, even without huge pages](../bench/soak/rattle/worker_recovery/paired_pages/).
+During one mixed Rattle start the wider gate went from 4,140 to
+4,700 KiB. All 56 tasks that read bytes had already done so at
+the first sample. The listener could not use transparent huge
+pages. Neither a new reader nor a huge page was necessary for
+this miss. We still cannot assign the increase to an allocation.
+
+Across both page settings and both orders the narrower gate had
+fewer readers in all 16 pairs. It passed all 16 starts where the
+wider gate missed seven. Keep the earlier narrow miss in §635.
+The narrower gate used less CPU per reply in only two of four
+mixed comparisons, with different amounts of work delivered.
+Leave #257 open. Compare equal completed work next while retaining
+the timed windows and the middle readings.
+
+## 638 · Can Blood save its place without a larger slot?
+
+The [packed cursor](../bench/blood/resume/packed/) kept the 376-byte
+slot. Over 1,094 handoffs it matched the larger design's 33 backward
+line-feed comparisons and 115 bytes explicitly copied. Stock used
+560,711 comparisons and copied 614,517 bytes. A maximum field still
+left 16,384 bytes of capacity parked instead of 8,233.
+
+Both packed launches used less proportional memory after fragmented
+replies than both stock launches in all 16 placement-round pairs.
+All 4,224 probes finished within one second. Ordinary GET throughput
+fell 8.0% shared and 2.6% apart by median paired change. Pooling the
+apart launches gave a much larger drop, from 54,639 to 39,151 GET/s.
+Paired p99 rose about 14% on both placements. Keep the shipping
+listener and #291 open. Compare the two cursor layouts directly
+with the same buffer policy next.
+
+## 639 · Can starting Blood's refill clock earlier save the eighth client?
+
+With eight slots, each scan can retire one idle owner. Confirmation
+takes 50 ms. Seven more turns take at least 700 ms. Losing 35 ms
+per turn on either of two clocks leaves just 5 ms of a second from
+the first observation. The client's deadline starts before connect.
+
+[Lean and the native controls](../bench/blood/next_turn/) explain
+why changing the refill timestamp alone cannot rescue the four
+recorded misses if the observation gaps stay fixed. The observation
+clock already puts all four past one second. In twenty new bursts all
+160 newcomers answered a second GET. Seven initial replies were late
+under deliberate delays. Six missed before accept. In the seventh the
+watch accepted just inside the deadline and the first byte arrived
+just outside it. Both ordinary orders passed. Keep the original limits,
+the earlier ordinary reuse failures and [#303](https://github.com/davidfowl/wirelab/issues/303) open.
+
+## 640 · Does Rattle still deliver more replies when every client does the same work?
+
+The [equal work comparison](../bench/soak/rattle/worker_recovery/equal_mix/)
+first caught a mistake in our test. A client owed 102 requests, but
+Rattle closes after 100. Both orders now require the announced close,
+EOF and one fresh connection for the last two replies.
+
+Across 6,144 replies per start the narrower gate beat shipping by
+17% and 6% in replies per second. Both experimental gates met the
+memory limits. Shipping exceeded both limits twice. In reverse the
+narrower gate had just 6 KiB left under the quiet growth limit.
+Its CPU cost per reply rose 11% against shipping in one order and
+fell 18% in the other. Keep [#257](https://github.com/davidfowl/wirelab/issues/257)
+open. Separate staging and worker return costs from the gate change.
+
+## 641 · Can a write return after the peer closed?
+
+[The Blood reuse experiment](../bench/blood/reuse_clock/) separated
+a TCP state sample, the client write, the reader's EOF notification
+and the watcher's final decision. Twelve unpaused launches completed
+16,341 replies without reproducing the two old losses. Pausing the
+client loop for 300 ms made three writes return after the kernel
+already showed CLOSE_WAIT and before the reader reported EOF.
+Moving the pause changed the outcome to a noticed close.
+
+Requiring 400 ms of idle time after service protected the returning
+owners in four controls. It cost 15 late admissions in 48 attempts
+after fresh replies. Lean exposed a conflict even at 300 ms. If the
+first retirement waits that long after all eight clients arrive and
+each of the next seven needs another 100 ms, the last decision is
+already too late. Keep the shipping listener, both checks and
+[#303](https://github.com/davidfowl/wirelab/issues/303) open.
+
+## 642 · A remembered timeout that was wrong after a hint
+
+[Rattle now sends stored content without a copy](../bench/scale/README.md#rattle-without-a-copy-of-stored-content).
+1 MiB replies are 48% faster for 37% less CPU, and 64 KiB replies 13%
+faster for 15% less (#297).
+
+The same change skips a socket timeout that is already set. The first
+version trusted the value too far. A 103 or a 100 Continue puts the
+long write timeout on the socket, but the reply after it still
+believed in the short one. Eight slow readers could then hold four
+workers. Every existing test passed. A new one sends a plain request,
+a hint and a large reply on each connection, then asks from another.
+It timed out without the fix (evidence/check-slow-requests.py).
+
+The [proof about late reads](../evidence/REFILL.md) stopped at the new
+field, as it should. It now also checks that a read has its timeout set,
+which it never did before. Two other native checks had stopped working
+when the fixture gained two libraries (#323). Both run again.
+
+Joining a small body to its head, to save one buffer in the call, cost
+CPU and saved none. We left it out.
+
+## 643 · When can returning owners help the next client?
+
+In [eight-place Blood bursts](../bench/blood/announced_turn/), one
+announced departure could leave the queue slower than none. The
+experimental listener protected the remaining owners after that first
+move. Lean showed why three returns still leave too little time under
+the traced schedule. Four can fit if the listener notices eligibility
+soon enough. One ordinary run began its last connect outside the proof's
+50 ms premise. We kept its measured miss.
+
+Rechecking when protection expires brought late replies from 22 to 16
+of 192. Median server CPU rose from 4.46 to 5.51 ms per burst on this
+host. Keep #303 open and leave the shipping listener alone. The next
+experiment needs to change how quickly the queue can advance after
+confirmed demand while preserving the single-waiter and reuse limits.
+
+## 644 · What did packing the line cursor cost?
+
+The [two Blood layouts](../bench/blood/resume/layout/) have the
+same buffer transfers. The smaller slot saved 4 KiB over 512
+connections. Both packed launches used less proportional memory
+after ordinary GETs than both wide launches in six of eight
+shared rounds and all eight apart.
+
+Median paired GET/s rose 11.8% shared but fell 33.5% apart.
+Paired p99 fell 13.6% shared and rose 71.6% apart. Keep the
+shipping listener. The timing reversal leaves #291 open.
+
+All 4,224 timed probes passed. A separate guard reported 1,077 ms
+starting before 160 slow connections opened. In twelve fresh
+runs the total stayed under 95 ms and the first verified GET
+under 57 ms. The original wait remains unexplained.
+
+## 645 · Does time spent queuing work change the next decision?
+
+The [C# watcher experiment](../bench/csharp/watch_prefix/) stopped
+the cost clock just before the first pool submission. Six of 911
+mixed batches crossed the 50 µs threshold in the one-step comparison.
+In five of those six, serving the prefix had already used more than
+the 200 µs budget.
+
+Both orders disagreed on CPU in every comparison. Later in the same
+process the 64 KiB candidate cost 44% less in one pair and 26% more
+in the other. All 288 warmed probes finished within 500 ms with a
+callback blocked. Keep the original rule and leave #295 open.
+
+## 646 · Can a smaller worker change keep Rattle inside its memory limits?
+
+With the same worker gate and cleanup, [restoring the ordinary
+upload path](../bench/soak/rattle/worker_recovery/ordinary_body/)
+saved 12% and 19% of active server CPU per equal reply. Delivery
+changed direction. Both experimental paths missed quiet growth
+twice in ten starts each. In one ordinary mixed miss all 63
+readers had already read bytes and no huge pages were resident.
+
+A separate comparison of the shipping listener before and after
+#297 completed all 24,576 replies and 96 planned refusals. Both
+orders on both revisions exceeded quiet growth and peak memory.
+On bd5c8d55 the peak excess was 21,184 and 9,304 KiB. Keep
+[#257](https://github.com/davidfowl/wirelab/issues/257) open.
+Trace what stays resident on workers that have already served a
+request. Limiting first use alone cannot rule out another miss.
+
+## 647 · A reply can arrive on time and the next GET can still fail
+
+In the [Blood queue experiment](../bench/blood/confirmed_queue/) we
+kept 50 ms to confirm demand and started checking again as soon as a
+protected place was refilled. Late replies dropped from 24 of 288 to
+zero. In one burst a newcomer then saw EOF on its second GET.
+
+Two owners had returned almost together. With a longer reuse guard,
+five of eight deliberately compressed trials still lost a newcomer.
+Allowing a new queue check after a claimant released its place passed
+all eight. The client timestamps alone cannot establish which worker
+checks shared a millisecond.
+
+Keep #303 open. When the client read EOF and left its end open, the
+latest example missed 12 of 48 deadlines. Lean's sufficient budget
+depends on when places become available. No shipping change.
+
+## 648 · Can a prompt reply skip saving a line cursor?
+
+The [Blood experiment](../bench/blood/resume/lazy/) keeps the
+poll place unchanged. It fits the cursor next to the bounded
+request count and writes it only for an unfinished head.
+The slot stayed at 376 bytes. Two distinct pipelined replies
+at the request limit ended with an announced hundredth close
+and EOF.
+
+Both candidate launches used less proportional memory after
+fragmented replies than both stock launches in all 16 rounds.
+All 4,224 probes passed. Paired ordinary GET/s fell 11.5%
+shared and 1.1% apart. Pooled apart throughput moved the other
+way. The first apart round coincided with competing compilers.
+Keep all samples and the shipping listener. Leave #291 open.
+
+## 649 · Which client waited 50 ms?
+
+With one place draining and seven idle owners, the previous Blood
+schedule missed 12 of 48 deadlines. [Overlapping observations](../bench/blood/drain_clock/)
+met all 48. Both examples still missed the expected announcements.
+The overlap build also used more median CPU in this sample.
+
+Lean put the last decision past one second in both original traces.
+TLC found a distinction the time bound could not express. A replacement
+can arrive after a refill but before the next poll, so the queue appears
+busy at every observation even though it emptied. We delayed the native
+watcher to replay both orders. Inheriting earlier observations gave a
+decision about 40 ms after connect. An empty poll first gave 51 to 54 ms.
+
+Keep #303 open. Specify whether confirmation belongs to the queue or to
+a particular arrival before changing the listener.
+
+## 650 · How much of Rattle’s quiet growth is near the worker stacks?
+
+[Return idle memory](../bench/soak/rattle/worker_recovery/guarded_residency/)
+while leaving another waiter counted. Keep all workers eligible and
+the shipping upload path. At equal work, final quiet RSS fell by
+over 90% in both orders. CPU and throughput changed direction.
+Guarded cleanup missed 6 of 10 starts and shipping missed 9 of 10.
+
+Checking only the last reading would have passed the first guarded
+equal start. The middle reading missed by 328 KiB with no new
+readers. Even removing every newly present page near the blocked
+worker frames would leave 184 KiB over. Mixed exceeded peak in
+both orders. Keep #257 open and the shipping loop unchanged.
+The earlier incomplete observation and traffic errors are retained.
+
+## 651 · Does the C# request loop benefit from full optimization on entry?
+
+The [Session experiment](../bench/csharp/session_tier/) changed one
+method flag. Both .NET 11 libraries had the same 906 IL bodies. The
+store compiled the request loop itself first at Instrumented Tier0
+or FullOpts as requested. All 32 warmed probes completed while a
+handler was blocked.
+
+We kept the launches that shared CPUs with other builds and repeated
+the comparison on two reserved CPUs. On the repeat, lifetime CPU
+per 64 KiB GET rose 18.50% in one pair and fell 17.48% in the other.
+Later CPU and sampled peak server PSS rose in all four pairs across
+both series. Neither series cleared any CPU gate. Keep the shipping
+default and #295 open. Which methods compile twice remains unknown.
+
+## 652 · Does a full Blood buffer have to grow while it waits?
+
+The [one-byte probe](../bench/blood/resume/full/) kept 4 and
+8 KiB blocks at their original sizes when a receive found no data.
+Both orders agreed. On EOF the original and probe listeners
+returned an empty 400 and closed.
+
+One new byte still doubled the block. The probe spent an extra
+144 heap bytes across the wait and resumption. With 17 new bytes
+it took two positive reads where the previous listener took one.
+Both served the same ordered replies. Keep the shipping listener
+and the earlier receive check unchanged. Leave #291 open.
+
+## 653 · Does removing the listener closure shrink the process?
+
+[No reliable saving in these runs](../bench/deployment/footprint/idle/).
+We traced 1,000 empty reads in each of four .NET 11 dumps. The shared pool
+held nine or ten 8 KiB arrays. No Wire held a nonempty buffer. Our first
+replay overcounted peers at startup. One stream and both of its sides
+survived a readiness exchange even though no peer was connected. The
+reader now requires the socket, slot and waiting read to agree.
+
+Passing the slot explicitly saved 40 bytes in a closure and added eight
+to its runtime async frame. At 1,024 slots that saved 32 KiB regardless
+of whether zero or 1,000 peers were connected. At 1,000 peers the median
+process cost rose to 87.62 MiB beside 76.24 and 76.76 MiB for stock.
+CPU reversed between rounds. Keep the current listener. Leave [#296](https://github.com/davidfowl/wirelab/issues/296)
+open for further work. Compare ordinary process mappings before drawing
+a conclusion from smaller managed objects.
+
+## 654 · Who owns the reply that closes a busy connection?
+
+[The socket that sent the request](../tests/server/admission/qualification/REUSE.md).
+After #264, one client can finish 41 GETs across several connections.
+The original checker missed a queue observation on the reply path and
+counted requests only on the initial socket. Its meter also needed
+startup hooks enabled for the JIT sample. Keep the eight failed launches.
+
+The first corrected run and its independent repeat passed. Review then
+found two impossible event orders that passed too. We added both as
+controls and repeated the experiment in two checkouts. All 83,968 busy
+replies and 16 waiting replies passed, including 38 announced reconnects.
+One launch reached 318 ms p99. A 426 ms client pause in a different
+launch tells us little about the server's own idle clock.
+
+Lean proves the abstract attribution rule for any list of changes.
+The live checker still depends on trace completeness and socket identity.
+Close [#341](https://github.com/davidfowl/wirelab/issues/341) for this
+workload. The earlier unexplained EOFs and sustained-load criteria stay
+visible. No server change.
+
+## 655 · Which C# loop compiled twice?
+
+[Native .NET 11 JIT records](../bench/csharp/jit_repeat/) show one
+Session compilation per process. Watch compiled again at two loop
+locations across the stock launches. The portable symbols place
+them at the locked event scan and the dispatch loop. Early
+optimization of Watch alone yielded one 1,026-byte entry. Both
+libraries passed the eight warmed probes with a blocked handler.
+
+Keep the default. The two identical stock launches used 349.22
+and 122.16 µs per GET over process lifetime. In all three comparisons
+even zero CPU would fail the existing spread rule. JIT cycle counters
+cannot attribute that process cost. Leave #295 open.
+
+## 656 · Who paced the next Blood request?
+
+The [Blood watcher experiment](../bench/blood/drain_dispatch/) passed
+the held-open serial bursts with all three policies. The last owner
+sometimes sent over half a second late because the client waited
+for an earlier reply. Independent writers exposed lost reuse and
+late admission. Keep both workloads.
+
+Wait for the previous seat before looking for its drain. In the
+quiet repeat, that order preserved 32 announced closes and 32
+second GETs, yet two arrivals still missed one second. The model
+rejected the reversed lookup order and still permits an overlap
+at timeout. Leave #303 open and the shipping watcher unchanged.
+
+## 657 · Does earlier allocation help fixed Rattle uploads?
+
+The [fixed reservation experiment](../bench/soak/rattle/worker_recovery/fixed_stage/)
+kept the §650 guarded workers and requested 256 KiB after 16 KiB
+of accepted content on large fixed requests. Traced read widths
+matched. Both orders reduced the worst fixed quiet excess,
+from 812 to 75 KiB and 422 to 122 KiB. Both still missed the 10%
+limit and used more server CPU per fixed reply.
+
+Both mixed peaks came under budget, but quiet memory still grew
+alongside anonymous huge pages. With 74,060 checked replies and no
+traffic errors the staged build missed six starts out of ten, the
+guard five. Keep the shipping code and #257 open.
+
+## 658 · Is one less receive worth keeping a buffer per worker?
+
+The [Blood window](../bench/blood/resume/window/) took a 17-byte
+continuation in one positive receive at both full boundaries. On
+a warm worker an empty read charged zero instead of 72 bytes.
+Starting cold changed the result. Across four larger cases the
+window charged 94,288 bytes forward and 90,184 in reverse against
+82,560 for the probe. The first 8 KiB visit bypassed a 4 KiB growth.
+
+Lean bounds requested space and reconstructs the input stream under
+the receive contract. A separate replay reproduced the reverse trace
+and prompted a correction. EOF checks must allow different workers
+between runs. All 4,224 prompt probes passed, but ordinary GET/s
+fell 0.07% on shared CPUs and 2.34% on split CPUs in paired rounds.
+Keep both experiments out of the listener and #291 open.
+
+## 659 · Did anonymous huge pages account for Rattle's quiet growth?
+
+[The same guard and staged fixed uploads](../bench/soak/rattle/worker_recovery/stage_pages/)
+missed all four mixed quiet checks under inherited settings.
+Disabling huge pages for the listener alone passed all four,
+but three fixed and one partial start still missed in that mode.
+
+On fixed work, stage used less active server CPU per upload in
+both inherited runs and more in both disabled runs. Only one
+comparison kept its sign under every single-period omission.
+Keep all 13 misses in 32 starts, the original defaults and #257 open.
+
+## 660 · Does the C# Watch comparison settle after a pause?
+
+[Compilation counters](../bench/csharp/jit_quiet/) advanced across
+all 16 request brackets and by 617–670 methods per one-second
+pause. A separate stock control with tiering disabled reached
+three quiet brackets. First use of a fresh method still registered
+after each run.
+
+Early Watch beat both stock copies in the final window but lost
+both pairs in the preceding one. Neither cumulative CPU comparison
+passed. The brackets include warmup, so the counts cannot isolate
+compilation during the timed GETs. Keep the defaults and #295 open.
+
+## 661 · Can Blood recover the time by serving the first report first?
+
+[Changing only the held order](../bench/blood/drain_budget/) kept
+later reports behind earlier ones. With independent writers all
+32 ordinary arrivals met one second and all 32 reused. In the
+timestamped reverse run two connections closed before reuse and
+two other arrivals were already late at first-byte receipt.
+The client launched every return within 0.33 ms in that burst.
+
+With one return there is no pair to reorder. The eighth newcomer
+still took 1,014.095 ms once. Eight focused repeats with zero or
+one return passed. Keep every miss and the existing listener.
+Leave #303 open.
+
+## 662 · Was the shutdown report already waiting?
+
+In the [extended .NET 11 runs](../tests/server/shutdown/mixed_clock/pressure/late/)
+47 of 48 loaded stops passed. Both writers reported success on the
+miss, yet the client saw the last report at 1,159.99 ms. A deliberate
+client pause reproduced that verdict with a line queued before grace
+expired. Lean applied to the actual pipe observations distinguishes
+the two. The first unread byte was visible by 67.59 ms in the control
+and only after 1,026.31 ms in the loaded miss. That rules out a
+timely report waiting unread. It cannot attribute the delay.
+
+The ordinary replay had required reader 3 even when an earlier
+mismatch prevented it from running. Four TLC witnesses now exercise
+both writer 2 outcomes and both remaining report orders. Keep the
+failed verdict in all four. All 3,908 standalone server schedules
+passed. The original first-line mismatch remains unexplained.
+Leave #235 and #10 open. No change to the listener or time limits.

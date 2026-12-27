@@ -33,11 +33,11 @@ def prepare_probe(work, base, changed):
         }""")
     # Setup errors return before the production reader samples time again.
     # A diagnostic-only sample here must never affect the classification.
-    code = replace(code, "self.read_error = Some(error.kind());\n                return Err(error);", """let (elapsed, remaining) = self.budget.sample();
-                let errno = error.raw_os_error().unwrap_or(0);
-                eprintln!("phase,setup,{errno},{},{elapsed},{remaining}", self.budget.limit);
-                self.read_error = Some(error.kind());
-                return Err(error);""")
+    code = replace(code, "self.read_error = Some(error.kind());\n                    return Err(error);", """let (elapsed, remaining) = self.budget.sample();
+                    let errno = error.raw_os_error().unwrap_or(0);
+                    eprintln!("phase,setup,{errno},{},{elapsed},{remaining}", self.budget.limit);
+                    self.read_error = Some(error.kind());
+                    return Err(error);""")
     # Preserve the result and reuse the decision's own monotonic sample.
     # Recording only the returned error would lose errno at equality.
     code = replace(code, "if self.budget.remaining() == 0 {", """let (elapsed, remaining) = self.budget.sample();

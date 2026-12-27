@@ -7,7 +7,7 @@ import shutil, subprocess, tempfile
 plan=run_path(str(Path(__file__).with_name('check-rattle-plan.py')))
 project=plan['PROJECT']
 scratch=plan['ROOT'].parent/'scratch'
-crates=('grant','lines','framing','chain','upgrade','reset','clock')
+crates=('grant','lines','framing','chain','upgrade','reset','clock','declaration','outbound')
 out=Path('bazel-out/k8-fastbuild/bin')
 
 def digest(p):
@@ -48,7 +48,7 @@ def replay(name,steps,base):
             link=work/'external'/dep
             if not link.exists():
                 link.symlink_to((base/'external'/dep).resolve(strict=True))
-        for folder in ['src']+[f'{c}/{sub}' for c in crates for sub in ('src','proofs')]:
+        for folder in ['src','fixture/proofs']+[f'{c}/{sub}' for c in crates for sub in ('src','proofs')]:
             shutil.copytree(project/folder,work/folder)
         for c in crates: (work/out/c).mkdir()
         for package,stage,args in steps:

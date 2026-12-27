@@ -1,0 +1,43 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Runtime.CompilerServices;
+
+if (args.Length == 3 && args[1] == "--dispatch")
+{
+    await DispatchProbe.Run(int.Parse(args[0]), args[2]);
+    return;
+}
+
+using var a = new PEReader(File.OpenRead(args[0]));
+using var b = new PEReader(File.OpenRead(args[1]));
+var left = a.GetMetadataReader();
+var right = b.GetMetadataReader();
+if (left.MethodDefinitions.Count != right.MethodDefinitions.Count) throw new InvalidDataException("count");
+
+string Name(MetadataReader md, MethodDefinition method) =>
+    md.GetString(md.GetTypeDefinition(method.GetDeclaringType()).Name) + "." + md.GetString(method.Name);
+
+ReadOnlySpan<byte> Body(PEReader pe, int rva) => rva == 0 ? default :
+    pe.GetSectionData(rva).GetContent(0, pe.GetMethodBody(rva).Size).AsSpan();
+
+var changed = new List<string>();
+int bodies = 0;
+const MethodImplAttributes early = (MethodImplAttributes)MethodImplOptions.AggressiveOptimization;
+foreach (var id in left.MethodDefinitions)
+{
+    var x = left.GetMethodDefinition(id);
+    var y = right.GetMethodDefinition(id);
+    string name = Name(left, x);
+    if (name != Name(right, y) || x.Attributes != y.Attributes ||
+        !left.GetBlobBytes(x.Signature).SequenceEqual(right.GetBlobBytes(y.Signature)) ||
+        !Body(a, x.RelativeVirtualAddress).SequenceEqual(Body(b, y.RelativeVirtualAddress)))
+        throw new InvalidDataException(name);
+    if (x.RelativeVirtualAddress != 0) bodies++;
+    if (x.ImplAttributes == y.ImplAttributes) continue;
+    if ((x.ImplAttributes | early) != y.ImplAttributes) throw new InvalidDataException(name);
+    changed.Add(name);
+}
+changed.Sort(StringComparer.Ordinal);
+Console.WriteLine($"{bodies} bodies, changes {string.Join(',', changed)}");
+if (!changed.SequenceEqual(new[] { "SocketWatch.Watch", "WriteSide.Try" })) Environment.ExitCode = 42;

@@ -2,6 +2,9 @@
 
 [#291](https://github.com/davidfowl/wirelab/issues/291) · [Connection policy](../../../spec/CONNECTIONS.md)
 
+At exact capacity compare the [one-byte probe](full/) with a
+[reusable worker buffer](window/). Both are disposable experiments.
+
 A request line can arrive a letter at a time. Each time a worker
 runs out of input it saves the prefix. On its next visit it searches
 that prefix for the last line feed. Try doing both jobs once.

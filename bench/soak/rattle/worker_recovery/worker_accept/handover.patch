@@ -1,0 +1,16 @@
+--- a/src/rattle/checks/activation.rs
++++ b/src/rattle/checks/activation.rs
+@@ -92,10 +92,11 @@
+     println!("ready");
+     let workers = match command()?.as_str() {
+         "go 1" => 1,
+-        "go" | "tight" => 2,
++        "go" => 4,
++        "tight" => 2,
+         _ => return Err(invalid.into()),
+     };
+-    let options = ServerOptions { workers, max_connections: workers, ..ServerOptions::default() };
++    let options = ServerOptions { workers, narrow: true, max_connections: workers, ..ServerOptions::default() };
+     let grace = Duration::from_secs(10);
+     let server = if interval == -1 {
+         GracefulServer::from_listener(listener, options, grace)?

@@ -111,8 +111,7 @@ index d7f5ce2..9c05e7e 100644
                          return self.reject(reader.get_mut(), "500 Internal Server Error");
                      };
                      let Some(Content::Duplex(produce)) = response.stream else { return None; };
-@@ -1278,7 +1307,7 @@ impl ServerProtocol {
-                 slot.hand_over(shutdown::queued, silent)
+@@ -1279,6 +1308,6 @@ impl ServerProtocol {
              });
              let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy,
 -                                                    self.options.upgrade_protocol.as_deref()) else {
