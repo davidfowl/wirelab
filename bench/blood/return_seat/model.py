@@ -37,7 +37,10 @@ if __name__ == "__main__":
     check(jar)
     check(jar, "none", "NoWorkerWin", 'watch = "veto"', "accepted = TRUE")
     check(jar, "none", "NoWatchWin", 'worker = "late"', "accepted = TRUE")
+    check(jar, "none", "NoExpiredVeto", 'worker = "expired"', "departures = 0")
     check(jar, "old", "One", 'worker = "close"', 'watch = "retired"')
     check(jar, "guard", "One", "accepted = FALSE", "moved = 1")
     check(jar, "generation", "One", "accepted = TRUE", "seen = 0", "departures = 1")
     check(jar, "early", "One", "accepted = TRUE", "seen = 1", "departures = 1")
+    check(jar, "stamp", "One", 'worker = "expired"', 'watch = "retired"',
+          "accepted = FALSE", "moved = 1", "prior = 0", "observed = 0")

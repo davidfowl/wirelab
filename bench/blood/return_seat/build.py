@@ -7,6 +7,8 @@ import sys
 from tests.server.admission.handover.window.first_accept.build import instrument, change, with_output, ROOT
 from tests.server.admission.handover.window.first_accept.retire.refill.qualification.poll.build import HOLD
 
+from ..eligibility.build import watcher
+
 PIN = "9624ea8b57ac381f2b9e5a13913d99430c9c2048"
 LINE = "    let (_, won) = listener.claim.compare_exchange(held, claim_word(now, index), .SeqCst, .SeqCst)"
 PUBLISH = LINE + """
@@ -34,11 +36,20 @@ priv fn allow_claim(observed: u64, departures: u64, full: bool) -> bool {
 """
 
 
-def protect(idle, room):
+def protect(idle, room, refill):
     idle = change(idle, CHECK, "    let observed = listener.room.table.with { table => table.departures }\n    if !is_full(listener) { return false }\n"+CHECK)
     idle = change(idle, PUBLISH, COMMIT) + HELPER
     room = change(room, "    vacant: Vec<u64>,", "    vacant: Vec<u64>,\n    departures: u64 = 0,")
     room = change(room, "    leave_place(listener, place)", "    table.departures += 1\n    leave_place(listener, place)")
+    if refill:
+        room = change(room, "    let oldest = listener.room.table.with { table => longest(table, now, quiet, moved) }",
+                      "    let (oldest, observed) = listener.room.table.with { table => (longest(table, now, quiet, moved), table.departures) }")
+        room = change(room, "    let eligible = !(oldest is .None)", "    let eligible = is_full(listener) && !(oldest is .None)")
+        # Accept one connection after every retirement. Only the watch can
+        # refill. Credit its own completed refills, never another departure.
+        check = GUARD.replace("!= observed", "!= observed + filled").replace(
+            "return Option<Guest>.None", "return (Option<Guest>.None, false)")
+        return idle, change(room, CHOOSE[:-1]+", moved)", check+CHOOSE[:-1]+", moved)")
     room = change(room, """    let quiet = patience(listener.moved.load(.SeqCst), now)
     let (oldest, seated) = listener.room.table.with { table => (longest(table, now, quiet), table.seated) }""",
                   """    let moved = listener.moved.load(.SeqCst)
@@ -52,7 +63,7 @@ def pause(ms):
     return HOLD.replace("35000000", str(ms*1000000))
 
 
-def diagnose(dest, safe):
+def diagnose(dest, safe, refill):
     instrument(dest)
     lib = dest/"src/blood"
     path = lib/"shutdown.blood"
@@ -61,7 +72,7 @@ def diagnose(dest, safe):
     path.write_text(change(path.read_text(), "priv struct Acceptor {\n", "priv struct Acceptor {\n"+additions))
     path = lib/"idle.blood"
     idle = path.read_text()
-    # No diagnostic output or sleeps under the table lock.
+    # No worker diagnostic output or pause under the table lock.
     original = COMMIT if safe else PUBLISH
     result = "    let commit = " + COMMIT.strip() if safe else LINE + """
     if won { listener.moved.store(now, .SeqCst) }
@@ -88,16 +99,17 @@ def diagnose(dest, safe):
     }
     // The vacancy is visible,"""))
     path = lib/"room.blood"
-    room = with_output(path.read_text(), ["make_room", "give_up"])
+    room = with_output(path.read_text(), ["make_room", "give_up"] + (["accept_some"] if refill else []))
     room = change(room, "        state.noticed = true", r'''        std.sys.Stdio.write_out("N $now\n") ?? ()
         state.noticed = true''')
-    room = change(room, "    let share = if seated", """    let confirmed = std.sys.Clock.now()
+    marker = "    let share = listener.room.table" if refill else "    let share = if seated"
+    room = change(room, marker, """    let confirmed = std.sys.Clock.now()
     if listener.connections == 9 {
 """ + pause(300) + r'''
     }
     let resumed = std.sys.Clock.now()
     std.sys.Stdio.write_out("T $now $confirmed $resumed\n") ?? ()
-    let share = if seated''')
+''' + marker)
     room = change(room, """    if ready_now(guest.peer) { return .Some(move guest) }
     vacate(listener, mut table, move guest)
     .None""", r"""    let began = guest.began
@@ -121,20 +133,24 @@ def diagnose(dest, safe):
 
 
 def prepare(root, name):
-    if name not in ("stock", "safe", "stock_trace", "safe_trace"):
+    if name not in ("stock", "safe", "stock_trace", "safe_trace", "refill", "refill_trace", "pair"):
         raise ValueError(name)
     dest = root/name
     dest.mkdir(parents=True)
     data = subprocess.check_output(["git", "archive", PIN, "*.blood"], cwd=ROOT)
     subprocess.run(["tar", "-xC", dest], input=data, check=True)
-    safe = name.startswith("safe")
+    refill = name.startswith("refill")
+    if refill or name == "pair":
+        room = dest/"src/blood/room.blood"
+        room.write_text(watcher(room.read_text(), False))
+    safe = name.startswith("safe") or refill
     if safe:
         lib = dest/"src/blood"
         paths = [lib/file for file in ("idle.blood", "room.blood")]
-        for path, text in zip(paths, protect(*(p.read_text() for p in paths)), strict=True):
+        for path, text in zip(paths, protect(*(p.read_text() for p in paths), refill), strict=True):
             path.write_text(text)
     if name.endswith("_trace"):
-        diagnose(dest, safe)
+        diagnose(dest, safe, refill)
     return dest
 
 

@@ -10,7 +10,8 @@ Init == /\ worker = "sample" /\ watch = "clock"
         /\ departures = 0 /\ accepted = FALSE
 
 Full == departures = (IF accepted THEN 1 ELSE 0)
-Live == moved = 1
+Pending == moved = 1
+Live == Pending /\ worker # "expired"
 Announced == moved # 0
 Retired == watch = "retired"
 
@@ -45,10 +46,17 @@ Confirm ==
     /\ watch = "queue"
     /\ watch' = IF (Full \/ Fault = "old") /\ ~Live /\ ~accepted THEN "commit" ELSE "wait"
     /\ UNCHANGED <<worker,seen,observed,prior,moved,departures,accepted>>
+\* Nine seats: a claim published after confirmation can cross its
+\* millisecond expiry boundary while the owner still holds the seat.
+Expire ==
+    /\ watch = "commit" /\ worker = "close" /\ Live
+    /\ worker' = "expired"
+    /\ UNCHANGED <<watch,seen,observed,prior,moved,departures,accepted>>
 Retire ==
     /\ watch = "commit"
     /\ LET ok == Fault \in {"old","guard"} \/
-                    (Full /\ departures = observed /\ moved = prior /\ ~Live)
+                    (Full /\ departures = observed /\ ~Live
+                     /\ (moved = prior \/ Fault = "stamp"))
        IN /\ departures' = IF ok THEN departures+1 ELSE departures
           /\ watch' = IF ok THEN "retired" ELSE "veto"
     /\ UNCHANGED <<worker,seen,observed,prior,moved,accepted>>
@@ -56,16 +64,18 @@ Retire ==
 \* The announced response eventually may release its own seat. Only
 \* the watcher can then accept. Refill does not undo a departure.
 Release ==
-    /\ Live /\ moved' = 2 /\ departures' = departures + 1
+    /\ Pending /\ moved' = 2 /\ departures' = departures + 1
     /\ UNCHANGED <<worker,watch,seen,observed,prior,accepted>>
 Refill ==
     /\ watch \in {"retired","wait","veto"} /\ ~Full /\ ~accepted
     /\ accepted' = TRUE
     /\ UNCHANGED <<worker,watch,seen,observed,prior,moved,departures>>
-Step == Sample \/ FullCheck \/ Probe \/ Claim \/ Clock \/ Longest \/ Confirm \/ Retire \/ Release \/ Refill
+Step == Sample \/ FullCheck \/ Probe \/ Claim \/ Clock \/ Longest \/ Confirm \/ Expire \/ Retire \/ Release \/ Refill
 Spec == Init /\ [][Step \/ (UNCHANGED vars)]_vars
 
 One == ~(Announced /\ Retired)
+NoExpiredVeto == ~(worker = "expired" /\ watch = "veto" /\ Full /\ Pending
+                    /\ observed = departures /\ prior = 0)
 NoWorkerWin == ~(accepted /\ Announced /\ watch = "veto")
 NoWatchWin == ~(accepted /\ Retired /\ worker = "late")
 =============================================================================

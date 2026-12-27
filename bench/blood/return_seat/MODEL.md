@@ -32,7 +32,7 @@ lean -DwarningAsError=true --run bench/blood/return_seat/Seat.lean 7,8,1 7,7,0 7
 python -B -m bench.blood.return_seat.model
 ```
 
-TLC checked 63 distinct candidate states. The [runner](model.py)
+TLC checked 68 distinct candidate states. The [runner](model.py)
 requires both successful orders, including refusal of a stale claim
 after refill. The original checks allow two commitments. Removing
 the final watcher guard also permits both after a worker wins.
@@ -41,10 +41,21 @@ a vacancy. Omitting the second fullness check lets the worker sample
 the **new** generation while vacant, see the waiter, then commit after
 refill with matching generations.
 
+In the nine-seat case, `Confirm` sees demand before the worker claims.
+`Expire` lets the claim cross the [100 ms boundary](../../../src/blood/idle.blood)
+after publication but before the locked decision. The worker still
+holds its seat. Expiry leaves its move stamp intact. The runner
+requires a veto while still full with an unchanged generation and
+an expired claim. Ignoring just the changed stamp allows both closes.
+The diagnostic pauses model this order. Watcher resumption precedes
+the locked check and the release marker follows the occupancy change,
+so those two markers alone cannot identify which guard vetoed.
+
 This is a safety check. Assume quiet sockets at the final reads, a
-stable waiter until accept, successful refill when performed and a
-live claim until release. Move values distinguish publication and
-release. The model groups the outer confirmation checks and treats
-refill as one step. It omits claim expiry, more arrivals, additional
-workers or retirements, errors and shutdown. No fairness assumptions
-or claims about response delivery, scheduling or deadlines.
+stable waiter until accept, distinct move stamps and successful refill
+when performed. The model groups outer checks and treats refill as one
+step. It abstracts the expiry boundary as an event and excludes expiry
+before the outer checks, when a slow sender can lose priority. It
+omits more arrivals, additional workers or retirements, errors and
+shutdown. No fairness assumptions or claims about response delivery,
+scheduling or deadlines.

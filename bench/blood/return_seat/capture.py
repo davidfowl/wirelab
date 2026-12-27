@@ -13,8 +13,8 @@ from tests.server.admission.handover import run as driver
 from ..eligibility.capture import MS, require, run
 
 
-def schedule(reverse, trace):
-    names = ["stock", "safe"]
+def schedule(reverse, trace, refill=False):
+    names = ["refill"] if refill else ["stock", "safe"]
     for slots, returning in [(8, True), (9, True), (10, True), (8, False)]:
         for name in names[::-1] if reverse else names:
             yield slots, returning, name + ("_trace" if trace else "")
@@ -118,9 +118,11 @@ def problems(row):
 if __name__ == "__main__":
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "use CPUs 0 and 1")
     _, where, mode = sys.argv
+    refill = mode.startswith("refill-")
+    mode = mode.removeprefix("refill-")
     require(mode in ("trace", "trace-reverse", "plain", "plain-reverse"), "wrong series")
     failed = False
-    for point in schedule(mode.endswith("-reverse"), mode.startswith("trace")):
+    for point in schedule(mode.endswith("-reverse"), mode.startswith("trace"), refill):
         result = trial(Path(where).resolve(), point)
         print(json.dumps(result, separators=(",", ":")), flush=True)
         failed |= bool(problems(result))
