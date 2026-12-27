@@ -13,7 +13,8 @@ application data independently owned and all parser checks enabled.
 Compare a disposable copy selecting only that name with the unchanged
 store using the same .NET 11 library. A deliberately wrong selection
 should still pass an ordinary GET, then fail both conditional methods.
-Check both directions by supplying the selected neighbor alone.
+Supplying the neighbor alone should still return 200 because the
+handler checks the name too.
 Keep the existing server GC configuration and runtime tiering defaults.
 
 Measure 3-byte and 64 KiB GETs, plus the small reply with 50 fields,
