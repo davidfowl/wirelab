@@ -125,3 +125,41 @@ taskset -c 0,1 python -B -m "$module" examples/blood/hello
 taskset -c 0,1 python -B -m "$module" examples/blood/hello --case 512 8
 taskset -c 0,1 python -B -m "$module" examples/blood/hello --case 512 65
 ```
+
+## One idle waiter does not predict busy reuse
+
+The [crowded phase](crowded.jsonl) of the public handover check lost
+one reused request on the merged example. It served 531 replies,
+announced 99 closes and lost no fresh requests. This remains a failure.
+It ran on CPUs 0 and 1 while other work shared the host.
+
+For a diagnostic repeat, put the client and server together on CPU 4.
+Run the same three-second phase with 16 clients, eight places, seed 1,
+batch 1 and 5% slow clients. Both orders had zero lost or noticed
+closes on both builds. The stock binary predates #342. These runs
+cannot attribute the difference to the code or scheduler. They give
+no timestamp for the next write relative to the last empty read.
+Keep the busy-return gate open.
+
+```sh
+python -B -m tests.server.admission.handover.check csharp blood rattle --controls
+# OLD is the path to the 3d50286b examples/blood/hello binary.
+taskset -c 4 python -B - "$OLD" <<'PY'
+import sys
+from tests.server.admission.handover.check import trial, violation
+current = "examples/blood/hello"
+for program in (current, sys.argv[1], sys.argv[1], current):
+    row = trial(program, clients=16, seconds=3, slow=.05, seed=1, batch=1)
+    print(row, violation("crowded", row))
+PY
+```
+
+The [combined checks](handover.jsonl) stopped at different places.
+The first record is the same Blood loss as above. On CPU 4 alone C#
+lost 15 fresh requests. With CPUs 2, 3 and 4 C# and Blood passed and
+a Rattle client saw EOF before trying its next request. All three
+events fail the same check for different reasons. Independent runs
+passed each ordinary server and caught all five Blood alterations.
+One separately compiled Rattle compatibility control announced a
+close after only 1.24 ms but also lost a reused request. The checker
+reported that loss first, so the control failed its expected verdict.
