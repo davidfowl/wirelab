@@ -25,7 +25,7 @@ should make the first two cases agree again.
 
 ## A limit on the batch does not measure demand
 
-One queued GET used three places in the [shipping loop](../../../src/blood/room.blood#L655-L688).
+One queued GET displaced three idle owners in the [shipping loop](../../../src/blood/room.blood#L655-L688).
 It checks demand before the loop and checks each old peer for new bytes.
 It can close a whole share before the next accept. The two checks answer
 different questions. An idle peer can be safe to retire even after the
