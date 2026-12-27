@@ -103,6 +103,8 @@ python -B -m unittest tests.server.admission.handover.window.watch.test_watch
 python -B -m unittest tests.server.admission.handover.window.watch.batch.test_batch
 python -B -m unittest tests.server.admission.handover.window.watch.batch.traffic.test_traffic
 python -B -m unittest tests.server.admission.handover.window.watch.batch.traffic.phases.test_phases
+python -B -m unittest tests.server.admission.handover.window.watch.batch.departures.test_departures
+TLC_JAR="${TLC_JAR:-../scratch/tla2tools.jar}" python -B -m tests.server.admission.handover.window.watch.batch.departures.model
 bash tests/server/admission/handover/window/watch/batch/traffic/model/check.sh "${TLC_JAR:-../scratch/tla2tools.jar}"
 lean tests/server/admission/recheck/Recheck.lean
 python -m unittest tests.server.admission.recheck.test_replay

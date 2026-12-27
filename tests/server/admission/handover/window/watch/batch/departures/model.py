@@ -23,7 +23,15 @@ PROPERTY Progress
                      stdout=PIPE, stderr=STDOUT, timeout=90)
     negative = fault != "refill"
     marker = "Invariant Safe is violated" if negative else "No error has been found"
-    if bool(result.returncode) != negative or marker not in result.stdout:
+    last = result.stdout.rsplit("State ", 1)[-1]
+    witness = {
+        "refill": (),
+        "stale": ("<GiveUp ", "departed = 1", "admitted = 0", "invalid = TRUE"),
+        "batch": ("<GiveUp ", "admitted = 1", "retired = 1", "departed = 1", "sent = 1", "invalid = TRUE"),
+        "batchFixed": ("<GiveUp ", "admitted = 1", "retired = 2", "departed = 0", "sent = 1", "invalid = TRUE"),
+    }
+    if (bool(result.returncode) != negative or marker not in result.stdout
+            or not all(token in last for token in witness[fault])):
         raise ValueError(result.stdout[-2200:])
     print(fault, marker, next(line for line in reversed(result.stdout.splitlines()) if "distinct states found" in line))
 
@@ -32,5 +40,5 @@ if __name__ == "__main__":
     jar = Path(os.environ["TLC_JAR"]).resolve()
     if sha256(jar.read_bytes()).hexdigest() != PIN:
         raise ValueError("Use the pinned TLC jar")
-    for mode in ("refill", "stale", "batch"):
+    for mode in ("refill", "stale", "batch", "batchFixed"):
         check(jar, mode)

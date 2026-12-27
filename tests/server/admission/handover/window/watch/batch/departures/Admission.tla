@@ -5,6 +5,7 @@ CONSTANTS Slots, Limit, Fault
 VARIABLES sent, departed, retired, admitted, scan, invalid
 vars == <<sent, departed, retired, admitted, scan, invalid>>
 
+Batch == Fault \in {"batch", "batchFixed"}
 Full == admitted = retired + departed
 Waiting == sent > admitted
 Eligible == Full /\ Waiting /\ retired + departed < Slots
@@ -15,7 +16,7 @@ Init == /\ sent = 0 /\ departed = 0 /\ retired = 0 /\ admitted = 0
 New == /\ sent < Limit
        /\ sent' = sent + 1
        /\ UNCHANGED <<departed, retired, admitted, scan, invalid>>
-Leave == /\ departed + retired < Slots
+Leave == /\ departed + retired < Slots /\ Fault # "batchFixed"
          /\ departed' = departed + 1
          /\ UNCHANGED <<sent, retired, admitted, scan, invalid>>
 Notice == /\ Eligible /\ ~scan
@@ -23,10 +24,10 @@ Notice == /\ Eligible /\ ~scan
           /\ UNCHANGED <<sent, retired, admitted, departed, invalid>>
 GiveUp == /\ scan /\ retired + departed < Slots
           /\ (Full \/ Fault = "stale")
-          /\ (Waiting \/ Fault = "batch")
+          /\ (Waiting \/ Batch)
           /\ invalid' = (invalid \/ ~Eligible)
           /\ retired' = retired + 1
-          /\ scan' = (Fault = "batch")
+          /\ scan' = Batch
           /\ UNCHANGED <<sent, departed, admitted>>
 Accept == /\ ~Full /\ Waiting
           /\ admitted' = admitted + 1

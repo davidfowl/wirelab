@@ -8,7 +8,7 @@ from ...run import passed
 from .. import controls as wide
 from ..traffic.replay import check_build
 from . import controls
-from .run import CASES, MS, ORDER, SLOTS, WINDOW, require
+from .run import CASES, MS, ORDER, SETTLE, SLOTS, WINDOW, require
 
 HERE = Path(__file__).parent
 
@@ -29,9 +29,14 @@ def audit(row):
             ordered([max(previous, due * MS, 1), begin, sent, row["elapsed_ns"]])
             previous = sent
     require((a, d) == (len(arrivals), len(exits)), "changed pressure")
+    last = max([previous] + [end for _, _, end in arrivals])
+    require(last + int(SETTLE * 1e9) <= row["elapsed_ns"], "missing settle time")
     lost = len(row["closed"])
     require(row["closed"] == list(range(lost)) and lost + d <= SLOTS, "wrong original")
     require(row["served"] == SLOTS - d - lost + a, "missing survivor")
+    require(0 <= row["served"] <= SLOTS, "impossible live count")
+    require(max(row["server_ns"], row["client_ns"]) <= row["elapsed_ns"] + MS,
+            "CPU exceeds one pinned core")
     require(len(row["pss_kib"]) == 2 and min(*row["pss_kib"], row["peak_kib"],
             row["server_ns"], row["client_ns"]) > 0, "missing costs")
     if row["policy"] != "current":
@@ -41,18 +46,19 @@ def audit(row):
 def history(row):
     owners = row["owners"]
     require(sorted(owners) == list(range(SLOTS)), "bad warmup")
-    free, retired, departed = set(), [], set()
+    free, retired, departed, admits = set(), [], set(), []
     events = [(stamp, "S") for stamp, _, _ in row["arrivals"]]
-    places = {owners[SLOTS-1-i]: begin for i, (begin, _) in enumerate(row["departures"])}
+    places = {owners[SLOTS - 1 - i]: begin for i, (begin, _) in enumerate(row["departures"])}
     previous = 0
     for kind, slot, stamp in row["events"]:
         require(type(slot) is int and 0 <= slot < SLOTS, "invalid slot")
-        require(type(stamp) is int and previous < stamp, "unordered slot event")
+        require(type(stamp) is int and previous < stamp <= row["elapsed_ns"], "unordered slot event")
         previous = stamp
         events.append((stamp, kind))
         if kind == "A":
             require(slot in free, "admission into occupied slot")
             free.remove(slot)
+            admits.append(stamp)
         else:
             require(slot not in free, "release of vacant slot")
             free.add(slot)
@@ -64,6 +70,11 @@ def history(row):
                 departed.add(slot)
     require(departed == set(places), "missing departure")
     require(retired == [owners[i] for i in row["closed"]], "wrong retirement")
+    # The registration probe has no remote port. Replies can finish out of
+    # order, but k completed replies always require at least k admissions.
+    replies = sorted(end for _, _, end in row["arrivals"])
+    require(len(admits) == len(replies), "missing or extra admission")
+    require(all(a <= r for a, r in zip(admits, replies)), "reply before registration")
     return "".join(kind for _, kind in sorted(events))
 
 

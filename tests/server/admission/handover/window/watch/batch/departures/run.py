@@ -82,9 +82,11 @@ def exercise(binary, plan):
                     peer.close()
                     departures.append([begin, now() - base])
             require(not pending.get_map(), "unfinished arrival")
-            cost, client = clock() - cpu, process_time_ns() - driver
-            done = now() - base
+        # Charge the server for processing late EOF, even in the case
+        # with departures only. Exclude subsequent survivor GETs.
         sleep(SETTLE)
+        cost, client = clock() - cpu, process_time_ns() - driver
+        done = now() - base
         closed = [i for i, peer in enumerate(owners) if peer.closed()]
         after = memory(proc.pid, "smaps_rollup", "Pss")
         survivors = [peer for i, peer in enumerate(owners) if i not in closed]
