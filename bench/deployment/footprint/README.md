@@ -1,5 +1,6 @@
 # What remains after returning the C# buffers?
 
+[Does removing the first Fill call save memory on each wakeup?](first_fill/) ·
 [Native AOT at 1,000 open sockets with four or 1,000 senders](conserve/) ·
 [What remains on the managed heap across 1,000 zero-byte reads?](idle/) ·
 [Follow-up counting pending accepts and permit waiters](accepts/) ·

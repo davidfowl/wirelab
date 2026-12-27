@@ -21,6 +21,11 @@ class FirstFill(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "artifact list"):
             check(self.pins, self.rows, False)
 
+    def test_relabelled_stock(self):
+        self.rows[2] = dict(self.rows[0], server="repeat")
+        with self.assertRaisesRegex(ValueError, "duplicate wave sequence"):
+            check(self.pins, self.rows, False)
+
     def test_wrong_repeat(self):
         self.rows[2]["binary"] = self.pins["inline/Store"]
         with self.assertRaisesRegex(ValueError, "host"):

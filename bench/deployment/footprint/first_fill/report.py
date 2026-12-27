@@ -13,11 +13,13 @@ from .run import ARMS, BUILDS, schedule
 HERE = Path(__file__).parent
 
 
-def check(pins, rows, probe):
+def check(pins, rows, probe, seen=None):
     files = {f"{arm}/{file}" for arm in BUILDS for file in ("Store", "Probe", "jit/Http11.dll")}
     require(set(pins) == files | {"client"} and len(set(pins.values())) == len(pins)
             and all(re.fullmatch("[0-9a-f]{64}", v) for v in pins.values()), "artifact list")
     result = {}
+    if seen is None:
+        seen = set()
     for row, key in zip(rows, schedule(probe), strict=True):
         batch, lanes, arm = key
         require("failed" not in row and (row["batch"], row["senders"], row["server"]) == key, "order")
@@ -35,6 +37,9 @@ def check(pins, rows, probe):
                       **{k + "_kib": row[k]["Pss"] for k in ("idle", "warm", "end")})
         with patch.object(active, "WAVES", WAVES):
             active.check(sample)
+        waves = tuple(row["wave_ns"])
+        require(waves not in seen, "duplicate wave sequence")
+        seen.add(waves)
         if probe:
             require(row["config"] == {"GCConserveMem": "0"} and "maps" not in row, "GC configuration")
             first, last = row["first"], row["last"]
@@ -59,7 +64,9 @@ def report(folder):
     pins, trials = read(folder / "trials.jsonl")
     extra, probes = read(folder / "probe.jsonl")
     require(pins == extra, "different artifacts")
-    rows, gc = check(pins, trials, False), check(pins, probes, True)
+    seen = set()
+    rows = check(pins, trials, False, seen)
+    gc = check(pins, probes, True, seen)
     groups = []
     for lanes in (4, PEERS):
         print("senders", lanes, "idle/warm/end/anon MiB, server/client CPU µs/GET, GET/s, p99 ms dispatch/exchange/release")

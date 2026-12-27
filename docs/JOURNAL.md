@@ -8796,3 +8796,17 @@ all eight pairs and cost the client more CPU in each. Its remaining
 miss exceeded the limit by 72 KiB even after crediting all worker
 mapping growth. Keep #257 open and the original callback. Separate
 receiver costs from retained memory outside the worker mappings.
+
+## 684 · Is a pending read a one-time cost?
+
+[Move the first wait into the C# connection loop](../bench/deployment/footprint/first_fill/).
+A JIT heap walk had found a 104-byte Fill continuation per waiting
+connection. On Native AOT the experiment saved 102–106 allocated bytes
+**per GET**. End memory fell below both controls in all 12 rounds.
+With 1,000 senders the paired median fell 15.70%. With four senders
+it fell 3.99% and server CPU rose 3.25%, missing our threshold.
+
+The two builds passed the same reuse and handover checks. Only the
+original kept the three proof links for the first wait, EOF handling
+and head reads. Keep the current server and #296 open. Separate
+client and server cores before interpreting the timing.
