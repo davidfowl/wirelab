@@ -1,5 +1,11 @@
 # Application boundary tests
 
+For [C17 on Linux](../../src/c), run the [request-boundary exercise](../../spec/README.md#try-the-same-request-on-c17)
+or the [portable server suite](../../conformance/README.md#run-the-c17-server).
+The [C runner](../../src/c/listener_checks.py) registers a temporary port
+and supplies the appropriate adapter to the shared checks. The three-client
+pairing matrix below covers C#, Blood and Rattle.
+
 To test host lifecycle, run the [24 shutdown schedules](../../spec/SHUTDOWN.md#reproduce) against the public listeners. Each test host implements the [same control protocol](../../conformance#graceful-shutdown-adapter) and counts entries to the queued handler. Wire output alone cannot detect all late dispatches.
 
 Build the [examples](../../examples) in Release mode for C#, as hello for Blood and with the :hello target for Rattle. Stop any manually started listeners. From the repository root run

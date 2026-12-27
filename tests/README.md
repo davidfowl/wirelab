@@ -2,6 +2,10 @@
 
 For a new implementation, start with the [standalone wire profiles](../conformance). They use a local process adapter and a versioned JSON file. The rest of this directory targets this project's builds.
 
+For C17, start with the [two-request example](../spec/README.md#try-the-same-request-on-c17).
+The [C17 test guide](../src/c/README.md#current-evidence) covers the
+reader proofs, sanitizers, shared socket tests and portable server profiles.
+
 Run the [library tests](library) to exercise standalone applications across languages.
 
 Run tests as Python modules from the repository root. The [verification script](../verify.sh) builds the binaries and runs the suites in order. Individual checks assume those binaries already exist.
