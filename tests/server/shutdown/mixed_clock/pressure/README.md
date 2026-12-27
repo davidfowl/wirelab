@@ -1,6 +1,9 @@
 # Can compiler contention explain the first unexpected writer report?
 
 [Issue #235](https://github.com/davidfowl/wirelab/issues/235) remains open.
+
+The [extended same-CPU series](late/) follows both writers beyond the
+first unexpected report and retains a separate missed grace deadline.
 In the original shutdown trial the client read all 16 MiB and EOF on
 connection 2, then received `interrupted 3` where it expected `written 2`.
 All 36 unforced stops passed, including 12 under compiler load.

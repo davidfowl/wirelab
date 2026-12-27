@@ -1,0 +1,205 @@
+diff --git a/src/blood/representation_tests.blood b/src/blood/representation_tests.blood
+index bf63054f..2c135bd1 100644
+--- a/src/blood/representation_tests.blood
++++ b/src/blood/representation_tests.blood
+@@ -91,6 +91,33 @@ test "message projection without headers still interprets framing" {
+     assert parse_field(mut policy, b"Host: example.org", mut msg, true) == 400
+ }
+
++test "request length preserves the field and checks syntax past the limit" {
++    let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
++    assert field(b"Content-Length: \t00016777216 \t", mut msg, false) == 0
++    assert msg.sized && msg.length == MAX_BODY_BYTES
++    assert msg.request.headers.len() == 1
++    assert std.bytes.eq(msg.request.headers[0].value.view_of(), b"00016777216")
++
++    let .Some(app) = project(ProjectionTest {}, .None) else { assert false; return }
++    let policy = Buffered { protocol: "", selection: Handler.projection(app) }
++    let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
++    assert parse_field(mut policy, b"Content-Length: ", mut req, false) == 400
++    assert parse_field(mut policy, b"Content-Length: 16777217", mut req, false) == 413
++    assert parse_field(mut policy, b"Content-Length: 18446744073709551616", mut req, false) == 413
++    assert parse_field(mut policy, b"Content-Length: 18446744073709551616x", mut req, false) == 400
++    assert !req.sized && req.request.headers.len() == 0
++    assert parse_field(mut policy, b"Content-Length: 000", mut req, false) == 0
++    assert req.sized && req.length == 0
++}
++
++test "reply length can describe metadata beyond the request body cap" {
++    let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
++    let digits = std.bytes.Bytes.new()
++    assert reply_field(b"Content-Length: 0016777217", mut msg, mut digits)
++    assert msg.sized && std.bytes.eq(digits.view_of(), b"16777217")
++    assert std.bytes.eq(msg.request.headers[0].value.view_of(), b"0016777217")
++}
++
+ test "message text shares body validation and HEAD suppression" {
+     provide { std.sys.Host } {
+         let res = Response { text: "hello" }
+diff --git a/src/blood/request.blood b/src/blood/request.blood
+index 45188d61..439dc4c4 100644
+--- a/src/blood/request.blood
++++ b/src/blood/request.blood
+@@ -227,31 +227,36 @@ priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming,
+     // then decide framing before decoder support (RFC 9112 §§6.1, 6.3).
+     } else if same(name, "transfer-encoding") {
+         if !coding_line(value, mut req, false) { return 400 }
+-    } else if length || connection {
++    } else if length {
++        // RFC 9110 §8.6. read_fields already refuses lists and repeats.
++        // Stop arithmetic once over budget, but finish checking the digits.
++        // A malformed value is 400 even if its decimal prefix exceeded the cap.
++        if value.len == 0 { return 400 }
++        let n: u64 = 0
++        for b in value {
++            if b < 48 || b > 57 { return 400 }
++            if n <= MAX_BODY_BYTES { n = n * 10 + b.to_u64() - 48 }
++        }
++        if n > MAX_BODY_BYTES { return 413 }
++        if req.sized && req.length != n { return 400 }
++        req.sized = true
++        req.length = n
++    } else if connection {
+         loop {
+             let stop = lo
+             while stop < hi && d[stop] != 44 { stop += 1 }
+             let last = stop
+             while last > lo && whitespace(d[last-1]) { last -= 1 }
+             let member = d[lo..last]
+-            if length {
+-                if member.len == 0 { return 400 }
+-                for b in member { if b < 48 || b > 57 { return 400 } }
+-                let .Some(n) = number(member) else { return 413 }
+-                if req.sized && n != req.length { return 400 }
+-                req.sized = true
+-                req.length = n
+-            } else {
+-                if member.len == 0 {
+-                    req.empty_options += 1
+-                    if req.empty_options > 16 { return 400 }
+-                }
+-                for b in member { if !token(b) { return 400 } }
+-                if same(member, "te") { req.te = true }
+-                RequestPolicy.option(policy, member, mut req)
+-                if same(member, "upgrade") { req.nominated = true }
+-                if same(member, "close") { req.close = true }
++            if member.len == 0 {
++                req.empty_options += 1
++                if req.empty_options > 16 { return 400 }
+             }
++            for b in member { if !token(b) { return 400 } }
++            if same(member, "te") { req.te = true }
++            RequestPolicy.option(policy, member, mut req)
++            if same(member, "upgrade") { req.nominated = true }
++            if same(member, "close") { req.close = true }
+             if stop == hi { break }
+             lo = stop+1
+             while lo < hi && whitespace(d[lo]) { lo += 1 }
+diff --git a/src/csharp/Server.cs b/src/csharp/Server.cs
+index a7858dd5..735b8e87 100644
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -264,6 +264,9 @@ sealed partial class Wire
+         });
+     }
+
++    static ReadOnlySpan<byte> FieldValue(ReadOnlySpan<byte> line, int nameLength) =>
++        line[(nameLength + 1)..].Trim(" \t"u8);
++
+     static (string, string) Field(ReadOnlySpan<byte> s) => Field(null, out _, s);
+
+     static (string, string) Field(HeaderProjection? projection, out bool selected, ReadOnlySpan<byte> s)
+@@ -283,10 +286,13 @@ sealed partial class Wire
+             selected = match != null;
+             key ??= match;
+             if (key == null) return ("", "");
++            // The length reader consumes the original bytes before the next
++            // read. Only an application that selected this field needs text.
++            if (!selected && key == "content-length") return (key, "");
+         }
+         // RFC 9110 §5.5. Preserve obs-text one octet per char. Neither
+         // the name nor the value can reference the rented read window.
+-        return (key, Encoding.Latin1.GetString(s[(k + 1)..].Trim(" \t"u8)));
++        return (key, Encoding.Latin1.GetString(FieldValue(s, k)));
+     }
+
+     static void RequireCodingElements(ReadOnlySpan<char> value)
+@@ -303,14 +309,19 @@ sealed partial class Wire
+     // Decimal digits only. Chunk sizes have their own parser. A hexadecimal
+     // branch lived here unused until fault injection found that no test
+     // noticed it changing (evidence/MUTATION.md).
+-    static int Count(string s)
++    static int Count(string s) => Count(s.AsSpan());
++
++    // Request bytes and owned client text use the same decimal grammar.
++    static int Count<T>(ReadOnlySpan<T> s) where T : System.Numerics.IBinaryInteger<T>
+     {
+         if (s.Length == 0) throw new InvalidDataException();
+         int n = 0;
+-        foreach (char c in s)
++        foreach (T c in s)
+         {
+-            if (!char.IsAsciiDigit(c)) throw new InvalidDataException();
+-            if (n <= Limit) n = n * 10 + (c - '0');
++            int digit = int.CreateChecked(c) - '0';
++            if ((uint)digit > 9) throw new InvalidDataException();
++            // Still check the remaining digits before deciding 413.
++            if (n <= Limit) n = n * 10 + digit;
+         }
+         if (n > Limit) throw new Rejection(413);
+         return n;
+@@ -799,7 +810,8 @@ sealed partial class Wire
+                         // list. One value has one reader (#104).
+                         case "content-length":
+                             if (length >= 0) throw new InvalidDataException();
+-                            length = Count(value);
++                            // Field matched an ASCII token of exactly this width.
++                            length = selected ? Count(value) : Count(FieldValue(raw.Span, name.Length));
+                             break;
+                         // Two sets of credentials let two readers pick different ones.
+                         case "authorization":
+diff --git a/tests/library/csharp/EndpointChecks.cs b/tests/library/csharp/EndpointChecks.cs
+index 9c8cc1b3..2a54eb0b 100644
+--- a/tests/library/csharp/EndpointChecks.cs
++++ b/tests/library/csharp/EndpointChecks.cs
+@@ -36,6 +36,7 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
+         {
+             await Mixed(width);
+             await Specialized(width);
++            await ProjectedLength(width);
+         }
+         await BorrowedWrite();
+         await Admission();
+@@ -102,6 +103,32 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
+         if (buffered != 1 || budget.Available != 4) throw new InvalidDataException("Dispatch or refund after refusal");
+     }
+
++    static async Task ProjectedLength(int width)
++    {
++        // RFC 9110 §8.6 and tests/library/framing_edges.py. Visibility of
++        // the field must not affect body boundaries or the decision to invite.
++        foreach (bool selected in new[] { false, true })
++        {
++            var field = selected ? EndpointField.Required("Content-Length") : EndpointField.None;
++            var plan = new EndpointPlan(new(), [
++                Endpoint.Borrowed("POST", "/", field, req =>
++                {
++                    if (req.SingleValue != (selected ? "05" : null) || !req.Body.SequenceEqual("abcde"u8))
++                        throw new InvalidDataException("Changed projected length or body");
++                    return new HttpResponse(204);
++                }, maxBodyBytes: 5),
++                Endpoint.Buffered("GET", "/", None, Empty)
++            ]);
++            const string head = "POST /" + Host + Expect + "cOnTeNt-LeNgTh: ";
++            using var peer = new EndpointChecks(head + "\t05 \t\r\n\r\nabcde" + Ping, width);
++            await plan.ServeConnectionAsync(peer);
++            peer.ExpectStatuses(100, 204, 204);
++            await Send(plan, head + "5\r\nContent-Length: 05\r\n\r\n", 400);
++            await Send(plan, head + "1 0\r\n\r\n", 400);
++            await Send(plan, head + "16777217\r\n\r\n", 413);
++        }
++    }
++
+     static async Task Specialized(int width)
+     {
+         var budget = new RequestBodyBudget(4);

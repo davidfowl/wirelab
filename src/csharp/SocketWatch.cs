@@ -101,8 +101,14 @@ sealed class SocketWatch
     static void Start(ThreadStart body)
     {
         // The first caller's context must not reach every later request.
-        var thread = new Thread(body) { IsBackground = true, Name = "HTTP watch" };
-        thread.UnsafeStart();
+        var thread = new Thread(static state =>
+        {
+            // #295. On Linux .NET 11 can keep a pre-start name only in managed
+            // state. Name the running thread so /proc can count it as well.
+            Thread.CurrentThread.Name = "HTTP watch";
+            ((ThreadStart)state!)();
+        }) { IsBackground = true };
+        thread.UnsafeStart(body);
     }
 
     internal static WatchedStream? TryOpen(Socket socket) => Shared?.Open(socket);

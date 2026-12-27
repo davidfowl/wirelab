@@ -1,0 +1,8 @@
+default handler async 8/8 completed before release, all recovered
+default handler sync 8/8 completed before release, all recovered
+default producer async 8/8 completed before release, all recovered
+default producer sync 8/8 completed before release, all recovered
+single handler async 8/8 completed before release, all recovered
+single handler sync 8/8 completed before release, all recovered
+single producer async 8/8 completed before release, all recovered
+single producer sync 8/8 completed before release, all recovered

@@ -1,0 +1,73 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -795,6 +795,8 @@
+ }
+
+ pub struct ServerOptions {
++    /// #257 experiment only. Narrow the active prefix when busy.
++    pub narrow: bool,
+     /// Optional concurrent reports, one per request that started. No idle events.
+     pub observer: Option<Arc<dyn ExchangeObserver>>,
+     /// Requests served at once, each on its own thread. A connection keeps
+@@ -845,6 +847,7 @@
+     fn default() -> Self {
+         Self {
+             observer: None,
++            narrow: false,
+             workers: phase::DEFAULT_WORKERS,
+             max_connections: phase::DEFAULT_CONNECTIONS,
+             max_connections_per_address: 0,
+@@ -999,7 +1002,7 @@
+     fn rules(&self) -> Rules {
+         let options = &self.protocol.options;
+         Rules {
+-            workers: options.workers,
++            workers: options.workers, narrow: options.narrow,
+             connections: options.max_connections, header_timeout: options.header_timeout, body_timeout: options.body_timeout,
+             write_timeout: options.write_timeout, unsent: options.max_buffered_body_bytes,
+             drain_timeout: options.drain_timeout, retry_delay: options.accept_retry_delay,
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -55,6 +55,7 @@
+ #[derive(Clone, Copy)]
+ pub(super) struct Rules {
+     pub(super) workers: usize,
++    pub(super) narrow: bool,
+     pub(super) connections: usize,
+     pub(super) header_timeout: Duration,
+     pub(super) body_timeout: Duration,
+@@ -723,6 +724,7 @@
+         // worker has returned its unused pages, it sleeps indefinitely.
+         const RETURN_AFTER_MS: u32 = 500;
+         let mut used = false;
++        let narrow = self.rules.narrow;
+         let mut busy = false;
+         let mut next: Option<Guest> = None;
+         loop {
+@@ -734,8 +736,10 @@
+                     {
+                         let mut gate = self.gate.lock().unwrap();
+                         if busy { gate.0 -= 1; busy = false; }
+-                        let gate = self.ready[index].wait_while(gate,
+-                            |g| !g.1 && !used && index >= g.0 + 2).unwrap();
++                        let gate = self.ready[index].wait_while(gate, |g| {
++                            let limit = if narrow { (g.0 + 1).max(2) } else { g.0 + 2 };
++                            !g.1 && !used && index >= limit
++                        }).unwrap();
+                         if gate.1 { return; }
+                     }
+                     let mut entry = event(0, 0);
+@@ -765,7 +769,12 @@
+                         let mut gate = self.gate.lock().unwrap();
+                         gate.0 += 1;
+                         busy = true;
+-                        if let Some(signal) = self.ready.get(gate.0 + 1) { signal.notify_all(); }
++                        // The first booking opens no additional place in
++                        // the narrower prefix. Every later booking opens one.
++                        if !narrow || gate.0 > 1 {
++                            let at = if narrow { gate.0 } else { gate.0 + 1 };
++                            if let Some(signal) = self.ready.get(at) { signal.notify_all(); }
++                        }
+                     }
+                     let found = if data == LISTENER {
+                         // #276. Count before taking the accept lock. A successful

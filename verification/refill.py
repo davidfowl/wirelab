@@ -100,15 +100,17 @@ class Address:
 
 @dataclass(frozen=True)
 class Sample:
-    number: int
+    number: int  # 0 stands for the armed timeout minus the wait
     # None denotes the full result. True denotes a Boolean equality-to-zero.
     when_zero: bool | None = None
 
 
 # Fields of Phase. Its budget occupies the bytes from 16 up to 40.
 READER, LIMIT, PATIENCE = Address("phase", 8), Address("phase", 16), Address("phase", 48)
-FLAGS = {0: "timed_out", 40: "saw_byte", 41: "expired", 56: "ready", 57: "armed", 58: "read_error"}
-CAP = "patience"
+# The timeout the socket has now, in nanoseconds, or zero if unknown.
+ARMED = Address("phase", 64)
+FLAGS = {0: "timed_out", 40: "saw_byte", 41: "expired", 56: "ready", 72: "read_error"}
+CAP, WAIT, SET = "patience", "min(remaining, patience)", "armed"
 KEPT = ("rbx", "rbp", "rsp", "r12", "r13", "r14", "r15")
 
 
@@ -127,11 +129,13 @@ class State:
     trace: tuple = ()
     samples: int = 0
     read: bool = False
+    # Whether a wait was computed and the socket does not have it yet.
+    due: bool = False
     visited: frozenset = frozenset()
 
     def fork(self):
         return State(self.regs.copy(), self.memory.copy(), self.flags, self.trace,
-                     self.samples, self.read, self.visited)
+                     self.samples, self.read, self.due, self.visited)
 
 
 NAMES = {}
@@ -167,6 +171,8 @@ def value(state, operand):
         return Address("reader")
     elif (where, width) == (PATIENCE, 8):
         return CAP
+    elif (where, width) == (ARMED, 8):
+        return state.memory.get((ARMED, 8), SET)
     elif where.base in ("code", "table"):
         return Address(where.base + " entry" if where.base == "table" else "code")
     elif where.base == "table entry":
@@ -187,7 +193,10 @@ def store(state, operand, v):
         state.regs[where] = v if width >= 4 or (isinstance(v, Sample) and v.when_zero is not None) else None
         return
     require(where is not None, f"Unresolved write {operand}")
-    if where.base == "phase":
+    if (where, width) == (ARMED, 8):
+        # Forget it before asking the socket, and keep it only afterwards.
+        require(v == 0 or v == WAIT and not state.due, "Remembers a timeout the socket may not have")
+    elif where.base == "phase":
         require(width == 1 and where.offset in FLAGS, "Write aliases phase budget")
     else:
         require(where.base == "stack", f"Unsupported store {where}")
@@ -225,6 +234,7 @@ def call(state, target):
     elif through == Address("code"):
         # The callback reads into the buffer that this phase borrows.
         require(not state.read, "Multiple refills on one path")
+        require(not state.due, "Reads without setting its timeout")
         require(first == Address("callback") and isinstance(second, Address) and second.base == "stack"
                 and state.memory.get((second, 8)) == Address("reader"), "Different buffer")
         state.read = True
@@ -232,8 +242,10 @@ def call(state, target):
         result = OK
     elif through == Address("table entry") or target == TIMEOUT:
         require(not state.read, "Timeout set after refill")
+        state.due = False
     elif target == MINIMUM:
         require(not state.read and (first, second) == (Sample(1), CAP), "Unexpected minimum")
+        state.due, result = True, WAIT
     elif target == TAKE:
         require(first == Address("phase", 56) and isinstance(out, Address) and out.base == "stack", "Unexpected take")
         state.memory[first, 1] = 0
@@ -255,6 +267,8 @@ def holds(state, condition):
     left, right = state.flags
     if isinstance(left, int) and isinstance(right, int):
         return {"e": left == right, "ne": left != right, "ae": left >= right, "be": left <= right}.get(condition)
+    if {left, right} == {SET, WAIT} and condition in ("e", "ne"):
+        return Sample(0, condition == "e")
     if isinstance(left, Sample) and right == 0 and condition in ("e", "ne"):
         # A full sample is zero when it is zero, a Boolean when it is false.
         return Sample(left.number, (not left.when_zero) == (condition == "e"))
@@ -293,7 +307,8 @@ def step(state, op, args):
             require(not state.read and (op, *state.flags, value(state, dst), value(state, src)) in (
                 ("cmovbe", Sample(1), CAP, CAP, Sample(1)), ("cmova", Sample(1), CAP, Sample(1), CAP)),
                 "Unexpected minimum")
-            store(state, dst, None)
+            state.due = True
+            store(state, dst, WAIT)
             return
         taken = holds(state, op[4:])
         if taken is not False:
@@ -353,6 +368,9 @@ def paths(code):
                     other = state.fork()
                     if isinstance(verdict, Sample):
                         live = verdict.when_zero != taken
+                    if isinstance(verdict, Sample) and verdict.number == 0:
+                        other.due &= live  # equal, so the socket has it
+                    elif isinstance(verdict, Sample):
                         other.trace += (f".guard {verdict.number} {str(live).lower()}",)
                     pending.append((arg if taken else pc + 1, other))
                 break
@@ -432,8 +450,15 @@ def controls(binary):
     reject("Unexpected minimum", generic, generic.index(("call", MINIMUM)) - 1, "mov", "esi,0x1")
     # Hand the callback a buffer that is not this phase's.
     [refill] = [i for i, (op, arg) in enumerate(socket) if op == "call" and "PTR" in arg]
-    [spill] = [i for i in range(refill) if socket[i] == ("mov", "QWORD PTR [rsp+0x20],rdx") and i > refill - 5]
-    reject("Different buffer", socket, spill, "mov", "QWORD PTR [rsp+0x20],rax")
+    [spill] = [i for i in range(refill) if socket[i] == ("mov", "QWORD PTR [rsp+0x30],rdx") and i > refill - 5]
+    reject("Different buffer", socket, spill, "mov", "QWORD PTR [rsp+0x30],rax")
+    # Skip the timeout whatever the socket has, or remember the wrong one.
+    [same] = [i + 1 for i, ins in enumerate(socket) if ins == ("cmp", "rdx,rcx") and socket[i + 1][0] == "je"]
+    reject("Reads without setting its timeout", socket, same, "jmp", socket[same][1])
+    keep = socket.index(("mov", "QWORD PTR [rbx+0x40],rcx"))
+    reject("Remembers a timeout", socket, keep, "mov", "QWORD PTR [rbx+0x40],rdx")
+    # Remember it before the socket has accepted it.
+    reject("Remembers a timeout", socket, socket.index(("mov", "QWORD PTR [rbx+0x40],0x0")), "mov", "QWORD PTR [rbx+0x40],rcx")
 
     # A correct invocation does not help if the guard loads the first spill.
     unused = generic.copy()

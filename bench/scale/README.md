@@ -297,6 +297,71 @@ CPU µs per request:
 - **64 KiB replies:** Blood and Rattle are level and ahead of nginx on throughput. C# is about 11% behind one nginx process. nginx uses the least CPU, 19.4 µs against 24 to 25 for ours.
 - **1,000 open:** all three use less CPU than nginx and serve more.
 
+### Rattle without a copy of stored content
+
+A Rattle handler can now [return stored content](../../src/rattle/README.md#sending-stored-content) without a copy too ([#297](https://github.com/davidfowl/wirelab/issues/297)). The server also stops setting a socket timeout that the socket already has. For 90 small requests on one connection that is 6 calls, not 185. Medians of 13 rounds in random order on a quiet machine:
+
+| | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+|---|---:|---:|---:|---:|---:|
+| Rattle before, requests per second | 65,527 | 49,444 | 4,807 | 57,387 | 61,302 |
+| **Rattle after** | **67,107** | **55,952** | **7,120** | **58,262** | **60,234** |
+| Blood | 62,896 | 51,214 | 7,019 | 62,765 | 53,109 |
+| Rattle before, CPU µs per request | 16.9 | 24.8 | 326 | 15.1 | 13.6 |
+| **Rattle after** | **16.4** | **21.0** | **205** | **14.8** | **13.8** |
+| Blood | 12.1 | 23.5 | 212 | 12.1 | 13.4 |
+
+Rattle was built with rustc here. The other servers did not run beside this version, so for that comparison use the [next section](#all-servers-at-bd5c8d55). The small and open cases moved by less than the runs differ. A handler that builds its reply for each request gains nothing from the shared content.
+
+### All servers at bd5c8d55
+
+The same run again, with native Rattle and its new way to send stored content ([trials](main-bd5c8d55.csv), first second included). Medians of 5 rounds. The machine was slower than in the run before: nginx served 13% fewer 1 MiB replies with the same program. Compare numbers only within this run.
+
+Requests per second:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 64,091 | 60,761 | 60,903 | 60,096 | 60,752 | 53,883 | 37,199 | 37,449 | 35,408 |
+| 64 KiB | 52,246 | 46,633 | 30,514 | 30,000 | 33,285 | 38,650 | 16,915 | 13,461 | 13,263 |
+| 1 MiB | 5,938 | 5,748 | 4,534 | 4,572 | 3,012 | 4,126 | 3,875 | 1,804 | 1,793 |
+| 100 open | 53,571 | 56,864 | 56,393 | 55,818 | 51,446 | 42,723 | 34,323 | 29,693 | 29,627 |
+| 1000 open | 57,091 | 47,967 | 51,782 | 53,391 | 45,679 | 40,714 | 32,329 | 27,016 | 26,644 |
+
+CPU µs per request:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 16.6 | 12.5 | 13.5 | 13.6 | 13.2 | 18.8 | 44.2 | 49.5 | 52.5 |
+| 64 KiB | 22.4 | 25.9 | 26.0 | 26.4 | 20.2 | 24.5 | 112.9 | 145.1 | 147.8 |
+| 1 MiB | 233.0 | 242.9 | 297.5 | 298.9 | 320.1 | 357.8 | 455.9 | 1,384.0 | 1,411.3 |
+| 100 open | 15.7 | 13.1 | 15.5 | 15.4 | 15.7 | 24.1 | 49.7 | 59.9 | 59.6 |
+| 1000 open | 15.0 | 15.0 | 16.9 | 15.7 | 17.5 | 25.4 | 51.7 | 67.2 | 67.4 |
+
+- **1 MiB replies:** Rattle and Blood are level, 26% to 30% ahead of the next one. They use 24% to 27% less CPU than one nginx process.
+- **64 KiB replies:** Rattle serves the most, 57% more than one nginx process and 35% more than four. It uses 11% more CPU than one process and 9% less than four. Blood and C# use 28% to 31% more than one process. C# is 8% to 10% behind it on throughput.
+- **3 B replies:** Rattle serves the most but uses 26% more CPU than nginx. Blood uses the least.
+- **1,000 open:** all three use less CPU than nginx and serve more.
+
+### Why Blood spends more on 64 KiB than Rattle
+
+After a large reply a worker of either server first waits for that client's next request itself. In Blood that lasts [up to 5 ms](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). System calls for each 64 KiB reply on four connections:
+
+| | Send | Wait | Read |
+|---|---|---|---|
+| Rattle | `writev` | none | `recvfrom`, which waits up to the time limit on the socket |
+| Blood | `sendmsg` | `epoll_pwait2` | `recvfrom` |
+
+To see what the extra call costs, we built a Rattle that waits the same way before each read. Medians of 13 rounds in random order on a quiet machine, rustc builds of Rattle:
+
+| | 64 KiB, requests per second | 64 KiB, CPU µs | 3 B, CPU µs |
+|---|---:|---:|---:|
+| Rattle | 51,251 | 22.9 | 17.2 |
+| Rattle with Blood's wait | 48,225 | 24.5 | 18.2 |
+| Blood | 47,562 | 25.4 | 12.6 |
+
+The wait accounts for about 1.6 of the 2.5 µs between them, and most of the difference in speed. Without it Blood would use less than nginx with four workers in the run above, by this estimate.
+
+**What is missing:** in Blood 0.0.19 `std.sys.Net` has no read that waits with a time limit. Its raw `setsockopt` takes only a four-byte value, too small for `SO_RCVTIMEO`. A blocking read without a limit would let a quiet client hold a worker. So Blood keeps the extra call until its library has such a read. On small replies its workers hand connections over instead, and there it uses less CPU than Rattle. Its runtime [spins for about a microsecond](https://github.com/davidfowl/wirelab/issues/297#issuecomment-8122515251) before a thread sleeps.
+
 ## Where are we behind?
 
 - **Slow clients.** These connections rest for some milliseconds and then send whole requests. This benchmark does not show slow ones. They need no worker in Blood and Rattle, unless a handler streams ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit.
