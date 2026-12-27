@@ -67,3 +67,77 @@ python tools/netns.py python -B -m "$m.size_class.compare" "$out/held" --capture
 These are finite regression trials. A capture exits 1 on a missed
 limit. Replay checks the data and reports misses even when validation
 succeeds. The comparison uses four pairs crossing arm and framing order.
+
+## What can a capacity test establish?
+
+The [heap](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/heap/src/alloc.rt#L324-L330)
+dispatches byte allocations through 258,048 bytes to the thread heap.
+A [growing vector](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/third_party/rust/alloc/src/vec/buffer.rt#L189-L231)
+needs at least eight slots and otherwise asks for the larger of
+twice the old capacity and the new size. The [exact operation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/third_party/rust/alloc/src/vec/growing.rt#L14-L37)
+can request just the final charge. This differs from the
+[fixed-length-only cap](../last_growth/), which waits for the last
+growth and leaves chunked uploads alone.
+
+[Fit.lean](Fit.lean) covers both a buffered append and a direct read
+before the worker knows how many bytes will arrive. Assume an empty
+vector, no other growth sites, valid offers within the remaining charge,
+successful allocation and the pinned capacity rules. At most one exact
+reservation can occur. Above the small limit every complete body in
+scope ends with capacity equal to its charge. The model allows any
+finite number of zero-byte parks. It cannot show which pages the
+allocator reuses or releases, or whether the compiler follows the model.
+
+The [existing parked upload model](../room/eight/refund/parked/model/)
+covers a single worker, two incomplete uploads, one extra admission
+probe and both completion orders. With weak fairness of the aggregate
+step, TLC found 27 distinct states in each order. It reproduced each
+counterexample for early refund, repeated debit, repeated grant, omitted
+refund and double refund. It abstracts away allocation sizes.
+
+[Capacity records](capacity.csv) come from one worker. Every length
+uses two requests with identical input. One reports final capacity,
+the other checks a checksum. Both are followed by a GET that must
+observe full credit on that same connection. The chunked probe sends
+4 KiB chunks for the buffered path. The fixed case allows larger
+direct reads. A 4 MiB fixed upload finished with 8,384,704 slots in
+the ordinary build and 4,194,304 in the candidate. **With 258,047
+chunked bytes the cost reversed.** Capacity rose from 262,144 to
+4,194,304. Both one-byte probes ended with eight slots. Requesting
+capacity does not mean all these pages became resident.
+
+For each [ordinary](ordinary-credit.jsonl) and [candidate](fit-credit.jsonl)
+build, a separate [credit check](../room/eight/refund/parked/) ran
+both finish orders on one and four workers. The 64 KiB fixed body
+and 96 KiB chunked body remain below the new allocation boundary.
+These small controls test reservation, refusal, resume and refund
+on the same binaries. The 4 MiB timing cases exercise the new path.
+
+[Controls](test_fit.py) require the ordinary and candidate digests to
+differ, the marked GETs to stay within the pause, and the final large
+capacity to match the declared size or decoded limit. Reviewer root
+found a one-byte capacity of one passed the initial check. It now
+requires the pinned eight-slot minimum. The separate checksum closes
+one gap but cannot detect corruption on the capacity request alone.
+A vector that grows twice and ends at the right size can still pass.
+
+### Replay and limits
+
+```sh
+source env.sh
+m=bench.soak.rattle.worker_recovery
+python -B -m "$m.size_class.capacity"
+python -B -m "$m.size_class.compare"
+python -B -m unittest "$m.size_class.test_fit" "$m.progress.test_progress" "$m.progress.test_overlap" "$m.last_growth.test_growth"
+# The credit records were captured on each built adapter with
+# python tools/netns.py python -B -m "$m.room.eight.refund.parked.capture" Rattle "$binary"
+```
+
+The [digests](sha256) identify diagnostic executables. On this host
+Bazel generated the graph at 561e1983. The [audit](../../../../../evidence/check-rattle-plan.py)
+passed. Both builds reused cached dependencies from 724a2c77 with
+matching source trees for chain, clock, declaration, framing, lines,
+outbound, reset and upgrade. Both reran native library and adapter
+actions through verdict and publication with Rattle 3237c149.
+Each binary matched its own verdict. This is a development rebuild.
+The compiler, cached outputs and extraction remain trusted.

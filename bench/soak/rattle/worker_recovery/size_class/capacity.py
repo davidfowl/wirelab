@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 
+from bench.soak import run
 from conformance.run import HOST, TIMEOUT, child, equal, fields, line, read_exact, reply
 from ..last_growth import sizes
 from ..report import require
@@ -22,7 +23,7 @@ def cases():
             (0, 1, 8192, 129024, 129025, SMALL - 1, SMALL, SMALL + 1, 524288, sizes.LIMIT)]
 
 
-def prompt(peer, chunked, n):
+def prompt(peer, chunked, n, checksum):
     sock, reader = peer
     field = b"Transfer-Encoding: chunked" if chunked else b"Content-Length: %d" % n
     head = b"POST /capacity HTTP/1.1\r\nHost: a\r\n%s\r\n\r\n" % field
@@ -33,17 +34,25 @@ def prompt(peer, chunked, n):
                         for chunk in (data[i:i + 4096] for i in range(0, n, 4096))) + b"0\r\n\r\n"
     sock.sendall(head + data + credit.FREE)
     equal(line(reader)[:13], b"HTTP/1.1 200 ", "capacity response")
-    length, = fields(reader)[b"content-length"]
+    headers = fields(reader)
+    equal(headers.get(b"transfer-encoding"), None, "capacity coding")
+    length, = headers[b"content-length"]
     require(length.isdigit() and 3 <= int(length) <= 24, "probe length")
     body = read_exact(reader, int(length))
     count, cap = map(int, body.split())
     equal(count, n, "body size")
     free = str(sizes.LIMIT).encode()
     reply(reader, {"status": 200, "length": len(free)}, free)
+    # A separate exchange checks the same body through the checksum handler.
+    sock.sendall(head.replace(b"/capacity", b"/sum") + data + credit.FREE)
+    result = b"%d %d" % (n, checksum)
+    reply(reader, {"status": 200, "length": len(result)}, result)
+    reply(reader, {"status": 200, "length": len(free)}, free)
     return cap
 
 
 def collect(binary):
+    sums = {n: run.checksum(sizes.DATA[:n]) for n in {n for _, n in cases()}}
     with socket.socket() as probe:
         probe.bind((HOST, 0))
         port = probe.getsockname()[1]
@@ -52,7 +61,7 @@ def collect(binary):
     with child(command, port, stdin=pipe, stdout=pipe) as proc, proc.stdin:
         with ExitStack() as stack:
             peer = credit.connect(stack, port, proc)
-            results = [prompt(peer, *case) for case in cases()]
+            results = [prompt(peer, kind, n, sums[n]) for kind, n in cases()]
             peer[0].shutdown(socket.SHUT_WR)
             equal(peer[1].read(1), b"", "EOF")
         proc.stdin.close()
@@ -66,8 +75,9 @@ def verify(rows):
         chunked, n, ordinary, fit = map(int, row)
         equal((chunked, n), case, "case")
         upper = max(8, 2 * n - 1) if n else 0
-        require(n <= ordinary <= upper, "ordinary capacity")
-        require(n <= fit <= sizes.LIMIT, "candidate bounds")
+        lower = max(n, 8) if n else 0
+        require(lower <= ordinary <= upper, "ordinary capacity")
+        require(lower <= fit <= sizes.LIMIT, "candidate bounds")
         if n <= SMALL // 2:
             require(fit <= upper, "tiny preallocation")
         elif n > SMALL:
