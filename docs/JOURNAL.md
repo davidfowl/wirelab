@@ -8087,3 +8087,20 @@ apart launches gave a much larger drop, from 54,639 to 39,151 GET/s.
 Paired p99 rose about 14% on both placements. Keep the shipping
 listener and #291 open. Compare the two cursor layouts directly
 with the same buffer policy next.
+
+## 639 · Can starting Blood's refill clock earlier save the eighth client?
+
+With eight slots, each scan can retire one idle owner. Confirmation
+takes 50 ms. Seven more turns take at least 700 ms. Losing 35 ms
+per turn on either of two clocks leaves just 5 ms of a second from
+the first observation. The client's deadline starts before connect.
+
+[Lean and the native controls](../bench/blood/next_turn/) explain
+why changing the refill timestamp alone cannot rescue the four
+recorded misses if the observation gaps stay fixed. The observation
+clock already puts all four past one second. In twenty new bursts all
+160 newcomers answered a second GET. Seven initial replies were late
+under deliberate delays. Six missed before accept. In the seventh the
+watch accepted just inside the deadline and the first byte arrived
+just outside it. Both ordinary orders passed. Keep the original limits,
+the earlier ordinary reuse failures and [#303](https://github.com/davidfowl/wirelab/issues/303) open.

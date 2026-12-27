@@ -32,6 +32,16 @@ class Timing(unittest.TestCase):
                  for name in ("pair_scan_trace", "pair_fill_trace", build.BOTH)]
         self.assertEqual(misses, both + first + [("reverse", 0, build.BOTH, [8])])
 
+    def test_deadline_counts_from_eighth_connect_and_excludes_equality(self):
+        row = replay.pair.read(replay.HERE/"first.jsonl")[0]
+        point = replay.points("first")[0]
+        last = row["stamps"][-1]
+        for offset in (-1, 0, 1):
+            last[2] = last[0] + 1000*MS + offset
+            with self.subTest(offset=offset):
+                late, _ = replay.check(row, point, replay.PINS, [], [])
+                self.assertEqual(late, [] if offset < 0 else [7])
+
     def test_overlap_and_one_tick_either_side(self):
         cases = []
         for scan, fill in build.HOLDS.values():
