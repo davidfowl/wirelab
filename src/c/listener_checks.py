@@ -8,7 +8,7 @@ from tests.framing import transfer_checks
 from tests.library import cve_public, early_refusal, handlers, large_replies, targets
 from tests.streaming import handoff_checks
 from tests.library import address_limit, deadlines, slow_heads, slow_bodies, slow_replies
-from tests.library import boundaries, chunk_metadata
+from tests.library import boundaries, chunk_metadata, legacy, rfc9112
 from tests.library import consumers, framing_edges, idle_slots, quiet_connections
 
 
@@ -16,6 +16,14 @@ def port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+
+def rfc_checks(binary, addr):
+    handlers.APPS["c"] = ([binary, "--stream"], addr)
+    legacy.check("c")
+    handlers.APPS["c"] = ([binary, "--targets"], addr)
+    rfc9112.SWITCH_PORTS["c"] = addr
+    rfc9112.check("c")
 
 
 def main(binary):
@@ -28,6 +36,7 @@ def main(binary):
     with server([binary, "--direct", str(addr)], addr):
         transfer_checks.listener(addr)
     cve_public.check("c")
+    rfc_checks(binary, addr)
     targets.APPS["c"] = ([binary, "--targets"], addr)
     handlers.check("c")
     targets.check("c")

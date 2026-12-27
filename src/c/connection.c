@@ -302,9 +302,12 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
             c->stage = WL_CLOSING;
             return WL_FINISH;
         }
-        if (c->config.admit &&
-            !c->config.admit(c->config.context, &c->head, c->exchange.eligible))
-            return refuse(c, 403, now);
+        if (c->config.admit) {
+            enum wl_admission choice = c->config.admit(c->config.context, &c->head,
+                                                        c->exchange.eligible);
+            if (choice == WL_NOT_FOUND) return refuse(c, 404, now);
+            if (choice != WL_ADMIT) return refuse(c, 403, now);
+        }
         if (!c->pull && !reserve(c)) return refuse(c, 503, now);
         if (c->head.options.invitation && (c->head.plan.length || c->head.plan.mode == WL_CHUNKS)) {
             static const uint8_t grant[] = "HTTP/1.1 100 Continue\r\n\r\n";

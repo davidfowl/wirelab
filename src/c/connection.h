@@ -46,13 +46,16 @@ struct wl_reply {
 typedef struct wl_reply (*wl_handler)(void *context, const struct wl_head *head,
                                       const struct wl_body *body, struct wl_bytes content);
 
+enum wl_admission { WL_ADMIT, WL_FORBID, WL_NOT_FOUND };
+
 struct wl_config {
     wl_handler handle;
     void *context;
     size_t requests, body_limit;
     uint64_t head_ms, body_ms, write_ms;
     struct wl_selection selection;
-    bool (*admit)(void *, const struct wl_head *, bool eligible);
+    /* Called before a body reservation or grant. Refusal closes the connection. */
+    enum wl_admission (*admit)(void *, const struct wl_head *, bool eligible);
 };
 
 enum wl_io { WL_READ, WL_WRITE, WL_FLUSH, WL_FINISH, WL_DROP };

@@ -114,6 +114,10 @@ static struct wl_reply target(void *ctx, const struct wl_head *h, const struct w
     struct wl_span path = h->target.path;
     if (same(s, path, "/ok"))
         return (struct wl_reply){.status = 200, .content = content, .fields = &ok, .count = 1};
+    if (same(s, path, "/name/Upgrade")) {
+        static const struct wl_header upgrade = {"Upgrade", "fixture/1"};
+        return (struct wl_reply){.status = 200, .fields = &upgrade, .count = 1};
+    }
     if (same(s, path, "/reset")) return (struct wl_reply){.status = 205};
     const char *bad[] = {"/length", "/coding", "/newline"};
     for (unsigned i = 0; i < 3; i++)
@@ -152,11 +156,12 @@ static struct wl_reply direct(void *ctx, const struct wl_head *h, const struct w
     return wl_echo(ctx, h, body, content);
 }
 
-static bool admission(void *ctx, const struct wl_head *h, bool eligible)
+static enum wl_admission admission(void *ctx, const struct wl_head *h, bool eligible)
 {
     (void)ctx;
-    return eligible && (h->target.form == WL_AUTHORITY ||
-                        same(&h->section, h->target.path, "/handoff"));
+    if (h->target.form == WL_AUTHORITY) return eligible ? WL_ADMIT : WL_FORBID;
+    if (eligible && same(&h->section, h->target.path, "/handoff")) return WL_ADMIT;
+    return WL_NOT_FOUND;
 }
 
 static bool relay(void *ctx, struct wl_channel *channel)
@@ -181,6 +186,10 @@ int main(int argc, char **argv)
     if (argc < 2 || argc > 4) return 2;
     struct wl_settings settings = wl_settings(wl_echo);
     char *end;
+    if (argc == 4 && !strcmp(argv[1], "--targets") && !strcmp(argv[2], "--server-handoff")) {
+        argv++;
+        argc--;
+    }
     if (argc == 4 && !strcmp(argv[1], "--scale")) {
         long slots = strtol(argv[3], &end, 10);
         if (*end || slots < 1 || slots > 65535) return 2;
@@ -200,7 +209,7 @@ int main(int argc, char **argv)
             settings.http.body_limit = 3;
         } else if (!strcmp(argv[1], "--direct")) {
             settings.http.handle = direct;
-        } else if (!strcmp(argv[1], "--handoff")) {
+        } else if (!strcmp(argv[1], "--handoff") || !strcmp(argv[1], "--server-handoff")) {
             settings.http.handle = handoff;
             settings.http.admit = admission;
         } else if (!strcmp(argv[1], "--stream")) {
