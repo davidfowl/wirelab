@@ -8958,3 +8958,19 @@ passed. The hardened release passed 3,908 portable server schedules.
 remains a caller obligation. The [socket runs](../src/c/README.md#current-evidence)
 passed in release and each sanitizer mode across repeats. Busy-client
 closes and shutdown timing misses remain unexplained. See [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 695 · What is left after the sockets go quiet?
+
+The first [paced run](../bench/deployment/footprint/first_fill/paced/)
+ended with about 15–17 MiB of stock Native AOT memory. Using the exact
+same binaries for [three groups of 1,000 connections](../bench/deployment/footprint/first_fill/paced/retained/)
+in each process pushed that to 39.36–41.52 MiB. Two quiet seconds
+changed little. Four-worker nginx stayed near 8.8 MiB.
+
+All eight diagnostic processes reached that quiet point without a
+Gen 2 collection. After two forced collections stock reported about
+3 MiB of managed memory with all 1,000 sockets still established.
+Every socket served another GET. Returning buffers and closing peers
+can leave the process holding pages. Size a trial from ordinary runs
+over repeated traffic. The diagnostic intervention supplies no bound
+on when the runtime will return memory on its own. #296 remains open.
