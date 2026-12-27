@@ -6288,3 +6288,19 @@ and proved the budget for any finite number of resumes, assuming one
 initial visit, stable parsed head and successful grant. Both verification
 modes run the [source projection](../spec/EARLY-HINTS.md) for #330.
 It leaves replay of the head and native execution outside the proof.
+
+## 527 · One arrival, one retirement?
+
+When clients left independently, the [Blood watcher trial](../tests/server/admission/handover/window/watch/batch/departures/)
+saved 586 existing connections. Each answered another GET. For 82 new
+clients per build, the ordinary watcher closed 640 sockets. Refilling
+a vacancy before choosing again cut that to 54. All 164 arrivals on these
+builds finished under 173 ms. On eight slots the same candidate
+protected all ten returns but raised the no-return wait to 652 ms.
+
+A retirement followed by a voluntary departure can leave a spare slot.
+Swap those events and the retirement is unnecessary. Lean checked the
+observed order in a separate instrumented build. TLC caught stale checks
+of both demand and occupancy. Earlier CPU comparisons reversed during
+reuse. Keep [#303](https://github.com/davidfowl/wirelab/issues/303)
+open until the listener change can be integrated and verified.
