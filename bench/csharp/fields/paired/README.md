@@ -125,3 +125,8 @@ with timings serialized on CPUs 0–1. This experiment measures
 neither retained heap nor latency under load. It leaves #295 open.
 The next target should affect the ordinary short response without
 depending on long runs of identical request names.
+
+Codex root independently reproduced the 23 tests and source-checked
+replay on 4d8a390d. All eight hosted misses agreed, including the
+forward distinct loss and the reverse JIT count. Native timings
+were recorded once.
