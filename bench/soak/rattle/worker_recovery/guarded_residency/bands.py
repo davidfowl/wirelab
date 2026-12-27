@@ -22,6 +22,10 @@ def mask(raw):
     return bits
 
 
+class PollBusy(ValueError):
+    """A worker has not yet parked or has left its poll frame."""
+
+
 def windows(root, tasks):
     frames = {}
     for index, (tid, _) in enumerate(tasks):
@@ -29,7 +33,9 @@ def windows(root, tasks):
         if fields[0] == str(POLL):
             require(len(fields) == 9, "syscall format")
             frames[index] = int(fields[-2], 16) // PAGE
-    require(len(frames) == 64 and len(tasks) == 65, "expected all workers polling")
+    require(len(tasks) == 65, "changed task count")
+    if len(frames) != 64:
+        raise PollBusy("expected all workers polling")
     pages = sorted(frames.values())
     require(pages[0] >= BELOW and all(b - a > BELOW for a, b in zip(pages, pages[1:])),
             "overlapping stack bands")
@@ -43,14 +49,28 @@ def windows(root, tasks):
     return frames
 
 
-def observe(pid, tasks):
+def sample(pid, tasks):
     require(os.sysconf("SC_PAGE_SIZE") == PAGE and os.uname().machine == "x86_64", "page ABI")
-    start = monotonic_ns()
     root = Path("/proc") / str(pid)
     frames = windows(root, tasks)
     bits = [None] * len(tasks)
     with (root / "pagemap").open("rb", buffering=0) as table:
         for i, page in frames.items():
             bits[i] = mask(os.pread(table.fileno(), 8 * (1 + BELOW), 8 * (page - BELOW)))
-    require(windows(root, tasks) == frames, "poll frames changed")
-    return frames, bits, monotonic_ns() - start
+    if windows(root, tasks) != frames:
+        raise PollBusy("poll frames changed")
+    return frames, bits
+
+
+def observe(pid, tasks):
+    # After the single RSS sample and roster. Never reissue /settle,
+    # reread RSS or wait for a preferred memory value.
+    start = monotonic_ns()
+    for attempt in range(1, 5):
+        try:
+            frames, bits = sample(pid, tasks)
+        except PollBusy:
+            if attempt == 4:
+                raise
+        else:
+            return frames, bits, monotonic_ns() - start, attempt

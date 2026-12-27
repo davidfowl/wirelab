@@ -33,11 +33,11 @@ def measure(log):
     def read(pid):
         nonlocal previous
         tasks = roster(pid)
-        frames, bits, elapsed = bands.observe(pid, tasks)
+        frames, bits, elapsed, attempts = bands.observe(pid, tasks)
         if previous and previous[0] == pid:
             require(previous[1:] == (tuple(tasks), frames), "worker moved")
         previous = pid, tuple(tasks), frames
-        print(json.dumps(dict(tasks=list(tasks.values()), bands=bits, ns=elapsed),
+        print(json.dumps(dict(tasks=list(tasks.values()), bands=bits, ns=elapsed, attempts=attempts),
                          separators=(",", ":")), file=log, flush=True)
         return tasks
     return read

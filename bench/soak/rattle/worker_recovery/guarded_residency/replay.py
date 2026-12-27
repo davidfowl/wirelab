@@ -16,6 +16,7 @@ gate, prior, equal = previous.gate, previous.prior, previous.equal
 def validate(sample, cut):
     require(sample["tasks"] == cut["tasks"] and type(sample["ns"]) is int
             and sample["ns"] > 0, "unpaired observation")
+    require(type(sample["attempts"]) is int and 1 <= sample["attempts"] <= 4, "attempt count")
     masks = sample["bands"]
     require(len(masks) == len(sample["tasks"]) == 65 and masks.count(None) == 1, "roster")
     require(sample["tasks"][masks.index(None)][0] == 0, "reader outside band roster")
