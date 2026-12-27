@@ -3,7 +3,9 @@
 // Vigil knows nothing about the protocol on the wire. A model names the marks
 // that are its clients' half of an exchange:
 //
-//     plan: open connect -> accepted, request sent -> answered
+//     wire
+//       open    connect -> accepted
+//       request sent -> answered
 //
 // `vigil plan` prints who opens a connection when, and how long each client
 // pauses before each request. A driver for some protocol performs that against
@@ -15,7 +17,7 @@ struct Ask { args: Vec<Val>, gap: i64 }           // pause before the request, i
 struct Plan { args: Vec<Val>, open_at: i64, asks: Vec<Ask> }
 
 // The client side of one sampled run.
-fn plan(m: Model, d: Exchange, marks: Vec<Mark>) -> Vec<Plan> {
+fn plan(m: Model, d: Wire, marks: Vec<Mark>) -> Vec<Plan> {
     let plans: Vec<Plan> = []
     for mk in marks {
         if mk.name == d.open { plans.push(Plan { args: mk.args.clone(), open_at: mk.t, asks: [] }) }
@@ -49,11 +51,12 @@ fn cmd_plan(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } f
     let prog = load(o.files[0])?
     let index = chosen(prog, o)?
     let m = Model.new(prog, index, o.broken, o.defines)?
-    let d = match prog.exchange {
+    let d = match prog.wire {
         .Some(found) => found.clone(),
-        .None => fail Bad { msg: "${prog.path} has no `plan:` line naming its client marks" },
+        .None => fail Bad { msg: "${prog.path} has no `wire` block naming its client marks" },
     }
     let sim = sampled(m, o.seed, false, false)?
+    if plan(m, d, sim.w.marks).len() == 0 { fail Bad { msg: "no client in this scenario records `${d.open}`, the mark its wire opens a connection with" } }
     out.push_str("vigil-plan 1\n")
     out.push_str("model ${prog.path}\n")
     out.push_str("scenario ${index + 1} seed ${o.seed} tick_ns ${prog.tick_us * 1000}\n")

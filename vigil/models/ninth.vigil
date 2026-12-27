@@ -6,107 +6,73 @@
 -- (tests/server/admission/handover/window/first_accept). The measured
 -- listener had eight places and eight workers; three keep the state space
 -- small and the answer is the same.
+--
+-- The listener and its connections come from http.vigil.
 
 tick 1ms
 
-policy places  = 3
-policy spare   = 0               -- extra places beyond the worker count
-policy workers = places
+use "http.vigil"
+
+policy places  = 3               -- restated: a small listener
+policy workers = 3
+policy owners  = 3               -- clients that each hold a place with a started head
+policy service_min = 0ms         -- the handler's time is not the question here
+policy service_max = 0ms
+policy head_budget = 1s
+policy idle_budget = 5s
 policy rounds  = 4               -- replies each owner still wants
 policy pause   = 30ms            -- between the first byte of a GET and the rest
-policy head_budget = 1s
-
-pool place  = places + spare
-pool worker = workers
-chan up[]
-chan down[]
-
-proc Conn(id) daemon
-  wait backlog
-    owner kernel
-    holds nothing
-    on take place
-    forever "a queued connection has no deadline until the listener accepts it"
-  mark accepted(id)
-  loop
-    wait request
-      owner listener
-      holds place
-      on recv up[id] as part
-      forever "idle retirement is outside this model"
-    if part == "eof"
-      break
-    if part == "G"
-      wait rest_of_head
-        owner listener
-        holds place
-        on recv up[id] as rest
-        within head_budget
-          mark head_timeout(id)
-          break
-    mark ready(id)               -- a complete request is waiting for a worker
-    wait dispatch
-      owner listener
-      holds place
-      on take worker
-      forever "the worker pool has no deadline of its own"
-    mark served(id)
-    send down[id] <- "200"
-    give worker
-  give place
 
 proc Owner(id)
   sleep id * 1ms
   spawn Conn(id)
   for r in 1..rounds
-    send up[id] <- "G"
+    send up[id] <- (r, "first byte")
     sleep pause
-    send up[id] <- "ET / HTTP/1.1"
+    send up[id] <- (r, "GET")
     wait reply
       owner client
       holds nothing
-      on recv down[id] as status
+      on recv down[id] as (got, status)
         mark owner_reply(id, r)
       within 5s
         assert false "an owner lost a reply"
-  send up[id] <- "eof"
+  send up[id] <- (0, "eof")
 
 proc Newcomer(id)
   sleep 10ms
   mark attempt(id)
   spawn Conn(id)
-  send up[id] <- "GET / HTTP/1.1"
+  send up[id] <- (1, "GET")
   wait reply
     owner client
     holds nothing
-    on recv down[id] as status
+    on recv down[id] as (got, status)
       mark received(id)
     within 5s
       mark newcomer_gave_up(id)
-  send up[id] <- "eof"
+  send up[id] <- (0, "eof")
 
 deadline admitted:    from attempt to accepted within 10ms
-deadline dispatched:  from ready to served within 1ms
 deadline first_reply: from attempt to received within 100ms
-finally places_return:  free(place) == cap(place)
-finally owners_served:  count(owner_reply) == places * rounds
+finally owners_served: count(owner_reply) == owners * rounds
 
 scenario "as many places as workers: the newcomer waits outside"
-  for i in 1..places
+  for i in 1..owners
     spawn Owner(i)
   spawn Newcomer(9)
   expect violates admitted, first_reply
 
 scenario "more workers do not help"
   let workers = 8
-  for i in 1..places
+  for i in 1..owners
     spawn Owner(i)
   spawn Newcomer(9)
   expect violates admitted, first_reply
 
 scenario "one spare place, same workers"
-  let spare = 1
-  for i in 1..places
+  let places = owners + 1
+  for i in 1..owners
     spawn Owner(i)
   spawn Newcomer(9)
   expect holds

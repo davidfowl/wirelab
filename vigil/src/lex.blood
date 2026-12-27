@@ -8,7 +8,8 @@ pub enum Tk { Num, Str, Id, Op }
 
 pub struct Tok { kind: Tk, text: str, num: i64 }
 
-pub struct Node { line: u64, toks: Vec<Tok>, kids: Vec<Node> }
+// `file` is empty for the file being checked and names a module otherwise.
+pub struct Node { line: u64, file: str, toks: Vec<Tok>, kids: Vec<Node> }
 
 struct Line { no: u64, indent: i64, toks: Vec<Tok> }
 
@@ -34,7 +35,15 @@ fn lex_line(text: str, no: u64, tick_us: i64) -> Vec<Tok> fails { Bad } {
             while j < n {
                 let d = text.byte(j)
                 if d == 34 { closed = true; break }
-                if d == 92 && j + 1 < n { j = j + 1; s.push_byte(text.byte(j)) } else { s.push_byte(d) }
+                if d == 92 && j + 1 < n {
+                    j = j + 1
+                    let e = text.byte(j)
+                    if e == 114 { s.push_byte(13) } else if e == 110 { s.push_byte(10) } else if e == 116 { s.push_byte(9) }
+                    else if e == 34 || e == 92 { s.push_byte(e) }
+                    else { fail Bad { msg: "line $no: a string may escape \\r, \\n, \\t, \\\" and \\\\ only" } }
+                } else {
+                    s.push_byte(d)
+                }
                 j = j + 1
             }
             if !closed { fail Bad { msg: "line $no: unfinished string" } }
@@ -93,7 +102,7 @@ fn build(lines: Vec<Line>, mut pos: u64, above: i64) -> Vec<Node> {
     let out: Vec<Node> = []
     while pos < lines.len() && lines[pos].indent > above {
         let indent = lines[pos].indent
-        let node = Node { line: lines[pos].no, toks: lines[pos].toks.clone(), kids: [] }
+        let node = Node { line: lines[pos].no, file: "", toks: lines[pos].toks.clone(), kids: [] }
         pos = pos + 1
         node.kids = build(lines, mut pos, indent)
         out.push(move node)
@@ -123,4 +132,12 @@ pub fn read_tree(src: str) -> Tree fails { Bad } {
     }
     let pos: u64 = 0
     Tree { tick_us, top: build(lines, mut pos, -1) }
+}
+
+// Mark every node of a module with the file it came from.
+pub fn tag(mut nodes: Vec<Node>, file: str) {
+    for n in mut nodes {
+        n.file = file.clone()
+        tag(mut n.kids, file)
+    }
 }

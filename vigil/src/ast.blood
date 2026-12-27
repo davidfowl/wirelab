@@ -91,8 +91,21 @@ pub struct Named { name: str, e: Expr }
 pub struct ChanDecl { name: str, delays: Vec<Expr> }
 pub struct Mutant { name: str, about: str }
 
-// Which marks are the client's side of an exchange, for `plan`.
-pub struct Exchange { open: str, opened: str, request: str, reply: str }
+// The client's side of an exchange with a real server: which marks record it,
+// the bytes of a request, and how to tell where a reply ends. The tool knows
+// no protocol; a module states these.
+pub struct Wire {
+    open: str,
+    opened: str,
+    request: str,
+    reply: str,
+    write: str,
+    ends: str,          // a reply ends with this delimiter, or
+    head: str,          // its head ends with this one and
+    length: str,        // this field of the head gives the length of what follows
+    tally_at: u64,      // replies are counted by the bytes at this offset
+    tally_len: u64,
+}
 
 pub struct Program {
     path: str,
@@ -104,7 +117,7 @@ pub struct Program {
     vars: Vec<Named>,
     maps: Vec<str>,
     mutants: Vec<Mutant>,
-    exchange: Option<Exchange>,
+    wire: Option<Wire>,
     procs: Vec<Proc>,
     props: Vec<Prop>,
     scenarios: Vec<Scenario>,
@@ -125,9 +138,9 @@ pub fn find_named(items: Vec<Named>, name: str) -> i64 {
 }
 
 // Token cursor for one line.
-pub struct P { toks: Vec<Tok>, i: u64, line: u64 }
+pub struct P { toks: Vec<Tok>, i: u64, line: u64, file: str }
 
-pub fn P.of(n: Node) -> P { P { toks: n.toks.clone(), i: 0, line: n.line } }
+pub fn P.of(n: Node) -> P { P { toks: n.toks.clone(), i: 0, line: n.line, file: n.file.clone() } }
 
 pub fn P.found(p: P) -> str {
     if p.i >= p.toks.len() { return "the end of the line" }
@@ -137,7 +150,10 @@ pub fn P.found(p: P) -> str {
     "'${t.text}'"
 }
 
-pub fn P.bad(p: P, msg: str) -> Bad { Bad { msg: "line ${p.line}: $msg" } }
+pub fn P.bad(p: P, msg: str) -> Bad {
+    if p.file != "" { return Bad { msg: "${p.file} line ${p.line}: $msg" } }
+    Bad { msg: "line ${p.line}: $msg" }
+}
 
 pub fn P.at(p: P, v: str) -> bool {
     p.i < p.toks.len() && (p.toks[p.i].kind == Tk.Id || p.toks[p.i].kind == Tk.Op) && p.toks[p.i].text == v

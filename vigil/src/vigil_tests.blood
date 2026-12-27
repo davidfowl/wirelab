@@ -2,13 +2,20 @@
 namespace vigil
 
 fn opts(command: str, files: Vec<str>) -> Options {
-    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, max_states: 400000, unit: "ns" }
+    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, port: 0, save: "", max_states: 400000, unit: "ns" }
 }
 
 fn names_of(src: str, broken: Vec<str>) -> Vec<str> fails { Bad } {
     let prog = parse("test", src)?
     explore(Model.new(prog, 0, broken, [])?, 400000)?.names()
 }
+
+fn prop_at(prog: Program, name: str) -> u64 {
+    for i in 0..prog.props.len() { if prog.props[i].name == name { return i } }
+    0
+}
+fn admitted_at(prog: Program) -> u64 { prop_at(prog, "admitted") }
+fn dispatched_at(prog: Program) -> u64 { prop_at(prog, "dispatched") }
 
 fn refusal(src: str) -> str {
     let _prog = parse("test", src) catch { Bad { msg } => return msg.clone() }
@@ -23,9 +30,9 @@ chan c[]
 test "every scenario of every model meets its expectation" {
     provide { std.sys.Host } {
         let files: Vec<str> = [
-            "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil",
+            "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/http.vigil", "models/ninth.vigil",
             "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil", "models/workload.vigil",
-            "models/classics/detector.vigil", "models/classics/diehard.vigil",
+            "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/diehard.vigil",
             "models/classics/fischer.vigil", "models/classics/peterson.vigil", "models/classics/queue.vigil",
         ]
         let out = std.bytes.Bytes.new()
@@ -33,15 +40,14 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 41
+        assert text.split("\nok  ").len() == 47
     }
 }
 
 test "a wrong expectation fails the check" {
     provide { std.sys.Host } {
-        let src = std.sys.Fs.read_text("models/ninth.vigil")?.replace("  let spare = 1\n", "  let spare = 0\n")
-        let prog = parse("ninth", src)?
-        let m = Model.new(prog, 2, [], [])?
+        let prog = load("models/ninth.vigil")?
+        let m = Model.new(prog, 2, [], [Bind { name: "places", v: Val.Int(3) }])?
         let out = std.bytes.Bytes.new()
         assert !report(m, explore(m, 400000)?, false, mut out)?
         assert out.to_str()?.contains("admitted (UNEXPECTED)")
@@ -54,20 +60,21 @@ test "the spare place is what helps, and workers are not" {
         let admitted: Vec<i64> = []
         for i in 0..3 {
             let r = explore(Model.new(prog, i, [], [])?, 400000)?
-            admitted.push(r.worst[0])
-            assert r.worst[1] == 0
+            admitted.push(r.worst[admitted_at(prog)])
+            assert r.worst[dispatched_at(prog)] == 0
         }
         assert admitted == [111, 111, 0]
+        assert prog.props[admitted_at(prog)].name == "admitted"
     }
 }
 
 test "the full eight places reproduce a wait of over a second" {
     provide { std.sys.Host } {
         let prog = load("models/ninth.vigil")?
-        let big: Vec<Bind> = [Bind { name: "places", v: Val.Int(8) }, Bind { name: "rounds", v: Val.Int(41) }]
+        let big: Vec<Bind> = [Bind { name: "places", v: Val.Int(8) }, Bind { name: "workers", v: Val.Int(8) }, Bind { name: "owners", v: Val.Int(8) }, Bind { name: "rounds", v: Val.Int(41) }]
         let r = explore(Model.new(prog, 0, [], big)?, 400000)?
-        assert r.worst[0] == 1221
-        assert r.worst[1] == 0
+        assert r.worst[admitted_at(prog)] == 1221
+        assert r.worst[dispatched_at(prog)] == 0
     }
 }
 
@@ -121,10 +128,9 @@ fn clock_model(unit_ns: i64) -> Model needs { std.sys.Fs } fails { Bad } {
 
 test "the same deadlines separate the 27 recorded trials" {
     provide { std.sys.Host } {
-        let traces = std.bytes.Bytes.new()
-        assert cmd_marks(opts("marks", ["reader-clock", "../tests/server/shutdown/reader_clock/trials.jsonl"]), mut traces)?
+        let traces = std.sys.Fs.read_text("traces/reader_clock.trace")?
         let out = std.bytes.Bytes.new()
-        assert judge(clock_model(1)?, traces.to_str()?, mut out)?
+        assert judge(clock_model(1)?, traces, mut out)?
         let text = out.to_str()?
         assert text.split("\nok  ").len() == 27
         assert text.starts_with("ok  ")
@@ -232,11 +238,11 @@ test "die hard is solved in six moves" {
 
 // ── the sampler ──
 
-const SMALL: [str; 12] = [
-    "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil",
+const SMALL: [str; 14] = [
+    "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/http.vigil", "models/ninth.vigil",
     "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
-    "models/classics/detector.vigil", "models/classics/fischer.vigil", "models/classics/peterson.vigil",
-    "models/classics/queue.vigil",
+    "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/fischer.vigil",
+    "models/classics/peterson.vigil", "models/classics/queue.vigil",
 ]
 
 test "a sampled run never reports what the exhaustive search rules out" {
@@ -256,7 +262,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
                 }
             }
         }
-        assert runs == 36 * 40
+        assert runs == 42 * 40
     }
 }
 
@@ -343,7 +349,7 @@ test "the plan is the client side of the simulated run" {
         let prog = load("models/workload.vigil")?
         let m = Model.new(prog, 0, [], [])?
         let sim = sampled(m, 0, false, false)?
-        let d = prog.exchange ?? Exchange { open: "", opened: "", request: "", reply: "" }
+        let .Some(d) = prog.wire else { assert false; return }
         let plans = plan(m, d, sim.w.marks)
         assert plans.len() == 200
         let asks: u64 = 0
@@ -367,9 +373,9 @@ test "a plan is plain lines and names no protocol" {
         assert cmd_plan(opts("plan", ["models/workload.vigil"]), mut out)?
         let text = out.to_str()?
         assert text.starts_with("vigil-plan 1\nmodel models/workload.vigil\nscenario 1 seed 0 tick_ns 1000000\nmarks connect accepted sent answered\nopen ")
+        assert !text.contains("Host")
         assert text.split("\nopen ").len() == 201
         assert text.split("\nask ").len() == 587
-        assert !text.contains("HTTP") && !text.contains("GET")
     }
 }
 
@@ -388,4 +394,64 @@ test "a trace from a plan is judged with its own scenario and compared with the 
         let fine = std.bytes.Bytes.new()
         assert judge(m, late.replace("150002000", "3000"), mut fine)?
     }
+}
+
+// ── modules ──
+
+test "a file that uses a module gets its declarations and not its scenarios" {
+    provide { std.sys.Host } {
+        let module = load("models/http.vigil")?
+        let user = load("models/workload.vigil")?
+        assert module.scenarios.len() == 4
+        assert user.scenarios.len() == 3
+        let conn = false
+        for p in user.procs { if p.name == "Conn" { conn = true } }
+        assert conn
+        assert user.wire is .Some(_)
+        // The user restated the chans with a delay; the module's own have none.
+        let um = Model.new(user, 0, [], [])?
+        let mm = Model.new(module, 0, [], [])?
+        assert um.delay[0] == [0, 1, 2]
+        assert mm.delay[0] == [0]
+    }
+}
+
+test "a name can be declared once, except a module's policy restated by its user" {
+    assert refusal("policy a = 1\npolicy a = 2\n").contains("policy a is already declared")
+    assert refusal("pool a = 1\nvar a = 2\n").contains("already declared")
+    assert refusal("proc A\n  yield\nproc A\n  yield\n").contains("proc A is already declared")
+    assert refusal("always p: true\nalways p: true\n").contains("the property p is already declared")
+    assert refusal("use \"x.vigil\"\n").contains("resolved when a file is loaded")
+}
+
+// ── the wire ──
+
+fn bytes_of(text: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_str(text)
+    b
+}
+
+test "a reply framed by a head and a length is complete only when all of it has arrived" {
+    provide { std.sys.Host } {
+        let .Some(w) = load("models/http.vigil")?.wire else { assert false; return }
+        assert w.write == "GET / HTTP/1.1\r\nHost: vigil\r\n\r\n"
+        let head = "HTTP/1.1 200 OK\r\ncontent-LENGTH: 12\r\nX: y\r\n\r\n"
+        assert reply_end(bytes_of("HTTP/1.1 200 OK\r\nContent-Le"), w) == 0
+        assert reply_end(bytes_of("${head}Hello"), w) == 0
+        assert reply_end(bytes_of("${head}Hello World!"), w) == (head.len() + 12).to_i64()
+        assert reply_end(bytes_of("${head}Hello World!HTTP/1.1 200"), w) == (head.len() + 12).to_i64()
+        assert reply_end(bytes_of("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"), w) == 46
+        assert reply_end(bytes_of("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"), w) == -1
+        assert reply_end(bytes_of("HTTP/1.1 200 OK\r\nX-Content-Length: 5\r\n\r\n"), w) == -1
+        assert tally_of(bytes_of("HTTP/1.1 404 Not Found\r\n"), w) == "404"
+    }
+}
+
+test "a reply can instead end at a delimiter, for a protocol of lines" {
+    let prog = parse("test", "chan c[]\nproc A\n  mark a\n  mark b\n  mark c\n  mark d\nwire\n  open a -> b\n  request c -> d\n  write \"PING\\n\"\n  reply ends \"\\n\"\n")?
+    let .Some(w) = prog.wire else { assert false; return }
+    assert w.write == "PING\n"
+    assert reply_end(bytes_of("PON"), w) == 0
+    assert reply_end(bytes_of("PONG\nPONG\n"), w) == 5
 }

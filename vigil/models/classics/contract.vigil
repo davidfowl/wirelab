@@ -1,0 +1,52 @@
+-- Rattle's proof language: a contract on a total function.
+--
+-- src/rattle/grant/src/lib.rt in WireLab decides whether a server may send
+-- another interim reply. Rattle checks its ten `ensures` clauses for every
+-- bool and every usize. Below is the same function and the same ten clauses.
+-- Vigil can only try the inputs it is given: 2 x 9 x 18 = 324 of them.
+--
+-- That is the difference in one file. Rattle proves a decision for all
+-- inputs and says nothing about when it is asked. Vigil says when, in what
+-- order and how late, and only for the cases listed. See continue.vigil for
+-- what goes wrong around this same decision when it is asked at the wrong time.
+
+mutant forgets_the_limit "the count of earlier interim replies is not checked"
+
+proc Step
+  choose sent in {true, false}
+  choose status in {99, 100, 101, 102, 150, 199, 200, 404, 599}
+  choose seen in 0..17
+
+  -- step(sent, status, seen): 0 pass it on, 1 grant, 2 stop
+  result = 2
+  if seen < 16 or broken forgets_the_limit
+    if status == 100
+      if sent
+        result = 0
+      else
+        result = 1
+    else
+      if status >= 102 and status < 200
+        result = 0
+
+  assert result <= 2 "result ≤ 2"
+  assert not (result == 1) or sent == false "result ≡ 1 → sent ≡ false"
+  assert not (result == 1) or status == 100 "result ≡ 1 → status ≡ 100"
+  assert not (result == 1) or seen < 16 "result ≡ 1 → seen < 16"
+  assert not (sent == false and status == 100 and seen < 16) or result == 1 "sent ≡ false → status ≡ 100 → seen < 16 → result ≡ 1"
+  assert not (16 <= seen) or result == 2 "16 ≤ seen → result ≡ 2"
+  assert not (status == 101) or result == 2 "status ≡ 101 → result ≡ 2"
+  assert not (200 <= status) or result == 2 "200 ≤ status → result ≡ 2"
+  assert not (seen < 16 and 102 <= status and status < 200) or result == 0 "seen < 16 → 102 ≤ status → status < 200 → result ≡ 0"
+  assert not (seen < 16 and status == 100 and sent == true) or result == 0 "seen < 16 → status ≡ 100 → sent ≡ true → result ≡ 0"
+  mark checked
+
+finally all_inputs_tried: count(checked) == 1
+
+scenario "the ten clauses hold on 324 inputs"
+  spawn Step
+  expect holds
+
+scenario "without the limit, a clause fails" with forgets_the_limit
+  spawn Step
+  expect violates assert

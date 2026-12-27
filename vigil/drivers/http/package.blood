@@ -1,1 +1,0 @@
-Package { name: "vigil_http", entry: "vigil_http.main", src: "src" }

@@ -290,22 +290,48 @@ fn proc_head(n: Node) -> Proc fails { Bad } {
 }
 
 pub fn parse(path: str, src: str) -> Program fails { Bad } {
-    let tree = read_tree(src)?
-    let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], exchange: .None, procs: [], props: [], scenarios: [] }
+    parse_tree(path, read_tree(src)?)?
+}
+
+// A name may be declared once. A file may restate a module's policy or chan to
+// change its default; nothing else can be declared twice.
+fn fresh(names: Vec<str>, name: str, what: str, p: P) -> () fails { Bad } {
+    if names.contains(name) { fail p.bad("$what $name is already declared") }
+}
+
+pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
+    let policy_from: Vec<str> = []
+    let chan_from: Vec<str> = []
+    let prop_names: Vec<str> = []
+    let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], wire: .None, procs: [], props: [], scenarios: [] }
     let names = Names { globals: [], maps: [], pools: [], chans: [], procs: [], fixed: [] }
     // Declarations first, so a proc may come before the things it uses.
     for n in tree.top {
         let p = P.of(n)
         let head = p.ident()?
         if head == "tick" {
+        } else if head == "use" {
+            fail p.bad("`use` is resolved when a file is loaded from disk")
         } else if head == "policy" {
             let name = p.ident()?
             p.need("=")?
-            prog.policy.push(Named { name: name.clone(), e: p.expr()? })
-            names.fixed.push(name)
+            let e = p.expr()?
             p.end()?
+            let at = find_named(prog.policy, name)
+            if at < 0 {
+                fresh(names.fixed, name, "the name", p)?
+                prog.policy.push(Named { name: name.clone(), e: move e })
+                policy_from.push(n.file.clone())
+                names.fixed.push(name)
+            } else if policy_from[at.to_u64()] != n.file && n.file == "" {
+                prog.policy[at.to_u64()].e = move e      // this file's value replaces the module's
+                policy_from[at.to_u64()] = ""
+            } else {
+                fail p.bad("policy $name is already declared")
+            }
         } else if head == "pool" {
             let name = p.ident()?
+            fresh(names.fixed, name, "the name", p)?
             p.need("=")?
             prog.pools.push(Named { name: name.clone(), e: p.expr()? })
             names.pools.push(name.clone())
@@ -321,10 +347,21 @@ pub fn parse(path: str, src: str) -> Program fails { Bad } {
             if p.eat("[") { p.need("]")? }
             let delays: Vec<Expr> = if p.eat("delay") { p.durations()? } else { [Expr.Lit(Val.Int(0))] }
             p.end()?
-            names.chans.push(name.clone())
-            prog.chans.push(ChanDecl { name, delays: move delays })
+            let at = find(names.chans, name)
+            if at < 0 {
+                names.chans.push(name.clone())
+                chan_from.push(n.file.clone())
+                prog.chans.push(ChanDecl { name, delays: move delays })
+            } else if chan_from[at.to_u64()] != n.file && n.file == "" {
+                prog.chans[at.to_u64()].delays = move delays
+                chan_from[at.to_u64()] = ""
+            } else {
+                fail p.bad("chan $name is already declared")
+            }
         } else if head == "var" {
             let name = p.ident()?
+            fresh(names.globals, name, "var", p)?
+            fresh(names.fixed, name, "the name", p)?
             p.need("=")?
             prog.vars.push(Named { name: name.clone(), e: p.expr()? })
             names.globals.push(name)
@@ -332,31 +369,56 @@ pub fn parse(path: str, src: str) -> Program fails { Bad } {
         } else if head == "map" {
             let name = p.ident()?
             p.end()?
+            fresh(names.maps, name, "map", p)?
             names.maps.push(name.clone())
             prog.maps.push(name)
         } else if head == "mutant" {
             let name = p.ident()?
             prog.mutants.push(Mutant { name, about: p.string()? })
             p.end()?
-        } else if head == "plan" {
-            // plan: open connect -> accepted, request sent -> answered
-            p.need(":")?
-            p.need("open")?
-            let open = p.ident()?
-            p.need("->")?
-            let opened = p.ident()?
-            p.need(",")?
-            p.need("request")?
-            let request = p.ident()?
-            p.need("->")?
-            let reply = p.ident()?
+        } else if head == "wire" {
             p.end()?
-            prog.exchange = .Some(Exchange { open, opened, request, reply })
+            if prog.wire is .Some(_) { fail p.bad("wire is already declared") }
+            let w = Wire { open: "", opened: "", request: "", reply: "", write: "", ends: "", head: "", length: "", tally_at: 0, tally_len: 0 }
+            for c in n.kids {
+                let q = P.of(c)
+                let what = q.ident()?
+                if what == "open" {
+                    w.open = q.ident()?
+                    q.need("->")?
+                    w.opened = q.ident()?
+                } else if what == "request" {
+                    w.request = q.ident()?
+                    q.need("->")?
+                    w.reply = q.ident()?
+                } else if what == "write" {
+                    w.write = q.string()?
+                } else if what == "reply" {
+                    if q.eat("ends") {
+                        w.ends = q.string()?
+                    } else {
+                        q.need("head")?
+                        w.head = q.string()?
+                        if q.eat("length") { w.length = q.string()? }
+                    }
+                } else if what == "tally" {
+                    w.tally_at = int(cv_lit(q.expr()?)?)?.to_u64()
+                    w.tally_len = int(cv_lit(q.expr()?)?)?.to_u64()
+                } else {
+                    fail q.bad("a wire has open, request, write, reply and tally; found '$what'")
+                }
+                q.end()?
+            }
+            if w.open == "" || w.request == "" { fail p.bad("a wire needs `open A -> B` and `request C -> D`") }
+            prog.wire = .Some(w)
         } else if head == "proc" {
             let h = proc_head(n)?
+            fresh(names.procs, h.name, "proc", p)?
             names.procs.push(h.name.clone())
         } else if head == "deadline" || head == "fair" || head == "leads" || head == "always" || head == "finally" {
             let name = p.ident()?
+            fresh(prop_names, name, "the property", p)?
+            prop_names.push(name.clone())
             p.need(":")?
             let prop = Prop { kind: head.clone(), name, line: n.line, a: "", a_args: .None, b: "", limit: Expr.Lit(Val.Int(0)), e: Expr.Lit(Val.Bool(true)) }
             if head == "always" || head == "finally" {
@@ -402,6 +464,13 @@ pub fn parse(path: str, src: str) -> Program fails { Bad } {
     }
     lint(prog)?
     prog
+}
+
+fn cv_lit(e: Expr) -> Val fails { Bad } {
+    match e {
+        .Lit(v) => v.clone(),
+        _ => fail Bad { msg: "a tally takes two numbers" },
+    }
 }
 
 // The static half of the five questions.

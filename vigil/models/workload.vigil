@@ -1,73 +1,27 @@
 -- A workload: hundreds of keep-alive clients against one listener.
 --
+-- The listener, its connections and the wire come from http.vigil. This file
+-- adds the clients, what they are owed, and the scenarios.
+--
 -- Too large to explore exhaustively, so each scenario says `sample 20`:
--- `check` runs 20 seeds instead, and `simulate --seeds N` runs more. Each seed fixes every arrival time, request count, think time, service
--- time, delivery delay and scheduling order, and can be replayed with `run`.
+-- `check` runs 20 seeds instead, and `simulate --seeds N` runs more. Each seed
+-- fixes every arrival time, request count, think time, service time, delivery
+-- delay and scheduling order, and can be replayed with `run`.
 --
 --   bin/vigil simulate models/workload.vigil --seeds 200
 --   bin/vigil run      models/workload.vigil --scenario 3 --seed 7
+--   bin/vigil drive    models/workload.vigil --seed 0 --port 8080
 
 tick 1ms
 
-policy clients     = 200
-policy places      = 32          -- connections the listener holds at once
-policy workers     = 8
-policy ramp        = 2s          -- clients connect at some point in this window
-policy think_max   = 40ms        -- pause before each request
-policy service_max = 4ms
-policy idle_budget = 200ms       -- a quiet connection is closed after this
-policy head_budget = 100ms
+use "http.vigil"
 
-mutant keep_worker "a worker is not returned after the longest requests"
-mutant stale_reply "a reply to a two-write request carries the previous sequence number"
+policy clients   = 200
+policy ramp      = 2s            -- clients connect at some point in this window
+policy think_max = 40ms          -- pause before each request
 
-pool place  = places fifo
-pool worker = workers fifo
-chan up[]   delay 0ms..2ms
+chan up[]   delay 0ms..2ms       -- restated: this workload has a network
 chan down[] delay 0ms..2ms
-
-proc Conn(id) daemon
-  wait backlog
-    owner kernel
-    holds nothing
-    on take place
-    forever "a queued connection has no deadline until the listener accepts it"
-  mark accepted(id)
-  loop
-    wait request
-      owner listener
-      holds place
-      on recv up[id] as (seq, part)
-      within idle_budget
-        mark idle_closed(id)
-        send down[id] <- (0, "close")
-        break
-    if part == "eof"
-      break
-    slow_head = part == "first byte"
-    if slow_head
-      wait rest_of_head
-        owner listener
-        holds place
-        on recv up[id] as (seq, part)
-        within head_budget
-          mark head_timeout(id)
-          send down[id] <- (0, "close")
-          break
-    wait dispatch
-      owner listener
-      holds place
-      on take worker
-      forever "the worker pool has no deadline of its own"
-    choose work in 1..service_max
-    sleep work
-    if broken stale_reply and slow_head
-      send down[id] <- (seq - 1, "200")
-    else
-      send down[id] <- (seq, "200")
-    if not (broken keep_worker and work == service_max)
-      give worker
-  give place
 
 proc Client(id)
   choose start in 0..ramp
@@ -97,16 +51,10 @@ proc Client(id)
         assert false "a request got no reply and no close"
   send up[id] <- (0, "eof")
 
--- For `plan`: which marks are the client's side of an exchange with a real server.
-plan: open connect -> accepted, request sent -> answered
-
 deadline admitted: from connect to accepted within 50ms
 deadline answered: from sent to answered within 100ms
 leads every_request_answered: from sent to answered
-always workers_bounded: held(worker) <= cap(worker)
-finally nothing_lost:   count(sent) == count(answered) + count(closed_under)
-finally places_return:  free(place) == cap(place)
-finally workers_return: free(worker) == cap(worker)
+finally nothing_lost: count(sent) == count(answered) + count(closed_under)
 
 scenario "200 clients, 32 places, 8 workers"
   sample 20

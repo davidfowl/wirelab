@@ -10,6 +10,8 @@ struct Options {
     defines: Vec<Bind>,
     full: bool,
     seeds: u64,
+    port: u64,
+    save: str,
     max_states: u64,
     unit: str,
 }
@@ -21,9 +23,10 @@ const USAGE: str = "usage: vigil COMMAND FILE... [options]
   explain FILE...            the five answers for every wait
   mutants FILE...            which scenario catches which broken build
   judge   FILE TRACES        recorded marks against the same properties (--unit ns|us|ms|s|tick)
-  marks   reader-clock FILE  turn recorded reader-clock trials into traces for judge
-  plan    FILE               the client side of one seeded run, for a driver to carry out
-                             against a real server (--scenario N, --seed S)
+  drive   FILE --port P      carry one seeded run's clients out against a real server on
+                             127.0.0.1, as the model's `wire` block says, and judge the result
+                             (--scenario N, --seed S, --out TRACE)
+  plan    FILE               the same client side as plain lines, for a driver of your own
 options: --scenario N  --seed S  --seeds N  --broken NAME  -D POLICY=TICKS  --full  --max-states N
 "
 
@@ -32,15 +35,17 @@ fn number(text: str, what: str) -> u64 fails { Bad } {
 }
 
 fn options(args: Vec<str>) -> Options fails { Bad } {
-    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, max_states: 400000, unit: "ns" }
+    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, port: 0, save: "", max_states: 400000, unit: "ns" }
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
-        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
+        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--port" || a == "--out" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
         if takes && i + 1 >= args.len() { fail Bad { msg: "$a needs a value" } }
         if a == "--scenario" { o.scenario = number(args[i + 1], a)? }
         else if a == "--seed" { o.seed = number(args[i + 1], a)? }
         else if a == "--seeds" { o.seeds = number(args[i + 1], a)? }
+        else if a == "--port" { o.port = number(args[i + 1], a)? }
+        else if a == "--out" { o.save = args[i + 1].clone() }
         else if a == "--max-states" { o.max_states = number(args[i + 1], a)? }
         else if a == "--broken" { o.broken.push(args[i + 1].clone()) }
         else if a == "--unit" { o.unit = args[i + 1].clone() }
@@ -59,8 +64,50 @@ fn options(args: Vec<str>) -> Options fails { Bad } {
 }
 
 fn load(path: str) -> Program needs { std.sys.Fs } fails { Bad } {
+    let seen: Vec<str> = []
+    parse_tree(path, gather(path, mut seen, true)?)?
+}
+
+// A file and the modules it uses, as one tree.
+//
+//     use "module.vigil"
+//
+// brings in everything the module declares except its scenarios and whatever
+// it marks `local`, which are the module's own checks. The path is relative to the file that says `use`.
+fn gather(path: str, mut seen: Vec<str>, root: bool) -> Tree needs { std.sys.Fs } fails { Bad } {
     let src = std.sys.Fs.read_text(path) catch { _ => fail Bad { msg: "cannot read $path" } }
-    parse(path, src)?
+    let tree = read_tree(src) catch { Bad { msg } => fail Bad { msg: if root { msg.clone() } else { "$path $msg" } } }
+    seen.push(std.path.normalize(path))
+    let out = Tree { tick_us: tree.tick_us, top: [] }
+    for n in tree.top {
+        let head = if n.toks[0].kind == Tk.Id { n.toks[0].text.clone() } else { "" }
+        if head == "use" {
+            let p = P.of(n)
+            let _ = p.ident()?
+            let name = p.string()?
+            p.end()?
+            let folder = std.path.parent(path) ?? "."
+            let target = std.path.join(folder, name)
+            if seen.contains(std.path.normalize(target)) { continue }
+            let module = gather(target, mut seen, false)?
+            if module.tick_us != tree.tick_us { fail p.bad("$name counts time in a different tick; both files must say the same `tick`") }
+            for m in module.top { out.top.push(m.clone()) }
+        } else if (head == "scenario" || head == "local") && !root {
+            continue
+        } else if head == "local" {
+            // `local` keeps a declaration out of the files that use this one.
+            let own = n.clone()
+            let rest: Vec<Tok> = []
+            for i in 1..own.toks.len() { rest.push(own.toks[i].clone()) }
+            if rest.len() == 0 { fail P.of(n).bad("`local` goes in front of a declaration") }
+            own.toks = move rest
+            out.top.push(move own)
+        } else {
+            out.top.push(n.clone())
+        }
+    }
+    if !root { tag(mut out.top, path) }
+    out
 }
 
 fn chosen(prog: Program, o: Options) -> u64 fails { Bad } {
@@ -385,7 +432,13 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
                 if pr.kind != "deadline" { continue }
                 out.push_str("     ${pr.name}, at most ${fmt(model, int(cv(model, [], pr.limit)?)?)}\n")
                 out.push_str("       model: ${spread(model, intervals(model, sim.w.marks, pr)?)}\n")
-                out.push_str("       trace: ${spread(jm, intervals(jm, marks, pr)?)}\n")
+                let outside = false
+                for mk in marks { if mk.name == pr.a { outside = true } }
+                if outside {
+                    out.push_str("       trace: ${spread(jm, intervals(jm, marks, pr)?)}\n")
+                } else {
+                    out.push_str("       trace: has no ${pr.a} marks; this happens inside the server\n")
+                }
             }
             for name in names {
                 let count: u64 = 0
@@ -400,48 +453,21 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
     ok
 }
 
-// The recorded reader-clock trials (tests/server/shutdown/reader_clock), as the
-// three marks that models/clocks.vigil records for the oldest reader. `armed`
-// and `cancelled` come from the instrumented host: the server's clock. `seen`
-// is the observer's final sample: the client's clock. The expected verdict
-// comes from which side the trial deliberately held up.
-fn cmd_marks(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
-    if o.files.len() != 2 || o.files[0] != "reader-clock" { fail Bad { msg: "marks takes: reader-clock FILE" } }
-    let src = std.sys.Fs.read_text(o.files[1]) catch { _ => fail Bad { msg: "cannot read ${o.files[1]}" } }
-    let lines = src.lines()
-    for i in 0..lines.len() {
-        if lines[i].trim().len() == 0 { continue }
-        let text = try { reader_clock_trial(lines[i], i + 1)? } catch { std.json.Bad { .. } => fail Bad { msg: "${o.files[1]} line ${i + 1} is not a reader-clock trial" } }
-        out.push_str(text)
-    }
-    true
-}
-
-fn reader_clock_trial(line: str, n: u64) -> str fails { std.json.Bad } {
-    let bytes = std.bytes.of_str(line)
-    let trial = std.json.Cursor.new(bytes)
-    let hold = trial.field("hold")?.as_str()?
-    let reader = trial.field("host")?.field("readers")?.index(0)?
-    let seen = trial.field("peers")?.index(0)?.field("returning")?.as_u64()?
-    let expect = if hold == "server" { "violates observed_on_time, server_on_time" } else if hold == "observer" { "violates observed_on_time, seen_soon" } else { "holds" }
-    "trace \"trial $n, held: $hold\"\n  expect $expect\n  armed(1) ${reader.field("start")?.as_u64()?}\n  cancelled(1) ${reader.field("callback")?.as_u64()?}\n  seen(1) $seen\n"
-}
-
-fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
     if o.command == "" || o.files.len() == 0 { fail Bad { msg: USAGE } }
     if o.command == "check" { cmd_check(o, mut out)? }
     else if o.command == "run" { cmd_run(o, mut out)? }
     else if o.command == "simulate" { cmd_simulate(o, mut out)? }
     else if o.command == "plan" { cmd_plan(o, mut out)? }
+    else if o.command == "drive" { cmd_drive(o, mut out)? }
     else if o.command == "explain" { cmd_explain(o, mut out)? }
     else if o.command == "mutants" { cmd_mutants(o, mut out)? }
     else if o.command == "judge" { cmd_judge(o, mut out)? }
-    else if o.command == "marks" { cmd_marks(o, mut out)? }
     else { fail Bad { msg: USAGE } }
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let out = std.bytes.Bytes.new()
         let problem = ""
         let ok = try {
