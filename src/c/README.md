@@ -615,3 +615,18 @@ The driver checks the clock again after every callback. It requires
 `wl_publish` on each `WL_FLUSH`, including the last chunk, before moving
 on. Only a successful end callback permits the terminator. HTTP/1.0
 uses the close to delimit the content. See the [duplex rules](../../spec/DUPLEX-RESPONSE.md).
+
+The [one-worker host](test_duplex.c) runs 24 unchanged TCP cases from the
+[shared suite](../../tests/library/duplex.py) and its additional 205, 304
+and CONNECT refusals. A second connection finishes while the first waits
+for its next byte. Other cases hold back the final trailer byte, transfer
+after an initial handler read, check time earned before transfer and
+hold back response reads. The [direct check](test_connection.c) also
+refuses failed flushes after data and after the terminal chunk.
+
+The [C runner](duplex_checks.py) excludes the two successful early-return
+cases because the connection owns reads through END. A callback can fail
+but cannot signal successful completion with unread input. It also excludes
+the other servers' six-way outcome reports. C currently distinguishes local
+write completion from interruption. The hosted parallel I/O tests do not
+describe this alternating callback API.

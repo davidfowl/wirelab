@@ -40,7 +40,7 @@ for mode in release address undefined thread; do
     "$work/quiet-test"
     "${CC:-cc}" "$@" -c listener.c -o "$work/listener.obj"
     "${CC:-cc}" "$@" "$work"/*.o "$work/listener.obj" example.c -o "$work/example"
-    for test in hints scan frame body target head exchange connection socket listener shutdown upload handoff address; do
+    for test in duplex hints scan frame body target head exchange connection socket listener shutdown upload handoff address; do
         "${CC:-cc}" "$@" "$work"/*.o "$work/listener.obj" "test_$test.c" -o "$work/$test-test"
     done
     "$work/scan-test"
@@ -71,6 +71,7 @@ for mode in release address undefined thread; do
     done
     run_local ../../conformance/request_body.py -- "$work/upload-test"
     run_local ../../conformance/run.py shutdown -- "$work/shutdown-test"
+    PYTHONPATH=../.. run_local duplex_checks.py "$work/duplex-test"
     PYTHONPATH=../.. run_local hint_checks.py "$work/hints-test"
     PYTHONPATH=../.. run_local listener_checks.py "$work/listener-test" "$mode"
 done
