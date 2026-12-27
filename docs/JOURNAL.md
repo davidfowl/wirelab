@@ -6512,3 +6512,20 @@ script now gives what fits.
 
 We had guessed that Blood's standard library opens an epoll set for each
 wait. Our own code does.
+
+## 540 · What does a free worker cost?
+
+Eight paused 1 MiB downloads occupied the default Blood listener.
+In [two paired runs](../bench/blood/profile/copy/snapshot/listener/)
+a separate GET missed the 200 ms diagnostic window eight times out of
+eight. With a 2 MiB send buffer request on the inherited listener
+it completed eight times out of eight. The transmit queues held
+about 6.86 MiB more across those sockets. At 4 MiB per reply the
+larger queues held about 25.5 MiB more and both settings missed
+every window. With seven 1 MiB readers both settings worked.
+
+Keep automatic sizing. Each run checked 248 paused replies and their
+successors. The CPU comparison reversed on the independent run.
+Queue counts measure outstanding TCP data, and the client clock
+cannot tell which worker ran. The CPU target in
+[#297](https://github.com/davidfowl/wirelab/issues/297) stays open.
