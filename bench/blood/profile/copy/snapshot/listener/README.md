@@ -90,6 +90,12 @@ The reviewer showed that equivalent socket settings in both arms
 passed structural replay. Replay now warns if they match. An arbitrary
 well-formed binary digest still passes the format check.
 
+After merging the client changes from ba3ab0a0, a fresh server build
+at 7f40b62e had the same generated main and a different binary.
+The [integration check](integrated.jsonl) again matched all timely
+and partial counts. With eight 1 MiB readers its median server cost
+rose from 1,321 to 2,842 µs/GET. The raw file identifies this binary.
+
 ## Interpretation and controls
 
 - Each process receives a PUT then a warm GET. Clients pause after the
@@ -134,6 +140,7 @@ m=bench.blood.profile.copy.snapshot
 python -B -m unittest "$m.listener.test_report" "$m.test_direct"
 python -B -m "$m.listener.report"
 python -B -m "$m.listener.report" bench/blood/profile/copy/snapshot/listener/repeat.jsonl
+python -B -m "$m.listener.report" bench/blood/profile/copy/snapshot/listener/integrated.jsonl
 lean -DwarningAsError=true bench/blood/profile/copy/snapshot/Snapshot.lean
 work=$(mktemp -d)
 taskset -c 1 python -B -m "$m.listener.build" "$work/store"

@@ -18,10 +18,13 @@ class Listener(unittest.TestCase):
 
     def test_archived_results(self):
         repeat, *rows = map(json.loads, SAVED.with_name("repeat.jsonl").read_text().splitlines())
+        merged, *extra = map(json.loads, SAVED.with_name("integrated.jsonl").read_text().splitlines())
         validate(self.manifest, self.rows)
         validate(repeat, rows)
+        validate(merged, extra)
         self.assertEqual(self.manifest["binary"], repeat["binary"])
-        for row in self.rows + rows:
+        self.assertNotEqual(self.manifest["binary"], merged["binary"])
+        for row in self.rows + rows + extra:
             self.assertEqual(row["effective"], 4 * SIZE if row["requested"] else 16384)
             large = row["size"] > SIZE
             blocked = large or (row["size"] == SIZE and row["requested"] == 0)
