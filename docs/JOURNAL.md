@@ -8436,3 +8436,17 @@ Early Watch beat both stock copies in the final window but lost
 both pairs in the preceding one. Neither cumulative CPU comparison
 passed. The brackets include warmup, so the counts cannot isolate
 compilation during the timed GETs. Keep the defaults and #295 open.
+
+## 661 · Can Blood recover the time by serving the first report first?
+
+[Changing only the held order](../bench/blood/drain_budget/) kept
+later reports behind earlier ones. With independent writers all
+32 ordinary arrivals met one second and all 32 reused. In the
+timestamped reverse run two connections closed before reuse and
+two other arrivals were already late at first-byte receipt.
+The client launched every return within 0.33 ms in that burst.
+
+With one return there is no pair to reorder. The eighth newcomer
+still took 1,014.095 ms once. Eight focused repeats with zero or
+one return passed. Keep every miss and the existing listener.
+Leave #303 open.
