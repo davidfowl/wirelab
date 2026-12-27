@@ -18,8 +18,9 @@ from .build import ARMS, CHANGES, FAULTS
 require = run.require
 
 
-def points(reverse):
-    cases = [(slots, waiting, arm) for slots in (8, 16) for waiting in (0, 1, 2) for arm in ARMS]
+def points(reverse, wide=False):
+    sizes = (24,) if wide else (8, 16)
+    cases = [(slots, waiting, arm) for slots in sizes for waiting in (0, 1, 2) for arm in ARMS]
     return cases[::-1] if reverse else cases
 
 
@@ -68,7 +69,7 @@ def capture(folder, mode):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "enable assertions and use CPUs 0,1")
     failed = False
     cases = ([(8, None, arm) for arm in ("refill", *FAULTS)] if mode == "handover"
-             else points(mode == "reverse"))
+             else points(mode.endswith("reverse"), mode.startswith("wide-")))
     for slots, waiting, arm in cases:
         binary = folder/arm
         digest = sha256(binary.read_bytes()).hexdigest()
@@ -93,6 +94,6 @@ def capture(folder, mode):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("mode", choices=("first", "reverse", "handover"))
+    parser.add_argument("mode", choices=("first", "reverse", "wide-first", "wide-reverse", "handover"))
     args = parser.parse_args()
     sys.exit(capture(args.folder.resolve(), args.mode))
