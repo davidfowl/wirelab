@@ -332,6 +332,25 @@ check completed all 100 replies when only a bounded subset should fit.
 [listener_checks.py](listener_checks.py) now runs both, plus slow heads
 and concurrent address admission, in every build mode.
 
+### What the socket checks add
+
+The [deadline cases](../../tests/library/deadlines.py) passed in all four
+build modes at [1d969715](https://github.com/davidfowl/wirelab/commit/1d969715).
+Idle peers and unfinished second heads closed after 10.01–10.02 s.
+The one-byte-per-second upload ended at 30.00–30.02 s. The server echoed
+the full 80 KiB/s upload after 34.8 s. The latter earns time as it delivers
+body bytes. These timings describe local loopback runs.
+
+The first [metadata run](../../tests/library/chunk_metadata.py) stopped
+in the test adapter. Its three-byte assertion belonged to the portable
+upload fixture. The metadata case drains 128 bytes. The adapter now
+selects that fixture explicitly and checks every byte. At
+[4967f3ec](https://github.com/davidfowl/wirelab/commit/4967f3ec), all four
+builds passed the original 48 schedules and the buffered and streaming
+cases one byte below, at and one byte above 1 MiB of chunk framing.
+The [trailer tests](../../tests/library/boundaries.py) also passed six
+controls, 26 split writes and 25 incomplete prefixes in each build.
+
 ### Stop and write completion
 
 Call `wl_stop` from another thread. The first call shuts down the listening
