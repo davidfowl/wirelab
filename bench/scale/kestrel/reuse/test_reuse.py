@@ -52,6 +52,10 @@ class Reuse(unittest.TestCase):
     def test_weak_samples(self):
         rows = read(HERE, "weak")
         reachability(rows, self.pins)
+        for row in rows:
+            self.assertEqual(row["held"], [128, 128, 128])
+            self.assertEqual(row["changed"], [128, 0, 0])
+            self.assertEqual(row["closed"], [128, 0, 0])
         with self.assertRaises(ValueError):
             reachability(rows[:-1], self.pins)
         rows[0]["held"][1] = 129

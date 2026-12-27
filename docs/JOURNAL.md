@@ -6979,3 +6979,20 @@ than counting one page per fault predicted. First use helps explain
 the growth but cannot explain it all. Keep the server, the original
 10% limit and all three misses, including the one-byte control.
 [Issue #257](https://github.com/davidfowl/wirelab/issues/257) stays open.
+
+## 569 · What survives a quiet connection?
+
+[Remembering one target and Host](../bench/scale/kestrel/reuse/)
+saved 98 to 102 managed bytes per repeated GET. Changing one input
+at a time cut the saving to 46 or 47. Both faulty builds passed on
+identical requests and served 32 stale replies when the corresponding
+field changed. Lean and compiled helper samples distinguished the
+two mistakes.
+
+The ordinary .NET reader already kept both strings alive on 128
+quiet connections. They became collectible after the next request.
+At 10,000 peers the populated heaps differed by about 16 to 17
+bytes per peer. Uneven empty baselines made growth much noisier.
+The candidate missed the CPU rule in every changing round.
+We keep the current reader and [#295](https://github.com/davidfowl/wirelab/issues/295)
+open.
