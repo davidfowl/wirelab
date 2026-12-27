@@ -129,6 +129,10 @@ sealed class ScriptedNetworkStream(ScriptedSocket socket, bool ownsSocket) : Str
 
     public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token)
     {
+        // These schedules hold the positive-size receive, including across
+        // retirement. Complete the empty readiness probe synchronously without
+        // consuming a scripted byte or counting it as a data read (#296).
+        if (buffer.IsEmpty) return ValueTask.FromResult(0);
         socket.ReadAttempts++;
         if (socket.HeldRead is { Task.IsCompleted: false } held)
         {

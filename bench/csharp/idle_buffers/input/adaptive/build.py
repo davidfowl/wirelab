@@ -2,7 +2,7 @@
 from pathlib import Path
 import sys
 
-from ...build import build_probe
+from ..build import build_probe
 from ...capacity.build import HERE as APP, build_client
 
 # Only the listener has a slot. Borrowed Streams and client connections

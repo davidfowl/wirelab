@@ -14,10 +14,10 @@ CHANGES = {
 }
 
 
-def build_probe(tree, templates, changes):
+def build_probe(tree, templates, changes, *, root=ROOT):
     source = tree / "src/csharp"
-    shutil.copytree(ROOT / "src/csharp", source, ignore=shutil.ignore_patterns("obj", "bin"))
-    shutil.copy(ROOT / "Directory.Build.props", tree)
+    shutil.copytree(root / "src/csharp", source, ignore=shutil.ignore_patterns("obj", "bin"))
+    shutil.copy(root / "Directory.Build.props", tree)
     for filename, old, new in changes:
         path = source / filename
         text = path.read_text()
@@ -27,7 +27,7 @@ def build_probe(tree, templates, changes):
 
     app = tree / "examples/csharp"
     app.mkdir(parents=True)
-    project, = (ROOT / "examples/csharp").glob("*.csproj")
+    project, = (root / "examples/csharp").glob("*.csproj")
     shutil.copy(project, app / "Probe.csproj")
     for template in templates:
         shutil.copy(template, app / template.stem)
