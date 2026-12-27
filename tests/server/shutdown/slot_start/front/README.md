@@ -1,5 +1,10 @@
 # Where did the first queued reply spend its time?
 
+[Does it help to start on a pool thread?](caller/) · Timing from the
+listener call can hide the time the host spent waiting to invoke it.
+None of 24 full-queue comparisons improved both the first reply and
+last handler entry.
+
 [Fresh processes](cold/) · One private GET moved work ahead of the first
 client. Across 24 comparisons it always shortened the client wait and
 never clearly reduced total time from process launch to first reply.

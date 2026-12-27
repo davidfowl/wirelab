@@ -18,7 +18,7 @@ def complete_adapter(library, app):
         if src.name != "ShutdownProbe.cs":
             shutil.copy(src, app)
     instrument(app / "ShutdownProbe.cs", [
-        ("ReaderClock.Dump();", 'if (Environment.GetEnvironmentVariable("WIRELAB_DUMP") == "1") ReaderClock.Dump();')
+        ("ReaderClock.Dump(", 'if (Environment.GetEnvironmentVariable("WIRELAB_DUMP") == "1") ReaderClock.Dump(')
     ])
 
 

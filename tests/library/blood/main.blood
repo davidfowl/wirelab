@@ -60,7 +60,35 @@ struct App {
     release: std.sync.Semaphore,
 }
 
+// /shared/CASE/SIZE, for tests/library/shared_replies.py.
+priv fn shared_reply(path: std.bytes.Bytes, mut res: wire.Response) -> std.sync.Shared<std.bytes.Bytes> {
+    let name = path.to_str_range(8, 12) ?? ""
+    let size = std.num.parse_u64(path.to_str_range(13, path.len()) ?? "") ?? 0
+    if name == "body" { res.body.push_str("abc") }
+    else if name == "text" { res.text = "abc" }
+    else if name == "flow" { res.stream = .Some(wire.Stream {}) }
+    else if name == "none" { res.status = 204 }
+    else if name == "tail" {
+        let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        field.name.push_str("X-End")
+        field.value.push_str("yes")
+        res.trailers.push(move field)
+    }
+    let content = std.bytes.Bytes.with_capacity(size)
+    for i in 0..size { content.push_byte((i % 251).to_u8()) }
+    std.sync.Shared.new(move content)
+}
+
 impl wire.Handler for App {
+    fn handle_shared(app: App, req: wire.Request, selection: Option<wire.HeaderSelection>, mut res: wire.Response)
+        -> Option<std.sync.Shared<std.bytes.Bytes>> {
+        if req.path.len() > 13 && std.bytes.eq(req.path.view_of()[0..8], b"/shared/") {
+            return .Some(shared_reply(req.path, mut res))
+        }
+        wire.Handler.handle_selected(app, req, selection, mut res)
+        .None
+    }
+
     fn produce(app: App, req: wire.Request, write: [u8] -> bool) -> bool {
         let path = req.path.view_of()
         // Test-only gate. A separate request must run while the producer
@@ -245,6 +273,13 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             duplex_host(port, args[2])?
             return 0
         }
+        if (args.len() == 2 || args.len() == 3) && args[0] == "--occupied" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            let options = wire.ServerOptions { port }
+            if args.len() == 3 { options.connections = std.num.parse_u16(args[2]) ?? 0 }
+            wire.listen(options, Occupied {})?
+            return 0
+        }
         if args.len() == 1 && args[0] == "--body-rate" { return body_rates()? }
         if args.len() == 1 && args[0] == "--pipeline-write" { pipeline_writes()?; return 0 }
         if args.len() == 6 && args[0] == "--forward" {
@@ -303,11 +338,11 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             eof_probe(port, args[2], std.num.parse_u64(args[3]) ?? 0)?
             return 0
         }
-        // --outcomes PORT WORKERS GRACE LATE HEADER BODY WRITE HANDOFF, in milliseconds
-        if args.len() == 9 && args[0] == "--outcomes" {
+        // --outcomes PORT WORKERS GRACE LATE HEADER BODY WRITE HANDOFF, in milliseconds, then MEMORY
+        if args.len() == 10 && args[0] == "--outcomes" {
             let n = args.map { a => std.num.parse_u64(a) ?? 0 }
             let options = wire.ServerOptions {
-                port: n[1].to_u16(), workers: n[2].to_u16(), max_body_bytes: 4, max_buffered_body_bytes: 4,
+                port: n[1].to_u16(), workers: n[2].to_u16(), max_body_bytes: 4, max_buffered_body_bytes: n[9],
                 upgrade_protocol: .Some("fixture/1"), tunnel_authority: .Some("a:1"),
                 header_timeout_ms: n[5], body_timeout_ms: n[6], write_timeout_ms: n[7], handoff_timeout_ms: n[8],
             }

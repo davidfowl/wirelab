@@ -4,13 +4,13 @@ HTTP_DEPS = ["@rattle//library/std", "//lines:lines", "//framing:framing", "//ch
 COMPAT = ["src/gate.rs", "src/line_table.rs", "src/coding_table.rs", "src/upgrade_table.rs"]
 
 rattle_binary(
-    proofs = [],
+    proofs = ["//fixture:proofs/Lib.antt"],
     name = "wire",
     proved = True,
-    srcs = glob(["src/*.rs"], exclude = COMPAT + ["src/lib.rs"]),
+    srcs = glob(["src/*.rs"], exclude = COMPAT),
     crate_features = ["contracts"],
     root = "src/main.rs",
-    deps = HTTP_DEPS + ["//grant:grant"],
+    deps = HTTP_DEPS + ["//grant:grant", "//declaration:declaration", "//outbound:outbound"],
 )
 
 rattle_library(
@@ -69,6 +69,7 @@ rattle_binary(
         "checks/pipeline.rs",
         "checks/request_body.rs",
         "checks/server_handoff.rs",
+        "checks/shared.rs",
         "checks/shutdown.rs",
         "checks/source.rs",
         "checks/upgrade_required.rs",

@@ -1,0 +1,4 @@
+stock 0 writer 144 array 56, body 65536 held 200, body 65536 held 200, body 6291456 held 200
+stack 0 writer 136 array 56, body 65536 held 136, body 65536 held 136, body 6291456 held 136
+split 0 writer 136 array 56, body 65536 held 136, body 65536 held 136, body 6291456 held 136
+shift 42 writer 136 array 56, wrong body

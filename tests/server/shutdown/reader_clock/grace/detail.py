@@ -23,15 +23,15 @@ def trace_third(library: Path, app: Path):
                 else target.Cancel();
             }, lifetime);"""),
     ])
+    # The third reader is in the request body. Only wrap a positive-size
+    # receive, since a zero-byte readiness result does not establish EOF.
+    read = """end = await (late is not null && input.Length == 0
+                ? late.ReadAsync(transport, readToken) : transport.ReadAsync(ReadWindow, readToken));"""
     instrument(library / "Wire.cs", [
-        ("try { end = await transport.ReadAsync(ReadWindow, readToken); }",
-         """try
-        {
-            if (Trace?.Third == true)
+        (read, f"""if (Trace?.Third == true && late is null)
                 end = await new GraceDetail.Receive(transport, ReadWindow, readToken);
             else
-                end = await transport.ReadAsync(ReadWindow, readToken);
-        }"""),
+                {read}"""),
     ])
 
 

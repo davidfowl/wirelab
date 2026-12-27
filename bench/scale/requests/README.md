@@ -135,3 +135,8 @@ IPv4 loopback ports without the namespace wrapper and concatenated
 `--rounds 1` and `--start 2 --rounds 5` in order. The replay checks
 the full shuffled sequence and phase accounting before aggregation.
 It cannot rerun the byte comparisons from timings alone.
+
+The [field selection comparison](../store_projection/) keeps four
+clients reading one stored value. It isolates the cost of handing
+unused fields to the C# store on repeated GETs. The writes, fresh
+connections and other implementations above remain separate workloads.

@@ -1,0 +1,23 @@
+namespace checks
+
+// A handler that reads its own upload keeps its worker until the last byte.
+// tests/library/quiet_connections.py holds workers with it.
+@derive(Copy)
+struct Occupied {}
+
+impl wire.Handler for Occupied {
+    fn stream_request(_app: Occupied, req: wire.Request) -> bool { on(req, "/echo") }
+
+    fn handle_stream(_app: Occupied, _req: wire.Request, mut res: wire.Response, _length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        loop {
+            match read(mut res.body, .Read(8192)) {
+                .Data(_) => {},
+                .End(_) => return,
+                .Failed => { res.status = 400; return },
+            }
+        }
+    }
+
+    fn handle(_app: Occupied, _req: wire.Request, mut res: wire.Response) { res.text = "Hello World!" }
+}

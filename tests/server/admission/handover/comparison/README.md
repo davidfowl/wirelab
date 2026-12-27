@@ -50,6 +50,21 @@ leave the two original losses unexplained.
 
 ### What changes at the defaults?
 
+**Since then Blood serves everyone.** At 9eb7f91d, with one thread no
+longer tied to each connection, we ran 129 and 256 clients again in
+[three rounds of three seconds](defaults.jsonl). All three servers
+answered every client.
+
+| 256 clients, three rounds | Checked replies | Never served | Longest first success, ms |
+|---|---:|---:|---:|
+| C# | 6,232 to 6,530 | 0 | 2,746 to 2,817 |
+| Blood | 10,904 to 11,477 | 0 | 1,063 to 1,083 |
+| Rattle | 11,818 to 12,056 | 0 | 61 to 78 |
+
+C# still opens 128 places by default, so half its clients wait for one.
+Blood's second fits a connect that the client had to repeat. We did not
+trace it. The rest of this section is the older run.
+
 No recorded attempt ended empty in these trials. That observation alone
 would hide 231 Blood clients with no reply across the two 256-client runs.
 The rest of the servers answered every client. C# reached a first wait of

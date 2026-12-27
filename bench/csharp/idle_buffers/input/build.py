@@ -1,8 +1,10 @@
 """Measure a zero-byte socket wait before renting the next full read window."""
 from pathlib import Path
 import sys
+import subprocess
+from tempfile import TemporaryDirectory
 
-from ..build import build_probe
+from ..build import ROOT, build_probe as compile_probe
 from ..capacity.build import HERE as APP, build_client
 
 READ = "        try { end = await transport.ReadAsync(ReadWindow, readToken); }"
@@ -49,6 +51,17 @@ CLEANUP = ("Wire.cs", """        if (input.Length == 0) return;
             ArrayPool<byte>.Shared.Return(splitLine, clearArray: true);
             splitLine = null;
         }""")
+
+
+def build_probe(tree, templates, changes):
+    # These historical controls edit the eager, NetworkStream-only reader.
+    # Pin both arms to the last deployment study before SocketWatch (#296).
+    with TemporaryDirectory() as temp:
+        archive = subprocess.check_output(
+            ["git", "archive", "83a89442", "src/csharp", "examples/csharp", "Directory.Build.props"],
+            cwd=ROOT)
+        subprocess.run(["tar", "-x", "-C", temp], input=archive, check=True)
+        compile_probe(tree, templates, changes, root=Path(temp))
 
 
 def build(work):

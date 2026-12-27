@@ -13,6 +13,10 @@ record Blood's worker limit at 1,000 clients. Every measured trial
 finished on the original sockets. Neither this result nor the number of
 open sockets establishes 1,000 simultaneous handlers.
 
+[The current Blood listener](../workers/) completed all five
+1,000-client trials with eight workers. We keep those results separate
+from this earlier capture. New runs exercise every size.
+
 ## Did the clients actually overlap?
 
 On each socket we timed the interval from local write return until the
@@ -82,10 +86,10 @@ comparison. Repeat with dedicated capacity before making a speed claim.
   goroutine per peer. [The client](main.go) requires HTTP/1.1 200,
   one length of three, body bytes 0, 1, 2 and no announced close.
   A silent close after the last reply can escape observation.
-* The [existing hosts and slot settings](../run.py) give C# and Blood
-  24 spare slots, Rattle eight workers and at least 512 slots. Blood
-  currently needs one worker per connection and caps workers at 190
-  on four CPUs. nginx uses sendfile. All connections use IPv4 loopback.
+* This capture gave C# and Blood 24 spare slots, Rattle eight workers
+  and at least 512 slots. Blood then needed one worker per connection
+  and capped workers at 190 on four CPUs. nginx uses sendfile.
+  All connections use IPv4 loopback.
 * Throughput includes waiting for the last client at each barrier.
   CPU sums process clocks for the server and its workers between the
   driver's go and done signals. This interval also covers preparing

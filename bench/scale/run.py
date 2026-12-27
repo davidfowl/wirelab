@@ -28,18 +28,53 @@ SENDERS = 4
 PATH = "/stored-body"
 # C# holds one slot per open connection. A few spare slots cover a connection that is still closing.
 SPARE = 24
-# What Blood could hold when it used a thread per connection. The recorded active
-# and idle series are from then.
-BLOOD_MOST = 190 - SPARE
+# Replay only. The original active and idle archives used one thread per connection.
+OLD_BLOOD_MOST = 190 - SPARE
 # One nginx process uses one CPU. The other servers use as many as they need.
 NGINX = {"nginx": 1, "nginx x4": 4}
+# The .NET stores once more, compiled ahead of time.
+AOT = {"C# AOT": "comparison/boundary/csharp", "Kestrel AOT": "comparison/boundary/kestrel"}
+
+
+def publish(engine, folder):
+    out = folder / Path(AOT[engine]).name
+    subprocess.run(["dotnet", "publish", AOT[engine], "-c", "Release", "-r", "linux-x64", "-p:PublishAot=true", "-o", out,
+                    "--artifacts-path", folder / "artifacts", "--disable-build-servers"], check=True, stdout=sys.stderr)
+    return str(out / ("Store" if engine == "C# AOT" else "Origin"))
+
+
+def pool(connections):
+    return dict(workers=8, connections=max(512, connections + SPARE))
+
+
+def listener(name, connections):
+    return dict(pool=pool(connections)) if name == "Blood" else {}
+
+
+def historical_limit(row):
+    """Only the archived thread-per-connection listener had this limit."""
+    old = row["server"] == "Blood" and row["clients"] > OLD_BLOOD_MOST and "pool" not in row
+    if old:
+        if row["status"] != "worker limit" or set(row) != {"server", "clients", "round", "status"}:
+            raise ValueError("expected historical worker limit")
+    elif "pool" in row and (row["server"] != "Blood" or row["pool"] != pool(row["clients"])):
+        raise ValueError("wrong worker pool")
+    elif row["status"] == "worker limit":
+        raise ValueError("unexpected worker limit")
+    return old
+
+
+def check_generation(rows):
+    if len({"pool" in row for row in rows if row["server"] == "Blood"}) > 1:
+        raise ValueError("mixed Blood listener generations")
 
 
 def command(engine, cmd, work, connections):
     if engine in ("Blood", "Rattle"):
         # Quiet connections need no worker (#270), so it keeps its default of 8.
-        return [*cmd, "8", str(max(512, connections + SPARE))]
-    if engine == "C#":
+        limits = pool(connections)
+        return [*cmd, str(limits["workers"]), str(limits["connections"])]
+    if engine in ("C#", "C# AOT"):
         return [*cmd, str(connections + SPARE)]
     if engine in NGINX:
         # Its defaults stop at 512 connections and copy files through user space.
@@ -69,7 +104,7 @@ def processes(pid):
 
 
 def measure(engine, cmd, load, size, connections, warmup, requests):
-    port = PORTS["nginx" if engine in NGINX else engine]
+    port = PORTS["nginx" if engine in NGINX else engine.removesuffix(" AOT")]
     with server(cmd, port) as proc:
         store(port, (bytes(range(256)) * (size // 256 + 1))[:size])
         pids = processes(proc.pid)
@@ -107,22 +142,28 @@ def main():
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--case", choices=CASES, action="append")
     parser.add_argument("--server", action="append", help="measure only these")
+    parser.add_argument("--warmup", type=int, help="GETs before the measured ones, instead of the case's own number")
+    parser.add_argument("--aot", action="store_true", help="also measure the .NET servers with Native AOT")
     args = parser.parse_args()
     writer = None
     with tempfile.TemporaryDirectory() as build:
         load = str(Path(build) / "load")
         subprocess.run(["go", "build", "-o", load, "bench/scale/main.go"], check=True)
+        native = {name: publish(name, Path(build)) for name in AOT if args.aot and name in (args.server or AOT)}
         for trial in range(1, args.trials + 1):
             for case in args.case or CASES:
                 size, connections, warmup, requests = CASES[case]
-                engines = [*NGINX, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle"]
+                warmup = args.warmup or warmup
+                engines = [*NGINX, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle", *native]
                 engines = [name for name in engines if name in (args.server or engines)]
                 random.Random(f"{trial} {case}").shuffle(engines)
                 for engine in engines:
                     # A new folder gives nginx an empty store and an unchanged config each time.
                     with tempfile.TemporaryDirectory() as folder:
                         work = Path(folder)
-                        cmd = command(engine, programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else engine], work, connections)
+                        found = [native[engine], str(PORTS[engine.removesuffix(" AOT")])] if engine in native else (
+                            programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else engine])
+                        cmd = command(engine, found, work, connections)
                         row = dict(case=case, trial=trial, server=engine, body_bytes=size, connections=connections,
                                    **measure(engine, cmd, load, size, connections, warmup, requests))
                     if writer is None:

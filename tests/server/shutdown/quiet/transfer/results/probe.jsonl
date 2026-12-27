@@ -1,0 +1,4 @@
+{"build": "stock", "finish": true, "decision": "retired", "elapsed_ms": 0.7, "sha256": "874610a8abd82c68aa3ba2976e63f64b4d847659b96fe41c6c94a9fa383087c1"}
+{"build": "stock", "finish": false, "decision": "retired", "elapsed_ms": 0.48, "sha256": "874610a8abd82c68aa3ba2976e63f64b4d847659b96fe41c6c94a9fa383087c1"}
+{"build": "changed", "finish": true, "decision": "waiting", "elapsed_ms": 148.05, "sha256": "c2ef6e67c8d9e52f317bd520d87ffd133b026d42486b16238d0aa4aa38901548"}
+{"build": "changed", "finish": false, "decision": "waiting", "elapsed_ms": 1555.99, "sha256": "c2ef6e67c8d9e52f317bd520d87ffd133b026d42486b16238d0aa4aa38901548"}

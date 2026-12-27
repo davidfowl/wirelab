@@ -11,7 +11,7 @@ import time
 from tests.interop import server
 from tests.library.consumers import EXAMPLES, HELLO, request, response
 
-# The default number of slots in each library.
+# Test at the C# default and at one place per worker in Blood and Rattle.
 SLOTS = {"csharp": 128, "blood": 8, "rattle": 8}
 # Blood and Rattle count connections apart from workers. Let the tests fill them
 # with as many as they have workers: no limit per address, then the limit for all.
@@ -190,7 +190,9 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
             if split:
                 row["prefix"].append(sent)
         try:
-            client.get(initial_get)
+            fields = client.get(initial_get)
+            if trace is not None and trace.get("measure_reuse"):
+                assert fields.get("Connection", "").lower() != "close", "close before waiter"
         except (AssertionError, OSError) as error:
             if trace is not None:
                 record_failure(index, 0, time.monotonic_ns(), error)
@@ -228,7 +230,14 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
                         client.peer.sendall(data)
                         row["sent"].append(time.monotonic_ns())
                         port_before = client.peer.getsockname()[1]
-                        client = announced(client, client.reply())
+                        fields = client.reply()
+                        # #341. A verified closing reply precedes EOF and the new
+                        # handshake. Keep the original loop timestamps as well.
+                        if trace.get("measure_reuse"):
+                            row.setdefault("verified", []).append(time.monotonic_ns())
+                            if fields.get("Connection", "").lower() == "close":
+                                row.setdefault("announced", []).append(number)
+                        client = announced(client, fields)
                         if client.peer.getsockname()[1] != port_before:
                             row.setdefault("reconnected", []).append([number, client.peer.getsockname()[1]])
                 except (AssertionError, OSError) as error:

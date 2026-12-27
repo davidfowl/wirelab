@@ -1,58 +1,58 @@
 //! HTTP/1.1 API with buffered and streaming requests and responses. Routing by endpoint is optional.
-mod capability;
-mod endpoints;
+pub(crate) mod capability;
+pub(crate) mod endpoints;
 pub use endpoints::{BorrowedRequest, EndpointBody, Endpoints};
 use endpoints::{Capture, Matched};
-mod connection;
-mod async_pool;
+pub(crate) mod connection;
+pub(crate) mod async_pool;
 pub use async_pool::{AsyncClientPool, ClientExchange, ClientReply};
-mod client_pool;
+pub(crate) mod client_pool;
 pub use client_pool::{ClientPool, ClientPoolError, ClientPoolOptions};
-mod duplex;
-mod request_body;
+pub(crate) mod duplex;
+pub(crate) mod request_body;
 pub use request_body::RequestBody;
-mod source;
+pub(crate) mod source;
 pub use source::ClientUpload;
-mod client_handoff;
+pub(crate) mod client_handoff;
 pub use client_handoff::{ClientHandoff, HandoffWriter};
 pub use connection::{ClientConnection, ClientDownload, ClientOptions, ClientRequest, ClientTransport};
 pub use phase::TimedRead;
-mod codings;
-mod date;
-mod expectations;
-mod extension_table;
-mod extensions;
-mod guard;
-mod invitation_table;
-mod literal_table;
-mod message;
+pub(crate) mod codings;
+pub(crate) mod date;
+pub(crate) mod expectations;
+pub(crate) mod extension_table;
+pub(crate) mod extensions;
+pub(crate) mod guard;
+pub(crate) mod invitation_table;
+pub(crate) mod literal_table;
+pub(crate) mod message;
 pub use message::HeaderSelection;
-mod outcomes;
+pub(crate) mod outcomes;
 pub use outcomes::{ExchangeObserver, ExchangeOutcome, ServerMetrics};
-mod phase;
-mod room;
-mod shutdown;
-mod server_handoff;
+pub(crate) mod phase;
+pub(crate) mod room;
+pub(crate) mod shutdown;
+pub(crate) mod server_handoff;
 pub use server_handoff::{ServerHandoff, ServerTransport};
 pub use shutdown::{GracefulServer, ShutdownHandle, ShutdownResult};
 use phase::{Phase, MAX_REQUESTS};
 use request_body::Cursor;
 use room::{Intake, Room, Rules};
-mod policy;
-mod target;
+pub(crate) mod policy;
+pub(crate) mod target;
 #[cfg(feature = "contracts")]
-use upgrade as upgrade_table;
+pub(crate) use upgrade as upgrade_table;
 #[cfg(not(feature = "contracts"))]
-mod upgrade_table;
-mod version_table;
+pub(crate) mod upgrade_table;
+pub(crate) mod version_table;
 #[cfg(feature = "contracts")]
-use chain as coding_table;
+pub(crate) use chain as coding_table;
 #[cfg(not(feature = "contracts"))]
-mod coding_table;
+pub(crate) mod coding_table;
 #[cfg(feature = "contracts")]
-use lines as line_table;
+pub(crate) use lines as line_table;
 #[cfg(not(feature = "contracts"))]
-mod line_table;
+pub(crate) mod line_table;
 
 use std::io::{self, BufReader, IoSlice, Write};
 use std::net::{TcpListener, TcpStream};
@@ -61,7 +61,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(not(feature = "contracts"))]
-mod outbound {
+pub(crate) mod outbound {
     pub fn target_form(proxy: bool, star: bool, options: bool) -> u8 {
         if star && !options { 0 } else if !proxy { 1 } else if star { 3 } else { 2 }
     }
@@ -154,7 +154,7 @@ mod outbound {
 }
 
 #[cfg(not(feature = "contracts"))]
-mod declaration {
+pub(crate) mod declaration {
     pub fn append(dst: &mut Vec<u8>, name: &[u8]) {
         if !dst.is_empty() { dst.extend_from_slice(b", "); }
         dst.extend_from_slice(name);
@@ -241,6 +241,16 @@ enum Content {
     Stream(Option<usize>, Producer),
     Duplex(DuplexProducer),
     StaticText(&'static str),
+    Shared(Arc<Vec<u8>>),
+}
+
+// The socket timeouts in nanoseconds, so that setting the same one again is
+// skipped. Zero means unknown. An exchange takes them and gives them back only
+// after a whole reply, so any other end forgets them.
+#[derive(Default)]
+struct Timers {
+    read: u64,
+    write: u64,
 }
 
 // spec/DUPLEX-RESPONSE.md. The producer borrows the rest of the upload and
@@ -253,7 +263,7 @@ type AfterHints = Box<dyn FnOnce() -> Response + Send>;
 
 // RFC 9112 §§8, 9.5. Partial writes and Interrupted retries spend the
 // same budget. Even a late success on the final byte must preclude reuse.
-struct Output<'a> {
+pub(crate) struct Output<'a> {
     socket: &'a mut dyn ServerTransport,
     budget: phase::Budget,
 }
@@ -286,6 +296,86 @@ impl<'a> Output<'a> {
         }
         Ok(())
     }
+}
+
+/// A whole reply and how much of it the client has been sent. It owns its
+/// bytes, so any worker can go on.
+struct Reply {
+    response: Response,
+    envelope: Envelope,
+    sent: usize,
+    close: bool,
+}
+
+impl Reply {
+    fn parts(&self) -> [&[u8]; 3] {
+        if self.envelope.send_body { [&self.envelope.head, self.response.payload(), &self.envelope.end] }
+        else { [&self.envelope.head, &[], &[]] }
+    }
+
+    fn size(&self) -> usize { self.parts().iter().map(|part| part.len()).sum() }
+}
+
+impl Output<'_> {
+    // Returns false if the client is slow and the connection should wait
+    // without this worker. A client that keeps reading keeps it.
+    // `armed` is the write timeout the transport has now, or 0.
+    fn deliver(&mut self, reply: &mut Reply, slot: &room::Slot<'_>, resumed: bool, armed: &mut u64) -> io::Result<bool> {
+        let total = reply.size();
+        let mut patience = if resumed { 0 } else { phase::PROMPT_NANOS };
+        while reply.sent < total {
+            let left = self.budget.wait()?;
+            let brief = patience == 0 || slot.alone();
+            let wait = left.min(Duration::from_nanos(if brief { 1_000_000 } else { patience }));
+            let nanos = wait.as_nanos() as u64;
+            if *armed != nanos {
+                *armed = 0;
+                self.socket.write_timeout(wait)?;
+                *armed = nanos;
+            }
+            let count = {
+                let [first, body, end] = reply.parts();
+                let mut parts = [IoSlice::new(first), IoSlice::new(body), IoSlice::new(end)];
+                let mut pending = &mut parts[..];
+                IoSlice::advance_slices(&mut pending, reply.sent);
+                match pending {
+                    [one] => self.socket.write(one),
+                    more => self.socket.write_vectored(more),
+                }
+            };
+            let count = match count {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(count) => count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                // The short timeout, unless the budget is gone too.
+                Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => 0,
+                Err(error) => return Err(error),
+            };
+            // Even a late success must preclude reuse.
+            let now = self.budget.wait()?;
+            reply.sent += count;
+            patience = patience.saturating_sub(left.saturating_sub(now).as_nanos() as u64);
+            if reply.sent < total && count < phase::BODY_RATE_BYTES as usize && (patience == 0 || slot.alone()) {
+                if slot.holds(total) {
+                    slot.part(&self.budget);
+                    return Ok(false);
+                }
+                patience = phase::PROMPT_NANOS;
+            }
+        }
+        self.flush()?;
+        Ok(true)
+    }
+}
+
+// Leave an admitted request to whichever worker its client wakes.
+fn leave(slot: &room::Slot<'_>, index: usize, head: Vec<u8>, stage: room::Stage,
+         permits: endpoints::Permits<'_>, reservation: Reservation<'_>) {
+    slot.parted(index);
+    let unsent = if let room::Stage::Reply(reply) = &stage { reply.size() } else { 0 };
+    slot.keep_upload(room::Upload { head, stage, unsent });
+    endpoints::keep(permits);
+    reservation.keep();
 }
 
 impl Write for Output<'_> {
@@ -550,8 +640,22 @@ impl Response {
         response
     }
 
+    /// Send stored content without copying it. The server keeps a reference
+    /// until the client has the reply, so replacing the stored value does not
+    /// change a reply on its way. Leave the public body vector empty. With
+    /// content in both places the client gets a 500.
+    ///
+    /// A slow client's reply counts in full toward the memory that
+    /// `max_buffered_body_bytes` allows for unsent replies.
+    pub fn shared(status: usize, content: Arc<Vec<u8>>) -> Self {
+        let mut response = Self::new(status, Vec::new());
+        response.stream = Some(Content::Shared(content));
+        response
+    }
+
     fn payload(&self) -> &[u8] {
         match &self.stream {
+            Some(Content::Shared(content)) => content,
             Some(Content::StaticText(text)) => text.as_bytes(),
             _ => &self.body,
         }
@@ -904,9 +1008,9 @@ impl Server {
     }
 
     // The calling thread is the keeper of the room (room.rs).
-    fn listen(&self, serve: &(impl Fn(Visit<'_>) -> (Option<()>, Option<TcpStream>) + Sync)) -> io::Result<()> {
+    fn listen(&self, serve: &(impl Fn(Visit<'_>) -> (Option<()>, Option<room::Link>) + Sync)) -> io::Result<()> {
         self.listener.set_nonblocking(true)?;
-        let room = Room::new(self.rules())?;
+        let room = Room::new(self.rules(), false)?;
         let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
             &|| Some(self.listener.accept()),
             &|mut guest| {
@@ -926,22 +1030,23 @@ impl Server {
         let options = &self.protocol.options;
         Rules {
             connections: options.max_connections, header_timeout: options.header_timeout, body_timeout: options.body_timeout,
+            write_timeout: options.write_timeout, unsent: options.max_buffered_body_bytes,
             drain_timeout: options.drain_timeout, retry_delay: options.accept_retry_delay,
         }
     }
 
     pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
-        self.drive(Visit { socket, slot: None }, true, |request, _| handler(request), None).0
+        self.drive(Visit { socket: room::Link::Bare(socket), slot: None }, true, |request, _| handler(request), None).0
     }
 
     pub fn serve_connection_streaming(&self, socket: TcpStream,
         handler: impl FnMut(Request, &mut RequestBody<'_>) -> Response) -> Option<()> {
-        self.drive(Visit { socket, slot: None }, false, handler, None).0
+        self.drive(Visit { socket: room::Link::Bare(socket), slot: None }, false, handler, None).0
     }
 
     fn drive(&self, visit: Visit<'_>, buffer: bool,
              mut handler: impl FnMut(Request, &mut RequestBody<'_>) -> Response,
-             worker: Option<&shutdown::Worker<'_>>) -> (Option<()>, Option<TcpStream>) {
+             worker: Option<&shutdown::Worker<'_>>) -> (Option<()>, Option<room::Link>) {
         self.drive_with(visit, buffer, Capture::Full, |request, body, _, _| Some(handler(request, body)), worker)
     }
 
@@ -949,18 +1054,18 @@ impl Server {
     // request without this worker.
     fn drive_with(&self, visit: Visit<'_>, buffer: bool, capture: Capture<'_>,
              mut handler: impl FnMut(Request, &mut RequestBody<'_>, Matched<'_>, &message::Slot) -> Option<Response>,
-             worker: Option<&shutdown::Worker<'_>>) -> (Option<()>, Option<TcpStream>) {
+             worker: Option<&shutdown::Worker<'_>>) -> (Option<()>, Option<room::Link>) {
         let Visit { socket, slot } = visit;
         // The header and body can be separate small writes. Avoid waiting for
         // a delayed ACK before completing a response on a reused connection.
         if slot.is_none_or(|slot| slot.used() == 0) && socket.set_nodelay(true).is_err() { return (None, None); }
-        let mut reader = BufReader::new(socket);
+        let mut reader = socket.reader();
         let idle: Option<room::Idle<'_, TcpStream>> = match slot {
             Some(slot) => Some((slot, &room::readable)),
             None => None,
         };
         let outcome = self.protocol.session(&mut reader, buffer, capture, &mut handler, worker, idle);
-        if slot.is_some_and(|slot| slot.parting()) { return (outcome, Some(reader.into_inner())); }
+        if slot.is_some_and(|slot| slot.parting()) { return (outcome, Some(room::Link::new(reader))); }
         // Both normal completion and early error replies own the same teardown.
         phase::finish_output(reader.get_mut(), self.protocol.options.drain_timeout);
         (outcome, None)
@@ -969,11 +1074,26 @@ impl Server {
 
 // A connection as one worker sees it. Callers' own sockets have no slot.
 struct Visit<'a> {
-    socket: TcpStream,
+    socket: room::Link,
     slot: Option<&'a room::Slot<'a>>,
 }
 
+pub(crate) enum Dispatch<P> {
+    Read(P),
+    Answered,
+    Finished,
+}
+
 impl ServerProtocol {
+    // A blocking host can choose an application from the head, before a
+    // client waiting for 100 Continue sends its first body byte (#323).
+    pub(crate) fn serve_planned<T: ServerTransport, P>(&self, reader: &mut BufReader<T>,
+        prepare: impl FnMut(&mut BufReader<T>, &message::Head, bool) -> Option<Dispatch<P>>,
+        mut handle: impl FnMut(P, Request) -> Option<Response>) -> Option<()> {
+        self.session_with(reader, true, Capture::Full, prepare,
+            &mut |plan, request, _, _, _| handle(plan, request), None, None)
+    }
+
     pub fn new(options: ServerOptions) -> io::Result<Self> {
         options.validate()?;
         let private_available = AtomicUsize::new(options.max_buffered_body_bytes);
@@ -1064,17 +1184,32 @@ impl ServerProtocol {
                capture: Capture<'_>,
                handler: &mut impl FnMut(Request, &mut RequestBody<'_, T>, Matched<'_>, &message::Slot) -> Option<Response>,
                worker: Option<&shutdown::Worker<'_>>, idle: Option<room::Idle<'_, T>>) -> Option<()> {
+        self.session_with(reader, buffer, capture, |_, _, _| Some(Dispatch::Read(())),
+            &mut |(), request, body, matched, field| handler(request, body, matched, field), worker, idle)
+    }
+
+    // The host may answer from the validated head before granting Continue.
+    // Read carries its decision into the ordinary buffered or streaming handler.
+    // Only a host that owns the connection may finish an exchange itself.
+    fn session_with<T: ServerTransport, P>(&self, reader: &mut BufReader<T>, buffer: bool,
+               capture: Capture<'_>,
+               mut prepare: impl FnMut(&mut BufReader<T>, &message::Head, bool) -> Option<Dispatch<P>>,
+               handler: &mut impl FnMut(P, Request, &mut RequestBody<'_, T>, Matched<'_>, &message::Slot) -> Option<Response>,
+               worker: Option<&shutdown::Worker<'_>>, idle: Option<room::Idle<'_, T>>) -> Option<()> {
         let supported = self.options.upgrade_protocol.as_deref().and_then(|s| message::protocol(s.as_bytes()));
         let mut line = Vec::new();
         let served = idle.map_or(0, |(slot, _)| slot.used());
         // The first request here can be one whose body another worker began.
         // It was admitted then, so a stop no longer turns it away.
         let mut upload = idle.and_then(|(slot, _)| slot.upload());
+        let mut timers = Timers::default();
         for index in served..self.options.max_requests {
+            let mut armed = std::mem::take(&mut timers);
             let mut upload = upload.take().map(|it| *it);
             if let (Some(slot), None) = (worker, &upload) { slot.phase(false)?; }
             let again = upload.as_mut().map(|it| std::mem::take(&mut it.head));
             let mut head = Intake::head(Phase::new(reader, self.options.header_timeout), idle, again);
+            head.phase.armed = armed.read;
             // A failed idle read ends this request attempt. In particular,
             // bytes buffered by a late refill must never reach the parser.
             let mut first = match head.begin(upload.is_some()) {
@@ -1139,6 +1274,7 @@ impl ServerProtocol {
                 }
                 return self.reject(reader.get_mut(), refusal);
             };
+            armed.read = head.phase.armed;
             let whole = head.finish();
             match capability::request_error(h.mode, h.unsupported) {
                 0 => {}
@@ -1164,6 +1300,12 @@ impl ServerProtocol {
             if h.misdirected {
                 return self.reject(reader.get_mut(), "421 Misdirected Request");
             }
+            let plan = match prepare(reader, &h, close)? {
+                Dispatch::Read(plan) => plan,
+                Dispatch::Finished => return Some(()),
+                Dispatch::Answered if close => break,
+                Dispatch::Answered => continue,
+            };
             // An unmatched upload has no consumer. Do not grant Continue or
             // keep a connection with an unread message body.
             if matched.not_found() && (h.mode == policy::Mode::Chunks || h.size > 0) {
@@ -1201,12 +1343,33 @@ impl ServerProtocol {
             if worker.is_some_and(|slot| slot.cancelled()) { return None; }
             let head_only = h.method == "HEAD";
             let nominated = h.nominates(b"te");
-            let payload = Phase::new(reader, self.options.body_timeout);
-            let mut trailers = Vec::new();
-            let (mut body, cursor, partial) = match upload {
-                Some(it) => (it.body, it.state.cursor, Some(it.state.partial)),
+            let (mut body, cursor, partial) = match upload.map(|it| it.stage) {
+                Some(room::Stage::Body(body, state)) => (body, state.cursor, Some(state.partial)),
+                Some(room::Stage::Reply(mut reply)) => {
+                    let Some((slot, _)) = idle else { return None; };
+                    let mut output = Output::new(reader.get_mut(), self.options.write_timeout);
+                    slot.resume(&mut output.budget);
+                    match output.deliver(&mut reply, slot, true, &mut 0) {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            exchange.observer = None;
+                            leave(slot, index, whole, room::Stage::Reply(reply), permits, reservation);
+                            return None;
+                        }
+                        Err(_) => {
+                            exchange.outcome = output.failure();
+                            return None;
+                        }
+                    }
+                    exchange.outcome = ExchangeOutcome::Completed;
+                    if reply.close { break; }
+                    slot.recycle(whole);
+                    continue;
+                }
                 None => (Vec::new(), Cursor::new(&h, limit), None),
             };
+            let payload = Phase::new(reader, self.options.body_timeout);
+            let mut trailers = Vec::new();
             let mut input = RequestBody::new(payload, cursor);
             if buffer && !input.is_complete() {
                 let (payload, mut cursor) = input.parts();
@@ -1218,10 +1381,8 @@ impl ServerProtocol {
                     if let Some((slot, _)) = idle.filter(|(slot, _)| slot.parted(index)) {
                         // The rest is slow. Everything this request holds goes
                         // with it, and the exchange ends once, elsewhere.
-                        slot.keep_upload(room::Upload { head: whole, body, state: cursor.pause(source.partial()) });
-                        endpoints::keep(permits);
-                        reservation.keep();
                         exchange.observer = None;
+                        leave(slot, index, whole, room::Stage::Body(body, cursor.pause(source.partial())), permits, reservation);
                         return None;
                     }
                     if let Some(failure) = source.phase.read_failure(ExchangeOutcome::BodyTimeout) {
@@ -1238,7 +1399,7 @@ impl ServerProtocol {
             // RFC 9112 §9.3.2. Dispatch is sequential even when a successor
             // is already buffered (spec/PIPELINING.md).
             exchange.outcome = ExchangeOutcome::ApplicationFailed;
-            let response = handler(Request {
+            let response = handler(plan, Request {
                 method: h.method, target: h.target, authority: h.authority,
                 headers: h.fields, body, trailers,
                 upgrade_protocol: if eligible && !tunnel { self.options.upgrade_protocol.clone() } else { None },
@@ -1356,7 +1517,29 @@ impl ServerProtocol {
                                                     self.options.upgrade_protocol.as_deref()) else {
                 return self.output(reader.get_mut(), hinted).refuse("500 Internal Server Error");
             };
-            let output = self.output(reader.get_mut(), hinted);
+            // Reading content, a 100 and a 103 all set timeouts of their own.
+            if hinted.is_some() || h.mode == policy::Mode::Chunks || h.size > 0 { armed = Timers::default(); }
+            let mut output = self.output(reader.get_mut(), hinted);
+            // A producer writes as it goes and keeps its worker.
+            if let (Some((slot, _)), false) = (idle, matches!(response.stream, Some(Content::Stream(..)))) {
+                let mut reply = Reply { response, envelope, sent: 0, close };
+                match output.deliver(&mut reply, slot, false, &mut armed.write) {
+                    Ok(true) => timers = armed,
+                    Ok(false) => {
+                        exchange.observer = None;
+                        leave(slot, index, whole, room::Stage::Reply(reply), permits, reservation);
+                        return None;
+                    }
+                    Err(_) => {
+                        exchange.outcome = output.failure();
+                        return None;
+                    }
+                }
+                exchange.outcome = ExchangeOutcome::Completed;
+                if close { break; }
+                slot.recycle(whole);
+                continue;
+            }
             if let Err(failure) = response.send(output, envelope) {
                 exchange.outcome = failure;
                 return None;

@@ -24,8 +24,8 @@ clears its field. The input return on the failure path happened before
 suspension. All returns must request clearing. The regression requires
 the original shortfall and the corrected counts. A separate
 [loopback audit](../audit.py) checks the clear-request mutation,
-retirement and reuse. The shipping server keeps its input array until
-disposal and has no replacement rent on an idle wait.
+retirement and reuse. The [current reader](../../../../../src/csharp/Wire.cs) releases all three
+buffers before awaiting a suspended idle read and rents on demand.
 
 [Lean](Dispose.lean) checks any subset of the three leases and any
 number of further disposals. It assumes exclusive ownership, no pending

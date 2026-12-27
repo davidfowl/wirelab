@@ -1,0 +1,5 @@
+window 6a3666a2a47fcd25eda0336562fbbd9b7652ea70042333bbc0fdc8a95e37afbb
+half 160 unfinished heads, a new client served 29 ms after the first
+splits 130 splits
+trickle 32 clients, a prompt one waited at most 73 ms
+deadline ended within 11.0 s

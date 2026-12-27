@@ -1,0 +1,25 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -136,6 +136,22 @@
+                 self.step(source, usize::MAX, |part| body.extend_from_slice(part))
+             };
+             let Ok(count) = taken else { return false; };
++            // #257. Only actual fixed content can pay for the first
++            // large reservation. A failed read or park cannot trigger it.
++            if let Some(total) = self.length {
++                const STAGE: usize = 256 * 1024;
++                let len = body.len();
++                if total >= STAGE && total <= 4 << 20 && len >= STAGE / 16 {
++                    let capacity = body.capacity();
++                    if capacity < STAGE {
++                        body.reserve_exact(STAGE - len);
++                    } else if capacity < total && capacity > total / 2
++                        && capacity - len < 8 * DIRECT_BYTES {
++                        // The next window can cross the final doubling.
++                        body.reserve_exact(total - len);
++                    }
++                }
++            }
+             window = (count * 2).clamp(DIRECT_BYTES, 8 * DIRECT_BYTES);
+         }
+         true

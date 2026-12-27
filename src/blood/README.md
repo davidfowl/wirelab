@@ -33,6 +33,10 @@ Add optional response metadata to `Response.trailers` in order. The writer valid
 
 Buffered handlers build the full body in `Response.body`. The [writer](application.blood) appends the body and any negotiated trailers to the encoded head when they fit in the spare capacity. Otherwise it passes the head and the handler's body to `Net.send_vectored2`. A chunked head includes the first chunk size. The writer sends the staged final chunk and trailers only after all body bytes have been accepted. This keeps the reusable connection buffer from growing with the content.
 
+## Sending stored content
+
+A handler that keeps content for many clients can return it from `handle_shared` as a `std.sync.Shared<std.bytes.Bytes>`, with the status and headers in `res`. The server sends it without a copy and releases its reference afterwards. Return `.None` for any other reply. Content in both places gets a closing 500. If the client reads too slowly, the server takes one copy, and a later change in the handler's store cannot reach that reply. The [stateful example](../../comparison/boundary/blood/main.blood) does this for GET. [Tests](../../tests/library/shared_replies.py).
+
 One `write_timeout_ms` deadline covers short writes, the final chunk and the host flush for a response. A host callback must cooperate with cancellation. If the last write or flush returns at or after the deadline, the server closes without dispatching a buffered successor. Bytes already sent can still reach the peer. Run `tests/library/blood/checks --response-writes` after building the [test application](../../tests/library/blood/response_writes.blood) to exercise short writes across chunk boundaries, interrupted output and both deadline checks with a virtual clock.
 
 ## Address limits
@@ -224,7 +228,7 @@ Allow 512 KiB per worker, plus the body budget. [How we measured it](../../spec/
 
 ### How many workers can I ask for?
 
-A connection needs a worker only while a request body is read or a reply is written. A slow head waits without one. Each worker holds a runtime thread for as long as the listener runs. The runtime allows `max(256, 16 × CPUs)`, cut to a quarter of the process limit or of the container's `pids.max`, or to half of what the container has left if that is lower. It keeps two for itself. The listener uses at most three quarters of what remains and leaves the rest to your program. One of those threads watches over the workers. That leaves 189 workers on a four-CPU machine with no lower limit.
+A connection needs a worker only while a request is parsed and handled and while the client keeps taking the reply. [Slow requests](../../spec/CONNECTIONS.md#what-if-the-request-itself-is-slow) and [slow readers](../../spec/CONNECTIONS.md#what-if-the-client-reads-slowly) wait without one. A streaming handler keeps its worker. Each worker holds a runtime thread for as long as the listener runs. The runtime allows `max(256, 16 × CPUs)`, cut to a quarter of the process limit or of the container's `pids.max`, or to half of what the container has left if that is lower. It keeps two for itself. The listener uses at most three quarters of what remains and leaves the rest to your program. One of those threads watches over the workers. That leaves 189 workers on a four-CPU machine with no lower limit.
 
 Asking for more fails with `EINVAL` on `workers` before the port is bound. Without the check, the extra workers never started and their clients connected and waited. Ordinary listeners always accept one worker. With `allow_duplex`, count two carriers per worker to leave room for a blocked writer alongside every reader. That gives 94 workers in the same example. The check applies to each listener separately. Account for other listeners and tasks sharing the pool.
 
@@ -310,8 +314,8 @@ The outcomes match [the C# list](../csharp/Http11/README.md#counting-how-exchang
 
 [main.blood](main.blood) starts the listener on `127.0.0.1:18095` or dispatches a client command. Build with `blood build -o wire` in this directory and run `./wire serve`.
 
-- [fixture.blood](fixture.blood) runs the standalone origin. Follow `session` into the [shared reader](server.blood) for `fields` and `body_in`.
-- [request.blood](request.blood) parses request lines, fields and chunk sizes. [reply.blood](reply.blood) serializes responses.
+- [fixture.blood](fixture.blood) runs the standalone origin. Follow `session` into [serve_exchanges](application.blood). Its `FixtureHead` layer selects special wire responses or hands an ordinary echo or health request to the shared application path.
+- [request.blood](request.blood) parses request lines, fields and chunk sizes. [reply.blood](reply.blood) writes special fixture responses and supplies health metadata.
 - [request_once.blood](request_once.blood) sends a single request. [exchange.blood](exchange.blood) manages multiple outstanding requests. [head.blood](head.blood) reads response heads.
 - [transport.blood](transport.blood) handles socket readiness and deadlines. [handoff.blood](handoff.blood) transfers ownership after CONNECT or Upgrade.
 

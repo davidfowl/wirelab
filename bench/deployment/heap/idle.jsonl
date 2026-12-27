@@ -1,0 +1,16 @@
+{"round": 1, "server": "shared", "ready_kib": 32735, "cold_kib": 46655, "warm_kib": 58991, "checked": 2000}
+{"round": 1, "server": "blood", "ready_kib": 1824, "cold_kib": 1824, "warm_kib": 1988, "checked": 2000}
+{"round": 1, "server": "rattle", "ready_kib": 1072, "cold_kib": 1584, "warm_kib": 1852, "checked": 2000}
+{"round": 1, "server": "nginx", "ready_kib": 8409, "cold_kib": 8975, "warm_kib": 9008, "checked": 2000}
+{"round": 2, "server": "blood", "ready_kib": 1832, "cold_kib": 1832, "warm_kib": 2024, "checked": 2000}
+{"round": 2, "server": "nginx", "ready_kib": 8388, "cold_kib": 8955, "warm_kib": 8987, "checked": 2000}
+{"round": 2, "server": "shared", "ready_kib": 32863, "cold_kib": 46875, "warm_kib": 58777, "checked": 2000}
+{"round": 2, "server": "rattle", "ready_kib": 1072, "cold_kib": 1564, "warm_kib": 1836, "checked": 2000}
+{"round": 3, "server": "nginx", "ready_kib": 8389, "cold_kib": 8954, "warm_kib": 8988, "checked": 2000}
+{"round": 3, "server": "rattle", "ready_kib": 1072, "cold_kib": 1564, "warm_kib": 1832, "checked": 2000}
+{"round": 3, "server": "blood", "ready_kib": 1828, "cold_kib": 1828, "warm_kib": 1872, "checked": 2000}
+{"round": 3, "server": "shared", "ready_kib": 32659, "cold_kib": 47003, "warm_kib": 59299, "checked": 2000}
+{"round": 4, "server": "rattle", "ready_kib": 1064, "cold_kib": 1572, "warm_kib": 1852, "checked": 2000}
+{"round": 4, "server": "shared", "ready_kib": 14474, "cold_kib": 38828, "warm_kib": 51389, "checked": 2000}
+{"round": 4, "server": "nginx", "ready_kib": 8396, "cold_kib": 8963, "warm_kib": 8996, "checked": 2000}
+{"round": 4, "server": "blood", "ready_kib": 1830, "cold_kib": 1830, "warm_kib": 1970, "checked": 2000}

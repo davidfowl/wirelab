@@ -16,7 +16,7 @@ const PROBE: Duration = Duration::from_millis(100);
 const LONG: Duration = Duration::from_secs(10);
 
 fn room() -> (Room, std::net::TcpListener) {
-    let rules = Rules { connections: 1, header_timeout: LONG, body_timeout: LONG, drain_timeout: PROBE, retry_delay: PROBE };
+    let rules = Rules { connections: 1, header_timeout: LONG, body_timeout: LONG, write_timeout: LONG, unsent: 0, drain_timeout: PROBE, retry_delay: PROBE };
     (Room::new(rules).unwrap(), std::net::TcpListener::bind("127.0.0.1:0").unwrap())
 }
 

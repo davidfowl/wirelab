@@ -276,16 +276,37 @@ A [TLA+ model](../tla/Room.tla) runs these steps in every order for three connec
 2. It serves the requests it finds, as an nginx worker does. Waking another thread costs more than a small request.
 3. A handler may block. After a millisecond a watchdog passes the watch to a free worker, as Go does for a thread that is stuck in a call. If no worker is free, the watchdog keeps the watch itself.
 4. When requests take over 50 µs on average, the worker passes the watch on before it serves, and shares the work.
+5. After a reply of 32 KiB or more a worker stays with that client for up to 5 ms, if at least two others are free. It takes the connection out of the shared poll set and waits on one of its own. The worker with the watch puts it back later. Large replies then go out several at once instead of in turn. After small replies this costs more than it saves, so there the worker leaves at once.
 
 | Rule | What would break it |
 |---|---|
 | No request is lost | The kernel reports new bytes once. A report for a connection that is with a worker must be kept until the worker returns it. |
 | A worker empties the queue before it watches | Every other worker may be blocked. A request in the queue would then wait until some other client sends. |
 | A stop and a deadline need no free worker | Leaving the watch for the next free worker when all of them are blocked. |
+| A connection that a worker kept is watched again | Putting it back without asking what has come meanwhile. |
 
-We found the second one with a [TLA+ model](../tla/Watch.tla) before any test did, and then wrote the test. The model has two connections and two workers, any handler may block for good, and it has no clock. Run `python tla/check-watch.py`. It rejects four altered versions. The [socket tests](../tests/library/quiet_connections.py) are the same as for Rattle, plus one for that rule, and Blood has five altered builds.
+We found the second one with a [TLA+ model](../tla/Watch.tla) before any test did, and then wrote the test. The model has two connections and two workers, any handler may block for good, and it has no clock. Run `python tla/check-watch.py`. It rejects six altered versions. The [socket tests](../tests/library/quiet_connections.py) are the same as for Rattle, plus one for that rule, and Blood has five altered builds. [Another test](../tests/library/large_replies.py) covers clients that take large replies, and three altered builds fail it.
 
-We first gave the watch to a thread of its own. Each request then crossed between threads twice. With 100 open connections that cost 22 µs of CPU per request, where a thread per connection had cost 17. The design above costs [about 7](../bench/scale/README.md).
+**In C#** the slots never held a thread while they waited. Their cost was the way back: .NET reads a socket event on one thread and continues the request on another. Since [#295](https://github.com/davidfowl/wirelab/issues/295) the listener has [its own watch](../src/csharp/SocketWatch.cs) on Linux, with the same idea as in Blood.
+
+1. One thread waits on an epoll set for every connection in the process. It reads, calls the handler and writes the reply itself.
+2. A second thread sleeps until a batch begins and looks again a millisecond later. If the first is still on the same batch, it takes the watch and gives the rest of the batch to the thread pool.
+3. If the first thread was asleep, a handler blocked. The pool then serves everything for 10 ms, and for up to a second if that keeps happening. A thread that was only late, because it computes or lost its processor, changes nothing.
+4. A batch goes to the pool after 200 µs, and from its second request on when requests cost more than 50 µs. Handing one over costs about 30.
+5. At most one thread per processor is left behind in blocked handlers. After that the watch serves nothing itself until one returns.
+
+| Rule | What would break it |
+|---|---|
+| No request is lost | The kernel reports new bytes once. A report for a connection that is still being served is kept, and looked at before the connection waits. |
+| A blocked handler holds up nobody | Requests found together with it would stay in its batch. The second thread takes them. |
+| A cancelled wait ends | A stop or a deadline ends a wait that no byte will ever end. If bytes came first, they win. |
+| A client that has ended its side is noticed | Its end can be reported with its last bytes. Later reads then always ask the kernel. |
+
+Run `dotnet Checks.dll watch` and `watch portable`, [the checks](../tests/library/csharp/WatchChecks.cs) for both ways to wait. [Eleven altered builds](../evidence/check-csharp-watch.py) each fail one of them. A [TLA+ model](../tla/SocketWatch.tla) covers three connections, any of whose handlers may block for good. `python tla/check-socket-watch.py` also rejects four altered versions. It has no clock and no cancellation.
+
+**What it costs.** A handler that blocks delays the others by up to two milliseconds before the second thread steps in. An application whose handlers always block pays that about once a second, and is served by the thread pool the rest of the time, as before.
+
+**In Blood** we first gave the watch to a thread of its own. Each request then crossed between threads twice. With 100 open connections that cost 22 µs of CPU per request, where a thread per connection had cost 17. The design above costs [about 7](../bench/scale/README.md).
 
 ### What if the request itself is slow?
 
@@ -298,18 +319,30 @@ A client can send half a request head and stop. Eight of those used to occupy al
 - **A full listener does not close it to make room.** It has begun a request, so only the deadline ends it.
 - **If every place holds an unfinished request, new clients stay in the kernel's queue.** Nobody can make room for them yet, and after a stop another process can still serve them. The [handover check](../evidence/check-listener-activation.py) lost such a client before this rule.
 
-**In Blood** the watch keeps the bytes with the connection. A worker first looks for the empty line that ends a head. If it is missing, it parses a copy, and only when a line has ended or a byte is wrong. A head that arrives in one piece is never copied. A request that ends while it waits is still [reported to the application](../src/blood/README.md).
+**In Blood** the watch keeps the bytes with the connection. A worker first looks for the empty line that ends a head. If it is missing, it parses a copy, and only when a line has ended or a byte is wrong. A head that arrives in one piece is parsed once. A request that ends while it waits is still [reported to the application](../src/blood/README.md).
 
-In Rattle a slow **body** works the same way when the server collects it for the handler. The connection keeps its head, the content so far and any unfinished chunk line. The next worker reads the head again, skips what was already decided and goes on.
+A slow **body** works the same way when the server collects it for the handler. The connection keeps its head, the content so far and any unfinished chunk line. The next worker reads the head again, skips what was already decided and goes on.
 
-- **What it reserved stays reserved.** That is its share of the [body budget](../src/rattle/README.md) and its place under an endpoint's limit. A chunked upload reserves the largest body allowed, so eight of those use up the default 128 MiB. The ninth gets a 503. Other requests go on.
+- **What it reserved stays reserved.** That is its share of the [body budget](#how-much-body-data-may-a-listener-admit) and its place under an endpoint's limit. A chunked upload reserves the largest body allowed, so eight of those use up the default 128 MiB. The ninth gets a 503. Other requests go on.
 - **`100 Continue` is sent once.**
-- **A fast upload stays with its worker.** Each 64 KiB of content earns another wait of 100 ms, or 1 ms when no other worker is free. A trickle earns nothing.
+- **A fast upload stays with its worker.** Each 64 KiB of content earns another wait of up to 100 ms, or 1 ms when no other worker is free. A trickle earns nothing.
 - **A stop leaves it the grace period.** It was admitted before the stop. When the grace period ends, a worker cancels it and returns what it reserved.
 
-Tests for [heads](../tests/library/slow_heads.py) and [bodies](../tests/library/slow_bodies.py) hold 160 unfinished requests on 8 workers and check that a new client is served. They cut requests at every position, send them byte by byte, repeat faults after a pause and check that capacity comes back. [Altered builds](../evidence/check-slow-requests.py) break fourteen of these rules, and each fails a test. The tests for heads and five altered builds also cover Blood. A [unit test](../src/rattle/src/room.rs) covers both ends of a stop.
+Tests for [heads](../tests/library/slow_heads.py) and [bodies](../tests/library/slow_bodies.py) hold 160 unfinished requests on 8 workers and check that a new client is served. They cut requests at every position, send them byte by byte, repeat faults after a pause and check that capacity comes back. [Altered builds](../evidence/check-slow-requests.py) break fourteen of these rules in Rattle and fifteen in Blood, and each fails a test. A body that came in time is served even if every worker was busy past its deadline. For a stop, Rattle has a [unit test](../src/rattle/src/room.rs) and Blood the [outcome test](../tests/library/outcomes.py).
 
-**What still holds a worker?** A handler that reads its own upload, and a client that reads its reply slowly. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit. In Blood a slow body holds one too, also when the server collects it.
+### What if the client reads slowly?
+
+A finished reply that the client does not take also leaves its worker, in Blood and in Rattle ([#291](https://github.com/davidfowl/wirelab/issues/291)). The connection waits with the rest of the reply until the kernel has room to send more. It uses the same waits as a slow body.
+
+- **One write deadline** covers the whole reply. Every wait spends it.
+- **Requests sent behind it wait too.** They stay in the read buffer, which moves with the connection.
+- **Waiting replies have a memory limit.** It equals the listener's body budget, 128 MiB by default. Past it the server ends the oldest waiting replies to make room. A single reply larger than the limit keeps its worker.
+- **A stop leaves it the grace period.** After that a worker cancels it.
+- **It is not free in Blood.** Replies up to 64 KiB cost [4% to 8% more CPU](../bench/scale/README.md#where-are-we-behind) than before, about half a microsecond on a small one.
+
+[Tests](../tests/library/slow_replies.py) stall 20 replies on 8 workers, read in small sips, disconnect halfway and go past the memory limit. The [outcome tests](../tests/library/outcomes.py) cover the deadline and both ends of a stop. [Altered builds](../evidence/check-slow-requests.py) break six of these rules in Rattle and seven in Blood, and each fails a test.
+
+**What still holds a worker?** A handler that reads its own upload or writes its own reply as a stream. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit.
 
 ### Why did one waiter displace 30 peers?
 

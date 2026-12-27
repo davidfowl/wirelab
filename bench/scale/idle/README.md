@@ -9,6 +9,10 @@ larger trials. At 10,000 warmed connections, median process PSS was
 265.93 MiB for C#. Kernel socket memory is outside PSS. These short
 trials do not establish the memory budget of an entire deployment.
 
+[The current Blood listener](../workers/) completed all ten previously
+excluded trials. With 10,000 quiet connections it used 5.73 MiB
+median PSS. Compare against the references in that same run.
+
 A server can spend CPU without new requests. In five ten-second
 observations with no connected clients, Blood recorded about 124
 context switches per second at the median. Rattle had no measurable
@@ -140,9 +144,9 @@ comparative differences cautiously.
 ## What can we compare?
 
 * Five rounds per size, with two entries for the same four-worker
-  nginx build. Every size uses a fresh process. Blood's current
-  [worker bound](../../../src/blood/README.md#how-many-workers-can-i-ask-for)
-  excludes 1,000 and 10,000. nginx uses 12,000 connection records per
+  nginx build. Every size uses a fresh process. The old Blood listener
+  assigned one worker to each connection, excluding 1,000 and 10,000.
+  nginx uses 12,000 connection records per
   worker for the largest run. Other settings match [active](../active/).
 * A [Go client](../active/main.go) checks status, length and all three
   bytes. No retries or replacements. Release to checked reply includes

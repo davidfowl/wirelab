@@ -1,4 +1,4 @@
-"""Check that Blood's watch forgets no request and notices a stop, and four altered versions (#270)."""
+"""Check that Blood's watch forgets no request and notices a stop, and six altered versions (#270)."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import hashlib,os,shutil,subprocess,tempfile
@@ -9,6 +9,7 @@ if hashlib.sha256(jar.read_bytes()).hexdigest()!='936a262061c914694dfd669a543be2
 PASSED,LOST,STUCK='No error has been found','Invariant Remembered is violated','Temporal properties were violated'
 # Watch leaves one worker free. WatchBusy lets every handler block for good.
 RUNS=[('Watch','none',PASSED),('WatchBusy','none',PASSED),('Watch','forgetNews',LOST),('Watch','clearLate',LOST),('Watch','watchFirst',STUCK),
+      ('Watch','joinSilently',LOST),('Watch','forgetToJoin',STUCK),
       ('WatchBusy','waitForWorker',STUCK)]
 def check(run):
     config,fault,expect=run

@@ -6,19 +6,20 @@ import sys
 from ...idle_buffers.build import ROOT, build_probe
 
 HERE = Path(__file__).parent
-READ = "try { end = await transport.ReadAsync(ReadWindow, readToken); }"
-OBSERVE = """try
-        {
-            if (!active && transport is NetworkStream stream && ReadWatch.Watching(stream.Socket))
-            {
-                var pending = transport.ReadAsync(ReadWindow, readToken);
-                if (pending.IsCompleted) throw new InvalidOperationException("Expected pending read");
-                ReadWatch.Pending.Set();
-                end = await pending;
-                if (end > 0) ReadWatch.Record();
-            }
-            else end = await transport.ReadAsync(ReadWindow, readToken);
-        }"""
+READY = "var ready = transport.ReadAsync(Memory<byte>.Empty, readToken);"
+READ = "end = await transport.ReadAsync(ReadWindow, readToken);"
+# Arm only once readiness is pending. The timestamp follows the positive
+# receive, so an empty readiness result can never count as a completed read.
+OBSERVE = """
+                if (transport is NetworkStream stream && ReadWatch.Watching(stream.Socket))
+                {
+                    if (ready.IsCompleted) throw new InvalidOperationException("Expected pending readiness");
+                    ReadWatch.Pending.Set();
+                }"""
+RESUME = """
+            if (waiting is not null && end > 0 && transport is NetworkStream peer &&
+                ReferenceEquals(peer.Socket, ReadWatch.Peer))
+                ReadWatch.Record();"""
 WATCH = """
 public static class ReadWatch
 {
@@ -51,8 +52,19 @@ def build(work):
     work.mkdir(parents=True, exist_ok=True)
     worker = work / "BlockingWorkers.cs.in"
     shutil.copy(ROOT / "examples/blocking/BlockingWorkers.cs", worker)
-    build_probe(work, [HERE / "Program.cs.in", worker],
-                [("Wire.cs", anchor, WATCH + "\n" + anchor), ("Wire.cs", READ, OBSERVE)])
+    # The probe measures .NET pool dispatch. Select NetworkStream explicitly
+    # even on Linux, where a listener can otherwise use its own socket watch.
+    program = work / "Program.cs.in"
+    source = (HERE / program.name).read_text()
+    start = "using var listener = new TcpListener"
+    if source.count(start) != 1:
+        raise ValueError("review readiness probe startup")
+    program.write_text(source.replace(start, 'AppContext.SetSwitch("Http11.PortableSockets", true);\n' + start))
+    build_probe(work, [program, worker], [
+        ("Wire.cs", anchor, WATCH + "\n" + anchor),
+        ("Wire.cs", READY, READY + OBSERVE),
+        ("Wire.cs", READ, READ + RESUME),
+    ])
 
 
 if __name__ == "__main__":

@@ -22,17 +22,20 @@ def trace_second(library: Path, app: Path):
                 }"""),
     ])
     instrument(library / "Application.cs", [
-        ("""await deadline.WriteAsync(transport, output.Written[headStart..]);
-        if (streaming != null)""", """if (Trace.Second)
+        ("""else await deadline.WriteAsync(transport, output.Written[headStart..]);
+""", """else
         {
-            if (placement != BodyWrite.Combined || headStart != 0)
-                throw new InvalidDataException("Expected one combined reply");
-            await Trace.BeforeWrite();
-            Trace.WriteStart();
+            if (Trace.Second)
+            {
+                if (placement != BodyWrite.Combined || headStart != 0)
+                    throw new InvalidDataException("Expected one combined reply");
+                await Trace.BeforeWrite();
+                Trace.WriteStart();
+            }
+            await deadline.WriteAsync(transport, output.Written[headStart..]);
+            if (Trace.Second) Trace.WriteDone();
         }
-        await deadline.WriteAsync(transport, output.Written[headStart..]);
-        if (Trace.Second) Trace.WriteDone();
-        if (streaming != null)"""),
+"""),
     ])
 
 

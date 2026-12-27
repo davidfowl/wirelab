@@ -52,7 +52,8 @@ def build(work: Path, *, before_build=None) -> Path:
          'body.Trace.Observed();\n                body.Trace.Report($"complete {body.Trailers.Count}");'),
         ('if (body.IsComplete) throw', 'body.Trace.Observed();\n                if (body.IsComplete) throw'),
         ('Console.WriteLine("failed");', 'body.Trace.Report("failed");'),
-        ('Console.WriteLine($"stopped {result}', 'ReaderClock.Dump();\n        Console.WriteLine($"stopped {result}'),
+        ('Console.WriteLine($"stopped {result}', 'ReaderClock.Dump(static x => System.Text.Json.JsonSerializer.Serialize(x));\n'
+                                             '        Console.WriteLine($"stopped {result}'),
     ])
     if before_build is not None:
         before_build(library, app)

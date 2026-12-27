@@ -5,8 +5,9 @@ from math import isfinite
 from pathlib import Path
 from statistics import median
 
-from bench.scale.active.run import ENGINES, WAVES, plan, quantiles
-from bench.scale.run import BLOOD_MOST
+from bench.scale.active.report import check_listeners, latency_bound
+from bench.scale.active.run import ENGINES, WAVES, WITH_HYPER, plan, quantiles
+from bench.scale.run import historical_limit
 from .run import EMPTY_SECONDS, PAUSE_SECONDS, RECOVERY, SIZES, WARMERS
 
 NS = 10**9
@@ -43,6 +44,7 @@ def workload(data, size, waves):
         require(write <= exchange and max(dispatch, exchange) <= release <= limit, "latency bound")
     require(columns[-1][-1] == round(max(data["wave_ns"]) / 1000, 2), "missing last client")
     require(any(data["peak_waiters"]) or columns[1] == columns[2], "missing post-write interval")
+    latency_bound(data)
 
 
 def waves(row):
@@ -62,8 +64,7 @@ def waves(row):
 def check(row):
     n = row["clients"]
     status = row["status"]
-    if row["server"] == "Blood" and n > BLOOD_MOST:
-        require(status == "worker limit" and len(row) == 4, "expected worker limit")
+    if historical_limit(row):
         return
     leaders = 5 if row["server"].startswith("nginx x4") else 1
     if n == 100:
@@ -106,6 +107,7 @@ def read(lines, rounds=5, sizes=SIZES, engines=ENGINES):
         check(row)
         rows[key] = row
     require(rows and set(rows) == set(plan(rounds, engines, sizes)), "incomplete matrix")
+    check_listeners(rows.values(), engines)
     return rows
 
 
@@ -124,12 +126,12 @@ def metrics(row):
             row["paused_kib"]/1024, peak/1024, row["end_kib"]/1024)
 
 
-def report(rows, rounds, sizes):
+def report(rows, rounds, sizes, engines=ENGINES):
     failed = False
     for size in sizes:
         print(size, "server quiet-cpu-ms/s switches/s first-p50-ms first-p99-ms dispatch-p99-ms "
               "exchange-p99-ms rps cpu-us/GET before-MiB paused-MiB peak-MiB end-MiB")
-        for name in ENGINES:
+        for name in engines:
             trials = [rows[r, size, name] for r in range(1, rounds+1)]
             misses = [(t["round"], t["status"]) for t in trials if t["status"] != "ok"]
             if misses:
@@ -157,7 +159,9 @@ if __name__ == "__main__":
     parser.add_argument("input", type=Path, nargs="+")
     parser.add_argument("--size", type=int, action="append", choices=SIZES)
     parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--with-hyper", action="store_true")
     args = parser.parse_args()
+    engines = WITH_HYPER if args.with_hyper else ENGINES
     sizes = args.size or SIZES
     lines = (line for path in args.input for line in path.read_text().splitlines())
-    raise SystemExit(report(read(lines, args.rounds, sizes), args.rounds, sizes))
+    raise SystemExit(report(read(lines, args.rounds, sizes, engines), args.rounds, sizes, engines))

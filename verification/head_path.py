@@ -7,11 +7,15 @@ from verification.body import VALUE_TASK, Body, write
 
 MEMORY = 'System.ReadOnlyMemory`1[System.Byte]'
 SPAN = 'System.ReadOnlySpan`1[System.Byte]'
+FILL = f'ldarg this\ncall Wire::{VALUE_TASK} Fill()\nawait {VALUE_TASK}\n'
+WAIT_ROWS = 3
 READ = f'Wire::System.Threading.Tasks.ValueTask`1[{MEMORY}] RequestLine(Boolean)'
 
 
-def callers(session):
-    """Bind the literals to the first line, optional replacement and field loop."""
+def callers(session, *, refill=False, field_wait=False, line_slot=None):
+    """Bind the literals to the first line, optional replacement and field loop.
+
+    refill and field_wait say whether that read waits for input first."""
     rows = {r['start']: r for r in session.rows}
     outer = max(session.data['filters'], key=lambda r: r['TryLength'])
     incoming = {}
@@ -29,17 +33,21 @@ def callers(session):
 
     # The first line and its one replacement share a local. Only a nonempty
     # first line skips the replacement, and ParseRequestLine reads that local.
-    line = f'{MEMORY} line'
+    line = line_slot or f'{MEMORY} line'
+    if not line.startswith(MEMORY + ' '):
+        raise ValueError('unexpected line local')
     read = f'ldarg this\nldc\ncall {READ}\nawait {VALUE_TASK}`1[{MEMORY}]\n'
+    # The wait after a blank line sits between the branch and the read.
+    prefetch = FILL if refill else ''
     block = session.match(first - 2, f'''{read}stloc {line}
         ldloca {line}
         call {MEMORY}::Boolean get_IsEmpty()
         *
-        {read}stloc {line}
+        {prefetch}{read}stloc {line}
         ldloca {line}
         call {MEMORY}::{SPAN} get_Span()
         call {parse}''')
-    skip, join = block[7], block[13]['start']
+    skip, join = block[7], block[-3]['start']
     if skip['name'] != 'brfalse.s' or skip['targets'] != [join] or incoming[join] != [skip['start']]:
         raise ValueError('unexpected empty-line branch')
     raw_line = session.rows[field + 2]['slot']
@@ -48,7 +56,7 @@ def callers(session):
 
     # Follow ordinary forward edges from the successful parser call to the
     # field read. Bind its result to the local projected into Field.
-    start = session.rows[field - 2]['start']
+    start = session.rows[field - 2 - (WAIT_ROWS if field_wait else 0)]['start']
     reachable = {session.rows[end]['end']}
     for pc, row in rows.items():
         if pc in reachable and pc < start:
@@ -60,6 +68,25 @@ def callers(session):
         raise ValueError('unexpected field loop')
     # Lean decodes the constant from its opcode.
     return [session.raw[session.rows[i - 1]['start']] for i in (first, retry, field)]
+
+
+def waits(session):
+    """Say which of the three reads waits for its first byte before it starts.
+
+    Every Fill in Session must belong to one of them. HeadEOF.lean decides
+    from these flags what EOF at each read means."""
+    found = []
+    for i, row in enumerate(session.rows):
+        if row['symbol'] == READ:
+            try:
+                session.match(i - 2 - WAIT_ROWS, FILL)
+                found.append(True)
+            except ValueError:
+                found.append(False)
+    fills = sum(row['symbol'] == f'Wire::{VALUE_TASK} Fill()' for row in session.rows)
+    if len(found) != 3 or fills != sum(found):
+        raise ValueError('unexpected wait for input')
+    return found
 
 
 def admission(session):
@@ -97,25 +124,30 @@ def extract(inspect,dll,target):
     projection_names((Path(__file__).resolve().parents[1] / 'src/csharp/Server.cs').read_text())
     session=Body(dll,inspect=inspect)
     line=Body(dll,'RequestLine',inspect=inspect)
-    args=callers(session)
-    start,retry,field=args
+    fills=waits(session)
+    args=callers(session,refill=fills[1],field_wait=fills[2])
+    # RequestLine starts with the line itself. A wait inside it would turn
+    # EOF between requests into an incomplete line.
     block=line.match(0,f'''
-        ldarg System.Boolean first
-        *
-        ldarg this
-        call Wire::System.Threading.Tasks.ValueTask Fill()
-        await {VALUE_TASK}
-        nop
         ldarg this
         call Wire::System.Threading.Tasks.ValueTask`1[{MEMORY}] LineBytes()
         await {VALUE_TASK}`1[{MEMORY}]
         stloc
         leave.s''')
-    if block[1]['targets']!=[block[5]['start']]: raise ValueError('wrong prefetch branch')
-    # Fill runs before the protected region and LineBytes inside it.
-    begin=block[5]['end']
+    values=dict(reset=admission(session),startArg=args[0],retryArg=args[1],fieldArg=args[2],
+        startWaits=fills[0],retryWaits=fills[1],fieldWaits=fills[2],
+        **translation(line,block))
+    print('Session literals',args,'waits',fills,'line await inside the EOF region')
+    write(target,'HeadBytes',values)
+
+
+def translation(line, block, *, exception_slot=None):
+    # Only LineBytes and its await belong inside this catch.
+    begin=block[-5]['start']
     region=dict(TryOffset=begin,TryLength=block[-1]['end']-begin)
-    ex='System.IO.EndOfStreamException ex'
+    ex = exception_slot or 'System.IO.EndOfStreamException ex'
+    if not ex.startswith('System.IO.EndOfStreamException '):
+        raise ValueError('unexpected EOF exception local')
     ctor='System.IO.InvalidDataException::Void .ctor(System.String, System.Exception)'
     i=line.by_pc[block[-1]['end']]
     wrap=line.match(i,f'''
@@ -142,9 +174,5 @@ def extract(inspect,dll,target):
             or {k:only[k] for k in ('TryOffset','TryLength','FilterOffset')}!=dict(**region,FilterOffset=hi)
             or only['HandlerOffset']!=line.rows[line.by_pc[done]]['end']):
         raise ValueError('unexpected request line filter')
-    values=dict(reset=admission(session),startArg=start,retryArg=retry,fieldArg=field,
-        guard=line.code(0,block[1]['end']),firstSlot=line.slot('System.Boolean first'),
-        skipFill=block[1]['targets'][0]-block[1]['end'],eofSlot=line.slot(ex),
-        handler=line.code(lo,hi),reason=line.token(i+1,'Incomplete request head'),constructor=line.token(i+3,ctor))
-    print('Session literals',args,'prefetch outside EOF region, line await inside')
-    write(target,'HeadBytes',values)
+    return dict(eofSlot=line.slot(ex), handler=line.code(lo,hi),
+                reason=line.token(i+1,'Incomplete request head'),constructor=line.token(i+3,ctor))

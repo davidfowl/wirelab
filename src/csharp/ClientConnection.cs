@@ -90,6 +90,10 @@ public sealed partial class ClientConnection : IAsyncDisposable
         return SendCoreAsync(request, destination, cancellationToken);
     }
 
+    readonly LateBuffer late = new();
+    // The deadline of the last exchange, stopped and ready for the next.
+    CancellationTokenSource? clock;
+
     async ValueTask<ClientResponse> SendCoreAsync(ClientRequest request, Stream? destination,
         CancellationToken cancellationToken)
     {
@@ -97,11 +101,13 @@ public sealed partial class ClientConnection : IAsyncDisposable
         if (Interlocked.CompareExchange(ref state, Busy, Ready) != Ready)
             throw new InvalidOperationException("Connection is busy or closed");
         bool reusable = true;
+        CancellationTokenSource? timeout = null;
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout = Interlocked.Exchange(ref clock, null) ?? new();
+            using var caller = cancellationToken.UnsafeRegister(static source => ((CancellationTokenSource)source!).Cancel(), timeout);
             timeout.CancelAfter(options.ExchangeTimeout);
-            using var wire = new Wire(transport, timeout.Token) { DownloadDestination = destination };
+            using var wire = new Wire(transport, timeout.Token, late) { DownloadDestination = destination };
             wire.PrepareRequest(authority, request, options.MaxRequestBodyBytes);
             timeout.Token.ThrowIfCancellationRequested();
             // From the first attempted write through complete framing, every
@@ -120,6 +126,10 @@ public sealed partial class ClientConnection : IAsyncDisposable
         }
         finally
         {
+            // Application code may have left a callback on its token. Then use a new source.
+            if (reusable && transport is NetworkStream && destination == null && request.Upload == null && timeout!.TryReset())
+                clock = timeout;
+            else timeout?.Dispose();
             if (reusable) Interlocked.CompareExchange(ref state, Ready, Busy);
             else await RetireAsync();
         }

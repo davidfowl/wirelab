@@ -1,0 +1,12 @@
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -25,6 +25,9 @@
+     let path = request.path();
+     if path == "/free" {
+         return Response::text(200, &budget.available().to_string());
++    }
++    if path == "/capacity" {
++        return Response::text(200, &format!("{} {}", request.body.len(), request.body.capacity()));
+     }
+     if path == "/sum" {
+         let mut sum = 0u32;

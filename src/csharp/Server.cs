@@ -166,9 +166,10 @@ sealed partial class Wire
                     idle.Take(slot, accepted);
                     // An inherited listener may be nonblocking. NetworkStream
                     // requires a blocking socket. Change only the accepted peer.
-                    if (!socket.Blocking) socket.Blocking = true;
                     socket.NoDelay = true;
-                    using var stream = new NetworkStream(socket, ownsSocket: false);
+                    Stream? watched = SocketWatch.TryOpen(socket);
+                    if (watched == null && !socket.Blocking) socket.Blocking = true;
+                    using var stream = watched ?? new NetworkStream(socket, ownsSocket: false);
                     await RunAsync(stream, settings, createApplication, abort, draining, slot);
                     // RFC 9112 section 9.6. Never parse late bytes as another request.
                     socket.Shutdown(SocketShutdown.Send);
@@ -184,7 +185,7 @@ sealed partial class Wire
                         // Time is the only bound. Stopping after a byte count resets a
                         // client that is still sending, which can destroy the reply.
                         do closing.Token.ThrowIfCancellationRequested();
-                        while (await socket.ReceiveAsync(window, SocketFlags.None, closing.Token) != 0);
+                        while (await stream.ReadAsync(window, closing.Token) != 0);
                     }
                     finally { ArrayPool<byte>.Shared.Return(discard, clearArray: true); }
                 }
@@ -404,8 +405,9 @@ sealed partial class Wire
             if (chunkBudget < 0) throw new InvalidDataException();
             // A server refuses every chunk extension. RFC 9112 §7.1.1 says to
             // ignore those it does not know, and no client we know sends one.
-            // Kestrel refuses them by default since its smuggling fix
-            // (CVE-2025-55315), and we have no old clients to keep working (#74).
+            // Newer Kestrel source refuses them by default. Release 11.0.1 only
+            // refuses a stray CR or LF in them (CVE-2025-55315). We have no old
+            // clients to keep working (#74).
             // Our client still reads them in a response.
             if (servingRequest)
                 foreach (byte digit in line.Span)
@@ -612,9 +614,6 @@ sealed partial class Wire
 
     async ValueTask<ReadOnlyMemory<byte>> RequestLine(bool first)
     {
-        // Only EOF before the first byte of a new request is an idle close.
-        // Fill leaves buffered bytes untouched, including a pipelined successor.
-        if (first) await Fill();
         try
         {
             return await LineBytes();
@@ -757,11 +756,20 @@ sealed partial class Wire
                 using var pendingHead = draining.UnsafeRegister(
                     static state => ((CancellationTokenSource)state!).Cancel(), timeout);
                 timeout.CancelAfter(options.HeaderTimeout);
+                // EOF here is an idle close. Any later EOF cuts a request short,
+                // except after the one empty line below. Fill leaves buffered bytes
+                // untouched, including a pipelined successor. Wait here and not in
+                // RequestLine, so a parked connection holds one caller less (#296).
+                await Fill();
                 var line = await RequestLine(true);
                 // RFC 9112 §2.2. Ignore one empty line before a request line. Some clients
                 // send a CRLF after a body. Exactly one, so the skip is bounded
                 // (CVE-2003-0132). See spec/FRAMING.md.
-                if (line.IsEmpty) line = await RequestLine(true);
+                if (line.IsEmpty)
+                {
+                    await Fill();
+                    line = await RequestLine(true);
+                }
                 var (method, target, versionError) = ParseRequestLine(line.Span);
                 if (versionError == 505)
                 {

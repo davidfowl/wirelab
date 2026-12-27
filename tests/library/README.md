@@ -133,6 +133,34 @@ dotnet run --project tests/library/csharp -c Release -- client
 
 Build the [standalone programs](../../README.md#explore-the-protocol-fixtures) and the examples above. Run `python -m tests.library.separation` with the native Rattle example. This checks for known route, address and client markers in the consumer artifacts and requires positive matches in each standalone build. It runs each fixture and app with the [same 48 pipelines](../../conformance/#can-the-client-wait-for-100-continue), then verifies that the handler still receives all eight paths, including `/handoff` with a complete Upgrade offer. A binary string scan cannot establish the absence of arbitrary code.
 
+### Does the fixture use the public session?
+
+The original implementations already passed the paired pipelines. Two
+loops can agree on every example. [The control](session_control.py)
+changes only the decision to close after a request inside the shared
+session, leaving the configured limit untouched. Both programs must now
+stop after the second response. Run from the repository root with the
+pinned toolchains. Each altered build goes into a disposable directory.
+
+```sh
+python -B -m tests.library.session_control blood standard --pair src/blood/wire examples/blood/hello
+python -B -m tests.library.session_control rattle standard --pair src/rattle/bazel-bin/wire src/rattle/bazel-bin/hello
+python -B -m tests.library.session_control blood altered --build
+python -B -m tests.library.session_control rattle altered --build
+```
+
+The client waits for 100 Continue before sending a fixed or chunked
+binary echo. It pipelines GET /health and one more POST /echo. The first
+two requests leave the connection open. In the ordinary build the third
+reply closes it. In the altered build the second must announce close and
+reach EOF without a third reply. The fixture still returns 200 for health
+and Hello still returns 404. Replacing either altered program with an
+ordinary one should fail the close check.
+
+This tests one decision in the two [session paths](../../src/#how-much-code-does-a-fixture-test-exercise).
+It cannot certify all dispatch paths or transfer evidence about the
+blocking fixture's worker occupancy to a different listener.
+
 ## Independent connections
 
 After building the three hello examples above, build the stores and run the [listener checks](isolation.py).
@@ -145,12 +173,12 @@ python -m tests.library.isolation
 python -m tests.library.isolation_control
 ```
 
-The [listener policy](../../spec/CONNECTIONS.md) counts accepted connections through teardown. The default is 128 in C# and eight each in Blood and Rattle. The C# option allows up to 16,384. A successful TCP handshake alone can mean the client is still in the backlog.
+The [listener policy](../../spec/CONNECTIONS.md) counts accepted connections through teardown. The default is 128 in C# and 512 in [Blood](../../src/blood/listener.blood) and [Rattle](../../src/rattle/src/phase.rs). C# allows up to 16,384. The [isolation checks](isolation.py) explicitly set eight places in Blood and Rattle to match their eight workers. The [Blood refill trial](../server/admission/handover/window/watch/batch/qualification/) also tests all 512 places without an override. A successful TCP handshake alone can mean the client is still in the backlog.
 
 | Listener state | What the test requires |
 | --- | --- |
 | At least one slot free | A fresh GET finishes through EOF in under one second. Every held connection still serves a second GET. Each trial starts a new process so previous teardowns cannot fill the last slot. |
-| All slots idle after a GET | No retirement before a waiter arrives. After at least 100 ms idle, prefer the longest waits. The [idle check](idle_slots.py) staggers the youngest peer, requires it to survive and reuses every survivor. One waiter costs at least one connection and at most an eighth at these defaults. |
+| All slots idle after a GET | No retirement before a waiter arrives. After at least 100 ms idle, prefer the longest waits. The [idle check](idle_slots.py) staggers the youngest peer, requires it to survive and reuses every survivor. One waiter costs at least one connection and at most an eighth at these test limits. |
 | All slots serving uploads | Each peer receives 100 Continue and withholds its one body byte. The next GET must stay unanswered for 250 ms. Once the first uploader resumes, its echo, closing GET and the waiting client's complete response must finish within one second. Only then may the remaining uploads resume. |
 
 The [control](isolation_control.py) sets the C# example to 129 slots in a temporary build and keeps the test's expectation at 128. Only a complete extra reply with every original upload still usable counts as detecting excess service. A timeout, reset or failed build fails the control. The 250 ms observation can miss a server that admits the extra request but delays its reply.
@@ -167,7 +195,7 @@ Run `python -m tests.library.teardown` to check [closure with late bytes](../../
 
 Run `dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll simulation` to serve whole C# connections on a [manual clock](csharp/ManualClock.cs) and a [scripted stream](csharp/ScriptedStream.cs), with no socket and no waiting. The `schedule` argument adds a handler that answers late or fails, a client that stops reading or leaves, and a host that cancels. A seed picks every step and which ready continuation runs next, all on one thread. The checks are rules, such as replies in order, one handler at a time, and each deadline cutting off at exactly its own limit. The `stream-schedule` argument does the same for the streaming API: the handler reads the upload a piece at a time and writes the reply a piece at a time, and the seed decides how those interleave with the clock, a stalled reader and a cancel. `python evidence/check-simulation.py` requires nineteen altered servers to fail one of the three.
 
-Run `python -m tests.library.client_reuse` to check that the three clients [send nothing on a connection that holds unasked bytes](../../spec/CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for) or has ended, before a send, a pipeline and an upgrade. `python evidence/check-client-reuse.py` removes each check in turn, in all three languages, and requires the test to fail. Run `python -m tests.library.client_framing` for [repeated and empty framing values in a response](../../spec/FRAMING.md#the-same-rule-for-responses). Run `python -m tests.library.client_close` for [a request that says close](../../spec/CONNECTIONS.md#how-does-a-caller-say-that-a-request-is-the-last).
+Run `python -m tests.library.client_reuse` to check that the three clients [send nothing on a connection that holds unasked bytes](../../spec/CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for) or has ended, before a send, a pipeline and an upgrade. `python evidence/check-client-reuse.py` removes each check in turn, in all three languages, and requires the test to fail. Run `python -m tests.library.client_framing` for [repeated and empty framing values in a response](../../spec/FRAMING.md#the-same-rule-for-responses). Run `python -m tests.library.client_close` for [a request that says close](../../spec/CONNECTIONS.md#how-does-a-caller-say-that-a-request-is-the-last). Run `python -m tests.library.client_long` for [long replies read straight into the body](../../bench/clients#which-system-calls-does-a-request-need): where each read ends, cut replies, one byte too many, and a 16 MiB length that never arrives.
 
 Run `python -m tests.library.framing_edges` to send [lengths, chunk sizes and empty lines that almost parse](../../spec/FRAMING.md#what-about-values-that-almost-parse) to the public examples. Each came from a CVE in another server. `python evidence/check-framing-edges.py` requires 21 altered C#, 20 altered Blood and 21 altered Rattle servers to fail it. [The table](../../evidence/MUTATION.md#altered-builds-in-three-languages) says which. Run `python -m tests.library.legacy` to check that an [HTTP/1.0 client](../../spec/START-LINES.md#http10-clients) asking for a streamed reply gets no chunks.
 
@@ -187,7 +215,9 @@ Run `python -m tests.library.response_injection` to check that a handler [cannot
 
 Run `python -m tests.library.targets` to check [which authority a handler sees](../../spec/TARGETS.md#which-authority-does-a-handler-see) that an [`https` target gets 421](../../spec/TARGETS.md#what-does-an-https-target-get) and that [`%00` is refused](../../spec/TARGETS.md#can-a-target-hold-an-encoded-nul). Run `python -m tests.library.early_refusal` to check that [a bad line is refused when it arrives](../../spec/TEARDOWN.md#when-is-a-bad-request-refused). Run `python -m tests.library.upgrade_required` to check that [a 426 names its protocol](../../spec/HANDOFF.md#what-does-a-426-say) or becomes a 500. `python evidence/check-targets.py` takes ten rules out of each library in turn, and two more out of Rattle. Each altered build must fail for the reason we expect.
 
-Run `python -m tests.library.quiet_connections` to check that Blood and Rattle serve [far more connections than they have workers](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). `python -m tests.library.slow_heads` and `slow_bodies` check the same for [requests that arrive slowly](../../spec/CONNECTIONS.md#what-if-the-request-itself-is-slow).
+`python -m tests.library.native COMMAND...` runs any of these commands against C# programs built with Native AOT.
+
+Run `python -m tests.library.quiet_connections` to check that Blood and Rattle serve [far more connections than they have workers](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). `python -m tests.library.slow_heads` and `slow_bodies` check the same for [requests that arrive slowly](../../spec/CONNECTIONS.md#what-if-the-request-itself-is-slow), and `slow_replies` for [clients that read slowly](../../spec/CONNECTIONS.md#what-if-the-client-reads-slowly) from both servers. `large_replies` checks clients that ask again after a large reply. `shared_replies` checks content that a handler [sends without a copy](../../src/rattle/README.md#sending-stored-content). The separate [ordered capacity test](../server/slow_replies/) checks the exact interrupted peers and each pipelined successor with one worker.
 
 Run `python -m tests.library.idle_slots` to check that a new client gets in when [idle clients hold every slot](../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot). `python evidence/check-idle-slots.py` rebuilds C# with five faults, Blood with six, and Rattle with three using rustc. Both 10 ms variants must fail the [early retirement check](../../spec/CONNECTIONS.md#how-can-we-tell-whether-a-connection-closed-too-soon).
 

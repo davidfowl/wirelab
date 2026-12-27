@@ -1,0 +1,28 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -7,14 +7,21 @@
+ const DIRECT_BYTES: usize = 8192;
+
+ // Only accepted bytes can ask for a larger vector. Use the same rule
+-// for both framings. Keep small uploads in the pinned thread heap.
+-// On crossing its largest class, use the decoded reservation once.
++// for both framings. Larger grants skip the middle thread classes.
+ fn append(body: &mut Vec<u8>, bytes: &[u8], charge: usize) {
+     const SMALL: usize = 258048;
++    const LOCAL: usize = 32768;
++    // One mapping unit less the pinned byte alignment and header.
++    const SHARED: usize = 524288 - 64 - 32;
+     let n = body.len() + bytes.len();
+     if n > body.capacity() {
+-        let target = if n > SMALL { charge } else {
+-            (body.capacity() * 2).max(8).max(n).min(SMALL).min(charge.max(8))
++        let target = if n > SHARED {
++            charge
++        } else if charge > SMALL && n > LOCAL {
++            SHARED.min(charge)
++        } else {
++            let cap = if charge > SMALL { LOCAL } else { charge.max(8) };
++            (body.capacity() * 2).max(8).max(n).min(cap)
+         };
+         body.reserve_exact(target - body.len());
+     }

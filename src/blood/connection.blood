@@ -270,6 +270,39 @@ priv fn continue_action(status: u64, remaining: u64) -> ContinueAction {
     .Wait
 }
 
+// The ordinary reader takes the last bytes of a long reply. It has room for
+// more, so it can see a peer that sends past the end (RFC 9112 §9.2).
+priv const LAST_READ_BYTES: u64 = 4096
+// A promised length alone claims at most this much memory.
+priv const FIRST_BODY_BYTES: u64 = 32768
+
+// How far to extend a body that holds so many bytes of its declared size. Take
+// all of it once half is here, and otherwise at most double what has come.
+priv fn body_extent(size: u64, filled: u64) -> u64 {
+    if size / 2 <= filled { return size }
+    let next = filled + (if filled > FIRST_BODY_BYTES { filled } else { FIRST_BODY_BYTES })
+    if next < size { next } else { size }
+}
+
+// Read a long reply with a length straight into its body. Leave the rest, at
+// most twice LAST_READ_BYTES, to the ordinary reader and return its count.
+priv fn read_long(peer: std.os.Fd, mut rx: std.bytes.Bytes, size: u64, mut body: std.bytes.Bytes, until: u64) -> Option<u64> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let ready = if rx.len() < size { rx.len() } else { size }
+    let room = body_extent(size, ready)
+    body.reserve(room)
+    body.push_bytes(rx.view_range(0, ready))
+    rx.consume(ready)
+    while size - body.len() > 2 * LAST_READ_BYTES {
+        if body.len() == room {
+            room = body_extent(size, room)
+            body.reserve(room - body.len())
+        }
+        let end = if room < size - LAST_READ_BYTES { room } else { size - LAST_READ_BYTES }
+        if receive_bounded(peer, mut body, until, end - body.len())? == 0 { return .None }
+    }
+    .Some(size - body.len())
+}
+
 priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut state: ClientRead, streaming: bool, write: [u8] -> bool, stop: Option<view std.sync.WaitFlag>) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let waiting = state.wait_until != 0
     loop {
@@ -305,6 +338,10 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         // RFC 9110 §15.3.6. Apply the content prohibition before
         // delivery while retaining the normal 205 framing and trailers.
         if streaming && !may_publish(status, 1) { msg.max_body = 0 }
+        if !streaming && !msg.chunked && !msg.until_close && msg.length > 2 * LAST_READ_BYTES && msg.length <= msg.max_body {
+            let .Some(left) = read_long(peer, mut state.rx, msg.length, mut body, until)? else { return .None }
+            msg.length = left
+        }
         if body_to(peer, mut state.rx, mut msg, mut body, until, streaming, write)? != 0 || !may_publish(status, body.len()) { return .None }
         state.closing = msg.close
         state.ready = client_reuse(waiting || refused || msg.close, state.rx.len())

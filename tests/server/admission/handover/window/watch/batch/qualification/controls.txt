@@ -1,0 +1,36 @@
+blood: a full listener announced each close, and nobody lost a request
+{"server": "blood", "change": "close without saying so", "phase": "crowded", "slots": 8, "workload": {"clients": 16, "seconds": 3, "slow": 0.05, "seed": 1, "batch": 1}, "observed": {"clients": 16, "slow": 0.05, "seed": 1, "replies": 484, "per_second": 146, "cpu_us": 805.8, "lost": 0, "lost_new": 0, "noticed": 54, "announced": 0, "cut": 0, "shortest_ms": null, "least": 21, "most": 42, "admission_ms": [342.65, 775.07, 775.07], "reply_ms": [0.5, 147.74, 195.4]}, "violation": "a silent close"}
+blood: caught close without saying so: a silent close
+{"server": "blood", "change": "never announce", "phase": "crowded", "slots": 8, "workload": {"clients": 16, "seconds": 3, "slow": 0.05, "seed": 1, "batch": 1}, "observed": {"clients": 16, "slow": 0.05, "seed": 1, "replies": 501, "per_second": 154, "cpu_us": 479.0, "lost": 1, "lost_new": 0, "noticed": 14, "announced": 0, "cut": 0, "shortest_ms": null, "least": 4, "most": 60, "admission_ms": [810.0, 1551.54, 1551.54], "reply_ms": [0.46, 51.03, 175.87]}, "violation": "a silent close"}
+blood: caught never announce: a silent close
+{"server": "blood", "change": "announce to newcomers", "phase": "crowded", "slots": 8, "workload": {"clients": 16, "seconds": 3, "slow": 0.05, "seed": 1, "batch": 1}, "observed": {"clients": 16, "slow": 0.05, "seed": 1, "replies": 762, "per_second": 223, "cpu_us": 288.7, "lost": 0, "lost_new": 0, "noticed": 0, "announced": 282, "cut": 0, "shortest_ms": 1.085158990463242, "least": 34, "most": 57, "admission_ms": [31.89, 219.64, 345.87], "reply_ms": [0.48, 22.84, 227.06]}, "violation": "a close before 100 ms of service"}
+blood: caught announce to newcomers: a close before 100 ms of service
+{"server": "blood", "change": "do not look for a waiting client", "phase": "crowded", "slots": 8, "workload": {"clients": 16, "seconds": 3, "slow": 0.05, "seed": 1, "batch": 1}, "observed": {"clients": 16, "slow": 0.05, "seed": 1, "replies": 539, "per_second": 151, "cpu_us": 556.6, "lost": 0, "lost_new": 0, "noticed": 0, "announced": 101, "cut": 0, "shortest_ms": 149.15216800000053, "least": 27, "most": 43, "admission_ms": [132.15, 611.75, 633.22], "reply_ms": [0.38, 144.95, 183.43]}, "violation": null}
+{"server": "blood", "change": "do not look for a waiting client", "phase": "full", "slots": 8, "workload": {"clients": 8, "seconds": 1.5, "slow": 0, "seed": 2, "batch": 1}, "observed": {"clients": 8, "slow": 0, "seed": 2, "replies": 306, "per_second": 182, "cpu_us": 392.2, "lost": 0, "lost_new": 0, "noticed": 0, "announced": 33, "cut": 0, "shortest_ms": 102.74053299508523, "least": 38, "most": 39, "admission_ms": [1.9, 281.94, 281.94], "reply_ms": [0.41, 19.04, 19.05]}, "violation": "a close with nobody waiting"}
+blood: caught do not look for a waiting client: a close with nobody waiting
+{"server": "blood", "change": "ignore a request in the buffer", "phase": "crowded", "slots": 8, "workload": {"clients": 16, "seconds": 3, "slow": 0.05, "seed": 1, "batch": 1}, "observed": {"clients": 16, "slow": 0.05, "seed": 1, "replies": 518, "per_second": 153, "cpu_us": 521.2, "lost": 0, "lost_new": 0, "noticed": 0, "announced": 91, "cut": 0, "shortest_ms": 104.21651699289214, "least": 25, "most": 42, "admission_ms": [174.55, 693.97, 739.52], "reply_ms": [0.52, 177.93, 212.59]}, "violation": null}
+{"server": "blood", "change": "ignore a request in the buffer", "phase": "full", "slots": 8, "workload": {"clients": 8, "seconds": 1.5, "slow": 0, "seed": 2, "batch": 1}, "observed": {"clients": 8, "slow": 0, "seed": 2, "replies": 369, "per_second": 234, "cpu_us": 162.6, "lost": 0, "lost_new": 0, "noticed": 0, "announced": 0, "cut": 0, "shortest_ms": null, "least": 46, "most": 47, "admission_ms": [17.06, 31.09, 31.09], "reply_ms": [0.42, 5.22, 5.5]}, "violation": null}
+{"server": "blood", "change": "ignore a request in the buffer", "phase": "paired", "slots": 8, "workload": {"clients": 16, "seconds": 1.5, "slow": 0.05, "seed": 3, "batch": 2}, "observed": {"clients": 16, "slow": 0.05, "seed": 3, "replies": 288, "per_second": 162, "cpu_us": 625.0, "lost": 64, "lost_new": 0, "noticed": 0, "announced": 0, "cut": 64, "shortest_ms": null, "least": 14, "most": 24, "admission_ms": [157.19, 425.91, 425.91], "reply_ms": [0.67, 23.82, 61.73]}, "violation": "a close ahead of a pipelined request"}
+blood: caught ignore a request in the buffer: a close ahead of a pipelined request
+blood 8 idle after a reply, new client in 331 ms
+blood 8 never sent a byte, new client in 53 ms
+blood 7 partial requests finished, EOF by 249.66 ms, new client in 249 ms
+blood 8 busy clients finished, longest pause 170.03 ms, new client in 34 ms
+blood 8 queued clients behind 8 idle, slowest 188 ms
+blood 400 waits and 160 connections, 0 more descriptors
+blood 8 idle after a reply, new client in 59 ms
+blood 8 never sent a byte, new client in 68 ms
+blood: caught retire after 10 ms: idle connection retired early within 67.80 ms
+blood: caught never close an idle connection: a new client waited 9.450820 s, client ns {'start': 117386640842072, 'connected': 117386641146973, 'port': 37332, 'sent': 117386641172161, 'received': 117396091662117}
+blood: caught do not look for a waiting client: 1 idle connections closed while nobody waited
+blood: caught close the shortest idle first: the connection idle for the shortest time was closed
+blood: caught close them all: closed 8 connections for one client
+blood 8 idle after a reply, new client in 51 ms
+blood 8 never sent a byte, new client in 102 ms
+blood: caught treat a partial request as idle: a new client waited 10.0 s
+blood 8 idle after a reply, new client in 51 ms
+blood 8 never sent a byte, new client in 97 ms
+blood 7 partial requests finished, EOF by 153.98 ms, new client in 154 ms
+blood 8 busy clients finished, longest pause 34.44 ms, new client in 17 ms
+blood 8 queued clients behind 8 idle, slowest 187 ms
+blood: caught never close the poller: 122 more descriptors after a full listener

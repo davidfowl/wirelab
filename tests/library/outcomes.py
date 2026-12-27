@@ -16,6 +16,7 @@ import threading
 import time
 
 LONG, SHORT = 20000, 300
+MEMORY = 1 << 26
 GET = b"GET %s HTTP/1.1\r\nHost: a\r\n\r\n"
 POST = b"POST %s HTTP/1.1\r\nHost: a\r\n"
 UP = b"GET %s HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\nUpgrade: fixture/1\r\n\r\n"
@@ -37,7 +38,7 @@ def free_port():
 
 
 class Server:
-    def __init__(self, command, workers=1, grace=5000, *, header_ms=None, diagnostics=None, **short):
+    def __init__(self, command, workers=1, grace=5000, *, header_ms=None, diagnostics=None, memory=4, **short):
         limits = [SHORT if name in short else LONG for name in ("header", "body", "write", "handoff")]
         if header_ms is not None:
             limits[0] = header_ms
@@ -45,7 +46,7 @@ class Server:
         for _ in range(5):
             self.port = free_port()
             self.child = subprocess.Popen(
-                [*command, *map(str, (self.port, workers, grace, 3 * SHORT, *limits))],
+                [*command, *map(str, (self.port, workers, grace, 3 * SHORT, *limits, memory))],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=diagnostics, text=True, bufsize=1)
             self.lines, self.seen = queue.Queue(), Counter()
             threading.Thread(target=self.collect, args=(self.child.stdout, self.lines), daemon=True).start()
@@ -111,6 +112,10 @@ class Server:
     def stop(self, result, *outcomes):
         """Stop, then compare late outcomes in any order and the library's own totals."""
         self.tell("stop")
+        self.wait_stopped(result, *outcomes)
+
+    def wait_stopped(self, result, *outcomes):
+        """Validate a stop already sent. A second write races adapter exit (#339)."""
         late = []
         while (line := self.next()) not in ("stopped Drained", "stopped TimedOut"):
             late.append(line)
@@ -249,6 +254,7 @@ DEADLINES = {
     ],
     "write": [
         ("peer stops reading", GET % b"/stream/endless", "stall", ["ResponseTimeout"]),
+        ("large reply unread", GET % b"/large", "stall", ["ResponseTimeout"]),
         ("producer ends late", GET % b"/stream/late", "hold", ["ResponseTimeout"]),
         ("producer fails late", GET % b"/stream/late-fail", "hold", ["ResponseTimeout"]),
     ],
@@ -361,6 +367,68 @@ def stopping_upgrade(command):
     return 2
 
 
+def stopping_upload(command):
+    """An upload that waited for its client when the stop came may still finish (#291)."""
+    with Server(command) as server, server.connect(POST % b"/ok" + FIXED + EXPECT + b"\r\nab") as peer:
+        read_head(peer, 100)
+        threading.Event().wait(0.3)
+        server.tell("stop")
+        threading.Event().wait(0.3)
+        # It waits again, now with the stop under way.
+        peer.sendall(b"c")
+        threading.Event().wait(0.3)
+        peer.sendall(b"d")
+        read_ok(peer)
+        server.wait_stopped("Drained", "Completed")
+    return 1
+
+
+def stopping_reply(command):
+    """A reply that waits for its reader keeps the grace period, and then is cancelled (#291)."""
+    for expire in (False, True):
+        # Only a reply that fits in the memory limit leaves its worker.
+        with Server(command, grace=SHORT if expire else 5000, memory=MEMORY) as server, server.connect(GET % b"/large") as peer:
+            threading.Event().wait(0.3)
+            server.tell("stop")
+            threading.Event().wait(0.3)
+            if not expire:
+                read_head(peer)
+                with peer.makefile("rb") as reader:
+                    if reader.read() != b"x" * (8 << 20):
+                        raise AssertionError("the reply is not whole")
+            server.wait_stopped(*(("TimedOut", "Cancelled") if expire else ("Drained", "Completed")))
+    return 2
+
+
+def unread_reply(command):
+    """The write deadline holds while the only worker serves others (#291)."""
+    with Server(command, memory=MEMORY, write=True) as server, server.connect(GET % b"/large") as peer:
+        threading.Event().wait(0.1)
+        server.sentinel()
+        server.expect("ResponseTimeout")
+        server.sentinel()
+        server.stop("Drained")
+    return 1
+
+
+def late_upload(command):
+    """A body that came in time is served, however long it waits for the only worker (#291)."""
+    with Server(command, body=True) as server, server.connect(POST % b"/ok" + FIXED + EXPECT + b"\r\n") as peer:
+        read_head(peer, 100)
+        peer.sendall(b"ab")
+        # This is entered once the upload has let go of the worker.
+        with server.connect(GET % b"/hold") as other:
+            server.expect("entered")
+            peer.sendall(b"cd")
+            threading.Event().wait(2 * SHORT / 1000)
+            server.tell("release")
+            read_ok(other)
+            read_ok(peer)
+            server.expect("Completed", "Completed")
+        server.stop("Drained")
+    return 1
+
+
 def check_mode(command, *, rattle=False, buffered=False):
     ordinary, deadlines = ORDINARY, DEADLINES
     if rattle:
@@ -380,12 +448,13 @@ def check_mode(command, *, rattle=False, buffered=False):
         ordinary = without_pull(ordinary)
         deadlines = {name: without_pull(cases) for name, cases in deadlines.items()}
     jobs = [lambda: group(command, ordinary), lambda: stopping(command, False),
-            lambda: stopping(command, True, buffered=buffered)]
+            lambda: stopping(command, True, buffered=buffered), lambda: stopping_reply(command),
+            lambda: unread_reply(command)]
     if rattle:
         jobs.append(lambda: stopping_upgrade(command))
     if not rattle or buffered:
         # Only a buffered upload holds the reservation needed for overload.
-        jobs.append(lambda: overload(command))
+        jobs += [lambda: overload(command), lambda: stopping_upload(command), lambda: late_upload(command)]
     jobs += [lambda n=name, c=cases: group(command, c, **{n: True}) for name, cases in deadlines.items()]
     with ThreadPoolExecutor(len(jobs)) as pool:
         futures = [pool.submit(job) for job in jobs]

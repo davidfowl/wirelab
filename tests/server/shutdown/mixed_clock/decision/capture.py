@@ -36,11 +36,13 @@ def instrument_copy(library, app):
     instrument(library / "Http11/Clock.cs", [
         ("await cancelled.Task;\n        }", "await cancelled.Task;\n            await Decision.Sampled;\n        }"),
     ])
-    # Preserve the actual Check call. A failing transport skips this site.
+    # Match the sampled single-buffer send. The class also has a two-buffer
+    # overload with its own final Check. A failing transport skips this site.
+    sample = """                await MixedClock.Transport(bytes.Span[0] - '0', sent, Token);
+        }
+"""
     instrument(library / "HttpResponseBody.cs", [
-        ("""        Check();
-    }
-}""", """        if (bytes.Length == 16 * 1024 * 1024 && bytes.Span[0] is (byte)'2' or (byte)'3')
+        (sample + "        Check();", sample + """        if (bytes.Length == 16 * 1024 * 1024 && bytes.Span[0] is (byte)'2' or (byte)'3')
         {
             bool third = bytes.Span[0] == (byte)'3';
             var decision = third ? Decision.Third : Decision.Second;
@@ -64,9 +66,7 @@ def instrument_copy(library, app):
                 await MixedClock.WaitForFirst(Token);
             }
         }
-        else Check();
-    }
-}"""),
+        else Check();"""),
         ("bool success = false, sending = false;", """bool success = false, sending = false;
         bool delayTask = false;"""),
         ("buffer.Fill(length, writer, chunked);", """buffer.Fill(length, writer, chunked);

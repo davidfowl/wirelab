@@ -1,0 +1,20 @@
+copy db3d3f72d4468f216a21397b23406d4f441aaba8f540b957c2bcd09955ff8321 105 split exchanges
+copy in_turn: 30 clients
+copy behind: 7 splits
+copy room_for_others: slowest 0 ms
+copy deadline: closed after 10.0 s
+spare c84d9ac0240aa7cd247a68f34ddfe42632cca6659b3c4c84cfd336d92badc916 105 split exchanges
+spare in_turn: 30 clients
+spare behind: 7 splits
+spare room_for_others: slowest 0 ms
+spare deadline: closed after 10.0 s
+bounded 242d0f1d7d7d349a6cecef5ac537c81756bf4e1b150850d4de9a39ff6fc0095d 105 split exchanges
+bounded in_turn: 30 clients
+bounded behind: 7 splits
+bounded room_for_others: slowest 0 ms
+bounded deadline: closed after 10.0 s
+rounded d5c457d2f1b0ff1acf3fab38fec46f8b75da8d7c746b758e6c7cc98e38b3cc45 105 split exchanges
+rounded in_turn: 30 clients
+rounded behind: 7 splits
+rounded room_for_others: slowest 0 ms
+rounded deadline: closed after 10.0 s

@@ -68,9 +68,10 @@ def returnsStatus : Bool :=
 
 theorem getter : returnsStatus = true := by decide
 
--- In the matched outer handler the fallback is ldc.i4 at offset 80.
--- Decode the little-endian operand. The other branch uses the getter.
-def fallback := ((EOFBytes.outer.drop 81).take 4).foldr (fun b n => b + 256 * n) 0
+-- The checked suffix after the four-byte ldc.i4 operand is br.s,
+-- ldloc.s, callvirt get_Status and call WriteError (2 + 2 + 5 + 5).
+-- Earlier selector slots can use different instruction widths.
+def fallback := ((EOFBytes.outer.drop (EOFBytes.outer.length - 18)).take 4).foldr (fun b n => b + 256 * n) 0
 theorem defaultCode : fallback = 400 := by decide
 
 def select (rejected : Option Nat) : Option Nat := do

@@ -1,0 +1,55 @@
+// Diagnostic partial class. TCP writes cannot prescribe the exact refill cut.
+public static class ProbeWindow
+{
+    public static async Task Check()
+    {
+        await Wire.WindowCheck(511);
+        await Wire.WindowCheck(512);
+    }
+}
+
+sealed partial class Wire
+{
+    internal static async Task WindowCheck(int used)
+    {
+        using var wire = new Wire(Stream.Null, default);
+        if (wire.ReadWindow.Length != Http11.Limits.ReadBufferBytes)
+            throw new InvalidOperationException("borrowed stream started small");
+        wire.ReleaseBuffers();
+        wire.idleSlot = new IdleSlots.Slot(TimeProvider.System);
+        // This schedule requires a particular bucket to exercise both sides
+        // of equality. A pool returning a larger bucket needs a different cut.
+        if (wire.ReadWindow.Length != 512)
+            throw new InvalidOperationException("probe needs a 512-byte bucket");
+
+        // Leave one byte of the next GET unread. Do not inspect the suffix
+        // through ReadWindow, whose getter can replace a full window.
+        var original = wire.input;
+        wire.end = used;
+        wire.pos = used - 1;
+        wire.input[wire.pos] = (byte)'G';
+        await wire.Fill();
+        if (wire.input != original || wire.pos != used - 1 || wire.end != used || wire.input[wire.pos] != 'G')
+            throw new InvalidOperationException("suffix changed before consumption");
+
+        wire.pos++;
+        try
+        {
+            await wire.Fill();
+            throw new InvalidOperationException("expected EOF from Stream.Null");
+        }
+        catch (EndOfStreamException) { }
+        // The pool may supply extra capacity. The parser's logical
+        // read window is capped even if the backing array is larger.
+        int length = Math.Min(wire.input.Length, Http11.Limits.ReadBufferBytes);
+        Console.WriteLine($"{used} {length}");
+        if (length != (used == 512 ? Http11.Limits.ReadBufferBytes : 512)) Environment.ExitCode = 1;
+
+        // A successful idle release leaves end unchanged. Even a full prior
+        // window must not promote the new lease before the next actual read.
+        wire.end = wire.pos = used;
+        wire.ReleaseBuffers();
+        if (wire.ReadWindow.Length != 512)
+            throw new InvalidOperationException("fresh window inherited the preceding fill");
+    }
+}
