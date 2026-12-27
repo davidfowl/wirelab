@@ -3,7 +3,7 @@ import lzma
 from pathlib import Path
 import sys
 
-from ..mixed.report import split
+from ..mixed.trace import export_batch
 from .report import read
 
 
@@ -14,6 +14,4 @@ if __name__ == "__main__":
                 stamps = stage["traffic"]["stamps"]
                 summary = stage["data"]
                 window = summary["window_ms"] * 1_000_000
-                print(window, *(n for pair, fields in zip(stamps, split(stamps, window), strict=True)
-                                for n in (*pair, *fields)),
-                      *(summary[k] for k in ("timely", "queued", "unsent", "pending")))
+                export_batch(window, stamps, summary)

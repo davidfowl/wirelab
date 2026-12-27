@@ -5733,3 +5733,20 @@ worker at state seven. The first compiled tests checked recovery but
 never asked whether an idle thread still held its previous callback.
 The new one-worker check exposed that gap. Both modes now release the
 completed callback and restore the original worker context.
+
+## 495 · Can a full worker pool release itself over HTTP?
+
+[All 256 rounds](../bench/csharp/cpu/readiness/standby/saturation/)
+filled 32 application slots, refused excess work and then released
+all jobs through the same listener. The probes reused each connection
+across 503 and 200 responses. Spare listener capacity mattered.
+
+Every reply eventually arrived, but 264 probes missed their 500 ms
+window. At the deadline, 86 were behind earlier replies, 37 were
+eligible to send, and 141 had started without a verified response.
+Releasing the jobs after all probes finish cannot establish timeliness
+by itself. Keep the planned deadline in the replay.
+
+Both modes kept all 32 workers after the first burst. Memory rose in
+all four runs. The next question is where it levels off under repeated
+load and how much remains after the connections close.
