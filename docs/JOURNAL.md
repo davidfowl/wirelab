@@ -8222,3 +8222,20 @@ On bd5c8d55 the peak excess was 21,184 and 9,304 KiB. Keep
 [#257](https://github.com/davidfowl/wirelab/issues/257) open.
 Trace what stays resident on workers that have already served a
 request. Limiting first use alone cannot rule out another miss.
+
+## 647 · A reply can arrive on time and the next GET can still fail
+
+In the [Blood queue experiment](../bench/blood/confirmed_queue/) we
+kept 50 ms to confirm demand and started checking again as soon as a
+protected place was refilled. Late replies dropped from 24 of 288 to
+zero. In one burst a newcomer then saw EOF on its second GET.
+
+Two owners had returned almost together. With a longer reuse guard,
+five of eight deliberately compressed trials still lost a newcomer.
+Allowing a new queue check after a claimant released its place passed
+all eight. The client timestamps alone cannot establish which worker
+checks shared a millisecond.
+
+Keep #303 open. When the client read EOF and left its end open, the
+latest example missed 12 of 48 deadlines. Lean's sufficient budget
+depends on when places become available. No shipping change.
