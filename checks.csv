@@ -314,3 +314,13 @@ started_utc,run,attempt,event,sha,workflow,job_id,job_seconds,check,status,step_
 2026-12-27T14:21:26Z,52121992274,1,push,bd5c8d552aa2fb3dab9aadfda16d5c63dfbe01f5,success,161168756348,36,Rattle · rustc compatibility,success,12
 2026-12-27T14:21:26Z,52121992274,1,push,bd5c8d552aa2fb3dab9aadfda16d5c63dfbe01f5,success,161168756348,36,Lean · body credit,success,5
 2026-12-27T14:21:26Z,52121992274,1,push,bd5c8d552aa2fb3dab9aadfda16d5c63dfbe01f5,success,161168756348,36,TLC · admission,success,7
+2026-12-27T17:27:01Z,52144966843,1,push,cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d,failure,161242335123,64,C# · .NET 11,success,14
+2026-12-27T17:27:01Z,52144966843,1,push,cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d,failure,161242335123,64,Blood · native,failure,12
+2026-12-27T17:27:01Z,52144966843,1,push,cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d,failure,161242335123,64,Rattle · rustc compatibility,success,11
+2026-12-27T17:27:01Z,52144966843,1,push,cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d,failure,161242335123,64,Lean · body credit,success,3
+2026-12-27T17:27:01Z,52144966843,1,push,cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d,failure,161242335123,64,TLC · admission,success,7
+2026-12-27T17:28:23Z,52144966843,2,push,cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d,success,161242874869,112,C# · .NET 11,success,19
+2026-12-27T17:28:23Z,52144966843,2,push,cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d,success,161242874869,112,Blood · native,success,54
+2026-12-27T17:28:23Z,52144966843,2,push,cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d,success,161242874869,112,Rattle · rustc compatibility,success,10
+2026-12-27T17:28:23Z,52144966843,2,push,cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d,success,161242874869,112,Lean · body credit,success,5
+2026-12-27T17:28:23Z,52144966843,2,push,cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d,success,161242874869,112,TLC · admission,success,9

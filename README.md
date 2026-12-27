@@ -25,15 +25,15 @@ Early growth compares the first reading with the higher of periods 2 and 3. The 
 
 ## Fast checks
 
-[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52121992274/attempts/1) · 2026-12-27T14:21:26Z · [`bd5c8d55`](https://github.com/davidfowl/wirelab/commit/bd5c8d552aa2fb3dab9aadfda16d5c63dfbe01f5) · workflow **success** · job 36 s
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52144966843/attempts/2) · 2026-12-27T17:28:23Z · [`cbba9ac6`](https://github.com/davidfowl/wirelab/commit/cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d) · workflow **success** · job 112 s
 
 | Check | Latest attempt | Step time | Last pass or failure · run start | Tested revision |
 |---|---|---:|---|---|
-| C# · .NET 11 | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52118390725/attempts/1) · 2026-12-27 13:51 UTC | [`852e6076`](https://github.com/davidfowl/wirelab/commit/852e607640479e85e7e16fb21843461e8d2da538) |
-| Blood · native | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52109316441/attempts/1) · 2026-12-27 12:34 UTC | [`83ef9cd4`](https://github.com/davidfowl/wirelab/commit/83ef9cd442e3d949bf281e8ab5ff9fe3998e8683) |
-| Rattle · rustc compatibility | **SUCCESS** | 12 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52121992274/attempts/1) · 2026-12-27 14:21 UTC | [`bd5c8d55`](https://github.com/davidfowl/wirelab/commit/bd5c8d552aa2fb3dab9aadfda16d5c63dfbe01f5) |
-| Lean · body credit | **SUCCESS** | 5 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52121992274/attempts/1) · 2026-12-27 14:21 UTC | [`bd5c8d55`](https://github.com/davidfowl/wirelab/commit/bd5c8d552aa2fb3dab9aadfda16d5c63dfbe01f5) |
-| TLC · admission | **SUCCESS** | 7 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52121992274/attempts/1) · 2026-12-27 14:21 UTC | [`bd5c8d55`](https://github.com/davidfowl/wirelab/commit/bd5c8d552aa2fb3dab9aadfda16d5c63dfbe01f5) |
+| C# · .NET 11 | **SUCCESS** | 19 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52144966843/attempts/2) · 2026-12-27 17:28 UTC | [`cbba9ac6`](https://github.com/davidfowl/wirelab/commit/cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d) |
+| Blood · native | **SUCCESS** | 54 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52144966843/attempts/2) · 2026-12-27 17:28 UTC | [`cbba9ac6`](https://github.com/davidfowl/wirelab/commit/cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d) |
+| Rattle · rustc compatibility | **SUCCESS** | 10 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52144966843/attempts/2) · 2026-12-27 17:28 UTC | [`cbba9ac6`](https://github.com/davidfowl/wirelab/commit/cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d) |
+| Lean · body credit | **SUCCESS** | 5 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52144966843/attempts/2) · 2026-12-27 17:28 UTC | [`cbba9ac6`](https://github.com/davidfowl/wirelab/commit/cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d) |
+| TLC · admission | **SUCCESS** | 9 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52144966843/attempts/2) · 2026-12-27 17:28 UTC | [`cbba9ac6`](https://github.com/davidfowl/wirelab/commit/cbba9ac6ff260cc0fb0b77ce0413c0fc70f9750d) |
 
 [All fast results](https://github.com/davidfowl/wirelab/blob/soak-history/checks.csv) · [Workflow runs](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml) · [Scope](https://github.com/davidfowl/wirelab/blob/main/docs/guide.md#fast-checks-on-main)
 
