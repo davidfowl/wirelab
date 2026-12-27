@@ -7202,3 +7202,22 @@ before the old client woke. We cannot time the other two departures.
 The fixed-work retry passed. All three earlier failures remain in
 replay. No listener or limit changed.
 [Issue #303](https://github.com/davidfowl/wirelab/issues/303) remains open.
+
+## 582 · Can a smaller listener still miss recovery?
+
+[Combining the shared upload stage with guarded idle release](../bench/soak/rattle/worker_recovery/shared_idle/)
+cut mixed Rattle peaks from 90,256 and 96,392 KiB to 54,444
+and 54,620 KiB. In separate traces the lone worker skipped
+release. With two workers, one unmapped 4,608 KiB after its first
+timeout. Across both orders, 79,628 counted replies passed and
+all 66 periods recovered their credit. The combined listener
+still missed **four of eight** cold growth checks. Partial uploads
+cost more CPU per reply in both orders.
+
+The first fixed start went from 2,608 to 2,880 to 4,908 KiB. Even
+if the extra 2,048 KiB of anonymous huge pages disappeared at the
+last reading, the middle one would still miss by 12 KiB. The same
+37 readers had already been active by the first reading. Lean checks
+the remaining gap separately for every later reading. No pages are
+deducted from the verdict. We kept the shipping server and left
+[worker recovery](https://github.com/davidfowl/wirelab/issues/257) open.
