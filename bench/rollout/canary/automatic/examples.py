@@ -23,9 +23,9 @@ def phase(port, peer, original):
     return elapsed
 
 
-def exercise(nginx, app, origin):
+def exercise(nginx, app, origin, *, edge=trial.edge):
     cancel = Event()
-    with trial.edge(nginx, origin) as (port, flag, log), ThreadPoolExecutor(max_workers=1) as pool, \
+    with edge(nginx, origin) as (port, flag, log), ThreadPoolExecutor(max_workers=1) as pool, \
             closing(HTTPConnection(trial.HOST, port, timeout=2)) as peer:
         future = pool.submit(observe, flag.parent, origin=origin, window=WINDOW,
                              interval=INTERVAL, budget=BUDGET, cancelled=cancel.is_set)
