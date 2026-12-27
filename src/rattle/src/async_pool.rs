@@ -162,11 +162,11 @@ impl AsyncClientPool {
 
     /// Start a request and return at once. The body is copied. A request the
     /// client refuses fails here and never takes a connection. That includes
-    /// `expect_continue`, which this pool does not offer.
+    /// `expect_continue` and `interim`, which this pool does not offer.
     pub fn send(&self, request: &ClientRequest<'_>) -> ClientExchange {
         let ticket = Arc::new(Ticket { gone: AtomicBool::new(false), cell: Mutex::new(Cell { result: None, waker: None }) });
         let mut bytes = Vec::new();
-        if request.expect_continue || request.encode_into(&mut bytes, &self.authority, None, self.max_body).is_none() {
+        if request.expect_continue || request.interim.is_some() || request.encode_into(&mut bytes, &self.authority, None, self.max_body).is_none() {
             ticket.finish(Err(ClientPoolError::Failed(io::ErrorKind::InvalidInput.into())));
             return ClientExchange { ticket, shared: None };
         }

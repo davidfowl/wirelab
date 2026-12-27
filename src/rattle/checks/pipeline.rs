@@ -113,7 +113,7 @@ pub fn close(port: &str, kind: &str) -> io::Result<()> {
             first.method = "POST";
             first.close = true;
             let mut source: &[u8] = b"a";
-            client.upload(&first, ClientUpload { source: &mut source, length: None }, &mut Vec::new())
+            client.upload(&first, ClientUpload { source: &mut source, length: None, trailers: None }, &mut Vec::new())
                 .map(|reply| seen = format!("{} ", reply.status))
         }
         _ => {

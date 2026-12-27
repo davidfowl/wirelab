@@ -290,6 +290,18 @@ if (args is ["--source-probe"])
     return;
 }
 
+if (args is ["--interim", _, _, _])
+{
+    await SourceChecks.Interim(args);
+    return;
+}
+
+if (args is ["--upload-trailers", _, _, _])
+{
+    await SourceChecks.SendTrailers(args);
+    return;
+}
+
 if (args is ["--upload-echo", var targetPort])
 {
     await SourceChecks.Echo(int.Parse(targetPort));

@@ -50,6 +50,40 @@ The diagram covers normal sends, the Expect wait and source length errors. [RFC 
 
 The [concurrent reader](../src/csharp/ClientWire.cs) can receive a response while a source read or a write is suspended. A 4xx or 5xx on that path cancels the writer. A pending read must release its buffer before the exchange returns. The [source pump](../src/csharp/ClientUpload.cs) checks cancellation again after each read. If the producer fails first, the pump cancels the response read. This handles a [deadlock previously observed in the one-shot clients](../evidence/SOURCE-END.md). An application source that ignores cancellation can still hold the exchange open.
 
+## What if you know something only at the end?
+
+You stream a file and want to send its digest. You cannot put it in the header section, because you have not read the file yet. Reading it twice, or holding it in memory, defeats the point of streaming. A **trailer** is a field that follows the content.
+
+```
+POST /files HTTP/1.1
+Host: example.org
+Transfer-Encoding: chunked
+Trailer: Content-Digest
+
+5
+hello
+0
+Content-Digest: sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:
+
+```
+
+The caller names the fields before the upload, and the client writes them in [`Trailer`](https://www.rfc-editor.org/rfc/rfc9110#section-6.6.2). When the source ends, the client asks the caller for the values. That happens once, and never after a refusal or a failed read.
+
+**What if a value is wrong?** By then the server has the whole file. The client still holds the last chunk, so it stops there and closes the connection. The server sees an upload that was cut short, never a complete request. The client checks the whole section before it sends any of it.
+
+| The caller | What happens |
+|---|---|
+| Names a field outside `X-`, `Content-Digest`, `Repr-Digest` and `Server-Timing`, or names one twice | Refused before the client sends a byte. The connection stays usable. |
+| Asks for trailers with a known length | Refused. [Trailers need chunks](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.2). In Blood you cannot write it. |
+| Leaves out a field it named, or sends it twice | Sent as given. `Trailer` says which fields might come. |
+| Returns a field it did not name, a line break in a value, over 100 fields or over 64 KiB | No last chunk. The connection closes. |
+
+The names are the ones our servers [send in a response](RESPONSE-TRAILERS.md). [RFC 9110 §6.5.1](https://www.rfc-editor.org/rfc/rfc9110#section-6.5.1) lets a sender use a trailer only if the definition of the field permits it. We know that for the three named fields. What an `X-` field means is between you and your server.
+
+**Do not depend on a trailer arriving.** A server or a proxy [may drop it](https://www.rfc-editor.org/rfc/rfc9110#section-6.5.1). If the upload is useless without the field, send it in the header section.
+
+The [shared test](../tests/library/upload_trailers.py) compares every byte from all three clients and delivers trailers to a handler on all three servers. The [altered builds](../evidence/check-upload-trailers.py) remove nine checks from each client, one at a time. The test catches all 27.
+
 ## What if the contract forgets a byte?
 
 [Blood](../src/blood/client_upload.blood) passes the application a byte buffer and a maximum count. [Rattle](../src/rattle/src/source.rs) lends a slice of that size to a reader. Both start a scoped writer for a nonempty or unknown-length source after permission. A refusal can signal the writer to stop. A callback already running must return before the caller gets control back. Both libraries also cap chunk framing overhead, so very short reads can exhaust that budget before reaching the payload limit.
@@ -83,4 +117,5 @@ python evidence/check-source-read.py
 python evidence/check-source-native.py
 python evidence/check-native-grant.py --outbound
 python -m tests.library.clients
+python -m tests.library.upload_trailers
 ```

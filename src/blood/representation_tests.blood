@@ -23,10 +23,10 @@ test "message pipeline applies line limits locally and section limit cumulativel
     let wire = b"GET / HTTP/1.1\r\nHost: example.org\r\n\r\n"
     for _i in 0..(MAX_SECTION_BYTES / wire.len) {
         let start = batch.len()
-        assert client_head(mut batch, b"example.org", get, .None, MAX_BODY_BYTES)
+        assert client_head(mut batch, b"example.org", get, .None, [], MAX_BODY_BYTES)
         assert std.bytes.eq(batch.view_range(start, batch.len()), wire)
     }
-    assert !client_head(mut batch, b"example.org", get, .None, MAX_BODY_BYTES)
+    assert !client_head(mut batch, b"example.org", get, .None, [], MAX_BODY_BYTES)
 }
 
 test "a reply field that the client acts on is stored once" {
