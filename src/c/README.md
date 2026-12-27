@@ -43,7 +43,8 @@ compiler, libc and target support. The [build test](tests/build.sh) uses
 GNU `readelf` to require position-independent executables, a non-executable
 stack and full RELRO with immediate binding for the example and all four
 suite adapters. Applications linking the archive supply their own linker
-flags. Earlier benchmark results describe the builds at their cited commits.
+flags. The [paired measurements](../../bench/scale/README.md#what-do-the-c-release-protections-cost)
+could not resolve a consistent performance cost.
 
 The [reader proofs](#what-the-proof-establishes) cover specific operations
 and assumptions. They stop short of the threaded listener, application
