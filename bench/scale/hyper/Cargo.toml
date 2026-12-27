@@ -1,0 +1,16 @@
+[package]
+name = "hyper-store"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+http-body-util = "0.1"
+hyper = { version = "=1.13.1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+
+[profile.release]
+lto = true
+
+[workspace]
