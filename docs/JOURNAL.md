@@ -8736,3 +8736,17 @@ runs cleared the CPU rule. Neither full exchange did. A length-only
 mutation mislabelled the fourth field after Host. Keep the current
 reader and #295 open. Revisit this if actual requests show frequent
 runs of identical names.
+
+## 680 · What would a client-only dashboard miss during rollout?
+
+[The 1% rehearsal](../bench/rollout/canary/) returned the expected body
+on 24,000 local GETs. We stopped each of the three examples. The edge
+covered 59 failed attempts with its local response. Counting only final
+status would have reported zero failures. A second run covered 64.
+After disabling the route, neither run made another upstream attempt.
+
+For a first real deployment, monitor the upstream result separately.
+The switch can stop new routing decisions. A request already forwarded
+can still finish after the next local request. The fixed greeting and
+loopback tests leave real traffic, sustained pressure and application
+behavior open in #9 and #10.
