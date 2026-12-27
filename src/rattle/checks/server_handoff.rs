@@ -266,6 +266,8 @@ pub fn write_budget() -> io::Result<()> {
         ("chunked", GET, "flush", 1),
         ("head", HEAD, "late-flush", 1),
         ("rejection", "GET / HTTP/1.1\r\n\r\n", "flush", 0),
+        ("pieces", GET, "late-end", 1),
+        ("pieces", GET, "flush", 1),
         ("retry", GET, "interrupt", 1),
     ];
     for (case, request, mode, expected_calls) in cases {
@@ -291,6 +293,15 @@ pub fn write_budget() -> io::Result<()> {
             match case {
                 "stream" => Response::stream(200, Some(3), |body| body.write(b"abc")),
                 "chunked" => Response::stream(200, None, |body| body.write(b"abc")),
+                "pieces" => {
+                    // The end comes on its own, so there is a turn between two writes.
+                    let mut last = false;
+                    Response::pieces(200, None, move |piece| {
+                        if !last { piece.extend_from_slice(b"abc"); }
+                        last = !last;
+                        Ok(last)
+                    })
+                }
                 "stream-head" => Response::stream(200, Some(3), |_| panic!("HEAD producer ran")),
                 "connect" => Response::accept_tunnel(|_| panic!("late CONNECT")),
                 "upgrade" => Response::accept_upgrade(|_| panic!("late flush")),
@@ -312,7 +323,7 @@ pub fn write_budget() -> io::Result<()> {
             "connect" => assert_eq!(trace.flushes.get(), 0),
             "upgrade" => assert_eq!(trace.flushes.get(), 1),
             "head" | "stream-head" => assert!(sent.ends_with(b"\r\n\r\n")),
-            "chunked" => assert!(sent.ends_with(b"3\r\nabc\r\n0\r\n\r\n")),
+            "chunked" | "pieces" => assert!(sent.ends_with(b"3\r\nabc\r\n0\r\n\r\n")),
             "retry" => {
                 assert!(sent.ends_with(b"\r\n\r\nabc"));
                 assert_eq!(log.waits.len(), (sent.len() - 3).div_ceil(7) + 3);

@@ -9104,3 +9104,13 @@ waits longer than before. In the [run of all servers](../bench/scale/README.md#a
 Blood and C# used less CPU than one nginx process on small replies in
 every round, and Rattle did on 64 KiB. The machine slowed during that
 run. See [#350](https://github.com/davidfowl/wirelab/issues/350).
+
+## 705 · Can a slow download leave its worker?
+
+Yes, in Blood and Rattle, if the handler makes the content one piece at a
+time. A callback that writes a whole reply is stuck in its own loop, so
+the server cannot take the worker away. The new handler gives the next
+piece [when asked](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes).
+Twenty clients that stopped reading 24 MiB downloads kept four workers
+free, and a new client waited 1 ms. Uploads that a handler reads itself
+still hold a worker. See [#291](https://github.com/davidfowl/wirelab/issues/291).

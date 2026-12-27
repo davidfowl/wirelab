@@ -188,6 +188,31 @@ Pass `None` for an unknown length. The [writer](src/lib.rs) borrows each slice f
 
 Each nonempty write produces a chunk when the length is unknown or optional trailers are negotiated. The writer formats the size on the stack and offers it with the borrowed payload and CRLF in a [single vector](../../bench/rattle). A supplied length remains binding in both cases. Empty writes do nothing. If any write fails, propagate the error. A later success cannot undo that failure. The library owns the terminal chunk, trailer section and permission to process another request. See the [test handler](checks/handler.rs) and [proof boundaries](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
+## Making a reply in pieces
+
+```rust
+use std::io::Read;
+
+fn download(mut file: std::fs::File, size: usize) -> http11::Response {
+    let mut left = size as u64;
+    http11::Response::pieces(200, Some(size), move |piece| {
+        let count = file.by_ref().take(65536.min(left)).read_to_end(piece)?;
+        left -= count as u64;
+        Ok(left > 0)
+    })
+}
+```
+
+Use this for a large reply. The server asks for the next piece once the client has taken the last one, and [a slow client does not hold a worker](../../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) between two pieces. The callback of `stream` does.
+
+- Add content to the empty buffer. Return true if there is more and false for the last piece.
+- Every piece but the last needs content. Pass `None` for an unknown length.
+- An error in the first piece gives a 500. A later one closes the connection.
+- All pieces share one `write_timeout`. HEAD does not ask for any.
+- Any worker may make the next call, so the callback must be `Send`. Do not wait for events in it.
+
+[Tests](../../tests/library/pieces.py).
+
 ## Sending Early Hints
 
 ```rust

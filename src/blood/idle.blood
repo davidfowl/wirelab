@@ -157,6 +157,8 @@ priv struct Unsent {
     size: u64,
     // Others needed the memory.
     dropped: bool = false,
+    // The parts above are one piece of it. This makes the next one.
+    flow: Option<Flow> = .None,
 }
 
 // Send what the client takes. Returns false if the rest should wait without

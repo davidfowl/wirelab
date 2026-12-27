@@ -26,6 +26,8 @@ impl wire.Handler for WriteApp {
         if std.bytes.eq(req.path.view_of(), b"/fixed") { res.body.push_str("abc"); return }
         if std.bytes.eq(req.path.view_of(), b"/stream") {
             res.stream = .Some(wire.Stream {})
+        } else if std.bytes.eq(req.path.view_of(), b"/pieces") {
+            res.pieces = .Some(wire.Pieces {})
         } else {
             for _ in 0..4096 { res.body.push_byte(120) }
         }
@@ -38,6 +40,13 @@ impl wire.Handler for WriteApp {
     }
 
     fn produce(_app: WriteApp, _req: wire.Request, write: [u8] -> bool) -> bool { write(b"abc") }
+
+    // The end comes on its own, so there is a turn between two writes.
+    fn next_piece(_app: WriteApp, _req: wire.Request, made: u64, mut _state: std.bytes.Bytes, mut piece: std.bytes.Bytes) -> wire.Piece {
+        if made != 0 { return .Last }
+        piece.push_str("abc")
+        .More
+    }
 }
 
 @derive(Copy)
@@ -115,7 +124,7 @@ priv fn write_case(path: str, width: u64, end: WriteEnd, first: std.bytes.Bytes)
 }
 
 priv fn response_writes() needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
-    for path in ["fixed", "buffered", "stream"] {
+    for path in ["fixed", "buffered", "stream", "pieces"] {
         let first = std.bytes.Bytes.new()
         first.push_str("HTTP/1.1 200 OK\r\nDate: Thu, 01 Jan 1970 00:00:00 GMT\r\n")
         if path == "fixed" { first.push_str("Content-Length: 3\r\n\r\nabc") }
@@ -137,7 +146,7 @@ priv fn response_writes() needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks }
         write_case(path, 0, .LateFlush, first)?
         write_case(path, 0, .HostTimeout(40), first)?
     }
-    std.sys.Stdio.write_out("26 response write schedules passed\n")?
+    std.sys.Stdio.write_out("32 response write schedules passed\n")?
     for chunked in [false, true] {
         let first = std.bytes.Bytes.new()
         first.push_str("HTTP/1.1 200 OK\r\nDate: Thu, 01 Jan 1970 00:00:00 GMT\r\n")

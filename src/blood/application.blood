@@ -22,6 +22,8 @@ pub struct Response {
     /// Set by early_hints. A plain status 103 cannot be a final reply.
     pub hints: bool = false,
     pub stream: Option<Stream> = .None,
+    /// Content from Handler.next_piece. Not beside any other content.
+    pub pieces: Option<Pieces> = .None,
     pub duplex_mode: bool = false,
     pub status: u16 = 200,
     pub handoff: Option<ServerSwitch> = .None,
@@ -40,7 +42,7 @@ pub struct Response {
 // Once the application borrow ends, transfer the buffer under the same
 // body budget. Keep all status, trailer and HEAD checks in encode_response.
 priv fn take_echo(mut req: Request, mut res: Response, pull: bool) -> bool {
-    if pull || res.handoff is .Some(_) || res.stream is .Some(_) || res.text.len != 0 || res.body.len() != 0 {
+    if pull || res.handoff is .Some(_) || res.stream is .Some(_) || res.pieces is .Some(_) || res.text.len != 0 || res.body.len() != 0 {
         return false
     }
     res.body = std.mem.replace<std.bytes.Bytes>(mut req.body, std.bytes.Bytes.new())
@@ -458,7 +460,7 @@ priv fn deliver_shared(peer: std.os.Fd, first: [u8], shared: std.sync.Shared<std
 
 // Shared content is the whole content, and only an ordinary reply has it.
 priv fn mixes_content(res: Response) -> bool {
-    res.hints || res.duplex_mode || res.echo_body || res.stream is .Some(_) || res.handoff is .Some(_) ||
+    res.hints || res.duplex_mode || res.echo_body || res.stream is .Some(_) || res.pieces is .Some(_) || res.handoff is .Some(_) ||
         res.text.len != 0 || res.body.len() != 0
 }
 
@@ -510,6 +512,18 @@ pub trait Handler {
     /// Return true only after all writes succeed. The borrowed callback
     /// waits for socket capacity and cannot escape the response.
     fn produce(_app: Self, _req: Request, _write: [u8] -> bool) -> bool { false }
+
+    /// Add the next piece of content for a reply with res.pieces. The server
+    /// calls this once the client has taken the piece before. While the client
+    /// is slow the reply waits without a worker, unlike one from produce, and
+    /// any worker may make the next call. made counts the content so far. Keep
+    /// anything else you need in state. The request has no body here.
+    ///
+    /// A piece needs content unless it is the last. Failed, an empty piece
+    /// with More, or content that does not add up to the length ends the
+    /// connection, or gives a 500 if it was the first piece. All pieces share
+    /// one write deadline. Do not wait for events. That would hold a worker.
+    fn next_piece(_app: Self, _req: Request, _made: u64, mut _state: std.bytes.Bytes, mut _piece: std.bytes.Bytes) -> Piece { .Failed }
 
     /// Each nonempty outgoing slice writes and flushes one chunk. With
     /// .Read or .Drain the listener can write while input is pending.
@@ -699,6 +713,28 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         let data = std.bytes.Bytes.new()
         let continued = req.expect && (req.chunked || req.length > 0)
         let hint_until: Option<u64> = .None
+        if in_pieces(unsent) && listener is .Some(full) {
+            begin_phase(mut exchange, .ResponseTimeout, visit.until)
+            let .Some(more) = move unsent else { return }
+            let rest = move more
+            if rest.dropped { fail std.sys.io_of(std.os.EIO, "") }
+            match send_pieces(peer, app, req.request, mut rest, exchange.until, .Some(full), index, options.max_buffered_body_bytes)? {
+                .Slow => {
+                    let sent = rest.sent
+                    wait_to_send(mut visit, exchange.until, move rest, sent)
+                    keep_request(mut visit, mut head, taken, rx)
+                    exchange.active = false
+                    parted = true
+                    return
+                },
+                .Broken => { settle(app, mut exchange, failure(exchange)); return },
+                .Sent => {},
+            }
+            finish_write(exchange.until, flush)?
+            settle(app, mut exchange, .Completed)
+            if rest.close { return }
+            continue
+        }
         if unsent is .Some(rest) && listener is .Some(full) {
             // Only the reply is left. The parser found the same request again.
             begin_phase(mut exchange, .ResponseTimeout, visit.until)
@@ -796,6 +832,11 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 }
             }
             if status == 0 && res.echo_body && !take_echo(mut req.request, mut res, pull) { status = 500 }
+            let flow = begin_pieces(mut res)
+            if flow is .Some(_) {
+                if res.stream is .Some(_) || res.duplex_mode || res.handoff is .Some(_) { status = 500 }
+                else if flow is .Some(pieces) { res.stream = .Some(Stream { length: pieces.left }) }
+            }
             if status == 0 && res.duplex_mode {
                 // Only a live streaming request may lend its cursor. A switch,
                 // HEAD or fixed-length reply has no staged terminal chunk.
@@ -860,7 +901,23 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                     },
                     .Streaming => {
                         let .Some(stream) = res.stream else { return }
-                        if res.duplex_mode {
+                        if flow is .Some(_) {
+                            let .Some(begun) = move flow else { return }
+                            let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
+                            let rest = Unsent { first: move first, sent: 0, close: req.close, size: 0, flow: .Some(move begun) }
+                            req.request.body = std.bytes.Bytes.new()
+                            // Nothing has been sent yet, so a failure can still be a 500.
+                            if !next_part(app, req.request, mut rest, mut tail) { status = 500 }
+                            else {
+                                let end = send_pieces(peer, app, req.request, mut rest, until, listener, index, options.max_buffered_body_bytes)?
+                                if end == .Broken { settle(app, mut exchange, failure(exchange)); return }
+                                if end == .Slow {
+                                    let sent = rest.sent
+                                    wait_to_send(mut visit, until, move rest, sent)
+                                    left = true
+                                }
+                            }
+                        } else if res.duplex_mode {
                             if !run_duplex(peer, app, req.request, mut rx, mut cursor,
                                 tx, tail, mut exchange, pair, flush)? { return }
                         } else if !produce_response(peer, app, req.request, stream, tx, tail, mut exchange)? { return }

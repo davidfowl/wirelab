@@ -1,4 +1,4 @@
-"""Check that slow_heads, slow_bodies, slow_replies, large_replies and shared_replies in tests/library reject altered Blood and Rattle listeners (#291, #297).
+"""Check that slow_heads, slow_bodies, slow_replies, large_replies, shared_replies and pieces in tests/library reject altered Blood and Rattle listeners (#291, #297).
 
 Rattle is built with rustc, so these runs carry no native verdict."""
 from pathlib import Path
@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tests.library import large_replies as large, outcomes, shared_replies, slow_bodies as bodies, slow_heads as slow, slow_replies as replies
+from tests.library import large_replies as large, outcomes, pieces, shared_replies, slow_bodies as bodies, slow_heads as slow, slow_replies as replies
 
 HEADS = {
     "keep the worker": (
@@ -139,6 +139,43 @@ RATTLE_SHARED = {
     "trust the write timeout after a 103": (
         "if hinted.is_some() || h.mode", "if h.mode"),
 }
+# The same programs make replies one piece at a time.
+RATTLE_PIECES = {
+    "keep the worker": (
+        "Some(Content::Stream(..)))) {", "Some(Content::Stream(..) | Content::Pieces(..)))) {"),
+    "end the reply with the first piece": (
+        "pieces.end = Some(std::mem::take(&mut envelope.end));", "pieces.end = Some(envelope.end.clone());"),
+    "send a piece again": (
+        "            envelope.end.clear();\n            self.body.clear();\n", "            envelope.end.clear();\n"),
+    "send more than the length": (
+        "            if outbound::stream_fits(*left, size) != 1 { return Err(io::ErrorKind::InvalidInput.into()); }\n            *left -= size;",
+        "            *left = left.saturating_sub(size);"),
+    "send less than the length": (
+        "            if !more && *left != 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }\n", ""),
+    "ask again after an empty piece": (
+        "        if more && size == 0 { return Err(io::ErrorKind::InvalidData.into()); }\n", ""),
+    "send the head before the first piece": (
+        "if envelope.as_mut().is_some_and(|it| response.turn(it).is_err()) { envelope = None; }", ""),
+}
+BLOOD_PIECES = {
+    "keep the worker": (
+        "mut rest, until, listener, index", "mut rest, until, .None, index"),
+    "end the reply with the first piece": (
+        "if flow.done { rest.tail.push_bytes", "if flow.done || flow.made == size { rest.tail.push_bytes"),
+    "send a piece again": (
+        "    rest.body.clear()\n", ""),
+    "send more than the length": (
+        "!stream_fits(left, size) || ", "", "flow.left = .Some(left - size)", "flow.left = .Some(if left > size { left - size } else { 0 })",
+        "step == .Last && size != left", "step == .Last && size < left"),
+    "send less than the length": (
+        " || (step == .Last && size != left)", ""),
+    "ask again after an empty piece": (
+        " || (step == .More && size == 0)", ""),
+    "lose what the handler kept": (
+        "state: std.mem.replace<std.bytes.Bytes>(mut source.state, std.bytes.Bytes.new())", "state: std.bytes.Bytes.new()"),
+    "forget a reply that failed": (
+        "if !next_part(app, req.request, mut rest, mut tail) { status = 500 }", "if !next_part(app, req.request, mut rest, mut tail) { return }"),
+}
 RUSTC = ["rustc", "--edition=2024", "-A", "warnings", "-O"]
 
 
@@ -192,7 +229,7 @@ def complaint(name, change):
         try:
             for tests in suites:
                 tests.check(name, only=change and change[2])
-        except (AssertionError, OSError) as error:
+        except (AssertionError, OSError, queue.Empty) as error:
             return f"{type(error).__name__}: {error}"
         finally:
             slow.EXAMPLES[name] = command, port
@@ -226,8 +263,27 @@ if "rattle" in (sys.argv[1:] or SUITES):
             command = [str(rattle(Path(folder), change, "checks/handler.rs")), "--shared"]
             try:
                 shared_replies.check("rattle", command)
-            except (AssertionError, OSError) as error:
+            except (AssertionError, OSError, queue.Empty) as error:
                 assert change, error
                 print(f"rattle: caught {title}: {type(error).__name__}: {error}", flush=True)
             else:
                 assert not change, f"missed: rattle, {title}"
+
+for name, build, program, option, changes in (
+    ("blood", blood, "tests/library/blood", "--pieces", BLOOD_PIECES), ("rattle", rattle, "checks/handler.rs", "--shared", RATTLE_PIECES)):
+    if name not in (sys.argv[1:] or SUITES):
+        continue
+    for title, change in ("as it is", None), *changes.items():
+        # Every string here is part of an edit. alter skips the third, a test elsewhere.
+        change = change and (*change[:2], None, *change[2:])
+        with tempfile.TemporaryDirectory() as folder:
+            command = [str(build(Path(folder), change, program)), option]
+            try:
+                pieces.check(name, command)
+                # The client sees a closed connection either way. Only the report tells them apart.
+                outcomes.group([command[0], "--outcomes"], [outcomes.EMPTY_PIECE])
+            except (AssertionError, OSError, queue.Empty) as error:
+                assert change, error
+                print(f"{name}: caught {title}: {type(error).__name__}: {str(error)[:200]}", flush=True)
+            else:
+                assert not change, f"missed: {name}, {title}"

@@ -66,12 +66,20 @@ impl wire.Handler for Endings {
             res.stream = .Some(wire.Stream { length: if on(req, "/stream/short") || on(req, "/stream/over") { .Some(4) } else { .None } })
             return
         }
+        if path.len > 8 && std.bytes.eq(path[0..8], b"/pieces/") { res.pieces = .Some(wire.Pieces {}); return }
         if path.len > 4 && std.bytes.eq(path[0..4], b"/up/") {
             res.status = 101
             res.handoff = .Some(.Upgrade)
             return
         }
         res.body.push_str("ok")
+    }
+
+    fn next_piece(_app: Endings, req: wire.Request, made: u64, mut _state: std.bytes.Bytes, mut piece: std.bytes.Bytes) -> wire.Piece {
+        if on(req, "/pieces/first") || (on(req, "/pieces/fail") && made != 0) { return .Failed }
+        if on(req, "/pieces/empty") && made != 0 { return .More }
+        piece.resize(65536, 120)
+        if on(req, "/pieces/large") && made + 65536 == 8388608 { .Last } else { .More }
     }
 
     fn produce(app: Endings, req: wire.Request, write: [u8] -> bool) -> bool {

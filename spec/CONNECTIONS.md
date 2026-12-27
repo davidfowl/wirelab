@@ -352,7 +352,18 @@ A finished reply that the client does not take also leaves its worker, in Blood 
 
 [Tests](../tests/library/slow_replies.py) stall 20 replies on 8 workers, read in small sips, disconnect halfway and go past the memory limit. The [outcome tests](../tests/library/outcomes.py) cover the deadline and both ends of a stop. [Altered builds](../evidence/check-slow-requests.py) break six of these rules in Rattle and seven in Blood, and each fails a test.
 
-**What still holds a worker?** A handler that reads its own upload or writes its own reply as a stream. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit.
+### What if a handler makes its reply as it goes?
+
+A handler in Blood or Rattle can write a reply in a callback, but that callback keeps its worker for as long as the client takes. There is now a second way ([#291](https://github.com/davidfowl/wirelab/issues/291)). The server asks the handler for the **next piece** once the client has taken the last one. Between two pieces the reply waits like any other, without a worker, and any worker may ask for the next one.
+
+- **Only one piece is in memory** for each client, so a download of any size counts for one piece in the limit above.
+- **The first piece comes before the head is sent.** If it fails, the client gets a 500. After that a failure closes the connection without the last chunk.
+- **The declared length binds.** Too much, too little, or an empty piece with more to come ends the reply as a failure.
+- **One write deadline** covers all pieces, as with every other reply.
+
+[Tests](../tests/library/pieces.py) stop reading 20 downloads of 24 MiB on 4 workers and check that a new client gets its reply within a second. Then they read the rest and compare every byte. [Altered builds](../evidence/check-slow-requests.py) break seven of these rules in Rattle and eight in Blood. See how to use it in [Blood](../src/blood/README.md#making-a-reply-in-pieces) and [Rattle](../src/rattle/README.md#making-a-reply-in-pieces).
+
+**What still holds a worker?** A handler that reads its own upload, writes its reply in a callback or waits for events. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit.
 
 ### Why did one waiter displace 30 peers?
 

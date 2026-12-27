@@ -1,0 +1,102 @@
+namespace wire
+
+/// Set in Response.pieces to send content that Handler.next_piece makes one
+/// piece at a time (#291). Omit length to use chunked framing.
+pub struct Pieces {
+    pub length: Option<u64> = .None,
+    /// Handed to every call, which may change it.
+    pub state: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+@derive(Copy, Eq)
+pub enum Piece { More, Last, Failed }
+
+// It owns all it needs between two pieces, so the reply can wait without a
+// worker.
+priv struct Flow {
+    state: std.bytes.Bytes,
+    // What the declared length still allows.
+    left: Option<u64>,
+    made: u64 = 0,
+    // The last chunk and any trailers, held back until the last piece.
+    end: std.bytes.Bytes = std.bytes.Bytes.new(),
+    done: bool = false,
+}
+
+@derive(Copy, Eq)
+priv enum PiecesEnd { Sent, Slow, Broken }
+
+priv fn begin_pieces(mut res: Response) -> Option<Flow> {
+    let taken = std.mem.replace<Option<Pieces>>(mut res.pieces, .None)
+    let .Some(pieces) = move taken else { return .None }
+    let left = pieces.length
+    let source = move pieces
+    .Some(Flow { state: std.mem.replace<std.bytes.Bytes>(mut source.state, std.bytes.Bytes.new()), left })
+}
+
+priv fn in_pieces(unsent: Option<Unsent>) -> bool {
+    if unsent is .Some(rest) { rest.flow is .Some(_) } else { false }
+}
+
+// Replace the parts that the client has by the next piece and its framing.
+// The first call adds to the head and takes the end of the message.
+priv fn next_part<H: ?Discard + Handler>(app: H, req: Request, mut rest: Unsent, mut tail: std.bytes.Bytes) -> bool {
+    let kept = std.mem.replace<Option<Flow>>(mut rest.flow, .None)
+    let .Some(begun) = move kept else { return false }
+    let flow = move begun
+    if flow.made == 0 && tail.len() != 0 { flow.end = std.mem.replace<std.bytes.Bytes>(mut tail, std.bytes.Bytes.new()) }
+    rest.sent = 0
+    rest.body.clear()
+    rest.tail.clear()
+    let step = Handler.next_piece(app, req, flow.made, mut flow.state, mut rest.body)
+    let size = rest.body.len()
+    // An empty piece with more to come would keep a worker busy for nothing.
+    if step == .Failed || (step == .More && size == 0) { return false }
+    if flow.left is .Some(left) {
+        if !stream_fits(left, size) || (step == .Last && size != left) { return false }
+        flow.left = .Some(left - size)
+    }
+    flow.made += size
+    flow.done = step == .Last
+    // RFC 9112 §7.1. Only the end of the whole reply may hold the zero chunk.
+    if flow.end.len() != 0 && size != 0 {
+        rest.first.push_hex(size, 0, .Lower)
+        rest.first.push_str("\r\n")
+        rest.tail.push_str("\r\n")
+    }
+    if flow.done { rest.tail.push_bytes(flow.end.view_of()) }
+    rest.size = rest.first.len() + size + rest.tail.len()
+    rest.flow = .Some(move flow)
+    true
+}
+
+priv fn is_last(rest: Unsent) -> bool {
+    if rest.flow is .Some(flow) { flow.done } else { true }
+}
+
+// Slow means that the reply should wait without this worker.
+priv fn send_pieces<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request, mut rest: Unsent, until: u64,
+    listener: Option<view Acceptor>, place: u64, most: u64) -> PiecesEnd
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let nothing = std.bytes.Bytes.new()
+    loop {
+        if std.tasks.scope_cancelled() { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+        let first = rest.first.view_of()
+        let body = rest.body.view_of()
+        let tail = rest.tail.view_of()
+        if listener is .Some(full) {
+            let sent = rest.sent
+            let done = deliver(peer, first, body, tail, mut sent, until, full, place, rest.size, most)?
+            rest.sent = sent
+            if !done { return .Slow }
+        } else {
+            let into = transmit_prefix(peer, first, body, until)?
+            let past = transmit_prefix(peer, body[into..body.len], tail, until)?
+            let _ = transmit_prefix(peer, tail[past..tail.len], b"", until)?
+        }
+        if is_last(rest) { return .Sent }
+        require_time(until)?
+        rest.first.clear()
+        if !next_part(app, req, mut rest, mut nothing) { return .Broken }
+    }
+}

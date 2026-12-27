@@ -118,6 +118,34 @@ For an unknown length use `wire.Stream {}`. Leave `res.body` empty. The server v
 
 The [writer](response_stream.blood) borrows the bytes until the call returns. It uses a nonblocking descriptor and waits on poll for capacity. All writes share one deadline. The callback is sequential, and the deadline cannot interrupt computation inside the handler. Return false on failure. Ignoring a failed write still suppresses the last chunk and prevents reuse. The default producer returns false. See the [test application](../../tests/library/blood/main.blood) and [completion proof](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
+## Making a reply in pieces
+
+```blood
+@derive(Copy)
+struct Count {}
+
+impl wire.Handler for Count {
+    fn handle(_app: Count, _req: wire.Request, mut res: wire.Response) {
+        res.pieces = .Some(wire.Pieces {})
+    }
+
+    fn next_piece(_app: Count, _req: wire.Request, made: u64, mut _state: std.bytes.Bytes, mut piece: std.bytes.Bytes) -> wire.Piece {
+        piece.resize(65536, 120)
+        if made < 1048576 { .More } else { .Last }
+    }
+}
+```
+
+Use this for a large reply. The server asks for the next piece once the client has taken the last one, and [a slow client does not hold a worker](../../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) between two pieces. The callback of `res.stream` does.
+
+- Add content to the empty `piece`. `made` is how much came before it. Keep anything else in `state`, which starts with what you put in `wire.Pieces`.
+- Every piece but the last needs content. Set `length` in `wire.Pieces` if you know it.
+- `.Failed` in the first piece gives a 500. A later one closes the connection.
+- All pieces share one `write_timeout_ms`. HEAD does not ask for any.
+- Any worker may make the next call. The request no longer has its body. Do not wait for events.
+
+[Tests](../../tests/library/pieces.py).
+
 ## Replying during an upload
 
 Enable `allow_duplex: true` in `wire.ServerOptions`. Select streaming input for the request and call `res.duplex()` in `handle_stream`. The server flushes a chunked response head before it calls `produce_duplex`. Any bytes consumed in the first callback stay consumed.
