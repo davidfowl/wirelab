@@ -1,5 +1,6 @@
 # How much of the C# store's memory depends on deployment?
 
+[Where .NET memory goes at fixed capacity](footprint/) ·
 [Rerun with zero-byte reads and buffer returns](heap/sustained/split/) ·
 [The smallest footprint we reached](smallest/) ·
 [Memory target #296](https://github.com/davidfowl/wirelab/issues/296) ·
