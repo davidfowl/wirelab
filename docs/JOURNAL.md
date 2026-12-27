@@ -8381,3 +8381,19 @@ quiet repeat, that order preserved 32 announced closes and 32
 second GETs, yet two arrivals still missed one second. The model
 rejected the reversed lookup order and still permits an overlap
 at timeout. Leave #303 open and the shipping watcher unchanged.
+
+## 657 · Is one less receive worth keeping a buffer per worker?
+
+The [Blood window](../bench/blood/resume/window/) took a 17-byte
+continuation in one positive receive at both full boundaries. On
+a warm worker an empty read charged zero instead of 72 bytes.
+Starting cold changed the result. Across four larger cases the
+window charged 94,288 bytes forward and 90,184 in reverse against
+82,560 for the probe. The first 8 KiB visit bypassed a 4 KiB growth.
+
+Lean bounds requested space and reconstructs the input stream under
+the receive contract. A separate replay reproduced the reverse trace
+and prompted a correction. EOF checks must allow different workers
+between runs. All 4,224 prompt probes passed, but ordinary GET/s
+fell 0.07% on shared CPUs and 2.34% on split CPUs in paired rounds.
+Keep both experiments out of the listener and #291 open.

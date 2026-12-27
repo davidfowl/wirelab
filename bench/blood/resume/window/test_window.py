@@ -11,8 +11,18 @@ class Window(unittest.TestCase):
     def test_captures(self):
         replay.check(self.rows)
         replay.check(replay.read("reverse"), True)
-        replay.prior.check_eof(replay.read("eof"), self.rows)
+        replay.check_eof(replay.read("eof"), self.rows)
         replay.check_guards((replay.HERE / "guards.log").read_text().splitlines())
+
+    def test_eof_on_another_worker(self):
+        rows = replay.read("eof")
+        # The worker at the second boundary may have missed the first one.
+        cold = rows[-1]["cuts"][0]
+        cold[20:22] = [0, 0]
+        replay.check_eof(rows, self.rows)
+        cold[21] = 8192
+        with self.assertRaisesRegex(ValueError, "window size"):
+            replay.check_eof(rows, self.rows)
 
     def test_positive_reads(self):
         # Resurrect the actual two reads of the one-byte build. The
