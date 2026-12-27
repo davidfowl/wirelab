@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+#include "http_date.h"
 
 static uint64_t until(uint64_t start, uint64_t ms)
 {
@@ -124,20 +124,6 @@ static const char *reason(unsigned status)
     }
 }
 
-static bool date(char text[30])
-{
-    static const char *const days[] = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
-    static const char *const months[] = {
-        "Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"
-    };
-    time_t now = time(NULL);
-    struct tm t;
-    if (now < 0 || !gmtime_r(&now, &t) || t.tm_year > 8099) return false;
-    return snprintf(text, 30, "%s, %02d %s %04d %02d:%02d:%02d GMT",
-                    days[t.tm_wday], t.tm_mday, months[t.tm_mon], t.tm_year + 1900,
-                    t.tm_hour, t.tm_min, t.tm_sec) == 29;
-}
-
 static bool valid_header(struct wl_header f)
 {
     if (!f.name || !*f.name || !f.value) return false;
@@ -199,8 +185,8 @@ static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
         !wl_guard_table[(status == 204 ? 3 : 0) + length + chunked] ||
         reply.count > WL_FIELDS - 1u - length - (close && !upgrade) - chunked - tail - 2u * upgrade || (reply.count && !reply.fields))
         return false;
-    char stamp[30];
-    if (!date(stamp)) return false;
+    const char *stamp = wl_http_date(time(NULL));
+    if (!stamp) return false;
     char *dst = (char *)c->header;
     int wrote = snprintf(dst, sizeof c->header, "HTTP/1.1 %u %s\r\nDate: %s\r\n%s",
                          status, reason(status), stamp, close && !upgrade ? "Connection: close\r\n" : "");

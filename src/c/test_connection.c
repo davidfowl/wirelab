@@ -1,4 +1,6 @@
+#define _POSIX_C_SOURCE 200809L
 #include "echo.h"
+#include "http_date.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -190,6 +192,11 @@ static void budget(void)
 
 int main(void)
 {
+    assert(!wl_http_date(-1));
+    assert(!strcmp(wl_http_date(0), "Thu, 01 Jan 1970 00:00:00 GMT"));
+    assert(!strcmp(wl_http_date(0), "Thu, 01 Jan 1970 00:00:00 GMT"));
+    assert(!strcmp(wl_http_date(86400), "Fri, 02 Jan 1970 00:00:00 GMT"));
+    assert(!strcmp(wl_http_date(86399), "Thu, 01 Jan 1970 23:59:59 GMT"));
     admission();
     budget();
     pipeline();

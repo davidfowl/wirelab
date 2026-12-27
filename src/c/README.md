@@ -193,6 +193,17 @@ Deadlines use monotonic milliseconds. The default head budget is 10 s.
 The 30 s body budget earns a second per complete 64 KiB of decoded content
 from the original start. A byte at the deadline earns no credit. A partial
 write leaves its 30 s deadline unchanged. Date uses the UTC wall clock.
+
+nginx [caches the HTTP date](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_times.c#L103-L126)
+and [copies it into the header](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L475-L480).
+C17 keeps [one stamp per thread](http_date.h), so workers share no mutable
+date buffer. Each response samples the clock and copies the text into its
+own head. Any change of second refreshes the stamp, even a backwards step.
+The upstream [proxy header test](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/proxy_merge_headers.t#L115-L118)
+covers Date forwarding only. We reviewed it without running it.
+[Connection tests](test_connection.c) cover reuse, midnight, clock reversal
+and a failed time sample.
+
 The test adapter shuts down output and discards input for at most 100 ms
 as described in [teardown](../../spec/TEARDOWN.md).
 
