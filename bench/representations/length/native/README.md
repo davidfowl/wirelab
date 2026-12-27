@@ -2,6 +2,13 @@
 
 [Issue #281](https://github.com/davidfowl/wirelab/issues/281) · [Trial](trial.patch) · [Regression cases](checks.patch)
 
+**Keep the current Rattle reader.** The trial removes an 8-byte temporary
+digit vector in the measured fixed-body cases. None of the three listener
+comparisons shows a repeatable ordinary-case advantage. All three show
+higher median paired CPU on the padded input. The later shared-core
+control also shows enough noise to rule out a precise speed estimate.
+The [trial](trial.patch) stays in this directory. No API change is needed.
+
 A POST carries three body bytes and two X-Trace fields. The application uses
 both X-Trace values and never asks for the spelling of Content-Length.
 The original reader normalizes the digits, checks the limit, copies the
@@ -57,6 +64,25 @@ count for each leading zero. The original strips those zeros before
 converting the remaining digit twice. The measurements cover the entire
 exchange and cannot isolate the cost of either loop.
 
+## After the contiguous reader
+
+[6d0ee54b](6d0ee54b/) includes the field reader from #315. The ordinary
+candidate passed seven verdict comparisons. The public server checks
+included 130 split heads, 268 split bodies and three rounds of eight
+budgeted uploads. Both timing builds passed the endpoint and pipeline checks.
+
+| Fixed body | CPU µs per exchange | Paired CPU | CPU wins | Final RSS KiB | p99 µs |
+|---|---:|---:|---:|---:|---:|
+| Short | 9.89 → 11.22 | +13.4% | 1/6 | 1,112 → 1,100 | 197 → 382 |
+| Longer | 71.01 → 71.52 | +2.3% | 3/6 | 1,062 → 1,098 | 2,560 → 2,208 |
+| 1,024 digits | 14.66 → 16.20 | +17.8% | 2/6 | 1,128 → 1,128 | 293 → 319 |
+
+The longer chunked control used 46.3% less CPU even though its request
+has no length. Avoid comparing absolute CPU between passes or attributing
+the large swings to arithmetic. A separate slow-reply crowd check on
+optimized rustc builds of `2391602a` and the trial timed out on both,
+including a repeat without compiler load. That check remains inconclusive.
+
 ## Reproduce the historical pairs
 
 Use the pinned compiler from [setup-rattle.sh](../../../../scripts/setup-rattle.sh).
@@ -68,7 +94,8 @@ Rust test files run under the rustc compatibility toolchain.
 Use two fresh sibling paths per pair. The first comparison used `cdbdca5e`
 for the baseline and `d89f8edc` plus the patches for the trial. For a later
 pair, set both revisions to the same public commit. At `5d1969a`, append
-`client_framing quiet_connections` to the suite list. Run with exclusive
+`client_framing quiet_connections` to the suite list. At `6d0ee54b` add
+those two plus `slow_heads slow_bodies`. Run with exclusive
 loopback ports and choose available CPUs.
 
 ```sh
@@ -140,6 +167,27 @@ fields. These measurements establish a specific storage saving without
 assuming an equivalent change in resident memory or total allocation.
 The [rustc observation](../) of one byte saved on an ordinary length uses
 a different compiler and allocator.
+
+## Alternating short bursts on 8cca392c
+
+The [identical](8cca392c/identical.csv) and [changed](8cca392c/interleaved.csv)
+runs used one shared CPU. Each row below compares six pairs. The first
+percentage compares two copies of the original executable, using exactly
+the same order as the trial. A negative change favors the second process.
+
+| Workload | Identical CPU | Trial CPU | Trial wins | Trial RSS | Trial p99 |
+|---|---:|---:|---:|---:|---:|
+| Fixed | +6.3% | −2.8% | 3/6 | +0.7% | −5.3% |
+| Padded | +17.3% | +8.5% | 0/6 | +2.0% | +17.2% |
+| Chunked | +1.2% | −11.6% | 4/6 | +2.0% | +5.9% |
+| Two clients | −13.8% | +17.4% | 0/6 | +0.7% | +24.5% |
+
+The two-client control favored the second copy in **all six pairs**.
+The trial lost all six. This is why a win count alone is insufficient.
+If a profile later shows digit normalization dominating, compare an
+implementation that skips leading zeros before the bounded conversion
+and still validates the complete spelling. Start with buffered inputs,
+then require a repeat under mixed traffic before changing the server.
 
 ## Reproduce the newer comparison
 
