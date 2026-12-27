@@ -1,0 +1,21 @@
+using var process = Process.GetCurrentProcess();
+var reply = new HttpResponse(200, "ok"u8.ToArray());
+var batches = new List<Batch>();
+foreach (int count in new[] { 1, 128 })
+{
+    var warmups = new Window[5];
+    var measured = new Window[25];
+    for (int i = 0; i < warmups.Length; i++) warmups[i] = Serve(count);
+    process.Refresh();
+    long cpu = process.TotalProcessorTime.Ticks * 100;
+    long allocated = GC.GetTotalAllocatedBytes(precise: true);
+    for (int i = 0; i < measured.Length; i++) measured[i] = Serve(count);
+    allocated = GC.GetTotalAllocatedBytes(precise: true) - allocated;
+    process.Refresh();
+    cpu = process.TotalProcessorTime.Ticks * 100 - cpu;
+    batches.Add(new Batch(count, warmups, measured, cpu, allocated, process.WorkingSet64,
+                          process.PeakWorkingSet64));
+}
+Console.WriteLine(JsonSerializer.Serialize(new Report(batches,
+    System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeCompiled,
+    System.Runtime.GCSettings.IsServerGC, Environment.Version.ToString()), Archive.Default.Report));
