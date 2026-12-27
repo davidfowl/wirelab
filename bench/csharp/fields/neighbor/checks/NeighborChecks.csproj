@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Checks.cs.in" />
+    <Compile Include="../../../../../tests/library/csharp/TestConnection.cs" Link="TestConnection.cs" />
+    <Reference Include="Http11" HintPath="$(StockPath)" />
+  </ItemGroup>
+</Project>

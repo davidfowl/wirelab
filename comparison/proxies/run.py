@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 SERVERS = {
     "C#": ["dotnet", str(HERE / "csharp/bin/Release/net11.0/Probe.dll")],
     "Blood": [str(HERE / "blood/proxied")],
+    "Rattle": [str(HERE.parents[1] / "src/rattle/bazel-bin/proxied")],
 }
 PROXIES = ("nginx", "haproxy", "apache", "go")
 HOST = b"Host: a\r\n"

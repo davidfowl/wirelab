@@ -1,5 +1,7 @@
 # What remains after returning the C# buffers?
 
+[Does removing the first Fill call save memory on each wakeup?](first_fill/) ·
+[Native AOT at 1,000 open sockets with four or 1,000 senders](conserve/) ·
 [What remains on the managed heap across 1,000 zero-byte reads?](idle/) ·
 [Follow-up counting pending accepts and permit waiters](accepts/) ·
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) · [33 launches](trials.jsonl) · [Replay](report.py) · [Earlier comparison with nginx and Go](../smallest/)

@@ -1,0 +1,154 @@
+# Stop the 1% sample even when every client gets 200
+
+**One dead origin, one fallback, then zero more attempts** for each of
+C#, Blood and native Rattle in this [loopback run](results.jsonl).
+The original [manual trial](../) returned the expected body even while
+nginx recorded 59 upstream failures. Client status alone would have kept
+the sample running.
+
+[What if the monitor itself dies?](#what-if-the-monitor-itself-dies)
+The switch now has an independent expiry process.
+
+## What triggered rollback?
+
+[Run the three examples](run.py) one at a time behind the same
+[nginx template](../nginx.conf.in). After 2,000 requests, stop the origin.
+Continue sending GETs while an independent thread watches the edge log.
+In one of the controlled tests nginx wrote these three decisions in
+completion order. Timing and size columns are omitted here.
+
+| Route | Selected | Upstream | Client | What happened |
+| --- | ---: | ---: | ---: | --- |
+| fallback | 1 | 503 | 200 | A second client gets the local body. The monitor removes the flag. |
+| local | 1 | – | 200 | That client reuses its connection after rollback. No forward. |
+| candidate | 1 | 200 | 200 | The first client's previously forwarded GET completes. |
+
+This [held-response control](test_edge.py) forces selection and uses a
+recording origin. The three real examples below use the 1% random sample
+and a stopped process, which produces an upstream 502.
+
+| Example | Healthy forwards | GETs during outage phase | Fallbacks | First failed GET start to switch off | Selected after stop | Forwarded after stop |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| C# .NET 11 | 14 | 23 | 1 | 0.94 ms | 12 | 0 |
+| Blood | 21 | 196 | 1 | 4.47 ms | 20 | 0 |
+| Native Rattle | 24 | 43 | 1 | 3.62 ms | 28 | 0 |
+
+All 12,262 replies had HTTP/1.1 status 200 and the exact 12 bytes.
+Each final phase starts with a GET on the original connection and
+continues with 1,999 fresh connections. All 60 requests selected
+after the stop stayed local. The delay column starts when the client
+begins the first request that encounters a fallback and ends when the
+monitor returns. Waiting for a random selection after process exit can
+take much longer. These are three observations from a sequential driver.
+Neither one fallback nor a five millisecond reaction time is guaranteed.
+
+Codex reviewer `allocation_review` repeated the experiment in a fresh
+archive at 123ecee5 with the same six hashes. All 17 tests and 12,445
+replies passed. The three servers had 21, 18 and 16 healthy forwards,
+then **three, one and one** fallbacks. The measured intervals were
+3.51, 1.96 and **8.28 ms**. All 52 selected requests in the next
+6,000 stayed local. This repeat shows why the polling interval cannot
+serve as a rollback deadline.
+
+## What if the monitor itself dies?
+
+At [68b06f3b](https://github.com/davidfowl/wirelab/tree/68b06f3b/bench/rollout/canary/automatic),
+a GET on the original connection still reached Blood 250 ms after
+killing the monitor. Stopping the monitor without killing it also
+left sampling on past the window.
+
+Now the monitor waits for a [helper](lease.py) to start before
+publishing the switch. The helper has the same monotonic deadline
+and a pipe from the monitor. Killing the monitor closes the last
+writer. Pausing it leaves the helper free to enforce the deadline.
+
+The [loss test](loss.py) keeps nginx and the application healthy and
+forces selection for **every** GET. The same socket first reaches
+the example, then receives local replies after the flag disappears.
+Each trial alternates 32 reused and 32 new connections. After a pause,
+the original socket also sends a final GET after the monitor resumes.
+
+| [Observed from signal to flag absence](loss.jsonl) | SIGKILL, 30 s window | SIGSTOP, 1 s window | Attempts after disarm |
+| --- | ---: | ---: | ---: |
+| C# | 1.30 ms | 974.25 ms | 0 of 129 |
+| Blood | 2.30 ms | 965.83 ms | 0 of 129 |
+| Native Rattle | 1.18 ms | 970.46 ms | 0 of 129 |
+
+Time spent starting the helper and checking the first GET comes out
+of the original window. No requests are issued during the wait for
+the flag to disappear. The timings include client scheduling and
+polling. Under the ordinary [1% workload](guarded.jsonl), all 12,700
+replies passed. The driver observed the switch off 3.19–5.74 ms after
+starting the first failed GET. The monitor returned after 19.83–21.41 ms
+because it also waited for helper exit. The driver kept sending
+requests during cleanup and checked for attempts after the earlier
+observation. All 57 selections among 6,000 subsequent GETs stayed local.
+
+Codex reviewer `allocation_review` replayed 68f8580f from a separate
+archive with matching artifact hashes. All 21 tests and the TLC check
+passed. The first capture omitted some logs. A complete rerun
+showed zero forwards in another 387 forced selections. Kill intervals
+were 1.22–3.40 ms and pause intervals were 959–968 ms.
+
+**Order matters.** The monitor creates a hard link from a temporary
+name to `enabled`. Removing only `enabled` would let a monitor paused
+before the link publish it after cleanup. The helper first withdraws
+the temporary name. [TLC found the reversed-order trace](model/) and
+the [Python regression](test_lease.py) replays it against the actual
+filesystem operations. A delayed link can still succeed before the
+helper runs. The check establishes no upper bound on that delay.
+
+## Reproduce
+
+Use the [toolchain and example builds](../#repeat-all-three). From the
+repository root with the same nginx executable, run the following.
+The recorded Linux run reused all six artifact hashes from #343, including
+the native Rattle executable and verdict. Server and example sources
+were unchanged from 426c7185 to 123ecee5.
+
+```sh
+source env.sh
+export DOTNET_PROCESSOR_COUNT=4
+export WIRELAB_NGINX=$(command -v nginx)
+m=bench.rollout.canary.automatic
+python -B -m unittest "$m.test_watch" "$m.test_edge" "$m.test_account" "$m.test_lease" bench.rollout.canary.test_route
+python -B -m "$m.run" "$WIRELAB_NGINX" \
+  examples/csharp/bin/Release/net11.0/Example.dll examples/blood/hello \
+  src/rattle/bazel-bin/hello src/rattle/bazel-bin/hello.verdict
+```
+
+For the six loss trials, repeat the command with `"$m.loss"` in
+place of `"$m.run"`. Run on Linux with a local filesystem supporting
+hard links and an init process that reaps orphaned children. The test
+kills or suspends only the monitor it launched. The [TLC replay](model/)
+is separate.
+
+## Use the switch by hand
+
+Follow the [edge setup](../#try-the-switch) through starting nginx.
+Use a fresh private directory, one owner and an empty attempts.log.
+**Before sending any GETs**, arm the [monitor](watch.py) from that
+same shell. It creates the flag. Do not touch it to rearm.
+
+```sh
+python -B -m bench.rollout.canary.automatic.watch "$dir" --window 30 &
+monitor=$!
+```
+
+Drive the route from a second shell. To stop early, send
+`kill -TERM "$monitor"` from the original shell. Use `wait "$monitor"`
+and check that `"$dir/enabled"` is absent. A manual stop or expiry
+returns zero. A fallback, invalid record, deleted or replaced log,
+observed truncation or read error stops the sample with a nonzero exit.
+A [termination test](test_watch.py) initially left the flag behind.
+The CLI now handles TERM, INT and HUP through the usual cleanup path.
+
+The watcher reads unbuffered access records and sleeps up to 5 ms
+between empty reads. A slow or stalled log can delay detection until
+the window expires. The helper needs CPU time and working filesystem
+operations. Losing or freezing both processes can leave forwarding
+on. Keep the directory single-owner until cleanup finishes. The
+identity check and unlink are separate operations. Do not concurrently
+replace the flag or reuse the directory. A request already routed can
+still complete. A same-size wrong body is invisible to the log.
+The driver checks content separately. This is a local rehearsal only.

@@ -6,6 +6,16 @@
 
 [Caddy review and advisory index](CADDY.md) separates upstream inventory from cases with implementation evidence.
 
+## What carries over to C17?
+
+The [reader](../src/c/README.md#what-the-proof-establishes) uses Lean-generated
+tables. The C checks compare consumption and decisions against Lean and
+check memory bounds with CBMC and Eva. The [server matrix](../docs/COVERAGE.md#c17-server-evidence)
+separates those claims from socket behavior. The C runner exercised 130
+requests for 11 published records. Its [30 distinct altered builds](MUTATION.md#c17-quoted-commas-and-target-decisions)
+also cover functional requirements outside those records. Neither count
+establishes coverage of the full CVE index.
+
 ## Screening protocol
 
 [inventory.py](inventory.py) reads the CVE Program baseline whose URL and SHA-256 digest are pinned in [inventory.json](inventory.json). The archive label is 2026-12-23 UTC. Run `python evidence/inventory.py ../scratch/cves.zip` from http11. The script checks the archive digest, keeps PUBLISHED records, checks unique IDs, then applies six case-insensitive signal groups to the CNA title, English descriptions and problem types. It never uses exploit details as a test oracle.

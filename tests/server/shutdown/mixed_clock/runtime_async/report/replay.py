@@ -4,9 +4,9 @@ import json
 import subprocess
 from pathlib import Path
 
-from .capture import MODES, PLAN
+from .capture import MODES, PLAN, shutdown
 from ..capture import MARKS
-from ..replay import timing
+from ..replay import client_windows, failed_read, timing
 from ...decision.affinity.completion.runtime.stop.replay import timeout
 from ...decision.affinity.replay import hashes, schedules
 from ...decision.replay import classify
@@ -41,6 +41,24 @@ def publication(row, key, point):
     require(type(pending) is int and 0 <= pending <= prefix, "impossible occupancy")
 
 
+def check_recovery(row, start):
+    """Bound every recovered report by the original portable stop allowance."""
+    observation = row["observation"]
+    key = str(observation["writer"])
+    lines = row["lines"][int(key)-1:]
+    deadline = start + 2 * SECOND
+    # The raw line stamp precedes the rounded value in mixed_report.
+    # The portable origin precedes the diagnostic signal marker.
+    require(lines[-1][1] <= deadline, "late recovery line")
+    samples = []
+    for index, ((_, ms), (_, stamp)) in enumerate(zip(observation["reports"], lines, strict=True)):
+        following = lines[index+1][1] if index+1 < len(lines) else row["end"]
+        lower = max(stamp, row["reports"][key]["after"][0]) if index == 0 else stamp
+        require(type(ms) in (int, float) and 0 <= ms <= 2000, "wrong recovery times")
+        samples.append((ms, lower, min(following, deadline)))
+    common_start(start, start, samples)
+
+
 def traced(row):
     origin = row["portable"]["2"]["origin"]
     start = round(origin * SECOND)
@@ -52,6 +70,8 @@ def traced(row):
         result = "late stop"
     else:
         result = classify(row)
+        if "reports" in row.get("observation", {}):
+            check_recovery(row, start)
         if result == "passed":
             exact_reads(row, row["start"], [
                 (row["verdict"]["stop_ms"], row["lines"][4][1], row["reads"]["1"]["resume"])])
@@ -103,13 +123,39 @@ def traced(row):
     return result
 
 
-def trial(row, cpus, cpu, instrumented, phase, previous, ticks, hold="none", *, server=None, boundary=False):
+def missing_dump(row):
+    """Retain a short third read even if the host never finished dumping clocks."""
+    require(row["verdict"].get("type") == "ShortWrite" and "error" in row["verdict"]
+            and "restart" not in row["verdict"] and row["observation"]["writer"] == 3
+            and row["reports"].keys() == {"2"} and row["sampled"] is True
+            and all(row[k].keys() == {"2", "3"} for k in ("client", "portable", "points"))
+            and not {"hold", "clock", "decision", "third", "writers", "reads", "lines"} & row.keys(),
+            "incomplete diagnostic")
+    failed_read(row)
+    start = round(row["portable"]["2"]["origin"] * SECOND)
+    client_windows(row, start, ("2", "3"))
+    # A late first report can precede a second failure. Neither passes.
+    late = row["reports"]["2"]["after"][0] >= start + SECOND
+    return "partial 3 without dump" + (" after late first report" if late else "")
+
+
+def trial(row, cpus, cpu, instrumented, phase, previous, ticks, hold="none", *, server=None, boundary=False,
+          retain_incomplete=False):
     jobs = JOBS if phase == "during" else set()
     if server is None:
         server = 1 - cpu  # The original series always used disjoint CPUs.
     masks = dict(client=[cpus[cpu]], server=[cpus[server]])
     masks.update(dict.fromkeys(jobs, [cpus[0]]))
-    if boundary:
+    unready = (retain_incomplete and phase == "during" and instrumented and
+               row["verdict"] == {"error": "waiting for ready", "type": "TimeoutError"})
+    if unready:
+        # No third-pause barrier. No observed placement or shutdown credit.
+        require(row["end"] - row["begin"] >= shutdown.TIMEOUT * SECOND and
+                all(row[k] == {} for k in ("masks", "client", "reports", "points", "portable")) and
+                not {"hold", "clock", "decision", "third", "writers", "reads", "lines",
+                     "observation"} & row.keys(), "invalid ready timeout")
+        masks = {}
+    elif boundary:
         # An exited compiler has no affinity at the pause barrier.
         for job in jobs:
             if row["masks"][job] is None:
@@ -145,7 +191,12 @@ def trial(row, cpus, cpu, instrumented, phase, previous, ticks, hold="none", *, 
         isolated = {k: dict(v, before={}, after={}) if k != "1" else v
                     for k, v in row["portable"].items()}
         observed = dict(row, before={}, after={}, portable=isolated)
-    if instrumented:
+    if unready:
+        return "ready timeout, no stop", misses
+    if instrumented and retain_incomplete and "clock" not in row:
+        require(phase == "during" and hold == "none", "lost control trace")
+        result = missing_dump(observed)
+    elif instrumented:
         require(row["hold"] == hold and "third" in row and row["clock"]["frequency"] == SECOND,
                 "wrong diagnostic")
         result = traced(observed)
@@ -156,7 +207,7 @@ def trial(row, cpus, cpu, instrumented, phase, previous, ticks, hold="none", *, 
     return result, misses
 
 
-def episode(data, *, plan=None, allow_exit=False):
+def episode(data, *, plan=None, allow_exit=False, retain_incomplete=False):
     if plan is None:
         plan = [(phase, cpu, 1 - cpu, traced) for phase, cpu, traced in PLAN]
     *rows, summary, final = data
@@ -174,7 +225,7 @@ def episode(data, *, plan=None, allow_exit=False):
         require(row["binaries"] == plain and row["host"] == final["hosts"][instrumented], "host changed")
         boundary = allow_exit and phase == "during" and (i == len(plan) or plan[i][0] != "during")
         result, gaps = trial(row, cpus, cpu, instrumented, phase, previous, ticks,
-                             server=server, boundary=boundary)
+                             server=server, boundary=boundary, retain_incomplete=retain_incomplete)
         previous = row["end"]
         if result != "passed":
             misses.append((i, result))

@@ -149,3 +149,12 @@ rattle_binary(
     srcs = ["checks/soak.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
+
+rattle_binary(
+    proofs = [],
+    name = "proxied",
+    proved = True,
+    root = "checks/proxied.rs",
+    srcs = ["checks/proxied.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)

@@ -1,20 +1,24 @@
 # How each server is built
 
-A fourth server in [C17](#plain-c-on-linux) is in development. The three established servers implement the same HTTP/1.1 rules on three runtimes. This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
+WireLab has four HTTP/1.1 servers in [C#](#c-on-net-11), [Blood](#blood), [native Rattle](#native-rattle) and [C17](#plain-c-on-linux). This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
 
 **Keep this page current.** If a change alters a threading model, a parser limit or a step in the connection's life, update this page in the same change. [CONTRIBUTING.md](../CONTRIBUTING.md#merge-without-a-pull-request) lists it with the other shared files.
 
-## What all three share
+## What the servers share
 
 ### What the fixture exercises
 
-All three protocol fixtures now use their [library session](../src/#how-much-code-does-a-fixture-test-exercise)
+The C#, Blood and Rattle protocol fixtures use their [library session](../src/#how-much-code-does-a-fixture-test-exercise)
 for ordinary echo and health. The [lifetime control](../tests/library/README.md#does-the-fixture-use-the-public-session)
 changes the shared close decision in Blood and Rattle. Fixture and Hello
 must both stop after the second reply while keeping different health
 responses. Their listeners still differ. A slow peer holds a fixture
 worker in these two languages. Use the public listeners for concurrency
 and memory comparisons.
+
+The [C17 example](../src/c/example.c) and [fixture](../src/c/test_listener.c)
+link the same static library. Both echo a POST. Only the fixture serves
+`/health`. [Shared checks](../src/c/listener_checks.py) exercise both paths.
 
 ### The life of a connection
 
@@ -23,7 +27,7 @@ stateDiagram-v2
     [*] --> Accepted
     Accepted --> Idle: slot taken
     Idle --> Head: reader gets first byte
-    Idle --> Closing: listener full, client waiting, idle 100 ms
+    Idle --> Closing: listener full, client waiting, idle threshold reached
     Idle --> Closing: client closes or 10 s pass
     Head --> Rejected: bad syntax, too large, or 10 s pass
     Head --> Admission: head valid
@@ -41,7 +45,7 @@ stateDiagram-v2
     Switched --> [*]: new owner finishes
 ```
 
-Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client without a warning. Once the reader gets the first byte, idle retirement cannot interrupt that request. A client can still send before it learns of a close.
+The C17 listener considers idle retirement after 250 ms under pressure. Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client without a warning. Once the reader gets the first byte, idle retirement cannot interrupt that request. A client can still send before it learns of a close.
 
 ### Endpoint plans and shared admission
 
@@ -110,9 +114,9 @@ For example, a future endpoint could declare which query keys it needs. A reques
 | A bad line in a head or trailer section | [Refused when it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused) | A refused request should not hold a slot while the rest of it trickles in |
 | `%00` in a target | [Rejected](../spec/TARGETS.md#can-a-target-hold-an-encoded-nul) | A zero byte can end a string early in whatever reads the path next |
 
-The decisions that matter most are finite tables. Which framing applies, whether a connection may be reused, whether a switch is allowed. We write each table once in [Lean](../lean), prove properties of it, and [generate](../tools/generate.py) the same table into C#, Blood and Rattle. The three servers cannot drift apart on those decisions without a check failing.
+The decisions that matter most are finite tables. Which framing applies, whether a connection may be reused, whether a switch is allowed. We write each table once in [Lean](../lean), prove properties of it, and [generate](../tools/generate.py) the tables for C#, Blood, Rattle and [C17](../src/c/policy.h). The gate checks regeneration and compares C reader results with Lean.
 
-What the proofs do **not** cover: the loops that read bytes and call those tables, the clock, and the operating system. [READINESS.md](READINESS.md) lists these gaps.
+The [C reader checks](../src/c/README.md#what-the-proof-establishes) also cover buffer bounds under stated assumptions. The table proofs alone do not cover parsing loops, clocks or the operating system. [READINESS.md](READINESS.md) lists these gaps.
 
 ## C# on .NET 11
 
@@ -336,7 +340,7 @@ The [live workload](../bench/live) checks the terminal chunk independently of th
 | HTTP/1.0 clients | Go, nginx and Kestrel serve them, and nginx and Go can keep such a connection alive. | [Served](../spec/START-LINES.md#http10-clients) with one reply and a close, never chunked. | Same for one request at a time. **Behind** on HTTP/1.0 keep-alive, which we do not offer. |
 | Early Hints (103) | nginx [skips the 103 below HTTP/1.1](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L646-L648) and writes every field in the request's output list. Go [flushes each 1xx head](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1306-L1320) with the handler's whole field map and has no HTTP/1.0 check in those lines. | [All four](../spec/EARLY-HINTS.md) send only Link fields, check the whole hint first, flush it before the handler goes on, and allow at most 16 interim replies per request. None is sent to HTTP/1.0. | Same idea, **stricter** on fields and count. None of ours has been run behind a proxy that forwards 103. |
 | Replying during an upload | Go lets a handler [turn it on per request](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L516), and by default [first reads up to 256 KiB of the unread upload](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1522-L1536). | [All four](../spec/DUPLEX-RESPONSE.md) let a handler choose it per response. No last chunk goes out unless the whole upload was read. C#, the Blood listener and Rattle TCP can overlap one read with one write. C17 alternates bounded reads and writes through epoll. | Same per-request choice as Go. Rattle spends one extra thread and one TCP descriptor during [parallel I/O](../tests/server/duplex_progress/). No comparative throughput claim. |
-| Chunk extensions | Kestrel [refuses every one unless a switch is set](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L345-L362), in this newer source. With the switch it parses the grammar strictly. [Release 11.0.1](https://github.com/dotnet/aspnetcore/blob/v11.0.1/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L358-L409) accepts them and refuses only an unpaired CR or LF, its fix for CVE-2025-55315. Go and nginx skip them. | [All three servers reject request chunk extensions with 400](../spec/EXTENSIONS.md). Our clients still parse response chunk extensions. | **Same as the default in newer Kestrel source, stricter than Kestrel 11.0.1, Go and nginx.** All three servers gave that default answer on its 19 test inputs. We read the newer code without running it, and [ran 11.0.1](../comparison/cve). |
+| Chunk extensions | Kestrel [refuses every one unless a switch is set](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L345-L362), in this newer source. With the switch it parses the grammar strictly. [Release 11.0.1](https://github.com/dotnet/aspnetcore/blob/v11.0.1/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L358-L409) accepts them and refuses only an unpaired CR or LF, its fix for CVE-2025-55315. Go and nginx skip them. | [All four servers reject request chunk extensions with 400](../spec/EXTENSIONS.md). Our clients still parse response chunk extensions. | **Same as the default in newer Kestrel source, stricter than Kestrel 11.0.1, Go and nginx.** C#, Blood and Rattle gave that default answer on its 19 test inputs. We read the newer code without running it, and [ran 11.0.1](../comparison/cve). |
 | `https://` target on a cleartext listener | We make no claim about other servers here. | 421 and a close, as [RFC 9110 §7.4 asks](../spec/TARGETS.md#what-does-an-https-target-get). | **Strict by choice.** The cost: a gateway that forwards such targets gets 421. We have not run this behind a proxy. |
 | 426 from a handler | nginx, Kestrel and Go leave the required `Upgrade` field to the application. nginx writes its own `Connection`. | [The library writes `Upgrade` and its connection option](../spec/HANDOFF.md#what-does-a-426-say), or sends 500 when no protocol is configured. | **Stricter.** A 426 never leaves without the field. **Behind** in reach: one protocol, and no `Upgrade` on other replies. |
 | [Per-address admission](../spec/CONNECTIONS.md#can-one-address-take-all-the-slots) | nginx [limits a shared key during preaccess](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L766-L772). | Optional per-listener limit on IPv4 peers and IPv6 /64s. C# and Rattle count live keys under a lock. Blood scans one cell per worker under a mutex. All release the lock before socket I/O. | Earlier coverage of idle sockets and incomplete heads. Behind nginx on key selection and sharing across processes. |
@@ -355,12 +359,13 @@ We read the cited code at the pinned commits. We did not run those projects' tes
 What we can say about security:
 
 - The parser is stricter than the servers above on the inputs behind request smuggling. That removes a class of bug by refusing the input. It is a design choice, not a measurement.
-- The framing and reuse decisions are the same proved table in all three servers. No production server we read has that.
+- All four servers use generated framing and reuse tables. The [C17 checks](../src/c/README.md#what-the-proof-establishes) distinguish the Lean decisions from the C code that supplies their inputs.
 - Of [24 published CVEs](../evidence/CVE-TESTS.md) we track, 22 have a test and an altered build that the test catches. One rule, behind two of them, is [proved from the wire to the handler](../evidence/HEAD-PATHS.md) in C#. The list was chosen by hand and is not complete. [#70](https://github.com/davidfowl/wirelab/issues/70) to [#74](https://github.com/davidfowl/wirelab/issues/74) widen it and run each test on every server.
 - Small code helps. Each server is a few thousand lines with no HTTP dependency. It also means features that production servers harden for us, such as TLS, are missing.
 
 What we can say about speed:
 
+- On [four-sender store runs](../bench/scale/README.md#how-many-workers-help-with-four-senders), one C17 worker beat nginx on small replies across 1,000 sockets. One nginx process led all three C17 pool sizes at 64 KiB. These short runs shared four CPUs with other jobs.
 - In [matched runs](../bench/paired/reader), C# used less CPU than Kestrel in 24 of 24 pairs for small replies, and allocated about three times as many bytes. Kestrel does much more per request.
 - The C# library is compiled with [.NET runtime async](../bench/csharp/runtime_async), still a preview feature. It cut server CPU per GET by 5 to 15% against generated state machines. With 16 connections and inline completions, throughput fell about 6% and p99 rose. The comparisons with other servers on this page were made before that change.
 - Beside the others, on one small GET with a long warmup ([runs at 5d97877](../bench/history/RESULTS.md#2026-12-26-batch6-warm-4), medians of seven trials, four clients):

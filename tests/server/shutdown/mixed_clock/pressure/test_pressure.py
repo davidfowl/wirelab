@@ -11,6 +11,15 @@ from .replay import HERE, brackets, report, series, verify_order
 
 
 class Pressure(unittest.TestCase):
+    def test_cannot_replace_failed_offset_with_later_control(self):
+        from .share import control
+        offsets = report.records(HERE / "share/offset.jsonl")
+        pin = offsets[0]["binaries"]
+        self.assertEqual(control.verify(offsets, pin), [("offset", 1, "expected late, got order 3")])
+        offsets[0] = offsets[3]
+        with self.assertRaisesRegex(ValueError, "schedule or placement"):
+            control.verify(offsets, pin)
+
     def test_placement_balance(self):
         expected = sorted((client, server, traced) for client, server in [(0, 0), (0, 1), (1, 0)]
                           for traced in (False, True))
@@ -124,9 +133,15 @@ class FirstReport(unittest.TestCase):
             replay.timing(self.row)
 
     def test_recovery_cannot_extend_stop_allowance(self):
-        self.row["observation"]["reports"][-1][1] = 2000.1
-        with self.assertRaisesRegex(ValueError, "recovery times"):
-            replay.timing(self.row)
+        for control in self.controls:
+            for elapsed in (2000.1, 1800.0):
+                with self.subTest(hold=control["hold"], elapsed=elapsed):
+                    # One exceeds the allowance, one is after the capture ended.
+                    control["observation"]["reports"][-1][1] = elapsed
+                    with self.assertRaisesRegex(ValueError, "recovery times"):
+                        replay.timing(projected(control))
+                    with self.assertRaisesRegex(ValueError, "recovery times|common stop origin"):
+                        report.traced(control)
 
 
 class Extended(unittest.TestCase):

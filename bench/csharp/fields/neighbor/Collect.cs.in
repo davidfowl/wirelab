@@ -1,0 +1,27 @@
+using System;
+using System.IO;
+using Http11;
+
+// Test-only entry point. Use the real line reader, name/value parser,
+// temporary storage and final owned array. No framing or handler here.
+sealed partial class Wire
+{
+    internal HttpField[] Collect()
+    {
+        HeaderScratch fields = default;
+        try
+        {
+            for (int i = 0; ; i++)
+            {
+                var pending = RequestLine(i == 0);
+                if (!pending.IsCompletedSuccessfully) throw new InvalidDataException("line");
+                var line = pending.Result;
+                if (i == 0) continue;
+                if (line.IsEmpty) return fields.Finish();
+                var (name, value) = Field(null, out _, line.Span);
+                fields.Add(new(name, value));
+            }
+        }
+        finally { fields.Clear(); }
+    }
+}

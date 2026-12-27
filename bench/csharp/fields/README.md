@@ -1,5 +1,7 @@
 # How much does normalizing field names cost?
 
+See [adjacent field reuse](neighbor/) for complete field collection and hosted CPU on repeated and distinct names.
+
 [Server.cs](../../../src/csharp/Server.cs) used to copy the name into a substring and then call `ToLowerInvariant`. Mixed-case input could leave two strings for one name. Both the client and server use this reader. The original measurement below covered reuse of the canonical Host spelling and folding other ASCII tokens directly into their final string with `Ascii.ToLower`. The [follow-up](../../dotnet/field-names) measures eleven fixed names and a span-based scan of Transfer-Encoding. The raw line and the field value still have separate storage.
 
 The order matters. [RFC 9110 §5.1](https://www.rfc-editor.org/rfc/rfc9110#section-5.1) permits case-insensitive names. That permission ends at the colon. [These checks](../../../tests/library/csharp/FieldNameChecks.cs) exercise all 16 Host spellings, repeated fields, mixed-case values and an opaque high byte. They substitute every byte except the colon inside a name at two read widths. The server must reject invalid names. Both APIs must deliver valid names and values in order.
