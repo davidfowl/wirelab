@@ -136,7 +136,29 @@ an interrupted outcome and requests staged shutdown, with no terminal
 chunk or dispatch of the next request. The direct test passed in all
 four builds. Three repeats of all 11 stream schedules per build passed.
 A new [control](../../evidence/MUTATION.md#c17-short-stream) checks the
-shutdown decision independently of loopback timing.
+shutdown decision independently of loopback timing. The complete
+`bash verify.sh compat` repeat at `9e25f8b9` passed with rustc.
+
+### What the C checks missed after merging main
+
+Two dependencies outside the C build changed. Both failures occurred
+in checks run by `verify.sh` outside the `python -u -m tests.*` lines.
+When updating a shared API, include the checks that compile temporary
+fixtures and inspect generated code.
+
+* At [b27a7598](https://github.com/davidfowl/wirelab/commit/b27a7598),
+  `python -u evidence/check-head-timeline.py` could no longer compile
+  the Rattle first-byte fixture. [66c3626f](https://github.com/davidfowl/wirelab/commit/66c3626f)
+  supplies ordinary listener mode after #276. All 12 read schedules,
+  four waiting checks and nine controls passed with the same assertions.
+* At [87a7846e](https://github.com/davidfowl/wirelab/commit/87a7846e),
+  `python -u evidence/check-outbound.py` expected four Blood response
+  encoders. Clean builds on either side of [49b3b950](https://github.com/davidfowl/wirelab/commit/49b3b950)
+  showed why changing the count alone failed. Eight wrappers now delegate
+  to four encoders. [9b63a877](https://github.com/davidfowl/wirelab/commit/9b63a877)
+  requires two wrappers per encoder and checks each emitted copy.
+  The four switch encoders remain separate. The outbound proof run
+  passed, including 17 expected Lean rejections.
 
 ## Before reading an implementation
 
