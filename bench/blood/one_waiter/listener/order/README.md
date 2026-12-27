@@ -82,6 +82,54 @@ checks an inversion and a tie. The proof assumes the selection rule.
 The actual listener, clock readings, event join and scheduler are outside
 that proof.
 
+## Could client 65 already have been idle?
+
+In the trace and after-stamp runs, place 64 was marked idle before
+the listener even recorded [admission](../../../../../src/blood/room.blood#L783)
+for 65. In the two before-stamp runs, 65 had time to finish an entire
+exchange before 64 recorded idle time. That makes 65 the older idle
+connection even though 64 finished reading first.
+
+A quick check for a fixed snapshot is to compare the **latest idle time
+inside the prefix** with the **earliest admission outside it**. If the
+first is strictly earlier, every outside owner necessarily became idle
+later. Otherwise compare the actual idle keys, including ties. Overlap
+alone cannot establish an inversion. A single pair can disprove prefix
+agreement but cannot establish it for all 512 owners.
+
+<details>
+<summary>Check the six boundary pairs in a JavaScript console</summary>
+
+These excerpts were transcribed from the diagnostic output. Each row
+gives the run order, build, scan time, two owners and the last retired
+client. Owner fields are place, admission marker, idle stamp and client
+receipt, all times in ns. Places 64 and 65 match their client indices
+in these captures. Compare receipts only to each other. The server
+records admission after accept, so it does not time the syscall here.
+
+```js
+{
+  const pairs = [
+    ["forward","trace",40941438438641,[64,40940813444687,40940813917346,40940814154387],[65,40940814527549,40940814600677,40940814643691],64],
+    ["forward","delay",40943404563863,[64,40942790295900,40942835532619,40942790415718],[65,40942791547932,40942791621711,40942791779260],65],
+    ["forward","after",40945259649600,[64,40944662332251,40944662405339,40944662453055],[65,40944663587568,40944663640787,40944663718347],64],
+    ["reverse","after",40985988362779,[64,40985375281065,40985375318450,40985375357242],[65,40985377254715,40985377393040,40985377546111],64],
+    ["reverse","delay",40987937250079,[64,40987317662507,40987366081332,40987317712786],[65,40987319703416,40987319766059,40987320638935],65],
+    ["reverse","trace",40989859667290,[64,40989230442969,40989230552731,40989230612304],[65,40989230690695,40989230728591,40989230771830],64]
+  ]
+  for (const [run, build, scan, [p,b,i,c], [q,d,j,k], retired] of pairs) {
+    if (![p,b,i,c,q,d,j,k,scan,retired].every(v => Number.isSafeInteger(v) && v > 0) ||
+        p !== 64 || q !== 65 || b >= d || i < b || j < d || c >= k ||
+        scan - Math.max(i,j) < 100000000 || retired !== (i <= j ? p : q))
+      throw Error(run + " " + build)
+    console.log(run, build, {idle64MinusAdmission65: i-d, idle64MinusIdle65: i-j,
+                             receipt65MinusReceipt64: k-c, retired})
+  }
+}
+```
+
+</details>
+
 ## Reproduce
 
 Use Linux x86-64, Blood 0.0.19 (5e13f0cd), Lean 4.19.0 and the candidate
