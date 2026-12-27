@@ -1,0 +1,88 @@
+"""Preserve the held schedule, binary identity and allocation counterexamples."""
+import csv
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+from . import compare, capacity
+from ..room.eight.refund.parked import capture as credit, replay
+
+
+class Fit(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pins = dict(zip(compare.ARMS, (compare.HERE / "sha256").read_text().split(), strict=True))
+        cls.folder = compare.HERE / "held"
+        with (compare.HERE / "capacity.csv").open() as stream:
+            next(stream)
+            next(stream)
+            cls.probes = [tuple(map(int, row)) for row in csv.reader(stream)]
+
+    def test_sizes(self):
+        capacity.replay()
+
+    def test_ordinary_cannot_stand_in_for_fit(self):
+        for chunks in (0, 1):
+            rows = [(kind, n, ordinary, ordinary if kind == chunks else fit)
+                    for kind, n, ordinary, fit in self.probes]
+            with self.subTest(chunked=chunks), self.assertRaises(ValueError):
+                capacity.verify(rows)
+
+    def test_charge_is_not_a_reason_to_grow_a_one_byte_body(self):
+        rows = [(kind, n, ordinary, capacity.sizes.LIMIT if kind and n == 1 else fit)
+                for kind, n, ordinary, fit in self.probes]
+        with self.assertRaisesRegex(ValueError, "tiny preallocation"):
+            capacity.verify(rows)
+
+    def test_byte_vector_minimum(self):
+        rows = [(kind, n, ordinary, 1 if n == 1 else fit)
+                for kind, n, ordinary, fit in self.probes]
+        with self.assertRaisesRegex(ValueError, "candidate bounds"):
+            capacity.verify(rows)
+
+    def test_candidate_must_cover_the_decoded_body(self):
+        rows = [(kind, n, ordinary, n - 1 if n > capacity.SMALL else fit)
+                for kind, n, ordinary, fit in self.probes]
+        with self.assertRaisesRegex(ValueError, "candidate bounds"):
+            capacity.verify(rows)
+
+    def test_parked(self):
+        proof = replay.projected()
+        for arm in compare.ARMS:
+            rows = replay.records(compare.HERE / f"{arm}-credit.jsonl")
+            self.assertEqual([(r["workers"], r["first"]) for r in rows],
+                             [(4, "fixed"), (4, "chunks"), (1, "fixed"), (1, "chunks")])
+            for r in rows:
+                credit.check(r)
+                self.assertEqual((r["name"], r["hashes"]), ("Rattle", [self.pins[arm]]))
+                offset = 4 if r["first"] == "fixed" else 6
+                self.assertEqual(r["free"], proof[:4] + [proof[3]] + proof[offset:offset+2])
+
+    def test_held(self):
+        rows = list(compare.verify(self.folder, self.pins))
+        self.assertEqual(len(rows), 16)
+        self.assertEqual(sum(r["gets"] for r in rows), 2880)
+        self.assertEqual(sum(r["served"] for r in rows), 5184)
+        self.assertEqual(sum(r["errors"] for r in rows), 0)
+
+    def test_swapped_binaries(self):
+        swapped = dict(zip(compare.ARMS, reversed(self.pins.values())))
+        with self.assertRaisesRegex(ValueError, "wrong executable"):
+            next(compare.verify(self.folder, swapped))
+
+    def test_release_before_first_pause(self):
+        with TemporaryDirectory() as temp:
+            copy = Path(temp) / "1-ordinary"
+            shutil.copytree(self.folder / copy.name, copy)
+            windows = copy / "fixed-windows.csv"
+            with windows.open() as f:
+                reader = csv.DictReader(f)
+                rows = list(reader)
+            rows[0]["released"] = rows[0]["trigger"]
+            with windows.open("w") as f:
+                writer = csv.DictWriter(f, fieldnames=reader.fieldnames)
+                writer.writeheader()
+                writer.writerows(rows)
+            with self.assertRaisesRegex(ValueError, "early or stale release"):
+                next(compare.verify(copy.parent, self.pins))

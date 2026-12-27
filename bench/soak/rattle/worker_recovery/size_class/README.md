@@ -141,3 +141,48 @@ outbound, reset and upgrade. Both reran native library and adapter
 actions through verdict and publication with Rattle 3237c149.
 Each binary matched its own verdict. This is a development rebuild.
 The compiler, cached outputs and extraction remain trusted.
+
+### Eight workers, six held uploads
+
+All [16 launches](held/) finished 5,184 counted responses without
+errors. In every wave, six paused uploads remained unfinished through
+all 20 checked GETs. The ordinary collector missed cold growth in
+eight of eight launches, the candidate in zero. The eight-worker
+peak allowance (empty plus 36 MiB) caught five ordinary launches
+and no candidate. The original empty plus 64 MiB limit caught none.
+**The capture exited 1.** Both arms remain in the archive.
+
+Medians of four launches each. Growth compares the larger of the
+second and third quiet readings to the first. CPU uses the server
+process lifetime per counted response. GET p99 is the largest period
+p99, which is the maximum for a period of 60 requests.
+
+|Body|Collector|Last quiet KiB|Growth %|Peak KiB|CPU µs|GET p99 ms|
+|---|---|---:|---:|---:|---:|---:|
+|Fixed|Ordinary|38,982|27.75|38,982|3,681|5.84|
+|Fixed|Fit|29,998|2.15|29,998|4,443|6.52|
+|Chunked|Ordinary|41,574|33.95|41,574|4,015|12.09|
+|Chunked|Fit|28,296|1.00|28,296|3,973|9.05|
+
+Every pair favored the candidate on quiet RSS, growth and peak.
+Six pairs cost more server CPU per response and five had a worse
+GET tail. For each interval below take the median within a launch
+then across launches. Scheduling is the delay before the client
+starts to write. Dispatch includes the write, transport and
+server wait. Send is the interval from server dispatch to the
+start of the reply. Trigger timing includes waiting to release the
+GETs. The medians need not sum.
+
+|Body|Collector|Scheduling µs|Dispatch µs|Send µs|Send to header µs|Trigger to verified ms|
+|---|---|---:|---:|---:|---:|---:|
+|Fixed|Ordinary|330|302|1.44|351|37.14|
+|Fixed|Fit|468|445|1.33|329|33.94|
+|Chunked|Ordinary|294|551|1.34|377|44.00|
+|Chunked|Fit|590|278|1.38|425|43.59|
+
+Reviewer Codex `root` reran [Fit.lean](Fit.lean) and independently
+reproduced the entire capacity CSV at 30890767 on the same two
+binaries, including checksums and refunds. The held measurements ran
+on loopback on CPUs 2–4. A concurrent #235 compiler experiment on CPU 0
+ended partway through the capture. These processes shared the host.
+Timing may include interference. There is no sustained release run here.
