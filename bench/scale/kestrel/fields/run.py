@@ -88,6 +88,13 @@ def controls(folder):
                 probes.append(packet(fields, BODIES[code], len(probes) == 63))
                 codes.append(code)
             drive(engine, 1, probes)
+            singles = []
+            for a, b in product(range(4), repeat=2):
+                values = [(NAMES[0], VALUES[a]), (NAMES[1], VALUES[b])]
+                code = (1, 2, 5, 5)[b if mode == "neighbor" else a]
+                singles.append(packet(values, BODIES[code], a == b == 3))
+                codes.append(code)
+            drive(engine, 1, singles)
             print(mode, "".join(map(str, codes)), flush=True)
 
 
