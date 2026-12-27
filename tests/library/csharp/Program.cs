@@ -302,6 +302,7 @@ if (args is ["client"])
     await DownloadChecks.Check();
     await HandoffProbe.Check();
     await ClientUploadChecks.Check();
+    await LongReplyChecks.Check();
     await SourceChecks.Check();
     return;
 }

@@ -164,6 +164,27 @@ the three designs. We cannot exclude a small cost. Repeat on a quiet
 host and after runtime async changes. The library adds no forced
 collections, global GC settings or shared connection state.
 
+## How small can it get?
+
+**Smaller than Go, if the application asks for it.** Medians of five shuffled rounds of 40,000 small GETs on one connection, 27 December 2026:
+
+| Setting | Peak MiB | CPU µs/GET (lowest to highest) |
+| --- | ---: | ---: |
+| WireLab, Native AOT, 1 MiB gen0 | **9.8** | 75.5 (63 to 81) |
+| HttpClient, Native AOT, 1 MiB gen0 | 10.6 | 73.5 (63 to 74) |
+| Go net/http | 13.0 | 74.0 (73 to 76) |
+| WireLab, workstation GC, 1 MiB gen0 | 45.8 | 71.8 (67 to 86) |
+| WireLab, server GC, as in this repository | 47.4 | 75.2 (69 to 84) |
+| HttpClient, workstation GC, 1 MiB gen0 | 53.8 | 77.0 (65 to 82) |
+| WireLab, Native AOT, default gen0 | 130.4 | 72.8 (64 to 83) |
+| WireLab, workstation GC, the .NET default | 174.5 | 69.2 (62 to 76) |
+
+Both parts are needed. Native AOT drops the JIT and most of the runtime files. A small first generation (`DOTNET_GCgen0size=0x100000`) makes the collector run before garbage piles up. On the JIT runtime an empty program already takes about 27 MiB, so there Go stays out of reach. CPU overlaps in all rows.
+
+The library builds with Native AOT without warnings. These are choices for an application, so the library sets neither. A small gen0 suits a program with little live memory. We have not measured it under a load that keeps much more alive.
+
+[Raw rows](settings.csv). Native AOT: `dotnet publish bench/clients/csharp -c Release -r linux-x64 -p:PublishAot=true -p:ServerGarbageCollection=false -p:InvariantGlobalization=true`. Workstation GC: `DOTNET_gcServer=0`. The JIT rows had 60,000 requests of warmup, the others 20,000.
+
 ## Reproduce
 
 Linux x86-64, .NET SDK 11.0.101, .NET 11.0.1 and Go 1.27.5, using
