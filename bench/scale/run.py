@@ -93,7 +93,22 @@ def store(port, payload):
 
 def processes(pid):
     """The server and the nginx workers it started."""
-    return [pid, *map(int, Path(f"/proc/{pid}/task/{pid}/children").read_text().split())]
+    children = Path(f"/proc/{pid}/task/{pid}/children")
+    try:
+        return [pid, *map(int, children.read_text().split())]
+    except FileNotFoundError:
+        # Some Linux builds omit CONFIG_PROC_CHILDREN. Keep validating
+        # the process count, including nginx workers, via their parent.
+        Path(f"/proc/{pid}/status").stat()
+        result = [pid]
+        for status in Path("/proc").glob("[0-9]*/status"):
+            try:
+                lines = status.read_text(errors="replace").splitlines()
+            except (ProcessLookupError, FileNotFoundError):
+                continue
+            if any(line.split() == ["PPid:", str(pid)] for line in lines):
+                result.append(int(status.parent.name))
+        return result
 
 
 def measure(engine, cmd, load, size, connections, warmup, requests):
