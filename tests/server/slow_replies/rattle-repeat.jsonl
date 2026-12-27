@@ -1,0 +1,1 @@
+{"burst_ns":13593576,"wake_late_ns":156458,"connect_ns":158613,"setup_ns":227575,"send_ns":26008,"kernel_ns":87812139,"peek_ns":90159101,"complete_ns":90352605,"clock_delta_ns":2124,"hz":100,"server_ticks_before":44,"server_ticks_during":13,"server":"rattle","binary":"b159e66eb6bf238691c9e48e93992e23fb3590933c42794060204238a373ac69","cpus":[0,1],"drained":true}
