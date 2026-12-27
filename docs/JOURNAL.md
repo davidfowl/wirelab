@@ -6020,3 +6020,18 @@ growth doubles capacity. A 4 MiB body must cross the 3,840 KiB boundary
 even if later reads are short. Changing when a read grows the vector
 cannot change that last step. The counters record final capacity,
 while the starting sequence remains a model assumption.
+
+## 512 · Cutting 3.5 MiB of vector space did not fix recovery
+
+The [last-growth experiment](../bench/soak/rattle/worker_recovery/last_growth/)
+kept the read sizes and capped the vector when doubling would exceed
+a fixed Content-Length. Lean proved the modeled bound across arbitrary
+partial reads and parks. Native 4 MiB uploads finished with 4 MiB of
+capacity instead of 7.5 MiB. An 8,193-byte case caught the need to
+apply the same policy to buffered appends.
+
+Each build missed quiet memory recovery in seven of eight starts.
+The candidate exceeded the smaller peak plan once and improved GET
+p99 in just two of eight pairs. All 5,184 checked replies succeeded.
+Keep the ordinary server. The proof covers one vector's capacity.
+Process memory after it is released is still open under #257.
