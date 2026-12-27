@@ -10,7 +10,7 @@ from ..drain_overlap.build import LEAD, change, configure, prepare
 
 CANDIDATE = "fence_collect"
 CONTROL = "fence_pop"
-ARMS = tuple(a+s for s in ("_trace", "_one_trace") for a in (CONTROL, CANDIDATE)) + (CANDIDATE,)
+ARMS = tuple(a+s for s in ("_trace", "_one_trace", "_all_trace") for a in (CONTROL, CANDIDATE)) + (CANDIDATE,)
 
 BATCH = r"""                if guest.used == 2 {
                     let slot = guest.place
@@ -41,6 +41,9 @@ def amend(room, shutdown, arm):
     if "_one_" in arm:
         shutdown = change(shutdown, "welcome(listener, mut state, if quick { NEVER } else { 1 })",
                           "welcome(listener, mut state, 1)")
+    if "_all_" in arm:
+        shutdown = change(shutdown, "welcome(listener, mut state, if quick { NEVER } else { 1 })",
+                          "welcome(listener, mut state, NEVER)")
     if traced:
         room = change(room, count, "    let turn = std.sys.Clock.now()\n"+count)
         room = change(room, before, BATCH+before)

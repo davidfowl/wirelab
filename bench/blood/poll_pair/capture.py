@@ -18,7 +18,7 @@ MS = 1000000
 
 def schedule(reverse):
     plan = []
-    for suffix, pause in (("", False), ("", True), ("_trace", True), ("_one_trace", True)):
+    for suffix, pause in (("", False), ("", True), ("_trace", True), ("_one_trace", True), ("_all_trace", True)):
         for arm, phase in order(False):
             old = CONTROL if suffix else LEAD
             plan.append(((old if arm == "ack" else CANDIDATE)+suffix, phase, pause))
