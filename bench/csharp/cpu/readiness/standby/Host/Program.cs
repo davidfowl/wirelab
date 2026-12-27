@@ -3,6 +3,12 @@ using System.Net;
 using System.Net.Sockets;
 using Http11;
 
+if (args is ["eager" or "demand", "32", "saturation", var rounds])
+{
+    Saturation.Run(args[0] == "demand", int.Parse(rounds));
+    return;
+}
+
 if (args.Length != 2 || args[0] is not ("eager" or "demand") || args[1] is not ("2" or "32")
     || Thread.CurrentThread.IsThreadPoolThread || Stopwatch.Frequency != 1_000_000_000)
     throw new ArgumentException("Expected eager|demand 2|32 and nanosecond clock");
