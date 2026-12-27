@@ -5,15 +5,20 @@ using System.Net.Sockets;
 /// <summary>Drives one pool from standard input, for the test shared by the three libraries.</summary>
 static class PoolProbe
 {
-    public static async Task Run(int port, int max, int idleMs, int waitMs, bool wrapped)
+    public static async Task Run(int port, int max, int idleMs, int waitMs, string[] stream)
     {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var pool = new ClientPool($"127.0.0.1:{port}", async cancellation =>
         {
             var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
             try { await socket.ConnectAsync(IPAddress.Loopback, port, cancellation); }
             catch { socket.Dispose(); throw; }
-            var stream = new NetworkStream(socket, ownsSocket: true);
-            return wrapped ? new BufferedStream(stream) : stream;
+            return stream switch
+            {
+                ["held"] => new HeldStream(socket, release.Task),
+                ["wrapped"] => new BufferedStream(new NetworkStream(socket, ownsSocket: true)),
+                _ => new NetworkStream(socket, ownsSocket: true)
+            };
         }, new()
         {
             MaxConnections = max,
@@ -32,6 +37,7 @@ static class PoolProbe
                 ["post", var path] => Send(pool, new("POST", path, "ok"u8.ToArray())),
                 ["cancel", var path] => Cancel(pool, new("GET", path)),
                 ["close"] => Close(pool),
+                ["release"] => Task.Run(release.SetResult),
                 _ => throw new InvalidDataException(line)
             });
         await Task.WhenAll(running);
@@ -56,6 +62,17 @@ static class PoolProbe
     {
         using var source = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
         await Send(pool, request, source.Token);
+    }
+
+    // Says that it is closing, and stays open until the test lets it.
+    sealed class HeldStream(Socket socket, Task release) : NetworkStream(socket, ownsSocket: true)
+    {
+        public override async ValueTask DisposeAsync()
+        {
+            if (!release.IsCompleted) Console.WriteLine("closing");
+            await release;
+            await base.DisposeAsync();
+        }
     }
 
     static async Task Close(ClientPool pool)

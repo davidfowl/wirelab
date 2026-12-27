@@ -5705,3 +5705,16 @@ the actual send to separate backlog from client delay. Moving a single
 miss between those categories preserved the totals. The Lean replay
 caught the change. Its theorem covers sequential connection timing.
 Runtime progress and sustained throughput still need separate evidence.
+
+## 493 · Does a closing connection still count?
+
+Yes, in all three client pools, and no library code had to change. Each
+[test adapter](../tests/library/client_pool.py) can now hold a close
+open. At the maximum nothing else opens until the held close ends, for a
+connection that was retired, expired, stale or never answered (#290).
+
+[Six altered pools](../evidence/check-client-pool.py) free the place
+first, two in each language. The first version of the test missed two.
+In Blood, the request that closes an expired connection is also first in
+line, so the early place came back to it. That mistake only shows when
+the pool holds a second connection that is still good.

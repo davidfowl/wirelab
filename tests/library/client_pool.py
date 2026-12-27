@@ -258,6 +258,74 @@ def retired(command):
             old.ended()
 
 
+def closing(command, reasons=("retired", "expired", "stale")):
+    """A discarded connection counts until its close ends. The adapter holds every close until it reads "release"."""
+    last = OK.replace(b"\r\n\r\n", b"\r\nConnection: close\r\n\r\n")
+    for why in reasons:
+        with Bench(command, idle=200 if why == "expired" else 60000, extra=["held"]) as bench:
+            first = "/a#b" if why == "refused" else "/1"
+            bench.tell("send " + first)
+            old = bench.accept()
+            if why != "refused":
+                old.expect(first, last if why == "retired" else OK)
+            now = why in ("retired", "refused")  # The first request itself waits for the close.
+            if now:
+                bench.says("closing")
+            else:
+                bench.says("/1 200")
+                if why == "stale":
+                    old.peer.shutdown(socket.SHUT_WR)
+                time.sleep(0.6 if why == "expired" else 0.05)
+            bench.tell("send /2", "send /3")
+            if not now:
+                bench.says("closing")
+            bench.nobody()
+            old.silent()
+            bench.tell("release")
+            new = bench.accept()
+            paths = [new.request()]
+            new.answer()
+            paths.append(new.request())
+            new.answer()
+            assert sorted(paths) == ["/2", "/3"], paths
+            bench.says("/2 200", "/3 200", *[first + (" 200" if why == "retired" else " failed")] * now)
+            old.ended()
+
+
+def unanswered(command):
+    """The pool, not its client, closes a connection that never answered."""
+    closing(command, ["refused"])
+
+
+def spare(command):
+    """One of two idle connections expires. The request that takes the other may be the one that has to close it."""
+    with Bench(command, most=2, idle=1000, extra=["held"]) as bench:
+        bench.tell("send /1", "send /2")
+        old, used = bench.accept(), bench.accept()
+        for connection in (old, used):
+            path = connection.request()
+            connection.answer()
+            bench.says(path + " 200")
+        time.sleep(0.6)
+        bench.tell("send /3")
+        used.expect("/3")
+        bench.says("/3 200")
+        time.sleep(0.6)
+        bench.tell("send /4", "send /5")
+        bench.says("closing")
+        bench.nobody()
+        old.silent()
+        bench.tell("release")
+        for _ in range(2):  # On either connection. The three pools differ in who goes first.
+            ready = select.select([bench.listener, used.peer], [], [], TIMEOUT)[0]
+            assert ready, "a request was forgotten"
+            connection = used if used.peer in ready else bench.accept()
+            path = connection.request()
+            connection.answer()
+            bench.says(path + " 200")
+        old.ended()
+
+
 def unreachable(command):
     """A connection that cannot be opened gives its place back."""
     with Bench(command, wait=2000) as bench:
@@ -440,14 +508,17 @@ CASES = [("a connection is used again", reuse), ("the last used connection goes 
          ("the maximum holds and nobody is forgotten", maximum), ("a full pool gives up in time", full),
          ("a connection idle too long is not used", idle), ("a connection that ended while idle", stale),
          ("a peer that speaks while idle", chatter), ("no request is sent twice", once),
-         ("a retired connection makes room", retired), ("an origin that cannot be reached", unreachable),
+         ("a retired connection makes room", retired), ("a closing connection keeps its place", closing), ("a closing spare keeps its place", spare),
+         ("an origin that cannot be reached", unreachable),
          ("the first to wait goes first", fair), ("a peer that never answers", mute),
          ("a request the client refuses", refused), ("stale connections keep their places", both),
          ("close", close), ("close while a request waits", waiter), ("a storm of requests", storm)]
 
 # What only some of the three do. See the table in the specification.
 CANCEL = ("a cancelled request gives its place back", cancelled)
-OWN = {"csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL], "blood": [CANCEL]}
+UNANSWERED = ("an unanswered connection keeps its place while it closes", unanswered)
+OWN = {"csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL, UNANSWERED],
+       "blood": [CANCEL], "rattle": [UNANSWERED], "rust": [UNANSWERED]}
 
 
 def failures(command, cases):
