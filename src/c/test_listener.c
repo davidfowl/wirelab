@@ -181,12 +181,74 @@ static struct wl_reply handoff(void *ctx, const struct wl_head *h, const struct 
     return (struct wl_reply){.status = h->target.form == WL_AUTHORITY ? 200 : 101, .owner = relay};
 }
 
+static struct wl_header planned[97];
+
+static struct wl_reply required(void *context, unsigned index)
+{
+    (void)context;
+    (void)index;
+    return (struct wl_reply){.status = 426, .fields = planned, .count = 1,
+                             .content = {(const uint8_t *)"abc", 3}};
+}
+
+static bool abc(void *context, struct wl_writer *writer, size_t offset)
+{
+    (void)context;
+    return offset || wl_write(writer, (struct wl_bytes){(const uint8_t *)"abc", 3});
+}
+
+static struct wl_reply upgrade_required(void *ctx, const struct wl_head *h,
+                                        const struct wl_body *body, struct wl_bytes content)
+{
+    (void)body;
+    (void)content;
+    static const struct wl_header link = {"Link", "</style.css>"};
+    static const struct wl_header named = {"Upgrade", "fixture/1"};
+    const struct wl_section *s = &h->section;
+    struct wl_span p = h->target.path;
+    struct wl_reply r = required(ctx, 0);
+    if (same(s, p, "/hint"))
+        return (struct wl_reply){.status = 103, .next = required, .fields = &link, .count = 1};
+    if (same(s, p, "/other")) r.status = 200;
+    if (same(s, p, "/named")) r.fields = &named;
+    if (same(s, p, "/count/96")) r.count = 96;
+    if (same(s, p, "/count/97")) r.count = 97;
+    bool unknown = same(s, p, "/stream") || same(s, p, "/duplex");
+    bool tail = same(s, p, "/tail");
+    if (unknown || tail || same(s, p, "/fixed")) {
+        r.content = (struct wl_bytes){0};
+        r.stream.produce = abc;
+        r.stream.length = unknown ? SIZE_MAX : 3;
+        if (tail) r.stream.trailer = (struct wl_header){"X-End", "yes"};
+    }
+    return r;
+}
+
+static struct wl_reply upgrade_pull(void *ctx, const struct wl_head *h,
+                                    struct wl_upload *upload, const struct wl_body *body)
+{
+    uint8_t bytes[WL_BLOCK];
+    int n;
+    while ((n = wl_read(upload, bytes, sizeof bytes)) > 0) {}
+    if (n < 0) return (struct wl_reply){.status = 400, .close = true};
+    return upgrade_required(ctx, h, body, (struct wl_bytes){0});
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2 || argc > 5) return 2;
     struct wl_settings settings = wl_settings(wl_echo);
     char *end;
-    if (argc == 5) {
+    if (argc == 5 && !strcmp(argv[1], "--upgrade-required")) {
+        for (unsigned i = 0; i < 97; i++)
+            planned[i] = (struct wl_header){"X-Test", "planned"};
+        settings.http.handle = upgrade_required;
+        if (strcmp(argv[3], "-")) settings.http.selection.protocol = argv[3];
+        if (!strcmp(argv[4], "streaming")) settings.pull = upgrade_pull;
+        else if (strcmp(argv[4], "buffered")) return 2;
+        argv++;
+        argc = 2;
+    } else if (argc == 5) {
         if (strcmp(argv[1], "--scale")) return 2;
         long workers = strtol(argv[4], &end, 10);
         if (*end || workers < 1 || workers > 256) return 2;

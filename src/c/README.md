@@ -507,3 +507,10 @@ A 100 spends one too. Invalid proposals and exhaustion give a closing
 The [direct test](test_connection.c) controls partial writes, a failed
 flush, deadline equality and the next request. See the
 [protocol rules](../../spec/EARLY-HINTS.md).
+
+The unchanged [426 suite](../../tests/library/upgrade_required.py) passed
+in release, ASan, UBSan and TSan. It checked 84 replies naming the
+configured protocol and 84 refusals without one, plus handler field
+ownership and the 100-field limit. The streaming adapter drains its
+upload before producing content. The empty upload on the duplex route
+does not establish concurrent read and write support.

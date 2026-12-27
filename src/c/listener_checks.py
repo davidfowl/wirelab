@@ -7,6 +7,7 @@ from tests.interop import server
 from tests.framing import transfer_checks
 from tests.library import cve_public, early_refusal, handlers, large_replies, targets
 from tests.streaming import handoff_checks
+from tests.library import upgrade_required
 from tests.library import address_limit, deadlines, slow_heads, slow_bodies, slow_replies
 from tests.library import boundaries, chunk_metadata, legacy, rfc9112
 from tests.library import consumers, framing_edges, idle_slots, quiet_connections
@@ -26,6 +27,11 @@ def rfc_checks(binary, addr):
     rfc9112.check("c")
 
 
+def upgrade_checks(binary, addr):
+    handlers.APPS["c"] = ([binary], addr)
+    upgrade_required.check("c")
+
+
 def scale_checks(binary, addr, tsan):
     from bench.scale.run import store
 
@@ -41,6 +47,7 @@ def main(binary):
     if not __debug__:
         raise RuntimeError("socket observations require assertions")
     addr = port()
+    upgrade_checks(binary, addr)
     scale_checks(binary, addr, sys.argv[2:] == ["thread"])
     consumers.EXAMPLES["c"] = ([binary], addr)
     with server([binary, "--handoff", str(addr)], addr):
