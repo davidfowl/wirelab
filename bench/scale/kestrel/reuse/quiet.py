@@ -1,11 +1,11 @@
 """Bounded retained-memory snapshots. Verify every same-socket restart after collection."""
+import argparse
 from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 import socket
 import subprocess
-import sys
 import time
 
 from bench.library import exchange, memory
@@ -63,7 +63,11 @@ def trial(folder, name, index, count):
 if __name__ == "__main__":
     if not __debug__ or os.environ.get("DOTNET_PROCESSOR_COUNT") != "2":
         raise ValueError("enable assertions and set DOTNET_PROCESSOR_COUNT=2")
-    smoke = sys.argv[2:] == ["--smoke"]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("mode", choices=("smoke", "full"))
+    args = parser.parse_args()
+    smoke = args.mode == "smoke"
     for i, name in enumerate(ORDER[:2] if smoke else ORDER):
-        print(json.dumps(trial(Path(sys.argv[1]).resolve(), name, i, 128 if smoke else COUNT),
+        print(json.dumps(trial(args.folder.resolve(), name, i, 128 if smoke else COUNT),
                          separators=(",", ":")), flush=True)
