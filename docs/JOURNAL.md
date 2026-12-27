@@ -8367,3 +8367,17 @@ Keep the default. The two identical stock launches used 349.22
 and 122.16 µs per GET over process lifetime. In all three comparisons
 even zero CPU would fail the existing spread rule. JIT cycle counters
 cannot attribute that process cost. Leave #295 open.
+
+## 656 · Who paced the next Blood request?
+
+The [Blood watcher experiment](../bench/blood/drain_dispatch/) passed
+the held-open serial bursts with all three policies. The last owner
+sometimes sent over half a second late because the client waited
+for an earlier reply. Independent writers exposed lost reuse and
+late admission. Keep both workloads.
+
+Wait for the previous seat before looking for its drain. In the
+quiet repeat, that order preserved 32 announced closes and 32
+second GETs, yet two arrivals still missed one second. The model
+rejected the reversed lookup order and still permits an overlap
+at timeout. Leave #303 open and the shipping watcher unchanged.
