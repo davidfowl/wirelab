@@ -130,6 +130,12 @@ to a worker kept the client in all four matched runs. A late
 worker can still lose that opportunity. The original interruption
 had no service clock, so its exact cause remains open.
 
+[A bounded offer on ordinary builds](dispatch/) kept all expected
+connections in 60 bursts, including clients waiting on a partial
+head. Direct dispatch lost all four latency comparisons at the
+default 512 places. Split and crowded controls still had waits
+over a second.
+
 ## How can a short polling interval change the answer?
 
 The measured source assumed the ordinary 100 ms interval exceeds the

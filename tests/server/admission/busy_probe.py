@@ -65,7 +65,10 @@ var options = new ServerOptions"""),
     # Gate the worker before its first socket operation. A zero-byte
     # readiness signal cannot produce a data or EOF observation (#296).
     ready = "var ready = transport.ReadAsync(Memory<byte>.Empty, readToken);"
-    read = "end = await transport.ReadAsync(ReadWindow, readToken);"
+    # #331. Fill now chooses the client or server receive in one await.
+    # Observe the completed result and keep TakeLate in its original place.
+    read = """end = await (late is not null && input.Length == 0
+                ? late.ReadAsync(transport, readToken) : transport.ReadAsync(ReadWindow, readToken));"""
     instrument(lib / "Wire.cs", [
         (ready, "await waiting.Trace.BeforeRead();\n                " + ready),
         (read, read + "\n            if (waiting is not null) await waiting.Trace.Read(end);"),
@@ -77,7 +80,7 @@ var options = new ServerOptions"""),
                 if (end != 0) await retiring.Trace.Read(end);
             }"""),
         ("retiring.EndIdleRead();", '{ retiring.Trace.Log("read_cancel"); retiring.EndIdleRead(); }'),
-        ("finally { waiting?.Resume(); }", 'finally { waiting?.Resume(); waiting?.Trace.Resumed(); }'),
+        ("waiting?.Resume();", "waiting?.Resume(); waiting?.Trace.Resumed();"),
     ])
     instrument(lib / "Server.cs", [
         ("try { await Serve(accepted); }", """slot.Trace = new BusyTrace(index, accepted);

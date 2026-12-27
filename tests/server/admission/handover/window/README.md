@@ -5,6 +5,12 @@ the experimental 600 ms extension after a handover preserved ten of ten
 returns and met all twelve second-waiter deadlines. The earlier results
 below describe the previous worker-per-connection listener.
 
+[Bracketing the next accept](first_accept/) on the newer shipping
+watcher separates time without a place from time waiting on a worker.
+The eight split owners still held their original connections after one
+second. All four traced losses under fixed work followed a new occupant
+taking the same place before the previous client woke up.
+
 A full Blood listener has eight occupied slots. One client finishes a
 request and gets a reply announcing closure. A ninth client takes the
 slot and begins a request. Seven peers are still idle. A tenth client

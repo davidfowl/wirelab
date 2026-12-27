@@ -68,12 +68,12 @@ def summary(values):
     return [len(values), values[ceil(.5 * len(values)) - 1], values[ceil(.99 * len(values)) - 1], values[-1]]
 
 
-def trial(pool, folder, index, size, name, *, worker=lane):
+def trial(pool, folder, index, size, name, *, worker=lane, extra_args=()):
     engine = "Kestrel" if name.startswith("kestrel") else "C#"
     host = folder / ("shared" if name.startswith("shared") else "stock")
     port = PORTS[engine]
     pins = hashes(host)
-    args = ["dotnet", str(host / "Paired.dll"), engine, str(port), str(size)]
+    args = ["dotnet", str(host / "Paired.dll"), engine, str(port), str(size), *extra_args]
 
     def batch(count):
         return pool.starmap(worker, [(engine, size, count // LANES)] * LANES, chunksize=1)

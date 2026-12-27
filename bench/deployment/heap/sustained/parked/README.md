@@ -6,6 +6,8 @@ the server waits for input before entering the full request handler.
 These are disposable .NET 11 JIT builds. The first batch cost more CPU
 and the existing proof extractors reject the experimental layout.
 
+**The lift is now in the server**, [measured again](../../../../csharp/continuations). The split is not. This page and its checks describe revision 7b391216. The shipping extractors have moved on, so replay [link.py](link.py) and the [proof](proof) at [61ffac65](https://github.com/davidfowl/wirelab/tree/61ffac65).
+
 ## Move the wait in two steps
 
 The [shipping listener](../) already returns pooled buffers when its

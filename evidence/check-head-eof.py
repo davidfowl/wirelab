@@ -15,14 +15,14 @@ from tests.interop import server
 from tests.server.head_eof_checks import HEAD, reply
 
 LINE = b"GET /health HTTP/1.1\r\n"
-# Mutate one specific source site. The first two deliberately share a literal.
+WAIT = "await Fill();\n                "
+# Mutate one specific source site. The first three move a wait for input.
 CONTROLS = {
-    "idle": ("var line = await RequestLine(true)", "var line = await RequestLine(false)", b"", 400),
-    "retry": ("if (line.IsEmpty) line = await RequestLine(true)",
-              "if (line.IsEmpty) line = await RequestLine(false)", b"\r\n", 400),
-    "fields": ("var raw = await RequestLine(false)", "var raw = await RequestLine(true)", LINE, None),
+    "idle": (WAIT + "var line = await RequestLine(true)", "var line = await RequestLine(true)", b"", 400),
+    "retry": (WAIT + "    line = await RequestLine(true)", "line = await RequestLine(true)", b"\r\n", 400),
+    "fields": ("var raw = await RequestLine(false)", WAIT + "var raw = await RequestLine(false)", LINE, None),
     "admitted": ("bool committed = false;", "bool committed = used > 1;", LINE, None),
-    "branch": ("if (line.IsEmpty) line =", "if (!line.IsEmpty) line =", b"\r\n", 400),
+    "branch": ("if (line.IsEmpty)\n", "if (!line.IsEmpty)\n", b"\r\n", 400),
 }
 
 
