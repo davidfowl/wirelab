@@ -16,9 +16,9 @@ responses. Their listeners still differ. A slow peer holds a fixture
 worker in these two languages. Use the public listeners for concurrency
 and memory comparisons.
 
-The [C17 example](../src/c/example.c) and [fixture](../src/c/test_listener.c)
+The [C17 example](../src/c/app/example.c) and [fixture](../src/c/fixtures/test_listener.c)
 link the same static library. Both echo a POST. Only the fixture serves
-`/health`. [Shared checks](../src/c/listener_checks.py) exercise both paths.
+`/health`. [Shared checks](../src/c/tests/listener_checks.py) exercise both paths.
 
 ### The life of a connection
 
@@ -286,7 +286,7 @@ and returns any additional spare to the allocator.
 For 1,024 slots and eight workers, the slots take 80 KiB and the worker
 caches can hold another 1.62 MiB. In the worst case every socket is
 active and needs its own session too. Kernel sockets, allocation overhead
-and payloads are separate. The [ownership test](../src/c/test_quiet.c)
+and payloads are separate. The [ownership test](../src/c/tests/test_quiet.c)
 checks the transfer between sockets and prints both structure sizes.
 The [C# heap study](../bench/deployment/heap/sustained/parked/live/)
 also found that quiet connections released their input buffers.

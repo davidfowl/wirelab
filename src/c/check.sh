@@ -13,7 +13,7 @@ leanc -O2 "$work/frame.c" -o "$work/frame"
     done
     lean EmitChunkStream.lean > "$work/chunk-report"
 )
-python3 compare.py "$work"
+python3 tests/compare.py "$work"
 # The Python runner stops each child with SIGKILL, so force TSan to fail
 # at the first report rather than relying on an eventual exit status.
 export TSAN_OPTIONS="${TSAN_OPTIONS:+$TSAN_OPTIONS:}halt_on_error=1"
@@ -34,11 +34,12 @@ for mode in release address undefined thread; do
     fi
     set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread "$@"
     core/archive.sh "$work/libwirelab.a" "$@"
-    set -- -Icore "$@"
-    "${CC:-cc}" "$@" -c echo.c -o "$work/echo.o"
-    "${CC:-cc}" "$@" example.c "$work/echo.o" "$work/libwirelab.a" -o "$work/example"
-    for test in quiet duplex hints scan frame body target head exchange connection socket listener shutdown upload handoff address; do
-        "${CC:-cc}" "$@" "test_$test.c" "$work/echo.o" "$work/libwirelab.a" -o "$work/$test-test"
+    set -- -Icore -Ihandlers "$@"
+    "${CC:-cc}" "$@" -c handlers/echo.c -o "$work/echo.o"
+    "${CC:-cc}" "$@" app/example.c "$work/echo.o" "$work/libwirelab.a" -o "$work/example"
+    for source in fixtures/test_*.c tests/test_*.c; do
+        name=${source##*/test_}
+        "${CC:-cc}" "$@" "$source" "$work/echo.o" "$work/libwirelab.a" -o "$work/${name%.c}-test"
     done
     "$work/quiet-test"
     "$work/scan-test"
@@ -69,7 +70,7 @@ for mode in release address undefined thread; do
     done
     run_local ../../conformance/request_body.py -- "$work/upload-test"
     run_local ../../conformance/run.py shutdown -- "$work/shutdown-test"
-    PYTHONPATH=../.. run_local duplex_checks.py "$work/duplex-test"
-    PYTHONPATH=../.. run_local hint_checks.py "$work/hints-test"
-    PYTHONPATH=../.. run_local listener_checks.py "$work/listener-test" "$mode"
+    PYTHONPATH=../.. run_local tests/duplex_checks.py "$work/duplex-test"
+    PYTHONPATH=../.. run_local tests/hint_checks.py "$work/hints-test"
+    PYTHONPATH=../.. run_local tests/listener_checks.py "$work/listener-test" "$mode"
 done

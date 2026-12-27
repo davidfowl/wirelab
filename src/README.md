@@ -12,7 +12,7 @@ benchmark starts a separate application built on each public library.
 | .NET 11 C# | [Hello](../examples/csharp/Program.cs) | [HttpServer](csharp/HttpServer.cs) → [Wire.Session](csharp/Server.cs) | [Program](csharp/Program.cs) → [FixtureApplication](csharp/FixtureApplication.cs) | [Handle](../comparison/boundary/csharp/Program.cs) |
 | Blood | [Hello](../examples/blood/main.blood) | [listen](blood/listener.blood) → [serve_exchanges](blood/application.blood) | [main](blood/main.blood) → [Fixture](blood/fixture.blood) | [Store](../comparison/boundary/blood/main.blood) |
 | Rattle | [Hello](rattle/examples/hello.rs) | [Server and ServerProtocol](rattle/src/lib.rs) → [worker pool](rattle/src/room.rs) | [main](rattle/src/main.rs) → [adapter](rattle/src/fixture_server.rs) → [response plan](rattle/src/fixture.rs) | [store](rattle/examples/store.rs) |
-| [C17 · Linux](c) | [Hello](c/example.c) → [echo handler](c/echo.c) | [wl_serve](c/core/listener.c) → [wl_drive](c/core/connection.c) | [test_listener.c](c/test_listener.c) | [`--scale`](../bench/scale/README.md#how-many-workers-help-with-four-senders) |
+| [C17 · Linux](c) | [Hello](c/app/example.c) → [echo handler](c/handlers/echo.c) | [wl_serve](c/core/listener.c) → [wl_drive](c/core/connection.c) | [test_listener.c](c/fixtures/test_listener.c) | [`--scale`](../bench/scale/README.md#how-many-workers-help-with-four-senders) |
 
 ### How much code does a fixture test exercise?
 
@@ -31,8 +31,8 @@ benchmark starts a separate application built on each public library.
   the same Request and returns the same Response type as Hello. Only
   `:wire` includes the command line, routes and fixture adapter.
 * **C17** links both programs against [libwirelab.a](c/build.sh). The
-  [example](c/example.c) serves GET and HEAD on `/` and POST on `/echo`.
-  The [fixture](c/test_listener.c) adds test routes and the scale store.
+  [example](c/app/example.c) serves GET and HEAD on `/` and POST on `/echo`.
+  The [fixture](c/fixtures/test_listener.c) adds test routes and the scale store.
   See [the C checks](c/README.md#run-the-linux-listener) for the shared
   Continue and reuse schedules.
 

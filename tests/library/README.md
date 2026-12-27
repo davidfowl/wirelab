@@ -2,7 +2,7 @@
 
 For [C17 on Linux](../../src/c), run the [request-boundary exercise](../../spec/README.md#try-the-same-request-on-c17)
 or the [portable server suite](../../conformance/README.md#run-the-c17-server).
-The [C runner](../../src/c/listener_checks.py) registers a temporary port
+The [C runner](../../src/c/tests/listener_checks.py) registers a temporary port
 and supplies the appropriate adapter to the shared checks. The three-client
 pairing matrix below covers C#, Blood and Rattle.
 

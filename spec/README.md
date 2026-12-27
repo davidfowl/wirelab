@@ -72,7 +72,7 @@ After [building all three examples](../tests/library), omit `csharp` to run the 
 ### Try the same request on C17
 
 On Linux, run the unchanged [boundary test](../tests/library/boundaries.py)
-against the [standalone C handler](../src/c/echo.c) on a temporary port.
+against the [standalone C handler](../src/c/handlers/echo.c) on a temporary port.
 
 ```sh
 src/c/build.sh app

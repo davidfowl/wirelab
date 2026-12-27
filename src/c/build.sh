@@ -9,14 +9,14 @@ esac
 mkdir -p bin
 set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread -O2
 core/archive.sh bin/libwirelab.a "$@"
-set -- -Icore "$@"
+set -- -Icore -Ihandlers "$@"
 if [ "$target" = core ]; then exit 0; fi
 if [ "$target" != fixtures ]; then
-    "${CC:-cc}" "$@" example.c echo.c bin/libwirelab.a -o bin/example
+    "${CC:-cc}" "$@" app/example.c handlers/echo.c bin/libwirelab.a -o bin/example
 fi
 if [ "$target" = app ]; then exit 0; fi
 for test in listener shutdown upload handoff; do
-    "${CC:-cc}" "$@" "test_$test.c" echo.c bin/libwirelab.a -o "bin/$test"
+    "${CC:-cc}" "$@" "fixtures/test_$test.c" handlers/echo.c bin/libwirelab.a -o "bin/$test"
 done
 if [ -n "$out" ]; then
     cp bin/listener "$out"

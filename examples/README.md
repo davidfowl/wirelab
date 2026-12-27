@@ -15,7 +15,7 @@ Choose an example in the [build table](../README.md#build-an-application). The c
 | [C#](csharp) | [Program.cs](csharp/Program.cs) | [Http11](../src/csharp/Http11) |
 | [Blood](blood) | [main.blood](blood/main.blood) | [wire](../src/blood/application.blood) |
 | [Rattle or Rust](../src/rattle/examples) | [hello.rs](../src/rattle/examples/hello.rs) | [http11](../src/rattle/src/lib.rs) |
-| [C17 on Linux](../src/c) | [example.c](../src/c/example.c) · [echo.c](../src/c/echo.c) | [listener.h](../src/c/core/listener.h) |
+| [C17 on Linux](../src/c) | [example.c](../src/c/app/example.c) · [echo.c](../src/c/handlers/echo.c) | [listener.h](../src/c/core/listener.h) |
 
 The Rattle example lives inside its Bazel module so it can depend on the library target directly.
 

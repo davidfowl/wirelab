@@ -91,7 +91,7 @@ the updated listener passed the following checks on Linux x86-64.
 | Command | Observed result |
 | --- | --- |
 | `src/c/suite.sh` | 3,908 schedules across six server profiles (374), streamed requests (48) and handoff (3,486). Client profiles are outside the port. |
-| `src/c/check.sh` | Release, ASan, UBSan and TSan passed, including the [quiet socket test](test_quiet.c), [deadlines and uploads](#what-the-socket-checks-add), [RFC cases](#upgrade-and-connect), 130 requests for 11 public records and 699 coding chains. |
+| `src/c/check.sh` | Release, ASan, UBSan and TSan passed, including the [quiet socket test](tests/test_quiet.c), [deadlines and uploads](#what-the-socket-checks-add), [RFC cases](#upgrade-and-connect), 130 requests for 11 public records and 699 coding chains. |
 | `src/c/prove.sh` | Three CBMC harnesses passed. Frama-C Eva reported zero alarms under the [reader assumptions](#what-the-proof-establishes). |
 | `python3 evidence/check-c17.py` and the socket controls in `check.sh` | 18 direct changes and nine altered listeners at that revision. Later checks below extend the list. |
 
@@ -144,7 +144,7 @@ The [duplex revision](https://github.com/davidfowl/wirelab/commit/bffa8690)
 passed the complete C run including 27 duplex checks per build. A separate
 compatibility run on [fdbe0247](https://github.com/davidfowl/wirelab/commit/fdbe0247)
 observed a reset in `stream.tail-short`. Three isolated repeats passed.
-The [direct check](test_connection.c) then showed a deterministic difference.
+The [direct check](tests/test_connection.c) then showed a deterministic difference.
 When a producer stopped short after a successful send, the connection
 requested immediate disposal instead of staged shutdown. No packet trace
 establishes the exact cause of the reset.
@@ -290,7 +290,7 @@ Target checks include [authority cases](../../tests/framing/authority.py)
 and percent escapes. A valid Host is still required for HTTP/1.1 when the
 absolute URI supplies a different authority. The IPvFuture table comes from
 [Literal](../../lean/Literal.lean). IPv6 uses libc's inet_pton. These are
-reader tests. The [listener checks](listener_checks.py) also run the
+reader tests. The [listener checks](tests/listener_checks.py) also run the
 [shared authority suite](../../tests/library/targets.py) over TCP.
 
 ### Buffered connection and socket checks
@@ -301,7 +301,7 @@ After a short send it reports the exact count. The next request starts
 only after the final write. A grant is a separate write before body input.
 A handler can borrow decoded bytes through the current response. To retain
 them across a later request it must copy them, as the
-[ownership check](test_connection.c) does.
+[ownership check](tests/test_connection.c) does.
 
 Storage starts at the smaller of 8 KiB and the reservation. It grows
 geometrically up to the declared length or, for chunks, the configured
@@ -323,7 +323,7 @@ date buffer. Each response samples the clock and copies the text into its
 own head. Any change of second refreshes the stamp, even a backwards step.
 The upstream [proxy header test](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/proxy_merge_headers.t#L115-L118)
 covers Date forwarding only. We reviewed it without running it.
-[Connection tests](test_connection.c) cover reuse, midnight, clock reversal
+[Connection tests](tests/test_connection.c) cover reuse, midnight, clock reversal
 and a failed time sample.
 
 The test adapter shuts down output and discards input for at most 100 ms
@@ -332,7 +332,7 @@ as described in [teardown](../../spec/TEARDOWN.md).
 The release, ASan, UBSan and TSan builds each passed 237 request-line,
 51 chunked reuse, 9 binary fixed-length and 28 storage schedules from
 the unchanged [portable runner](../../conformance/run.py). The driver
-is [test_socket.c](test_socket.c) with the [echo handler](echo.c).
+is [test_socket.c](fixtures/test_socket.c) with the [echo handler](handlers/echo.c).
 This tests framing and storage on one connection at a time. It cannot
 establish isolation under concurrent load. The tests also step the clock
 and acknowledge output one byte at a time, since a socket can coalesce
@@ -403,7 +403,7 @@ publication table. A protocol offer is matched by case-insensitive name
 and exact version. CONNECT compares the target and Host with one local
 authority. The reader makes no outbound connection.
 
-[The exchange checks](test_exchange.c) exercise 512 combinations of body
+[The exchange checks](tests/test_exchange.c) exercise 512 combinations of body
 completion, reply progress, switch authorization, closure and quota, then
 repeat each with a failed body. A grant becomes a handover only after
 the reply is written and flushed. A failed switch cannot resume HTTP.
@@ -423,10 +423,10 @@ reuse or handover. Keep those obligations separate when recording results.
 ## Run the Linux listener
 
 From the repository root with env.sh loaded, run `src/c/build.sh app` and
-`src/c/bin/example 18094`. The [standalone loopback example](example.c)
-links the [echo handler](echo.c) and `bin/libwirelab.a`. The separate
+`src/c/bin/example 18094`. The [standalone loopback example](app/example.c)
+links the [echo handler](handlers/echo.c) and `bin/libwirelab.a`. The separate
 `bin/listener` test adapter includes the benchmark and fixture routes.
-The [consumer check](listener_checks.py) scans the example for fixture
+The [consumer check](tests/listener_checks.py) scans the example for fixture
 markers and requires the scanner to recognize the companion adapter.
 It runs the same 48 [Continue and reuse schedules](../../conformance/continue_pipeline.py)
 against each. After the echo, only the fixture serves `/health`.
@@ -486,7 +486,7 @@ The pressure profile passed before either shared byte allowance existed.
 The [slow upload](../../tests/library/slow_bodies.py) check then timed out
 waiting for the ninth chunked admission to fail. The [slow reply](../../tests/library/slow_replies.py)
 check completed all 100 replies when only a bounded subset should fit.
-[listener_checks.py](listener_checks.py) now runs both, plus slow heads
+[listener_checks.py](tests/listener_checks.py) now runs both, plus slow heads
 and concurrent address admission, in every build mode.
 
 The [replacement case](../../tests/library/slow_replies.py) added on
@@ -538,7 +538,7 @@ failure. Workers are joined in all cases. A handler that ignores
 
 An optional atomic outcome lives until WL_WRITTEN or WL_INTERRUPTED.
 It reports completion at the local socket, with no guarantee of delivery
-to the remote application. The [shutdown adapter](test_shutdown.c) checks
+to the remote application. The [shutdown adapter](fixtures/test_shutdown.c) checks
 the host result, each writer's outcome and a separate count of successor
 calls. The [shutdown specification](../../spec/SHUTDOWN.md) explains why
 observing only an EOF would miss a second dispatch.
@@ -651,7 +651,7 @@ Each proposal spends one of `max_interim` slots (1–16, default 16).
 A 100 spends one too. Invalid proposals and exhaustion give a closing
 500 at a clean boundary. A failed write or flush ends the exchange.
 
-The [direct test](test_connection.c) controls partial writes, a failed
+The [direct test](tests/test_connection.c) controls partial writes, a failed
 flush, deadline equality and the next request. See the
 [protocol rules](../../spec/EARLY-HINTS.md).
 
@@ -662,7 +662,7 @@ ownership and the 100-field limit. The streaming adapter hands the
 `/duplex` upload to the record callback. This route exercises a 426
 with an empty upload. The nonempty exchanges below test progress.
 
-The [controlled loopback host](test_hints.c) passed the unchanged
+The [controlled loopback host](fixtures/test_hints.c) passed the unchanged
 [Early Hints observer](../../tests/library/early_hints.py) and
 [failure schedules](../../tests/server/hints/run.py) in all four builds.
 The observer waits for each 103 before it releases the callback. The host
@@ -672,7 +672,7 @@ the epoll listener with a 103 before the final reply.
 
 ### Checking the default listener
 
-The [socket runner](listener_checks.py) also calls the unchanged
+The [socket runner](tests/listener_checks.py) also calls the unchanged
 [isolation](../../tests/library/isolation.py),
 [admission](../../tests/library/admission.py) and
 [teardown](../../tests/library/teardown.py) observers. Release, ASan,
@@ -717,15 +717,15 @@ The driver checks the clock again after every callback. It requires
 on. Only a successful end callback permits the terminator. HTTP/1.0
 uses the close to delimit the content. See the [duplex rules](../../spec/DUPLEX-RESPONSE.md).
 
-The [one-worker host](test_duplex.c) runs 24 unchanged TCP cases from the
+The [one-worker host](fixtures/test_duplex.c) runs 24 unchanged TCP cases from the
 [shared suite](../../tests/library/duplex.py) and its additional 205, 304
 and CONNECT refusals. A second connection finishes while the first waits
 for its next byte. Other cases hold back the final trailer byte, transfer
 after an initial handler read, check time earned before transfer and
-hold back response reads. The [direct check](test_connection.c) also
+hold back response reads. The [direct check](tests/test_connection.c) also
 refuses failed flushes after data and after the terminal chunk.
 
-The [C runner](duplex_checks.py) excludes the two successful early-return
+The [C runner](tests/duplex_checks.py) excludes the two successful early-return
 cases because the connection owns reads through END. A callback can fail
 but cannot signal successful completion with unread input. It also excludes
 the other servers' six-way outcome reports. C currently distinguishes local
