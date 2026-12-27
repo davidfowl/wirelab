@@ -28,6 +28,11 @@ def block(order, flags, mode, reverse):
         # Linux schedstat covers just the driving thread inside the
         # observer. Never add the concurrent sampler to its wall time.
         for sample in window:
+            # burst.observer starts the rollup clock at zero. Its
+            # successive intervals sum to span, even if RSS peaked first.
+            require(sample["span_ns"] <= sample["samples"] * sample["gap_ns"],
+                    "impossible sampler coverage")
+            require(min(sample["rss_ns"], sample["rollup_ns"]) > 0, "missing peak time")
             require(sample["driver_ns"] + sample["queued_ns"] <= sample["active_ns"],
                     "driver outside active interval")
             require(sample["driver_ns"] + sample["observer_cpu_ns"] <= sample["client_cpu_ns"],

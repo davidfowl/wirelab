@@ -28,6 +28,20 @@ theorem balance (a b first last x y : Int) :
   unfold excess
   omega
 
+-- One interval from zero to the first rollup completion, then
+-- one per subsequent observation. The raw timestamps are not
+-- retained, so this is a necessary condition only.
+theorem coverage (intervals : List Nat) (gap : Nat)
+    (bounded : ∀ t ∈ intervals, t ≤ gap) :
+    intervals.sum ≤ intervals.length * gap := by
+  induction intervals with
+  | nil => simp
+  | cons t more ih =>
+    have h := bounded t (by simp)
+    have rest := ih (fun v hv => bounded v (by simp [hv]))
+    simp only [List.sum_cons, List.length_cons, Nat.succ_mul]
+    omega
+
 example : excess 3000 3250 ≤ 0 ∧ excess (3000-2048) (3250-2048) > 0 := by decide
 
 def main (args : List String) : IO Unit := do
