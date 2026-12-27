@@ -1,5 +1,8 @@
 # Protocol experiments
 
+[Should C collect several ready sockets per wait?](../bench/scale/README.md#should-a-single-worker-collect-more-ready-sockets)
+With four active senders, batching helped in three of four rounds at 100 open sockets and lost every round at four. The [C listener](../src/c/listener.c) still takes one event per wait.
+
 [What if a writer fails after receiving 100?](../evidence/SOURCE-END.md)
 The client must stop an incomplete upload even when a complete 200 arrives first.
 

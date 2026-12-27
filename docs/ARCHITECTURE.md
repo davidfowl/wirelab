@@ -1,20 +1,24 @@
 # How each server is built
 
-A fourth server in [C17](#plain-c-on-linux) is in development. The three established servers implement the same HTTP/1.1 rules on three runtimes. This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
+WireLab has four HTTP/1.1 servers in [C#](#c-on-net-11), [Blood](#blood), [native Rattle](#native-rattle) and [C17](#plain-c-on-linux). This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
 
 **Keep this page current.** If a change alters a threading model, a parser limit or a step in the connection's life, update this page in the same change. [CONTRIBUTING.md](../CONTRIBUTING.md#merge-without-a-pull-request) lists it with the other shared files.
 
-## What all three share
+## What the servers share
 
 ### What the fixture exercises
 
-All three protocol fixtures now use their [library session](../src/#how-much-code-does-a-fixture-test-exercise)
+The C#, Blood and Rattle protocol fixtures use their [library session](../src/#how-much-code-does-a-fixture-test-exercise)
 for ordinary echo and health. The [lifetime control](../tests/library/README.md#does-the-fixture-use-the-public-session)
 changes the shared close decision in Blood and Rattle. Fixture and Hello
 must both stop after the second reply while keeping different health
 responses. Their listeners still differ. A slow peer holds a fixture
 worker in these two languages. Use the public listeners for concurrency
 and memory comparisons.
+
+The [C17 example](../src/c/example.c) and [fixture](../src/c/test_listener.c)
+link the same static library. Both echo a POST. Only the fixture serves
+`/health`. [Shared checks](../src/c/listener_checks.py) exercise both paths.
 
 ### The life of a connection
 
@@ -23,7 +27,7 @@ stateDiagram-v2
     [*] --> Accepted
     Accepted --> Idle: slot taken
     Idle --> Head: reader gets first byte
-    Idle --> Closing: listener full, client waiting, idle 100 ms
+    Idle --> Closing: listener full, client waiting, idle threshold reached
     Idle --> Closing: client closes or 10 s pass
     Head --> Rejected: bad syntax, too large, or 10 s pass
     Head --> Admission: head valid
@@ -41,7 +45,7 @@ stateDiagram-v2
     Switched --> [*]: new owner finishes
 ```
 
-Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client without a warning. Once the reader gets the first byte, idle retirement cannot interrupt that request. A client can still send before it learns of a close.
+The C17 listener considers idle retirement after 250 ms under pressure. Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client without a warning. Once the reader gets the first byte, idle retirement cannot interrupt that request. A client can still send before it learns of a close.
 
 ### Endpoint plans and shared admission
 
@@ -110,9 +114,9 @@ For example, a future endpoint could declare which query keys it needs. A reques
 | A bad line in a head or trailer section | [Refused when it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused) | A refused request should not hold a slot while the rest of it trickles in |
 | `%00` in a target | [Rejected](../spec/TARGETS.md#can-a-target-hold-an-encoded-nul) | A zero byte can end a string early in whatever reads the path next |
 
-The decisions that matter most are finite tables. Which framing applies, whether a connection may be reused, whether a switch is allowed. We write each table once in [Lean](../lean), prove properties of it, and [generate](../tools/generate.py) the same table into C#, Blood and Rattle. The three servers cannot drift apart on those decisions without a check failing.
+The decisions that matter most are finite tables. Which framing applies, whether a connection may be reused, whether a switch is allowed. We write each table once in [Lean](../lean), prove properties of it, and [generate](../tools/generate.py) the tables for C#, Blood, Rattle and [C17](../src/c/policy.h). The gate checks regeneration and compares C reader results with Lean.
 
-What the proofs do **not** cover: the loops that read bytes and call those tables, the clock, and the operating system. [READINESS.md](READINESS.md) lists these gaps.
+The [C reader checks](../src/c/README.md#what-the-proof-establishes) also cover buffer bounds under stated assumptions. The table proofs alone do not cover parsing loops, clocks or the operating system. [READINESS.md](READINESS.md) lists these gaps.
 
 ## C# on .NET 11
 

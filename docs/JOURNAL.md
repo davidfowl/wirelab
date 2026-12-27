@@ -8670,3 +8670,43 @@ Keep #303 open. The pinned nginx idle comparison gives a speed
 target for idle pressure. The returning clients here need a separate
 comparison. Test whether drains can overlap without shortening any
 owner's protection. Leave the listener unchanged.
+
+## 675 · How much exchange CPU could a faster line reader save?
+
+[The §673 direct branch in memory](../bench/csharp/buffered_head/cost/)
+cut short-head line CPU from 268 to 153 and 244 to 114 ns in the two
+orders. Even the most favorable line medians would save only 5.62%
+and 8.65% of hosted CPU if the remaining work stayed fixed. Fifty
+small fields left more room, but the stock line cost nearly doubled
+between copies in one order.
+
+None of the six complete exchanges passed the CPU rule. Keep the
+shipping reader and #295 open. Measure the full field collection,
+including parsing and creating header values.
+
+## 676 · Did a complete response mean the write succeeded?
+
+[Two .NET shutdown traces](../tests/server/shutdown/mixed_clock/pressure/share/)
+both show 16 MiB, EOF and `interrupted 1` where the client expected
+`written 3`. In one the final check saw cancellation. In the other
+it passed. We had encoded only the successful tail in ordinary replay.
+Now we retain both as failures and check the recovered line against
+the task when the server clock is available.
+
+Ten of 18 attempts passed under compiler load. All 16 surrounding
+controls passed. No loaded stop reproduced the original writer 2
+mismatch in #235. Keep #10 open. Capture writer 2's final check and
+report even when the process never finishes dumping its clocks.
+
+## 677 · Can a worker be overtaken before it has a claim?
+
+[Pause the first returning worker](../bench/blood/drain_overlap/)
+for 35 ms. In four traces a second worker started about 23 ms
+earlier. Marking the first place before handing off the watch
+put the second worker about 101 ms later. Keep one close claim.
+Two positive polls can still mean one waiter.
+
+Both ordinary marked repeats lost an announcement and a reuse
+even with at most 1.05 ms of launch lag. A separate clock audit
+failed on a successful delivery. Keep #303 open. Check reports
+collected in one poll before the first marker can be installed.

@@ -11,8 +11,9 @@ The history keeps validated store GET trials by build, client count and warmup. 
 | C# (.NET 11) | [BenchmarkDotNet](dotnet) | Elapsed time and managed allocations per checked request |
 | Blood | [blood bench](blood/scans#native-blood-benchmark) | Validations per second, time and memory counters for five path inputs |
 | Native Rattle | [Hyperfine](rattle/fields/hyperfine) and [per-width timings](rattle/fields) | Process CPU and elapsed time for a batch, then cost by response value width |
+| C17 on Linux | [Four-sender store comparison](scale/README.md#measure-the-c17-port) | [Worker counts and nginx](scale/README.md#how-many-workers-help-with-four-senders), CPU per GET, p99 and [idle memory](scale/README.md#what-does-a-quiet-c-socket-retain) |
 
-These experiments answer different questions. Use the [seven-server comparison](servers) to measure all three on a shared workload. Keep short and long inputs separate because a change can help one and slow down the other.
+These experiments answer different questions. Use the [seven-server comparison](servers) to measure C#, Blood and Rattle on a shared workload. Keep short and long inputs separate because a change can help one and slow down the other.
 
 ## Application and socket measurements
 
