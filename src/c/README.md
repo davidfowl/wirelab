@@ -367,3 +367,15 @@ A transfer parameter containing a quoted comma needs tokenization before
 classification. [The coding-chain cases](../../tests/framing/transfer_checks.py)
 and [public records](../../tests/library/cve_public.py) now run in
 `src/c/check.sh`. Repeat the structural proof after changing that tokenizer.
+
+### Check the observers
+
+Run `python3 evidence/check-c17.py` from the repository root. The
+[altered builds](../../evidence/check-c17.py) compile in temporary
+directories and must fail at the intended assertion after the original
+passes. Nine changes cover section, field and line limits, suffix position,
+transfer parameters, authority form, switch eligibility, publication and
+reuse. Five more cover exact budget fits, body storage, grants, earned
+body time and the write deadline. A build error or a different assertion
+is a failed check. These local controls do not establish coverage of all
+transport schedules or all altered builds in the other languages.
