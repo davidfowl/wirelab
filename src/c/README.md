@@ -51,6 +51,10 @@ duplex and stored-reply replacement changes.
 | `src/c/suite.sh` | 374 server schedules, 48 request body and 3,486 handoff schedules passed. |
 | `python3 evidence/check-c17.py` and the socket controls in `check.sh` | 21 direct and ten socket changes with four overlaps. All 27 distinct changes were detected. |
 
+[6467306b](https://github.com/davidfowl/wirelab/commit/6467306b) then
+passed the direct and socket controls with [three additional changes](../../evidence/MUTATION.md#c17-quoted-commas-and-target-decisions),
+bringing the distinct total to 30.
+
 The complete native repository gate, remaining altered builds, independent
 reproduction and measurements including native Rattle are still open.
 

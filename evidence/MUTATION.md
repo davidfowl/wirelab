@@ -219,6 +219,21 @@ change. This makes 21 direct and ten socket changes with four overlaps,
 or 27 distinct changes. The wire case alone passed three isolated repeats
 on the older branch despite an earlier reset.
 
+### C17 quoted commas and target decisions
+
+At [6467306b](https://github.com/davidfowl/wirelab/commit/6467306b),
+the unchanged framing observer caught a 400 for a valid quoted comma.
+The [target observer](../tests/library/targets.py) caught two more changes.
+One returned 400 for a cleartext HTTPS target instead of 421. The other
+required a lowercase scheme and failed on the uppercase HTTP authority
+row. Both changes still refuse HTTPS. These observations establish status
+and case handling only. They do not exercise every change in the shared
+target table.
+
+The runner keeps the original executable separate from the changed one
+so a later baseline check always runs against the original. The 21 direct
+and 13 socket changes overlap in four places, giving 30 distinct builds.
+
 ## Not done
 
 - The other C# files, among them the client, the switch and the duplex code.
