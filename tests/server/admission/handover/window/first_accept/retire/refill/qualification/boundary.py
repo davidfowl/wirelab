@@ -1,10 +1,11 @@
 """Compare the mode-free helper to Lean, preserving both exact boundary faults."""
+from hashlib import sha256
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
 from ...boundary import inputs, lean, MS
-from .production import CANDIDATE, function, probe, sha256, ROOT, watcher
+from .production import CANDIDATE, function, probe, ROOT, watcher
 
 
 def check(source):
@@ -14,8 +15,9 @@ def check(source):
     cases = list(dict.fromkeys(sample for sample in inputs() if sample[1] == 2))
     answers = lean(cases)
     code = ["namespace wire", rule,
-            probe.change(rule, "protected_wait", "inclusive").replace("moved < 400", "moved <= 400"),
-            probe.change(rule, "protected_wait", "omit").replace(" || now < moved || now - moved < 400000000", ""),
+            probe.change(probe.change(rule, "protected_wait", "inclusive"), "moved < 400", "moved <= 400"),
+            probe.change(probe.change(rule, "protected_wait", "omit"),
+                         " || now < moved || now - moved < 400000000", ""),
             'test "the production wait matches the handover interval" {']
     changed = [0, 0]
     for (_, _, since, moved, now), ok in zip(cases, answers, strict=True):

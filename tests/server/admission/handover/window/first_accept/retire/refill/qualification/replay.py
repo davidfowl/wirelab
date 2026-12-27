@@ -79,7 +79,7 @@ def original(path, name, builds):
 def review(path):
     builds = BUILDS.copy()
     failures = []
-    for name in ("first", "repeat"):
+    for name in ("first", "repeat", "isolated"):
         failures.extend(series(path, name, builds))
     failures.extend(original(path, "controls", builds))
     return failures

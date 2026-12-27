@@ -7,13 +7,7 @@ from . import production, replay
 
 class FullWorkspace(unittest.TestCase):
     def test_watch(self):
-        source = (production.ROOT/"src/blood/room.blood").read_text()
-        if production.sha256(source.encode()).hexdigest() == production.CANDIDATE:
-            from .....watch.build import previous
-            original = previous(source)
-            self.assertEqual(production.watcher(original), source)
-        else:
-            original = source
+        original = (production.ROOT/"src/blood/room.blood").read_text()
         simple = production.watcher(original)
         combined = production.combined(original)
         for name in ("retirement_budget", "give_up", "accept_some", "make_room"):
@@ -51,3 +45,22 @@ class FullWorkspace(unittest.TestCase):
             self.assertEqual(replay.original(replay.HERE, "controls", replay.BUILDS.copy()), [])
         self.assertEqual(len(issues), 9)
         self.assertEqual(sum(issue[5] == "joint" for issue in issues), 3)
+
+    def test_repeat_keeps_the_wrong_set(self):
+        row = next(r for r in replay.read(replay.HERE/"repeat.jsonl")
+                   if r.get("policy") == "plain" and r.get("waiting") == 1)
+        self.assertEqual(row["closed"], [*range(63), 64])
+        self.assertEqual(replay.audit(row, (0, 512, 1, "whole", "plain"), replay.BUILDS.copy()),
+                         ["wrong set of closed clients", "excess retirements"])
+
+    def test_isolated(self):
+        with redirect_stdout(StringIO()):
+            failures = replay.series(replay.HERE, "isolated", replay.BUILDS.copy())
+        self.assertEqual(len(failures), 3)
+        self.assertTrue(all(issue[5] == "plain" for issue in failures))
+
+    def test_no_substitution(self):
+        row = replay.read(replay.HERE/"first.jsonl")[0]
+        row["sha256"] = replay.BUILDS["joint"]
+        with self.assertRaisesRegex(ValueError, "different program"):
+            replay.audit(row, ("shift", "plain"), replay.BUILDS.copy())
