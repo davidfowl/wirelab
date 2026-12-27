@@ -8712,7 +8712,22 @@ even with at most 1.05 ms of launch lag. A separate clock audit
 failed on a successful delivery. Keep #303 open. Check reports
 collected in one poll before the first marker can be installed.
 
-## 678 · Can an already owned name replace a fresh string?
+## 678 · Can we keep just the first body reservation?
+
+[The initial-only listener](../bench/soak/rattle/worker_recovery/first_reservation/)
+kept resident amounts in separate 2 MiB mappings small. But a fixed
+length of 262,145 bytes made a 512 KiB mapping grow to 1 MiB. The
+full stage avoided that remap. A 4 MiB body never exercises the
+final cap under the modeled growth rule.
+
+Guarded, initial and staged each missed quiet recovery in three
+of eight starts. Every peak and response passed. The two changed
+builds missed only with concurrent GETs. Growth in the worker
+mappings could cover those six excesses at a fixed baseline.
+Keep #257 open and shipping unchanged. Separate new and returning
+readers' stack use while keeping the final cap.
+
+## 679 · Can an already owned name replace a fresh string?
 
 [The private C# reader](../bench/csharp/fields/neighbor/) reused the
 preceding name on an exact ASCII case-insensitive match. Fifty repeated
