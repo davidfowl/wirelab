@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "status": "complete",
+  "started": "2026-12-27T12:16:49+00:00",
+  "source": "839dbb4708e4e7f44d906d0058ec052f6e4b21e1",
+  "note": "Shared Linux host, no affinity isolation. Same .NET 11 Release server GC control throughout. Blood 0.0.19. Native Rattle store rebuilt from audited actions using cached typed dependencies, matching verdict. Three rotated trials per lane count. #323 tests fixture integration separately.",
+  "host": {
+    "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+    "system": "Linux",
+    "kernel": "6.18.64",
+    "arch": "x86_64",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "quota": "400000 100000",
+    "processors": "4",
+    "python": "3.12.14",
+    "sdk": "11.0.101",
+    "runtimes": [
+      "Microsoft.AspNetCore.App 11.0.1",
+      "Microsoft.NETCore.App 11.0.1"
+    ],
+    "cpu_before": {
+      "nr_periods": 122103,
+      "nr_throttled": 10288,
+      "throttled_usec": 633590566
+    },
+    "cpu_after": {
+      "nr_periods": 123037,
+      "nr_throttled": 10355,
+      "throttled_usec": 637114890
+    }
+  },
+  "binaries": {
+    "Store.dll": "8328b1dd88f7b712d4e46154e580b8852fbcc695b8a4dd022a1b99a0e1f0852b",
+    "Http11.dll": "7735049b545fa0921f81af97f6ed2d4f436e61744d6ea8a675c2c65b03ca6aea",
+    "Blood": "f91367b87b108c280e5450e640843e0eacf9ffe9b6df03d49157f168222c23c9",
+    "Rattle": "76b31fb88a8e61c53fa7875c92401946a0110083cd0c69b20f8d944320b8dc99",
+    "verdict": "76b31fb88a8e61c53fa7875c92401946a0110083cd0c69b20f8d944320b8dc99"
+  },
+  "servers": [
+    "C#",
+    "Blood",
+    "Rattle"
+  ],
+  "lanes": 1,
+  "trials": 3,
+  "warmup": 200192,
+  "requests": 32768,
+  "command": [
+    "python",
+    "-m",
+    "bench.library",
+    "--lanes",
+    "1",
+    "--trials",
+    "3",
+    "--rounds",
+    "512",
+    "--warmup",
+    "3128"
+  ],
+  "exit": 0,
+  "sha256": "bac0a4b6aedc51c0f572160a936f6bab990d9f634de74dee2fc907f71f3d2eff",
+  "finished": "2026-12-27T12:18:22+00:00"
+}
