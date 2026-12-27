@@ -71,3 +71,15 @@ class Bursts(TestCase):
         attempts[0]["over_peak"] ^= 1
         with self.assertRaisesRegex(ValueError, "lost sampled excess"):
             check.trials(attempts, self.samples, self.pins)
+
+    def test_preserve_partial_miss(self):
+        attempts = deepcopy(self.attempts)
+        row = next(r for r in attempts if r["work"] == "partial" and r["start"] == 2)
+        self.assertEqual(row["misses"], 1)
+        row["misses"] = 0
+        with self.assertRaisesRegex(ValueError, "missing driver miss"):
+            check.trials(attempts, self.samples, self.pins)
+
+    def test_independent_shared_trace(self):
+        pin = probe.verify(probe.HERE / "review.jsonl", "shared")
+        self.assertEqual(pin, self.pins["shared"])
