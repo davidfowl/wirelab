@@ -6480,8 +6480,8 @@ live integration with #270 and #291 before closing [#303](https://github.com/dav
 ## 538 · Is a zero-byte read enough to save memory?
 
 For 1,000 warmed connections the [JIT reader comparison](../bench/deployment/heap/sustained/split/)
-counted 2,001 live 8 KiB arrays with either an ordinary read or a zero-byte
-wait that kept the leases. Returning buffers on suspension left 18 arrays.
+originally reported 2,001 arrays before returning buffers and 18 after.
+The per-object correction in §540 gives 2,000 and 17.
 The live heap fell from 18.62 to 3.09 MiB. Total CPU per active GET was
 34.8% higher than the mean of two ordinary-reader controls in this short
 run. The [longer run](../bench/deployment/heap/sustained/) saw a 2.7%
@@ -6512,3 +6512,23 @@ script now gives what fits.
 
 We had guessed that Blood's standard library opens an epoll set for each
 wait. Our own code does.
+
+## 540 · Which bytes survive an idle wait?
+
+Reading each [GC graph node](../bench/deployment/heap/sustained/split/live/)
+revealed two errors in treating a grouped size as an individual size.
+The byte array row includes one smaller array. The .NET runtime async
+continuations span 40 to 448 bytes. Multiplying the first size by 6,041
+would miss 810,232 bytes. Together the continuations account for 32.5%
+of the 3.09 MiB managed graph with 1,000 warmed connections.
+
+[Smaller initial rentals](../bench/deployment/heap/sustained/buckets/)
+cut the pooled bytes cleared for a tiny GET from 16,384 to 768. With
+a 1 KiB field the candidate used 17,152 bytes. A deliberately fixed
+512-byte reader passed every echo. Only the exact refill check caught
+that it never grew. Lean bounds growth between releases. Releasing a
+buffer permits another promotion on the same connection.
+
+The shared-runtime experiment used 7.9% more CPU overall. The Native
+AOT candidate failed to improve consistently over both controls.
+Keep the defaults. Leave [#296](https://github.com/davidfowl/wirelab/issues/296) open.

@@ -19,8 +19,8 @@ OWNED = ("open", "both", "closed")
 
 
 def reduce_heap(text):
-    # Several arrays have identical shallow sizes. Select byte arrays by
-    # type as well. These columns require the pinned Linux x64 tool format.
+    # Legacy tool row, not an exact count by size. The report can group
+    # several sizes under 8216. For per-node counts use sustained/split/live.
     text = text.replace(",", "")
     total, = re.findall(r"^\s*(\d+)\s+GC Heap bytes$", text, re.M)
     arrays = re.findall(r"^\s*8216\s+(\d+)\s+System\.Byte\[\] ", text, re.M)
@@ -126,7 +126,7 @@ def group(path, names, active=False):
 def report(folder):
     data = json.loads((folder / "profiles.json").read_text())
     validate(data)
-    print("heap MiB / buffers / sessions")
+    print("heap MiB / byte arrays in the 8216 row / sessions")
     for name in PHASES:
         t = data[name]
         print(name, round(t["live"] / 2**20, 3), t["arrays"], t["wires"])
@@ -138,7 +138,7 @@ def report(folder):
     watch = folder / "watch"
     rows = json.loads((watch / "profiles.json").read_text())
     validate_watch(rows)
-    print("Linux watcher heap MiB / buffers / sessions")
+    print("Linux watcher heap MiB / byte arrays in the 8216 row / sessions")
     for name, row in rows.items():
         print(name, round(row["live"] / 2**20, 3), row["arrays"], row["wires"])
     active = group(watch / "active.jsonl", KINDS, active=True)
