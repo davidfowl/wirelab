@@ -241,7 +241,14 @@ fn call(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, f: str, args:
     }
     if f == "alive" {
         // How many processes of this kind, with these leading arguments, have not ended.
-        let name = name_arg(f, args)?
+        let given = name_arg(f, args)?
+        // The name of a proc, or a variable that holds one.
+        let name = given.clone()
+        let known = false
+        for p in m.prog.procs { if p.name == given { known = true } }
+        if !known {
+            if ev(m, w, pid, loc, x, args[0])? is .Str(s) { name = s.clone() }
+        }
         let want: Vec<Val> = []
         for i in 1..args.len() { want.push(ev(m, w, pid, loc, x, args[i])?) }
         let n: i64 = 0
@@ -826,6 +833,17 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                 }
                 out.push(move w)
                 return
+            },
+            .SpawnNamed { name, args } => {
+                w.touched = true
+                let kind = proc_named(m, w, pid, name)?
+                let vals: Vec<Val> = []
+                for a in args { vals.push(pv(m, w, pid, a)?) }
+                if vals.len() != m.prog.procs[kind].params {
+                    fail Bad { msg: "${m.prog.procs[kind].name} takes ${m.prog.procs[kind].params} arguments, got ${vals.len()}" }
+                }
+                spawn(m, mut w, kind, move vals)
+                w.procs[pid].pc = pc + 1
             },
             .Stop { name, args } => {
                 w.touched = true

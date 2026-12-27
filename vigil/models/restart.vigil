@@ -1,0 +1,78 @@
+-- What is a client owed across a crash and a restart?
+--
+-- An event loop with one loop thread. The loop thread dies: before the
+-- request, while handling it, or afterwards. A supervisor may start it again.
+-- The request being handled when it died is lost with it; a request still
+-- in the queue is not. The spec says what each kind of client can count on.
+--
+-- Every fact here comes from std: the event loop, the two meanings of a
+-- crash, and the supervisor.
+
+tick 1ms
+
+use "../std/event_loop.vigil"
+use "../std/crash.vigil"
+use "../std/supervisor.vigil"
+
+policy threads  = 1
+policy patience = 30ms           -- how long a client waits before asking again
+policy retries  = 0
+
+routine handle(id, what)
+  sleep 4ms "was handling a request"
+  send down[id] <- what
+
+proc Client(id, at)
+  sleep at
+  mark asked(id)
+  spawn Watched(id)
+  for attempt in 0..retries
+    send up[id] <- "GET"
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as got
+        mark answered(id)
+        mark settled(id)
+        send up[id] <- "eof"
+        done
+      within patience
+        mark timed_out(id, attempt)
+  send up[id] <- "eof"
+  mark gave_up(id)
+  mark settled(id)
+
+-- The loop thread dies at one of three moments, and what it held is taken back.
+proc Chaos
+  choose at in {1ms, 7ms, 40ms}
+  spawn Crash("Loop", 1, at)
+
+leads    every_request_answered: from asked to answered
+deadline settled_soon:           from asked to settled within 80ms
+
+scenario "no crash"
+  spawn Loop(1)
+  spawn Client(1, 5ms)
+  expect holds
+
+scenario "the loop dies and nobody restarts it"
+  let retries = 1
+  spawn Loop(1)
+  spawn Client(1, 5ms)
+  spawn Chaos
+  expect violates every_request_answered
+
+scenario "restarted within 10 ms, and the client asks once"
+  spawn Loop(1)
+  spawn Client(1, 5ms)
+  spawn Chaos
+  spawn Supervisor("Loop", 1, 10ms, 100ms)
+  expect violates every_request_answered
+
+scenario "restarted within 10 ms, and the client asks again"
+  let retries = 1
+  spawn Loop(1)
+  spawn Client(1, 5ms)
+  spawn Chaos
+  spawn Supervisor("Loop", 1, 10ms, 100ms)
+  expect holds

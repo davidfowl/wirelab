@@ -227,10 +227,14 @@ fn block(names: Names, mut proc: Proc, nodes: Vec<Node>, mut loops: Vec<u64>) ->
         } else if head == "spawn" {
             let name = p.ident()?
             let target = find(names.procs, name)
-            if target < 0 { fail p.bad("no proc named $name") }
             let args = call_args(mut p)?
             p.end()?
-            proc.code.push(Ins.Spawn { proc: target.to_u64(), args: move args })
+            if target >= 0 {
+                proc.code.push(Ins.Spawn { proc: target.to_u64(), args: move args })
+            } else {
+                // Not a proc: a variable that will hold the name of one.
+                proc.code.push(Ins.SpawnNamed { name, args: move args })
+            }
         } else if head == "del" {
             let map = index_in(names.maps, p.ident()?, "map", n.line)?
             p.need("[")?

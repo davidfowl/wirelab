@@ -40,9 +40,9 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood   # 41 tests
+blood test src/vigil_tests.blood   # 42 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 72 scenarios, about 8 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 79 scenarios, about 8 s
 ```
 
 ## What does a whole program look like?
@@ -215,6 +215,7 @@ proc Owned(id) daemon
 | [thread_per_connection.vigil](std/thread_per_connection.vigil) | A connection owns a thread from accept to close |
 | [event_loop.vigil](std/event_loop.vigil) | Nobody owns a thread; events queue for a few loops |
 | [crash.vigil](std/crash.vigil) | A process stops where it is; what it held is taken back, or is gone |
+| [supervisor.vigil](std/supervisor.vigil) | Something looks every so often and starts again what is not running |
 | [http.vigil](std/http.vigil) | A listener with places, workers, an idle timeout and a head timeout |
 
 Each module carries its own scenarios, marked `local` along with the procs they need, so `check std/*.vigil` verifies the library itself.
@@ -307,7 +308,17 @@ ok   a crash that strands the thread: asking again finds nobody to serve it
    ✗ every_request_answered (as expected): asked(1) at 0ms was never followed by answered(1)
 ```
 
-A model restarts what crashed by spawning it again, and `alive(NAME, args)` says whether it is running.
+A model restarts what crashed by spawning it again, and `alive(NAME, args)` says whether it is running. [std/supervisor.vigil](std/supervisor.vigil) is that fact: it looks every so often, so a crash goes unnoticed for up to that long.
+
+[restart.vigil](models/restart.vigil) kills the one loop thread of an event loop before a request, while handling it, or afterwards.
+
+| Scenario | Outcome |
+| --- | --- |
+| Nobody restarts it | The request is never answered, whatever the client does |
+| Restarted within 10 ms, the client asks once | Answered if the request was still in the queue. Lost if the loop died while handling it. |
+| Restarted within 10 ms, the client asks again after 30 ms | Always answered, within 34 ms |
+
+That is a statement any implementation of this design can be held to: a queued request survives a restart, and the one in hand does not.
 
 ## How do I simulate a workload?
 
@@ -351,13 +362,13 @@ These are the outputs to look at, from strongest to weakest.
 | Evidence | What it shows | Where |
 | --- | --- | --- |
 | A queue with a known answer | One worker, arrivals every 3 ms, 5 ms of service: client `k` must wait exactly `2k` ms. Each of 100 clients asserts its own number, under every seed. | [queue.vigil](models/classics/queue.vigil) |
-| Sampling against exhaustive search | For every scenario small enough to explore (60), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
+| Sampling against exhaustive search | For every scenario small enough to explore (67), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. | `judge` |
 | Broken simulators | Five deliberate breaks of the tool, each caught by the tests: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. | by hand; not automated |
 | Broken models | Two mutants of the workload model are caught in every scenario by sampling. | `mutants` |
-| The reduction switched off | All 61 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
+| The reduction switched off | All 67 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
 | A second implementation | Byte-identical output from the Blood build and the removed Python prototype on the seven report models, before and after the property checker was rewritten for speed. | by hand |
 
 The ninth-client agreement is not a prediction. The model's 41 rounds and 30 ms pause were read from the experiment's description, so the match shows the model computes that arithmetic correctly and that nothing else contributed much.
@@ -488,7 +499,7 @@ So they do not compete. A Rattle contract is the stronger statement about a deci
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 41 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 42 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** Only the clock deadlines, and only to the recorded .NET trials through `judge`. The other models are not connected to any build. They restate results measured elsewhere in this repository and do not add evidence about C#, Blood, Rattle or C17. An earlier revision of this branch drove Go's `net/http` and the C17 server over real sockets with the workload model's clients; that code was removed so that the language stays free of transports.
 
@@ -499,7 +510,7 @@ Known limits:
 - `owner` is a label. It appears in reports and in `waiting(label)`. Nothing checks it.
 - Holdings are checked in the states a scenario reaches, not by a type system.
 - Lag and delay take the listed values and ranges only.
-- State reduction is slight. The search treats two worlds that differ only in which process was created first as one state, and when a step touches nothing but its own process's variables it tries no other order from there. Over the 61 explored scenarios that removes about a sixth of the states, and `--no-reduce` gives the same verdicts and worst cases without it. It does not help with several identical clients acting at the same instant, which still exhausts the state limit at five. That needs partial-order reduction over what each step reads and writes, which is not built.
+- State reduction is slight. The search treats two worlds that differ only in which process was created first as one state, and when a step touches nothing but its own process's variables it tries no other order from there. Over the explored scenarios that removes about a sixth of the states, and `--no-reduce` gives the same verdicts and worst cases without it. It does not help with several identical clients acting at the same instant, which still exhausts the state limit at five. That needs partial-order reduction over what each step reads and writes, which is not built.
 - `credit.vigil` treats the allocator as a fixed delay. `turns.vigil` treats a handoff as a fixed cost.
 - No model here takes the measurements' place. A model can say that a spare place removes the wait. Only the run on Blood says what the wait was.
 
@@ -522,6 +533,7 @@ proc NAME(params) [daemon]                 -- a daemon may still be waiting when
   assert expr "why"   choose x in {a, b}   choose x in a..b
   spawn NAME(args)    sleep D ["reason"]   yield              done
   stop NAME(args)     give all             -- end a process from outside; return everything held
+                                           -- in spawn, stop and alive, NAME may be a variable holding a proc's name
   do ROUTINE(args)                         -- a routine, expanded here
   wait NAME
     owner LABEL
@@ -560,7 +572,7 @@ Commands: `check`, `run`, `simulate`, `explain` (the five answers for every wait
 ## What would make it useful beyond this experiment?
 
 1. Have servers and test harnesses write marks as they run, so `judge` holds C#, Blood, Rattle, C17, Kestrel, nginx and Go to the same properties.
-2. Write the facts still missing as `std` modules: preemption, lost messages, clocks that disagree, a supervisor that restarts what crashed.
+2. Write the facts still missing as `std` modules: preemption, lost messages, clocks that disagree.
 3. Turn an exhaustive counterexample into a schedule that [the scripted transport](../spec/SIMULATION.md#how-does-the-test-control-the-server) can replay inside a real build, where the server's side of the order matters.
 4. Write one policy block per production server from the [pinned sources](../comparison/README.md#production-server-sources), and run the same scenarios under each.
 5. Store states compactly and skip orders that cannot differ, so the eight-place listener with real client counts is routine.

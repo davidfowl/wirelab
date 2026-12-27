@@ -30,7 +30,7 @@ chan c[]
 test "every scenario of every model meets its expectation" {
     provide { std.sys.Host } {
         let files: Vec<str> = [
-            "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
+            "std/supervisor.vigil", "models/restart.vigil", "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
             "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil",
             "models/ninth.vigil", "models/os.vigil", "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
             "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/diehard.vigil",
@@ -41,7 +41,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 62
+        assert text.split("\nok  ").len() == 69
     }
 }
 
@@ -253,8 +253,8 @@ test "die hard is solved in six moves" {
 
 // ── the sampler ──
 
-const SMALL: [str; 20] = [
-    "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
+const SMALL: [str; 22] = [
+    "std/supervisor.vigil", "models/restart.vigil", "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
     "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil", "models/os.vigil",
     "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
     "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/fischer.vigil",
@@ -278,7 +278,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
                 }
             }
         }
-        assert runs == 60 * 40
+        assert runs == 67 * 40
     }
 }
 
@@ -515,4 +515,18 @@ test "a pool that serves in order follows the order of arrival, whichever proces
     // B is created second and asks first; it must be served first.
     let src = "pool slot = 1 fifo\nproc Holder\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"t\"\n  sleep 10ms\n  give slot\nproc Asker(id, at)\n  sleep at\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"t\"\n  mark served(id)\n  sleep 1ms\n  give slot\nalways b_first: not seen(served, 1) or seen(served, 2)\nscenario \"s\"\n  spawn Holder\n  spawn Asker(1, 5ms)\n  spawn Asker(2, 2ms)\n"
     assert names_of(src, [])?.len() == 0
+}
+
+test "a request in the queue survives a restart and the one being handled does not" {
+    provide { std.sys.Host } {
+        let prog = load("models/restart.vigil")?
+        // Restarted, one attempt: lost only when the loop died while handling it.
+        let once = explore(Model.new(prog, 2, [], [])?, 400000)?
+        assert once.names() == ["every_request_answered"]
+        assert once.finals.len() == 4
+        // Restarted, two attempts: always answered, 34 ms at worst.
+        let twice = explore(Model.new(prog, 3, [], [])?, 400000)?
+        assert twice.names().len() == 0
+        assert twice.worst[prop_at(prog, "settled_soon")] == 34
+    }
 }

@@ -65,6 +65,8 @@ pub enum Ins {
     // Stop every process of this kind whose arguments begin with these. What
     // they held passes to the process that stopped them.
     Stop { name: str, args: Vec<Expr> },
+    // Spawn a proc whose name a variable holds.
+    SpawnNamed { name: str, args: Vec<Expr> },
     GiveAll,
 }
 
