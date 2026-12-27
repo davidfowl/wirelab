@@ -8589,3 +8589,23 @@ also passed with a single worker. An earlier release run saw EOF on
 busy follow-up 15. Three isolated repeats and a full rerun passed
 after separating the compiler and tests on different CPUs. Keep
 the 250 ms idle rule and the original test. The cause is unresolved.
+
+## 670 · What did the C socket checks add to conformance?
+
+Stage four of [#333](https://github.com/davidfowl/wirelab/issues/333)
+adds stop, address limits, protocol handoff and streaming to the
+[C library](../src/c/README.md). The portable suite passed 3,908
+server schedules. The shared pressure cases alone did not check
+aggregate memory. Concurrent uploads and stalled replies now exercise
+separate budgets. A direct completion check also distinguishes staged
+shutdown from immediate disposal after a short stream.
+
+The [nginx comparison](../bench/scale/README.md#how-many-workers-help-with-four-senders)
+favored one C worker with four active senders across 1,000 sockets.
+Single-process nginx led at 64 KiB. Retaining one small slot per quiet
+connection helped memory. Batching epoll events gave mixed results.
+
+Release remains open. The native Rattle build, full repository verdict,
+remaining applicable controls and independent reproduction are pending.
+See the [run history](../src/c/README.md#current-evidence) for the
+timing misses and scope of the release, ASan, UBSan and TSan runs.
