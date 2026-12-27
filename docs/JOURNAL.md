@@ -8560,3 +8560,19 @@ The serial adapter passed 297 server and 28 storage schedules from
 the unchanged kit in release, ASan, UBSan and TSan builds. The reader
 proofs passed again and 14 direct changes were detected. This adapter
 isolates connection behavior. It cannot measure progress under contention.
+
+## 669 · Does the rest of each worker stack explain quiet growth?
+
+[Check all 2,051 pages per worker](../bench/soak/rattle/worker_recovery/worker_spans/).
+Across 48 quiet cuts, the original bands accounted for all growth
+in the merged worker mapping. In one reverse run with huge pages
+disabled, RSS rose by 1,024 KiB. Only 136 KiB came from that
+mapping. Another 884 KiB came from separate anonymous mappings
+whose sizes were multiples of 2 MiB.
+
+The largest resident amount in a single separate 2 MiB mapping
+fell from 456–476 KiB per start to 60–64 KiB with staging. Three
+of eight staged starts still missed quiet recovery. Five of eight
+guarded starts missed. CPU costs changed direction, and a mapping
+size cannot identify its allocator. Keep #257 open. Isolate the
+first reservation before taking either change into the listener.
