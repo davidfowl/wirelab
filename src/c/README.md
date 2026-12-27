@@ -302,9 +302,13 @@ Retire the oldest waiting replies first. A single payload too large to
 park closes on backpressure. Applications must bound their own allocations.
 Neither allowance includes fixed buffers, allocator overhead or kernel queues.
 
-The optional per_address setting counts live IPv4 sockets under the same
+The optional per_address setting counts live TCP sockets under the same
 lock that handles admission and retirement. Zero disables it. The example
-accepts PORT [LIMIT]. The listener currently binds only IPv4.
+accepts PORT [LIMIT]. Use `wl_bind6` for IPv6. It inherits Linux's
+IPV6_V6ONLY setting. IPv4-mapped peers share the matching IPv4 key.
+Other IPv6 peers share a key within each /64. The tests require IPv6
+loopback for live admission and use synthetic keys for the mapped and
+prefix boundaries.
 
 The pressure profile passed before either shared byte allowance existed.
 The [slow upload](../../tests/library/slow_bodies.py) check then timed out

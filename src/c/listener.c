@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "listener.h"
+#include "address.h"
 #include <errno.h>
 #include <poll.h>
 #include <netinet/tcp.h>
@@ -32,7 +33,7 @@ struct session {
 
 struct seat {
     int fd;
-    in_addr_t address;
+    struct wl_address address;
     bool owned;
     uint64_t turn, parked_at;
     size_t parked;
@@ -97,11 +98,12 @@ static void fail(struct wl_listener *l)
     notify(l);
 }
 
-struct wl_listener *wl_bind(struct wl_settings cfg, struct sockaddr_in addr)
+static struct wl_listener *bind_tcp(struct wl_settings cfg, union wl_inet addr)
 {
+    bool v6 = addr.sa.sa_family == AF_INET6;
     if (!cfg.slots || cfg.slots > 65535 || !cfg.workers || cfg.workers > 256 ||
         !cfg.http.handle || !cfg.http.requests || cfg.http.body_limit > WL_BODY_LIMIT ||
-        !cfg.http.head_ms || !cfg.http.body_ms || !cfg.http.write_ms || addr.sin_family != AF_INET)
+        !cfg.http.head_ms || !cfg.http.body_ms || !cfg.http.write_ms)
         return NULL;
     struct wl_listener *l = calloc(1, sizeof *l + cfg.slots * sizeof(struct seat));
     if (!l) return NULL;
@@ -117,19 +119,31 @@ struct wl_listener *wl_bind(struct wl_settings cfg, struct sockaddr_in addr)
     for (unsigned i = 0; i < cfg.slots; i++) l->seats[i].fd = -1;
     l->events = epoll_create1(EPOLL_CLOEXEC);
     l->wake = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    l->socket = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    l->socket = socket(addr.sa.sa_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     int one = 1;
-    socklen_t size = sizeof addr;
+    socklen_t size = v6 ? sizeof addr.v6 : sizeof addr.v4;
     if (l->events < 0 || l->wake < 0 || l->socket < 0 ||
         setsockopt(l->socket, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) ||
         setsockopt(l->socket, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one) ||
-        bind(l->socket, (void *)&addr, sizeof addr) ||
-        getsockname(l->socket, (void *)&addr, &size) || listen(l->socket, 512)) {
+        bind(l->socket, &addr.sa, size) ||
+        getsockname(l->socket, &addr.sa, &size) || listen(l->socket, 512)) {
         wl_destroy(l);
         return NULL;
     }
-    l->port = ntohs(addr.sin_port);
+    l->port = ntohs(v6 ? addr.v6.sin6_port : addr.v4.sin_port);
     return l;
+}
+
+struct wl_listener *wl_bind(struct wl_settings cfg, struct sockaddr_in addr)
+{
+    if (addr.sin_family != AF_INET) return NULL;
+    return bind_tcp(cfg, (union wl_inet){.v4 = addr});
+}
+
+struct wl_listener *wl_bind6(struct wl_settings cfg, struct sockaddr_in6 addr)
+{
+    if (addr.sin6_family != AF_INET6) return NULL;
+    return bind_tcp(cfg, (union wl_inet){.v6 = addr});
 }
 
 uint16_t wl_port(const struct wl_listener *l)
@@ -228,17 +242,23 @@ static bool admit(struct wl_listener *l)
     unsigned i = 0;
     while (i < l->settings.slots && l->seats[i].fd >= 0) i++;
     if (i == l->settings.slots) return false;
-    struct sockaddr_in peer;
+    union wl_inet peer = {0};
     socklen_t length = sizeof peer;
-    int fd = accept4(l->socket, (void *)&peer, &length, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    int fd = accept4(l->socket, &peer.sa, &length, SOCK_NONBLOCK | SOCK_CLOEXEC);
     if (fd < 0) {
         if (errno != EAGAIN && errno != EINTR && errno != ECONNABORTED) fail(l);
         return false;
     }
+    if ((peer.sa.sa_family != AF_INET && peer.sa.sa_family != AF_INET6) ||
+        length != (peer.sa.sa_family == AF_INET ? sizeof peer.v4 : sizeof peer.v6)) {
+        close(fd);
+        return false;
+    }
+    struct wl_address key = wl_address(&peer);
     if (l->settings.per_address) {
         unsigned live = 0;
         for (unsigned j = 0; j < l->settings.slots; j++)
-            if (l->seats[j].fd >= 0 && l->seats[j].address == peer.sin_addr.s_addr) live++;
+            if (l->seats[j].fd >= 0 && wl_same_address(l->seats[j].address, key)) live++;
         if (live >= l->settings.per_address) {
             static const char busy[] = "HTTP/1.1 503 Service Unavailable\r\n"
                 "Content-Length: 0\r\nConnection: close\r\n\r\n";
@@ -265,7 +285,7 @@ static bool admit(struct wl_listener *l)
     s->idle = true;
     s->idle_since = now;
     struct seat *seat = &l->seats[i];
-    seat->address = peer.sin_addr.s_addr;
+    seat->address = key;
     seat->fd = fd;
     seat->session = s;
     l->active++;

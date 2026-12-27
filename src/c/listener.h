@@ -22,6 +22,8 @@ struct wl_settings {
 struct wl_settings wl_settings(wl_handler handler);
 /* Bind before serving. A zero port asks the kernel to choose one. */
 struct wl_listener *wl_bind(struct wl_settings settings, struct sockaddr_in address);
+/* IPv6 listeners inherit the system IPV6_V6ONLY default. */
+struct wl_listener *wl_bind6(struct wl_settings settings, struct sockaddr_in6 address);
 uint16_t wl_port(const struct wl_listener *listener);
 /* Serve once. Stop is thread safe. Destroy only after serve has returned. */
 /* Returns 0 when drained, 1 on grace expiry, -1 on listener failure.

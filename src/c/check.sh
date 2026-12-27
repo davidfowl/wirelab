@@ -35,7 +35,7 @@ for mode in release address undefined thread; do
     for unit in reader syntax framing body target options exchange connection echo listener; do
         "${CC:-cc}" "$@" -c "$unit.c" -o "$work/$unit.o"
     done
-    for test in scan frame body target head exchange connection socket listener shutdown upload handoff; do
+    for test in scan frame body target head exchange connection socket listener shutdown upload handoff address; do
         "${CC:-cc}" "$@" "$work"/*.o "test_$test.c" -o "$work/$test-test"
     done
     "$work/scan-test"
@@ -43,6 +43,11 @@ for mode in release address undefined thread; do
     "$work/head-test"
     "$work/exchange-test"
     "$work/connection-test"
+    if [ "${WL_SHARED_LOOPBACK:-0}" = 1 ]; then
+        "$work/address-test"
+    else
+        python3 ../../tools/netns.py "$work/address-test"
+    fi
     "$work/body-test" < "$work/chunk-wire" > "$work/chunk-actual"
     diff -u "$work/chunk-expected" "$work/chunk-actual"
     echo "Matched $(wc -l < "$work/chunk-actual") Lean chunk prefixes"
