@@ -7506,3 +7506,17 @@ decision fell from 7.59 to 3.53 ms, then rose from 5.29 to 6.98 ms
 in reverse. Managed allocation rose in 35 of 48 full-queue comparisons
 and fell in none. The timed builds lacked the socket watch change in
 entry 601. The release budget stays open (#234).
+
+## 603 · Did moving a reservation earlier fix Rattle's growth?
+
+[On a quieter host](../bench/soak/rattle/worker_recovery/quiet_repeat/)
+the incomplete read and two late requests did not recur. All four
+mixed starts still missed a memory limit. Keep both rejected comparisons.
+
+For large grants a disposable listener entered shared storage after
+16 KiB of accepted input instead of 32 KiB. The first mapping moved
+earlier without an extra remap in three traces. Mixed peaks fell in
+both orders but CPU per reply reversed direction. Both builds missed
+four of eight starts on quiet growth. A paused upload run went from
+2,296 to 2,612 to 2,504 KiB. The last reading alone would pass. We
+kept the middle miss and left the server unchanged (#257).
