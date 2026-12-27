@@ -351,6 +351,37 @@ To see a grant followed by reuse, replace `8080 paths GET / HEAD /` in any comma
 
 The default wait is one second. A 103 leaves that deadline intact. A complete acceptable 100 releases the body. Silence between heads can also release it. A partial head uses the ordinary read deadline. The same interim limit applies across the whole exchange, including late grants. A final response received while waiting suppresses the body and ends reuse. The caller decides whether to retry a 417. See the [two exchanges that return the same 200](../../spec/CONNECTIONS.md#what-if-the-reply-arrives-before-the-upload-starts).
 
+### See Early Hints as they arrive
+
+A server can send `103 Early Hints` while it prepares the page. A hint is only useful before the final reply, so give the client a function to call for each one. The client calls it with the status and the fields, in order, and waits for it before it reads on.
+
+```csharp
+var page = new ClientRequest("GET", "/")
+{
+    OnInterim = (hint, token) =>
+    {
+        foreach (var field in hint.Headers) Console.WriteLine($"{hint.StatusCode} {field.Name}: {field.Value}");
+        return default;
+    }
+};
+```
+
+```blood
+let reply = wire.ClientConnection.send_observed(mut client, req, |status: u16, fields: Vec<wire.Field>| -> bool {
+    count += fields.len()
+    true
+})?
+```
+
+```rust
+let show = |status: usize, fields: http11::Fields| { println!("{status}: {} fields", fields.len()); Ok(()) };
+req.interim = Some(&show);
+```
+
+Every interim reply is reported, a 100 too. In a pipeline each one goes to the request that owns it. In Blood use `pipeline_observed`, and `transfer_observed` for uploads and downloads. To give up, throw, return false or return an error. The connection then closes.
+
+**The fields are advice.** They never appear in the final reply, which [can say something else](https://www.rfc-editor.org/rfc/rfc8297#section-2). Keep the function short, because the time it takes counts against the exchange. The async pools of Blood and Rattle do not offer this.
+
 ### When the origin answers during an upload
 
 The library starts reading while a body write is pending. A 103 or an early 200 lets the upload continue. On a 4xx or 5xx in this concurrent path, the library stops transmitting, finishes reading the response and retires the connection. Even an error must be fully framed to reach the caller. If the body went out immediately, ordinary response persistence rules apply. See the [decision and experiment](../../evidence/DUPLEX.md#public-client-connections).

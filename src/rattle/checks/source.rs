@@ -93,3 +93,40 @@ pub fn trailers(args: Vec<String>) -> io::Result<()> {
     }
     Ok(())
 }
+
+fn text(fields: &[(String, Vec<u8>)]) -> String {
+    fields.iter().map(|(name, value)| format!("{name}={}", String::from_utf8_lossy(value))).collect::<Vec<_>>().join(";")
+}
+
+// tests/library/interim.py. Print each interim reply as it arrives, and fail at the numbered one.
+pub fn interim(args: Vec<String>) -> io::Result<()> {
+    assert_eq!(args.len(), 3);
+    let mut client = connect(&args[0], 100)?;
+    let left = std::cell::Cell::new(args[2].parse::<i64>().unwrap());
+    let report = |index: usize, status: usize, fields: &[(String, Vec<u8>)]| {
+        println!("interim {index} {status} {}", text(fields));
+        left.set(left.get() - 1);
+        if left.get() == 0 { Err(io::Error::other("told to fail")) } else { Ok(()) }
+    };
+    let first = |status: usize, fields: Vec<(String, Vec<u8>)>| report(0, status, &fields);
+    let second = |status: usize, fields: Vec<(String, Vec<u8>)>| report(1, status, &fields);
+    let result = if args[1] == "pipeline" {
+        let (mut head, mut get) = (ClientRequest::new("HEAD", "/1"), ClientRequest::new("GET", "/2"));
+        head.interim = Some(&first);
+        get.interim = Some(&second);
+        client.pipeline(&[head, get], |reply| { println!("final {} {}", reply.status, text(&reply.headers)); Ok(()) })
+    } else {
+        let mut request = ClientRequest::new(if args[1] == "get" { "GET" } else { "POST" }, "/1");
+        request.interim = Some(&first);
+        request.expect_continue = args[1] == "expect";
+        let mut source = Source { size: 2, width: 8, cursor: 0 };
+        let reply = if args[1] == "get" { client.download(&request, &mut Vec::new()) } else {
+            client.upload(&request, ClientUpload { source: &mut source, length: None, trailers: None }, &mut Vec::new())
+        };
+        reply.map(|reply| println!("final {} {}", reply.status, text(&reply.headers)))
+    };
+    // The caller gets its own error back.
+    if left.get() == 0 { assert_eq!(result.unwrap_err().to_string(), "told to fail"); }
+    println!("{}", if client.can_send() { "ready" } else { "closed" });
+    Ok(())
+}

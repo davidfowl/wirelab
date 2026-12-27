@@ -58,6 +58,16 @@ struct Delivery<'a> {
     sink: Sink<'a>,
     count: usize,
     error: Option<io::Error>,
+    interim: Option<Interim<'a>>,
+}
+
+impl Delivery<'_> {
+    // Keep the caller's own error, as for the sink.
+    fn report(&mut self, status: usize, fields: Fields) -> Option<()> {
+        let Some(interim) = self.interim else { return Some(()); };
+        self.error = interim(status, fields).err();
+        if self.error.is_some() { None } else { Some(()) }
+    }
 }
 
 impl Write for Delivery<'_> {
@@ -92,11 +102,18 @@ pub struct ClientRequest<'a> {
     /// final response to this request and refuses another send, whatever the
     /// response says. In a pipeline, set it on the last request only.
     pub close: bool,
+    /// Called with the status and fields of each complete interim reply, such
+    /// as 103 Early Hints, in order. The client waits for it before it reads
+    /// on. An error fails the exchange. The fields are advice from the server
+    /// and never part of the final reply.
+    pub interim: Option<Interim<'a>>,
 }
+
+pub type Interim<'a> = &'a dyn Fn(usize, Fields) -> io::Result<()>;
 
 impl<'a> ClientRequest<'a> {
     pub fn new(method: &'a str, target: &'a str) -> Self {
-        Self { method, target, forward_authority: None, headers: Vec::new(), body: &[], expect_continue: false, close: false }
+        Self { method, target, forward_authority: None, headers: Vec::new(), body: &[], expect_continue: false, close: false, interim: None }
     }
 
     // The caller owns the entire uncommitted batch. An error discards it
@@ -371,10 +388,12 @@ impl<T: ClientTransport> ClientConnection<T> {
             if options.read_timeout.is_zero() { return Err(io::ErrorKind::TimedOut.into()); }
             let mut body = Vec::new();
             let stop = AtomicBool::new(false);
-            let mut out = Delivery { stopped: &stop, sink: Sink::Memory(&mut body), count: 0, error: None };
+            let mut out = Delivery { stopped: &stop, sink: Sink::Memory(&mut body), count: 0, error: None, interim: request.interim };
             // RFC 9112 §9.2. The oldest method owns all interim heads
             // and its entire final, including the trailer terminator.
-            let (reply, close) = read_response(&mut reader, request.method, &options, false, &mut out)?;
+            let read = read_response(&mut reader, request.method, &options, false, &mut out);
+            if let Some(error) = out.error { return Err(error); }
+            let (reply, close) = read?;
             deliver(Response { status: reply.status, headers: reply.headers, body,
                                trailers: reply.trailers, stream: None, switch: None, hints: None })?;
             let more = i + 1 < requests.len();
@@ -408,7 +427,7 @@ impl<T: ClientTransport> ClientConnection<T> {
     fn transfer(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>,
                 mut sink: Sink<'_>) -> io::Result<ClientDownload> {
         let stop = AtomicBool::new(false);
-        let mut delivery = Delivery { stopped: &stop, sink: sink.borrow(), count: 0, error: None };
+        let mut delivery = Delivery { stopped: &stop, sink: sink.borrow(), count: 0, error: None, interim: request.interim };
         let result = self.deliver(request, upload, &mut delivery);
         match delivery.error {
             Some(error) => Err(error),
@@ -477,8 +496,11 @@ fn wait_for_continue<T: ClientTransport>(reader: &mut BufReader<T>, method: &str
         let mut phase = phase::Phase::new(reader, options.read_timeout.saturating_sub(start.elapsed()));
         let h = next_head(&mut phase, &mut line, method).ok_or_else(|| read_failure(&phase))?;
         match outbound::continue_action(h.status, options.max_interim) {
-            0 => options.max_interim -= 1,
-            1 => { options.max_interim -= 1; break; }
+            grant @ (0 | 1) => {
+                options.max_interim -= 1;
+                out.report(h.status, h.fields).ok_or(io::ErrorKind::Other)?;
+                if grant == 1 { break; }
+            }
             2 => {
                 let _ = reader.get_ref().shutdown_write();
                 let mut content = phase::Phase::new(reader, options.read_timeout.saturating_sub(start.elapsed()));
@@ -624,6 +646,7 @@ fn receive<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, method: &str, m
         // RFC 9112 §9.2. A 103 leaves the original method outstanding.
         if h.status < 200 {
             remaining = remaining.checked_sub(1)?;
+            out.report(h.status, h.fields)?;
             continue;
         }
         // RFC 9112 §9.5. The peer can wait for our FIN before releasing

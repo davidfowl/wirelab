@@ -258,9 +258,26 @@ static class SourceChecks
         Console.WriteLine($"{cases.Length} trailer sections, {refused.Length + 2} refused before sending and 3 failures passed");
     }
 
+    // A caller can keep each interim reply. Reading on must not change it.
+    static async Task CheckInterim()
+    {
+        var kept = new List<ClientInterim>();
+        var peer = new Peer("HTTP/1.1 103 Hints\r\nLink: a\r\n\r\nHTTP/1.1 103 Hints\r\nLink: b\r\n\r\n" + Ok);
+        await using var client = new ClientConnection(peer, "example.org");
+        var reply = await client.SendAsync(new("GET", "/") { OnInterim = (interim, _) => { kept.Add(interim); return default; } });
+        if (kept is not [{ StatusCode: 103, Headers: [{ Value: "a" }] }, { StatusCode: 103, Headers: [{ Value: "b" }] }] ||
+            reply.Headers is not [{ Value: "0" }]) throw new Exception("Interim fields changed");
+        // Without a function the fields are dropped.
+        kept.Clear();
+        var second = new Peer("HTTP/1.1 103 Hints\r\nLink: a\r\n\r\n" + Ok);
+        await using var plain = new ClientConnection(second, "example.org");
+        if ((await plain.SendAsync(new("GET", "/"))).Headers is not [{ Value: "0" }] || kept.Count != 0) throw new Exception("Leaked a hint");
+    }
+
     internal static async Task Check()
     {
         await CheckPreflight();
+        await CheckInterim();
         await CheckTrailers();
         await CheckWindow();
         await CheckProbe();
@@ -310,6 +327,40 @@ static class SourceChecks
         catch (Exception e) when (e is IOException or InvalidDataException) { status = 0; }
         if (source.Closed) throw new Exception("Closed caller-owned input");
         Console.WriteLine($"{status} {source.Consumed} {(client.CanSend ? 1 : 0)} {sink.Sent.Length}");
+    }
+
+    // tests/library/interim.py. Print each interim reply as it arrives, and fail at the numbered one.
+    internal static async Task Interim(string[] args)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", int.Parse(args[1]));
+        await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{args[1]}");
+        int left = int.Parse(args[3]);
+        Func<ClientInterim, CancellationToken, ValueTask> Report(int index) => async (reply, _) =>
+        {
+            Console.WriteLine($"interim {index} {reply.StatusCode} {string.Join(';', reply.Headers.Select(f => f.Name + "=" + f.Value))}");
+            await Task.Yield();
+            if (--left == 0) throw new IOException("Told to fail");
+        };
+        ValueTask Final(ClientResponse reply, CancellationToken _ = default)
+        {
+            Console.WriteLine($"final {reply.StatusCode} {string.Join(';', reply.Headers.Select(f => f.Name + "=" + f.Value))}");
+            return default;
+        }
+        try
+        {
+            if (args[2] == "pipeline")
+                await client.PipelineAsync([new("HEAD", "/1") { OnInterim = Report(0) }, new("GET", "/2") { OnInterim = Report(1) }], Final);
+            else
+                await Final(await client.SendAsync(new(args[2] == "get" ? "GET" : "POST", "/1")
+                {
+                    OnInterim = Report(0),
+                    ExpectContinue = args[2] == "expect",
+                    Upload = args[2] == "get" ? null : new(new Source("ab"u8.ToArray(), 8)),
+                }));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException) { }
+        Console.WriteLine(client.CanSend ? "ready" : "closed");
     }
 
     // tests/library/upload_trailers.py. Fields are name=value, one to a line. "!" fails the callback.

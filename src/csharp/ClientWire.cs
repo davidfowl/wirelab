@@ -151,6 +151,7 @@ sealed partial class Wire
             output.Dispose();
         }
         responseFields = [];
+        observer = request.OnInterim;
         if (request.ExpectContinue)
         {
             await transport.FlushAsync(token);
@@ -169,6 +170,7 @@ sealed partial class Wire
                     return (await CompleteClientReplyAsync(status, mode, size), false);
                 }
                 remaining--;
+                if (observer != null) await ReportInterimAsync(status);
                 if (action == ContinueAction.Send) break;
             }
             token.ThrowIfCancellationRequested();
@@ -240,6 +242,15 @@ sealed partial class Wire
         return (result, ClientReuse(close, end - pos));
     }
 
+    // RFC 9110 §15.2. The caller can keep the list, so the next head gets a new one.
+    async ValueTask ReportInterimAsync(int status)
+    {
+        var fields = responseFields!;
+        responseFields = [];
+        await observer!(new(status, fields), token);
+        token.ThrowIfCancellationRequested();
+    }
+
     async ValueTask<(int status, Mode mode, int size, bool close)> ReadFinalHeadAsync(string method, int remaining)
     {
         while (true)
@@ -249,6 +260,7 @@ sealed partial class Wire
             if (status < 200)
             {
                 if (remaining-- == 0) throw new InvalidDataException("Too many interim responses");
+                if (observer != null) await ReportInterimAsync(status);
                 continue;
             }
             return (status, mode, size, close);

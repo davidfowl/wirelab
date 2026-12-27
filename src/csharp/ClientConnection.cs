@@ -44,8 +44,15 @@ public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<
     /// this request and refuses another send, whatever the response says. In a pipeline, set it on
     /// the last request only.</summary>
     public bool Close { get; init; }
+    /// <summary>Called with each complete interim reply, such as 103 Early Hints, in order. The
+    /// client waits for it before it reads on. An exception fails the exchange. Its fields are
+    /// advice from the server and never part of the final reply.</summary>
+    public Func<ClientInterim, CancellationToken, ValueTask>? OnInterim { get; init; }
     public List<HttpField> Headers { get; } = [];
 }
+
+/// <summary>A reply with a 1xx status, other than 101. The final reply is still to come.</summary>
+public sealed record ClientInterim(int StatusCode, IReadOnlyList<HttpField> Headers);
 
 public sealed record ClientResponse(int StatusCode, IReadOnlyList<HttpField> Headers,
     ReadOnlyMemory<byte> Body, IReadOnlyList<HttpField> Trailers)

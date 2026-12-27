@@ -238,6 +238,8 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.client_long
   python -u -m tests.library.upload_trailers
   python -u evidence/check-upload-trailers.py
+  python -u -m tests.library.interim
+  python -u evidence/check-interim.py
   python -u -m tests.library.pipelines
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime
   python -u -m tests.library.handoff
