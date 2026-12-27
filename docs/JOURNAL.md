@@ -8333,7 +8333,28 @@ CPU reversed between rounds. Keep the current listener. Leave [#296](https://git
 open for further work. Compare ordinary process mappings before drawing
 a conclusion from smaller managed objects.
 
-## 654 · Which C# loop compiled twice?
+## 654 · Who owns the reply that closes a busy connection?
+
+[The socket that sent the request](../tests/server/admission/qualification/REUSE.md).
+After #264, one client can finish 41 GETs across several connections.
+The original checker missed a queue observation on the reply path and
+counted requests only on the initial socket. Its meter also needed
+startup hooks enabled for the JIT sample. Keep the eight failed launches.
+
+The first corrected run and its independent repeat passed. Review then
+found two impossible event orders that passed too. We added both as
+controls and repeated the experiment in two checkouts. All 83,968 busy
+replies and 16 waiting replies passed, including 38 announced reconnects.
+One launch reached 318 ms p99. A 426 ms client pause in a different
+launch tells us little about the server's own idle clock.
+
+Lean proves the abstract attribution rule for any list of changes.
+The live checker still depends on trace completeness and socket identity.
+Close [#341](https://github.com/davidfowl/wirelab/issues/341) for this
+workload. The earlier unexplained EOFs and sustained-load criteria stay
+visible. No server change.
+
+## 655 · Which C# loop compiled twice?
 
 [Native .NET 11 JIT records](../bench/csharp/jit_repeat/) show one
 Session compilation per process. Watch compiled again at two loop
