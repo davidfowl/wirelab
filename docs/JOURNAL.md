@@ -8610,7 +8610,24 @@ remaining applicable controls and independent reproduction are pending.
 See the [run history](../src/c/README.md#current-evidence) for the
 timing misses and scope of the release, ASan, UBSan and TSan runs.
 
-## 671 · Does the rest of each worker stack explain quiet growth?
+## 671 · Can the reported high-water mark move down?
+
+Yes. During 36 of 384 pauses the Linux value fell between two reads.
+In one process both Linux readings moved down at the next pause
+while the .NET peak went up. The runtime reads the same status file.
+The independent rollup measures current RSS and cannot recover a
+historical peak. Keep both rejected archives from §666.
+
+[Two new runs](../tests/server/shutdown/slot_start/front/budget/accounting/)
+passed the original strict .NET check without an exception. At depth
+128 the median front replies took 0.360 and 0.314 ms and the last
+handler entered at 3.879 and 3.842 ms. Even charging the largest
+constant clock offset allowed by the two pauses, all 32 timing
+combinations passed. Independent replay and the lifecycle controls
+support accepting this local startup cost for #234. Keep the registration
+gate. The server code and production release criteria are unchanged.
+
+## 672 · Does the rest of each worker stack explain quiet growth?
 
 [Check all 2,051 pages per worker](../bench/soak/rattle/worker_recovery/worker_spans/).
 Across 48 quiet cuts, the original bands accounted for all growth

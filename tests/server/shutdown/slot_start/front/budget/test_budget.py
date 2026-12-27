@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
+from .accounting.replay import ARCHIVES
 from .replay import MS, checked, evaluate, read, report
 
 HERE = Path(__file__).parent
@@ -52,7 +53,7 @@ class Budget(unittest.TestCase):
             cases.append(" ".join(map(str, [*(v for pair in pairs for v in pair), *warm])))
             decisions.append(str(expected).lower())
 
-        for path in (STARTS, HERE / "repeat.jsonl.gz"):
+        for path in (STARTS, HERE / "repeat.jsonl.gz", *ARCHIVES):
             cells, _ = read(path)
             self.assertEqual(len(cells), 16)
             for batches in cells.values():

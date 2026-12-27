@@ -66,7 +66,7 @@ def evaluate(pairs, warm):
     return accepted, hits, p95, p99, worst
 
 
-def report(cells, errors):
+def timing_report(cells):
     passed = True
     print("reader first observer depth hits reply50 last50 joint95 joint99 max+warm result")
     for key, group in sorted(cells.items()):
@@ -102,6 +102,11 @@ def report(cells, errors):
                               ("allocated", CYCLES)]:
             values = [b[name] / divisor for b in batches]
             print(depth, name, *(f"{f(values):.3f}" for f in (min, median, max)))
+    return passed
+
+
+def report(cells, errors):
+    passed = timing_report(cells)
     for index, old, new in errors:
         print(f"REJECT process {index}: peak working set fell from {old} to {new} bytes")
     return passed and not errors

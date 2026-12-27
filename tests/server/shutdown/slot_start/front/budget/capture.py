@@ -25,19 +25,20 @@ def plain(proc, queued):
     return run.exchange(proc, queued), None
 
 
-def measure(folder, point):
+def measure(folder, point, *, after_batch=None):
     trial, reader, first, observer = point
     row = sample(folder, (trial, reader, "jit"), queues=(first, 129 - first),
-                 args=(str(first),), read=plain if observer == "plain" else cycle)
+                 args=(str(first),), after_batch=after_batch, read=plain if observer == "plain" else cycle)
     if os.sched_getaffinity(0) != set(run.READERS[reader]):
         raise ValueError("reader affinity")
     return dict(row, first=first, observer=observer)
 
 
-def build(folder):
+def build(folder, *, changes=()):
     host = prepare_batch(folder)
     instrument(host / "Program.cs", [
         ("new[] { 1, 128 }", 'args[0] == "1" ? new[] { 1, 128 } : new[] { 128, 1 }'),
+        *changes,
     ])
     subprocess.run(["dotnet", "publish", "-c", "Release", "--disable-build-servers",
                     "-r", "linux-x64", "--no-self-contained", "--artifacts-path",
