@@ -95,7 +95,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("action", choices=("controls", "smoke", "full"))
+    parser.add_argument("--round", type=int, choices=range(1, 6))
     args = parser.parse_args()
+    if args.round is not None and args.action != "full":
+        parser.error("--round only applies to full")
     if not __debug__ or os.environ.get("DOTNET_PROCESSOR_COUNT") != "2":
         parser.error("enable assertions and set DOTNET_PROCESSOR_COUNT=2")
     folder = args.folder.resolve()
@@ -107,6 +110,8 @@ def main():
     context = mp.get_context("spawn")
     with context.Pool(driver.LANES, driver.initialize, (context.Barrier(driver.LANES),)) as pool:
         for index, kind, name in schedule():
+            if args.round is not None and index != args.round:
+                continue
             if args.action == "smoke" and (index > 1 or name.endswith("2")):
                 continue
             result = driver.trial(pool, folder, index, 3, name, worker=partial(lane, kind=kind),
