@@ -7744,3 +7744,21 @@ Two stock launches missed the watcher observation. Keep that series
 and the complete repeat. In zero of six repeated rounds did both
 candidates beat both controls on CPU for closing GETs. The allocation
 samples overlap too. Keep the existing listener (#295, #296).
+
+## 620 · How much memory can a 12-byte record keep live?
+
+A Rattle worker received events into a stack buffer. [Keeping one event
+on the heap](../bench/soak/rattle/worker_recovery/poll_storage/) might
+let the worker reuse its allocator segment after idle cleanup. With
+64 workers that asks for at most 768 bytes of payload.
+
+Quiet memory rose in 21 of 22 matched samples. Both builds read on
+50 tasks in the first mixed period, yet the one keeping the record
+used 1,788 KiB more. Only once did it finish lower, when the stack
+build gained a 2 MiB huge page. We cannot tell which pages the
+allocation kept live.
+
+In both orders combined, retaining the record missed the growth limit
+five times in eight starts, against two on stack. Keep the stack
+buffer. The disposable builds predate the handoff fix in §618.
+No shipping change or relaxation of the recovery rule (#257).
