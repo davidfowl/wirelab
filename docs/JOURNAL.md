@@ -7235,3 +7235,16 @@ The slow-reader comparison asks which client lost its connection.
 Counting completed replies alone missed the changed selection rule.
 The [first edition](https://github.com/davidfowl/wirelab/blob/0f21f890/docs/reports/2026-12-27/README.md)
 remains available (#334).
+
+## 584 · Which lessons would we take to the next server?
+
+[Seven lessons about HTTP/1.1](reports/2026-12-27/) start with the
+clocks behind a single request and end with five questions about
+ownership and progress. A client can give up a worker and still hold
+the last connection slot. A server can return its upload credit and
+still hold memory. A test can miss a deadline after the server has
+finished on time.
+
+The [detailed edition](https://github.com/davidfowl/wirelab/blob/5dd2285d/docs/reports/2026-12-27/README.md)
+keeps the measurements, controls and assumptions behind each example
+(#334).
