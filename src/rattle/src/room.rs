@@ -922,9 +922,14 @@ impl Room {
         let mut inside = self.inside.lock().unwrap();
         if !inside.news {
             let now = self.now();
+            let had_guests = inside.seated != 0;
             let wake = self.tend(&mut inside, listener, now);
             // Report first. The next round waits.
             if inside.expired != 0 { return; }
+            // If we retired the last guest, nobody else need wake the
+            // monitor (#338). Recheck active slots once. Returning on
+            // every empty round would spin while a handler uses its grace.
+            if inside.stopping && had_guests && inside.seated == 0 { return; }
             inside.wake = wake;
             let pause = Duration::from_nanos(wake.saturating_sub(now));
             let pause = match left { Some(left) => pause.min(left), None => pause };

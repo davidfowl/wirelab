@@ -7563,3 +7563,139 @@ workers after the first quiet sample, down from eleven. Yet it needed
 a further 168 KiB saving to pass growth, up from 114 KiB. Neither
 start recorded any anonymous huge pages at rest. Keep the original
 limits and server unchanged (#257).
+
+## 607 · When does a fixed reply pay for itself?
+
+[Six private responses](../bench/scale/kestrel/fields/replies/) cost
+552 managed bytes to prepare after first use. Creating each response
+around an existing body cost 72 bytes. With a fixed read-only menu
+the table saved allocation by the eighth GET, or the ninth including
+first setup. Both builds agreed on all 28 isolated measurements.
+
+Across 245,760 measured GETs both cached copies allocated less than
+both controls in 14 of 15 comparisons. The CPU rule passed once in
+five short rounds, never for 50 fields and once for large replies.
+Keep the library unchanged. Reusing a response requires the handler
+to leave its bytes and metadata alone (#294, #5).
+
+## 608 · How much delay can the next Blood observation absorb?
+
+[At eight places](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/wakeup/pair/) one scan can retire only one
+owner. Starting the next observation from the previous scan clock
+and keeping a separate floor after refill preserved both 100 ms
+intervals. The ordinary eight-arrival comparison reversed on repeat.
+All 26 controls and 374 server schedules passed on the disposable build.
+
+With two deliberate 35 ms pauses per refill the earlier observation
+reduced the wait in all three completed pairs. Client eight still
+waited over a second before acceptance in all four revised runs.
+The fourth comparison stopped on an announced close on the previous
+build. Keep that failure separate from late replies. No shipping
+change (#303).
+
+## 609 · Why does an idle connection pay for shutdown?
+
+[Separating the last discard loop](../bench/deployment/heap/sustained/parked/live/drain/)
+reduced the .NET JIT continuation for Serve from 160 to 88 bytes.
+At 1,000 open connections, both heap pairs saved about 70 KiB in total.
+Client socket counts agreed with the kernel before, between and after
+the two diagnostics. The library still returned its pooled buffers.
+
+The split used less CPU across 5,184,000 persistent GETs. With a fresh
+connection per GET it used 9.6% more in short runs. After a longer warmup
+the direction changed across rounds. Keep the server unchanged (#296).
+One regression check survives the experiment. Hold the first client's
+write half open after FIN. Dropping the await on cleanup let a second
+GET finish on the only slot during the first client's drain.
+
+## 610 · Can a handler run after a badly ended line?
+
+Not in C#, down to .NET IL. [Lean follows every path](../evidence/HEAD-PATHS.md)
+from the bytes on the wire to the three handler calls. Each one has read
+a whole head, with CRLF after every line. That is the rule behind two
+published Node.js CVEs. The parts were proved before. What was missing
+was the loop for a line in several reads, and that nothing goes around
+the reader.
+
+One altered build copies bytes unchecked after a CR. It serves a request
+with a bare CR when the bytes come in three reads. A reader test caught
+that already, but no proof did. Now one does (#298).
+
+## 611 · Does Blood still leave clients without a reply?
+
+No. With 256 clients at the default settings it used to leave 115 and
+116 of them waiting for the whole run. [Now it answers all of them](../tests/server/admission/handover/comparison#what-changes-at-the-defaults)
+in three rounds out of three, because a quiet connection no longer holds
+a thread (#270). The slowest first reply takes about a second in Blood
+and 2.8 in C#, where 128 places are the default.
+
+## 612 · What does packing two segments on the stack save?
+
+[A disposable .NET 11 writer](../bench/csharp/stack_pair/) saved eight
+managed bytes per connection and 56 more after a separate body send.
+Two builds matched on short writes, suspended 6 MiB writes and a
+shifted-body control. Both first stopped in the allocation probe
+before we warmed the constructor invocation.
+
+At 64 KiB paired median server CPU fell 14% on a busy host. Comparing
+the two independent medians gave the opposite answer. In zero of six
+rounds did both candidates beat both controls. Keep the portable API
+and Linux writer unchanged (#296, #295).
+
+## 613 · What do the fastest GETs cost while nobody is asking?
+
+The [Hyper comparison](../bench/scale/hyper/) added a second event-driven
+store and repeated the whole schedule at 7780e93a. Earlier results
+excluded Blood beyond 190 connections. All ten entries now completed
+all five rounds. Replaying a new run rejects a missing server or an old
+worker-limit placeholder. The original archives still replay separately.
+
+At 1,000 active clients Hyper used 9.39 µs per GET against native
+Rattle’s 11.33. With 10,000 quiet connections Hyper held 102.86 MiB
+of process memory against Rattle’s 3.83. On a fresh connection C#
+spent 300.56 µs of server CPU per GET against 28.81 on a reused
+connection. Follow accept and teardown in [#295](https://github.com/davidfowl/wirelab/issues/295).
+The same nginx build moved 3.86× on paired p99. Use the
+[gap report](../bench/scale/hyper/#follow-a-gap-to-github) to select
+experiments. The [sustained load gate](https://github.com/davidfowl/wirelab/issues/9)
+still needs a separate client machine.
+
+## 614 · Can fewer initial readers prevent Rattle's later growth?
+
+[Let pending returns through an idle worker gate](../bench/soak/rattle/worker_recovery/active_return/).
+All 64 blocked handlers could still enter. In a separate four-worker
+trace, each worker reached its 500 ms expiry before a second wave.
+The gate passed every cold start in one order. Reversing the builds
+kept fixed upload RSS 408 KiB below the comparison at the last
+reading but still missed the growth limit by 48 KiB.
+
+In the reverse mixed pair the gated process added **no** readers.
+All 53 returned, yet quiet RSS grew 824 KiB. Anonymous huge pages
+rose 2,048 KiB while unnamed mappings with huge pages disabled fell
+1,224 KiB. The gate missed two of eight starts, the control four.
+Tiny uploads cost more server CPU in both orders. Keep the server
+unchanged (#257).
+
+## 615 · Why did a drained listener wait two seconds?
+
+Eight clients saw EOF almost immediately. The native Rattle keeper
+retired the quiet sockets after about 100 ms, then waited for someone
+else to wake it. A client returning FIN could hide that wait. Now the
+keeper asks the monitor to recheck active workers once when the last
+seat empties during stop. [Two paired runs and a model](../tests/server/shutdown/quiet/)
+show why checking on every empty round would spin. A held handler
+still received its full grace period (#338).
+
+## 616 · Does less work on a partial head make other clients faster?
+
+[Combining a saved line offset with a rounded buffer](../bench/blood/resume/)
+cut explicit handoff copies from 614,517 bytes to 115 across 1,094
+Blood suspensions. Both broken controls returned every expected
+reply. Counting the work caught the lost offset and repeated copies.
+The largest saved buffer grew from 8,233 to 16,384 bytes.
+
+Both combined launches used less final process memory than both
+originals in all 16 fragmented rounds. All 4,224 probes met one
+second. The worst probe on separate CPUs rose from 99 to 167 ms.
+Pairing launches by round reversed the pooled CPU result on shared
+CPUs. Keep the shipping listener and the existing deadlines (#291).
