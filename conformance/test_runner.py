@@ -1,4 +1,5 @@
 """Exercise the observer with complete, truncated and deliberately altered replies."""
+from contextlib import redirect_stdout
 import io
 import json
 import socket
@@ -6,10 +7,14 @@ import struct
 import subprocess
 import sys
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from test_continue_pipeline import ContinuePipelineTests
+import check
 import framing
 import handoff
 import close_policy
@@ -29,6 +34,26 @@ import download
 import source
 
 from run import CASES, admission_step, equal, finish_pipeline, observe_client_close, observe_request, quiet, reply, upload_bytes, wire
+
+
+class KitTests(unittest.TestCase):
+    def test_export_covers_model_driver(self):
+        # Record the real schedule, including models reached through helpers.
+        with patch.object(check, "check_model") as run:
+            check.run_models(None, None)
+        models = {call.args[2] for call in run.call_args_list}
+        self.assertIn("Forward", models)
+        with TemporaryDirectory() as folder:
+            archive = Path(folder) / "kit.zip"
+            with redirect_stdout(io.StringIO()):
+                check.export(archive)
+            with ZipFile(archive) as bundle:
+                for name in sorted(models):
+                    for extension in ("tla", "cfg"):
+                        path = f"tla/{name}.{extension}"
+                        with self.subTest(path=path):
+                            self.assertIn(path, bundle.namelist())
+                            self.assertEqual(bundle.read(path), (check.ROOT / path).read_bytes())
 
 
 class ForwardTests(unittest.TestCase):

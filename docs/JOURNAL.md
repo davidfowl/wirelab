@@ -7465,3 +7465,44 @@ bursts on time. Removing the refresh made both late. The refresh
 also gave the correct relative waits in the traced builds, yet both
 held traces still missed. Keep all eleven late replies and the earlier
 qualification failures. No shipping change (#303).
+
+## 600 · Can another server use the kit without our checkout?
+
+The [export](../conformance/README.md#5-check-the-kit-away-from-the-checkout)
+at 51a942a2 passed Lean. TLC stopped when it reached Forward. Both
+the model and its configuration existed only in the checkout.
+
+The package test now follows the driver's schedule and compares each
+model and configuration with the ZIP. Restoring the old list failed
+on exactly those two files. At ea7d22fd a clean extraction passed 91
+observer tests, the portable Lean checks and 191 TLC cases across 29
+models, including the deliberate faults and weakened rules. Exporting
+again from the extracted kit reproduced every byte. This checks the
+portable suite. Connecting a new server still requires an adapter and
+live observations (#336).
+
+## 601 · What did C# do twice for one reply?
+
+For each 64 KiB reply it woke another thread about twice and read the
+socket twice. The first read was a one-byte peek by .NET, to learn what
+epoll had just said. Requests also went to another thread once they cost
+more than 30 µs, which is what handing them over costs.
+
+Without the peek and with the limit at 50 µs, [a 64 KiB reply costs 22%
+less CPU](../bench/scale/README.md#c-compiled-ahead-of-time) and small
+replies about 1 µs less. A new altered build drops the bytes behind an
+empty read, and the watch checks catch it (#295).
+
+## 602 · Did doubling the .NET worker minimum help the front client?
+
+Keep the default. With 128 queued GETs, [raising the minimum from two
+to four](../tests/server/shutdown/slot_start/front/native/workers/)
+improved the first reply and last handler across all five clocks in
+two of 24 comparisons. A second agent reversed the order with the
+same binaries. None of 24 improved. Each run served 46,440 GETs.
+
+With Native AOT and a shared reader the first reply from the host
+decision fell from 7.59 to 3.53 ms, then rose from 5.29 to 6.98 ms
+in reverse. Managed allocation rose in 35 of 48 full-queue comparisons
+and fell in none. The timed builds lacked the socket watch change in
+entry 601. The release budget stays open (#234).
