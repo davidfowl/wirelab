@@ -6443,3 +6443,18 @@ Across both schedules 11,664 checked replies produced zero
 traffic errors. The samples cannot identify any particular allocation
 still held after a burst. Keep [#257](https://github.com/davidfowl/wirelab/issues/257)
 open and the change experimental.
+
+## 536 · How much does nginx gain from sendfile?
+
+The [64 KiB store comparison](../bench/scale/copy_path/) changed
+only the sendfile setting between nginx launches. Disabling it
+raised CPU clearly in four of five rounds on each of two series.
+The separate call counts showed file reads and vector writes in
+place of sendfile. The C# store used sendmsg.
+
+With the latest reader at 51223297, nginx without sendfile still
+used clearly less CPU than both C# controls in three of five rounds.
+The other two were inconclusive. There were about 20 replacement
+connections for nginx and 200 for C# per 20,000 GETs. These short
+runs include compilation and cannot settle the warmed CPU target
+in [#295](https://github.com/davidfowl/wirelab/issues/295).
