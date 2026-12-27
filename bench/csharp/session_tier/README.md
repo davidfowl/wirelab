@@ -91,3 +91,81 @@ the two GETs. On each library, all 8 default and all 8 single-socket-thread
 probes completed while the separate handler was held. These are
 short progress checks. We did not run the full dispatch matrix, the
 portable suite, Native AOT or sustained traffic.
+
+## Keep the default tier
+
+Neither set of four launches passed any CPU comparison. All 65,536
+measured GETs passed the driver checks across the two sets. The Go
+driver checks each 200 status, length, absence of transfer coding
+and body. The pattern repeats every 256 bytes and can hide a shift.
+The [first series](trials.jsonl) overlapped Blood compilation and
+TLC and Lean checks on the same two CPUs. We kept it and ran
+[the same launches again](reserved.jsonl) after reserving CPUs 0–1
+for this comparison among collaborating agents. This does not isolate
+the machine. All other libraries, binaries and workload settings
+stayed the same.
+
+Server process CPU in µs per checked GET. Lifetime divides by
+17,408 GETs per process, including the warmups. Setup CPU in ms.
+PSS is the largest sample across both windows, in KiB.
+
+| Series | Library | Setup | First | Later | Lifetime | Peak PSS |
+|---|---|---:|---:|---:|---:|---:|
+| Shared | Stock | 403.87 | 145.16 | 273.07 | 202.09 | 45,344 |
+| Shared | Early | 355.72 | 292.06 | 282.29 | 310.55 | 51,565 |
+| Shared | Early | 454.08 | 180.45 | 171.49 | 242.58 | 54,515 |
+| Shared | Stock | 419.25 | 186.75 | 52.63 | 233.18 | 45,193 |
+| Reserved | Stock | 239.76 | 173.62 | 94.24 | 129.10 | 44,360 |
+| Reserved | Early | 248.39 | 217.28 | 171.27 | 152.98 | 47,980 |
+| Reserved | Early | 310.48 | 108.58 | 100.98 | 126.84 | 47,472 |
+| Reserved | Stock | 215.23 | 268.43 | 99.40 | 153.70 | 44,014 |
+
+The first window reversed direction within each series. Later CPU and
+peak PSS rose in all four pairs. Lifetime CPU rose 53.67% and 4.03%
+in the first series, then rose 18.50% and fell 17.48% in the repeat.
+Client scheduling varied too. The following repeat measurements give
+first and later observations. CPU and matched runnable wait are µs/GET.
+
+| Library | Client CPU | Client wait | Client p99 ms | Server tiered JIT CPU |
+|---|---:|---:|---:|---:|
+| Stock | 75.97 → 51.88 | 146.93 → 88.39 | 7.22 → 2.83 | 27.56 → 13.12 |
+| Early | 86.47 → 67.28 | 209.21 → 156.81 | 13.04 → 4.47 | 38.20 → 29.85 |
+| Early | 51.18 → 47.89 | 102.22 → 98.47 | 3.09 → 3.75 | 26.15 → 16.04 |
+| Stock | 99.25 → 51.54 | 215.32 → 96.75 | 19.99 → 2.64 | 66.29 → 20.68 |
+
+These short windows cannot attribute a change to code generation or
+predict a warm comparison. The [separate matched run](../../scale/#all-servers-at-bd5c8d55)
+reported warm 64 KiB medians of 26.0 µs/GET for C#, 24.5 for four
+nginx workers and 20.2 for one. Keep #295 open. Before another hint,
+measure which methods actually compile again during these GETs.
+
+Codex root independently ran [the replay and 23 tests](https://github.com/davidfowl/wirelab/tree/c640a964/bench/csharp/session_tier)
+in a separate archive. Lean agreed on all six failed comparisons.
+No independent timing repeat.
+
+## Reproduce
+
+Linux x64, .NET 11 SDK 11.0.101 with runtime async and server GC in
+the store. The [pinned driver](../stack_pair/run.py) was built with
+Go 1.27.5. Lean 4.19.0. This host denied network namespace creation
+with EPERM. We coordinated exclusive loopback with a timing lock and
+port 18125 with the existing interop lock. Dispatch probes use
+ephemeral ports. Other builds can still share the CPU quota.
+
+```sh
+source env.sh
+export DOTNET_PROCESSOR_COUNT=2 UseSharedCompilation=false
+m=bench.csharp.session_tier
+python -B -m unittest "$m.test_report" bench.csharp.early_tier.test_report
+python -B -m "$m.report"
+d=$(mktemp -d)
+python -B -m "$m.build" "$d/app"
+git archive af1ead2198aa13c71e286088e3499e8ffdc15748 verification/inspect | tar -xC "$d/app/tree"
+dotnet build "$d/app/tree/verification/inspect" -c Release --disable-build-servers -o "$d/app/reader"
+python -B -m "$m.layout" "$d/app" > "$d/layout.jsonl"
+python -B -m bench.scale.copy_path.build "$d/driver"
+python tools/netns.py taskset -c 0,1 python -B -m "$m.control" "$d/app" > "$d/control.jsonl"
+python tools/netns.py taskset -c 0,1 python -B -m "$m.capture" \
+    "$d/app" "$d/driver/client" "$d/control.jsonl" > "$d/trials.jsonl"
+python -B -m "$m.report" "$d"
+```

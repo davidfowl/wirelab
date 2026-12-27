@@ -8287,3 +8287,18 @@ readers. Even removing every newly present page near the blocked
 worker frames would leave 184 KiB over. Mixed exceeded peak in
 both orders. Keep #257 open and the shipping loop unchanged.
 The earlier incomplete observation and traffic errors are retained.
+
+## 651 · Does the C# request loop benefit from full optimization on entry?
+
+The [Session experiment](../bench/csharp/session_tier/) changed one
+method flag. Both .NET 11 libraries had the same 906 IL bodies. The
+store compiled the request loop itself first at Instrumented Tier0
+or FullOpts as requested. All 32 warmed probes completed while a
+handler was blocked.
+
+We kept the launches that shared CPUs with other builds and repeated
+the comparison on two reserved CPUs. On the repeat, lifetime CPU
+per 64 KiB GET rose 18.50% in one pair and fell 17.48% in the other.
+Later CPU and sampled peak server PSS rose in all four pairs across
+both series. Neither series cleared any CPU gate. Keep the shipping
+default and #295 open. Which methods compile twice remains unknown.
