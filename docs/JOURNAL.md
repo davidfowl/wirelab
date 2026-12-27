@@ -8411,3 +8411,15 @@ and prompted a correction. EOF checks must allow different workers
 between runs. All 4,224 prompt probes passed, but ordinary GET/s
 fell 0.07% on shared CPUs and 2.34% on split CPUs in paired rounds.
 Keep both experiments out of the listener and #291 open.
+
+## 659 · Did anonymous huge pages account for Rattle's quiet growth?
+
+[The same guard and staged fixed uploads](../bench/soak/rattle/worker_recovery/stage_pages/)
+missed all four mixed quiet checks under inherited settings.
+Disabling huge pages for the listener alone passed all four,
+but three fixed and one partial start still missed in that mode.
+
+On fixed work, stage used less active server CPU per upload in
+both inherited runs and more in both disabled runs. Only one
+comparison kept its sign under every single-period omission.
+Keep all 13 misses in 32 starts, the original defaults and #257 open.
