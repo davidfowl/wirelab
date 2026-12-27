@@ -45,8 +45,8 @@ def prove(points):
         require(line == f"{max(due-notice, 0)} {turn-notice-poll.GRACE}", "wrong lead")
 
 
-def inspect(row, waits, points):
-    point = arrival(row)
+def inspect(row, waits, points, observe=arrival):
+    point = observe(row)
     if point:
         points.append(point)
     events = [e for e in row["events"] if e[0] != "E"]
@@ -63,16 +63,16 @@ def inspect(row, waits, points):
     return turns[0][0], holds
 
 
-def review(folder):
+def review(folder, builds=BUILDS, observe=arrival):
     failures, points, waits = [], [], []
     for name in ("first", "reverse", "idle"):
         rows = read(folder/f"{name}.jsonl")
         for row, point in zip(rows, cases(name == "reverse", name == "idle"), strict=True):
-            issues = full.audit(row, point, BUILDS.copy())
+            issues = full.audit(row, point, builds.copy())
             if issues:
                 failures.append((name, point, issues))
     for row, point in zip(read(folder/"controls.jsonl"), controls.schedule("wake"), strict=True):
-        check_run(row, point, BUILDS.copy())
+        check_run(row, point, builds.copy())
         if not passed(row["case"], row):
             failures.append(("controls", point, row.get("error")))
     for name in ("phase", "phase-reverse"):
@@ -82,11 +82,11 @@ def review(folder):
             policy, phase, paused = point
             require((row["policy"], row["phase"], row["paused"]) == point, "wrong phase or observer")
             require("error" not in row and row["idle_ns"] >= (300+phase)*MS, "missing setup")
-            late = verify(row, (0, 8, 8, "whole", policy), BUILDS.copy())
+            late = verify(row, (0, 8, 8, "whole", policy), builds.copy())
             if late:
                 failures.append((name, point, [i+1 for i in late]))
             if policy.endswith("_trace"):
-                notice, holds = inspect(row, waits, points)
+                notice, holds = inspect(row, waits, points, observe)
             else:
                 require(not row["events"] and not row["kernel"], "changed observer")
                 notice, holds = 0, []

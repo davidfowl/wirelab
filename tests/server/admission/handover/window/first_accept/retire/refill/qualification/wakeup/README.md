@@ -39,6 +39,14 @@ found that it treats an unknown observation like an empty queue.
 The revised decision and its results are separate. Neither changes
 the shipping watcher.
 
+Reviewer blood_progress rebuilt the public example and adapters
+with this first change. The portable suite passed 374 server schedules,
+3,486 handoffs and 48 request-body schedules. The idle-slot check
+reported 52 ms with idle owners, 51 ms with silent ones, 152 ms with
+seven partial requests and no descriptor growth. The outer wrapper
+returned 1. The saved suite status, parsed results and idle output
+were checked separately. These checks do not cover the revised build.
+
 ### Why not just accept?
 
 An earlier wake buys information. It cannot supply a slot. As in
