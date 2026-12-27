@@ -66,7 +66,11 @@ def main():
         configure(src, "fence")
         wire = src/"src/blood"
         room, shutdown = amend((wire/"room.blood").read_text(), (wire/"shutdown.blood").read_text(), CANDIDATE)
-        print("candidate", *(sha256(x.encode()).hexdigest() for x in (room, shutdown)))
+        digests = [sha256(x.encode()).hexdigest() for x in (room, shutdown)]
+        if digests != ["2ef6a0624144d91ec2f5c85ab3a5ad69c1cacfcf63c2be4af2a2cafe217afa5f",
+                       "89ec2759c4b71e91d51593186695200540ca2776ad7080f356f53934e7ae7d96"]:
+            raise ValueError("listener source differs from captured build")
+        print("candidate", *digests)
         begin = room.index("let depth = state.due.len()", room.index("priv fn welcome("))
         end = room.index("state.due.push_linear(move guest)", begin)
         code, missed = harness(room[begin:room.index("\n", end)], rows)

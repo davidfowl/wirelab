@@ -84,12 +84,16 @@ def sample(folder, arm, phase, pause):
 
 def capture(folder, mode):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "assertions, CPUs 0,1")
-    if mode not in ("events", "backwards", "pilot"):
+    if mode not in ("events", "backwards", "pilot", "ordinary"):
         with patch.object(serial, "ARM", CANDIDATE):
             return serial.capture(folder, mode)
     failed = False
     plan = schedule(mode == "backwards")
-    for case in (plan[8:10] if mode == "pilot" else plan):
+    if mode == "pilot":
+        plan = plan[8:10]
+    elif mode == "ordinary":
+        plan = plan[:8]
+    for case in plan:
         row = sample(folder, *case)
         print(json.dumps(row, separators=(",", ":")), flush=True)
         failed |= not writers.check(row)
