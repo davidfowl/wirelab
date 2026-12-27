@@ -1,0 +1,34 @@
+{"driver": "check", "arm": "stock", "sha256": "80d74c3fb2254a5a395633b5a5d1215a177a7da8bf483bb483ba088924dfdfd7", "exit": 0, "output": ["scalar checks passed"]}
+{"driver": "pair", "arm": "stock", "sha256": "80d74c3fb2254a5a395633b5a5d1215a177a7da8bf483bb483ba088924dfdfd7", "exit": 0, "output": ["writer 144 array 56", "body 65536 held 200", "body 65536 held 200", "body 6291456 held 200"]}
+{"driver": "check", "arm": "scalar", "sha256": "c646aa10658e20ee208e18da9553600b1b8eb568c4ecf5371eea1e3079b52014", "exit": 0, "output": ["scalar checks passed"]}
+{"driver": "pair", "arm": "scalar", "sha256": "c646aa10658e20ee208e18da9553600b1b8eb568c4ecf5371eea1e3079b52014", "exit": 0, "output": ["writer 144 array 56", "body 65536 held 200", "body 65536 held 200", "body 6291456 held 200"]}
+{"driver": "check", "arm": "split", "sha256": "f2aae7e7898619f955d123bf17897a45565e717435bb61951aa32f370333e182", "exit": 0, "output": ["scalar checks passed"]}
+{"driver": "pair", "arm": "split", "sha256": "f2aae7e7898619f955d123bf17897a45565e717435bb61951aa32f370333e182", "exit": 0, "output": ["writer 144 array 56", "body 65536 held 200", "body 65536 held 200", "body 6291456 held 200"]}
+{"driver": "check", "arm": "repeat", "sha256": "09c680850f762c0b32d312d964602dacff1d6b879dd75a35d1ae835155ccf039", "exit": 42, "output": ["wrong bytes"]}
+C# 4 pipelines passed, including 2 with 100 Continue
+C# 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
+C# 2 pipelines returned the original and replacement bytes in order
+C# HEAD 2 fields Date, Content-Length
+C# GET 2 fields Date, Content-Length
+C# 205 2 fields Date, Content-Length
+C# closing GET 3 fields Date, Connection, Content-Length
+C# 12 length pipelines passed. HEAD and 205 framing [('length', 'length')]
+stock passed suffix, pipelines, links, replacement and lengths
+C# 4 pipelines passed, including 2 with 100 Continue
+C# 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
+C# 2 pipelines returned the original and replacement bytes in order
+C# HEAD 2 fields Date, Content-Length
+C# GET 2 fields Date, Content-Length
+C# 205 2 fields Date, Content-Length
+C# closing GET 3 fields Date, Connection, Content-Length
+C# 12 length pipelines passed. HEAD and 205 framing [('length', 'length')]
+scalar passed suffix, pipelines, links, replacement and lengths
+C# 4 pipelines passed, including 2 with 100 Continue
+C# 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
+C# 2 pipelines returned the original and replacement bytes in order
+C# HEAD 2 fields Date, Content-Length
+C# GET 2 fields Date, Content-Length
+C# 205 2 fields Date, Content-Length
+C# closing GET 3 fields Date, Connection, Content-Length
+C# 12 length pipelines passed. HEAD and 205 framing [('length', 'length')]
+split passed suffix, pipelines, links, replacement and lengths

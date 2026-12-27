@@ -1,0 +1,56 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Running;
+
+var reports = BenchmarkSwitcher.FromAssembly(typeof(ScalarWrite).Assembly).Run(args).ToArray();
+return reports.Length == 1 && reports[0].Reports.Length == 2 &&
+    reports[0].Reports.All(r => r.Success) ? 0 : 1;
+
+[MemoryDiagnoser]
+public class ScalarWrite
+{
+    [Params(83, 4096)] public int Size { get; set; }
+    private readonly TcpClient peer = new();
+    private readonly byte[] bytes = new byte[8192];
+    private readonly byte[] received = new byte[4096];
+    private Stream sender = null!;
+    private NetworkStream reader = null!;
+
+    [GlobalSetup]
+    public void Open()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        peer.Connect((IPEndPoint)listener.LocalEndpoint);
+        peer.ReceiveTimeout = 5000;
+        reader = peer.GetStream();
+        var socket = listener.AcceptSocket();
+        socket.NoDelay = true;
+        var open = typeof(Http11.HttpServer).Assembly.GetType("SocketWatch")!
+            .GetMethod("TryOpen", BindingFlags.Static | BindingFlags.NonPublic)!;
+        sender = (Stream)open.Invoke(null, [socket])!;
+        new Random(295).NextBytes(bytes);
+        SendAndDrain();
+    }
+
+    [Benchmark]
+    public void SendAndDrain()
+    {
+        var part = bytes.AsMemory(37, Size);
+        var send = sender.WriteAsync(part);
+        if (!send.IsCompletedSuccessfully) throw new Exception("expected immediate completion");
+        send.GetAwaiter().GetResult();
+        var got = received.AsSpan(0, Size);
+        reader.ReadExactly(got);
+        if (!got.SequenceEqual(part.Span)) throw new Exception("wrong bytes");
+    }
+
+    [GlobalCleanup]
+    public void Close()
+    {
+        sender.Dispose();
+        peer.Dispose();
+    }
+}
