@@ -41,6 +41,7 @@ class Equal(Fixed):
     async def client(self, peer, index):
         # Begin with the same two requests as Fixed. Account for this
         # lane once, after the complete sequence on its original socket.
+        first = time.monotonic()
         await peer.open()
         writer = peer.writer
         completed = 0
@@ -50,7 +51,7 @@ class Equal(Fixed):
             turn = (serial - 2 + index) % 20
             if serial == 0 or (serial >= 2 and turn < 14):
                 mark = b"?%d" % index if not serial else b"?%d-%d" % (index, serial)
-                start = time.monotonic()
+                start = time.monotonic() if serial else first
                 await peer.get(b"/echo" + mark, mark)
                 self.small.append(time.monotonic() - start)
             elif serial == 1 or turn < 17:
