@@ -49,8 +49,9 @@ all-ones idle start. [The visit](../../../src/blood/shutdown.blood#L234-L255)
 copies that value back. The refill variant also explicitly excludes
 uploads and closing seats in both counting and selection. The table
 count assumes no wrap and that each retirement passes through
-`vacate`. A worker's late clock can no longer consume its claim
-before publishing it. The expiry rule itself is unchanged.
+`vacate`. Waiting to enter the lock no longer consumes claim time.
+Preemption after the fresh clock sample can still consume it.
+The expiry rule itself is unchanged.
 
 ### Why refill matters
 
@@ -221,6 +222,9 @@ double closures and the failed qualification rows still fail replay.
 There are 184 rows in all, with 20 failures. Reviewer blood_progress
 ran independent reverse captures and challenged the clock and cleanup
 checks. handoff_model checked both decision orders and claim expiry.
+From a separate archive of ad5e1e96, blood_progress matched all
+18 result files byte for byte, passed the 12 regression tests and
+reproduced the 20 failed rows and the reported recent-burst metrics.
 All eight native executables matched their pinned hashes, and all 144
 Blood sources per build matched regeneration. The incoming standard
 session control at 83ef9cd4 checked both fixed and chunked messages
