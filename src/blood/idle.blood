@@ -117,13 +117,9 @@ priv fn whole_head(bytes: [u8], from: u64) -> bool {
 // parse would learn nothing, and a head sent byte by byte costs no parse per
 // byte. The parser sees every end of line, bad byte and line over the limit.
 priv fn lengthens(bytes: [u8], from: u64) -> bool {
-    // RFC 9112 §2.2, #291. No line can exceed the local limit while the
-    // entire prefix fits. Still check each new byte, including a split CRLF.
-    if bytes.len > MAX_LINE_BYTES {
-        let start = from
-        while start > 0 && bytes[start-1] != 10 { start -= 1 }
-        if bytes.len - start > MAX_LINE_BYTES { return false }
-    }
+    let start = from
+    while start > 0 && bytes[start-1] != 10 { start -= 1 }
+    if bytes.len - start > MAX_LINE_BYTES { return false }
     let after_cr = from > 0 && bytes[from-1] == 13
     for i in from..bytes.len {
         let action = line_step(bytes[i], after_cr)
