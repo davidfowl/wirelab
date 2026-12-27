@@ -77,6 +77,12 @@ static void syntax(void)
         assert(!memcmp(s.bytes + field.value.start, " a:b ", 5));
         assert(!wl_field_line(&s, 2, &field));
     }
+    static const uint8_t one[] = "GET / HTTP/1.1\r\nX: 1\r\n\r\n";
+    struct wl_section section = {0};
+    struct wl_cursor cursor = {one, sizeof one - 1, 0};
+    assert(wl_scan_section(&section, &cursor) == WL_COMPLETE);
+    struct wl_field field;
+    assert(wl_field_line(&section, 1, &field) && field.name.len == 1);
     assert(scan((const uint8_t *)"\r\n\r\n", 4, false) == WL_BAD);
 }
 

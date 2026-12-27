@@ -99,6 +99,23 @@ python conformance/suite.py conformance/project.json --servers-only ".NET 11" Bl
 
 Every named candidate must provide server, storage, stream, admission, pressure and shutdown profiles, plus request body and server handoff probes. A missing candidate or adapter fails before launch. The JSON report keeps excluded client capabilities marked untested. The [controlled write checks](../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) run separately because they require control of the local transport.
 
+### Run the C17 server
+
+The [C port](../src/c/README.md#progress-on-issue-333) has a server-only
+[manifest](c17.json). From the WireLab checkout, run
+`src/c/suite.sh > c17-results.json`. This links the public archive and
+selects C17 with the same required profiles and probes. To rerun against
+the binaries already built, use
+
+```sh
+python tools/netns.py python conformance/suite.py conformance/c17.json --servers-only C17
+```
+
+The initial C run covered 374 network schedules, 48 upload schedules
+and 3,486 handoffs. The client entries remain untested by design. Report
+them separately from server failures. The portable results do not cover
+the [public regression and socket checks](../src/c/listener_checks.py).
+
 ### Graceful shutdown adapter
 
 Run the shutdown profile from the repository root or extracted kit. Use a POSIX host with selectable pipes. The runner starts a fresh process per schedule, appending a loopback port and a grace period in milliseconds. Use exactly three connection slots and phase budgets longer than the grace period unless a third argument specifies a request body budget in milliseconds. That argument selects the streaming request handler for the first generation. Keep stdout for LF-terminated control lines and flush each line. Send diagnostics to stderr.
