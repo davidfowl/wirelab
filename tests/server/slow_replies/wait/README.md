@@ -87,10 +87,10 @@ We sampled the server again one second after each exit.
 
 The separation held in all eight rounds at both quiet points. PSS
 counts resident process pages proportionally and excludes kernel
-socket memory. We cannot infer how many live reply buffers remain
-or whether an allocator is retaining free pages. A useful next test
-would join the worker that created each buffer with the worker that
-released it, then sample allocator reuse across waves.
+socket memory. In the [follow-up experiment](retention/), all 9,000
+GETs completed and every wave ended with zero bytes charged for parked
+replies. Changing the allocator settings alone brought both builds
+close to 8 MiB at a substantial CPU cost.
 
 ## What did verification establish?
 

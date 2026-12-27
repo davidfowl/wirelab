@@ -124,6 +124,12 @@ one second. It cannot authenticate a rewritten capture. Replaying
 a prefix identifies the first missing case, without inferring how
 or why it stopped.
 
+A [controlled pause after acceptance](first/) later produced
+the announcement four times. Offering a readable refill directly
+to a worker kept the client in all four matched runs. A late
+worker can still lose that opportunity. The original interruption
+had no service clock, so its exact cause remains open.
+
 ## How can a short polling interval change the answer?
 
 The measured source assumed the ordinary 100 ms interval exceeds the
