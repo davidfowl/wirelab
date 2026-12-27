@@ -8332,3 +8332,20 @@ process cost rose to 87.62 MiB beside 76.24 and 76.76 MiB for stock.
 CPU reversed between rounds. Keep the current listener. Leave [#296](https://github.com/davidfowl/wirelab/issues/296)
 open for further work. Compare ordinary process mappings before drawing
 a conclusion from smaller managed objects.
+
+## 654 · What if the digest is wrong after the whole file was sent?
+
+A client streams a file and adds its digest as a trailer. The server
+already has every byte when the client finds a bad value. The client
+still holds the last chunk. If it never sends that chunk, the server
+sees an upload that was cut short and not a complete request.
+
+So [all three clients](../spec/UPLOAD-SOURCE.md#what-if-you-know-something-only-at-the-end)
+check the whole trailer section before any of it goes out ([#340](https://github.com/davidfowl/wirelab/issues/340)).
+A peer compared every byte of 16 sections from each client. All nine
+pairs of our clients and servers delivered trailers to a handler.
+Removing one of nine checks from any client fails the test.
+
+The [RFC table](../evidence/RFC9112.md) had two sender rules marked as
+not binding our clients because they could not send trailers. That
+stopped being true with this change, and both rows now cite the test.
