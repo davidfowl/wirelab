@@ -22,7 +22,7 @@ def sample(pid):
     return int(stat[11]) + int(stat[12])
 
 
-def measure(port, pid):
+def measure(port, pid, identity):
     clock = time.monotonic_ns
     with ExitStack() as stack:
         peers = [stack.enter_context(base.connect(port, 4096)) for _ in range(5 * base.WORKERS // 2)]
@@ -61,8 +61,12 @@ def measure(port, pid):
             kernel_ns=seconds*10**9+nanos-wall, peek_ns=observed-start, complete_ns=end-start,
             clock_delta_ns=skew, hz=os.sysconf("SC_CLK_TCK"), server_ticks_before=at_probe-before,
             server_ticks_during=after-at_probe)
-        print(json.dumps(result, separators=(",", ":")), flush=True)
-        base.finish(peers)
+        result.update(identity, drained=False)
+        try:
+            base.finish(peers)
+            result["drained"] = True
+        finally:
+            print(json.dumps(result, separators=(",", ":")), flush=True)
         return result
 
 
@@ -76,12 +80,12 @@ if __name__ == "__main__":
     port = PORTS[args.name] + 10
     binary = args.store.resolve()
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
-    print(args.name, digest, sorted(os.sched_getaffinity(0)), file=sys.stderr)
+    identity = dict(server=args.name, binary=digest, cpus=sorted(os.sched_getaffinity(0)))
     with base.server([str(binary), str(port)], port) as process:
         with base.connect(port) as writer:
             base.exchange(writer, b"PUT", b"/large", base.LARGE, 201, b"")
             base.exchange(writer, b"PUT", b"/small", base.SMALL, 201, b"")
-        row = measure(port, process.pid)
+        row = measure(port, process.pid, identity)
     assert hashlib.sha256(binary.read_bytes()).hexdigest() == digest
     assert abs(row["clock_delta_ns"]) < 10**6, "inconclusive clock alignment"
     assert 0 <= row["kernel_ns"] <= row["peek_ns"] + 10**6, "inconclusive kernel timestamp"

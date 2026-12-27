@@ -161,21 +161,25 @@ These measure different workloads. We left every threshold unchanged.
   out at the two-second fresh GET in that check. That is inconclusive
   for selection.
 * [A diagnostic repeat](progress.py) on CPUs 0,1 kept the same burst,
-  delay and GET. It measured time to the first byte in the local TCP
-  receive queue with Linux SO_TIMESTAMPNS, then peeked and verified
+  delay and GET. It used Linux SO_TIMESTAMPNS on the packet
+  containing the first peeked byte, then verified
   the full reply. Both missed one second. Both finished draining all
-  20 pairs. The sampled server CPU includes work on the large replies.
+  20 pairs in the live runs. These original rows precede the drain
+  and record only clocks. The final harness also records the binary,
+  affinity and whether the drain succeeded. The sampled server CPU includes work on the large replies.
 
-| Store | Late wake after sleep | Connect | Extra setup | First byte in kernel | Complete GET | Server CPU during GET |
+| Store | Late wake after sleep | Connect | Extra setup | First packet stamp | Complete GET | Server CPU around GET |
 |---|---:|---:|---:|---:|---:|---:|
 | [Blood](blood-diag.jsonl) | 14.82 ms | 92.76 ms | 201.33 ms | 1533.80 ms | 1534.95 ms | 1340 ms |
 | [Rattle](rattle-diag.jsonl) | 2.28 ms | 1.02 ms | 1.09 ms | 2061.78 ms | 2062.39 ms | 1550 ms |
 
-The last three columns start alongside the fresh send. Setup includes
-reading process counters. CPU uses process ticks at 100 Hz. The kernel
+The first-byte and completion clocks start at the fresh send. Setup
+includes reading process counters. CPU uses process ticks at 100 Hz
+from samples bracketing the exchange, including sampling overhead. The kernel
 timestamp uses realtime, aligned to the client's monotonic clock around
 the exchange. The endpoint offsets differed by less than 4 µs. This
-assumes no intervening wall clock steps. Less than 1.2 ms elapsed
+assumes no intervening wall clock steps. Coalescing can change which
+packet supplies the stamp. It does not time a worker or a write. Less than 1.2 ms elapsed
 between recorded kernel arrival and client completion. Delayed reading
 after arrival cannot explain the misses. The measurements do not separate
 worker dispatch, copying, socket work or time waiting for CPU. The
@@ -189,3 +193,22 @@ for language in blood rattle; do
     taskset -c 0,1 python tools/netns.py python -B -m "$m.progress" "$language" "$out/ordinary/$bin"
 done
 ```
+
+### Repeat after the native builds
+
+With the shared timing lock and affinity 0,1, reviewer
+`shutdown_review` ran the original `stall` from a separate archive at
+[d54f709d](https://github.com/davidfowl/wirelab/tree/d54f709d).
+Blood passed at 751 ms and Rattle at 19 ms. The reviewer also replayed
+all five archive tests at that commit. The [Blood](blood-repeat.jsonl)
+and [Rattle](rattle-repeat.jsonl) diagnostic repeats passed at 353 ms
+and 90 ms respectively. These rows include the successful drain.
+
+In a separate original run, Blood still failed the strict one-second
+check (printed as 1.00 s to two decimals). Its remaining four checks
+passed individually, including 20/100 complete at `crowd`. Rattle
+passed `stall` at 89 ms, `sips`, `leave` and `many`, then timed out at
+the two-second fresh GET in `crowd`. Reversed Rattle passed `crowd`
+with 23/100, again missing the victim error. Build traffic alone cannot
+explain all the misses. Keep [#291](https://github.com/davidfowl/wirelab/issues/291)
+open. These are finite loopback checks on shared CPUs.

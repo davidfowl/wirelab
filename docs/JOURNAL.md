@@ -6819,3 +6819,21 @@ the client woke late in another trial. That cannot explain these two
 losses. We need the server's last readiness check alongside each
 client's wake and send times. Blood keeps its existing watcher and
 [#303](https://github.com/davidfowl/wirelab/issues/303) stays open.
+
+## 559 · Which reply gives up its place?
+
+[Blood and Rattle](../tests/server/slow_replies/) kept 21 replies at
+exactly 128 MiB. One more byte cost the oldest client its reply.
+Each survivor got every byte and the next reply in order. Reversing
+the selection in both stores passed the old crowd count at least
+once. At 22 equal requests the new test found peer 21 cut off in
+place of peer 1. Lean checked the required prefix. TLC found the
+wrong age, a missing refund and a successor sent too early.
+
+Serving a fresh client promptly is a separate question. During two
+misses, the packet carrying the first byte already had a timestamp
+more than one second after the client started its GET. Even after
+the builds ended, Blood missed the one-second check and Rattle
+timed out with 100 slow readers. Other runs passed. Both servers
+remain unchanged and [#291](https://github.com/davidfowl/wirelab/issues/291)
+stays open.

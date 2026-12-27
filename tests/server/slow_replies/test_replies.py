@@ -92,3 +92,12 @@ class Replies(unittest.TestCase):
             self.assertLess(row["complete_ns"] - row["kernel_ns"], 1_200_000)
             self.assertLess(abs(row["clock_delta_ns"]), 4000)
             self.assertGreater(row["server_ticks_during"], 0)
+
+    def test_repeat(self):
+        for name in ("blood", "rattle"):
+            row = json.loads((HERE / f"{name}-repeat.jsonl").read_text())
+            self.assertEqual((row["server"], row["binary"]), (name, read(name)[0]["binary"]))
+            self.assertEqual(row["cpus"], [0, 1])
+            self.assertIs(row["drained"], True)
+            self.assertLess(abs(row["clock_delta_ns"]), 10**6)
+            self.assertTrue(0 < row["kernel_ns"] <= row["peek_ns"] <= row["complete_ns"] < 10**9)
