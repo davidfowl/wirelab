@@ -27,6 +27,8 @@ python -m bench.csharp.runtime_async.report
 python -m bench.csharp.runtime_async.report bench/csharp/runtime_async/repeat.jsonl
 python -B -m unittest bench.blood.profile.test_clocks bench.blood.profile.test_stacks bench.blood.profile.test_check
 python -B -m bench.blood.profile.check
+python -B -m unittest bench.blood.profile.copy.test_copy
+python -B -m bench.blood.profile.copy.check
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
@@ -210,6 +212,8 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.handoff
   dotnet build comparison/boundary/csharp -c Release
   (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
+  (cd bench/blood/profile/copy/blood && mkdir -p bin && blood check && blood lint && blood build -o bin/reply)
+  python -B -m bench.blood.profile.copy.smoke --store comparison/boundary/blood/store --reply bench/blood/profile/copy/blood/bin/reply
   python -u comparison/boundary/run.py --libraries-only --histories --offers --replay-clients
   python -u tla/check-reset.py --replay
   python -u tla/check-trailer-relay.py --replay

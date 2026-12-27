@@ -38,7 +38,7 @@ a **historical native build**. See [build differences](#what-we-measured).
   CPU dropped nearly in half between series. The direction repeated,
   but the size of the advantage remains uncertain.
 
-## Next experiment
+## Follow-up experiment
 
 The [Blood store](../../../comparison/boundary/blood/main.blood#L55-L79)
 copies the stored value into a response while holding a mutex. The server
@@ -48,9 +48,9 @@ sends a file. The [upstream test](https://github.com/nginx/nginx-tests/blob/a4a6
 checks completion under a chunk limit. We used the earlier source review
 and ran our own verified GETs.
 
-Measure the same bytes from a fixed immutable value and from the mutable
-store, then vary only the copy. Keep the write deadline and response
-validation. A mutable store must keep the chosen value alive through
+We [compared copies inside and outside a mutex](copy/) with prepared
+replies and the mutable store. Only the memory result repeated for large
+replies. A mutable store must keep the chosen value alive through
 partial writes without holding its lock through socket I/O. The high
 runnable delay and synchronization samples justify this comparison.
 They cannot identify a particular lock or establish a benefit.

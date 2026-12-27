@@ -18,21 +18,42 @@ def require(ok, context):
         raise ValueError(context)
 
 
+def validate_batch(row, key, case):
+    require(type(row["trial"]) is int and type(row["requests"]) is int
+            and row["requests"] == CASES[case][-1] and type(row["dials"]) is int
+            and 0 <= row["dials"] <= row["requests"], key)
+
+
+def validate_timing(row, key, common, processes):
+    windows = {"cpu_ns", "outer_ns", "user_ticks", "system_ticks", "hz", "processes",
+               "run_ns", "wait_ns", "slices", "matched", "added", "lost", "renamed",
+               "residual_ns", "warm_kib", "end_kib", "wall_ns"}
+    require(row.keys() == common | windows | {"p50_us", "p99_us"}, key)
+    require(all(type(row[k]) is int and (k == "residual_ns" or row[k] >= 0) for k in windows)
+            and row["outer_ns"] >= row["cpu_ns"] > 0
+            and row["cpu_ns"] - row["run_ns"] == row["residual_ns"]
+            and row["processes"] == processes
+            and row["matched"] + row["renamed"] >= row["processes"]
+            and min(row[k] for k in ("wall_ns", "warm_kib", "end_kib", "hz", "run_ns", "slices")) > 0
+            and 0 < row["p50_us"] <= row["p99_us"] and math.isfinite(row["p99_us"]), key)
+    # User and system each lose less than one tick per process to
+    # rounding. Allow work in the non-atomic margins on either side.
+    ticks = row["user_ticks"] + row["system_ticks"]
+    tolerance = 2 * row["processes"]
+    require((ticks - tolerance) * 10**9 <= row["outer_ns"] * row["hz"]
+            and row["cpu_ns"] * row["hz"] <= (ticks + tolerance) * 10**9, key)
+
+
 def validate(rows, profile):
     artifacts = rows[0]
     keys = {"load", "nginx", "blood"} | ({"libprofiler", "pprof"} if profile else {"rattle"})
     require(keys == artifacts.keys() and all(re.fullmatch("[0-9a-f]{64}", v) for v in artifacts.values()),
             "artifact manifest")
-    windows = {"cpu_ns", "outer_ns", "user_ticks", "system_ticks", "hz", "processes",
-               "run_ns", "wait_ns", "slices", "matched", "added", "lost", "renamed",
-               "residual_ns", "warm_kib", "end_kib", "wall_ns"}
     common = {"trial", "case", "engine", "requests", "dials"}
     for row, key in zip(rows[1:], plan(profile), strict=True):
         _, case, engine = key
         require((row["trial"], row["case"], row["engine"]) == key, key)
-        require(type(row["trial"]) is int and type(row["requests"]) is int
-                and row["requests"] == CASES[case][-1] and type(row["dials"]) is int
-                and 0 <= row["dials"] <= row["requests"], key)
+        validate_batch(row, key, case)
         if profile:
             require(row.keys() == common | {"workers", "frequency", "samples", "groups"}, key)
             groups = row["groups"]
@@ -44,20 +65,7 @@ def validate(rows, profile):
                     and all(type(v) is int and v >= 0 for v in groups.values())
                     and type(row["samples"]) is int and sum(groups.values()) == row["samples"] > 0, key)
             continue
-        require(row.keys() == common | windows | {"p50_us", "p99_us"}, key)
-        require(all(type(row[k]) is int and (k == "residual_ns" or row[k] >= 0) for k in windows)
-                and row["outer_ns"] >= row["cpu_ns"] > 0
-                and row["cpu_ns"] - row["run_ns"] == row["residual_ns"]
-                and row["processes"] == (5 if engine == NGINX else 1)
-                and row["matched"] + row["renamed"] >= row["processes"]
-                and min(row[k] for k in ("wall_ns", "warm_kib", "end_kib", "hz", "run_ns", "slices")) > 0
-                and 0 < row["p50_us"] <= row["p99_us"] and math.isfinite(row["p99_us"]), key)
-        # User and system each lose less than one tick per process to
-        # rounding. Allow work in the non-atomic margins on either side.
-        ticks = row["user_ticks"] + row["system_ticks"]
-        tolerance = 2 * row["processes"]
-        require((ticks - tolerance) * 10**9 <= row["outer_ns"] * row["hz"]
-                and row["cpu_ns"] * row["hz"] <= (ticks + tolerance) * 10**9, key)
+        validate_timing(row, key, common, 5 if engine == NGINX else 1)
 
 
 def read(folder, filename):

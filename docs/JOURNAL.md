@@ -5925,3 +5925,19 @@ Separate timing runs also showed high runnable delay. Next isolate
 the store copy from the socket write. The native Rattle control is
 older and has no stack profile here. No server or release gate changed
 (#297).
+
+## 506 · Five wins turned into five losses
+
+We [moved a 64 KiB copy](../bench/blood/profile/copy/) outside a mutex
+and measured the same bytes with one sender. Keeping the copy inside
+the lock used less CPU in every pair. We reversed the launch order
+with the same binaries. Keeping it inside now cost more in every pair.
+The four-sender result changed direction too. The measurements do
+not justify changing the mutable store.
+
+Prepared immutable responses ended 504–512 KiB lower in process PSS
+than direct copies in all ten large-reply pairs. This includes memory
+the allocator kept. A prepared response skips handler dispatch and
+still uses the normal encoder and write deadline. The timing client
+caught a change to just the final byte. CPU and latency remain open
+in #297.
