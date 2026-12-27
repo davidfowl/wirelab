@@ -52,7 +52,24 @@ python3 -B -m scripts.ci.admission lean
 python3 -B -m scripts.ci.admission tlc
 ```
 
-## Try all three servers
+## Run the C17 server
+
+On Linux, build the [C library and example](../src/c) with a C17 compiler,
+libc with pthreads, and `ar`. From the repository root, run
+
+```sh
+src/c/build.sh bin/fixture
+src/c/bin/example 8080
+```
+
+In another terminal, use the [GET and echo commands](../README.md#build-an-application).
+The [example](../src/c/example.c) gives the [handler](../src/c/echo.c)
+to the shared epoll listener. Only the test fixture adds `/health`.
+C17 has no client. The multi-language demo below covers C#, Blood and Rattle.
+
+<a id="try-all-three-servers"></a>
+
+## Run the three-server demo
 
 The complete research harness assumes a provisioned Linux workspace.
 The [toolchain notes](#toolchains) list the versions. The SDKs, external
@@ -88,6 +105,16 @@ show how applications supply their own handlers. See [release criteria](READINES
 ## Run a protocol fixture
 
 Choose a build below and run it from the repository root. In a second terminal, use the matching port to send a request. Stop the server with Ctrl+C.
+
+### C17 · port 18096
+
+```sh
+src/c/build.sh bin/fixture
+src/c/bin/fixture --direct 18096
+```
+
+Use the [portable C17 suite](../conformance/README.md#run-the-c17-server)
+for the other profiles. Each selects its own adapter mode.
 
 ### C# · port 18094
 
@@ -205,6 +232,10 @@ instances before running the harness.
 
 ## Code and trust boundary
 
+- [C17](../src/c) uses a checked cursor and generated tables.
+  [CBMC and Eva](../src/c/README.md#what-the-proof-establishes) check
+  buffer bounds. The [socket checks](../src/c/listener_checks.py)
+  separately exercise deadlines, admission and connection reuse.
 - [Kestrel](../comparison/kestrel/Program.cs) uses ASP.NET Core Http1 plus a 1.1 version check.
   The SocketsHttpHandler client requests exactly 1.1. [Blood](../comparison/blood-http/main.blood)
   uses the locked Blood http package over cleartext loopback. The package includes
@@ -214,7 +245,7 @@ instances before running the harness.
   operate on bytes. Eight workers accept connections. The streaming route
   forwards bounded blocks. Other routes buffer bodies. Some errors close without an HTTP error response.
 - [Lean authority](../lean/Authority.lean) proves occurrence counting, routing precedence
-  and properties of a separate origin key. [All three target parsers](../spec/TARGETS.md)
+  and properties of a separate origin key. [The target parsers](../spec/TARGETS.md)
   validate a subset of URI syntax. [Lean checks the C# selector](../lean/AuthorityIL.lean)
   against the routing model for ordinary origin and absolute requests. The
   [IPvFuture proof](../lean/LiteralIL.lean) checks the compiled lookup used
@@ -224,7 +255,7 @@ instances before running the harness.
   [Test provenance](../evidence/TESTS.md) distinguishes stack policy from RFC rules.
 - [Lean policy](../lean/Policy.lean) defines 48 combinations of role, transfer
   coding and length classification. [Generation](../tools/generate.py) writes tables
-  for all three languages. The C# executable enumerates the table and the
+  for all four languages. The C# executable enumerates the table and the
   suite compares every result with Lean. Kestrel and Blood perform their own
   parsing first. A post-parse consistency check cannot recover discarded
   fields. Raw field classification, compiler output and runtime behavior
@@ -286,14 +317,18 @@ Run `python evidence/length-demo.py` after sourcing `env.sh` to reproduce the
 
 ## Streaming
 
+For C17, see the [producer and pull handler](../src/c/README.md#streaming),
+[alternating upload and response callbacks](../src/c/README.md#replying-during-an-upload)
+and [handoff checks](../src/c/README.md#upgrade-and-connect).
+
 [The streaming contract](../spec/STREAMING.md) covers delivery, failure and reuse.
 POST /stream returns a chunked response while the request is still arriving.
-All three main listeners handle both streamed and buffered routes on a single connection.
+The C#, Blood and Rattle demo listeners handle both streamed and buffered routes on a single connection.
 Run `python -m tests.streaming.stream_checks` after building with all manual listeners stopped.
 
 ## Other tests
 
-All three direct clients and servers support a private fixture/1 upgrade on
+The C#, Blood and Rattle client and server fixtures support a private fixture/1 upgrade on
 `/handoff` and CONNECT to the listener's own localhost authority.
 [Handoff rules and proof boundaries](../spec/HANDOFF.md) describe the policy.
 Run `python -m tests.streaming.handoff_checks` with the listeners stopped. After the switch the fixtures echo opaque bytes

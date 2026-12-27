@@ -48,7 +48,7 @@ Our original specification left out a rule from [RFC 9112 §9.2](https://www.rfc
 
 ## Explore the protocol fixtures
 
-The [demo](docs/guide.md#try-all-three-servers) uses fixed routes so the same requests work across languages. To write your own routes, start with the [handlers](examples) above.
+The [demo](docs/guide.md#run-the-three-server-demo) uses fixed routes so the same requests work across languages. To write your own routes, start with the [handlers](examples) above.
 
 | Implementation | Server | Client | Message parsing |
 | --- | --- | --- | --- |
@@ -57,7 +57,7 @@ The [demo](docs/guide.md#try-all-three-servers) uses fixed routes so the same re
 | [Rattle](src/rattle) | [main.rs](src/rattle/src/main.rs) | [client.rs](src/rattle/src/client.rs) | [message.rs](src/rattle/src/message.rs) |
 | [C17 · Linux](src/c) | [test_listener.c](src/c/test_listener.c) | Server only | [framing.c](src/c/framing.c) · [body.c](src/c/body.c) |
 
-[Follow a request through the code](src) · [Run the three-server demo](docs/guide.md#try-all-three-servers) · [Run the C server](src/c/README.md#run-the-linux-listener) · [Browse comparison projects](comparison)
+[Follow a request through the code](src) · [Run the three-server demo](docs/guide.md#run-the-three-server-demo) · [Run the C server](src/c/README.md#run-the-linux-listener) · [Browse comparison projects](comparison)
 
 [Build a single fixture](docs/guide.md#run-a-protocol-fixture) · [Fetch the reference servers](comparison/README.md#production-server-sources)
 
