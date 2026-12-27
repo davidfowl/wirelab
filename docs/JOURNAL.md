@@ -7907,7 +7907,32 @@ candidate occupied the middle two runs. Keep the original policy.
 The counts explain where transfers occur, without isolating how much
 CPU they cost (#295).
 
-## 628 · A remembered timeout that was wrong after a hint
+## 628 · Can a late reader explain the wrong writer report?
+
+The [mixed shutdown experiment](../tests/server/shutdown/mixed_clock/pressure/)
+now puts either endpoint or both on the CPU shared with a Blood build
+and a native Rattle theorem action. All twelve loaded stops passed
+with the original 1,000 ms grace. The longest client runnable wait
+during read 2 was 260.35 ms. In that stop the server had already
+returned from printing by 442.83 ms. The client observed EOF at
+491.84 ms and consumed the expected report at 492.49 ms. Waiting to
+read a line cannot change its position in a FIFO.
+
+The .NET diagnostic had stopped compiling. Its source edit selected
+the final deadline check of a different overload. We now follow the
+sampled transport call. Reviewer `allocation_review` rebuilt both
+adapters at d279f9fd and reproduced the forced controls in reverse.
+Both deliver all of body 2 and report interruption of 3 first. One
+passes the final check on 2 and one fails it. Lean distinguishes
+orders forced by disjoint print intervals from overlapping intervals
+that admit either order.
+
+These builds did not reproduce the unforced mismatch. Leave #235 and
+#10 open. A future failure needs the remaining lines and the write
+decision on the same stop. None of these observations identifies the
+cause of the separate held-handler overrun in §626.
+
+## 629 · A remembered timeout that was wrong after a hint
 
 [Rattle now sends stored content without a copy](../bench/scale/README.md#rattle-without-a-copy-of-stored-content).
 1 MiB replies are 48% faster for 37% less CPU, and 64 KiB replies 13%
