@@ -1,0 +1,44 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1315,6 +1315,7 @@
+                         // The rest is slow. Everything this request holds goes
+                         // with it, and the exchange ends once, elsewhere.
+                         exchange.observer = None;
++                        request_body::prepare_handoff(&mut body, bytes);
+                         leave(slot, index, whole, room::Stage::Body(body, cursor.pause(source.partial())), permits, reservation);
+                         return None;
+                     }
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -28,6 +28,17 @@
+     body.extend_from_slice(bytes);
+ }
+
++// #257. A different worker can drop the parked prefix. Move a large
++// grant out of the thread heap at this handoff, after enough bytes
++// to pay for the first mapped class within the 16x request bound.
++pub(super) fn prepare_handoff(body: &mut Vec<u8>, charge: usize) {
++    let n = body.len();
++    if charge > 258048 && n >= 2 * DIRECT_BYTES && body.capacity() <= 32768 {
++        let target = charge.min(262144);
++        body.reserve_exact(target - n);
++    }
++}
++
+ /// Where a body comes from. A phase waits for a slow peer. An intake (room.rs)
+ /// can give the worker back instead.
+ pub(super) trait Source: BufRead {
+@@ -152,7 +163,12 @@
+         // Ask for twice what came last. A slow peer costs no large clearing.
+         let mut window = DIRECT_BYTES;
+         while !self.is_complete() {
+-            let fits = window.min(self.left) <= body.capacity() - body.len();
++            // A parked prefix may have room beyond the local stage.
++            // Keep the same direct read boundary even on resumption.
++            let room = if charge > 258048 && body.len() <= 32768 {
++                body.capacity().min(32768)
++            } else { body.capacity() };
++            let fits = window.min(self.left) <= room - body.len();
+             let taken = if fits && self.left >= DIRECT_BYTES && body.len() >= DIRECT_BYTES {
+                 self.step_direct(source, window, body)
+             } else {
