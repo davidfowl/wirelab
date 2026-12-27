@@ -53,7 +53,7 @@ CHANGES = {
         "take Authorization in a trailer": (BL + "request.blood", '|| same(name, "authorization") ', "", SHARED, TRAILER),
     },
     "rattle": {
-        "never look": (RS + "connection.rs", "{ shutdown::unread(self) }", "{ Ok(false) }", REUSE, UNASKED),
+        "never look": (RS + "connection.rs", "{ shutdown::unread(self, 0) }", "{ Ok(false) }", REUSE, UNASKED),
         "skip empty codings": (RS + "message.rs", "if value.split(|&c| c == b',').any(", "if response_to.is_none() && value.split(|&c| c == b',').any(", FRAMING, "a comma after chunked"),
         "take two Transfer-Encoding lines": (RS + "message.rs", "if coded { return None; }", "if response_to.is_none() && coded { return None; }", FRAMING, "HEAD, gzip and chunked on two lines"),
         "take two Content-Length lines": (RS + "message.rs", "if canonical.is_some() || value.is_empty()", "if value.is_empty()", FRAMING, "one length on two lines"),
