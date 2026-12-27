@@ -61,6 +61,16 @@ class ReuseClock(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing admission"):
             replay.observed(row, [], True)
 
+    def test_pause_duration_alone_is_insufficient(self):
+        for row in self.paused:
+            with self.subTest(arm=row["arm"], wake=row["at_wake"]):
+                shifted = dict(row, pause=[1, 300000001])
+                with self.assertRaisesRegex(ValueError, "outside observed traffic"):
+                    replay.observed(shifted, [], True)
+                swapped = dict(row, at_wake=not row["at_wake"])
+                with self.assertRaisesRegex(ValueError, "pause placement|outside observed traffic"):
+                    replay.observed(swapped, [], True)
+
     def test_controls_cannot_count_as_ordinary(self):
         with self.assertRaisesRegex(ValueError, "unexpected pause"):
             replay.observed(self.paused[0], [])

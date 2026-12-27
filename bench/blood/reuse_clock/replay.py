@@ -32,11 +32,28 @@ def identity(row, arm):
     require(row["arm"] == arm and row["sha256"] == PINS[arm], "changed build or order")
 
 
+def check_pause(row, begin, end):
+    require(end - begin >= control.HOLD*MS and row["case"] == "crowded", "missing pause")
+    wake = row["at_wake"] if "at_wake" in row else row["test"] == "wake"
+    span = ("sleep", "wake") if wake else ("queued", "reply")
+    first_wake, covered = None, False
+    for _, events in row["clients"]:
+        for event, stamp, *_ in events:
+            require(not begin < stamp < end, "event inside client pause")
+            if event == "wake" and (first_wake is None or stamp < first_wake):
+                first_wake = stamp
+        for a, b in zip(events, events[1:]):
+            if (a[0], b[0]) == span and a[1] <= begin and end <= b[1]:
+                covered = True
+    require(covered and first_wake is not None, "pause outside observed traffic")
+    require(first_wake >= end if wake else first_wake <= begin, "wrong pause placement")
+
+
 def observed(row, decisions, paused=False):
     case = row["case"]
     if paused:
         begin, end = row["pause"]
-        require(end - begin >= control.HOLD*MS and case == "crowded", "missing pause")
+        check_pause(row, begin, end)
     else:
         require("pause" not in row, "unexpected pause")
     if case == "cost":
@@ -76,6 +93,9 @@ def observed(row, decisions, paused=False):
                 wakes.append(events[i+1][1] - stamp - args[0])
         counts[outcome] += 1
         if outcome in ("lost", "noticed"):
+            if paused and row["arm"] == "watch":
+                require(port in retired, "missing retirement")
+                ordered([begin, *retired[port], end])
             require(clock["notification"] is not None, "missing notification")
             stamp, kind, closing = clock["notification"]
             require(kind == "eof" and not closing, "no peer EOF witness")
@@ -83,8 +103,14 @@ def observed(row, decisions, paused=False):
                 require(events[-2][0] == "queued" and clock["writes"][-1][-1] == 8,
                         "missing CLOSE_WAIT sample")
                 ordered([events[-2][1], stamp, events[-1][1]])
+                if paused:
+                    require(events[-5][0] == "sleep" and events[-5][1] <= begin
+                            and end <= events[-4][1], "lost outside wake pause")
             else:
                 ordered([events[-3][1], stamp, events[-2][1], events[-1][1]])
+                if paused:
+                    require(events[-5][0] == "queued" and events[-5][1] <= begin
+                            and end <= events[-4][1], "notice outside reply pause")
     for key in ("lost", "lost_new", "noticed", "announced"):
         require(counts[key] == row[key], f"changed {key} count")
     require(counts["done"] == sum(row["done"]) == row["admission"]["count"] + row["reply"]["count"],
