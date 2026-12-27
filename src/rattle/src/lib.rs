@@ -301,14 +301,14 @@ impl Reply {
         else { [&self.envelope.head, &[], &[]] }
     }
 
-    fn unsent(&self) -> usize { self.parts().iter().map(|part| part.len()).sum::<usize>() - self.sent }
+    fn size(&self) -> usize { self.parts().iter().map(|part| part.len()).sum() }
 }
 
 impl Output<'_> {
     // Returns false if the client is slow and the connection should wait
     // without this worker. A client that keeps reading keeps it.
     fn deliver(&mut self, reply: &mut Reply, slot: &room::Slot<'_>, resumed: bool) -> io::Result<bool> {
-        let total = reply.unsent() + reply.sent;
+        let total = reply.size();
         let mut patience = if resumed { 0 } else { phase::PROMPT_NANOS };
         while reply.sent < total {
             let left = self.budget.wait()?;
@@ -338,7 +338,7 @@ impl Output<'_> {
             reply.sent += count;
             patience = patience.saturating_sub(left.saturating_sub(now).as_nanos() as u64);
             if reply.sent < total && count < phase::BODY_RATE_BYTES as usize && (patience == 0 || slot.alone()) {
-                if slot.holds(total - reply.sent) {
+                if slot.holds(total) {
                     slot.part(&self.budget);
                     return Ok(false);
                 }
@@ -354,7 +354,7 @@ impl Output<'_> {
 fn leave(slot: &room::Slot<'_>, index: usize, head: Vec<u8>, stage: room::Stage,
          permits: endpoints::Permits<'_>, reservation: Reservation<'_>) {
     slot.parted(index);
-    let unsent = if let room::Stage::Reply(reply) = &stage { reply.unsent() } else { 0 };
+    let unsent = if let room::Stage::Reply(reply) = &stage { reply.size() } else { 0 };
     slot.keep_upload(room::Upload { head, stage, unsent });
     endpoints::keep(permits);
     reservation.keep();

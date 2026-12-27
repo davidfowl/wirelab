@@ -86,6 +86,93 @@ priv struct Upload {
     // of that wait.
     paid: u64 = 0,
     patience: u64 = UPLOAD_GLANCE_NS,
+    // Set once the body is done with and the reply is on its way.
+    unsent: Option<Unsent> = .None,
+}
+
+// A finished reply that the client has yet to take (#291). A prepared reply
+// has no body here, because the application still has it.
+priv struct Unsent {
+    first: std.bytes.Bytes,
+    body: std.bytes.Bytes = std.bytes.Bytes.new(),
+    tail: std.bytes.Bytes = std.bytes.Bytes.new(),
+    sent: u64,
+    close: bool,
+    // A refusal. Its exchange was reported and nothing follows it.
+    last: bool = false,
+    // What it counts for in Room.unsent.
+    size: u64,
+    // Others needed the memory.
+    dropped: bool = false,
+}
+
+// Send what the client takes. Returns false if the rest should wait without
+// this worker. A client that keeps reading keeps it.
+priv fn deliver(peer: std.os.Fd, first: [u8], body: [u8], tail: [u8], mut sent: u64, until: u64, listener: Acceptor, place: u64, size: u64, most: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let total = first.len + body.len + tail.len
+    let patience = if sent == 0 { UPLOAD_GLANCE_NS } else { 0 }
+    let taken: u64 = 0
+    let looked = false
+    while sent < total {
+        require_time(until)?
+        let result = if sent < first.len { try std.sys.Net.send_vectored2(peer, first[sent..first.len], body) }
+            else if sent < first.len + body.len { try std.sys.Net.send_vectored2(peer, body[sent-first.len..body.len], tail) }
+            else { try std.sys.Net.send_vectored2(peer, tail[sent-first.len-body.len..tail.len], b"") }
+        match result {
+            .Ok(n) => {
+                if n == 0 { fail std.sys.io_of(std.os.EIO, "") }
+                sent += n
+                taken += n
+                looked = false
+            },
+            .Err(error) => {
+                if !(error.kind is .WouldBlock) { fail error }
+                // Forget earlier reports, then try once more. A report after
+                // that is about room this worker has not seen.
+                if !looked {
+                    forget_space(listener.room, place)
+                    looked = true
+                    continue
+                }
+                if taken >= BODY_RATE_BYTES {
+                    taken = 0
+                    patience = UPLOAD_WAIT_NS
+                }
+                if linger_for(peer, true, until, mut patience, listener)? { continue }
+                require_time(until)?
+                if may_wait(listener, size, most) { return false }
+                wait_ready(peer, true, until)?
+            },
+        }
+    }
+    true
+}
+
+// The head is read again, and requests sent behind it come after the reply.
+priv fn keep_request(mut visit: Visit, mut head: std.bytes.Bytes, taken: u64, rx: std.bytes.Bytes) {
+    head.truncate(taken)
+    visit.head = std.mem.replace<std.bytes.Bytes>(mut head, std.bytes.Bytes.new())
+    visit.head.push_bytes(rx.view_of())
+}
+
+priv fn take_waiting(mut visit: Visit) -> (Option<Upload>, Option<Unsent>) {
+    let waited = std.mem.replace<Option<Upload>>(mut visit.upload, .None)
+    let .Some(before) = move waited else { return (Option<Upload>.None, Option<Unsent>.None) }
+    let unsent = std.mem.replace<Option<Unsent>>(mut before.unsent, .None)
+    if unsent is .Some(_) { return (Option<Upload>.None, move unsent) }
+    (Option<Upload>.Some(move before), Option<Unsent>.None)
+}
+
+// The names that a pattern binds are copies. Change what was moved out.
+priv fn wait_to_send(mut visit: Visit, until: u64, move reply: Unsent, sent: u64) {
+    let rest = move reply
+    rest.sent = sent
+    visit.until = until
+    visit.since = NEVER
+    visit.parked = true
+    visit.upload = .Some(Upload {
+        cursor: InputCursor { chunked: false, left: 0, remaining: 0 }, data: std.bytes.Bytes.new(), until, unsent: .Some(move rest),
+    })
 }
 
 // Handing an upload over costs more than a short wait, so a fast one keeps
@@ -127,12 +214,16 @@ priv fn linger(peer: std.os.Fd, mut upload: Upload, listener: Acceptor) -> bool 
         upload.paid = received
         upload.patience = UPLOAD_WAIT_NS
     }
-    if upload.patience == 0 { return false }
+    linger_for(peer, false, upload.until, mut upload.patience, listener)?
+}
+
+priv fn linger_for(peer: std.os.Fd, write: bool, until: u64, mut patience: u64, listener: Acceptor) -> bool needs { std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    if patience == 0 { return false }
     let began = std.sys.Clock.now()
-    let span = if listener.room.free.load(.SeqCst) > 0 || upload.patience < UPLOAD_GLANCE_NS { upload.patience } else { UPLOAD_GLANCE_NS }
-    let more = poll_before(peer, false, if began + span < upload.until { began + span } else { upload.until })?
+    let span = if listener.room.free.load(.SeqCst) > 0 || patience < UPLOAD_GLANCE_NS { patience } else { UPLOAD_GLANCE_NS }
+    let more = poll_before(peer, write, if began + span < until { began + span } else { until })?
     let took = std.sys.Clock.now() - began
-    upload.patience = if more && took < upload.patience { upload.patience - took } else { 0 }
+    patience = if more && took < patience { patience - took } else { 0 }
     more
 }
 

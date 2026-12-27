@@ -227,9 +227,7 @@ priv fn without_watch(listener: Acceptor) -> Step needs { std.sys.Net } {
 priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, move guest: Guest) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
     // Our delay is not the client's.
     if guest.called != 0 {
-        let late = std.sys.Clock.now() - guest.called
-        guest.until += late
-        if guest.upload is .Some(upload) { upload.until += late }
+        guest.until += std.sys.Clock.now() - guest.called
         guest.called = 0
     }
     let visit = Visit { used: guest.used, began: guest.began, since: guest.since, until: guest.until,

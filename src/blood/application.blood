@@ -526,8 +526,24 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     let first = visit.used
     for i in first..options.max_requests {
         // An upload that was admitted before a stop keeps its grace period.
-        let waited = std.mem.replace<Option<Upload>>(mut visit.upload, .None)
-        let again = waited is .Some(_)
+        // The connection has the deadline, which moves when a worker is late.
+        let (waited, unsent) = take_waiting(mut visit)
+        let again = waited is .Some(_) || unsent is .Some(_)
+        if unsent is .Some(rest) && listener is .Some(full) {
+            let size = rest.size
+            take_back(full, size)
+            if rest.last {
+                begin_phase(mut exchange, .ResponseTimeout, visit.until)
+                if rest.dropped { fail std.sys.io_of(std.os.EIO, "") }
+                let sent = rest.sent
+                if !deliver(peer, rest.first.view_of(), b"", b"", mut sent, exchange.until, full, index, rest.size, options.max_buffered_body_bytes)? {
+                    if move unsent is .Some(more) { wait_to_send(mut visit, exchange.until, move more, sent) }
+                    return
+                }
+                finish_write(exchange.until, flush)?
+                return
+            }
+        }
         if !again && control is .Some(stop) && stop.is_stopping() { return }
         let req = Incoming {
             capture: .Message,
@@ -568,6 +584,8 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             }
         }
         exchange.active = status != 1
+        // Where this request's head ends in the bytes kept above.
+        let taken = if head.len() > rx.len() { head.len() - rx.len() } else { 0 }
         // The last stop observation before reservation and 100 Continue
         // admits this exchange, including a later body and handler.
         let parted = false
@@ -601,6 +619,25 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         let data = std.bytes.Bytes.new()
         let continued = req.expect && (req.chunked || req.length > 0)
         let hint_until: Option<u64> = .None
+        if unsent is .Some(rest) && listener is .Some(full) {
+            // Only the reply is left. The parser found the same request again.
+            begin_phase(mut exchange, .ResponseTimeout, visit.until)
+            if rest.dropped { fail std.sys.io_of(std.os.EIO, "") }
+            let sent = rest.sent
+            let stored = prepared_reply(chosen)
+            let content = if stored is .Some(reply) { reply.body.view_of() } else { rest.body.view_of() }
+            if !deliver(peer, rest.first.view_of(), content, rest.tail.view_of(), mut sent, exchange.until, full, index, rest.size, options.max_buffered_body_bytes)? {
+                if move unsent is .Some(more) { wait_to_send(mut visit, exchange.until, move more, sent) }
+                keep_request(mut visit, mut head, taken, rx)
+                exchange.active = false
+                parted = true
+                return
+            }
+            finish_write(exchange.until, flush)?
+            settle(app, mut exchange, .Completed)
+            if rest.close { return }
+            continue
+        }
         if status == 0 {
             if continued && !again {
                 tx.clear()
@@ -611,14 +648,14 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             }
             let upload = waited ?? Upload {
                 cursor: InputCursor { chunked: req.chunked, left: req.length, remaining: req.max_body },
-                data: std.bytes.Bytes.new(), until: deadline(options.body_timeout_ms),
+                data: std.bytes.Bytes.new(), until: if again { visit.until } else { deadline(options.body_timeout_ms) },
             }
+            if again { upload.until = visit.until }
             begin_phase(mut exchange, .BodyTimeout, upload.until)
             // RFC 9112 §9.3 requires reading the whole request or closing. Even an
             // application that ignores the body must never inherit a partial read
             // as the next request (CVE-2022-22720, evidence/DRAIN.md).
             if !pull && listener is .Some(full) {
-                let taken = head.len() - rx.len()
                 let result = try collect_body(peer, mut rx, mut req, mut upload, full, index)
                 exchange.until = upload.until
                 match (result?) {
@@ -722,9 +759,22 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                     begin_phase(mut exchange, .BodyTimeout, body_until)
                 } else { begin_phase(mut exchange, .ResponseTimeout, write_until) }
                 let until = exchange.until
+                // Text that does not fit into the head buffer.
+                if encoded is .SeparateBody && res.text.len != 0 { res.body.push_str(res.text) }
+                let left = false
                 match encoded {
                     .Invalid => { status = 500 },
-                    .Buffered => transmit(peer, tx, until)?,
+                    .Buffered => {
+                        if listener is .Some(full) {
+                            let sent: u64 = 0
+                            if !deliver(peer, tx.view_of(), b"", b"", mut sent, until, full, index, tx.len(), options.max_buffered_body_bytes)? {
+                                let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
+                                let size = first.len()
+                                wait_to_send(mut visit, until, Unsent { first: move first, sent, close: req.close, size }, sent)
+                                left = true
+                            }
+                        } else { transmit(peer, tx, until)? }
+                    },
                     .Streaming => {
                         let .Some(stream) = res.stream else { return }
                         if res.duplex_mode {
@@ -733,13 +783,31 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                         } else if !produce_response(peer, app, req.request, stream, tx, tail, mut exchange)? { return }
                     },
                     .SeparateBody => {
-                        // Materialize text only when it cannot fit into the
-                        // reusable head buffer. Keep the paired write deadline.
-                        if res.text.len != 0 { res.body.push_str(res.text) }
-                        if prepared is .Some(reply) { transmit_pair(peer, tx.view_of(), reply.body, until)? }
-                        else { transmit_pair(peer, tx.view_of(), res.body, until)? }
-                        transmit(peer, tail, until)?
+                        if listener is .Some(full) {
+                            let sent: u64 = 0
+                            // Only what the listener itself must keep.
+                            let size = tx.len() + tail.len() + if prepared is .Some(_) { 0 } else { res.body.len() }
+                            let content = if prepared is .Some(reply) { reply.body.view_of() } else { res.body.view_of() }
+                            if !deliver(peer, tx.view_of(), content, tail.view_of(), mut sent, until, full, index, size, options.max_buffered_body_bytes)? {
+                                let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
+                                let body = std.mem.replace<std.bytes.Bytes>(mut res.body, std.bytes.Bytes.new())
+                                wait_to_send(mut visit, until, Unsent { first: move first, body: move body, tail: move tail, sent, close: req.close, size }, sent)
+                                left = true
+                            }
+                        }
+                        else {
+                            if prepared is .Some(reply) { transmit_pair(peer, tx.view_of(), reply.body, until)? }
+                            else { transmit_pair(peer, tx.view_of(), res.body, until)? }
+                            transmit(peer, tail, until)?
+                        }
                     },
+                }
+                if left {
+                    // Wait without a worker. The next one reads the head again.
+                    keep_request(mut visit, mut head, taken, rx)
+                    exchange.active = false
+                    parted = true
+                    return
                 }
                 if status == 0 {
                     finish_write(until, flush)?
@@ -757,7 +825,15 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 if !req.head_only { tx.push_str("HTTP/1.1 required\n") }
             } else { tx.push_str("Content-Length: 0\r\n\r\n") }
             let until = hint_until ?? deadline(options.write_timeout_ms)
-            transmit(peer, tx, until)?
+            if listener is .Some(full) {
+                let sent: u64 = 0
+                if !deliver(peer, tx.view_of(), b"", b"", mut sent, until, full, index, tx.len(), options.max_buffered_body_bytes)? {
+                    let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
+                    let size = first.len()
+                    wait_to_send(mut visit, until, Unsent { first: move first, sent, close: true, last: true, size }, sent)
+                    return
+                }
+            } else { transmit(peer, tx, until)? }
             finish_write(until, flush)?
         }
         if status != 0 || req.close { return }

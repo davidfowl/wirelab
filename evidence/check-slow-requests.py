@@ -47,7 +47,7 @@ BODIES = {
 }
 REPLIES = {
     "keep the worker": (
-        "if slot.holds(total - reply.sent) {", "if false {", replies.stall),
+        "if slot.holds(total) {", "if false {", replies.stall),
     "send a byte twice": (
         "slot.part(&self.budget);\n                    return Ok(false);",
         "reply.sent -= 1;\n                    slot.part(&self.budget);\n                    return Ok(false);", replies.sips),
@@ -68,11 +68,25 @@ BLOOD = {
     "forget the bytes so far": (
         "visit.head.push_bytes(rx.view_of())\n        // Only its deadline ends a request that has begun. It is never\n", "visit.head.push_bytes(rx.view_range(0, rx.len()-1))\n        // Only its deadline ends a request that has begun. It is never\n", slow.splits),
     "renew the deadline": (
-        "    visit.until = until\n", "    visit.until = if rx.len() != 0 { deadline(10000) } else { until }\n", slow.deadline),
+        "    visit.until = until\n    visit.parked = true\n    .Parked", "    visit.until = if rx.len() != 0 { deadline(10000) } else { until }\n    visit.parked = true\n    .Parked", slow.deadline),
     "wait for the end of the line before refusing": (
         "else if action != 1 { return false }", "else if action == 3 { return false }", slow.refusals),
     "let a line grow for ever": (
         "    if bytes.len - start > MAX_LINE_BYTES { return false }\n", "", slow.refusals),
+}
+BLOOD_REPLIES = {
+    "keep the worker": (
+        "                if may_wait(listener, size, most) { return false }\n", "", replies.stall),
+    "send a byte twice": (
+        "    rest.sent = sent\n", "    rest.sent = if sent > 0 { sent - 1 } else { 0 }\n", replies.sips),
+    "forget the request behind it": (
+        "    visit.head.push_bytes(rx.view_of())\n}", "}", replies.stall),
+    "wait for input instead of room": (
+        "if is_sending(guest) { space } else { news } }", "news }", replies.stall),
+    "make no room": (
+        "    while excess != 0 {", "    while false {", replies.crowd),
+    "never give the memory back": (
+        "            take_back(full, size)\n", "", replies.many),
 }
 BLOOD_BODIES = {
     "keep the worker": (
@@ -93,12 +107,14 @@ BLOOD_BODIES = {
 }
 # These run the test program that reports how each exchange ends.
 BLOOD_REPORTS = {
-    "report late": (
-        "if guest.head.len() != 0 { busy = true }", "", outcomes.prompt_report),
+    "charge our delay to an upload": (
+        "            if again { upload.until = visit.until }\n", "", outcomes.late_upload),
     "end an upload at a stop": (
         "if !guest.closing && table.ending && guest.upload is .None {", "if !guest.closing && table.ending {", outcomes.stopping_upload),
     "forget the uploads left after the grace period": (
         "    abandon(listener, options, app, control, budget)\n", "", lambda command: outcomes.stopping(command, True)),
+    "end a reply at a stop": (
+        "if !again && control is .Some(stop) && stop.is_stopping() { return }\n        let req", "if control is .Some(stop) && stop.is_stopping() { return }\n        let req", outcomes.stopping_reply),
 }
 RUSTC = ["rustc", "--edition=2024", "-A", "warnings", "-O"]
 
@@ -121,16 +137,22 @@ def rattle(work, change):
     return work / "hello"
 
 
+STORE = "comparison/boundary/blood"
+
+
 def blood(work, change, program="examples/blood"):
-    for part in ("src/blood", program):
+    for part in ("src/blood", STORE, program):
         shutil.copytree(ROOT / part, work / part, ignore=shutil.ignore_patterns(".blood"))
-    (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "%s"] }\n' % program)
+    (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "%s", "%s"] }\n' % (STORE, program))
     alter((work / "src/blood").glob("*.blood"), change)
     subprocess.run(["blood", "build", "-o", "hello"], cwd=work / program, check=True, stdout=subprocess.DEVNULL)
+    if program == "examples/blood":
+        subprocess.run(["blood", "build", "-o", work / program / "store"], cwd=work / STORE, check=True, stdout=subprocess.DEVNULL)
     return work / program / "hello"
 
 
-SUITES = {"blood": (blood, (slow, bodies), BLOOD | {f"body, {name}": change for name, change in BLOOD_BODIES.items()}), "rattle": (rattle, (slow, bodies, replies), HEADS | {f"body, {name}": change for name, change in BODIES.items()}
+SUITES = {"blood": (blood, (slow, bodies, replies), BLOOD | {f"body, {name}": change for name, change in BLOOD_BODIES.items()}
+              | {f"reply, {name}": change for name, change in BLOOD_REPLIES.items()}), "rattle": (rattle, (slow, bodies, replies), HEADS | {f"body, {name}": change for name, change in BODIES.items()}
                | {f"reply, {name}": change for name, change in REPLIES.items()})}
 
 
@@ -140,7 +162,7 @@ def complaint(name, change):
         command, port = slow.EXAMPLES[name]
         program = build(Path(folder), change)
         slow.EXAMPLES[name] = [str(program)], port
-        store, replies.COMMAND = replies.COMMAND, [str(program.with_name("store"))]
+        store, replies.STORES[name] = replies.STORES[name], ([str(program.with_name("store"))], replies.STORES[name][1])
         try:
             for tests in suites:
                 tests.check(name, only=change and change[2])
@@ -148,7 +170,7 @@ def complaint(name, change):
             return f"{type(error).__name__}: {error}"
         finally:
             slow.EXAMPLES[name] = command, port
-            replies.COMMAND = store
+            replies.STORES[name] = store
 
 
 for name in sys.argv[1:] or SUITES:
@@ -163,7 +185,7 @@ if "blood" in (sys.argv[1:] or SUITES):
     for title, change in ("as it is", None), *BLOOD_REPORTS.items():
         with tempfile.TemporaryDirectory() as folder:
             command = [str(blood(Path(folder), change, "tests/library/blood")), "--outcomes"]
-            for run in (change[2],) if change else [one for _, _, one in BLOOD_REPORTS.values()]:
+            for run in (change[2],) if change else [outcomes.prompt_report, *(one for _, _, one in BLOOD_REPORTS.values())]:
                 try:
                     run(command)
                 except (AssertionError, OSError, queue.Empty) as error:

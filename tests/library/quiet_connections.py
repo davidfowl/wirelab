@@ -18,7 +18,7 @@ WORKERS = SLOTS["rattle"]
 GET = request(b"GET", b"/")
 UPLOAD = request(b"POST", b"/echo", b"Content-Length: 5\r\n") + b"hello"
 HEAD_SECONDS = 10
-COMMANDS = {"blood": lambda port, *limit: [*EXAMPLES["blood"][0], port, *(["0", *limit] if limit else [])],
+COMMANDS = {"blood": lambda port, *limit: ["tests/library/blood/checks", "--occupied", port, *limit],
             "rattle": lambda port, *limit: ["src/rattle/bazel-bin/handler_checks", "--occupied", port, *limit]}
 # Threads besides the workers. Blood has its main thread and the watchdog.
 OTHERS = {EXAMPLES["blood"][1]: 2, EXAMPLES["rattle"][1]: 1}

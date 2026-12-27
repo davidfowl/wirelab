@@ -35,23 +35,23 @@ BLOOD = {
     "forget the requests already served": ("shutdown", "used: guest.used, began", "used: 0, began", quiet.quota),
     "keep the watch for a free worker": (
         "room", "since != offered && listener.room.free.load(.SeqCst) > 0 && offer_watch", "offer_watch", quiet.no_worker_needed),
-    "watch before the queue is empty": ("shutdown", "match (take_job(listener)) {", "match (Option<Guest>.None) {", quiet.last_worker),
+    "watch before the queue is empty": ("shutdown", "match (take_job(listener)) {", "match (Step.Again) {", quiet.last_worker),
     "keep the worker": (
-        "idle", "    if arrived(peer, mut rx)? is .Some(next) { return next }\n",
-        "    while std.sys.Clock.now() < until { if arrived(peer, mut rx)? is .Some(next) { return next } }\n", quiet.many),
+        "idle", "            .None => break,\n        }\n    }\n    if rx.len() != 0 {",
+        "            .None => { if !poll_before(peer, false, until)? { break } },\n        }\n    }\n    if rx.len() != 0 {", quiet.many),
     # A request can arrive after a worker's last look and before it returns
     # the connection. The pause makes that common. The test must still pass.
     "return a connection slowly": ("room", *PAUSE, quiet.next_request),
     "return a connection slowly and forget its request": (
-        "room", *PAUSE, "        table.news[place] = true\n        return .None", "        return .None", quiet.next_request),
+        "room", *PAUSE, "        if news { table.news[place] = true }\n", "", quiet.next_request),
 }
 
 
 def blood(work, change):
-    """Build the example against a changed library."""
-    for part in ("src/blood", "examples/blood"):
+    """Build the test program against a changed library."""
+    for part in ("src/blood", "tests/library/blood"):
         shutil.copytree(ROOT / part, work / part, ignore=shutil.ignore_patterns(".blood"))
-    (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "examples/blood"] }\n')
+    (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
     if change:
         file = work / f"src/blood/{change[0]}.blood"
         text, edits = file.read_text(), change[1:-1]
@@ -59,8 +59,8 @@ def blood(work, change):
             assert text.count(old) == 1, f"the original text moved: {old}"
             text = text.replace(old, new)
         file.write_text(text)
-    subprocess.run(["blood", "build", "-o", "hello"], cwd=work / "examples/blood", check=True, stdout=subprocess.DEVNULL)
-    return lambda port, *limit: [str(work / "examples/blood/hello"), port, *(["0", *limit] if limit else [])]
+    subprocess.run(["blood", "build", "-o", "hello"], cwd=work / "tests/library/blood", check=True, stdout=subprocess.DEVNULL)
+    return lambda port, *limit: [str(work / "tests/library/blood/hello"), "--occupied", port, *limit]
 
 
 def rattle(work, change):

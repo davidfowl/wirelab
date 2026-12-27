@@ -5886,3 +5886,24 @@ A late report from the head change had hidden from the tests. The worker
 that queued it then slept on the connections, and nobody else was free. It
 failed once in a full run and never alone. The new test does not wait for
 that luck: it measures how long after the close the report comes.
+
+## 504 · A slow reader needs no thread either
+
+A reply that the client does not take now waits with its connection in
+[Blood and Rattle](../spec/CONNECTIONS.md#what-if-the-client-reads-slowly)
+([#291](https://github.com/davidfowl/wirelab/issues/291)). Twenty stalled
+6 MiB replies on eight workers leave a new client served at once. A memory
+limit ends the oldest replies when there are too many.
+
+**A name bound by a pattern is a copy in Blood.** `if x is .Some(v)`
+followed by `v.sent = n` compiles and changes nothing in `x`. Replies
+repeated bytes, and an upload whose worker came late lost the time that it
+was owed. The first showed at once. No test had asked about the second. We
+now move the value out, change it and put it back, and there is a test
+where the only worker is busy past the deadline of a body that had arrived.
+
+**Two tests passed for the wrong reason.** One held Blood's workers with
+slow uploads, which stopped holding them. The other asked what a stop does
+to a waiting reply, on a host with four bytes of memory for such replies, so
+the reply never waited. An altered build that should have failed did not,
+and that gave it away.

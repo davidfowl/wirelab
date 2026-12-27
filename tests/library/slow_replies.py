@@ -1,4 +1,4 @@
-"""A client that reads slowly does not keep a Rattle worker (#291).
+"""A client that reads slowly does not keep a worker in Blood or Rattle (#291).
 
 The store has 8 workers. See spec/CONNECTIONS.md, "What if the client
 reads slowly?"."""
@@ -10,7 +10,7 @@ import time
 from tests.interop import server
 from tests.library.idle_slots import SLOTS
 
-COMMAND, PORT = ["src/rattle/bazel-bin/store"], 18107
+STORES = {"blood": (["comparison/boundary/blood/store"], 18108), "rattle": (["src/rattle/bazel-bin/store"], 18107)}
 WORKERS = SLOTS["rattle"]
 PARTED = .3
 # Larger than both socket buffers together, so the server cannot finish early.
@@ -71,7 +71,7 @@ def finish(peers):
 
 def stall(port):
     """More clients that do not read than there are workers."""
-    peers = stalled(port, 3 * WORKERS)
+    peers = stalled(port, 5 * WORKERS // 2)
     with connect(port) as fresh:
         started = time.monotonic()
         exchange(fresh, b"GET", b"/small", 200, SMALL)
@@ -117,7 +117,8 @@ def leave(port):
 
 def crowd(port):
     """Past the memory limit the oldest replies make room."""
-    peers = stalled(port, 100)
+    # The last one comes after the others were served in whatever order.
+    peers = stalled(port, 99) + stalled(port, 1)
     with connect(port) as fresh:
         fresh.settimeout(2)
         exchange(fresh, b"GET", b"/small", 200, SMALL)
@@ -146,19 +147,20 @@ def many(port):
     return f"{12 * WORKERS} replies in turn"
 
 
-def check(name="rattle", only=None):
-    assert name == "rattle"
+def check(name, only=None):
+    command, port = STORES[name]
     tests = [one for one in (stall, sips, leave, many, crowd) if only in (None, one)]
     if tests:
-        with server(COMMAND + [str(PORT)], PORT):
-            with connect(PORT) as peer:
+        with server(command + [str(port)], port):
+            with connect(port) as peer:
                 exchange(peer, b"PUT", b"/large", LARGE, 201, b"")
                 exchange(peer, b"PUT", b"/small", SMALL, 201, b"")
             for one in tests:
-                print(f"rattle {one.__name__}: {one(PORT)}", flush=True)
+                print(f"{name} {one.__name__}: {one(port)}", flush=True)
 
 
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("run without -O")
-    check()
+    for name in sys.argv[1:] or STORES:
+        check(name)
