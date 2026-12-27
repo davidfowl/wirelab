@@ -10,7 +10,7 @@ SPAN = 'System.ReadOnlySpan`1[System.Byte]'
 READ = f'Wire::System.Threading.Tasks.ValueTask`1[{MEMORY}] RequestLine(Boolean)'
 
 
-def callers(session):
+def callers(session, *, refill=False, line_slot=None):
     """Bind the literals to the first line, optional replacement and field loop."""
     rows = {r['start']: r for r in session.rows}
     outer = max(session.data['filters'], key=lambda r: r['TryLength'])
@@ -29,17 +29,22 @@ def callers(session):
 
     # The first line and its one replacement share a local. Only a nonempty
     # first line skips the replacement, and ParseRequestLine reads that local.
-    line = f'{MEMORY} line'
+    line = line_slot or f'{MEMORY} line'
+    if not line.startswith(MEMORY + ' '):
+        raise ValueError('unexpected line local')
     read = f'ldarg this\nldc\ncall {READ}\nawait {VALUE_TASK}`1[{MEMORY}]\n'
+    # The experimental caller prefetches explicitly after a blank line.
+    # Keep the default match exact for the shipping Session.
+    prefetch = (f'ldarg this\ncall Wire::{VALUE_TASK} Fill()\nawait {VALUE_TASK}\n' if refill else '')
     block = session.match(first - 2, f'''{read}stloc {line}
         ldloca {line}
         call {MEMORY}::Boolean get_IsEmpty()
         *
-        {read}stloc {line}
+        {prefetch}{read}stloc {line}
         ldloca {line}
         call {MEMORY}::{SPAN} get_Span()
         call {parse}''')
-    skip, join = block[7], block[13]['start']
+    skip, join = block[7], block[-3]['start']
     if skip['name'] != 'brfalse.s' or skip['targets'] != [join] or incoming[join] != [skip['start']]:
         raise ValueError('unexpected empty-line branch')
     raw_line = session.rows[field + 2]['slot']
@@ -112,10 +117,20 @@ def extract(inspect,dll,target):
         stloc
         leave.s''')
     if block[1]['targets']!=[block[5]['start']]: raise ValueError('wrong prefetch branch')
-    # Fill runs before the protected region and LineBytes inside it.
-    begin=block[5]['end']
+    values=dict(reset=admission(session),startArg=start,retryArg=retry,fieldArg=field,
+        guard=line.code(0,block[1]['end']),firstSlot=line.slot('System.Boolean first'),
+        skipFill=block[1]['targets'][0]-block[1]['end'], **translation(line,block))
+    print('Session literals',args,'prefetch outside EOF region, line await inside')
+    write(target,'HeadBytes',values)
+
+
+def translation(line, block, *, exception_slot=None):
+    # Only LineBytes and its await belong inside this catch.
+    begin=block[-5]['start']
     region=dict(TryOffset=begin,TryLength=block[-1]['end']-begin)
-    ex='System.IO.EndOfStreamException ex'
+    ex = exception_slot or 'System.IO.EndOfStreamException ex'
+    if not ex.startswith('System.IO.EndOfStreamException '):
+        raise ValueError('unexpected EOF exception local')
     ctor='System.IO.InvalidDataException::Void .ctor(System.String, System.Exception)'
     i=line.by_pc[block[-1]['end']]
     wrap=line.match(i,f'''
@@ -142,9 +157,5 @@ def extract(inspect,dll,target):
             or {k:only[k] for k in ('TryOffset','TryLength','FilterOffset')}!=dict(**region,FilterOffset=hi)
             or only['HandlerOffset']!=line.rows[line.by_pc[done]]['end']):
         raise ValueError('unexpected request line filter')
-    values=dict(reset=admission(session),startArg=start,retryArg=retry,fieldArg=field,
-        guard=line.code(0,block[1]['end']),firstSlot=line.slot('System.Boolean first'),
-        skipFill=block[1]['targets'][0]-block[1]['end'],eofSlot=line.slot(ex),
-        handler=line.code(lo,hi),reason=line.token(i+1,'Incomplete request head'),constructor=line.token(i+3,ctor))
-    print('Session literals',args,'prefetch outside EOF region, line await inside')
-    write(target,'HeadBytes',values)
+    return dict(eofSlot=line.slot(ex), handler=line.code(lo,hi),
+                reason=line.token(i+1,'Incomplete request head'),constructor=line.token(i+3,ctor))

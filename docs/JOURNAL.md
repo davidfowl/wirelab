@@ -6740,3 +6740,20 @@ Kestrel used less CPU in both paired summaries. Compiler activity,
 connection replacement and shared CPUs matter. All 2,160,000 measured
 replies passed. The [comparison](https://github.com/davidfowl/wirelab/issues/294)
 does not establish a steady-state or tail latency win.
+
+## 554 · What if the wait and the error handler live in different methods?
+
+The [split C# proof](../bench/deployment/heap/sustained/parked/proof/)
+follows the first wait through Session and the retry through
+ProcessRequest. Moving the handler changed the selector’s local slot
+and shortened two instructions. The writer still emitted 400, but
+the old decoder read the wrong offset. Counting back from the checked
+end of the handler works on both builds.
+
+Lean checked the measured JIT library and the managed input to Native
+AOT. The stock and split fixtures each passed 312 loopback cuts.
+The checks caught all five deliberate changes. Inverting one branch
+byte dropped the second pipelined reply. That example shows why
+checking only the error writer would miss a decision in the caller.
+The shipping listener is unchanged. [#296](https://github.com/davidfowl/wirelab/issues/296)
+still needs lifecycle checks and a better first-batch latency result.
