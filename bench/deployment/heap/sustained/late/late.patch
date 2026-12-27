@@ -1,0 +1,116 @@
+--- a/src/csharp/LateBuffer.cs
++++ b/src/csharp/LateBuffer.cs
+@@ -17,6 +17,15 @@
+     byte[] array = [];
+     int starter; // The thread inside the call that starts the read.
+     bool kept;
++
++    // The watcher owns the array exclusively until completion. Even a
++    // stale report must release it before the operation can wait again.
++    internal void Give(byte[] input) => array = input;
++
++    internal void ReturnUnused()
++    {
++        if (array.Length != 0) ArrayPool<byte>.Shared.Return(Take(), clearArray: true);
++    }
+
+     public ValueTask<int> ReadAsync(Stream stream, CancellationToken token)
+     {
+--- a/src/csharp/SocketWatch.cs
++++ b/src/csharp/SocketWatch.cs
+@@ -379,15 +379,34 @@
+     internal sealed class ReadSide(WatchedStream stream) : SocketWatch.Side(stream), IValueTaskSource<int>
+     {
+         Memory<byte> destination;
++        readonly LateBuffer window = new();
++
++        internal ValueTask<int> ReadIdle(byte[] input, CancellationToken token)
++        {
++            window.Give(input);
++            return Read(window.Memory, token);
++        }
++
++        internal byte[] TakeInput() => window.Take();
++
+         // The last read filled its window, so more can be there without a new report.
+         bool more;
+
+         protected override bool Try(out int count, out Exception? error)
+         {
+-            count = Stream.Socket.Receive(destination.Span, SocketFlags.None, out var status);
++            SocketError status;
++            try { count = Stream.Socket.Receive(destination.Span, SocketFlags.None, out status); }
++            catch (OutOfMemoryException ex)
++            {
++                // Renting a window can fail on the watcher thread.
++                count = 0;
++                error = ex;
++                return true;
++            }
+             error = null;
+             if (status == SocketError.WouldBlock)
+             {
++                window.ReturnUnused();
+                 more = false;
+                 return false;
+             }
+@@ -406,6 +425,7 @@
+                 destination = default;
+                 return error == null ? new(count) : ValueTask.FromException<int>(error);
+             }
++            window.ReturnUnused();
+             Begin(token);
+             return new(this, Result.Version);
+         }
+--- a/src/csharp/Wire.cs
++++ b/src/csharp/Wire.cs
+@@ -73,17 +73,38 @@
+         var readToken = waiting?.Wait(token) ?? token;
+         try
+         {
+-            // RFC 9112 §9.3, #296. No pipelined suffix remains and the last
+-            // response write has finished. An empty read signals readiness,
+-            // never EOF. Keep the leases if the next request is already here.
+-            if (waiting is not null && transport is NetworkStream or WatchedStream)
+-            {
+-                var ready = transport.ReadAsync(Memory<byte>.Empty, readToken);
+-                if (!ready.IsCompleted) ReleaseBuffers();
+-                await ready;
+-            }
+-            end = await (late is not null && input.Length == 0
+-                ? late.ReadAsync(transport, readToken) : transport.ReadAsync(ReadWindow, readToken));
++            // RFC 9112 §9.3, #296. Transfer the consumed input to the only
++            // reader. It alone can release it while this read is pending.
++            if (waiting is not null && transport is WatchedStream watched)
++            {
++                byte[] previous = input;
++                input = [];
++                try
++                {
++                    var read = watched.Reader.ReadIdle(previous, readToken);
++                    if (!read.IsCompleted) ReleaseBuffers();
++                    end = await read;
++                }
++                finally
++                {
++                    // Recover ownership before the retirement retry below.
++                    input = watched.Reader.TakeInput();
++                }
++            }
++            else
++            {
++                // RFC 9112 §9.3, #296. No pipelined suffix remains and the last
++                // response write has finished. An empty read signals readiness,
++                // never EOF. Keep the leases if the next request is already here.
++                if (waiting is not null && transport is NetworkStream)
++                {
++                    var ready = transport.ReadAsync(Memory<byte>.Empty, readToken);
++                    if (!ready.IsCompleted) ReleaseBuffers();
++                    await ready;
++                }
++                end = await (late is not null && input.Length == 0
++                    ? late.ReadAsync(transport, readToken) : transport.ReadAsync(ReadWindow, readToken));
++            }
+         }
+         catch (OperationCanceledException) when (waiting is not null &&
+             readToken.IsCancellationRequested && !token.IsCancellationRequested)
