@@ -310,8 +310,7 @@ EDITS = {
                    "    let n = s[..i].iter().fold(0u32, |n, &c| (n << 4) | (c as char).to_digit(16).unwrap()) as usize;\n"),
     },
     "skip every empty line before a request": {
-        "csharp": (CS_SERVER, "                if (line.IsEmpty) line = await RequestLine(true);\n",
-                   "                while (line.IsEmpty) line = await RequestLine(true);\n"),
+        "csharp": (CS_SERVER, "                if (line.IsEmpty)\n", "                while (line.IsEmpty)\n"),
         "blood": (BLOOD + "server.blood",
                   "        if buf.len() == 0 {\n"
                   "            budget -= 2\n",
@@ -322,7 +321,7 @@ EDITS = {
                    "            while first == Some(true) && line.is_empty() {\n"),
     },
     "skip no empty line before a request": {
-        "csharp": (CS_SERVER, "                if (line.IsEmpty) line = await RequestLine(true);\n", ""),
+        "csharp": (CS_SERVER, "                if (line.IsEmpty)\n", "                if (line.IsEmpty && line.Length > 0)\n"),
         "blood": (BLOOD + "server.blood",
                   "        if buf.len() == 0 {\n"
                   "            budget -= 2\n",

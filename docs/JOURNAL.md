@@ -7262,3 +7262,63 @@ of a whole GET. Each original client received both replies. The waiter
 took 160.457 and 198.522 ms from the respective fresh idle marks.
 These controlled schedules leave the earlier loaded misses open.
 Only the test changed (#335).
+
+## 586 · Would smaller pages fix worker recovery?
+
+We [disabled transparent huge pages](../bench/soak/rattle/worker_recovery/process_pages/)
+only in the native Rattle listener. The guarded shared-stage
+experiment stayed below its peak plan. It still missed cold growth
+in **four of eight starts**, by 8 to 50 KiB. One set of paused uploads
+settled at 2,340, 2,592 and 2,488 KiB. Checking only the last reading
+would have missed the failure.
+
+In the reverse mixed run the listener gained 452 KiB with no new
+readers. Mappings with huge-page advice gained 468 KiB without
+reporting a single anonymous huge page. All 153,301 counted replies
+passed. The client polls left time for a 500 ms timeout in fixed-count
+periods, but the measurements cannot say which workers timed out.
+Keep the timer, listener and deployment settings unchanged. The
+[recovery issue](https://github.com/davidfowl/wirelab/issues/257) remains open.
+
+## 587 · Did the Blood client return before the server made room?
+
+[A native clock on each side of the last poll](../tests/server/admission/handover/window/first_accept/retire/)
+separates two lost GETs. In one the listener retired the connection
+before the intended return. In the other it retired it after that
+target while the client was still waiting to send. Both local
+writes succeeded.
+
+Giving a returning client 400 ms after another reply freed a place
+saved the 850 ms return in both orders. The disposable watcher passed
+26 existing controls. It still took 1,400 ms for the slowest of
+eight arrivals, and at 512 places it closed 64 connections for one
+arrival. Keep the six burst failures, the invalid client schedule
+and the existing server. [Blood admission](https://github.com/davidfowl/wirelab/issues/303)
+remains open.
+
+## 588 · Does keeping one header make the store faster?
+
+The C# comparison store only needs one initial field. Giving it that
+field [preserved the tested replies](../bench/scale/store_projection/).
+Giving it the wrong field still passed every ordinary GET. Following a
+conditional GET or HEAD with another request exposed six wrong statuses.
+
+With 50 fields, median server CPU fell from 150 to 111 µs per GET.
+Two launches of the unchanged store in a single round differed by
+93 µs. Only one of five rounds separated the two designs. The 64 KiB
+nginx comparison with the full store cleared the CPU threshold in
+all five rounds. Keep the store unchanged and the broader
+[scale comparison](https://github.com/davidfowl/wirelab/issues/294) open.
+
+## 589 · What does waiting for the next request cost?
+
+About 200 bytes per GET on the C# server, in two saved calls. One of
+them belonged to the method that reads a line, which had nothing to do
+yet. The session now waits itself. A GET allocates 96 bytes less, and
+[a Native AOT server with 1,000 connections](../bench/csharp/continuations)
+holds 34 MiB instead of 38. CPU did not rise (#296).
+
+The step was already known. An earlier experiment had measured it as
+half of a larger change and left both out, because the proofs did not
+accept the new layout. This half needed changes to two extractors and
+one Lean file. The other half stays an experiment.
