@@ -28,17 +28,43 @@ SENDERS = 4
 PATH = "/stored-body"
 # C# holds one slot per open connection. A few spare slots cover a connection that is still closing.
 SPARE = 24
-# What Blood could hold when it used a thread per connection. The recorded active
-# and idle series are from then.
-BLOOD_MOST = 190 - SPARE
+# Replay only. The original active and idle archives used one thread per connection.
+OLD_BLOOD_MOST = 190 - SPARE
 # One nginx process uses one CPU. The other servers use as many as they need.
 NGINX = {"nginx": 1, "nginx x4": 4}
+
+
+def pool(connections):
+    return dict(workers=8, connections=max(512, connections + SPARE))
+
+
+def listener(name, connections):
+    return dict(pool=pool(connections)) if name == "Blood" else {}
+
+
+def historical_limit(row):
+    """Only the archived thread-per-connection listener had this limit."""
+    old = row["server"] == "Blood" and row["clients"] > OLD_BLOOD_MOST and "pool" not in row
+    if old:
+        if row["status"] != "worker limit" or set(row) != {"server", "clients", "round", "status"}:
+            raise ValueError("expected historical worker limit")
+    elif "pool" in row and (row["server"] != "Blood" or row["pool"] != pool(row["clients"])):
+        raise ValueError("wrong worker pool")
+    elif row["status"] == "worker limit":
+        raise ValueError("unexpected worker limit")
+    return old
+
+
+def check_generation(rows):
+    if len({"pool" in row for row in rows if row["server"] == "Blood"}) > 1:
+        raise ValueError("mixed Blood listener generations")
 
 
 def command(engine, cmd, work, connections):
     if engine in ("Blood", "Rattle"):
         # Quiet connections need no worker (#270), so it keeps its default of 8.
-        return [*cmd, "8", str(max(512, connections + SPARE))]
+        limits = pool(connections)
+        return [*cmd, str(limits["workers"]), str(limits["connections"])]
     if engine == "C#":
         return [*cmd, str(connections + SPARE)]
     if engine in NGINX:

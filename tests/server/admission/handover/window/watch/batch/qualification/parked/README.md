@@ -68,8 +68,13 @@ processes. The ordinary example emits no server-side close times.
 Client send completion cannot establish when a server read arrived,
 and total CPU cannot locate a scheduling gap. Keep the two losses
 separate from the observed late wake in another schedule. The next
-experiment needs matched client wakes, server selection and final poll
-timestamps in a diagnostic build, then ordinary confirmation.
+[diagnostic](trace/) paired real server polls with client attempts.
+Its controls distinguish two kinds of missed return. The fresh
+workloads saw no forced retirement and cannot explain these losses.
+
+A later [turn timing experiment](cadence/) reduced the wait
+for eight simultaneous arrivals but stopped on an announced close
+in an independent run. It also remains outside the shipping path.
 
 ## What still holds?
 
