@@ -82,7 +82,7 @@ The names are the ones our servers [send in a response](RESPONSE-TRAILERS.md). [
 
 **Do not depend on a trailer arriving.** A server or a proxy [may drop it](https://www.rfc-editor.org/rfc/rfc9110#section-6.5.1). If the upload is useless without the field, send it in the header section.
 
-The [shared test](../tests/library/upload_trailers.py) compares every byte from all three clients and delivers trailers to a handler on all three servers. The [altered builds](../evidence/check-upload-trailers.py) remove nine checks from each client, one at a time. The test catches all 27.
+The [shared test](../tests/library/upload_trailers.py) compares every byte from all three clients and delivers trailers to a handler on all three servers. The [altered builds](../evidence/check-upload-trailers.py) remove ten checks from each client, one at a time. The test catches all 30.
 
 ## What if the contract forgets a byte?
 
