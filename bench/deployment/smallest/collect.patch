@@ -1,0 +1,20 @@
+--- a/comparison/boundary/csharp/Program.cs
++++ b/comparison/boundary/csharp/Program.cs
+@@ -11,7 +11,16 @@
+
+ // Stateless control routes must do the same work without touching storage in
+ // every implementation. The benchmark times GET /control/links (#322).
+-HttpResponse Handle(HttpRequest request) => Control(request) ?? Stored(request);
++HttpResponse Handle(HttpRequest request) => request.Target == "/heap" ? Heap(false) : request.Target == "/collect" ? Heap(true) : Control(request) ?? Stored(request);
++
++static HttpResponse Heap(bool collect)
++{
++    if (collect) { GC.Collect(2, GCCollectionMode.Aggressive, true, true); GC.WaitForPendingFinalizers(); GC.Collect(2, GCCollectionMode.Aggressive, true, true); }
++    var i = GC.GetGCMemoryInfo(GCKind.Any);
++    var t = $"now={GC.GetTotalMemory(false) / 1024} committed={i.TotalCommittedBytes / 1024} counts={GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}";
++    for (int g = 0; g < i.GenerationInfo.Length; g++) t += $" g{g}={i.GenerationInfo[g].SizeAfterBytes / 1024}(free {i.GenerationInfo[g].FragmentationAfterBytes / 1024})";
++    return new HttpResponse(200, System.Text.Encoding.ASCII.GetBytes(t + $" finalizers={i.FinalizationPendingCount}"));
++}
+
+ static HttpResponse? Control(HttpRequest request)
+ {

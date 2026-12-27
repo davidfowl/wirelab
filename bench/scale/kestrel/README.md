@@ -27,6 +27,18 @@ clear the CPU threshold. Keep direct formatting.
 The two experiments have different handlers, compilation settings and
 connection lifetimes. Keep the small-response CPU reversal visible.
 
+## What if the path and Host change?
+
+[One prior target and Host](reuse/) saved 98–102 managed bytes per
+repeated GET and 46–47 when alternating one field at a time. CPU
+improvement cleared the comparison rule in only one of six rounds
+per size on repeats and zero on changes. Even with reuse, the small
+repeated response allocated 450 bytes against Kestrel's 178.
+Both stock launches beat both Kestrel launches on throughput in
+6/6 large rounds on repeats and only 3/6 when changing fields.
+The host here checks both values and omits the earlier Link fields.
+We kept the reader unchanged.
+
 <a id="the-closest-current-comparison"></a>
 
 ## The stored GET comparison
@@ -99,12 +111,11 @@ reconnects and the tiered compilation thread.
    gather writes independently by holding one fixed while switching
    the other. Count partial writes and actual flush stalls with a slow
    reader. Preserve the end-to-end write deadline.
-2. For tiny requests, first rerun the [matched host](../../paired/)
-   with the current library. Match close policy and response fields,
-   duplicate both engines, measure allocations, and separate startup
-   from warm code on dedicated capacity. Then test bounded immutable
-   path and Host reuse under both identical and changing traffic.
-   Check retention at 10,000 quiet connections before keeping a cache.
+2. The [matched host](dated/) and [value reuse check](reuse/)
+   leave substantial allocation in small responses. Profile the
+   request objects and header collection separately. Separate startup
+   from warm code on dedicated capacity. Keep the 10,000-connection
+   quiet check and require changing traffic before adopting a cache.
 3. Keep the original validator fixture for conditional HTTP behavior.
    Use separate minimal hosts for performance claims. No shipping
    defaults, release thresholds or nightly workloads changed here.

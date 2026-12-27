@@ -6933,7 +6933,119 @@ Tiny requests cost more CPU in both orders. Keeping the original
 current collector. [#257](https://github.com/davidfowl/wirelab/issues/257)
 stays open.
 
-## 566 · Why did Blood serve fewer large replies than Rattle for the same CPU?
+## 566 · What if all eight new clients stay?
+
+At eight places the [previous Blood trial](../tests/server/admission/handover/window/watch/batch/qualification/parked/cadence/)
+could replace only one idle connection per turn. The eighth
+decision needed at least 1,100 ms from the first positive scan
+if nobody left. We moved the next look earlier after a full refill
+and kept both checks. Lean verified the spacing between decisions.
+
+The slowest of eight new clients waited 756 to 988 ms across five
+bursts, down from 1,110 to 1,296 ms. All 26 separate controls passed.
+An independent test at 16 places saw an announced close on a new
+connection. A complete repeat passed that case. We kept the failed
+run and the earlier lost requests. Blood keeps its current listener
+and [#303](https://github.com/davidfowl/wirelab/issues/303) stays open.
+
+## 567 · A shorter wait left more memory behind
+
+[Blood can hand a blocked write back sooner](../tests/server/slow_replies/wait/).
+That sounded useful after the worker delay in entry 563. Neither
+alternative consistently helped the waiting GET. One second after
+the second burst of 6 MiB replies to prompt readers, the ordinary
+server used 56 MiB of process PSS. A 1 ms cap left 110 MiB resident.
+Immediate handback left 116 MiB. We kept the original policy.
+
+One detail mattered in every version. After clearing a writable
+notification, try the send again before leaving the connection.
+TLC showed exactly where a worker that skipped this step could miss
+the only notification. A native Blood test now plays that order
+and rejects the altered build. The [earlier progress misses](https://github.com/davidfowl/wirelab/issues/291)
+still need an explanation.
+
+## 568 · Can GETs alone miss cold recovery?
+
+[Yes, on the ordinary native Rattle listener](../bench/soak/rattle/worker_recovery/cold_get/).
+The same 320 markers per burst grew quiet RSS by 16.7% with reused
+connections and 28.9% with fresh ones in two of four starts. In
+the latter, 18 more threads read their first bytes after the first
+quiet measurement. They recorded 252 minor faults. Prior readers
+recorded four. Resident memory rose by 1,024 KiB.
+
+An independent repeat passed all six starts. One tiny upload workload
+gained 160 KiB with no new readers. Another gained 12 KiB less
+than counting one page per fault predicted. First use helps explain
+the growth but cannot explain it all. Keep the server, the original
+10% limit and all three misses, including the one-byte control.
+[Issue #257](https://github.com/davidfowl/wirelab/issues/257) stays open.
+
+## 569 · What survives a quiet connection?
+
+[Remembering one target and Host](../bench/scale/kestrel/reuse/)
+saved 98 to 102 managed bytes per repeated GET. Changing one input
+at a time cut the saving to 46 or 47. Both faulty builds passed on
+identical requests and served 32 stale replies when the corresponding
+field changed. Lean and compiled helper samples distinguished the
+two mistakes.
+
+The ordinary .NET reader already kept both strings alive on 128
+quiet connections. They became collectible after the next request.
+At 10,000 peers the populated heaps differed by about 16 to 17
+bytes per peer. Uneven empty baselines made growth much noisier.
+The candidate missed the CPU rule in every changing round.
+We keep the current reader and [#295](https://github.com/davidfowl/wirelab/issues/295)
+open.
+
+## 570 · Why did a new connection announce a close?
+
+[Three clients](../tests/server/admission/handover/window/watch/batch/qualification/parked/cadence/first/)
+queued behind sixteen idle Blood connections. Pausing the watcher
+for 130 ms before the first acceptance kept all three. Pausing it
+after acceptance made the first reply announce closure in four of
+four trials. The worker saw a waiting client after holding a place
+for at least 130 ms. Removing the third client prevented the close.
+
+Sending readable work directly to a worker kept all three connections
+through that pause. The slowest reply took 373 to 392 ms, up from
+183 to 280 ms when one newcomer gave up its place. TLC found that
+a late worker could still announce closure. The interrupted run in
+entry 566 lacks those clocks. We kept the trial out of the server
+and [#303](https://github.com/davidfowl/wirelab/issues/303) open.
+
+## 571 · The replies finished. Why did memory stay high?
+
+[All 9,000 traced GETs finished](../tests/server/slow_replies/wait/retention/).
+With immediate handback, 1,849 of 3,000 replies finished on a different
+worker. Every wave ended with zero bytes charged to parked replies.
+An altered Blood build that returned one byte too little on each
+resumption still delivered every response correctly. Its final
+charge was 363 bytes.
+
+Changing just the server's glibc allocation threshold cut quiet PSS
+from 122 to 8.4 MiB with immediate handback. Server CPU rose from
+2.66 to 5.16 ms per GET. The ordinary build also paid more CPU.
+We kept both defaults. The next comparison for
+[#297](https://github.com/davidfowl/wirelab/issues/297) is to avoid
+the copy while keeping the stored version alive through the last send.
+
+## 572 · How small can the C# server get?
+
+[7 MiB with four connections and 38 with 1,000](../bench/deployment/smallest),
+with Native AOT and the server GC we use. Our usual build holds 57 and
+74 to 85, and nginx with four workers 9 and 10. The workstation collector
+gets 1,000 down to 21, but only with a small first generation. Without
+that it held 100. We keep server GC.
+
+Most of it is garbage. After a full collection the same 1,000
+connections fit in 9.1 MiB with server GC. .NET never ran one by itself,
+and memory was still growing with traffic. The library will not force
+one, because it stops every request (#296).
+
+We left out two series. The load client had let go of its connections
+before we read the memory, and our first fix let Go collect them.
+
+## 573 · Why did Blood serve fewer large replies than Rattle for the same CPU?
 
 Both spent about 23 µs on a 64 KiB reply, but Rattle kept 1.19
 processors busy and Blood 0.80. A Rattle worker waits for its client's

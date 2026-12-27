@@ -1,0 +1,73 @@
+using System.Buffers.Binary;
+using System.Net;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+
+int port = int.Parse(args[1]);
+int size = int.Parse(args[2]);
+bool quiet = args.Length == 4 && args[3] == "quiet";
+string first = quiet ? "/" + new string('a', 63) : "/control/links";
+string domain = quiet ? new string('a', 60) + ".org" : "example.org";
+byte[][] payloads = new byte[4][];
+for (int n = 0; n < payloads.Length; n++)
+{
+    var data = new byte[size];
+    for (int i = 0; i < size; i++) data[i] = (byte)(i + n);
+    payloads[n] = data;
+}
+
+int Pair(string? path, string? host)
+{
+    int p = path == first ? 0 : path == "/control/Links" ? 2 : -1;
+    int h = host == domain ? 0 : host == "example.net" ? 1 : -1;
+    return p < 0 || h < 0 ? -1 : p + h;
+}
+
+if (args[0] == "Kestrel")
+{
+    var builder = WebApplication.CreateSlimBuilder();
+    builder.Logging.ClearProviders();
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        options.AddServerHeader = false;
+        options.Listen(IPAddress.Loopback, port, e => e.Protocols = HttpProtocols.Http1);
+    });
+    var app = builder.Build();
+    app.Run(context =>
+    {
+        int n = Pair(context.Request.Path.Value, context.Request.Headers.Host);
+        if (n < 0 || context.Request.Method != "GET")
+        {
+            context.Response.StatusCode = 404;
+            return Task.CompletedTask;
+        }
+        context.Response.ContentLength = size;
+        return context.Response.Body.WriteAsync(payloads[n], 0, size);
+    });
+    app.StartAsync().GetAwaiter().GetResult();
+}
+else if (args[0] == "C#")
+{
+    var listener = Http11.HttpServer.ListenAsync(new()
+    {
+        Port = port, MaxConnections = quiet ? 10128 : 128,
+        HeaderTimeout = TimeSpan.FromSeconds(quiet ? 60 : 10)
+    }, (request, _) =>
+    {
+        int n = Pair(request.Target, request.Authority);
+        return ValueTask.FromResult(n < 0 || request.Method != "GET"
+            ? new Http11.HttpResponse(404) : new Http11.HttpResponse(200, payloads[n]));
+    });
+    if (listener.IsCompleted) listener.GetAwaiter().GetResult();
+}
+else throw new ArgumentException();
+
+using var input = Console.OpenStandardInput();
+using var output = Console.OpenStandardOutput();
+Span<byte> sample = stackalloc byte[sizeof(long)];
+while (input.ReadByte() == '?')
+{
+    long value = quiet ? GC.GetTotalMemory(true) : GC.GetTotalAllocatedBytes(precise: true);
+    BinaryPrimitives.WriteInt64LittleEndian(sample, value);
+    output.Write(sample);
+    output.Flush();
+}

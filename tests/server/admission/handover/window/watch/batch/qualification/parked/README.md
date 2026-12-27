@@ -72,6 +72,10 @@ separate from the observed late wake in another schedule. The next
 Its controls distinguish two kinds of missed return. The fresh
 workloads saw no forced retirement and cannot explain these losses.
 
+A later [turn timing experiment](cadence/) reduced the wait
+for eight simultaneous arrivals but stopped on an announced close
+in an independent run. It also remains outside the shipping path.
+
 ## What still holds?
 
 The [public runs](public.txt) reused all 511 idle connections three
