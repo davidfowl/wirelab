@@ -1,8 +1,10 @@
 """Capture, validate and summarize the combined Blood experiment."""
 from argparse import ArgumentParser
+import gzip
+import hashlib
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 import sys
 from unittest.mock import patch
 
@@ -11,8 +13,10 @@ from tests.server.partial_heads.cursor import observe, replay, timing
 from tests.server.slow_replies.dispatch.report import require
 from .build import BASE, VARIANTS
 
+TRACE_SHA256 = "287516b05fea55bfd7af4f84a61eca07c94e06f858101581dde8c5003abf4301"
 PINS = dict(copy=BASE, cursor=BASE)
 HERE = Path(__file__).parent
+
 
 # Cut the same maximum-length field at the buffer boundaries. This keeps
 # every cut a single positive receive on each design. Fail if TCP splits it.
@@ -28,7 +32,7 @@ CASES = dict(observe.CASES, limit=(aligned(),))
 def check(rows):
     require([(r["variant"], r["case"]) for r in rows] ==
             [(v, c) for v in VARIANTS for c in CASES], "schedule")
-    builds, layouts = {}, {}
+    builds = {}
     for row in rows:
         variant = row["variant"]
         binary = row["binary"]
@@ -39,24 +43,30 @@ def check(rows):
             replay.check_head(dict(row, events=[e[:9] for e in events]))
         index = 0
         for parts in CASES[row["case"]]:
-            for step in range(len(parts)):
+            for _ in parts:
                 event = events[index]
                 index += 1
                 length, (guest, slot), (copied, cap) = event[2], event[7:9], event[9:]
-                require(layouts.setdefault(variant, (guest, slot)) == (guest, slot), "layout")
+                require((guest, slot) == ((368, 376) if variant == "copy" else (376, 384)), "layout")
                 require(type(copied) is int and copied in (0, length), "copy size")
                 require(type(cap) is int and length <= cap <= max(64, 2*length), "retained capacity")
                 if variant in ("copy", "recopy"):
                     require(copied == length, "copy control")
                 else:
                     require(cap >= 64 and cap & (cap - 1) == 0, "rounded")
-                    if step:
-                        require(copied == 0, "second copy")
+                    # Each first head here starts in an 8 KiB receive buffer.
+                    # The small pipelined successor inherits a 64-byte buffer.
+                    require(copied == (length if index == 1 else 0), "handoff copy")
+                    # The last receive probes even an exactly full block.
+                    require(cap == max(64, 1 << length.bit_length()), "probe capacity")
     require(len(set(builds.values())) == len(VARIANTS), "distinct traces")
 
 
 def report(root):
-    rows = replay.archive(root)
+    if root == HERE:
+        trace = gzip.decompress((root / "events.jsonl.gz").read_bytes())
+        require(hashlib.sha256(trace).hexdigest() == TRACE_SHA256, "independent capture")
+    rows = replay.archive(None if root == HERE else root)
     check(rows)
     for row in rows:
         events = row["events"]
