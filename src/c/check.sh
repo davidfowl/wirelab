@@ -14,6 +14,16 @@ leanc -O2 "$work/frame.c" -o "$work/frame"
     lean EmitChunkStream.lean > "$work/chunk-report"
 )
 python3 compare.py "$work"
+# The Python runner stops each child with SIGKILL, so force TSan to fail
+# at the first report rather than relying on an eventual exit status.
+export TSAN_OPTIONS="${TSAN_OPTIONS:+$TSAN_OPTIONS:}halt_on_error=1"
+run_local() {
+    if [ "${WL_SHARED_LOOPBACK:-0}" = 1 ]; then
+        python3 "$@"
+    else
+        python3 ../../tools/netns.py python3 "$@"
+    fi
+}
 for mode in release address undefined thread; do
     echo "Checking $mode"
     if [ "$mode" = release ]; then
@@ -22,10 +32,10 @@ for mode in release address undefined thread; do
         set -- -O1 -g -fno-omit-frame-pointer "-fsanitize=$mode" -fno-sanitize-recover=all
     fi
     set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread "$@"
-    for unit in reader syntax framing body target options exchange connection echo; do
+    for unit in reader syntax framing body target options exchange connection echo listener; do
         "${CC:-cc}" "$@" -c "$unit.c" -o "$work/$unit.o"
     done
-    for test in scan frame body target head exchange connection socket; do
+    for test in scan frame body target head exchange connection socket listener; do
         "${CC:-cc}" "$@" "$work"/*.o "test_$test.c" -o "$work/$test-test"
     done
     "$work/scan-test"
@@ -40,10 +50,10 @@ for mode in release address undefined thread; do
     diff -u "$work/expected" "$work/actual"
     echo "Matched $(wc -l < "$work/actual") Lean reports"
     for profile in server storage; do
-        if [ "${WL_SHARED_LOOPBACK:-0}" = 1 ]; then
-            python3 ../../conformance/run.py "$profile" -- "$work/socket-test"
-        else
-            python3 ../../tools/netns.py python3 ../../conformance/run.py "$profile" -- "$work/socket-test"
-        fi
+        run_local ../../conformance/run.py "$profile" -- "$work/socket-test"
+        run_local ../../conformance/run.py "$profile" -- "$work/listener-test"
     done
+    run_local ../../conformance/run.py --slots 8 pressure -- "$work/listener-test" --store
+    run_local ../../conformance/run.py pressure -- "$work/listener-test" --single
+    PYTHONPATH=../.. run_local listener_checks.py "$work/listener-test" "$mode"
 done

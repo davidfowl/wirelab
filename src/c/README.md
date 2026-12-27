@@ -242,3 +242,34 @@ A compiler error, a timeout or the wrong assertion is a failed check.
 The public transfer and authorization cases added two distinctions beyond
 the first Lean framing comparison. A quoted comma belongs to its transfer
 parameter. A semicolon can occur in SignedHeaders. Both now have C checks.
+
+## Run the Linux listener
+
+From the repository root with env.sh loaded, run `src/c/build.sh` and
+`"$root/scratch/c-listener" 18094`. The example serves loopback.
+Use [listener.h](listener.h) for an application. Supply a thread-safe
+handler to `wl_settings`, pass the settings and an IPv4 address to
+`wl_bind`, then call `wl_serve` once. The caller owns the listener until
+`wl_destroy` after serve returns. The default is eight workers and
+512 slots. A callback occupies a worker until it returns.
+
+The [Room model](../../tla/Room.tla) supplied the ownership rules.
+A seat stays charged from accept through teardown. One mutex orders
+publication, event claims, retirement and reuse. Each one-shot arm gets
+a new 48-bit turn above the 16-bit seat index. A stale event cannot
+claim the next occupant. Turn exhaustion stops the listener.
+The caller checks deadlines even if all workers are busy. At capacity
+with a waiting client it checks the oldest idle socket after 250 ms
+and peeks again before retiring it. One send or receive never waits for
+readiness. A turn yields after 64 I/O iterations. The listener stages
+a FIN and discards input for at most another 100 ms before retirement
+(subject to scheduling and the 20 ms scan interval).
+
+Run `python3 tla/check-room.py` for the model and its four controls.
+Run `src/c/check.sh` for both socket adapters and the listener observations.
+The model does not check the C binding. The shared framing cases caught
+a valid semicolon in SignedHeaders that the Lean framing comparison
+never exercised. The busy-client check exposed a timing problem with
+separate head and body writes. TCP_NODELAY and MSG_MORE now let the
+listener send them together. The Linux thread-count observation includes
+one helper in the GCC TSan build. All four modes still require eight workers.

@@ -1,0 +1,42 @@
+"""Run existing socket observations against a supplied C adapter."""
+from pathlib import Path
+import socket
+import sys
+
+from tests.interop import server
+from tests.library import consumers, framing_edges, idle_slots, quiet_connections
+
+
+def port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def main(binary):
+    if not __debug__:
+        raise RuntimeError("socket observations require assertions")
+    addr = port()
+    consumers.EXAMPLES["c"] = ([binary], addr)
+    framing_edges.check("c")
+    consumers.check("c")
+    quiet_connections.OTHERS[addr] = 2 if sys.argv[2:] == ["thread"] else 1  # TSan helper
+    with server([binary, str(addr)], addr) as proc:
+        for test in (quiet_connections.many, quiet_connections.last_worker,
+                     quiet_connections.next_request, quiet_connections.quota):
+            print(test(proc, addr), flush=True)
+        peers = quiet_connections.occupy(addr, 16)
+        try:
+            with quiet_connections.connect(addr) as probe:
+                quiet_connections.get(probe, 1)
+            quiet_connections.release(peers)
+        finally:
+            quiet_connections.close(peers)
+        print("16 incomplete requests on 8 workers left a probe runnable", flush=True)
+    consumers.EXAMPLES["c"] = ([binary, "--small"], addr)
+    idle_slots.SLOTS["c"] = 8
+    idle_slots.check("c")
+
+
+if __name__ == "__main__":
+    main(str(Path(sys.argv[1]).resolve()))

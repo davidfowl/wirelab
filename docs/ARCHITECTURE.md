@@ -1,6 +1,6 @@
 # How each server is built
 
-Three servers implement the same HTTP/1.1 rules on three runtimes. This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
+A fourth server in [C17](#plain-c-on-linux) is in development. The three established servers implement the same HTTP/1.1 rules on three runtimes. This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
 
 **Keep this page current.** If a change alters a threading model, a parser limit or a step in the connection's life, update this page in the same change. [CONTRIBUTING.md](../CONTRIBUTING.md#merge-without-a-pull-request) lists it with the other shared files.
 
@@ -225,22 +225,27 @@ flowchart LR
 
 ## Plain C on Linux
 
-| Reader limit | C# | Blood | Native Rattle | C17 |
+| Decision | C# | Blood | Native Rattle | C17 |
 |---|---|---|---|---|
-| Line | 8 KiB | 8 KiB | 8 KiB | 8 KiB |
-| Section | 64 KiB | 64 KiB | 64 KiB | 64 KiB |
-| Fields | 100 | 100 | 100 | 100 |
+| Default connection slots | 128 | 512 | 512 | 512 |
+| Waiting between requests | Asynchronous | Shared readiness | Shared epoll | Shared one-shot epoll |
+| Request head | 8 KiB line, 64 KiB section, 100 fields | Same | Same | Same |
+| Handler execution | Depends on handler | Worker | Worker | Worker, eight by default |
 
-The [C reader](../src/c/README.md) keeps a checked cursor and stores
-validated spans as offsets in a bounded section. The section limit is
-twice the [Kestrel section limit](#how-does-this-compare-with-the-servers-we-study)
-with the same line and field limits. Generated Lean tables decide framing.
-CBMC checks individual transitions and Frama-C Eva checks the reader
-under the documented assumptions. The [buffered connection](../src/c/connection.h) validates a head before
-reserving space and sending Continue. It keeps a single deadline through
-partial writes. Handler input remains available through the final write,
-then the connection releases the reservation before reuse or FIN. A serial
-adapter exercises these rules on loopback.
+The [C listener](../src/c/listener.c) assigns the listening socket and
+deadline scans to the calling thread. Workers share one epoll set for
+accepted sockets. A seat and turn identify each event across descriptor
+reuse. A worker saves the cursor before yielding a partial read or write.
+A slow peer keeps a slot and its buffers. A blocking callback also keeps
+one worker. Like [nginx](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default),
+the listener bounds concurrent connections. The default slot count alone
+says little about memory use. Each buffered request can retain up to 16 MiB
+of body storage until the final write or abort.
+
+The [reader checks](../src/c/README.md) combine generated Lean decisions,
+CBMC and Frama-C Eva. Those results cover the stated reader inputs and
+assumptions. Socket schedules and TSan exercise the separate ownership
+rules in the listener. The C port has no client or TLS implementation.
 
 ## What keeps a live stream open?
 
