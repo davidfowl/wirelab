@@ -1,7 +1,7 @@
 -- A workload: hundreds of keep-alive clients against one listener.
 --
--- Too large to explore exhaustively. `simulate` runs it under many seeds;
--- each seed fixes every arrival time, request count, think time, service
+-- Too large to explore exhaustively, so each scenario says `sample 20`:
+-- `check` runs 20 seeds instead, and `simulate --seeds N` runs more. Each seed fixes every arrival time, request count, think time, service
 -- time, delivery delay and scheduling order, and can be replayed with `run`.
 --
 --   bin/vigil simulate models/workload.vigil --seeds 200
@@ -106,17 +106,20 @@ finally places_return:  free(place) == cap(place)
 finally workers_return: free(worker) == cap(worker)
 
 scenario "200 clients, 32 places, 8 workers"
+  sample 20
   for i in 1..clients
     spawn Client(i)
   expect holds
 
 scenario "the same clients on 4 places"
+  sample 20
   let places = 4
   for i in 1..clients
     spawn Client(i)
   expect violates admitted, answered
 
 scenario "clients that think longer than the idle timeout"
+  sample 20
   let think_max = 250ms
   for i in 1..clients
     spawn Client(i)

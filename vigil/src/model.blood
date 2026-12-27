@@ -54,6 +54,7 @@ pub struct Model {
     horizon: i64,
     expect: Vec<str>,
     spawns: Vec<Spawn>,
+    sample: u64,      // seeds to sample when the scenario is too large to explore; 0 explores
     scale: i64,       // judge: trace units per tick
     unit_ns: i64,     // judge: nanoseconds per trace unit; 0 when exploring
 }
@@ -306,7 +307,7 @@ pub fn Model.new(prog: Program, sc: u64, extra: Vec<str>, overrides: Vec<Bind>) 
     let scenario = prog.scenarios[sc]
     let m = Model {
         prog: prog.clone(), name: scenario.name.clone(), broken: scenario.broken.clone(), consts: [], cap: [], fifo: [],
-        lag: [], delay: [], horizon: 10000000 / prog.tick_us, expect: [], spawns: [], scale: 1, unit_ns: 0,
+        lag: [], delay: [], horizon: 10000000 / prog.tick_us, expect: [], spawns: [], sample: 0, scale: 1, unit_ns: 0,
     }
     for b in extra { if !m.broken.contains(b) { m.broken.push(b.clone()) } }
     m.broken.sort()
@@ -375,6 +376,8 @@ fn scenario_lines(mut m: Model, nodes: Vec<Node>, x: Vec<Bind>) -> () fails { Ba
             m.delay[at.to_u64()] = spans(m, x, p.durations()?)?
         } else if head == "horizon" {
             m.horizon = int(cv(m, x, p.expr()?)?)?
+        } else if head == "sample" {
+            m.sample = int(cv(m, x, p.expr()?)?)?.to_u64()
         } else if head == "spawn" {
             let name = p.ident()?
             let at = -1
@@ -414,7 +417,7 @@ fn scenario_lines(mut m: Model, nodes: Vec<Node>, x: Vec<Bind>) -> () fails { Ba
                 while p.eat(",") { m.expect.push(p.ident()?) }
             }
         } else {
-            fail p.bad("a scenario has let, lag, delay, horizon, spawn, for and expect; found '$head'")
+            fail p.bad("a scenario has let, lag, delay, horizon, sample, spawn, for and expect; found '$head'")
         }
         p.end()?
     }
