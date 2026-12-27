@@ -7248,3 +7248,17 @@ finished on time.
 The [detailed edition](https://github.com/davidfowl/wirelab/blob/5dd2285d/docs/reports/2026-12-27/README.md)
 keeps the measurements, controls and assumptions behind each example
 (#334).
+
+## 585 · Did the idle reader consume a byte?
+
+The C# [live recheck](../tests/server/admission/recheck/) stopped before
+it could answer that question. The shared receive in #331 changed the
+two source locations used by the [probe](../tests/server/admission/busy_probe.py).
+The probe now records the result after the receive completes. An empty
+read still signals readiness only. The cancellation retry has its own event.
+
+In a fresh capture the retry read one byte of a split GET and 37 bytes
+of a whole GET. Each original client received both replies. The waiter
+took 160.457 and 198.522 ms from the respective fresh idle marks.
+These controlled schedules leave the earlier loaded misses open.
+Only the test changed (#335).
