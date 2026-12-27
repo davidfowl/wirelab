@@ -22,3 +22,21 @@ class Scale(unittest.TestCase):
                   FileNotFoundError(), "PPid:\t10\n", "PPid:\t10\n",
                   "PPid:\t100\n", ProcessLookupError()])):
             self.assertEqual(run.processes(10), [10, 11, 12])
+
+
+class Replay(unittest.TestCase):
+    def test_coverage(self):
+        from bench.scale.c17 import SERVERS, summarize
+
+        rows = [dict(case=case, trial=trial, server=server, body_bytes=size, connections=count,
+                     requests=requests, rps=trial, cpu_us_per_request=1, p99_us=1, end_kib=1)
+                for case, (size, count, _, requests) in run.CASES.items()
+                for trial in (3, 1, 2) for server in SERVERS]
+        self.assertEqual(summarize(rows, 3)[0][2], 2)
+        partial = [row for row in rows if row["server"] != "Rattle"]
+        with self.assertRaisesRegex(ValueError, "missing"):
+            summarize(partial, 3)
+        self.assertEqual(len(summarize(partial, 3, SERVERS[:-1])), 5 * len(run.CASES))
+        for change in (rows[1], dict(rows[0], requests=1), dict(rows[0], p99_us="nan")):
+            with self.assertRaises(ValueError):
+                summarize([change, *rows[1:]], 3)

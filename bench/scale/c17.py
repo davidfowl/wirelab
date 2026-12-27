@@ -1,0 +1,51 @@
+"""Replay the C17 comparison. Require explicit opt-in for a partial server set."""
+import argparse
+import csv
+import math
+from pathlib import Path
+from statistics import median
+
+from bench.scale.run import CASES
+
+SERVERS = ("C17", "nginx", "nginx x4", "C#", "Blood", "Rattle")
+METRICS = ("rps", "cpu_us_per_request", "p99_us", "end_kib")
+
+
+def summarize(rows, trials, servers=SERVERS):
+    if trials < 1:
+        raise ValueError("need at least one trial")
+    expected = {(case, trial, server) for case in CASES
+                for trial in range(1, trials + 1) for server in servers}
+    samples = {}
+    for row in rows:
+        key = case, trial, server = row["case"], int(row["trial"]), row["server"]
+        if key not in expected:
+            raise ValueError(f"duplicate or unexpected sample {key}")
+        expected.remove(key)
+        size, count, _, requests = CASES[case]
+        if (int(row["body_bytes"]), int(row["connections"]), int(row["requests"])) != (size, count, requests):
+            raise ValueError(f"wrong workload {key}")
+        values = tuple(float(row[name]) for name in METRICS)
+        if not all(math.isfinite(value) and value > 0 for value in values):
+            raise ValueError(f"invalid measurement {key}")
+        samples.setdefault((case, server), []).append(values)
+    if expected:
+        raise ValueError(f"missing {len(expected)} samples including {min(expected)}")
+    return [(case, server, *map(median, zip(*samples[case, server])))
+            for case in CASES for server in servers]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("csv", type=Path)
+    parser.add_argument("--trials", type=int, required=True)
+    parser.add_argument("--without-rattle", action="store_true")
+    args = parser.parse_args()
+    engines = SERVERS[:-1] if args.without_rattle else SERVERS
+    with args.csv.open(newline="") as source:
+        results = summarize(csv.DictReader(source), args.trials, engines)
+    if args.without_rattle:
+        print("Partial comparison without native Rattle")
+    print("case | server | GET/s | CPU µs/GET | p99 µs | end PSS KiB")
+    for case, server, rate, cpu, latency, pss in results:
+        print(f"{case} | {server} | {rate:.0f} | {cpu:.2f} | {latency:.1f} | {pss:.0f}")
