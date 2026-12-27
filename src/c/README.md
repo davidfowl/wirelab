@@ -80,6 +80,19 @@ establish when the listener began waiting. Three isolated TSan repeats
 passed without changing the 250 ms retirement threshold or the test.
 Each repeat finished with no additional descriptors.
 
+The [full repeat](https://github.com/davidfowl/wirelab/commit/cfc0470b)
+used the same source tree as `fc1a950d`. All four modes passed, including
+the TSan busy test with a longest client pause of 151 ms. The three CBMC
+harnesses passed and Eva reported zero alarms under the stated assumptions.
+The portable suite passed 3,908 schedules. All 26 distinct altered builds
+were detected. To repeat from the repository root, load `env.sh` and run
+`src/c/preflight.sh`, `src/c/prove.sh`, `src/c/check.sh`, `src/c/suite.sh`
+and `python3 evidence/check-c17.py` in that order.
+
+The full `bash verify.sh compat` run passed at
+[e9cdc8f3](https://github.com/davidfowl/wirelab/commit/e9cdc8f3), before
+the hint and standalone consumer changes. That run used rustc for Rattle.
+
 The shared native gate, outstanding altered builds, independent reproduction
 and a full scale comparison including native Rattle remain open.
 
