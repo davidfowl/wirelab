@@ -9058,3 +9058,12 @@ check against a 200 ms budget. The rebuilt examples and a separate
 same-host replay passed 24,000 loopback GETs together. All 12,000 after
 disarm stayed local. #347 covers this rehearsal. A live trial still
 needs a designated endpoint, operator and window.
+
+## 701 · What did hardening cost the C listener?
+
+The [paired trials](../bench/scale/README.md#what-do-the-c-release-protections-cost)
+did not resolve a consistent cost. At 1,000 open sockets the throughput
+change went from +6.3% to −15.8%. At 100 sockets even two copies of the
+same executable differed by 11.6%. The three runs checked 5,760,000
+measured GETs. Keep the release flags. The [test-only timing probe](../src/c/README.md#when-did-the-idle-clock-start)
+left the release binaries byte-identical. See [#333](https://github.com/davidfowl/wirelab/issues/333).
