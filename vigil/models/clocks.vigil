@@ -1,0 +1,68 @@
+-- Was the server late, or did we check too late?
+--
+-- A reader has a 2,400 ms body budget. When it runs out the server cancels
+-- the read, reports the failure and closes. An observer on the client side
+-- sees the report and EOF. The old test timed the whole path on the
+-- observer's clock, so a late server timer and a paused observer looked the
+-- same (tests/server/shutdown/reader_clock, issue #277).
+--
+-- Each deadline below names the two events it spans, so each belongs to one
+-- clock or says that it crosses two. `vigil judge` applies the same three
+-- deadlines to the 27 recorded .NET trials.
+
+tick 1ms
+
+policy body_budget = 2400ms
+
+chan up[]
+chan down[] delay 0ms | 2ms      -- loopback and kernel buffering
+
+proc Reader(id) daemon
+  wait first_byte
+    owner listener
+    holds nothing
+    on recv up[id] as byte
+    forever "idle retirement is another model"
+  mark armed(id)                 -- server clock: the body budget starts
+  wait rest_of_body
+    owner server
+    holds nothing
+    on recv up[id] as byte
+      mark completed(id)
+    within body_budget
+      mark cancelled(id)         -- server clock: the callback ran
+      send down[id] <- "failed"
+
+proc Observer(id)
+  send up[id] <- "a"             -- one byte of a two-byte body, then silence
+  wait report
+    owner observer
+    holds nothing
+    on recv down[id] as line
+      mark seen(id)              -- observer clock: report and EOF consumed
+    within 10s
+      mark observer_gave_up(id)
+
+-- one clock each
+deadline server_on_time:   from armed to cancelled within body_budget + 50ms
+-- crosses from the server's clock to the observer's
+deadline seen_soon:        from cancelled to seen within 300ms
+-- what the old check measured: everything, on the observer's clock
+deadline observed_on_time: from armed to seen within body_budget + 300ms
+
+scenario "prompt server, prompt observer"
+  spawn Reader(1)
+  spawn Observer(1)
+  expect holds
+
+scenario "the server timer may run 400 ms late"
+  lag Reader 0ms | 400ms
+  spawn Reader(1)
+  spawn Observer(1)
+  expect violates server_on_time, observed_on_time
+
+scenario "the observer may be paused for 400 ms after the bytes arrived"
+  lag Observer 0ms | 400ms
+  spawn Reader(1)
+  spawn Observer(1)
+  expect violates seen_soon, observed_on_time

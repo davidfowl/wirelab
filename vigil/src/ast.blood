@@ -1,0 +1,333 @@
+// The program a .vigil file describes, and the expression parser.
+namespace vigil
+
+@derive(std.Eq)
+pub enum Val { Int(i64), Bool(bool), Str(str), None, Tup(Vec<Val>) }
+
+pub enum Expr {
+    Lit(Val),
+    Name(str),
+    Now,
+    Broken(str),
+    Bin { op: str, a: Expr, b: Expr },
+    Not(Expr),
+    Neg(Expr),
+    Tup(Vec<Expr>),
+    Index { name: str, at: Expr },
+    Call { name: str, args: Vec<Expr> },
+}
+
+pub struct Hold { pool: u64, n: Expr }
+
+@derive(Copy, std.Eq)
+pub enum ArmKind { Timer, Recv, Take, When }
+
+// One way out of a wait. `e` is the duration, the count or the condition.
+pub struct Arm {
+    kind: ArmKind,
+    e: Expr,
+    since: Option<Expr>,
+    chan: str,
+    at: Option<Expr>,
+    pat: Vec<i64>,
+    single: bool,
+    guard: Option<Expr>,
+    pool: u64,
+    target: u64,
+}
+
+pub struct Wait {
+    name: str,
+    line: u64,
+    owner: str,
+    has_holds: bool,
+    holds: Vec<Hold>,
+    arms: Vec<Arm>,
+    forever: Option<str>,
+    sleep: bool,
+}
+
+pub enum Ins {
+    Set { slot: u64, e: Expr },
+    SetGlobal { slot: u64, e: Expr },
+    Jmp(u64),
+    Jf { cond: Expr, to: u64 },
+    SetMap { map: u64, k: Expr, v: Expr },
+    Del { map: u64, k: Expr },
+    Mark { name: str, args: Vec<Expr> },
+    Assert { e: Expr, msg: str, line: u64 },
+    Give { pool: u64, n: Expr, line: u64 },
+    Spawn { proc: u64, args: Vec<Expr> },
+    Send { chan: u64, at: Option<Expr>, e: Expr },
+    Choose { slot: u64, range: bool, opts: Vec<Expr> },
+    Wait(u64),
+    Done,
+}
+
+pub struct Proc {
+    name: str,
+    params: u64,
+    daemon: bool,
+    line: u64,
+    locals: Vec<str>,
+    code: Vec<Ins>,
+    labels: Vec<u64>,
+    waits: Vec<Wait>,
+}
+
+pub struct Prop {
+    kind: str,
+    name: str,
+    line: u64,
+    a: str,
+    a_args: Option<Vec<Expr>>,
+    b: str,
+    limit: Expr,
+    e: Expr,
+}
+
+pub struct Scenario { name: str, broken: Vec<str>, line: u64, body: Vec<Node> }
+pub struct Named { name: str, e: Expr }
+pub struct ChanDecl { name: str, delays: Vec<Expr> }
+pub struct Mutant { name: str, about: str }
+
+pub struct Program {
+    path: str,
+    tick_us: i64,
+    policy: Vec<Named>,
+    pools: Vec<Named>,
+    fifo: Vec<Option<Expr>>,
+    chans: Vec<ChanDecl>,
+    vars: Vec<Named>,
+    maps: Vec<str>,
+    mutants: Vec<Mutant>,
+    procs: Vec<Proc>,
+    props: Vec<Prop>,
+    scenarios: Vec<Scenario>,
+}
+
+pub fn find(names: Vec<str>, name: str) -> i64 {
+    for i in 0..names.len() {
+        if names[i] == name { return i.to_i64() }
+    }
+    -1
+}
+
+pub fn find_named(items: Vec<Named>, name: str) -> i64 {
+    for i in 0..items.len() {
+        if items[i].name == name { return i.to_i64() }
+    }
+    -1
+}
+
+// Token cursor for one line.
+pub struct P { toks: Vec<Tok>, i: u64, line: u64 }
+
+pub fn P.of(n: Node) -> P { P { toks: n.toks.clone(), i: 0, line: n.line } }
+
+pub fn P.found(p: P) -> str {
+    if p.i >= p.toks.len() { return "the end of the line" }
+    let t = p.toks[p.i]
+    if t.kind == Tk.Num { return "${t.num}" }
+    if t.kind == Tk.Str { return "a string" }
+    "'${t.text}'"
+}
+
+pub fn P.bad(p: P, msg: str) -> Bad { Bad { msg: "line ${p.line}: $msg" } }
+
+pub fn P.at(p: P, v: str) -> bool {
+    p.i < p.toks.len() && (p.toks[p.i].kind == Tk.Id || p.toks[p.i].kind == Tk.Op) && p.toks[p.i].text == v
+}
+
+pub fn P.eat(mut p: P, v: str) -> bool {
+    if p.at(v) { p.i = p.i + 1; return true }
+    false
+}
+
+pub fn P.need(mut p: P, v: str) -> () fails { Bad } {
+    if !p.eat(v) { fail p.bad("expected '$v', found ${p.found()}") }
+}
+
+pub fn P.ident(mut p: P) -> str fails { Bad } {
+    if p.i >= p.toks.len() || p.toks[p.i].kind != Tk.Id { fail p.bad("expected a name, found ${p.found()}") }
+    let v = p.toks[p.i].text.clone()
+    p.i = p.i + 1
+    v
+}
+
+pub fn P.string(mut p: P) -> str fails { Bad } {
+    if p.i >= p.toks.len() || p.toks[p.i].kind != Tk.Str { fail p.bad("expected a quoted string, found ${p.found()}") }
+    let v = p.toks[p.i].text.clone()
+    p.i = p.i + 1
+    v
+}
+
+pub fn P.done(p: P) -> bool { p.i >= p.toks.len() }
+
+pub fn P.end(p: P) -> () fails { Bad } {
+    if !p.done() { fail p.bad("unexpected ${p.found()}") }
+}
+
+// Expressions, loosest first.
+pub fn P.expr(mut p: P) -> Expr fails { Bad } {
+    let a = p.conj()?
+    while p.eat("or") {
+        let b = p.conj()?
+        a = Expr.Bin { op: "or", a: move a, b: move b }
+    }
+    a
+}
+
+fn P.conj(mut p: P) -> Expr fails { Bad } {
+    let a = p.neg()?
+    while p.eat("and") {
+        let b = p.neg()?
+        a = Expr.Bin { op: "and", a: move a, b: move b }
+    }
+    a
+}
+
+fn P.neg(mut p: P) -> Expr fails { Bad } {
+    if p.eat("not") {
+        let a = p.neg()?
+        return Expr.Not(move a)
+    }
+    p.cmp()?
+}
+
+fn P.cmp(mut p: P) -> Expr fails { Bad } {
+    let a = p.sum()?
+    let ops: Vec<str> = ["==", "!=", "<=", ">=", "<", ">"]
+    for op in ops {
+        if p.eat(op) {
+            let b = p.sum()?
+            return Expr.Bin { op: op.clone(), a: move a, b: move b }
+        }
+    }
+    a
+}
+
+fn P.sum(mut p: P) -> Expr fails { Bad } {
+    let a = p.product()?
+    loop {
+        let op = if p.eat("+") { "+" } else if p.eat("-") { "-" } else { break }
+        let b = p.product()?
+        a = Expr.Bin { op: op, a: move a, b: move b }
+    }
+    a
+}
+
+fn P.product(mut p: P) -> Expr fails { Bad } {
+    let a = p.unary()?
+    loop {
+        let op = if p.eat("*") { "*" } else if p.eat("/") { "/" } else if p.eat("%") { "%" } else { break }
+        let b = p.unary()?
+        a = Expr.Bin { op: op, a: move a, b: move b }
+    }
+    a
+}
+
+pub fn P.unary(mut p: P) -> Expr fails { Bad } {
+    if p.eat("-") {
+        let a = p.unary()?
+        return Expr.Neg(move a)
+    }
+    p.atom()?
+}
+
+fn P.args(mut p: P) -> Vec<Expr> fails { Bad } {
+    let out: Vec<Expr> = []
+    if !p.at(")") {
+        out.push(p.expr()?)
+        while p.eat(",") { out.push(p.expr()?) }
+    }
+    p.need(")")?
+    out
+}
+
+fn P.atom(mut p: P) -> Expr fails { Bad } {
+    if p.i >= p.toks.len() { fail p.bad("expected a value, found ${p.found()}") }
+    let kind = p.toks[p.i].kind
+    if kind == Tk.Num {
+        let v = p.toks[p.i].num
+        p.i = p.i + 1
+        return Expr.Lit(Val.Int(v))
+    }
+    if kind == Tk.Str {
+        let v = p.toks[p.i].text.clone()
+        p.i = p.i + 1
+        return Expr.Lit(Val.Str(v))
+    }
+    if p.eat("(") {
+        let items = p.args()?
+        if items.len() == 1 { return items[0].clone() }
+        return Expr.Tup(move items)
+    }
+    if kind == Tk.Id {
+        let v = p.ident()?
+        if v == "true" { return Expr.Lit(Val.Bool(true)) }
+        if v == "false" { return Expr.Lit(Val.Bool(false)) }
+        if v == "none" { return Expr.Lit(Val.None) }
+        if v == "now" { return Expr.Now }
+        if v == "broken" { return Expr.Broken(p.ident()?) }
+        if p.eat("(") { return Expr.Call { name: v, args: p.args()? } }
+        if p.eat("[") {
+            let e = p.expr()?
+            p.need("]")?
+            return Expr.Index { name: v, at: move e }
+        }
+        return Expr.Name(v)
+    }
+    fail p.bad("expected a value, found ${p.found()}")
+}
+
+pub fn P.durations(mut p: P) -> Vec<Expr> fails { Bad } {
+    let out: Vec<Expr> = []
+    loop {
+        let lo = p.expr()?
+        if p.eat("..") {
+            // Every tick from lo to hi.
+            let hi = p.expr()?
+            out.push(Expr.Call { name: "..", args: [move lo, move hi] })
+        } else {
+            out.push(move lo)
+        }
+        if !p.eat("|") { break }
+    }
+    out
+}
+
+pub fn unparse(e: Expr) -> str {
+    match e {
+        .Lit(v) => show(v),
+        .Name(n) => n.clone(),
+        .Now => "now",
+        .Broken(n) => "broken $n",
+        .Bin { op, a, b } => "${unparse(a)} $op ${unparse(b)}",
+        .Not(a) => "not ${unparse(a)}",
+        .Neg(a) => "-${unparse(a)}",
+        .Tup(items) => "(${std.text.join([unparse(x) for x in items], ", ")})",
+        .Index { name, at } => "$name[${unparse(at)}]",
+        .Call { name, args } => "$name(${std.text.join([unparse(x) for x in args], ", ")})",
+    }
+}
+
+pub fn show(v: Val) -> str {
+    match v {
+        .Int(n) => "$n",
+        .Bool(b) => if b { "true" } else { "false" },
+        .Str(s) => {
+            let out = std.bytes.Bytes.new()
+            out.push_byte(34)
+            for i in 0..s.len() {
+                let c = s.byte(i)
+                if c == 34 || c == 92 { out.push_byte(92) }
+                out.push_byte(c)
+            }
+            out.push_byte(34)
+            out.to_str() ?? ""
+        },
+        .None => "none",
+        .Tup(items) => "(${std.text.join([show(x) for x in items], ", ")})",
+    }
+}

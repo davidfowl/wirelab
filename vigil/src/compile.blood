@@ -1,0 +1,449 @@
+// Flattens each proc into instructions, so that a process is a program
+// counter and its locals. Then checks the static half of the five questions.
+namespace vigil
+
+struct Names { globals: Vec<str>, maps: Vec<str>, pools: Vec<str>, chans: Vec<str>, procs: Vec<str>, fixed: Vec<str> }
+
+fn new_label(mut proc: Proc) -> u64 {
+    proc.labels.push(0)
+    proc.labels.len() - 1
+}
+
+fn place(mut proc: Proc, id: u64) { proc.labels[id] = proc.code.len() }
+
+fn slot(mut proc: Proc, name: str) -> u64 {
+    let at = find(proc.locals, name)
+    if at >= 0 { return at.to_u64() }
+    proc.locals.push(name.clone())
+    proc.locals.len() - 1
+}
+
+fn index_in(names: Vec<str>, name: str, what: str, line: u64) -> u64 fails { Bad } {
+    let at = find(names, name)
+    if at < 0 { fail Bad { msg: "line $line: $name is not a declared $what" } }
+    at.to_u64()
+}
+
+fn call_args(mut p: P) -> Vec<Expr> fails { Bad } {
+    let args: Vec<Expr> = []
+    if p.eat("(") {
+        while !p.eat(")") {
+            args.push(p.expr()?)
+            let _ = p.eat(",")
+        }
+    }
+    args
+}
+
+fn chan_key(mut p: P) -> Option<Expr> fails { Bad } {
+    if p.eat("[") {
+        let e = p.expr()?
+        p.need("]")?
+        return .Some(e)
+    }
+    .None
+}
+
+fn block(names: Names, mut proc: Proc, nodes: Vec<Node>, mut loops: Vec<u64>) -> () fails { Bad } {
+    let i: u64 = 0
+    while i < nodes.len() {
+        let n = nodes[i]
+        let p = P.of(n)
+        let head = p.ident()?
+        if head == "if" {
+            let cond = p.expr()?
+            p.end()?
+            let otherwise = new_label(mut proc)
+            proc.code.push(Ins.Jf { cond: move cond, to: otherwise })
+            block(names, mut proc, n.kids, mut loops)?
+            if i + 1 < nodes.len() && nodes[i + 1].toks[0].kind == Tk.Id && nodes[i + 1].toks[0].text == "else" {
+                let after = new_label(mut proc)
+                proc.code.push(Ins.Jmp(after))
+                place(mut proc, otherwise)
+                block(names, mut proc, nodes[i + 1].kids, mut loops)?
+                place(mut proc, after)
+                i = i + 1
+            } else {
+                place(mut proc, otherwise)
+            }
+        } else if head == "loop" || head == "while" {
+            let top = new_label(mut proc)
+            let after = new_label(mut proc)
+            place(mut proc, top)
+            if head == "while" {
+                let cond = p.expr()?
+                proc.code.push(Ins.Jf { cond: move cond, to: after })
+            }
+            p.end()?
+            loops.push(after)
+            block(names, mut proc, n.kids, mut loops)?
+            let _ = loops.pop() ?? 0
+            proc.code.push(Ins.Jmp(top))
+            place(mut proc, after)
+        } else if head == "for" {
+            let name = p.ident()?
+            p.need("in")?
+            let lo = p.expr()?
+            p.need("..")?
+            let hi = p.expr()?
+            p.end()?
+            let at = slot(mut proc, name)
+            let top = new_label(mut proc)
+            let after = new_label(mut proc)
+            proc.code.push(Ins.Set { slot: at, e: move lo })
+            place(mut proc, top)
+            proc.code.push(Ins.Jf { cond: Expr.Bin { op: "<=", a: Expr.Name(name.clone()), b: move hi }, to: after })
+            loops.push(after)
+            block(names, mut proc, n.kids, mut loops)?
+            let _ = loops.pop() ?? 0
+            proc.code.push(Ins.Set { slot: at, e: Expr.Bin { op: "+", a: Expr.Name(name.clone()), b: Expr.Lit(Val.Int(1)) } })
+            proc.code.push(Ins.Jmp(top))
+            place(mut proc, after)
+        } else if head == "break" {
+            if loops.len() == 0 { fail p.bad("break outside a loop") }
+            proc.code.push(Ins.Jmp(loops[loops.len() - 1]))
+        } else if head == "send" {
+            let chan = index_in(names.chans, p.ident()?, "chan", n.line)?
+            let at = chan_key(mut p)?
+            p.need("<-")?
+            let e = p.expr()?
+            p.end()?
+            proc.code.push(Ins.Send { chan, at: move at, e: move e })
+        } else if head == "give" {
+            let pool = index_in(names.pools, p.ident()?, "pool", n.line)?
+            let count = if p.done() { Expr.Lit(Val.Int(1)) } else { p.expr()? }
+            p.end()?
+            proc.code.push(Ins.Give { pool, n: move count, line: n.line })
+        } else if head == "mark" {
+            let name = p.ident()?
+            let args = call_args(mut p)?
+            p.end()?
+            proc.code.push(Ins.Mark { name, args: move args })
+        } else if head == "assert" {
+            let e = p.expr()?
+            let msg = p.string()?
+            p.end()?
+            proc.code.push(Ins.Assert { e: move e, msg, line: n.line })
+        } else if head == "choose" {
+            let at = slot(mut proc, p.ident()?)
+            p.need("in")?
+            if p.eat("{") {
+                let opts: Vec<Expr> = [p.expr()?]
+                while p.eat(",") { opts.push(p.expr()?) }
+                p.need("}")?
+                proc.code.push(Ins.Choose { slot: at, range: false, opts: move opts })
+            } else {
+                let lo = p.expr()?
+                p.need("..")?
+                let hi = p.expr()?
+                proc.code.push(Ins.Choose { slot: at, range: true, opts: [move lo, move hi] })
+            }
+            p.end()?
+        } else if head == "spawn" {
+            let name = p.ident()?
+            let target = find(names.procs, name)
+            if target < 0 { fail p.bad("no proc named $name") }
+            let args = call_args(mut p)?
+            p.end()?
+            proc.code.push(Ins.Spawn { proc: target.to_u64(), args: move args })
+        } else if head == "del" {
+            let map = index_in(names.maps, p.ident()?, "map", n.line)?
+            p.need("[")?
+            let k = p.expr()?
+            p.need("]")?
+            p.end()?
+            proc.code.push(Ins.Del { map, k: move k })
+        } else if head == "done" {
+            p.end()?
+            proc.code.push(Ins.Done)
+        } else if head == "sleep" || head == "yield" {
+            // `yield` lets every other process that can run go first.
+            let d = if head == "yield" { Expr.Lit(Val.Int(0)) } else { p.expr()? }
+            p.end()?
+            let after = new_label(mut proc)
+            let arm = Arm { kind: .Timer, e: move d, since: .None, chan: "", at: .None, pat: [], single: true, guard: .None, pool: 0, target: after }
+            proc.waits.push(Wait { name: "sleep", line: n.line, owner: "self", has_holds: false, holds: [], arms: [move arm], forever: .None, sleep: true })
+            proc.code.push(Ins.Wait(proc.waits.len() - 1))
+            place(mut proc, after)
+        } else if head == "wait" {
+            wait(names, mut proc, n, mut p, mut loops)?
+        } else if p.eat("=") {
+            let e = p.expr()?
+            p.end()?
+            let global = find(names.globals, head)
+            if global >= 0 {
+                proc.code.push(Ins.SetGlobal { slot: global.to_u64(), e: move e })
+            } else if names.fixed.contains(head) {
+                fail p.bad("$head is fixed for the run and cannot be assigned")
+            } else {
+                let at = slot(mut proc, head)
+                proc.code.push(Ins.Set { slot: at, e: move e })
+            }
+        } else if p.eat("[") {
+            let map = index_in(names.maps, head, "map", n.line)?
+            let k = p.expr()?
+            p.need("]")?
+            p.need("=")?
+            let v = p.expr()?
+            p.end()?
+            proc.code.push(Ins.SetMap { map, k: move k, v: move v })
+        } else {
+            fail p.bad("unknown statement '$head'")
+        }
+        i = i + 1
+    }
+}
+
+fn wait(names: Names, mut proc: Proc, n: Node, mut p: P, mut loops: Vec<u64>) -> () fails { Bad } {
+    let w = Wait { name: p.ident()?, line: n.line, owner: "", has_holds: false, holds: [], arms: [], forever: .None, sleep: false }
+    p.end()?
+    let at = proc.waits.len()
+    // The arms are known only after their blocks are compiled; reserve the place.
+    proc.waits.push(w.clone())
+    proc.code.push(Ins.Wait(at))
+    let after = new_label(mut proc)
+    for c in n.kids {
+        let q = P.of(c)
+        let head = q.ident()?
+        if head == "owner" {
+            w.owner = q.ident()?
+            q.end()?
+        } else if head == "holds" {
+            w.has_holds = true
+            if !q.eat("nothing") {
+                loop {
+                    let pool = index_in(names.pools, q.ident()?, "pool", c.line)?
+                    let count = if q.eat("*") { q.unary()? } else { Expr.Lit(Val.Int(1)) }
+                    w.holds.push(Hold { pool, n: move count })
+                    if !q.eat(",") { break }
+                }
+            }
+            q.end()?
+        } else if head == "forever" {
+            w.forever = .Some(q.string()?)
+            q.end()?
+        } else if head == "on" || head == "within" {
+            let target = new_label(mut proc)
+            let arm = Arm { kind: .Timer, e: Expr.Lit(Val.None), since: .None, chan: "", at: .None, pat: [], single: true, guard: .None, pool: 0, target }
+            if head == "within" {
+                arm.e = q.expr()?
+                if q.eat("since") { arm.since = .Some(q.expr()?) }
+            } else {
+                let what = q.ident()?
+                if what == "recv" {
+                    arm.kind = .Recv
+                    arm.chan = q.ident()?
+                    let _ = index_in(names.chans, arm.chan, "chan", c.line)?
+                    arm.at = chan_key(mut q)?
+                    q.need("as")?
+                    if q.eat("(") {
+                        arm.single = false
+                        loop {
+                            let name = q.ident()?
+                            arm.pat.push(if name == "_" { -1 } else { slot(mut proc, name).to_i64() })
+                            if !q.eat(",") { break }
+                        }
+                        q.need(")")?
+                    } else {
+                        let name = q.ident()?
+                        arm.pat.push(if name == "_" { -1 } else { slot(mut proc, name).to_i64() })
+                    }
+                    if q.eat("if") { arm.guard = .Some(q.expr()?) }
+                } else if what == "take" {
+                    arm.kind = .Take
+                    arm.pool = index_in(names.pools, q.ident()?, "pool", c.line)?
+                    arm.e = if q.done() { Expr.Lit(Val.Int(1)) } else { q.expr()? }
+                } else if what == "when" {
+                    arm.kind = .When
+                    arm.e = q.expr()?
+                } else {
+                    fail q.bad("an event is `recv CHAN as NAME`, `take POOL` or `when EXPR`")
+                }
+            }
+            q.end()?
+            w.arms.push(move arm)
+            place(mut proc, target)
+            block(names, mut proc, c.kids, mut loops)?
+            proc.code.push(Ins.Jmp(after))
+        } else {
+            fail q.bad("a wait has owner, holds, on, within and forever; found '$head'")
+        }
+    }
+    place(mut proc, after)
+    proc.waits[at] = move w
+}
+
+fn proc_head(n: Node) -> Proc fails { Bad } {
+    let p = P.of(n)
+    let _ = p.ident()?
+    let proc = Proc { name: p.ident()?, params: 0, daemon: false, line: n.line, locals: [], code: [], labels: [], waits: [] }
+    if p.eat("(") {
+        while !p.eat(")") {
+            proc.locals.push(p.ident()?)
+            let _ = p.eat(",")
+        }
+    }
+    proc.params = proc.locals.len()
+    proc.daemon = p.eat("daemon")
+    p.end()?
+    proc
+}
+
+pub fn parse(path: str, src: str) -> Program fails { Bad } {
+    let tree = read_tree(src)?
+    let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], procs: [], props: [], scenarios: [] }
+    let names = Names { globals: [], maps: [], pools: [], chans: [], procs: [], fixed: [] }
+    // Declarations first, so a proc may come before the things it uses.
+    for n in tree.top {
+        let p = P.of(n)
+        let head = p.ident()?
+        if head == "tick" {
+        } else if head == "policy" {
+            let name = p.ident()?
+            p.need("=")?
+            prog.policy.push(Named { name: name.clone(), e: p.expr()? })
+            names.fixed.push(name)
+            p.end()?
+        } else if head == "pool" {
+            let name = p.ident()?
+            p.need("=")?
+            prog.pools.push(Named { name: name.clone(), e: p.expr()? })
+            names.pools.push(name.clone())
+            names.fixed.push(name)
+            if p.eat("fifo") {
+                if p.eat("when") { prog.fifo.push(.Some(p.expr()?)) } else { prog.fifo.push(.Some(Expr.Lit(Val.Bool(true)))) }
+            } else {
+                prog.fifo.push(.None)
+            }
+            p.end()?
+        } else if head == "chan" {
+            let name = p.ident()?
+            if p.eat("[") { p.need("]")? }
+            let delays: Vec<Expr> = if p.eat("delay") { p.durations()? } else { [Expr.Lit(Val.Int(0))] }
+            p.end()?
+            names.chans.push(name.clone())
+            prog.chans.push(ChanDecl { name, delays: move delays })
+        } else if head == "var" {
+            let name = p.ident()?
+            p.need("=")?
+            prog.vars.push(Named { name: name.clone(), e: p.expr()? })
+            names.globals.push(name)
+            p.end()?
+        } else if head == "map" {
+            let name = p.ident()?
+            p.end()?
+            names.maps.push(name.clone())
+            prog.maps.push(name)
+        } else if head == "mutant" {
+            let name = p.ident()?
+            prog.mutants.push(Mutant { name, about: p.string()? })
+            p.end()?
+        } else if head == "proc" {
+            let h = proc_head(n)?
+            names.procs.push(h.name.clone())
+        } else if head == "deadline" || head == "fair" || head == "leads" || head == "always" || head == "finally" {
+            let name = p.ident()?
+            p.need(":")?
+            let prop = Prop { kind: head.clone(), name, line: n.line, a: "", a_args: .None, b: "", limit: Expr.Lit(Val.Int(0)), e: Expr.Lit(Val.Bool(true)) }
+            if head == "always" || head == "finally" {
+                prop.e = p.expr()?
+            } else {
+                p.need("from")?
+                prop.a = p.ident()?
+                if p.at("(") { prop.a_args = .Some(call_args(mut p)?) }
+                p.need("to")?
+                prop.b = p.ident()?
+                if head == "deadline" {
+                    p.need("within")?
+                    prop.limit = p.expr()?
+                } else if head == "fair" {
+                    p.need("overtaken")?
+                    p.need("at")?
+                    p.need("most")?
+                    prop.limit = p.expr()?
+                }
+            }
+            p.end()?
+            prog.props.push(move prop)
+        } else if head == "scenario" {
+            let sc = Scenario { name: p.string()?, broken: [], line: n.line, body: n.kids.clone() }
+            if p.eat("with") {
+                sc.broken.push(p.ident()?)
+                while p.eat(",") { sc.broken.push(p.ident()?) }
+            }
+            p.end()?
+            prog.scenarios.push(move sc)
+        } else {
+            fail p.bad("unknown declaration '$head'")
+        }
+    }
+    for n in tree.top {
+        if n.toks[0].kind == Tk.Id && n.toks[0].text == "proc" {
+            let proc = proc_head(n)?
+            let loops: Vec<u64> = []
+            block(names, mut proc, n.kids, mut loops)?
+            proc.code.push(Ins.Done)
+            prog.procs.push(move proc)
+        }
+    }
+    lint(prog)?
+    prog
+}
+
+// The static half of the five questions.
+fn lint(prog: Program) -> () fails { Bad } {
+    let errors: Vec<str> = []
+    let senders: Vec<u64> = []
+    let givers: Vec<u64> = []
+    let marks: Vec<str> = []
+    for proc in prog.procs {
+        for ins in proc.code {
+            match ins {
+                .Send { chan, .. } => senders.push(chan),
+                .Give { pool, .. } => givers.push(pool),
+                .Mark { name, .. } => marks.push(name.clone()),
+                _ => {},
+            }
+        }
+    }
+    for proc in prog.procs {
+        for w in proc.waits {
+            if w.sleep { continue }
+            let here = "line ${w.line}: wait ${w.name} in ${proc.name}"
+            if w.owner == "" { errors.push("$here does not say who owns it (owner ...)") }
+            if !w.has_holds { errors.push("$here does not say what it holds (holds ... or holds nothing)") }
+            let timers: u64 = 0
+            for a in w.arms { if a.kind == ArmKind.Timer { timers = timers + 1 } }
+            if w.arms.len() == 0 { errors.push("$here names no event that can advance it") }
+            if timers > 1 { errors.push("$here has more than one deadline") }
+            if timers == 0 && w.forever is .None {
+                errors.push("$here has no deadline: add `within D` with what happens then, or `forever \"reason\"`")
+            }
+            if timers > 0 && w.forever is .Some(_) { errors.push("$here has both a deadline and forever") }
+            for a in w.arms {
+                if a.kind == ArmKind.Recv {
+                    let chan = find([c.name.clone() for c in prog.chans], a.chan)
+                    if chan >= 0 && !senders.contains(chan.to_u64()) {
+                        errors.push("$here waits on ${a.chan}, and nothing ever sends there")
+                    }
+                } else if a.kind == ArmKind.Take && !givers.contains(a.pool) {
+                    errors.push("$here waits to take ${prog.pools[a.pool].name}, and nothing ever gives it back")
+                }
+            }
+        }
+    }
+    for pr in prog.props {
+        if pr.kind == "deadline" || pr.kind == "fair" || pr.kind == "leads" {
+            if !marks.contains(pr.a) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.a}, which no proc records") }
+            if !marks.contains(pr.b) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.b}, which no proc records") }
+        }
+    }
+    for sc in prog.scenarios {
+        for m in sc.broken {
+            let known = false
+            for d in prog.mutants { if d.name == m { known = true } }
+            if !known { errors.push("line ${sc.line}: no mutant named $m") }
+        }
+    }
+    if errors.len() > 0 { fail Bad { msg: "${prog.path}\n  ${std.text.join(errors, "\n  ")}" } }
+}

@@ -1,0 +1,231 @@
+// Run from this package's folder: `blood test src/vigil_tests.blood`.
+namespace vigil
+
+fn opts(command: str, files: Vec<str>) -> Options {
+    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, max_states: 400000, unit: "ns" }
+}
+
+fn names_of(src: str, broken: Vec<str>) -> Vec<str> fails { Bad } {
+    let prog = parse("test", src)?
+    explore(Model.new(prog, 0, broken, [])?, 400000)?.names()
+}
+
+fn refusal(src: str) -> str {
+    let _prog = parse("test", src) catch { Bad { msg } => return msg.clone() }
+    "accepted"
+}
+
+const HEAD: str = "
+pool slot = 1
+chan c[]
+"
+
+test "every scenario of every model meets its expectation" {
+    provide { std.sys.Host } {
+        let files: Vec<str> = [
+            "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil",
+            "models/reuse.vigil", "models/slow.vigil", "models/turns.vigil",
+            "models/classics/detector.vigil", "models/classics/diehard.vigil",
+            "models/classics/fischer.vigil", "models/classics/peterson.vigil",
+        ]
+        let out = std.bytes.Bytes.new()
+        assert cmd_check(opts("check", files), mut out)?
+        let text = out.to_str()?
+        assert !text.contains("UNEXPECTED")
+        assert !text.contains("FAIL")
+        assert text.split("\nok  ").len() == 32
+    }
+}
+
+test "a wrong expectation fails the check" {
+    provide { std.sys.Host } {
+        let src = std.sys.Fs.read_text("models/ninth.vigil")?.replace("  let spare = 1\n", "  let spare = 0\n")
+        let prog = parse("ninth", src)?
+        let m = Model.new(prog, 2, [], [])?
+        let out = std.bytes.Bytes.new()
+        assert !report(m, explore(m, 400000)?, false, mut out)?
+        assert out.to_str()?.contains("admitted (UNEXPECTED)")
+    }
+}
+
+test "the spare place is what helps, and workers are not" {
+    provide { std.sys.Host } {
+        let prog = load("models/ninth.vigil")?
+        let admitted: Vec<i64> = []
+        for i in 0..3 {
+            let r = explore(Model.new(prog, i, [], [])?, 400000)?
+            admitted.push(r.worst[0])
+            assert r.worst[1] == 0
+        }
+        assert admitted == [111, 111, 0]
+    }
+}
+
+test "the full eight places reproduce a wait of over a second" {
+    provide { std.sys.Host } {
+        let prog = load("models/ninth.vigil")?
+        let big: Vec<Bind> = [Bind { name: "places", v: Val.Int(8) }, Bind { name: "rounds", v: Val.Int(41) }]
+        let r = explore(Model.new(prog, 0, [], big)?, 400000)?
+        assert r.worst[0] == 1221
+        assert r.worst[1] == 0
+    }
+}
+
+test "each reuse mutant passes identical requests and is caught exactly once" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        assert cmd_mutants(opts("mutants", ["models/reuse.vigil"]), mut out)?
+        let blocks = out.to_str()?.split("\n\n")
+        assert blocks.len() == 4
+        for i in 1..4 {
+            assert blocks[i].contains("PASSES      three identical GETs")
+            assert blocks[i].split("caught by").len() == 2
+        }
+    }
+}
+
+test "a count of survivors misses the reversed eviction" {
+    provide { std.sys.Host } {
+        let prog = load("models/slow.vigil")?
+        let found = explore(Model.new(prog, 0, ["evict_newest"], [])?, 400000)?.names()
+        assert found == ["the_oldest_goes"]
+    }
+}
+
+test "the two-sided wait names both waits and the cycle" {
+    provide { std.sys.Host } {
+        let o = opts("check", ["models/continue.vigil"])
+        o.scenario = 4
+        let out = std.bytes.Bytes.new()
+        assert cmd_check(o, mut out)?
+        assert out.to_str()?.contains("each waits for the next: Server(1) → Client(1, false) → Server(1)")
+    }
+}
+
+test "the clock scenarios blame different actors" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        assert cmd_check(opts("check", ["models/clocks.vigil"]), mut out)?
+        let text = out.to_str()?
+        assert text.contains("400ms  scheduler lag: Reader(1)")
+        assert text.contains("400ms  scheduler lag: Observer(1)")
+    }
+}
+
+fn clock_model(unit_ns: i64) -> Model needs { std.sys.Fs } fails { Bad } {
+    let m = Model.new(load("models/clocks.vigil")?, 0, [], [])?
+    m.unit_ns = unit_ns
+    m.scale = m.prog.tick_us * 1000 / unit_ns
+    m
+}
+
+test "the same deadlines separate the 27 recorded trials" {
+    provide { std.sys.Host } {
+        let traces = std.bytes.Bytes.new()
+        assert cmd_marks(opts("marks", ["reader-clock", "../tests/server/shutdown/reader_clock/trials.jsonl"]), mut traces)?
+        let out = std.bytes.Bytes.new()
+        assert judge(clock_model(1)?, traces.to_str()?, mut out)?
+        let text = out.to_str()?
+        assert text.split("\nok  ").len() == 27
+        assert text.starts_with("ok  ")
+        assert text.split("every property holds").len() == 10
+        assert text.split("violates observed_on_time, seen_soon").len() == 10
+        assert text.split("violates observed_on_time, server_on_time").len() == 10
+    }
+}
+
+test "a recorded trace that misses a deadline fails" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        assert !judge(clock_model(1000000)?, "trace \"late\"\n  armed(1) 0\n  cancelled(1) 2460\n  seen(1) 2470\n", mut out)?
+        assert out.to_str()?.contains("server_on_time: armed(1) at 0.0ms → cancelled(1) must take at most 2450.0ms; it took 2460.0ms")
+    }
+}
+
+test "a wait must have a deadline or say forever" {
+    let msg = refusal("$HEAD\nproc A\n  send c[1] <- 1\nproc B\n  wait x\n    owner me\n    holds nothing\n    on recv c[1] as v\n")
+    assert msg.contains("has no deadline")
+}
+
+test "a wait must say who owns it and what it holds" {
+    let msg = refusal("$HEAD\nproc A\n  send c[1] <- 1\n  wait x\n    on recv c[1] as v\n    forever \"test\"\n")
+    assert msg.contains("does not say who owns it")
+    assert msg.contains("does not say what it holds")
+}
+
+test "an event nobody can cause is rejected" {
+    let recv = refusal("$HEAD\nproc B\n  wait x\n    owner me\n    holds nothing\n    on recv c[1] as v\n    forever \"test\"\n")
+    assert recv.contains("nothing ever sends there")
+    let take = refusal("$HEAD\nproc B\n  wait x\n    owner me\n    holds nothing\n    on take slot\n    forever \"test\"\n")
+    assert take.contains("nothing ever gives it back")
+}
+
+test "holdings are checked at every wait" {
+    let prog = parse("test", "$HEAD\nproc A\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"test\"\n  wait pause\n    owner me\n    holds nothing\n    within 1ms\n  give slot\nscenario \"s\"\n  spawn A\n")?
+    let r = explore(Model.new(prog, 0, [], [])?, 400000)?
+    assert r.names() == ["holds"]
+    assert r.found[0].text.contains("holding slot; the wait says nothing")
+}
+
+test "ending with a resource is a leak" {
+    let found = names_of("$HEAD\nproc A\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"test\"\n  if false\n    give slot\nscenario \"s\"\n  spawn A\n", [])?
+    assert found == ["leak"]
+}
+
+test "every interleaving is tried" {
+    let found = names_of("var x = 0\nproc A(v)\n  x = v\nfinally last_writer_is_two: x == 2\nscenario \"s\"\n  spawn A(1)\n  spawn A(2)\n", [])?
+    assert found == ["last_writer_is_two"]
+}
+
+test "every delivery delay in a range is tried" {
+    let prog = parse("test", "chan c[] delay 0ms..7ms\nproc A\n  mark sent\n  send c[1] <- 1\nproc B\n  wait x\n    owner me\n    holds nothing\n    on recv c[1] as v\n      mark got\n    within 1s\ndeadline quick: from sent to got within 5ms\nscenario \"s\"\n  spawn A\n  spawn B\n")?
+    let r = explore(Model.new(prog, 0, [], [])?, 400000)?
+    assert r.names() == ["quick"]
+    assert r.worst[0] == 7
+    assert r.runs == 8
+}
+
+test "when a process wakes late, the arm listed first wins" {
+    let head = "chan c[]\nproc A\n  sleep 10ms\n  send c[1] <- 1\nproc B\n  wait x\n    owner me\n    holds nothing\n"
+    let data = "    on recv c[1] as v\n      mark got\n"
+    let timer = "    within 5ms\n      mark timed_out\n"
+    let tail = "scenario \"s\"\n  lag B 20ms\n  spawn A\n  spawn B\n"
+    assert names_of("$head$data$timer${tail}finally f: count(got) == 1\n", [])?.len() == 0
+    assert names_of("$head$timer$data${tail}finally f: count(timed_out) == 1\n", [])?.len() == 0
+}
+
+test "a fifo pool serves the longest waiter" {
+    let src = "pool slot = 1 fifo when ordered == 1\npolicy ordered = 1\nproc Holder\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"test\"\n  sleep 5ms\n  give slot\nproc Waiter(id, start)\n  sleep start\n  wait get\n    owner me\n    holds nothing\n    on take slot\n    forever \"test\"\n  mark got(id)\n  give slot\n  mark left(id)\nfair in_order: from got to left overtaken at most 0\nfinally first_come: count(got) == 2\nalways order: not seen(got, 2) or seen(got, 1)\nscenario \"s\"\n  spawn Holder\n  spawn Waiter(1, 1ms)\n  spawn Waiter(2, 2ms)\n"
+    assert names_of(src, [])?.len() == 0
+    assert names_of(src.replace("policy ordered = 1", "policy ordered = 0"), [])? == ["order"]
+}
+
+test "a sampled run repeats with its seed" {
+    provide { std.sys.Host } {
+        let o = opts("run", ["models/clocks.vigil"])
+        o.scenario = 2
+        o.seed = 5
+        let a = std.bytes.Bytes.new()
+        let b = std.bytes.Bytes.new()
+        let ra = cmd_run(o, mut a)?
+        let rb = cmd_run(o, mut b)?
+        assert ra == rb
+        assert a.to_str()? == b.to_str()?
+    }
+}
+
+test "the horizon bounds a run that never ends" {
+    let found = names_of("proc A\n  loop\n    sleep 1s\nscenario \"s\"\n  horizon 5s\n  spawn A\n", [])?
+    assert found == ["unfinished"]
+}
+
+test "die hard is solved in six moves" {
+    provide { std.sys.Host } {
+        let prog = load("models/classics/diehard.vigil")?
+        let m = Model.new(prog, 0, [], [])?
+        let r = explore(m, 400000)?
+        let moves: u64 = 0
+        for e in trace_of(r, r.found[0].id) { if e.text.starts_with("choose action") { moves = moves + 1 } }
+        assert moves == 6
+    }
+}

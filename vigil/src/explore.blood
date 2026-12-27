@@ -1,0 +1,352 @@
+// Properties, exhaustive exploration and the report.
+namespace vigil
+
+fn prefix(args: Vec<Val>, n: u64) -> Vec<Val> {
+    let out: Vec<Val> = []
+    for i in 0..n { if i < args.len() { out.push(args[i].clone()) } }
+    out
+}
+
+fn shown_key(k: Vec<Val>) -> str {
+    if k.len() == 0 { return "" }
+    show(Val.Tup(k.clone()))
+}
+
+// Deadline, fairness and leads-to over a set of marks.
+pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: Vec<i64>) -> Vec<Viol> fails { Bad } {
+    let out: Vec<Viol> = []
+    for pi in 0..m.prog.props.len() {
+        let pr = m.prog.props[pi]
+        if !(pr.kind == "deadline" || pr.kind == "fair" || pr.kind == "leads") { continue }
+        let filtered = false
+        let want: Vec<Val> = []
+        if pr.a_args is .Some(exprs) {
+            filtered = true
+            for e in exprs { want.push(cv(m, [], e)?) }
+        }
+        let limit = int(cv(m, [], pr.limit)?)?
+        if pr.kind == "deadline" { limit = limit * m.scale }
+        for s in marks {
+            if s.name != pr.a || (filtered && s.args != want) { continue }
+            let n = s.args.len()
+            let tb: i64 = -1
+            for e in marks {
+                if e.name == pr.b && e.t >= s.t && prefix(e.args, n) == s.args && e.args.len() >= n && (tb < 0 || e.t < tb) { tb = e.t }
+            }
+            let ka = shown_key(s.args)
+            if pr.kind == "deadline" {
+                let took = (if tb >= 0 { tb } else { now }) - s.t
+                if tb >= 0 && took > worst[pi] { worst[pi] = took }
+                if took > limit || (tb < 0 && last) {
+                    let state = if tb >= 0 { "took ${fmt(m, took)}" } else if last { "had not happened ${fmt(m, took)} later when the run ended" } else { "had not happened ${fmt(m, took)} later" }
+                    out.push(Viol { name: pr.name.clone(), text: "${pr.a}$ka at ${fmt(m, s.t)} → ${pr.b}$ka must take at most ${fmt(m, limit)}; it $state", since: s.t })
+                }
+            } else if pr.kind == "leads" {
+                if tb < 0 && last {
+                    out.push(Viol { name: pr.name.clone(), text: "${pr.a}$ka at ${fmt(m, s.t)} was never followed by ${pr.b}$ka", since: s.t })
+                }
+            } else {
+                let until = if tb >= 0 { tb } else { now + 1 }
+                let ahead: Vec<str> = []
+                for e in marks {
+                    if e.name != pr.b || e.t >= until || e.args.len() < n { continue }
+                    let k = prefix(e.args, n)
+                    let later = false
+                    for o in marks {
+                        if o.name == pr.a && (!filtered || o.args == want) && o.t > s.t && o.args != s.args && o.args == k { later = true }
+                    }
+                    let text = show(Val.Tup(k))
+                    if later && !ahead.contains(text) { ahead.push(text) }
+                }
+                ahead.sort()
+                if ahead.len().to_i64() > limit {
+                    out.push(Viol { name: pr.name.clone(), text: "${pr.a}$ka at ${fmt(m, s.t)} was overtaken by ${std.text.join(ahead, ", ")} (allowed: $limit)", since: s.t })
+                }
+            }
+        }
+    }
+    out
+}
+
+// last: 0 while the run goes on, 1 when nothing can happen again, 2 at the horizon.
+pub fn check_state(m: Model, w: World, last: u8, mut worst: Vec<i64>) -> Vec<Viol> fails { Bad } {
+    let out = w.viol.clone()
+    for v in check_marks(m, w.marks, w.now, last != 0, mut worst)? { out.push(v.clone()) }
+    for pr in m.prog.props {
+        if pr.kind == "always" || (pr.kind == "finally" && last == 1) {
+            if !truth(ev(m, w, -1, [], [], pr.e)?) {
+                out.push(Viol { name: pr.name.clone(), text: "${pr.kind} ${pr.name} is false at ${fmt(m, w.now)}", since: -1 })
+            }
+        }
+    }
+    if last != 0 {
+        let left: Vec<str> = []
+        for p in w.procs {
+            if p.status != 2 && !m.prog.procs[p.kind].daemon { left.push(label(m, p)) }
+        }
+        if left.len() > 0 {
+            let name = if last == 1 { "stuck" } else { "unfinished" }
+            let why = if last == 1 { "nothing can ever happen again" } else { "the horizon of ${fmt(m, m.horizon)} passed" }
+            out.push(Viol { name, text: "${std.text.join(left, ", ")} still waiting and $why", since: -1 })
+        }
+    }
+    out
+}
+
+// The five answers for a waiting process, from the live state.
+fn five(m: Model, w: World, pid: u64) -> str fails { Bad } {
+    let p = w.procs[pid]
+    let wt = wait_of(m, p)
+    let events: Vec<str> = []
+    for arm in wt.arms {
+        if arm.kind == ArmKind.Recv {
+            let name = match arm.at {
+                .Some(e) => "${arm.chan}[${show(ev(m, w, pid.to_i64(), p.loc, [], e)?)}]",
+                .None => arm.chan.clone(),
+            }
+            events.push("recv $name")
+        } else if arm.kind == ArmKind.Take {
+            events.push("take ${m.prog.pools[arm.pool].name} (${w.free[arm.pool]} free)")
+        } else if arm.kind == ArmKind.When {
+            events.push("when ${unparse(arm.e)}")
+        }
+    }
+    let by = if p.due >= 0 { "by ${fmt(m, p.due)}" } else { "never (\"${wt.forever ?? ""}\")" }
+    let advanced = if events.len() > 0 { std.text.join(events, ", ") } else { "its deadline only" }
+    "${label(m, p)} in wait ${wt.name}: owner ${wt.owner}; holds ${held(m, p.holds)}; advanced by $advanced; deadline $by"
+}
+
+// Who is waiting for whom among the processes that are still blocked.
+fn wait_cycle(m: Model, w: World) -> Vec<u64> {
+    let blocked: Vec<u64> = []
+    for pid in 0..w.procs.len() { if w.procs[pid].status == 1 { blocked.push(pid) } }
+    let edges: Vec<Vec<u64>> = []
+    for i in 0..blocked.len() {
+        let needs: Vec<u64> = []
+        for arm in wait_of(m, w.procs[blocked[i]]).arms {
+            for k in 0..m.prog.procs.len() {
+                let can = false
+                for ins in m.prog.procs[k].code {
+                    match ins {
+                        .Send { chan, .. } => { if arm.kind == ArmKind.Recv && m.prog.chans[chan].name == arm.chan { can = true } },
+                        .Give { pool, .. } => { if arm.kind == ArmKind.Take && pool == arm.pool { can = true } },
+                        _ => {},
+                    }
+                }
+                if can && !needs.contains(k) { needs.push(k) }
+            }
+        }
+        let to: Vec<u64> = []
+        for j in 0..blocked.len() {
+            if j != i && needs.contains(w.procs[blocked[j]].kind) { to.push(j) }
+        }
+        edges.push(move to)
+    }
+    for start in 0..blocked.len() {
+        let path: Vec<u64> = [start]
+        loop {
+            let nxt = edges[path[path.len() - 1]]
+            if nxt.len() == 0 { break }
+            if nxt.contains(start) && path.len() > 1 { return [blocked[i] for i in path] }
+            let step: i64 = -1
+            for j in nxt { if step < 0 && !path.contains(j) { step = j.to_i64() } }
+            if step < 0 { break }
+            path.push(step.to_u64())
+        }
+    }
+    []
+}
+
+pub struct Found { name: str, text: str, id: u64, since: i64, w: World }
+
+pub struct Outcome {
+    found: Vec<Found>,
+    states: u64,
+    runs: u64,
+    worst: Vec<i64>,
+    capped: bool,
+    parent: Vec<i64>,
+    evs: Vec<Vec<Ev>>,
+}
+
+pub fn Outcome.names(r: Outcome) -> Vec<str> {
+    let out = [f.name.clone() for f in r.found]
+    out.sort()
+    out
+}
+
+fn record(mut r: Outcome, bad: Vec<Viol>, id: u64, w: World) {
+    for v in bad {
+        let known = false
+        for f in r.found { if f.name == v.name { known = true } }
+        if !known { r.found.push(Found { name: v.name.clone(), text: v.text.clone(), id, since: v.since, w: w.clone() }) }
+    }
+}
+
+struct Item { w: World, id: u64 }
+
+// Breadth first over every schedule, so each counterexample is a shortest one.
+pub fn explore(m: Model, max_states: u64) -> Outcome fails { Bad } {
+    let r = Outcome { found: [], states: 0, runs: 0, worst: [], capped: false, parent: [-1], evs: [[]] }
+    for p in m.prog.props { r.worst.push(-1) }
+    let w0 = initial(m)?
+    let seen: Map<str, u64> = Map.new()
+    seen.insert(key(w0), 0)
+    let level: Vec<Item> = [Item { w: move w0, id: 0 }]
+    while level.len() > 0 && !r.capped {
+        let next: Vec<Item> = []
+        for item in move level {
+            if r.capped { continue }
+            let id = item.id
+            match successors(m, move item.w)? {
+                .Quiet(w) => {
+                    r.runs = r.runs + 1
+                    let bad = check_state(m, w, 1, mut r.worst)?
+                    record(mut r, bad, id, w)
+                },
+                .Horizon(w) => {
+                    r.runs = r.runs + 1
+                    let bad = check_state(m, w, 2, mut r.worst)?
+                    record(mut r, bad, id, w)
+                },
+                .Next(worlds) => {
+                    for w2 in move worlds {
+                        if r.capped { continue }
+                        let k = key(w2)
+                        if seen.contains(k) { continue }
+                        let id2 = r.parent.len()
+                        seen.insert(move k, id2)
+                        r.parent.push(id.to_i64())
+                        r.evs.push(w2.ev.clone())
+                        let bad = check_state(m, w2, 0, mut r.worst)?
+                        record(mut r, bad, id2, w2)
+                        if w2.viol.len() > 0 { continue }     // a failed assertion or a broken hold ends the run
+                        if r.parent.len() >= max_states { r.capped = true; continue }
+                        next.push(Item { w: move w2, id: id2 })
+                    }
+                },
+            }
+        }
+        level = move next
+    }
+    r.states = r.parent.len()
+    r
+}
+
+fn trace_of(r: Outcome, id: u64) -> Vec<Ev> {
+    let chain: Vec<u64> = []
+    let at = id.to_i64()
+    while at >= 0 {
+        chain.push(at.to_u64())
+        at = r.parent[at.to_u64()]
+    }
+    let out: Vec<Ev> = []
+    let i = chain.len()
+    while i > 0 {
+        i = i - 1
+        for e in r.evs[chain[i]] { out.push(e.clone()) }
+    }
+    out
+}
+
+fn pad_left(s: str, width: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = s.len()
+    while n < width { out.push_byte(32); n = n + 1 }
+    out.push_str(s)
+    out.to_str() ?? ""
+}
+
+fn pad_right(s: str, width: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(s)
+    let n = s.len()
+    while n < width { out.push_byte(32); n = n + 1 }
+    out.to_str() ?? ""
+}
+
+struct Spent { why: str, d: i64 }
+
+pub fn print_trace(m: Model, events: Vec<Ev>, since: i64, limit: u64, timeline: bool, mut out: std.bytes.Bytes) {
+    if timeline {
+        let skipped = if events.len() > limit { events.len() - limit } else { 0 }
+        if skipped > 0 { out.push_str("      … $skipped earlier events (use --full)\n") }
+        let width: u64 = 0
+        for i in skipped..events.len() { if events[i].who.len() > width { width = events[i].who.len() } }
+        for i in skipped..events.len() {
+            let e = events[i]
+            let what = if e.who == "" { "· ${fmt(m, e.dt)} pass (${e.text})" } else { e.text.clone() }
+            out.push_str("      ${pad_left(fmt(m, e.t), 8)}  ${pad_right(e.who, width)}  $what\n")
+        }
+    }
+    if since < 0 { return }
+    let spent: Vec<Spent> = []
+    for e in events {
+        if e.who == "" && e.t + e.dt > since {
+            let d = e.dt - (if since > e.t { since - e.t } else { 0 })
+            let known = false
+            for s in mut spent { if s.why == e.text { s.d = s.d + d; known = true } }
+            if !known { spent.push(Spent { why: e.text.clone(), d }) }
+        }
+    }
+    if spent.len() == 0 { return }
+    out.push_str("    where the time went:\n")
+    // Largest first; equal amounts keep the order in which they happened.
+    let printed: Vec<bool> = [false for s in spent]
+    for round in 0..spent.len() {
+        let best: i64 = -1
+        for i in 0..spent.len() {
+            if !printed[i] && (best < 0 || spent[i].d > spent[best.to_u64()].d) { best = i.to_i64() }
+        }
+        printed[best.to_u64()] = true
+        out.push_str("      ${pad_left(fmt(m, spent[best.to_u64()].d), 8)}  ${spent[best.to_u64()].why}\n")
+    }
+}
+
+pub fn report(m: Model, r: Outcome, full: bool, mut out: std.bytes.Bytes) -> bool fails { Bad } {
+    let got = r.names()
+    let ok = got == m.expect && !r.capped
+    let name = m.name.clone()
+    if m.broken.len() > 0 { name = "$name [broken: ${std.text.join(m.broken, ", ")}]" }
+    let verdict = if ok { "ok  " } else { "FAIL" }
+    let expectation = if m.expect.len() > 0 { "expected to violate ${std.text.join(m.expect, ", ")}" } else { "expected to hold" }
+    let capped = if r.capped { "; STOPPED at the state limit" } else { "" }
+    out.push_str("$verdict $name\n")
+    out.push_str("     ${r.states} states, ${r.runs} final states; $expectation$capped\n")
+    for pi in 0..m.prog.props.len() {
+        let pr = m.prog.props[pi]
+        if pr.kind == "deadline" && r.worst[pi] >= 0 {
+            let limit = int(cv(m, [], pr.limit)?)?
+            out.push_str("     ${pr.name}: worst case ${fmt(m, r.worst[pi])} of ${fmt(m, limit)} allowed\n")
+        }
+    }
+    for vname in got {
+        for f in r.found {
+            if f.name != vname { continue }
+            let expected = m.expect.contains(vname)
+            let tag = if expected { "as expected" } else { "UNEXPECTED" }
+            out.push_str("   ✗ $vname ($tag): ${f.text}\n")
+            if vname == "stuck" || vname == "unfinished" {
+                for pid in 0..f.w.procs.len() {
+                    if f.w.procs[pid].status == 1 { out.push_str("      ${five(m, f.w, pid)?}\n") }
+                }
+                if vname == "stuck" {
+                    let cyc = wait_cycle(m, f.w)
+                    if cyc.len() > 0 {
+                        let names = [label(m, f.w.procs[pid]) for pid in cyc]
+                        out.push_str("      each waits for the next: ${std.text.join(names, " → ")} → ${names[0]}\n")
+                    }
+                }
+            }
+            if !expected || full {
+                print_trace(m, trace_of(r, f.id), f.since, if full { 1000000000 } else { 60 }, true, mut out)
+            } else if f.since >= 0 {
+                print_trace(m, trace_of(r, f.id), f.since, 0, false, mut out)
+            }
+        }
+    }
+    for vname in m.expect {
+        if !got.contains(vname) { out.push_str("   ✗ expected a violation of $vname, and every schedule satisfied it\n") }
+    }
+    ok
+}

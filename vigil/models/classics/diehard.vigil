@@ -1,0 +1,37 @@
+-- TLA+ and TLC: Die Hard.
+--
+-- A 3 gallon jug, a 5 gallon jug and a tap. Measure exactly 4 gallons.
+-- Lamport's example states "the big jug never holds 4" as an invariant and
+-- lets TLC refute it: the counterexample is the solution. The same here.
+-- `choose` is the nondeterministic next-state relation, `always` the invariant.
+
+var small = 0
+var big = 0
+
+proc Hero
+  for step in 1..8
+    choose action in 1..6
+    if action == 1
+      small = 3                          -- fill the small jug
+    if action == 2
+      big = 5                            -- fill the big jug
+    if action == 3
+      small = 0                          -- empty the small jug
+    if action == 4
+      big = 0                            -- empty the big jug
+    if action == 5
+      poured = min(small, 5 - big)       -- small into big
+      small = small - poured
+      big = big + poured
+    if action == 6
+      poured = min(big, 3 - small)       -- big into small
+      big = big - poured
+      small = small + poured
+    yield
+
+always jugs_within_bounds: small >= 0 and small <= 3 and big >= 0 and big <= 5
+always big_is_not_four:    big != 4
+
+scenario "the counterexample is the solution"
+  spawn Hero
+  expect violates big_is_not_four

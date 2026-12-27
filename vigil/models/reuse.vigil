@@ -1,0 +1,92 @@
+-- Three requests on one connection.
+--
+-- Between requests the server must remember bytes it read past the end of
+-- the previous request, and forget what it worked out for that request.
+-- Each mutant passes when every request is the same and each write holds
+-- one request (bench/scale/kestrel/reuse).
+
+tick 1ms
+
+policy idle_budget = 1s
+
+chan up[]
+chan down[]
+
+mutant stale_target   "the route resolved for the first request is reused for later ones"
+mutant stale_host     "Host is validated once and then remembered for the connection"
+mutant drop_readahead "bytes read past the end of a request are discarded"
+
+-- A write carries one request, or one and the start of the next:
+-- (target, host, next_target, next_host).
+proc Conn(id) daemon
+  route = none
+  seen_host = none
+  carry_target = none
+  carry_host = none
+  loop
+    if carry_target != none
+      target = carry_target
+      host = carry_host
+      carry_target = none
+    else
+      wait next_request
+        owner listener
+        holds nothing
+        on recv up[id] as (target, host, t2, h2)
+          if not broken drop_readahead
+            carry_target = t2
+            carry_host = h2
+        within idle_budget
+          break
+    if target == "eof"
+      break
+    if route == none or not broken stale_target
+      route = target
+    if seen_host == none or not broken stale_host
+      seen_host = host
+    send down[id] <- (route, seen_host)
+
+proc Client(id, t1, h1, t2, h2, t3, h3, pipelined)
+  if pipelined
+    send up[id] <- (t1, h1, t2, h2)
+  else
+    send up[id] <- (t1, h1, none, none)
+    send up[id] <- (t2, h2, none, none)
+  send up[id] <- (t3, h3, none, none)
+  for n in 1..3
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as (route, host)
+        if n == 1
+          assert route == t1 and host == h1 "reply 1 answers request 1"
+        if n == 2
+          assert route == t2 and host == h2 "reply 2 answers request 2"
+        if n == 3
+          assert route == t3 and host == h3 "reply 3 answers request 3"
+        mark reply(id, n)
+      within 2s
+        assert false "a request was never answered"
+  send up[id] <- ("eof", none, none, none)
+
+leads all_answered: from reply(1, 1) to reply
+
+scenario "three identical GETs"
+  spawn Conn(1)
+  spawn Client(1, "/a", "x", "/a", "x", "/a", "x", false)
+  expect holds
+
+scenario "change the target: /a /b /a"
+  spawn Conn(1)
+  spawn Client(1, "/a", "x", "/b", "x", "/a", "x", false)
+  expect holds
+
+scenario "change Host: x y x"
+  spawn Conn(1)
+  spawn Client(1, "/a", "x", "/a", "y", "/a", "x", false)
+  expect holds
+
+scenario "two requests in one write"
+  spawn Conn(1)
+  spawn Client(1, "/a", "x", "/a", "x", "/a", "x", true)
+  expect holds

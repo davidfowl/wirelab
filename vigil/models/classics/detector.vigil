@@ -1,0 +1,53 @@
+-- P: a failure detector as communicating state machines.
+--
+-- P programs are machines that send events and set timers; its checker
+-- explores delivery orders. A detector pings a node and suspects it after
+-- `attempts` timeouts. A live node must never be suspected. That holds only
+-- if the timeout covers the slowest round trip, which the channel delays
+-- below make 4 ms.
+
+tick 1ms
+
+policy timeout  = 5ms
+policy attempts = 2
+
+chan ping[] delay 0ms..2ms
+chan pong[] delay 0ms..2ms
+
+proc Node(id) daemon
+  loop
+    wait request
+      owner node
+      holds nothing
+      on recv ping[id] as n
+        send pong[id] <- n
+      forever "a node serves pings for as long as it lives"
+
+proc Detector(id)
+  for n in 1..attempts
+    send ping[id] <- n
+    asked = now
+    loop
+      wait answer
+        owner detector
+        holds nothing
+        on recv pong[id] as got
+          if got == n
+            mark alive(id)
+            done
+        within timeout since asked       -- a stale answer does not extend the wait
+          break
+  mark suspected(id)
+
+finally a_live_node_is_not_suspected: count(suspected) == 0
+
+scenario "timeout above the slowest round trip"
+  spawn Node(1)
+  spawn Detector(1)
+  expect holds
+
+scenario "timeout below it"
+  let timeout = 3ms
+  spawn Node(1)
+  spawn Detector(1)
+  expect violates a_live_node_is_not_suspected

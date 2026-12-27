@@ -1,0 +1,60 @@
+-- Promela and SPIN: Peterson's mutual exclusion.
+--
+-- Two processes, two flags and a turn. SPIN checks that both are never in
+-- the critical section and that neither waits forever. `yield` puts an
+-- interleaving point between two statements, as every Promela statement has.
+
+map flag
+var turn = 0
+var inside = 0
+
+mutant no_turn       "a process does not give way: it waits on the other's flag alone"
+mutant test_then_set "a process raises its flag after looking at the other's"
+
+proc P(me, other)
+  for round in 1..2
+    if not broken test_then_set
+      flag[me] = true
+      yield
+    if not broken no_turn
+      turn = other
+      yield
+    if broken no_turn
+      wait entry_without_turn
+        owner self
+        holds nothing
+        on when flag[other] != true
+        forever "the algorithm has no deadline; checking it is the point"
+    else
+      wait entry
+        owner self
+        holds nothing
+        on when flag[other] != true or turn == me
+        forever "the algorithm has no deadline; checking it is the point"
+    if broken test_then_set
+      flag[me] = true
+      yield
+    inside = inside + 1
+    mark entered(me)
+    yield
+    inside = inside - 1
+    flag[me] = false
+    yield
+
+always mutual_exclusion: inside <= 1
+finally both_had_two_turns: count(entered) == 4
+
+scenario "Peterson's algorithm"
+  spawn P(1, 2)
+  spawn P(2, 1)
+  expect holds
+
+scenario "without the turn, both raise a flag and wait" with no_turn
+  spawn P(1, 2)
+  spawn P(2, 1)
+  expect violates stuck, both_had_two_turns
+
+scenario "test, then set: both get in" with test_then_set
+  spawn P(1, 2)
+  spawn P(2, 1)
+  expect violates mutual_exclusion

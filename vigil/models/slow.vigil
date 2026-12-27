@@ -1,0 +1,131 @@
+-- Which slow reader gives up its place?
+--
+-- Three clients stop reading part way through a reply. A fourth arrives and
+-- the listener is full. HTTP allows the server to close any of them; which
+-- one is a local decision (spec/CONNECTIONS.md). Ours: the reader that has
+-- gone longest without progress. Reversing the choice leaves the same
+-- number of survivors, so a count cannot see it (tests/server/slow_replies).
+
+tick 1ms
+
+policy places = 3
+policy stall_budget = 2s
+
+pool place = places
+chan up[]
+chan down[]
+map stalled                      -- connection → when its reply last made progress
+var evict = none
+
+mutant evict_newest "under pressure, close the reader that stalled most recently"
+
+proc Conn(id) daemon
+  if free(place) == 0 and size(stalled) > 0
+    if broken evict_newest
+      evict = newest(stalled)
+    else
+      evict = oldest(stalled)
+  wait backlog
+    owner kernel
+    holds nothing
+    on take place
+    forever "a queued connection has no deadline until the listener accepts it"
+  loop
+    wait request
+      owner listener
+      holds place
+      on recv up[id] as target
+      forever "idle retirement is not needed in these scenarios"
+    if target == "eof"
+      break
+    send down[id] <- ("first half", target)
+    stalled[id] = now
+    wait reader
+      owner listener
+      holds place
+      on recv up[id] as ack
+        del stalled[id]
+        send down[id] <- ("second half", target)
+      on when evict == id
+        evict = none
+        del stalled[id]
+        mark evicted(id)
+        send down[id] <- ("reset", none)
+        break
+      within stall_budget
+        del stalled[id]
+        mark stall_timeout(id)
+        send down[id] <- ("reset", none)
+        break
+  give place
+
+proc SlowReader(id)
+  sleep id * 10ms
+  spawn Conn(id)
+  send up[id] <- "/big"
+  wait first_half
+    owner client
+    holds nothing
+    on recv down[id] as (part, target)
+    within 5s
+      assert false "no reply at all"
+  sleep 500ms                    -- stops reading
+  send up[id] <- "window open"
+  wait second_half
+    owner client
+    holds nothing
+    on recv down[id] as (part, target)
+      if part == "reset"
+        mark lost(id)
+        done
+    within 5s
+      assert false "the reply never finished"
+  send up[id] <- "/next"
+  wait next_reply
+    owner client
+    holds nothing
+    on recv down[id] as (part, target)
+      assert part == "first half" and target == "/next" "the survivor's next request gets its own reply"
+      mark survived(id)
+    within 5s
+      assert false "the survivor's next request was not answered"
+  send up[id] <- "window open"
+  wait drain
+    owner client
+    holds nothing
+    on recv down[id] as (part, target)
+    within 5s
+      assert false "the reply never finished"
+  send up[id] <- "eof"
+
+proc Newcomer(id)
+  sleep 100ms
+  mark arrived(id)
+  spawn Conn(id)
+  send up[id] <- "/small"
+  wait reply
+    owner client
+    holds nothing
+    on recv down[id] as (part, target)
+      mark newcomer_served(id)
+    within 5s
+      assert false "the newcomer was never served"
+  send up[id] <- "window open"
+  wait rest
+    owner client
+    holds nothing
+    on recv down[id] as (part, target)
+    within 5s
+      assert false "the reply never finished"
+  send up[id] <- "eof"
+
+deadline newcomer_admitted: from arrived to newcomer_served within 10ms
+finally two_survive:        count(survived) == 2 and count(lost) == 1
+finally the_oldest_goes:    seen(lost, 1) and seen(survived, 2) and seen(survived, 3)
+finally places_return:      free(place) == cap(place)
+
+scenario "three stalled readers and a newcomer"
+  for i in 1..3
+    spawn SlowReader(i)
+  spawn Newcomer(9)
+  expect holds

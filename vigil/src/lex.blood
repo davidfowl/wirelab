@@ -1,0 +1,126 @@
+// Lines, indentation and tokens.
+namespace vigil
+
+pub struct Bad { msg: str }
+
+@derive(Copy, std.Eq)
+pub enum Tk { Num, Str, Id, Op }
+
+pub struct Tok { kind: Tk, text: str, num: i64 }
+
+pub struct Node { line: u64, toks: Vec<Tok>, kids: Vec<Node> }
+
+struct Line { no: u64, indent: i64, toks: Vec<Tok> }
+
+fn is_digit(c: u8) -> bool { c >= 48 && c <= 57 }
+fn is_alpha(c: u8) -> bool { (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 }
+
+fn unit_us(unit: str) -> i64 {
+    if unit == "us" { 1 } else if unit == "ms" { 1000 } else if unit == "s" { 1000000 } else { 0 }
+}
+
+fn lex_line(text: str, no: u64, tick_us: i64) -> Vec<Tok> fails { Bad } {
+    let toks: Vec<Tok> = []
+    let n = text.len()
+    let i: u64 = 0
+    while i < n {
+        let c = text.byte(i)
+        if c == 32 || c == 13 { i = i + 1; continue }
+        if c == 45 && i + 1 < n && text.byte(i + 1) == 45 { break }
+        if c == 34 {
+            let s = std.bytes.Bytes.new()
+            let j = i + 1
+            let closed = false
+            while j < n {
+                let d = text.byte(j)
+                if d == 34 { closed = true; break }
+                if d == 92 && j + 1 < n { j = j + 1; s.push_byte(text.byte(j)) } else { s.push_byte(d) }
+                j = j + 1
+            }
+            if !closed { fail Bad { msg: "line $no: unfinished string" } }
+            let owned = s.to_str() catch { std.Malformed { .. } => fail Bad { msg: "line $no: bad text" } }
+            toks.push(Tok { kind: .Str, text: owned, num: 0 })
+            i = j + 1
+            continue
+        }
+        if is_digit(c) {
+            let j = i
+            let v: i64 = 0
+            while j < n && is_digit(text.byte(j)) {
+                v = v * 10 + (text.byte(j) - 48).to_i64()
+                j = j + 1
+            }
+            let k = j
+            while k < n && is_alpha(text.byte(k)) { k = k + 1 }
+            if k > j {
+                let unit: str = text[j..k].clone()
+                let us = unit_us(unit)
+                if us == 0 { fail Bad { msg: "line $no: unknown unit $unit" } }
+                if (v * us) % tick_us != 0 { fail Bad { msg: "line $no: $v$unit is not a whole number of ticks" } }
+                v = v * us / tick_us
+            }
+            toks.push(Tok { kind: .Num, text: "", num: v })
+            i = k
+            continue
+        }
+        if is_alpha(c) {
+            let j = i
+            while j < n && (is_alpha(text.byte(j)) || is_digit(text.byte(j))) { j = j + 1 }
+            toks.push(Tok { kind: .Id, text: text[i..j].clone(), num: 0 })
+            i = j
+            continue
+        }
+        if i + 1 < n {
+            let two: str = text[i..i + 2].clone()
+            if two == "<-" || two == "->" || two == "==" || two == "!=" || two == "<=" || two == ">=" || two == ".." {
+                toks.push(Tok { kind: .Op, text: two, num: 0 })
+                i = i + 2
+                continue
+            }
+        }
+        let one: str = text[i..i + 1].clone()
+        if "()[]{},:=+-*/%<>|".contains(one) {
+            toks.push(Tok { kind: .Op, text: one, num: 0 })
+            i = i + 1
+            continue
+        }
+        fail Bad { msg: "line $no: cannot read '$one'" }
+    }
+    toks
+}
+
+fn build(lines: Vec<Line>, mut pos: u64, above: i64) -> Vec<Node> {
+    let out: Vec<Node> = []
+    while pos < lines.len() && lines[pos].indent > above {
+        let indent = lines[pos].indent
+        let node = Node { line: lines[pos].no, toks: lines[pos].toks.clone(), kids: [] }
+        pos = pos + 1
+        node.kids = build(lines, mut pos, indent)
+        out.push(move node)
+    }
+    out
+}
+
+pub struct Tree { tick_us: i64, top: Vec<Node> }
+
+pub fn read_tree(src: str) -> Tree fails { Bad } {
+    let raw = src.split("\n")
+    let tick_us: i64 = 1000
+    for text in raw {
+        if text.starts_with("tick ") {
+            let toks = lex_line(text[4..text.len()].clone(), 0, 1)?
+            if toks.len() == 1 && toks[0].kind == Tk.Num { tick_us = toks[0].num }
+        }
+    }
+    let lines: Vec<Line> = []
+    for k in 0..raw.len() {
+        let text = raw[k]
+        let indent: u64 = 0
+        while indent < text.len() && text.byte(indent) == 32 { indent = indent + 1 }
+        if indent < text.len() && text.byte(indent) == 9 { fail Bad { msg: "line ${k + 1}: indent with spaces" } }
+        let toks = lex_line(text, k + 1, tick_us)?
+        if toks.len() > 0 { lines.push(Line { no: k + 1, indent: indent.to_i64(), toks: move toks }) }
+    }
+    let pos: u64 = 0
+    Tree { tick_us, top: build(lines, mut pos, -1) }
+}

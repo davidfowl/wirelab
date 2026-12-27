@@ -66,7 +66,7 @@ The [demo](docs/guide.md#run-the-three-server-demo) uses fixed routes so the sam
 | Question | Start here |
 | --- | --- |
 | What does the RFC require? Where did we make a choice? | [Protocol decisions](spec) · [Coverage](docs/COVERAGE.md) · [Experiments](docs/experiments.md) |
-| What do the tools check? | [Rattle contracts](evidence/NATIVE.md) · [Lean proofs](lean) · [TLA+ models](tla) · [Trust assumptions](evidence/TRUST.md) |
+| What do the tools check? | [Rattle contracts](evidence/NATIVE.md) · [Lean proofs](lean) · [TLA+ models](tla) · [Vigil scenarios](vigil) · [Trust assumptions](evidence/TRUST.md) |
 | What did existing servers teach us? | [Pinned sources](comparison/README.md#production-server-sources) · [585 replay cases](comparison/replay) · [Architecture](docs/ARCHITECTURE.md) |
 | How do the implementations perform? | [CPU and memory](bench/LIBRARY.md) · [Benchmark history](bench/history/RESULTS.md) |
 | Can another server run the same tests? | [Portable conformance kit](conformance) · [Adapter setup for CI](conformance#replay-a-project-in-ci) |

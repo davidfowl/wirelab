@@ -1,0 +1,340 @@
+// vigil check | run | explain | mutants | judge | marks
+namespace vigil
+
+struct Options {
+    command: str,
+    files: Vec<str>,
+    scenario: u64,
+    seed: u64,
+    broken: Vec<str>,
+    defines: Vec<Bind>,
+    full: bool,
+    max_states: u64,
+    unit: str,
+}
+
+const USAGE: str = "usage: vigil COMMAND FILE... [options]
+  check   FILE...            run every scenario under every schedule, against its `expect`
+  run     FILE               follow one sampled schedule (--scenario N, --seed S)
+  explain FILE...            the five answers for every wait
+  mutants FILE...            which scenario catches which broken build
+  judge   FILE TRACES        recorded marks against the same properties (--unit ns|us|ms|s|tick)
+  marks   reader-clock FILE  turn recorded reader-clock trials into traces for judge
+options: --scenario N  --seed S  --broken NAME  -D POLICY=TICKS  --full  --max-states N
+"
+
+fn number(text: str, what: str) -> u64 fails { Bad } {
+    std.num.parse_u64(text) catch { _ => fail Bad { msg: "$what needs a number, not '$text'" } }
+}
+
+fn options(args: Vec<str>) -> Options fails { Bad } {
+    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, max_states: 400000, unit: "ns" }
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        let takes = a == "--scenario" || a == "--seed" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
+        if takes && i + 1 >= args.len() { fail Bad { msg: "$a needs a value" } }
+        if a == "--scenario" { o.scenario = number(args[i + 1], a)? }
+        else if a == "--seed" { o.seed = number(args[i + 1], a)? }
+        else if a == "--max-states" { o.max_states = number(args[i + 1], a)? }
+        else if a == "--broken" { o.broken.push(args[i + 1].clone()) }
+        else if a == "--unit" { o.unit = args[i + 1].clone() }
+        else if a == "-D" || a == "--define" {
+            let parts = args[i + 1].split("=")
+            if parts.len() != 2 { fail Bad { msg: "-D takes POLICY=TICKS" } }
+            o.defines.push(Bind { name: parts[0].clone(), v: Val.Int(number(parts[1], "-D")?.to_i64()) })
+        }
+        else if a == "--full" { o.full = true }
+        else if a.starts_with("-") { fail Bad { msg: "unknown option $a" } }
+        else if o.command == "" { o.command = a.clone() }
+        else { o.files.push(a.clone()) }
+        i = i + (if takes { 2 } else { 1 })
+    }
+    o
+}
+
+fn load(path: str) -> Program needs { std.sys.Fs } fails { Bad } {
+    let src = std.sys.Fs.read_text(path) catch { _ => fail Bad { msg: "cannot read $path" } }
+    parse(path, src)?
+}
+
+fn chosen(prog: Program, o: Options) -> u64 fails { Bad } {
+    if o.scenario > prog.scenarios.len() || prog.scenarios.len() == 0 {
+        fail Bad { msg: "${prog.path} has ${prog.scenarios.len()} scenarios; there is no scenario ${o.scenario}" }
+    }
+    if o.scenario == 0 { 0 } else { o.scenario - 1 }
+}
+
+fn cmd_check(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    let ok = true
+    for path in o.files {
+        let prog = load(path)?
+        out.push_str("$path\n")
+        if o.scenario > 0 { let _ = chosen(prog, o)? }
+        for i in 0..prog.scenarios.len() {
+            if o.scenario > 0 && i + 1 != o.scenario { continue }
+            let m = Model.new(prog, i, o.broken, o.defines)?
+            let r = explore(m, o.max_states)?
+            if !report(m, r, o.full, mut out)? { ok = false }
+        }
+    }
+    ok
+}
+
+// A small generator of our own, so that a seed means the same schedule everywhere.
+@overflow(wrap)
+fn next_random(mut state: u64) -> u64 {
+    state = state ^ (state << 13)
+    state = state ^ (state >> 7)
+    state = state ^ (state << 17)
+    state
+}
+
+fn cmd_run(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    let prog = load(o.files[0])?
+    let m = Model.new(prog, chosen(prog, o)?, o.broken, o.defines)?
+    let state: u64 = o.seed * 2654435761 + 88172645463325252
+    let worst: Vec<i64> = [-1 for p in prog.props]
+    let events: Vec<Ev> = []
+    let bad: Vec<Viol> = []
+    let w = initial(m)?
+    loop {
+        match successors(m, move w)? {
+            .Quiet(end) => { bad = check_state(m, end, 1, mut worst)?; break },
+            .Horizon(end) => { bad = check_state(m, end, 2, mut worst)?; break },
+            .Next(worlds) => {
+                let pick = (next_random(mut state) >> 11) % worlds.len()
+                w = worlds[pick].clone()
+                for e in w.ev { events.push(e.clone()) }
+                bad = check_state(m, w, 0, mut worst)?
+                if bad.len() > 0 { break }
+            },
+        }
+    }
+    out.push_str("${m.name} · seed ${o.seed}\n")
+    print_trace(m, events, -1, 1000000000, true, mut out)
+    for v in bad { out.push_str("   ✗ ${v.name}: ${v.text}\n") }
+    if bad.len() == 0 { out.push_str("   every property held on this schedule\n") }
+    bad.len() == 0
+}
+
+fn cmd_explain(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    for path in o.files {
+        let prog = load(path)?
+        out.push_str("$path\n")
+        for proc in prog.procs {
+            for w in proc.waits {
+                if w.sleep { continue }
+                out.push_str("\n  ${proc.name} · wait ${w.name} (line ${w.line})\n")
+                out.push_str("    1 who owns it      ${w.owner}\n")
+                let holds: Vec<str> = []
+                for h in w.holds {
+                    let times = match h.n {
+                        .Lit(v) => if v == Val.Int(1) { "" } else { "*${show(v)}" },
+                        _ => "*${unparse(h.n)}",
+                    }
+                    holds.push("${prog.pools[h.pool].name}$times")
+                }
+                out.push_str("    2 what it holds    ${if holds.len() > 0 { std.text.join(holds, ", ") } else { "nothing" }}\n")
+                let events: Vec<str> = []
+                let limit = ""
+                for arm in w.arms {
+                    if arm.kind == ArmKind.Recv {
+                        let at = match arm.at { .Some(e) => "[${unparse(e)}]", .None => "" }
+                        let guard = match arm.guard { .Some(g) => " if ${unparse(g)}", .None => "" }
+                        events.push("a message on ${arm.chan}$at$guard")
+                    } else if arm.kind == ArmKind.Take {
+                        events.push("a free ${prog.pools[arm.pool].name}")
+                    } else if arm.kind == ArmKind.When {
+                        events.push(unparse(arm.e))
+                    } else {
+                        let amount = unparse(arm.e)
+                        if prog.scenarios.len() > 0 {
+                            let m = Model.new(prog, 0, [], [])?
+                            let value = match cv(m, [], arm.e) ?? Val.None {
+                                .Int(t) => fmt(m, t),
+                                _ => amount.clone(),
+                            }
+                            amount = match arm.e { .Lit(_) => value, _ => "$amount (= $value in the first scenario)" }
+                        }
+                        let since = match arm.since { .Some(s) => " after ${unparse(s)}", .None => " after it starts waiting" }
+                        limit = "$amount$since"
+                    }
+                }
+                out.push_str("    3 what advances it ${if events.len() > 0 { std.text.join(events, "; ") } else { "only its deadline" }}\n")
+                if limit != "" {
+                    out.push_str("    4 by when          $limit\n")
+                    out.push_str("    5 if it never does the `within` branch runs\n")
+                } else {
+                    out.push_str("    4 by when          no deadline\n")
+                    out.push_str("    5 if it never does it waits forever: ${w.forever ?? ""}\n")
+                }
+            }
+        }
+    }
+    true
+}
+
+fn cmd_mutants(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    let ok = true
+    for path in o.files {
+        let prog = load(path)?
+        out.push_str("$path\n")
+        for mutant in prog.mutants {
+            out.push_str("\n  ${mutant.name}: ${mutant.about}\n")
+            let killed = false
+            for i in 0..prog.scenarios.len() {
+                if prog.scenarios[i].broken.len() > 0 { continue }
+                let clean = explore(Model.new(prog, i, [], [])?, o.max_states)?.names()
+                let broken = explore(Model.new(prog, i, [mutant.name.clone()], [])?, o.max_states)?.names()
+                let fresh = [n.clone() for n in broken if !clean.contains(n)]
+                if fresh.len() > 0 {
+                    killed = true
+                    out.push_str("    caught by   ${prog.scenarios[i].name}: ${std.text.join(fresh, ", ")}\n")
+                } else {
+                    out.push_str("    PASSES      ${prog.scenarios[i].name}\n")
+                }
+            }
+            if !killed {
+                ok = false
+                out.push_str("    no scenario notices this broken build\n")
+            }
+        }
+    }
+    ok
+}
+
+fn unit_in_ns(unit: str, tick_us: i64) -> i64 fails { Bad } {
+    if unit == "ns" { 1 } else if unit == "us" { 1000 } else if unit == "ms" { 1000000 } else if unit == "s" { 1000000000 }
+    else if unit == "tick" { tick_us * 1000 } else { fail Bad { msg: "--unit is ns, us, ms, s or tick" } }
+}
+
+// Check marks recorded from a real server against the properties of a model.
+//
+//     trace "name"
+//       expect violates a, b        (or: expect holds)
+//       served(1) 296939381262371
+fn cmd_judge(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    if o.files.len() != 2 { fail Bad { msg: "judge takes a model and a file of traces" } }
+    let prog = load(o.files[0])?
+    if prog.scenarios.len() == 0 { fail Bad { msg: "${prog.path} needs a scenario to fix its policies" } }
+    let m = Model.new(prog, 0, [], o.defines)?
+    m.unit_ns = unit_in_ns(o.unit, prog.tick_us)?
+    if (prog.tick_us * 1000) % m.unit_ns != 0 { fail Bad { msg: "a tick must be a whole number of trace units" } }
+    m.scale = prog.tick_us * 1000 / m.unit_ns
+    let src = std.sys.Fs.read_text(o.files[1]) catch { _ => fail Bad { msg: "cannot read ${o.files[1]}" } }
+    judge(m, src, mut out)?
+}
+
+fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
+    let prog = m.prog
+    let tree = read_tree(src)?
+    let ok = true
+    for t in tree.top {
+        let p = P.of(t)
+        p.need("trace")?
+        let name = p.string()?
+        p.end()?
+        let marks: Vec<Mark> = []
+        let expected = false
+        let expect: Vec<str> = []
+        for n in t.kids {
+            let q = P.of(n)
+            let head = q.ident()?
+            if head == "expect" {
+                expected = true
+                if !q.eat("holds") {
+                    q.need("violates")?
+                    expect.push(q.ident()?)
+                    while q.eat(",") { expect.push(q.ident()?) }
+                }
+            } else {
+                let args: Vec<Val> = []
+                if q.eat("(") {
+                    while !q.eat(")") {
+                        args.push(cv(m, [], q.expr()?)?)
+                        let _ = q.eat(",")
+                    }
+                }
+                marks.push(Mark { name: head, args: move args, t: int(cv(m, [], q.expr()?)?)? })
+            }
+            q.end()?
+        }
+        if marks.len() == 0 { fail Bad { msg: "trace \"$name\" has no marks" } }
+        let first = marks[0].t
+        let now: i64 = 0
+        for mk in marks { if mk.t < first { first = mk.t } }
+        for mk in mut marks {
+            mk.t = mk.t - first
+            if mk.t > now { now = mk.t }
+        }
+        let worst: Vec<i64> = [-1 for pr in prog.props]
+        let bad = check_marks(m, marks, now, true, mut worst)?
+        let names: Vec<str> = []
+        for v in bad { if !names.contains(v.name) { names.push(v.name.clone()) } }
+        names.sort()
+        expect.sort()
+        let good = if expected { names == expect } else { names.len() == 0 }
+        if !good { ok = false }
+        let verdict = if names.len() > 0 { "violates ${std.text.join(names, ", ")}" } else { "every property holds" }
+        let recorded = if expected && good && names.len() > 0 { " (as recorded)" } else { "" }
+        out.push_str("${if good { "ok  " } else { "FAIL" }} $name: $verdict$recorded\n")
+        for v in bad { out.push_str("       ${v.name}: ${v.text}\n") }
+    }
+    ok
+}
+
+// The recorded reader-clock trials (tests/server/shutdown/reader_clock), as the
+// three marks that models/clocks.vigil records for the oldest reader. `armed`
+// and `cancelled` come from the instrumented host: the server's clock. `seen`
+// is the observer's final sample: the client's clock. The expected verdict
+// comes from which side the trial deliberately held up.
+fn cmd_marks(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    if o.files.len() != 2 || o.files[0] != "reader-clock" { fail Bad { msg: "marks takes: reader-clock FILE" } }
+    let src = std.sys.Fs.read_text(o.files[1]) catch { _ => fail Bad { msg: "cannot read ${o.files[1]}" } }
+    let lines = src.lines()
+    for i in 0..lines.len() {
+        if lines[i].trim().len() == 0 { continue }
+        let text = try { reader_clock_trial(lines[i], i + 1)? } catch { std.json.Bad { .. } => fail Bad { msg: "${o.files[1]} line ${i + 1} is not a reader-clock trial" } }
+        out.push_str(text)
+    }
+    true
+}
+
+fn reader_clock_trial(line: str, n: u64) -> str fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(line)
+    let trial = std.json.Cursor.new(bytes)
+    let hold = trial.field("hold")?.as_str()?
+    let reader = trial.field("host")?.field("readers")?.index(0)?
+    let seen = trial.field("peers")?.index(0)?.field("returning")?.as_u64()?
+    let expect = if hold == "server" { "violates observed_on_time, server_on_time" } else if hold == "observer" { "violates observed_on_time, seen_soon" } else { "holds" }
+    "trace \"trial $n, held: $hold\"\n  expect $expect\n  armed(1) ${reader.field("start")?.as_u64()?}\n  cancelled(1) ${reader.field("callback")?.as_u64()?}\n  seen(1) $seen\n"
+}
+
+fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    if o.command == "" || o.files.len() == 0 { fail Bad { msg: USAGE } }
+    if o.command == "check" { cmd_check(o, mut out)? }
+    else if o.command == "run" { cmd_run(o, mut out)? }
+    else if o.command == "explain" { cmd_explain(o, mut out)? }
+    else if o.command == "mutants" { cmd_mutants(o, mut out)? }
+    else if o.command == "judge" { cmd_judge(o, mut out)? }
+    else if o.command == "marks" { cmd_marks(o, mut out)? }
+    else { fail Bad { msg: USAGE } }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        let problem = ""
+        let ok = try {
+            let o = options(std.os.args())?
+            dispatch(o, mut out)?
+        } catch { Bad { msg } => { problem = msg.clone(); false } }
+        std.sys.Stdio.write_out(out.view_of()) catch { std.sys.IoError { .. } => return 1 }
+        if problem != "" {
+            std.sys.Stdio.eprintln("vigil: $problem")
+            return 2
+        }
+        if ok { 0 } else { 1 }
+    }
+}

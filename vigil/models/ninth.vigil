@@ -1,0 +1,112 @@
+-- The ninth client needed a place to go.
+--
+-- Every place is held by a client that has sent the first byte of its next
+-- GET and paused. A connection with a started request is not idle, so it
+-- cannot be retired. A newcomer with a complete GET waits outside
+-- (tests/server/admission/handover/window/first_accept). The measured
+-- listener had eight places and eight workers; three keep the state space
+-- small and the answer is the same.
+
+tick 1ms
+
+policy places  = 3
+policy spare   = 0               -- extra places beyond the worker count
+policy workers = places
+policy rounds  = 4               -- replies each owner still wants
+policy pause   = 30ms            -- between the first byte of a GET and the rest
+policy head_budget = 1s
+
+pool place  = places + spare
+pool worker = workers
+chan up[]
+chan down[]
+
+proc Conn(id) daemon
+  wait backlog
+    owner kernel
+    holds nothing
+    on take place
+    forever "a queued connection has no deadline until the listener accepts it"
+  mark accepted(id)
+  loop
+    wait request
+      owner listener
+      holds place
+      on recv up[id] as part
+      forever "idle retirement is outside this model"
+    if part == "eof"
+      break
+    if part == "G"
+      wait rest_of_head
+        owner listener
+        holds place
+        on recv up[id] as rest
+        within head_budget
+          mark head_timeout(id)
+          break
+    mark ready(id)               -- a complete request is waiting for a worker
+    wait dispatch
+      owner listener
+      holds place
+      on take worker
+      forever "the worker pool has no deadline of its own"
+    mark served(id)
+    send down[id] <- "200"
+    give worker
+  give place
+
+proc Owner(id)
+  sleep id * 1ms
+  spawn Conn(id)
+  for r in 1..rounds
+    send up[id] <- "G"
+    sleep pause
+    send up[id] <- "ET / HTTP/1.1"
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as status
+        mark owner_reply(id, r)
+      within 5s
+        assert false "an owner lost a reply"
+  send up[id] <- "eof"
+
+proc Newcomer(id)
+  sleep 10ms
+  mark attempt(id)
+  spawn Conn(id)
+  send up[id] <- "GET / HTTP/1.1"
+  wait reply
+    owner client
+    holds nothing
+    on recv down[id] as status
+      mark received(id)
+    within 5s
+      mark newcomer_gave_up(id)
+  send up[id] <- "eof"
+
+deadline admitted:    from attempt to accepted within 10ms
+deadline dispatched:  from ready to served within 1ms
+deadline first_reply: from attempt to received within 100ms
+finally places_return:  free(place) == cap(place)
+finally owners_served:  count(owner_reply) == places * rounds
+
+scenario "as many places as workers: the newcomer waits outside"
+  for i in 1..places
+    spawn Owner(i)
+  spawn Newcomer(9)
+  expect violates admitted, first_reply
+
+scenario "more workers do not help"
+  let workers = 8
+  for i in 1..places
+    spawn Owner(i)
+  spawn Newcomer(9)
+  expect violates admitted, first_reply
+
+scenario "one spare place, same workers"
+  let spare = 1
+  for i in 1..places
+    spawn Owner(i)
+  spawn Newcomer(9)
+  expect holds
