@@ -13,7 +13,23 @@ plus 900,000 warmups on Linux loopback with four senders. No body,
 length or status check failed. Short windows include JIT activity.
 These results cannot establish steady-state capacity.
 
-## The closest current comparison
+## What changed with a matched .NET host?
+
+[The second comparison](dated/) used one executable with tiering
+disabled, the same close policy and two launches per server in every
+round. Stock WireLab used less CPU than terminal Kestrel in 6/6 rounds
+at both sizes. Both WireLab copies beat both Kestrel copies on GET/s
+in all six 64 KiB rounds and three short-reply rounds. For the
+three-byte reply with Link fields Kestrel allocated 222 managed bytes
+per GET against 672 for WireLab. Reusing formatted Date bytes did not
+clear the CPU threshold. Keep direct formatting.
+
+The two experiments have different handlers, compilation settings and
+connection lifetimes. Keep the small-response CPU reversal visible.
+
+<a id="the-closest-current-comparison"></a>
+
+## The stored GET comparison
 
 Each line below is a separate run label over six rotations. Percentages
 are medians of within-round WireLab / terminal Kestrel ratios minus one.
