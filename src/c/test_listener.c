@@ -213,7 +213,7 @@ static struct wl_reply upgrade_required(void *ctx, const struct wl_head *h,
     if (same(s, p, "/named")) r.fields = &named;
     if (same(s, p, "/count/96")) r.count = 96;
     if (same(s, p, "/count/97")) r.count = 97;
-    bool unknown = same(s, p, "/stream") || same(s, p, "/duplex");
+    bool unknown = same(s, p, "/stream");
     bool tail = same(s, p, "/tail");
     if (unknown || tail || same(s, p, "/fixed")) {
         r.content = (struct wl_bytes){0};
@@ -224,9 +224,20 @@ static struct wl_reply upgrade_required(void *ctx, const struct wl_head *h,
     return r;
 }
 
+static bool upgrade_record(void *context, struct wl_writer *writer, enum wl_record event,
+                           struct wl_bytes input, const struct wl_body *body)
+{
+    (void)input;
+    (void)body;
+    return event != WL_OPEN_RECORD || abc(context, writer, 0);
+}
+
 static struct wl_reply upgrade_pull(void *ctx, const struct wl_head *h,
                                     struct wl_upload *upload, const struct wl_body *body)
 {
+    if (same(&h->section, h->target.path, "/duplex"))
+        return (struct wl_reply){.status = 426, .fields = planned, .count = 1,
+                                 .stream = {.duplex = upgrade_record, .length = SIZE_MAX}};
     uint8_t bytes[WL_BLOCK];
     int n;
     while ((n = wl_read(upload, bytes, sizeof bytes)) > 0) {}

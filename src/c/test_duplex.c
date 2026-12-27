@@ -7,6 +7,9 @@
 #include <string.h>
 
 static uint8_t octet[256];
+static struct wl_listener *listener;
+static bool stopping;
+static atomic_int upload_result, stop_result;
 
 static bool path(const struct wl_head *h, const char *name)
 {
@@ -65,6 +68,12 @@ static struct wl_reply pull(void *context, const struct wl_head *h,
     static const struct wl_header link = {"Link", "</style.css>; rel=preload; as=style"};
     if (path(h, "/next")) return (struct wl_reply){.status = 204};
     struct wl_reply r = response(context, 0);
+    if (stopping) {
+        if (path(h, "/stop")) {
+            r.outcome = &stop_result;
+            wl_stop(listener);
+        } else r.outcome = &upload_result;
+    }
     if (path(h, "/first") || path(h, "/take")) {
         size_t left = path(h, "/first") ? 1 : 65536;
         uint8_t bytes[WL_BLOCK];
@@ -103,9 +112,14 @@ int main(int argc, char **argv)
     if (!strcmp(argv[3], "write")) cfg.http.write_ms = 600;
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port),
                                .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
-    struct wl_listener *l = wl_bind(cfg, addr);
-    if (!l) return 1;
-    int result = wl_serve(l);
-    wl_destroy(l);
-    return result ? 1 : 0;
+    bool expire = !strcmp(argv[3], "expire");
+    stopping = expire || !strcmp(argv[3], "stop");
+    if (expire) cfg.grace_ms = 600;
+    listener = wl_bind(cfg, addr);
+    if (!listener) return 1;
+    int result = wl_serve(listener);
+    wl_destroy(listener);
+    if (!stopping) return result ? 1 : 0;
+    if (result != expire || stop_result != WL_WRITTEN) return 1;
+    return upload_result != (expire ? WL_INTERRUPTED : WL_WRITTEN);
 }

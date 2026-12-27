@@ -558,9 +558,9 @@ flush, deadline equality and the next request. See the
 The unchanged [426 suite](../../tests/library/upgrade_required.py) passed
 in release, ASan, UBSan and TSan. It checked 84 replies naming the
 configured protocol and 84 refusals without one, plus handler field
-ownership and the 100-field limit. The streaming adapter drains its
-upload before producing content. The empty upload on the duplex route
-does not establish concurrent read and write support.
+ownership and the 100-field limit. The streaming adapter hands the
+`/duplex` upload to the record callback. This route exercises a 426
+with an empty upload. The nonempty exchanges below test progress.
 
 The [controlled loopback host](test_hints.c) passed the unchanged
 [Early Hints observer](../../tests/library/early_hints.py) and
@@ -630,3 +630,9 @@ but cannot signal successful completion with unread input. It also excludes
 the other servers' six-way outcome reports. C currently distinguishes local
 write completion from interruption. The hosted parallel I/O tests do not
 describe this alternating callback API.
+
+The shared stop and expiry cases use the same single worker. The host
+requires the stop response to finish in both runs. With time left,
+the upload must finish and the queued successor must stay unserved.
+When grace expires, the host requires an interrupted upload and a
+nonzero drain result. The client separately checks the final bytes.

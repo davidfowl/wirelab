@@ -16,3 +16,8 @@ for mode, cases in d.CASES.items():
         if mode == "normal":
             d.more_refusals(port, "c")
             print("c duplex passed 205, 304 and CONNECT refusals", flush=True)
+
+for mode, grace in (("stop", True), ("expire", False)):
+    with d.host("c", mode) as port:
+        d.stopped(port, "c", grace)
+    print("c duplex", mode, "passed shutdown and local write outcomes", flush=True)
