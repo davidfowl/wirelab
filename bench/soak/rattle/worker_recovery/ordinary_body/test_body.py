@@ -95,3 +95,29 @@ class Mapping(TestCase):
             replay.controls.ordinary_waits(row, digest)
         with self.assertRaisesRegex(ValueError, "expected one full unmap"):
             staged(row, "handoff", digest)
+
+
+class Shipping(TestCase):
+    def test_current_misses_survive_replay(self):
+        from . import shipping
+        for reverse, series in ((False, "first"), (True, "review")):
+            path = capture.HERE / "shipping" / series
+            order = replay.prior.load(path / "inherit")
+            flags = replay.prior.records(path / "inherit.jsonl")
+            with (patch.object(shipping.checks, "ARMS", shipping.BUILDS),
+                  patch.object(shipping.checks, "PINS", shipping.manifest())):
+                def check():
+                    return shipping.checks.block(order, flags, reverse)
+
+                for row in check():
+                    self.assertEqual((row["served"], row["misses"], row["over"]), (6144, 2, 1))
+                    a, b, c = row["quiet_series"]
+                    self.assertGreater(10 * min(b, c), 11 * a)
+                current, = [a for a in order[0] if a["build"] == "current"]
+                current["misses"] -= 1
+                with self.assertRaisesRegex(ValueError, "missing driver miss"):
+                    check()
+                current["misses"] += 1
+                current["sha256"] = capture.pins()["ordinary"]
+                with self.assertRaisesRegex(ValueError, "wrong builds"):
+                    check()

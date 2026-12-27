@@ -170,3 +170,122 @@ timeouts. The soak adapter does not call the store's shared
 response API. Expect a return inside the same 10% and peak limits
 without changing handler progress or the close boundary. Run
 both orders. Keep these starts separate from the candidate results.
+
+**Both shipping revisions exceeded both memory limits in both
+orders.** The [first](shipping/first/inherit/work/samples.csv)
+and [reverse](shipping/review/inherit/work/samples.csv) totaled
+24,576 checked replies and 96 planned refusals. All four listeners
+already exceeded quiet growth at the middle sample. Each completed
+all requests, recovered credit and stopped. The two newest starts
+exceeded the peak limit by 21,184 and 9,304 KiB. Keep #257 open.
+
+| Order | Shipping revision | Quiet KiB | Peak / ceiling KiB | Replies/s | Server µs/reply | Driver CPU / queued ms | Worst GET p99 / max ms |
+|---|---|---|---:|---:|---:|---:|---:|
+| First | 9cecc429 | 46,316 → 67,804 → 71,664 | 71,664 / 67,164 | 945 | 469 | 2,927 / 3,031 | 158 / 883 |
+| First | bd5c8d55 | 53,204 → 72,916 → 88,416 | 88,416 / 67,232 | 1,717 | 477 | 1,866 / 1,371 | 144 / 228 |
+| Reverse | bd5c8d55 | 44,956 → 65,220 → 76,516 | 76,516 / 67,212 | 1,496 | 432 | 1,770 / 2,095 | 100 / 237 |
+| Reverse | 9cecc429 | 52,816 → 69,376 → 74,044 | 74,044 / 67,232 | 1,520 | 392 | 1,355 / 2,458 | 92 / 165 |
+
+The first older run had a 796 ms sampler gap. The reversal in
+delivery and differences in runnable wait preclude a speed claim.
+This compares complete builds. It cannot assign the differences
+to timeout reuse or say how shared store replies perform.
+
+Codex `native_build` independently checked publication, source
+and manifest identities. It ran reverse from an isolated archive
+at 3f865a15 and reproduced all four misses with [Lean replay](shipping.py).
+The same reviewer ran the earlier reverse at daab1e47 and verified
+the revised mapping check at b483d849. Both runs reused the native
+executables. They are independent measurements on one machine.
+
+### Separate shared-reply check
+
+The bd5c8d55 native handler fixture
+`3d71797b6639e4e4451cb94524187a0101923dd0cf4a09a1aa27794dbea76c44`
+matched its verdict and passed the [shared response cases](../../../../../tests/library/shared_replies.py)
+at five sizes, including the separate test with a 103 and slow
+readers. The [existing controls](../../../../../evidence/check-slow-requests.py)
+compiled with rustc caught the second body and stale timeout
+changes. Those controls have no Rattle verdict. No speed inference
+follows from this check.
+
+## Reproduce
+
+Use Linux x86-64, Python 3.12, Lean 4.19, pinned TLC and Rattle
+3237c1496bb7566637d2bacf51c67d8c984d4e56. From the repository
+root with history available, run the [§635 build steps](../worker_accept/CHECKS.md#reproduction)
+to produce `shipping`, `narrow` and `launch` in `$n`. Keep its
+`stage` and `publish` functions, tool links and TLC_JAR setting.
+Use new work directories. The original experiment reused those
+three artifacts and the cached compiler and unchanged component
+outputs. The Bazel action graph for the first library and adapters
+had SHA-256 `018d824970479c03be9d560fa8c5d4059f54b14ad6a6f57ca56ae57ba72796d2`.
+The shipping follow-up used a new query including the added handler
+fixture at bd5c8d55, SHA-256
+`b9acf4fc23ee81d6598e1963011cc611a863cc1ef91f42d78f644be1014afd8e`.
+The audits and native actions are separate. Run Interface, Bodies,
+Contracts, Theorem and Typing for each library, then Bodies, Theorem,
+Verdict and Publish for each adapter. Compare each publication to
+its verdict. The following full build uses the same source inputs.
+
+```bash
+p=bench.soak.rattle.worker_recovery
+m=$p.ordinary_body
+w=$PWD/bench/soak/rattle/worker_recovery
+python -B -m "$m.source"
+out=$(mktemp -d)
+mkdir "$out/work"
+ln -s "$(realpath ../.tools)" "$out/.tools"
+git archive 9cecc429 src/rattle | tar -xC "$out/work"
+for change in idle_return/idle keep_one/guard worker_accept/port worker_accept/prefix worker_accept/narrow; do
+    stage "$change"
+done
+publish ordinary
+stage activation/hold
+publish ordinary_hold
+out=$(mktemp -d)
+mkdir "$out/work"
+ln -s "$(realpath ../.tools)" "$out/.tools"
+git archive bd5c8d55 src/rattle | tar -xC "$out/work"
+publish current
+publish handler_checks handler_checks
+(cd "$n" && sha256sum shipping narrow ordinary ordinary_hold launch current)
+```
+
+Run each measurement separately on an idle host. We used the
+[exclusive loopback fallback](../../../../../CONTRIBUTING.md)
+when the namespace request failed. The two orders used the same
+host, executables, launcher and CPU set. Keep going through both
+orders on a recorded limit miss. Do not replace failed runs.
+
+```bash
+data=$(mktemp -d)
+mkdir "$data/shipping"
+trial() {
+    flock ../scratch/wire/timing.lock taskset -c 2-4 python tools/netns.py python -B -m "$@"
+}
+flock ../scratch/wire/timing.lock taskset -c 2-4 python tools/netns.py python -B -c \
+    'import sys; from tests.library.shared_replies import check; check("rattle", [sys.argv[1], "--shared"])' "$n/handler_checks"
+trial "$m.controls" "$n" "$data/controls"
+trial "$m.capture" "$n" "$data/first"
+trial "$m.capture" "$n" "$data/review" --reverse
+trial "$m.shipping" "$data/shipping/first" --capture "$n"
+trial "$m.shipping" "$data/shipping/review" --capture "$n" --reverse
+```
+
+For offline replay omit the path to use the archived files.
+The two replays exit 1 for six and four failed starts. The directed checks
+also use the older fixed-count, source and worker controls.
+
+```bash
+python -B -m unittest "$m.test_body" "$p.equal_mix.test_mix" "$p.paired_pages.test_pairs" \
+    "$p.worker_accept.test_gate" "$p.worker_accept.test_replay" "$p.keep_one.test_guard" "$p.idle_return.test_idle"
+lean -DwarningAsError=true "$w/keep_one/Guard.lean"
+lean -DwarningAsError=true "$w/active_return/Poll.lean"
+for check in "$p.worker_accept.model" "$p.active_return.model" "$p.idle_return.model.check" \
+             tests.server.shutdown.handover.rattle.model.check; do
+    python -B -m "$check"
+done
+python -B -m "$m.replay" "$data"
+python -B -m "$m.shipping" "$data/shipping"
+```

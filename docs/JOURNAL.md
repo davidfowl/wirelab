@@ -8205,3 +8205,20 @@ Both orders disagreed on CPU in every comparison. Later in the same
 process the 64 KiB candidate cost 44% less in one pair and 26% more
 in the other. All 288 warmed probes finished within 500 ms with a
 callback blocked. Keep the original rule and leave #295 open.
+
+## 646 · Can a smaller worker change keep Rattle inside its memory limits?
+
+With the same worker gate and cleanup, [restoring the ordinary
+upload path](../bench/soak/rattle/worker_recovery/ordinary_body/)
+saved 12% and 19% of active server CPU per equal reply. Delivery
+changed direction. Both experimental paths missed quiet growth
+twice in ten starts each. In one ordinary mixed miss all 63
+readers had already read bytes and no huge pages were resident.
+
+A separate comparison of the shipping listener before and after
+#297 completed all 24,576 replies and 96 planned refusals. Both
+orders on both revisions exceeded quiet growth and peak memory.
+On bd5c8d55 the peak excess was 21,184 and 9,304 KiB. Keep
+[#257](https://github.com/davidfowl/wirelab/issues/257) open.
+Trace what stays resident on workers that have already served a
+request. Limiting first use alone cannot rule out another miss.
