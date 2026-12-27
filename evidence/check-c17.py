@@ -135,12 +135,36 @@ def check(work, reader, sockets):
         exe = link(test, changed)
         return subprocess.run([exe], cwd=work, env=env, text=True, capture_output=True, timeout=10)
 
+    def altered(unit, old, new, name):
+        original = (SOURCE / (unit + ".c")).read_text()
+        if original.count(old) != 1:
+            raise ValueError(f"{name} expected one source site")
+        path = work / "change.c"
+        path.write_text(original.replace(old, new))
+        subprocess.run([*flags, "-c", path, "-o", work / "change.o"], check=True)
+
     failures = []
     passed = set()
     if sockets:
         original_exe = link("listener")
         observe(original_exe, SOCKET_CASES)
         observe(original_exe, TRAILERS, trailers=True)
+        from tests.interop import server
+        from tests.library.isolation import OverCapacity, capacity
+        from tests.library.outcomes import free_port
+
+        port = free_port()
+        with server([str(original_exe), str(port)], port):
+            capacity(("127.0.0.1", port), 512)
+        altered("listener", "wl_defaults(handler), 8, 512,", "wl_defaults(handler), 8, 513,",
+                "one-extra-slot")
+        with server([str(link("listener", "listener")), str(port)], port):
+            try:
+                capacity(("127.0.0.1", port), 512)
+            except OverCapacity:
+                print("one-extra-slot detected by isolation", flush=True)
+            else:
+                failures.append("isolation missed one-extra-slot")
     for name in SOCKET_CASES if sockets else CASES:
         if sockets:
             unit, old, new = SOCKET_ONLY[name] if name in SOCKET_ONLY else CASES[name][:3]
@@ -151,12 +175,7 @@ def check(work, reader, sockets):
         if not sockets and test not in passed:
             run(test).check_returncode()
             passed.add(test)
-        original = (SOURCE / (unit + ".c")).read_text()
-        if original.count(old) != 1:
-            raise ValueError(f"{name} expected one source site")
-        path = work / "change.c"
-        path.write_text(original.replace(old, new))
-        subprocess.run([*flags, "-c", path, "-o", work / "change.o"], check=True)
+        altered(unit, old, new, name)
         if sockets:
             label, reason = SOCKET_CASES[name]
             exe = link("listener", unit)

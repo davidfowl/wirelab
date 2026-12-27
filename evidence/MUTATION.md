@@ -199,6 +199,16 @@ new hint assertion. The runner rejected that result because it no longer
 demonstrated the original boundary. The original deadline check now runs
 first. Keep the named assertion when adding overlapping checks.
 
+### C17 listener capacity
+
+Two runs of `python3 evidence/check-c17.py --sockets` caught all ten
+changed listeners. The [isolation observer](../tests/library/isolation.py)
+first required a waiter to stay queued behind 512 active uploads. The
+runner then linked a temporary object with one more slot. Only
+`OverCapacity` counts as detection. The observer checks every original
+holder before reporting that the extra client was served. Together with
+the direct checks, this brings the C count to 26 distinct changes.
+
 ## Not done
 
 - The other C# files, among them the client, the switch and the duplex code.

@@ -37,7 +37,7 @@ the updated listener passed the following checks on Linux x86-64.
 | `src/c/suite.sh` | 3,908 schedules across six server profiles (374), streamed requests (48) and handoff (3,486). Client profiles are outside the port. |
 | `src/c/check.sh` | Release, ASan, UBSan and TSan passed, including the [quiet socket test](test_quiet.c), [deadlines and uploads](#what-the-socket-checks-add), [RFC cases](#upgrade-and-connect), 130 requests for 11 public records and 699 coding chains. |
 | `src/c/prove.sh` | Three CBMC harnesses passed. Frama-C Eva reported zero alarms under the [reader assumptions](#what-the-proof-establishes). |
-| `python3 evidence/check-c17.py` and the socket controls in `check.sh` | 20 direct changes and nine altered listeners, with four overlaps. The [25 distinct changes](../../evidence/MUTATION.md#additional-c17-socket-checks) cover part of the shared list. |
+| `python3 evidence/check-c17.py` and the socket controls in `check.sh` | 18 direct changes and nine altered listeners at that revision. Later checks below extend the list. |
 
 The [first scale run](../../bench/scale/README.md#preliminary-c17-comparison)
 exposed the cost of keeping a session on every socket. In
@@ -539,3 +539,10 @@ With four bytes of request budget, 32 pairs of overlapping uploads each
 admitted one request. A paused response held its reservation. Teardown
 returned one reply and EOF with up to 1 MiB queued, and ended the wait
 for a peer that kept writing.
+
+
+At [9228eb59](https://github.com/davidfowl/wirelab/commit/9228eb59) the two
+hint controls brought the direct count to 20. The [extra-slot
+control](../../evidence/MUTATION.md#c17-listener-capacity) adds a tenth
+altered listener. Four changes run through both paths, giving 26 distinct
+changes. The shared list still has gaps.
