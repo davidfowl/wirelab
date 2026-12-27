@@ -58,7 +58,7 @@ def worker_events(folder):
     return events
 
 
-def check(events, idle):
+def check(events, idle, *, expect_reclaim=True):
     waits = []
     releases = []
     for event in events:
@@ -80,7 +80,8 @@ def check(events, idle):
     require(waits[0] == (-1, 1) and waits[-1][1] == 1, "wait endpoints")
     if idle:
         require(len(releases) == 2, "two quiet intervals")
-        require(any(n >= sizes.LIMIT for n in releases[0]), "no large span after timeout")
+        if expect_reclaim:
+            require(any(n >= sizes.LIMIT for n in releases[0]), "no large span after timeout")
     else:
         require(all(wait == (-1, 1) for wait in waits), "timer in ordinary server")
     return releases

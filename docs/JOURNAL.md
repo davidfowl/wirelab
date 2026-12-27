@@ -6052,3 +6052,21 @@ atomic reservation kept a worker available for that arrival. The
 native policy has no such reservation. The next test must cover
 worker availability during reclamation, including the single-worker
 case (#257).
+
+## 514 · Reserving a worker has a cost
+
+[The native reservation experiment](../bench/soak/rattle/worker_recovery/keep_one/)
+turned the two-timeout TLC trace into a third-connection test. Our
+first marker fired on a guest visit. A worker can park that socket
+before reading it. We moved the marker to an advance in the session
+index after a successful response send. This distinction matters
+whenever a test claims progress.
+
+Lean proves that cleanup alone cannot consume the last counted
+worker. With one worker it also proves why this policy never cleans
+up. In 36 eight-worker starts all 11,664 replies passed. Against the
+ordinary server the guard lowered median final quiet RSS from 31,602
+to 1,932 KiB. Median worst-period steady GET p99 rose from 15.36 to
+20.27 ms. Eleven of twelve guarded starts missed quiet growth. Leave
+#257 open and keep the server unchanged. To explain the tail, record
+client scheduling and server progress for the same requests.

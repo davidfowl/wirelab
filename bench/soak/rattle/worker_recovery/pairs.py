@@ -1,4 +1,4 @@
-"""Compare two Rattle builds with the unchanged finite overlap workload."""
+"""Compare Rattle builds with the unchanged finite overlap workload."""
 from bench.soak import run
 from .report import require
 from .room.eight.refund.interval import listener
@@ -15,15 +15,15 @@ def plan(arms):
             yield pair, arm, chunks_first
 
 
-def capture(folder, binaries, arms):
+def capture(folder, binaries, arms, schedule=plan):
     pins = {k: credit.pins("Rattle", app)[0] for k, app in binaries.items()}
-    require(len(set(pins.values())) == 2, "same binary")
+    require(len(set(pins.values())) == len(arms), "same binary")
     require(run.WORKERS == 64 and listener.SLOTS == 8 and listener.WAVES == 3, "workload")
     listener.payloads()
     listener.payloads(1)
     folder.mkdir()
     status = 0
-    for pair, arm, reverse in plan(arms):
+    for pair, arm, reverse in schedule(arms):
         app = binaries[arm]
         path = folder / f"{pair}-{arm}"
         print(path.name, flush=True)
@@ -35,10 +35,10 @@ def capture(folder, binaries, arms):
     return status
 
 
-def verify(folder, arms, expected=None):
+def verify(folder, arms, expected=None, schedule=plan):
     pins = dict(expected or {})
     end = 0
-    for pair, arm, reverse in plan(arms):
+    for pair, arm, reverse in schedule(arms):
         path = folder / f"{pair}-{arm}"
         attempts, _, _ = data(path)
         pin = pins.setdefault(arm, attempts[0]["sha256"])
@@ -52,4 +52,4 @@ def verify(folder, arms, expected=None):
                 "work", "served", "errors", "first_kib", "quiet", "growth", "cold_miss",
                 "peak", "ceiling_kib", "over_plan", "over64", "cpu_us", "p99_ms",
                 "slowest_ms", "driver_ns", "queued_ns")})
-    require(len(set(pins.values())) == 2, "same binary")
+    require(len(set(pins.values())) == len(arms), "same binary")
