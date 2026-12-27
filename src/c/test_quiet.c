@@ -29,6 +29,9 @@ int main(void)
     assert(serve_turn(&l, &a, &spare) == EPOLLIN);
     assert(!a.session && a.remaining == 2 && spare);
     struct session *buffer = spare;
+    assert(buffer->http.stage == WL_READING_HEAD);
+    assert(!buffer->http.head.section.used && !buffer->http.head.section.count);
+    for (size_t i = 0; i < WL_SECTION; i++) assert(!buffer->http.head.section.bytes[i]);
 
     /* A buffered successor keeps the same storage until the head finishes. */
     put(second, GET "GET / HTTP/1.1\r\n");
@@ -48,6 +51,20 @@ int main(void)
 
     /* A notification without data cannot restart a quiet peer's clock. */
     uint64_t start = a.idle_since;
+    /* Advance the head by a fragment on another socket using the spare. */
+    int third;
+    struct seat c = connect_pair(&third);
+    c.idle_since -= 10;
+    put(third, "G");
+    assert(serve_turn(&l, &c, &spare) == EPOLLIN);
+    assert(!spare && c.session == cached && c.session->upload.fd == c.fd);
+    assert(c.session->http.deadline == c.idle_since + l.settings.http.head_ms);
+    assert(c.session->http.exchange.remaining == 3);
+    put(third, "ET / HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert(serve_turn(&l, &c, &spare) == EPOLLIN && !c.session && c.remaining == 2);
+    close(c.fd);
+    close(third);
+
     assert(serve_turn(&l, &a, &spare) == EPOLLIN);
     assert(!a.session && a.idle_since == start && a.remaining == 1);
     free(spare);

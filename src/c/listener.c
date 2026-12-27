@@ -412,20 +412,29 @@ static unsigned serve_turn(struct wl_listener *l, struct seat *seat, struct sess
 {
     struct session *s = seat->session;
     if (!s) {
-        s = *spare ? *spare : calloc(1, sizeof *s);
-        *spare = NULL;
-        if (!s || !wl_open(&s->http, l->settings.http, seat->idle_since)) {
-            free(s);
-            return 0;
+        if (*spare) {
+            /* Detach only after the connection has reset to an empty head.
+             * Settings and listener pointers are constant for this worker. */
+            s = *spare;
+            *spare = NULL;
+            uint64_t ms = l->settings.http.head_ms;
+            s->http.deadline = ms > UINT64_MAX - seat->idle_since
+                             ? UINT64_MAX : seat->idle_since + ms;
+        } else {
+            s = calloc(1, sizeof *s);
+            if (!s || !wl_open(&s->http, l->settings.http, seat->idle_since)) {
+                free(s);
+                return 0;
+            }
+            s->http.available = &l->available;
+            s->http.stop_at = &l->stop_at;
+            if (l->settings.pull) {
+                s->http.pull = pull;
+                s->http.transport = &s->upload;
+            }
         }
         s->http.exchange.remaining = seat->remaining;
-        s->http.available = &l->available;
-        s->http.stop_at = &l->stop_at;
         s->upload = (struct wl_upload){l, s, seat->fd};
-        if (l->settings.pull) {
-            s->http.pull = pull;
-            s->http.transport = &s->upload;
-        }
         s->input = (struct wl_cursor){s->bytes, 0, 0};
         s->idle = true;
         s->idle_since = seat->idle_since;
@@ -439,7 +448,6 @@ static unsigned serve_turn(struct wl_listener *l, struct seat *seat, struct sess
         seat->idle_since = s->idle_since;
         seat->remaining = s->http.exchange.remaining;
         seat->session = NULL;
-        wl_dispose(&s->http);
         if (*spare) free(s);
         else *spare = s;
     }
