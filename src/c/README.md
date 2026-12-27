@@ -18,6 +18,15 @@ They are separate from release approval and the four landings on main.
 | Listener | [1ad28a97](https://github.com/davidfowl/wirelab/commit/1ad28a97) | The epoll adapter passed the same schedules, pressure and socket checks in all four modes. |
 | Lifecycle | [acafedef](https://github.com/davidfowl/wirelab/commit/acafedef) | The release adapters passed all six portable server profiles plus request body and handoff probes. |
 
+We repeated the first three stages in separate checkouts after bringing
+in main at [e3377cbf](https://github.com/davidfowl/wirelab/commit/e3377cbf).
+The [reader](https://github.com/davidfowl/wirelab/commit/4cb08a95),
+[connection](https://github.com/davidfowl/wirelab/commit/da79cd75)
+and [listener](https://github.com/davidfowl/wirelab/commit/c405d79b)
+each passed their own `src/c/check.sh`, `src/c/prove.sh` and
+`python3 evidence/check-c17.py`. These were local repeats by the same
+builder. Independent reproduction is open.
+
 The portable suite counted **3,908 schedules** across the six profiles
 (374), request bodies (48) and handoff (3,486). The public regressions
 covered 130 requests for 11 records and 699 coding chains. Those observations
