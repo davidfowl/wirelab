@@ -8255,3 +8255,35 @@ All 4,224 probes passed. Paired ordinary GET/s fell 11.5%
 shared and 1.1% apart. Pooled apart throughput moved the other
 way. The first apart round coincided with competing compilers.
 Keep all samples and the shipping listener. Leave #291 open.
+
+## 649 · Which client waited 50 ms?
+
+With one place draining and seven idle owners, the previous Blood
+schedule missed 12 of 48 deadlines. [Overlapping observations](../bench/blood/drain_clock/)
+met all 48. Both examples still missed the expected announcements.
+The overlap build also used more median CPU in this sample.
+
+Lean put the last decision past one second in both original traces.
+TLC found a distinction the time bound could not express. A replacement
+can arrive after a refill but before the next poll, so the queue appears
+busy at every observation even though it emptied. We delayed the native
+watcher to replay both orders. Inheriting earlier observations gave a
+decision about 40 ms after connect. An empty poll first gave 51 to 54 ms.
+
+Keep #303 open. Specify whether confirmation belongs to the queue or to
+a particular arrival before changing the listener.
+
+## 650 · How much of Rattle’s quiet growth is near the worker stacks?
+
+[Return idle memory](../bench/soak/rattle/worker_recovery/guarded_residency/)
+while leaving another waiter counted. Keep all workers eligible and
+the shipping upload path. At equal work, final quiet RSS fell by
+over 90% in both orders. CPU and throughput changed direction.
+Guarded cleanup missed 6 of 10 starts and shipping missed 9 of 10.
+
+Checking only the last reading would have passed the first guarded
+equal start. The middle reading missed by 328 KiB with no new
+readers. Even removing every newly present page near the blocked
+worker frames would leave 184 KiB over. Mixed exceeded peak in
+both orders. Keep #257 open and the shipping loop unchanged.
+The earlier incomplete observation and traffic errors are retained.

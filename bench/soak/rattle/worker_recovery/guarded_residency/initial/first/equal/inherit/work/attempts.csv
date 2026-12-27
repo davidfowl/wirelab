@@ -1,0 +1,3 @@
+work,start,build,sha256,process_cpu_us,misses,over_peak
+equal,0,shipping,4eb0ea96a212f3b702b3261b46967a82af51771018b8978769673ca5bf71c6f1,3267199,1,0
+equal,1,guarded,760b2ca11dcfebbfb00bb45ccc758dfc79bca08201953619c43014987ca5bd1d,5071564,1,0
