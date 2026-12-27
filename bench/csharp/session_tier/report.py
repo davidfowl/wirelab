@@ -21,8 +21,8 @@ def layouts(rows, ids):
             and left["declaration"]["token"] == right["declaration"]["token"], "session IL")
 
 
-def load(folder=HERE):
-    rows = list(map(json.loads, (folder / "trials.jsonl").read_text().splitlines()))
+def load(folder=HERE, name="trials.jsonl"):
+    rows = list(map(json.loads, (folder / name).read_text().splitlines()))
     ids = timing.validate(rows)
     replay(folder / "control.jsonl", ids)
     layouts(list(map(json.loads, (folder / "layout.jsonl").read_text().splitlines())), ids)
@@ -51,4 +51,9 @@ def report(rows):
 
 
 if __name__ == "__main__":
-    report(load(Path(sys.argv[1]) if len(sys.argv) > 1 else HERE))
+    if len(sys.argv) == 2:
+        report(load(Path(sys.argv[1])))
+    else:
+        for name in ("trials.jsonl", "reserved.jsonl"):
+            print(name)
+            report(load(name=name))
