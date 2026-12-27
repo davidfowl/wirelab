@@ -1,5 +1,6 @@
 # What remains after returning the C# buffers?
 
+[Follow-up counting pending accepts and permit waiters](accepts/) ·
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) · [33 launches](trials.jsonl) · [Replay](report.py) · [Earlier comparison with nginx and Go](../smallest/)
 
 **About 3 MiB of managed data remained after collection with 1,000
