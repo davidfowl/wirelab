@@ -75,6 +75,8 @@ if __name__ == "__main__":
     parser.add_argument("--trace", action="store_true")
     parser.add_argument("--only", choices=VARIANTS)
     args = parser.parse_args()
+    if args.only in VARIANTS[2:] and not args.trace:
+        parser.error("the controls require --trace")
     root = args.root.resolve()
     (root / "db").mkdir(parents=True, exist_ok=True)
     for variant in (VARIANTS if args.trace else VARIANTS[:2]):

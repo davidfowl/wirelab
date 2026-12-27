@@ -5,8 +5,9 @@ import hashlib
 import json
 import os
 import re
-from pathlib import Path
 import sys
+from pathlib import Path
+from statistics import median
 from unittest.mock import patch
 
 from tests.library import slow_heads
@@ -87,6 +88,29 @@ def guards(root):
                 print(case.__name__, case(observe.PORT), flush=True)
 
 
+def measurements(root):
+    data = timing.archive(root)
+    timing.check(data, PINS)
+    lines = (root / "guards.log").read_text().splitlines()
+    require(len(lines) == 10, "guard count")
+    for index, arm in enumerate(VARIANTS[:2]):
+        name, digest = lines[index*5].split()
+        require(name == arm and all(row["binary"] == digest for rows in data.values()
+                                    for row in rows if timing.BUILD[row["arm"]] == arm), "guard build")
+    return data
+
+
+def summarize(data):
+    timing.report(data, PINS)
+    for placement, rows in data.items():
+        for case in ("fragments", "prompt"):
+            for build in VARIANTS[:2]:
+                group = [timing.metrics(row) for row in rows
+                         if row["case"] == case and timing.BUILD[row["arm"]] == build]
+                print(placement, case, build, "pooled medians",
+                      {k: round(median(r[k] for r in group), 2) for k in group[0]})
+
+
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["observe", "guards", "report", "shared", "apart", "timing"])
@@ -105,7 +129,7 @@ if __name__ == "__main__":
     elif action == "report":
         report(root)
     elif action == "timing":
-        timing.report(timing.archive(root), PINS)
+        summarize(measurements(root))
     else:
         os.sched_setaffinity(0, timing.PLACEMENT[action][0])
         missed = [c for c in timing.cases() if timing.trial(root, action, *c, PINS)]

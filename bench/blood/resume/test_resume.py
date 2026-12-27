@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 from io import StringIO
 from unittest import TestCase
+from unittest.mock import patch
 
 from . import run
 
@@ -51,3 +52,24 @@ class Resume(TestCase):
         self.line["events"][0][5] += 1
         with self.assertRaisesRegex(ValueError, "receive split"):
             run.check(self.rows)
+
+    def test_guard_binary(self):
+        data = run.timing.archive(run.HERE)
+        for rows in data.values():
+            for row in rows:
+                if run.timing.BUILD[row["arm"]] == "cursor":
+                    row["binary"] = "a" * 64
+        with patch.object(run.timing, "archive", return_value=data):
+            with self.assertRaisesRegex(ValueError, "guard build"):
+                run.measurements(run.HERE)
+
+    def test_deadline(self):
+        data = run.measurements(run.HERE)
+        for rows in data.values():
+            for row in rows:
+                if row["case"] == "fragments":
+                    row["periods"][0][1] = run.timing.TARGET
+                    with self.assertRaisesRegex(ValueError, "probe"):
+                        run.timing.check(data, run.PINS)
+                    return
+        self.fail("no fragments")
