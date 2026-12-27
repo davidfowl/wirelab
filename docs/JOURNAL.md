@@ -6628,3 +6628,19 @@ reads. The direct-read threshold stayed at 8 KiB. All 69,961 checked
 replies in the separate recovery trials passed. Keep the original
 reader and [#257](https://github.com/davidfowl/wirelab/issues/257)
 open.
+
+## 547 · Can a worker reuse the last response allocation?
+
+A [disposable Blood store](../bench/blood/profile/copy/reuse/) carried
+64 KiB of empty response capacity into the next callback. Keeping it
+for one visit helped only within the pipeline. Keeping it on the worker
+also reached a new connection. Neither design kept a larger allocation.
+Lean predicted all three capacity readings in each mode. Omitting the
+clear operation doubled the second declared length to 131,072 bytes.
+
+Keep fresh responses. The worker version used less CPU in three of
+six 64 KiB pairs and more in three. The median paired ratio was 1.161
+despite a lower standalone median. Builds shared the measurement host.
+All 1,080,000 timed replies passed, with similar end PSS across the
+three modes. No change to the live listener or the CPU target in
+[#297](https://github.com/davidfowl/wirelab/issues/297).
