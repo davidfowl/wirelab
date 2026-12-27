@@ -284,7 +284,7 @@ pub fn explore(m: Model, max_states: u64) -> Outcome fails { Bad } {
     for p in m.prog.props { r.worst.push(-1) }
     let w0 = initial(m)?
     let seen: Map<str, u64> = Map.new()
-    seen.insert(key(w0), 0)
+    seen.insert(key(m, w0), 0)
     let level: Vec<Item> = [Item { w: move w0, id: 0 }]
     while level.len() > 0 && !r.capped {
         let next: Vec<Item> = []
@@ -294,20 +294,20 @@ pub fn explore(m: Model, max_states: u64) -> Outcome fails { Bad } {
             match successors(m, move item.w)? {
                 .Quiet(w) => {
                     r.runs = r.runs + 1
-                    r.finals.push(key(w))
+                    r.finals.push(key(m, w))
                     let bad = check_state(m, w, 1, mut r.worst)?
                     record(mut r, bad, id, w)
                 },
                 .Horizon(w) => {
                     r.runs = r.runs + 1
-                    r.finals.push(key(w))
+                    r.finals.push(key(m, w))
                     let bad = check_state(m, w, 2, mut r.worst)?
                     record(mut r, bad, id, w)
                 },
                 .Next(worlds) => {
                     for w2 in move worlds {
                         if r.capped { continue }
-                        let k = key(w2)
+                        let k = key(m, w2)
                         if seen.contains(k) { continue }
                         let id2 = r.parent.len()
                         seen.insert(move k, id2)

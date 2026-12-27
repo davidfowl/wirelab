@@ -9,6 +9,7 @@ struct Options {
     broken: Vec<str>,
     defines: Vec<Bind>,
     full: bool,
+    reduce: bool,
     seeds: u64,
     max_states: u64,
     unit: str,
@@ -23,6 +24,7 @@ const USAGE: str = "usage: vigil COMMAND FILE... [options]
   judge   FILE TRACES        marks recorded from a real run against the same properties
                              (--unit ns|us|ms|s|tick)
 options: --scenario N  --seed S  --seeds N  --broken NAME  -D POLICY=TICKS  --full  --max-states N
+         --no-reduce (try every order, including those that cannot differ)
 "
 
 fn number(text: str, what: str) -> u64 fails { Bad } {
@@ -30,7 +32,7 @@ fn number(text: str, what: str) -> u64 fails { Bad } {
 }
 
 fn options(args: Vec<str>) -> Options fails { Bad } {
-    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, max_states: 400000, unit: "ns" }
+    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, max_states: 400000, unit: "ns" }
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
@@ -48,6 +50,7 @@ fn options(args: Vec<str>) -> Options fails { Bad } {
             o.defines.push(Bind { name: parts[0].clone(), v: Val.Int(number(parts[1], "-D")?.to_i64()) })
         }
         else if a == "--full" { o.full = true }
+        else if a == "--no-reduce" { o.reduce = false }
         else if a.starts_with("-") { fail Bad { msg: "unknown option $a" } }
         else if o.command == "" { o.command = a.clone() }
         else { o.files.push(a.clone()) }
@@ -119,6 +122,7 @@ fn cmd_check(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } 
         for i in 0..prog.scenarios.len() {
             if o.scenario > 0 && i + 1 != o.scenario { continue }
             let m = Model.new(prog, i, o.broken, o.defines)?
+            m.reduce = o.reduce
             if m.sample > 0 {
                 // Too large to explore: the scenario says how many seeds stand in for it.
                 if !simulate_one(m, path, i, o.seed, m.sample, mut out)? { ok = false }

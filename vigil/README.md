@@ -40,7 +40,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood   # 39 tests
+blood test src/vigil_tests.blood   # 41 tests
 blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 72 scenarios, about 8 s
 ```
@@ -113,7 +113,7 @@ scenario "timeout below it"
 
 ```
 ok   as many places as workers: the newcomer waits outside
-     124 states, 1 final states; expected to violate admitted, first_reply
+     113 states, 1 final states; expected to violate admitted, first_reply
      dispatched: worst case 0ms of 1ms allowed
      admitted: worst case 111ms of 10ms allowed
      first_reply: worst case 111ms of 100ms allowed
@@ -160,7 +160,7 @@ Two things came out of the tool that we did not put in. The first draft of the `
 - **Arms are tried top to bottom.** When a process wakes late and both its data and its deadline are ready, the first one listed wins. That ordering is a policy, and here it is written down.
 - **Resources are counted.** A process takes from a `pool` only in a wait and must `give` back what it took. At every wait the tool compares what the process holds with what the wait declares. Ending with something in hand is a `leak`.
 - **`check` is exhaustive within the scenario.** It explores breadth first, so a counterexample is a shortest one. `run --seed N` follows one sampled schedule instead. A scenario that says `sample N` is too large to explore, and `check` runs `N` seeds of it.
-- **Exhaustive search does not scale with symmetric clients.** A hundred processes that can all run at the same instant have too many orders. `simulate` handles 400 processes; `check` is for a handful.
+- **Exhaustive search does not scale with symmetric clients.** Five processes that all act at the same instant already have too many orders. `simulate` handles 600 processes; `check` is for a handful, arriving apart.
 
 ## How do I state a fact once and reuse it?
 
@@ -317,13 +317,13 @@ A model restarts what crashed by spawning it again, and `alive(NAME, args)` says
 $ bin/vigil simulate models/workload.vigil --seeds 20
 ok   200 clients, 32 places, 8 workers
      20 seeds from 0: 20 with every property holding; expected to hold
-     up to 400 processes and 2246ms of simulated time per seed; 109885 steps and 31704 marks in all
+     up to 400 processes and 2270ms of simulated time per seed; 109997 steps and 55528 marks in all
      admitted: 4000 waits; median 0ms, p90 0ms, p99 0ms, longest 0ms; 50ms allowed
-     answered: 11852 waits; median 5ms, p90 8ms, p99 27ms, longest 28ms; 100ms allowed
-     pool place: at most 19 of 32 held
+     answered: 11882 waits; median 5ms, p90 8ms, p99 27ms, longest 28ms; 100ms allowed
+     pool place: at most 20 of 32 held
      pool worker: at most 6 of 8 held
 ok   the same clients on 4 places
-     admitted: 4000 waits; median 499ms, p90 861ms, p99 1114ms, longest 1230ms; 50ms allowed
+     admitted: 4000 waits; median 484ms, p90 855ms, p99 1028ms, longest 1116ms; 50ms allowed
    ✗ admitted (as expected) in 20 of 20 seeds; first in seed 0: connect(112) at 127ms → accepted(112) must take at most 50ms; it took 58ms
        replay: vigil run models/workload.vigil --scenario 2 --seed 0
 ```
@@ -357,6 +357,7 @@ These are the outputs to look at, from strongest to weakest.
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. | `judge` |
 | Broken simulators | Five deliberate breaks of the tool, each caught by the tests: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. | by hand; not automated |
 | Broken models | Two mutants of the workload model are caught in every scenario by sampling. | `mutants` |
+| The reduction switched off | All 61 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
 | A second implementation | Byte-identical output from the Blood build and the removed Python prototype on the seven report models, before and after the property checker was rewritten for speed. | by hand |
 
 The ninth-client agreement is not a prediction. The model's 41 rounds and 30 ms pause were read from the experiment's description, so the match shows the model computes that arithmetic correctly and that nothing else contributed much.
@@ -487,7 +488,7 @@ So they do not compete. A Rattle contract is the stronger statement about a deci
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 39 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 41 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** Only the clock deadlines, and only to the recorded .NET trials through `judge`. The other models are not connected to any build. They restate results measured elsewhere in this repository and do not add evidence about C#, Blood, Rattle or C17. An earlier revision of this branch drove Go's `net/http` and the C17 server over real sockets with the workload model's clients; that code was removed so that the language stays free of transports.
 
@@ -498,7 +499,7 @@ Known limits:
 - `owner` is a label. It appears in reports and in `waiting(label)`. Nothing checks it.
 - Holdings are checked in the states a scenario reaches, not by a type system.
 - Lag and delay take the listed values and ranges only.
-- There is no state reduction. The eight-place listener's 2,857 states take under a second, and symmetric clients multiply the count quickly.
+- State reduction is slight. The search treats two worlds that differ only in which process was created first as one state, and when a step touches nothing but its own process's variables it tries no other order from there. Over the 61 explored scenarios that removes about a sixth of the states, and `--no-reduce` gives the same verdicts and worst cases without it. It does not help with several identical clients acting at the same instant, which still exhausts the state limit at five. That needs partial-order reduction over what each step reads and writes, which is not built.
 - `credit.vigil` treats the allocator as a fixed delay. `turns.vigil` treats a handoff as a fixed cost.
 - No model here takes the measurements' place. A model can say that a spare place removes the wait. Only the run on Blood says what the wait was.
 
@@ -507,7 +508,7 @@ Known limits:
 ```
 tick 1ms                                   -- time unit; durations are 5ms, 2s, 250us
 policy NAME = expr                         -- a named decision; `let` in a scenario overrides it
-pool NAME = expr [fifo [when expr]]        -- counted resource; fifo serves the longest waiter first
+pool NAME = expr [fifo [when expr]]        -- counted resource; fifo serves waiters in the order they arrived
 chan NAME[] [cap N] [delay D | D | LO..HI] -- ordered queues, one per key; cap bounds each
 var NAME = expr                            -- shared variable
 map NAME                                   -- shared table: NAME[k] = v, del NAME[k]
@@ -545,7 +546,7 @@ scenario "title" [with MUTANT, ...]
 
 Values are integers, booleans, strings, `none` and tuples. `now` is the current time. Functions: `free`, `held`, `cap` and `mine` for pools; `size`, `has`, `oldest` and `newest` for maps; `count(mark)`, `seen(mark, args)`, `waiting(owner)`, `pending(chan)`, `alive(proc, args)`, `min`, `max`. Comments start with `--`. A string may escape `\r`, `\n`, `\t`, `\"` and `\\`.
 
-Commands: `check`, `run`, `simulate`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
+Commands: `check`, `run`, `simulate`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
 
 | Source | Contents |
 | --- | --- |
