@@ -399,3 +399,45 @@ with open("bench/scale/c17-date.csv") as f:
         print(*row)
 PY
 ```
+
+### How many workers help with four senders?
+
+Use the [same executable](https://github.com/davidfowl/wirelab/commit/f7af8be7)
+for each C pool. The adapter accepts `--scale PORT SLOTS [WORKERS]`.
+The ordinary C17 entry keeps eight workers. C17 x1 and C17 x4 are opt-in.
+They change only the worker count. Every C pool shares one epoll set and
+has a separate acceptor. nginx x4 uses four worker processes. Equal counts
+do not imply the same scheduling model.
+
+```sh
+src/c/build.sh "$PWD/src/c/bin/scale"
+python -m bench.scale.run --go-origin "$GO_ORIGIN" --nginx "$NGINX" \
+  --c17 src/c/bin/scale --trials 3 --server C17 --server 'C17 x1' \
+  --server 'C17 x4' --server nginx --server 'nginx x4' > pools.csv
+python -m bench.scale.c17 pools.csv --trials 3 --worker-comparison
+```
+
+The [worker check](../../src/c/listener_checks.py) counts Linux tasks
+after a successful PUT, including the acceptor and, under TSan, its helper.
+Replay requires all five configurations on every workload in every round.
+
+[Three rounds](c17-pools.csv) measured 2,130,000 GETs across 75 samples.
+Each cell gives median GET/s and CPU µs per GET. Four senders ran throughout.
+The build and verification jobs shared the four-CPU quota.
+
+| Configuration | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C17 ×1 | 59,939 / 9.62 | 19,113 / 33.88 | 3,520 / 260.14 | 48,531 / 11.05 | 61,170 / 8.78 |
+| C17 ×4 | 68,373 / 17.04 | 36,513 / 34.04 | 6,339 / 213.89 | 56,073 / 20.74 | 39,629 / 22.78 |
+| C17 ×8 (default) | 54,036 / 25.34 | 38,315 / 32.32 | 6,558 / 197.61 | 44,859 / 28.13 | 37,748 / 27.08 |
+| nginx | 46,445 / 16.58 | 39,561 / 20.30 | 1,727 / 508.86 | 29,614 / 21.20 | 31,177 / 21.11 |
+| nginx ×4 | 44,835 / 24.20 | 30,859 / 27.13 | 2,246 / 481.71 | 31,145 / 22.05 | 15,268 / 48.95 |
+
+At 1,000 open connections no sample needed a new connection. One C worker
+beat both nginx configurations on throughput and CPU per GET in each round.
+Its median trial p99 was 321 µs and end PSS was 505 KiB, against 1,044 µs
+and 3,321 KiB for single-process nginx. The same C worker managed less than
+half the nginx throughput at 64 KiB. Eight workers helped with large replies
+but spent more CPU on small ones. Keep the general default unchanged.
+These results cover a memory store and four active senders. Repeat with the
+intended handler and concurrency before choosing a pool size.
