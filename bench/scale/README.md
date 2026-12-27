@@ -136,7 +136,8 @@ Every server was slower here than in the tables above, so compare within a table
 
 ## Where are we behind?
 
-- **Slow clients.** These connections rest for some milliseconds and then send whole requests. A slow reader holds one of the 8 workers in Blood and Rattle, and in Blood a slow upload does too ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit, and this benchmark does not show it.
+- **Slow clients.** These connections rest for some milliseconds and then send whole requests. This benchmark does not show slow ones. They need no worker in Blood and Rattle, unless a handler streams ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit.
+- **Small replies in Blood.** Since slow requests and slow readers stopped holding a worker, a reply up to 64 KiB costs 4% to 8% more CPU, about half a microsecond on a small one. Throughput fell by 4% or less, and 1 MiB replies did not change. Rattle did not change beyond the noise. [Ten rounds](slow-clients.csv) beside the build before, which ran twice in each round (`again`). Those two copies differed by up to 3%. The tables above are older than that change.
 - **Large replies in Blood.** At 1 MiB it became about 10% slower and uses about 15% more CPU than before the change. At 64 KiB it serves about 30% fewer requests than Rattle, for less CPU. One worker does much of the work, as in nginx.
 - **C# in its first second.** Small replies cost about three times the CPU of nginx with four workers until .NET has compiled the server. After that they cost less.
 - **C# memory.** With 1,000 open it holds more than any other server here ([#296](https://github.com/davidfowl/wirelab/issues/296)).

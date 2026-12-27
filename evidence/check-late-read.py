@@ -15,7 +15,7 @@ RULE = """if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail 
 // Shared by buffered"""
 CHANGES = {
     "dispatch a late buffered body": (SERVER,
-        "if status == 0 && (req.chunked || req.length > 0) { require_time(exchange.until)? }", ""),
+        "if !pull && status == 0 && (req.chunked || req.length > 0) { require_time(exchange.until)? }", ""),
     "publish late bytes": (BODY,
         "{ return .Failed }\n        require_time(until)?\n", "{ return .Failed }\n"),
     "publish a late end of body": (BODY,

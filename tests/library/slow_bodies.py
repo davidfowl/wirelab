@@ -1,4 +1,4 @@
-"""A slow request body does not keep a Rattle worker (#291).
+"""A slow request body does not keep a worker in Blood or Rattle (#291).
 
 The store holds bodies in memory and has 8 workers. See spec/CONNECTIONS.md,
 "What if the request itself is slow?"."""
@@ -202,5 +202,5 @@ def check(name, only=None):
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("run without -O")
-    for name in sys.argv[1:] or ("rattle",):
+    for name in sys.argv[1:] or ("blood", "rattle"):
         check(name)
