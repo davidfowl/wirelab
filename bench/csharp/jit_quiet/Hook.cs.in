@@ -1,0 +1,30 @@
+using System.Runtime;
+using System.Runtime.CompilerServices;
+
+// Diagnostic startup hook. All work on a private thread outside each run().
+internal static class StartupHook
+{
+    public static void Initialize()
+    {
+        new Thread(Sample) { IsBackground = true, Name = "JIT probe" }.Start();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Positive(int tag) => tag + 1;
+
+    private static void Sample()
+    {
+        var directory = Environment.GetEnvironmentVariable("WIRELAB_JIT_PIPES")!;
+        using var commands = new StreamReader(Path.Combine(directory, "in"));
+        using var output = new StreamWriter(Path.Combine(directory, "out")) { AutoFlush = true };
+        while (commands.ReadLine() is string line)
+        {
+            int tag = line == "+" ? Positive(1) : 1;
+            long methods = JitInfo.GetCompiledMethodCount();
+            long il = JitInfo.GetCompiledILBytes();
+            long ticks = JitInfo.GetCompilationTime().Ticks;
+            long local = JitInfo.GetCompiledMethodCount(currentThread: true);
+            output.WriteLine($"{tag} {methods} {il} {ticks} {local}");
+        }
+    }
+}
