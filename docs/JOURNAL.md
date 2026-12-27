@@ -7451,3 +7451,17 @@ are two different checks.
 
 Our first table was also wrong. It counted two requests per server as
 accepted against our rule, when only the text of a 404 page differed.
+
+## 599 · Why can the same one-second check fail three ways?
+
+[Clocking Blood's eight-place queue](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/poll/)
+showed a client already late at accept, another late by worker entry
+and a third only late at receipt. Each kept its own clock through the
+verified response. All 128 replacement clients completed another GET.
+
+In a disposable watcher we requested a 35 ms pause on each positive
+first scan. Refreshing the clock afterward kept both uninstrumented
+bursts on time. Removing the refresh made both late. The refresh
+also gave the correct relative waits in the traced builds, yet both
+held traces still missed. Keep all eleven late replies and the earlier
+qualification failures. No shipping change (#303).
