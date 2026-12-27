@@ -15,17 +15,75 @@ priv const GRACE_NS: u64 = 50000000
 @derive(Copy, Eq)
 priv enum Next { Request, End, Parked }
 
-// Look for the first bytes of a request without parsing them. If none are
-// there the connection waits in the room, and its deadline does not move.
-priv fn await_request(peer: std.os.Fd, mut rx: std.bytes.Bytes, until: u64, listener: Acceptor, mut visit: Visit, place: u64, served: bool) -> Next needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
-    if rx.len() != 0 { return .Request }
-    forget_news(listener.room, place)
-    // A busy client has usually sent its next request already.
-    if arrived(peer, mut rx)? is .Some(next) { return next }
-    if served { visit.since = std.sys.Clock.now() }
+// Take what has arrived until the parser can finish with it. If the head is
+// not all there, the connection waits in the room with the bytes so far
+// (#291). Its deadline does not move. The parser never knows, because it
+// starts a head from its first byte.
+priv fn await_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, seen: u64, until: u64, listener: Acceptor, mut visit: Visit, place: u64, served: bool, policy: Buffered) -> Next needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let judged = seen
+    while true {
+        if rx.len() != judged {
+            if whole_head(rx.view_of(), judged) { return .Request }
+            if !lengthens(rx.view_of(), judged) && decided(peer, rx, policy) { return .Request }
+            judged = rx.len()
+        }
+        forget_news(listener.room, place)
+        match (arrived(peer, mut rx)?) {
+            // The parser reports a truncated request.
+            .Some(.End) => return if rx.len() == 0 { .End } else { .Request },
+            .Some(_) => {},
+            .None => break,
+        }
+    }
+    if rx.len() != 0 {
+        visit.head.push_bytes(rx.view_of())
+        // Only its deadline ends a request that has begun. It is never
+        // closed to make room.
+        visit.since = NEVER
+    } else if served { visit.since = std.sys.Clock.now() }
     visit.until = until
     visit.parked = true
     .Parked
+}
+
+// Whether an empty line ends the head. Bytes before from were checked.
+priv fn whole_head(bytes: [u8], from: u64) -> bool {
+    let end: [u8] = b"\r\n\r\n"
+    if bytes.len < end.len { return false }
+    // Usually nothing follows a head yet.
+    if std.bytes.eq(bytes[bytes.len-end.len..bytes.len], end) { return true }
+    let i = if from > 3 { from + 1 } else { 4 }
+    while i <= bytes.len {
+        if bytes[i-1] == 10 && std.bytes.eq(bytes[i-4..i], end) { return true }
+        i += 1
+    }
+    false
+}
+
+// Whether the bytes since from only lengthen an unfinished line. Then a
+// parse would learn nothing, and a head sent byte by byte costs no parse per
+// byte. The parser sees every end of line, bad byte and line over the limit.
+priv fn lengthens(bytes: [u8], from: u64) -> bool {
+    let start = from
+    while start > 0 && bytes[start-1] != 10 { start -= 1 }
+    if bytes.len - start > MAX_LINE_BYTES { return false }
+    let after_cr = from > 0 && bytes[from-1] == 13
+    for i in from..bytes.len {
+        let action = line_step(bytes[i], after_cr)
+        if action == 2 { after_cr = true } else if action != 1 { return false }
+    }
+    true
+}
+
+// Try a copy. False means that the parser needs more bytes.
+priv fn decided(peer: std.os.Fd, rx: std.bytes.Bytes, policy: Buffered) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let copy = std.bytes.Bytes.new()
+    copy.push_bytes(rx.view_of())
+    let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    match (try fields(policy, peer, mut copy, mut req, false, NEVER, .Some(.Held))) {
+        .Ok(_) => true,
+        .Err(error) => !(error.kind is .WouldBlock),
+    }
 }
 
 priv fn arrived(peer: std.os.Fd, mut rx: std.bytes.Bytes) -> Option<Next> needs { std.sys.Net } fails { std.sys.IoError } {

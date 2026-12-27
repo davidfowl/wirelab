@@ -218,6 +218,20 @@ RATTLE = [
     ("pipeline after trailer", TRAILER + b"\r\n" + GET % b"/ok", "eof", ["Completed", "Completed"]),
 ]
 
+def prompt_report(command):
+    """The only worker reports an expired head at once, not after the close (#291)."""
+    late = []
+    for _ in range(5):
+        with Server(command, header_ms=SHORT) as server, server.connect(b"GET / HT") as peer:
+            assert peer.recv(1) == b""
+            ended = time.monotonic()
+            server.expect("HeaderTimeout")
+            late.append(time.monotonic() - ended)
+    # The best of five, so that a busy machine does not matter. The peer keeps
+    # its side open, so a report that waits for the close takes 100 ms.
+    assert min(late) < .05, f"the report came {min(late) * 1000:.0f} ms after the close"
+
+
 # Only the named deadline is short. The rest cannot fire.
 DEADLINES = {
     "header": [
@@ -382,6 +396,7 @@ def check_mode(command, *, rattle=False, buffered=False):
 
 
 def check(command, *, rattle=False):
+    prompt_report(command)
     count = check_mode(command, rattle=rattle)
     if rattle:
         count += check_mode([command[0], "--outcomes-buffered"], rattle=True, buffered=True)

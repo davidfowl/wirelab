@@ -125,7 +125,7 @@ pub fn ClientHandoff.read(channel: view ClientHandoff, mut into: std.bytes.Bytes
     }
     if n != 0 { return n }
     let cap = if limit < IO_BLOCK_BYTES { limit } else { IO_BLOCK_BYTES }
-    receive_bounded(channel.peer, mut into, deadline(channel.timeout_ms), .None, cap)?
+    receive_bounded(channel.peer, mut into, deadline(channel.timeout_ms), cap)?
 }
 
 pub fn ClientHandoff.write(channel: view ClientHandoff, data: [u8]) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {

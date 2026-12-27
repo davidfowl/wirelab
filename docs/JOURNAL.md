@@ -5857,3 +5857,17 @@ checks the set of closed sockets. It cannot establish closure order
 or pair each vacancy with a particular arrival. Keep the live policy
 unchanged until the candidate faces sustained traffic and peers that
 leave while the watcher is deciding (#303).
+
+## 502 · A slow head needs no thread in Blood
+
+Eight clients with half a request head could still hold all eight Blood
+workers for ten seconds. Now the head [waits with its
+connection](../spec/CONNECTIONS.md#what-if-the-request-itself-is-slow)
+([#291](https://github.com/davidfowl/wirelab/issues/291)). With 160
+unfinished heads a new client was served after 42 ms, and whole requests
+cost the same as before. The change removed the handle that each worker
+needed to be woken from a slow head.
+
+One altered build passed every test: a scan that misses the end of a head
+when it arrives in pieces. It does no harm, because a parse follows at
+each end of a line and finds the end too. We dropped that build.

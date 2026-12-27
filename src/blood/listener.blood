@@ -160,7 +160,7 @@ pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(se
     let budget = server.shared ?? server.own
     // The host owns this connection's slot, so nothing here can give it up.
     let visit = Visit { used: 0, began: std.sys.Clock.now(), since: 0, until: 0 }
-    serve_application(peer, server.options, app, budget.free, .None, .None, .None, 0, mut visit,
+    serve_application(peer, server.options, app, budget.free, .None, .None, 0, mut visit,
         { rx, cursor, data, action, outgoing, output, commit =>
             // Hosted transports need no task service. Preserve their flush
             // callback and complete the write before waiting for input.

@@ -489,13 +489,13 @@ priv fn finish_write(until: u64, flush: () -> bool) needs { std.sys.Clock } fail
 
 priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
     peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore,
-    slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>,
+    control: Option<view Shutdown>, listener: Option<view Acceptor>,
     index: u64, mut visit: Visit,
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let exchange = Exchange {}
-    match (try serve_exchanges(peer, options, app, budget, slot, control, listener, index, mut visit, pair, flush, mut exchange)) {
+    match (try serve_exchanges(peer, options, app, budget, control, listener, index, mut visit, pair, flush, mut exchange)) {
         // Only a stop returns while an exchange is still open.
         .Ok(_) => settle(app, mut exchange, .Cancelled),
         .Err(error) => {
@@ -511,12 +511,13 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
 
 priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore,
-    slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>,
+    control: Option<view Shutdown>, listener: Option<view Acceptor>,
     index: u64, mut visit: Visit,
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool, mut exchange: Exchange) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
-    let rx = std.bytes.Bytes.new()
+    // The start of a head that came earlier, if any.
+    let rx = std.mem.replace<std.bytes.Bytes>(mut visit.head, std.bytes.Bytes.new())
     let tx = std.bytes.Bytes.new()
     let selection = Handler.projection(app)
     let protocol = configured_protocol(options)
@@ -539,11 +540,18 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         begin_phase(mut exchange, .HeaderTimeout, until)
         if listener is .Some(full) {
             visit.used = i
-            if await_request(peer, mut rx, until, full, mut visit, index, i != first)? != .Request { return }
+            let judged = if i == first { rx.len() } else { 0 }
+            let next = await_head(peer, mut rx, judged, until, full, mut visit, index, i != first, Buffered { protocol, selection }) catch {
+                std.sys.IoError { kind, path } => {
+                    exchange.active = rx.len() != 0
+                    fail std.sys.IoError { kind, path }
+                }
+            }
+            if next != .Request { return }
         }
         // Resolve from the original plan on every exchange, including pipelined heads.
         let policy = Buffered { protocol, selection }
-        let status = read_fields(mut policy, peer, mut rx, mut req, false, exchange.until, slot) catch {
+        let status = read_fields(mut policy, peer, mut rx, mut req, false, exchange.until, .None) catch {
             std.sys.IoError { kind, path } => {
                 // Without a byte of the next request there is no exchange to fail.
                 exchange.active = rx.len() != 0 || req.request.method.len() != 0

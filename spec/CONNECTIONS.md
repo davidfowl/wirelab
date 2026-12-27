@@ -289,9 +289,7 @@ We first gave the watch to a thread of its own. Each request then crossed betwee
 
 ### What if the request itself is slow?
 
-This section is about Rattle. In Blood a slow request still occupies a worker until its deadline.
-
-A client can send half a request head and stop. Eight of those used to occupy all eight workers for ten seconds. Now the connection goes back to the epoll set **with the bytes so far** ([#291](https://github.com/davidfowl/wirelab/issues/291)). When the rest arrives a worker starts the head over from its first byte. The parser never knows it was interrupted, so a request means the same however it was cut up.
+A client can send half a request head and stop. Eight of those used to occupy all eight workers for ten seconds. Now the connection goes back to wait **with the bytes so far** ([#291](https://github.com/davidfowl/wirelab/issues/291)). When the rest arrives a worker starts the head over from its first byte. The parser never knows it was interrupted, so a request means the same however it was cut up.
 
 - **One deadline.** It starts with the first byte and moves with the connection. More bytes do not extend it.
 - **A fault is still refused at once.** A worker looks at every byte that arrives. It parses when a line ends, when a byte is not allowed, or when a line is over its limit.
@@ -300,16 +298,18 @@ A client can send half a request head and stop. Eight of those used to occupy al
 - **A full listener does not close it to make room.** It has begun a request, so only the deadline ends it.
 - **If every place holds an unfinished request, new clients stay in the kernel's queue.** Nobody can make room for them yet, and after a stop another process can still serve them. The [handover check](../evidence/check-listener-activation.py) lost such a client before this rule.
 
-A slow **body** works the same way when the server collects it for the handler. The connection keeps its head, the content so far and any unfinished chunk line. The next worker reads the head again, skips what was already decided and goes on.
+**In Blood** the watch keeps the bytes with the connection. A worker first looks for the empty line that ends a head. If it is missing, it parses a copy, and only when a line has ended or a byte is wrong. A head that arrives in one piece is never copied. A request that ends while it waits is still [reported to the application](../src/blood/README.md).
+
+In Rattle a slow **body** works the same way when the server collects it for the handler. The connection keeps its head, the content so far and any unfinished chunk line. The next worker reads the head again, skips what was already decided and goes on.
 
 - **What it reserved stays reserved.** That is its share of the [body budget](../src/rattle/README.md) and its place under an endpoint's limit. A chunked upload reserves the largest body allowed, so eight of those use up the default 128 MiB. The ninth gets a 503. Other requests go on.
 - **`100 Continue` is sent once.**
 - **A fast upload stays with its worker.** Each 64 KiB of content earns another wait of 100 ms, or 1 ms when no other worker is free. A trickle earns nothing.
 - **A stop leaves it the grace period.** It was admitted before the stop. When the grace period ends, a worker cancels it and returns what it reserved.
 
-Tests for [heads](../tests/library/slow_heads.py) and [bodies](../tests/library/slow_bodies.py) hold 160 unfinished requests on 8 workers and check that a new client is served. They cut requests at every position, send them byte by byte, repeat faults after a pause and check that capacity comes back. [Altered builds](../evidence/check-slow-requests.py) break fourteen of these rules, and each fails a test. A [unit test](../src/rattle/src/room.rs) covers both ends of a stop.
+Tests for [heads](../tests/library/slow_heads.py) and [bodies](../tests/library/slow_bodies.py) hold 160 unfinished requests on 8 workers and check that a new client is served. They cut requests at every position, send them byte by byte, repeat faults after a pause and check that capacity comes back. [Altered builds](../evidence/check-slow-requests.py) break fourteen of these rules, and each fails a test. The tests for heads and five altered builds also cover Blood. A [unit test](../src/rattle/src/room.rs) covers both ends of a stop.
 
-**What still holds a worker?** A handler that reads its own upload, and a client that reads its reply slowly. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit. In Blood a slow request holds one too.
+**What still holds a worker?** A handler that reads its own upload, and a client that reads its reply slowly. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit. In Blood a slow body holds one too, also when the server collects it.
 
 ### Why did one waiter displace 30 peers?
 

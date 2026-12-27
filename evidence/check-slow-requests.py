@@ -1,6 +1,6 @@
-"""Check that slow_heads and slow_bodies in tests/library reject altered Rattle listeners (#291).
+"""Check that slow_heads and slow_bodies in tests/library reject altered Blood and Rattle listeners (#291).
 
-Built with rustc, so these runs carry no native verdict."""
+Rattle is built with rustc, so these runs carry no native verdict."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -44,36 +44,69 @@ BODIES = {
     "ask for the body again": (
         "if upload.is_none() && h.expect", "if h.expect", bodies.expected),
 }
-CHANGES = [*HEADS.items(), *BODIES.items()]
+BLOOD = {
+    "keep the worker": (
+        "            .None => break,\n        }\n    }\n    if rx.len() != 0 {",
+        "            .None => { if rx.len() == 0 || !(poll_before(peer, false, until)?) { break } },\n        }\n    }\n    if rx.len() != 0 {", slow.half),
+    "forget the bytes so far": (
+        "visit.head.push_bytes(rx.view_of())", "visit.head.push_bytes(rx.view_range(0, rx.len()-1))", slow.splits),
+    "renew the deadline": (
+        "    visit.until = until\n", "    visit.until = if rx.len() != 0 { deadline(10000) } else { until }\n", slow.deadline),
+    "wait for the end of the line before refusing": (
+        "else if action != 1 { return false }", "else if action == 3 { return false }", slow.refusals),
+    "let a line grow for ever": (
+        "    if bytes.len - start > MAX_LINE_BYTES { return false }\n", "", slow.refusals),
+}
 RUSTC = ["rustc", "--edition=2024", "-A", "warnings", "-O"]
 
 
-def complaint(change):
+def alter(files, change):
+    if change:
+        old, new, _ = change
+        found = [path for path in files for _ in range(path.read_text().count(old))]
+        assert len(found) == 1, f"the original text moved: {old}"
+        found[0].write_text(found[0].read_text().replace(old, new))
+
+
+def rattle(work, change):
+    for part in ("src", "examples"):
+        shutil.copytree(ROOT / "src/rattle" / part, work / part)
+    alter((work / "src").glob("*.rs"), change)
+    subprocess.run([*RUSTC, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs", "-o", "libhttp11.rlib"], cwd=work, check=True)
+    subprocess.run([*RUSTC, "--extern", "http11=libhttp11.rlib", "examples/hello.rs", "-o", "hello"], cwd=work, check=True)
+    return work / "hello"
+
+
+def blood(work, change):
+    for part in ("src/blood", "examples/blood"):
+        shutil.copytree(ROOT / part, work / part, ignore=shutil.ignore_patterns(".blood"))
+    (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "examples/blood"] }\n')
+    alter((work / "src/blood").glob("*.blood"), change)
+    subprocess.run(["blood", "build", "-o", "hello"], cwd=work / "examples/blood", check=True, stdout=subprocess.DEVNULL)
+    return work / "examples/blood/hello"
+
+
+SUITES = {"blood": (blood, (slow,), BLOOD), "rattle": (rattle, (slow, bodies), HEADS | {f"body, {name}": change for name, change in BODIES.items()})}
+
+
+def complaint(name, change):
+    build, suites, _ = SUITES[name]
     with tempfile.TemporaryDirectory() as folder:
-        work = Path(folder)
-        for part in ("src", "examples"):
-            shutil.copytree(ROOT / "src/rattle" / part, work / part)
-        if change:
-            old, new, _ = change
-            found = [path for path in (work / "src").glob("*.rs") for _ in range(path.read_text().count(old))]
-            assert len(found) == 1, f"the original text moved: {old}"
-            found[0].write_text(found[0].read_text().replace(old, new))
-        subprocess.run([*RUSTC, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs", "-o", "libhttp11.rlib"], cwd=work, check=True)
-        subprocess.run([*RUSTC, "--extern", "http11=libhttp11.rlib", "examples/hello.rs", "-o", "hello"], cwd=work, check=True)
-        command, port = slow.EXAMPLES["rattle"]
-        slow.EXAMPLES["rattle"] = [str(work / "hello")], port
+        command, port = slow.EXAMPLES[name]
+        slow.EXAMPLES[name] = [str(build(Path(folder), change))], port
         try:
-            for tests in (slow, bodies):
-                tests.check(only=change and change[2])
+            for tests in suites:
+                tests.check(name, only=change and change[2])
         except (AssertionError, OSError) as error:
             return f"{type(error).__name__}: {error}"
         finally:
-            slow.EXAMPLES["rattle"] = command, port
+            slow.EXAMPLES[name] = command, port
 
 
-error = complaint(None)
-assert error is None, error
-for name, change in CHANGES:
-    error = complaint(change)
-    assert error, f"missed: {name}"
-    print(f"caught {name}: {error}", flush=True)
+for name in sys.argv[1:] or SUITES:
+    error = complaint(name, None)
+    assert error is None, error
+    for title, change in SUITES[name][2].items():
+        error = complaint(name, change)
+        assert error, f"missed: {name}, {title}"
+        print(f"{name}: caught {title}: {error}", flush=True)

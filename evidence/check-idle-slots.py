@@ -32,6 +32,7 @@ CHANGES = {
         "do not look for a waiting client": (WATCH, " || !has_queued_peer(listener) {", " {", EARLY),
         "close the shortest idle first": (WATCH, "guest.since < since && now", "(found is .None || guest.since > since) && now", NEWEST),
         "close them all": (WATCH, "let share = if seated / 8 > 1 { seated / 8 } else { 1 }", "let share = seated", "connections for one client"),
+        "treat a partial request as idle": (BLOOD, "visit.since = NEVER", "visit.since = std.sys.Clock.now()", None),
         "never close the poller": (BLOOD, "    defer { let _ = try std.sys.Poll.close(mut poll) }\n    std.sys.Poll.register_fd(mut poll, fd.borrow()",
             "    std.sys.Poll.register_fd(mut poll, fd.borrow()", "after a full listener"),
     },

@@ -215,7 +215,7 @@ Allow 512 KiB per worker, plus the body budget. [How we measured it](../../spec/
 
 ### How many workers can I ask for?
 
-A connection needs a worker only while a request is being read or answered. Each worker holds a runtime thread for as long as the listener runs. The runtime allows `max(256, 16 × CPUs)`, cut to a quarter of the process limit or of the container's `pids.max`, or to half of what the container has left if that is lower. It keeps two for itself. The listener uses at most three quarters of what remains and leaves the rest to your program. One of those threads watches over the workers. That leaves 189 workers on a four-CPU machine with no lower limit.
+A connection needs a worker only while a request body is read or a reply is written. A slow head waits without one. Each worker holds a runtime thread for as long as the listener runs. The runtime allows `max(256, 16 × CPUs)`, cut to a quarter of the process limit or of the container's `pids.max`, or to half of what the container has left if that is lower. It keeps two for itself. The listener uses at most three quarters of what remains and leaves the rest to your program. One of those threads watches over the workers. That leaves 189 workers on a four-CPU machine with no lower limit.
 
 Asking for more fails with `EINVAL` on `workers` before the port is bound. Without the check, the extra workers never started and their clients connected and waited. Ordinary listeners always accept one worker. With `allow_duplex`, count two carriers per worker to leave room for a blocked writer alongside every reader. That gives 94 workers in the same example. The check applies to each listener separately. Account for other listeners and tasks sharing the pool.
 

@@ -37,6 +37,8 @@ priv linear struct Guest {
     // When the watch acts.
     until: u64,
     used: u64,
+    // A request head that has begun, from its first byte.
+    head: std.bytes.Bytes = std.bytes.Bytes.new(),
     // Our side is shut. Only the peer's end or the clock is left.
     closing: bool,
 }
@@ -48,6 +50,7 @@ priv struct Visit {
     since: u64,
     until: u64,
     parked: bool = false,
+    head: std.bytes.Bytes = std.bytes.Bytes.new(),
 }
 
 // The connections nobody serves. The lock is never held during a wait.
@@ -80,6 +83,8 @@ priv linear struct Watch {
 
 priv enum Job {
     Serve { guest: Guest },
+    // An unfinished request ended while it waited.
+    Report(ExchangeOutcome),
     // The watch is aside. A free worker should take it up.
     Look,
 }
@@ -188,10 +193,14 @@ priv fn sweep(listener: Acceptor, mut table: Table, move guest: Guest) -> bool n
     true
 }
 
-priv fn begin_close(mut guest: Guest, drain_ms: u64, now: u64) needs { std.sys.Net } {
+priv fn begin_close(listener: Acceptor, mut guest: Guest, options: ServerOptions, now: u64) needs { std.sys.Net } {
     std.sys.Net.shutdown_write(guest.peer) ?? ()
+    if guest.head.len() != 0 {
+        guest.head = std.bytes.Bytes.new()
+        send_job(listener, .Report(if now >= guest.until { .HeaderTimeout } else { .Cancelled }))
+    }
     guest.closing = true
-    guest.until = now + drain_ms * 1000000
+    guest.until = now + options.drain_timeout_ms * 1000000
 }
 
 // Forget earlier reports before reading until the socket is empty. A report
@@ -208,7 +217,7 @@ priv fn put_back(listener: Acceptor, options: ServerOptions, move guest: Guest) 
     let (again, call) = listener.room.table.with { table =>
         let news = table.news[place]
         table.news[place] = false
-        if !guest.closing && table.ending { begin_close(mut guest, options.drain_timeout_ms, now) }
+        if !guest.closing && table.ending { begin_close(listener, mut guest, options, now) }
         if news && !guest.closing { (Option<Guest>.Some(move guest), false) }
         else {
             let early = guest.until < table.next
@@ -418,6 +427,7 @@ priv fn send_job(listener: Acceptor, move job: Job) needs { std.sys.Net } {
 priv fn drop_job(move job: Job) needs { std.sys.Net } {
     match move job {
         .Serve(guest) => drop_guest(move guest),
+        .Report(_) => {},
         .Look => {},
     }
 }
@@ -474,7 +484,11 @@ priv fn look_at_clock(listener: Acceptor, options: ServerOptions, mut table: Tab
         } else if stand(mut table, i) is .Some(guest) {
             if guest.closing && guest.until <= now { vacate(listener, mut table, move guest) }
             else {
-                if !guest.closing { begin_close(mut guest, options.drain_timeout_ms, now) }
+                if !guest.closing {
+                    // A report joins the queue, and maybe no other worker is free.
+                    if guest.head.len() != 0 { busy = true }
+                    begin_close(listener, mut guest, options, now)
+                }
                 table.news[i] = false
                 if sweep(listener, mut table, move guest) {
                     table.news[i] = true

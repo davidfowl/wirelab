@@ -190,16 +190,17 @@ def expected(port):
     return "one interim response"
 
 
-def check(only=None):
+def check(name, only=None):
     tests = [one for one in (half, splits, large, budget, trickle, refusals, expected) if only in (None, one)]
-    command, port = EXAMPLES["rattle"]
+    command, port = EXAMPLES[name]
     if tests:
         with server(command + [str(port)], port):
             for one in tests:
-                print(f"rattle {one.__name__}: {one(port)}", flush=True)
+                print(f"{name} {one.__name__}: {one(port)}", flush=True)
 
 
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("run without -O")
-    check()
+    for name in sys.argv[1:] or ("rattle",):
+        check(name)

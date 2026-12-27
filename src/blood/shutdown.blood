@@ -58,27 +58,6 @@ pub fn Shutdown.wait_draining(control: view Shutdown) -> bool { control.draining
 @derive(Copy)
 pub enum ShutdownResult { Drained, TimedOut }
 
-// A worker only needs a wake handle while waiting for head bytes. The watch
-// in room.blood owns the listening socket and closes it.
-priv struct HeadWait {
-    stopping: std.sync.WaitFlag,
-    wake: std.sync.Mutex<Option<std.sys.Waker>>,
-}
-
-priv fn HeadWait.interrupt(slot: view HeadWait) {
-    slot.stopping.notify_all()
-    slot.wake.with { w => if w is .Some(handle) { handle.wake() } }
-}
-
-priv fn clear_wait(slot: view HeadWait) {
-    let previous = slot.wake.with { w => std.mem.replace(mut w, .None) }
-    if move previous is .Some(handle) { handle.release() }
-}
-
-priv fn arm_wait(slot: view HeadWait, mut poll: std.sys.Poller) fails { std.sys.IoError } {
-    arm_poller(slot.wake, mut poll)?
-}
-
 priv fn arm_poller(target: view std.sync.Mutex<Option<std.sys.Waker>>, mut poll: std.sys.Poller) fails { std.sys.IoError } {
     let handle = poll.waker(std.sys.WAKE_TOKEN)?
     target.with { w =>
@@ -88,14 +67,8 @@ priv fn arm_poller(target: view std.sync.Mutex<Option<std.sys.Waker>>, mut poll:
     handle.release()
 }
 
-priv fn interrupted(slot: Option<view HeadWait>) -> bool {
-    if slot is .Some(gate) { return gate.stopping.is_set() }
-    false
-}
-
 priv struct Acceptor {
     socket: std.sync.Mutex<Option<std.os.Fd>>,
-    slots: Vec<HeadWait>,
     addresses: std.sync.Mutex<Vec<Option<AddressKey>>>,
     room: Room,
     connections: u64,
@@ -125,8 +98,6 @@ priv fn room_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, 
         }
         return
     }
-    let slots = listener.slots.view_linear()
-    let slot: view HeadWait = slots[index]
     if index == 0 { start_watch(listener, options) }
     while true {
         let found = match (take_up(listener)) {
@@ -136,9 +107,10 @@ priv fn room_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, 
         match move found {
             .Serve(guest) => {
                 let began = std.sys.Clock.now()
-                visit_guest(listener, options, app, control, budget, slot, move guest)
+                visit_guest(listener, options, app, control, budget, move guest)
                 note_cost(listener, std.sys.Clock.now() - began)
             },
+            .Report(outcome) => Handler.ended(app, outcome),
             .Again => {},
             .Stop => return,
         }
@@ -160,6 +132,7 @@ priv fn start_watch(listener: Acceptor, options: ServerOptions) needs { std.sys.
 
 priv enum Step {
     Serve { guest: Guest },
+    Report(ExchangeOutcome),
     Again,
     Stop,
 }
@@ -180,28 +153,33 @@ priv fn with_watch(listener: Acceptor, options: ServerOptions, control: Shutdown
         // Then what waits for any worker. All the others may be busy, and
         // nobody would come for it while this one waits on the poll set.
         match (take_job(listener)) {
-            .Some(guest) => {
+            .Again => {},
+            other => {
                 set_aside(listener, move state, std.sys.Clock.now())
-                return .Serve(move guest)
+                return move other
             },
-            .None => {},
         }
         if std.tasks.scope_cancelled() || !keep_watch(listener, options, control, mut state) { break }
         if welcome(listener, mut state, if quick { NEVER } else { 1 }) { accept_clients(listener, options, mut state) }
     }
     close_watch(listener, move state)
-    .Stop
+    // Reports may be left. The others find them too.
+    .Again
 }
 
-priv fn take_job(listener: Acceptor) -> Option<Guest> {
+priv fn take_job(listener: Acceptor) -> Step {
     while true {
         let next = listener.room.ready.try_recv()
-        let .Ok(job) = move next else { return .None }
+        let .Ok(job) = move next else { return .Again }
         // This job no longer needs a waiting worker.
         let _ = listener.room.free.fetch_add(1, .SeqCst)
-        if move job is .Serve(guest) { return .Some(move guest) }
+        match move job {
+            .Serve(guest) => return .Serve(move guest),
+            .Report(outcome) => return .Report(outcome),
+            .Look => {},
+        }
     }
-    .None
+    .Again
 }
 
 priv fn without_watch(listener: Acceptor) -> Step needs { std.sys.Net } {
@@ -210,23 +188,26 @@ priv fn without_watch(listener: Acceptor) -> Step needs { std.sys.Net } {
     if listener.room.guarding.load(.SeqCst) { ring(listener.room) }
     match (try listener.room.ready.recv()) {
         .Ok(.Serve(guest)) => .Serve(move guest),
+        .Ok(.Report(outcome)) => .Report(outcome),
         .Ok(.Look) => .Again,
         .Err(_) => .Stop,
     }
 }
 
 // Serve one connection until it is quiet or finished.
-priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, slot: view HeadWait, move guest: Guest) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
-    let visit = Visit { used: guest.used, began: guest.began, since: guest.since, until: guest.until }
-    serve_application(guest.peer, options, app, budget, .Some(slot), .Some(control), .Some(listener), guest.place, mut visit,
+priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, move guest: Guest) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    let visit = Visit { used: guest.used, began: guest.began, since: guest.since, until: guest.until,
+        head: std.mem.replace<std.bytes.Bytes>(mut guest.head, std.bytes.Bytes.new()) }
+    serve_application(guest.peer, options, app, budget, .Some(control), .Some(listener), guest.place, mut visit,
         { rx, cursor, data, action, outgoing, output, _commit =>
             try parallel_chunk(guest.peer, mut rx, mut cursor, mut data, action, outgoing, output)
         }, { => true }) ?? ()
     guest.used = visit.used
     guest.since = visit.since
     guest.until = visit.until
+    guest.head = move visit.head
     // RFC 9112 §9.6. The table discards late input until the peer ends.
-    if !visit.parked { begin_close(mut guest, options.drain_timeout_ms, std.sys.Clock.now()) }
+    if !visit.parked { begin_close(listener, mut guest, options, std.sys.Clock.now()) }
     put_back(listener, options, move guest)
 }
 
@@ -235,15 +216,6 @@ priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, o
 priv fn Acceptor.retire(listener: Acceptor) {
     ring(listener.room)
     let _ = listener.room.handed.wait_cancel(.None)
-}
-
-priv fn Acceptor.interrupt_heads(listener: Acceptor) {
-    let slots = listener.slots.view_linear()
-    for i in 0..slots.len {
-        let slot: view HeadWait = slots[i]
-        HeadWait.interrupt(slot)
-    }
-    ring(listener.room)
 }
 
 priv fn release_wake(move pending: Option<std.sys.Waker>) {
@@ -261,10 +233,6 @@ priv fn Acceptor.release(move listener: Acceptor) needs { std.sys.Net } {
     clear_table(std.sync.Mutex.into_inner(move table))
     release_wake(std.sync.Mutex.into_inner(move bell))
     std.sync.Channel.close_drain(move ready) { move job => drop_job(move job) }
-    listener.slots.drain_with { move slot =>
-        let HeadWait { stopping: _, wake } = move slot
-        release_wake(std.sync.Mutex.into_inner(move wake))
-    }
 }
 
 /// Serve a listening, nonblocking socket opened by the host. Move a
@@ -309,20 +277,11 @@ pub fn RequestBodyBudget.listen_on_gracefully<H: ?Discard + Handler + std.Sharea
 }
 
 priv fn Acceptor.new(move fd: std.os.Fd, options: ServerOptions) -> Acceptor {
-    let workers = options.workers
     let count = if options.max_connections_per_address == 0 { 0u64 } else { options.connections.to_u64() }
     let addresses = std.sync.Mutex.new(Vec.filled<Option<AddressKey>>(count, .None))
-    let slots = Vec.new_linear<HeadWait>()
-    for _ in 0..workers.to_u64() {
-        slots.push_linear(HeadWait {
-            stopping: std.sync.WaitFlag.new(),
-            wake: std.sync.Mutex.new<Option<std.sys.Waker>>(.None),
-        })
-    }
     Acceptor {
         addresses: move addresses,
         socket: std.sync.Mutex.new<Option<std.os.Fd>>(.Some(move fd)),
-        slots: move slots,
         room: new_room(options.connections.to_u64()),
         connections: options.connections.to_u64(),
     }
@@ -395,7 +354,7 @@ pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler 
             listener.retire()
             control.prepared.notify_all()
         }
-        listener.interrupt_heads()
+        ring(listener.room)
         control.draining.notify_all()
         let now = std.sys.Clock.now()
         if !control.done.is_set() && (now >= until || !control.done.wait_cancel(.Some(until - now))) {
