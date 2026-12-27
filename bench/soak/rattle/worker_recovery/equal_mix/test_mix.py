@@ -162,3 +162,67 @@ class Mix(TestCase):
         self.assertEqual(quiet.polls(total + 50, plan, quiet.PROBE), 7)
         with self.assertRaisesRegex(ValueError, "unaccounted"):
             quiet.polls(total + 1, plan, quiet.PROBE)
+
+
+class FinalReply(TestCase):
+    def answer(self, field=b"connection: close", tail=b""):
+        peer = capture.Witness(0)
+        peer.last = True
+        local = []
+
+        class Writer:
+            def close(self):
+                local.append("closed")
+
+        class Reader:
+            async def readexactly(self, n):
+                return b"x"*n
+
+            async def read(self, n):
+                if local:
+                    raise AssertionError("local close before EOF")
+                return tail
+
+        peer.reader = Reader()
+        peer.writer = Writer()
+        head = b"HTTP/1.1 200 OK\r\ncontent-length: 1\r\n" + field + b"\r\n\r\n"
+        asyncio.run(peer.finish(200, head, b"x"))
+        self.assertEqual(local, ["closed"])
+        self.assertIsNone(peer.writer)
+
+    def test_peer_closes_first(self):
+        self.answer()
+        with self.assertRaisesRegex(ValueError, "missing final EOF"):
+            self.answer(tail=b"x")
+        with self.assertRaisesRegex(ValueError, "missing final close"):
+            self.answer(field=b"x-connection: close")
+
+
+class Records(TestCase):
+    def setUp(self):
+        from . import replay
+        self.folder = replay.HERE / "first"
+        self.order = replay.cold.load(self.folder / "inherit")
+        self.flags = replay.cold.records(self.folder / "inherit.jsonl")
+        self.block = replay.block
+
+    def test_shipping_excess(self):
+        rows = self.block(self.order, self.flags, False)
+        self.assertEqual([r["served"] for r in rows], [6144]*3)
+        ship = rows[0]
+        self.assertEqual(ship["quiet_series"], [50516, 62500, 67352])
+        self.assertEqual((ship["needed"], ship["high"]-ship["ceiling"]), (11785, 124))
+        self.assertEqual((ship["misses"], ship["over"]), (2, 1))
+        self.order[0][0]["misses"] = 1
+        with self.assertRaisesRegex(ValueError, "missing driver miss"):
+            self.block(self.order, self.flags, False)
+
+    def test_broken_period(self):
+        row = self.order[1][3]
+        for field, value in (("steady_min", 101), ("refused", 7), ("served", 2047),
+                             ("free", 0), ("driver_ns", 0), ("server_cpu_ns", 0)):
+            original = row[field]
+            row[field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.block(self.order, self.flags, False)
+            row[field] = original

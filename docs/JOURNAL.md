@@ -8104,3 +8104,18 @@ under deliberate delays. Six missed before accept. In the seventh the
 watch accepted just inside the deadline and the first byte arrived
 just outside it. Both ordinary orders passed. Keep the original limits,
 the earlier ordinary reuse failures and [#303](https://github.com/davidfowl/wirelab/issues/303) open.
+
+## 640 · Does Rattle still deliver more replies when every client does the same work?
+
+The [equal work comparison](../bench/soak/rattle/worker_recovery/equal_mix/)
+first caught a mistake in our test. A client owed 102 requests, but
+Rattle closes after 100. Both orders now require the announced close,
+EOF and one fresh connection for the last two replies.
+
+Across 6,144 replies per start the narrower gate beat shipping by
+17% and 6% in replies per second. Both experimental gates met the
+memory limits. Shipping exceeded both limits twice. In reverse the
+narrower gate had just 6 KiB left under the quiet growth limit.
+Its CPU cost per reply rose 11% against shipping in one order and
+fell 18% in the other. Keep [#257](https://github.com/davidfowl/wirelab/issues/257)
+open. Separate staging and worker return costs from the gate change.
