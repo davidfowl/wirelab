@@ -7946,3 +7946,20 @@ four runs missed one second before the server began that accept. In
 three the measured completion intervals alone were already enough to
 miss. Every admitted client could reuse its connection. Preserve both
 checks and keep the candidate outside shipping (#303).
+
+## 630 · Did the worker need five more reads?
+
+[Resizing at the buffered append](../bench/soak/rattle/worker_recovery/worker_pages/)
+saved five reads at each of four eligible pauses compared with the
+first promotion in §624. All four still mapped one 512 KiB unit. Two
+matched shipping read counts and two needed one more read.
+
+In one mixed run all 57 second-period readers had already served.
+Anonymous huge pages rose 10,240 KiB while other RSS fell 140 KiB.
+A fresh listener with huge pages disabled still missed quiet growth
+by 234 KiB. Reviewer `root` reversed the order and all eight candidate
+starts passed. Across both orders the candidate missed four of 16
+growth checks and no peaks. Shipping missed 15 and four respectively.
+
+Keep the read repair for further tests. The native builds include
+§622 and predate §626. The changes stay outside shipping (#257).
