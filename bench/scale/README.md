@@ -269,6 +269,34 @@ A Blood handler can now [return stored content](../../src/blood/README.md#sendin
 
 Rattle was built with rustc here, and the other servers did not run beside this version. A handler that builds its reply for each request gains nothing from this.
 
+### All servers at 1fa39ac0
+
+The same run again, after Blood stopped copying stored content ([trials](main-1fa39ac0.csv), first second included). The Rattle program was built at b71e003c. Its source has changed since only around shutdown. Compare numbers only within this run.
+
+Requests per second:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 65,584 | 60,840 | 61,166 | 61,939 | 61,755 | 55,490 | 37,272 | 38,134 | 36,493 |
+| 64 KiB | 46,853 | 48,229 | 30,876 | 31,244 | 34,960 | 38,756 | 18,370 | 14,477 | 13,964 |
+| 1 MiB | 4,570 | 6,264 | 4,851 | 4,977 | 3,475 | 4,305 | 4,375 | 1,940 | 1,970 |
+| 100 open | 55,449 | 59,762 | 59,066 | 58,112 | 56,001 | 44,028 | 34,441 | 33,152 | 31,859 |
+| 1000 open | 62,405 | 54,146 | 53,091 | 56,526 | 48,474 | 42,191 | 33,710 | 28,583 | 29,255 |
+
+CPU µs per request:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 16.9 | 12.5 | 13.4 | 13.2 | 13.2 | 17.7 | 43.9 | 47.1 | 51.1 |
+| 64 KiB | 25.3 | 24.2 | 25.1 | 24.2 | 19.4 | 23.9 | 103.3 | 136.8 | 141.4 |
+| 1 MiB | 365.3 | 224.5 | 278.1 | 270.6 | 280.4 | 336.2 | 414.8 | 1,291.8 | 1,290.4 |
+| 100 open | 15.2 | 12.7 | 14.5 | 14.6 | 14.7 | 23.4 | 49.4 | 53.9 | 56.2 |
+| 1000 open | 13.9 | 13.6 | 15.5 | 14.9 | 16.7 | 24.5 | 49.5 | 61.2 | 62.2 |
+
+- **1 MiB replies:** Blood serves the most of all, 26% more than the next one, and uses 20% less CPU than one nginx process.
+- **64 KiB replies:** Blood and Rattle are level and ahead of nginx on throughput. C# is about 11% behind one nginx process. nginx uses the least CPU, 19.4 µs against 24 to 25 for ours.
+- **1,000 open:** all three use less CPU than nginx and serve more.
+
 ## Where are we behind?
 
 - **Slow clients.** These connections rest for some milliseconds and then send whole requests. This benchmark does not show slow ones. They need no worker in Blood and Rattle, unless a handler streams ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit.

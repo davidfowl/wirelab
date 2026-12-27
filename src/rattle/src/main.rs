@@ -1,11 +1,10 @@
-#[cfg(feature = "contracts")]
-use upgrade as upgrade_table;
-#[cfg(not(feature = "contracts"))]
-mod upgrade_table;
-// Rattle Rust dialect. Keep I/O separate from field and framing decisions.
-mod literal_table;
-mod capability;
-mod date;
+// Compile the same HTTP session as :http11. Only this binary adds the
+// command line, route table and special wire-test adapters.
+#[allow(unused_imports)]
+#[path = "lib.rs"]
+mod http11;
+use http11::*;
+
 mod http_date;
 mod date_gate_table;
 mod client;
@@ -14,31 +13,12 @@ mod handoff;
 use grant as gate;
 #[cfg(not(feature = "contracts"))]
 mod gate;
-mod guard;
-#[cfg(feature = "contracts")]
-use chain as coding_table;
-#[cfg(not(feature = "contracts"))]
-mod coding_table;
-mod codings;
-mod extensions;
-mod expectations;
-mod invitation_table;
-mod message;
-mod phase;
 mod method_table;
 mod conditions;
 mod ranges;
 mod range_gate_table;
 mod tag_table;
 mod condition_table;
-mod version_table;
-#[cfg(feature = "contracts")]
-use lines as line_table;
-#[cfg(not(feature = "contracts"))]
-mod line_table;
-mod extension_table;
-mod policy;
-mod target;
 mod fixture;
 mod fixture_server;
 use fixture::field_block;

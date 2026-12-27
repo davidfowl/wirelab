@@ -7776,3 +7776,29 @@ The reader can miss a deadline with data already waiting. Pausing
 it for 550 ms made three verifications late. With delays on the
 server instead, the eighth connection was still waiting for accept
 at one second. Neither control explains the untraced failures.
+
+## 622 · Can two programs agree while testing different code?
+
+The old fixture and Hello already passed the [same 48 pipelines](../conformance/#can-the-client-wait-for-100-continue).
+But each Blood and Rattle fixture had its own session loop. Now an
+ordinary echo and health request pass through the [library session](../src/#how-much-code-does-a-fixture-test-exercise).
+In disposable builds we changed just the shared decision to close at the
+second response. Both programs in both languages closed there. The fixture
+still returned 200 for health and Hello returned 404.
+
+Reviewer `allocation_review` replayed the [lifetime control](../tests/library/README.md#does-the-fixture-use-the-public-session)
+from a separate checkout of 6f09eef6 using the same native Rattle binaries.
+Substituting the ordinary fixture failed at the second response. We also
+caught the reverse substitution. The reviewer pointed out that a special
+reply could inherit an ordinary writer's remaining timeout. A socket
+trace of GET /health, /status/204 and /status/205 on one connection now
+shows fresh ten-second send timeouts for both special replies.
+
+The first native fixture theorem rejected seven groups of missing
+obligations when we added the library module. The [fixture proof](../src/rattle/fixture/proofs/Lib.antt)
+uses the same poll argument as the library under the new name. Both
+targets passed with cached dependencies. That does not prove every
+callback or make the blocking hosts equivalent to the public listeners.
+All six programs passed the original schedules. The unchanged C# control
+varied by over threefold in one [matched store run](../bench/history/#did-sharing-the-fixture-session-change-the-public-store).
+The performance question remains open (#323).
