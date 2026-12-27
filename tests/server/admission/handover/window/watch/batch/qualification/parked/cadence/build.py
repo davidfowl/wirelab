@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import NamedTuple
 
+from tests.server.admission.handover.window import preimage
 from ....build import ROOT, patch, probe
 
 
@@ -75,7 +76,7 @@ def candidate(source, *, measured=False):
 
 
 def build(dest, measured):
-    probe.prepare(dest, ROOT)
+    preimage.prepare(dest)
     path = dest / "src/blood/room.blood"
     path.write_text(candidate(patch(path.read_text(), wide=True), measured=measured))
     print("watcher", sha256(path.read_bytes()).hexdigest(), flush=True)

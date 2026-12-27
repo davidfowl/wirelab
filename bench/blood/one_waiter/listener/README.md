@@ -1,0 +1,85 @@
+# One arrival needs one place
+
+At a full Blood listener, an idle peer can be old enough to close even
+after the last waiting client has been served. With 24 eligible peers
+the old turn could close three for that one client. [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5)
+permits an idle close. Our [local rule](../../../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot)
+requires demand for each one. Expect exactly the oldest eligible owner
+to go, a complete reply in under one second, then another GET on every
+survivor and the newcomer. With no waiter expect no retirements.
+
+[The watch](../../../../src/blood/room.blood) counts only eligible peers,
+keeps the one-eighth budget (minimum one if eligible, maximum 64),
+checks the oldest peer for input, then attempts one refill. Another
+iteration needs fresh demand. The scan stops on a vacancy or a competing
+departure or claim. [A worker](../../../../src/blood/idle.blood) samples
+the departure count before checking the queue. It checks the count and
+fullness again under the table lock before claiming a final reply.
+A refill can restore fullness but cannot undo a departure.
+
+## What changed on real sockets?
+
+At 24 places with one arrival, [3d50286b](stock-guard.jsonl) lost three
+and reused 22. [79bc6b98](new-guard.jsonl) lost one and reused 24.
+Reviewer blood_progress [reproduced the guard](independent-guard.jsonl)
+and ran the reverse order independently with the same executable hashes.
+The new public test in [idle_slots.py](../../../../tests/library/idle_slots.py)
+also failed on stock for an extra retirement and passed on the change.
+An eight-place test alone misses this mistake because its entire budget
+is one. [Omitting the last demand check](../) previously cost two peers
+at 24 places.
+
+Both orders also tested 8, 16 and 24 places with zero, one and two
+arrivals. All 18 candidate runs closed exactly as many owners as there
+were arrivals. Each order includes a separate old-build failure.
+
+| Order | Reuse GETs | Worst complete reply ms | Longest connect through send ms | Client CPU ms | Server CPU ms | Max PSS KiB |
+|---|---:|---:|---:|---:|---:|---:|
+| [Forward](forward.jsonl) | 144 | 349.298 | 6.169 | 58.146 | 31.313 | 1,929 |
+| [Independent reverse](independent-reverse.jsonl) | 144 | 214.673 | 0.731 | 15.825 | 6.690 | 1,945 |
+
+The client stamps start before connect, after send and after reply
+verification. They include scheduling delays. Separate process clocks
+total the burst through verification across nine candidate runs per
+order, excluding setup and reuse. PSS samples bracket the burst and
+settling. Concurrent builds shared this host. No speed ranking follows.
+
+## What the checks cover
+
+[Replay](check.py) requires the original failure and checks both socket
+orders against [Turn.lean](../Turn.lean). It compiles the actual budget
+and compares 204 points with Batch.lean. The worker predicate must equal
+the [native fixture](../../return_seat/decision.py). Its 36 decisions
+agree with Seat.lean. Omitting the counter or fullness changes 11 or 7.
+The [worker model](../../return_seat/MODEL.md) and [departure model](../../../../tests/server/admission/handover/window/watch/batch/departures/)
+cover 68 and 146 distinct states and retain the counterexamples.
+
+Assume stable demand, successful refills, no counter wrap, distinct
+move stamps and quiet peers through commitment. The turn calculation
+excludes competing departures. The models abstract poll and scheduling.
+The socket can change after the last read. No proof covers the compiled
+loop, fairness or time to service. The [busy return misses](../../poll_pair/)
+and [streaming progress requirement](https://github.com/davidfowl/wirelab/issues/291)
+remain separate. Keep #303 open.
+
+## Reproduce
+
+Use Linux x86-64, Blood 0.0.19 (5e13f0cd), Lean 4.19.0, the pinned
+TLC_JAR and assertions enabled. Historical watch fixtures require Git
+history including 3d50286b. The [preimage loader](../../../../tests/server/admission/handover/window/preimage.py)
+checks the old source hashes. It never replaces the live listener.
+
+```sh
+source env.sh
+(cd examples/blood && blood check && blood lint && blood build -o hello)
+taskset -c 0,1 python -B -m bench.blood.one_waiter.guard examples/blood/hello
+python -B -m tests.library.idle_slots blood
+python -B evidence/check-idle-slots.py blood
+python -B -m bench.blood.one_waiter.listener.check
+python -B -m bench.blood.return_seat.model
+python -B -m tests.server.admission.handover.window.watch.batch.departures.model
+```
+
+Run listeners with exclusive ports or through tools/netns.py. For the
+negative guard, build the same example in a separate checkout of
+3d50286b and pass that binary to the guard above. Expect exit 1.

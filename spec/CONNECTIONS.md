@@ -181,7 +181,11 @@ In Blood and Rattle a silent connection [needs no worker](#who-waits-for-a-quiet
 
 Before [#270](https://github.com/davidfowl/wirelab/issues/270) every Rattle connection held a thread, and one thread more than the limit looked for new clients.
 
-In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [the worker with the watch](../src/blood/room.blood) does the same and looks again 50 ms later. It closes the longest waiting first, and checks each for unread bytes. Until December 2026 each Blood worker decided for its own connection, which took more care to avoid closing two for one client.
+In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [the worker with the watch](../src/blood/room.blood) does the same and looks again 50 ms later. It counts eligible idle peers, caps the turn at 64 attempts and checks the longest waiting peer for unread bytes. A partial head, upload, pending reply or closing connection cannot fund a retirement.
+
+In Blood one positive queue check can justify [one idle retirement](../bench/blood/one_waiter/listener/). Attempt one accept before retiring another. Stop if a place remains free, another owner leaves or promises a place, or the queue no longer shows demand. A worker offering its place on a reply must see the same departure count and a full table when it commits under the table lock. Fullness alone cannot tell whether another worker left and the waiting client took its place.
+
+These checks cannot guarantee that a queued client stays until accept or that an idle client stays quiet after the final read. Until December 2026 each Blood worker decided for its own connection, which took more care to avoid closing two for one client.
 
 ### Can a full listener warn a client first?
 

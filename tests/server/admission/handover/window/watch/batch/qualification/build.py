@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
+from tests.server.admission.handover.window import preimage
 from ..build import ROOT, patch
 
 TARGETS = {"examples/blood": "hello", "comparison/boundary/blood": "store",
@@ -32,8 +33,9 @@ def prepare(dest):
     # Keep the unpatched source inside this disposable tree. The earlier
     # timing controls still have to run on the same baseline.
     baseline = dest / Path(__file__).relative_to(ROOT).with_name("room.original")
-    shutil.copyfile(room, baseline)
-    room.write_text(patch(room.read_text(), wide=True))
+    baseline.write_text(preimage.source(preimage.ROOM))
+    (dest/preimage.IDLE).write_text(preimage.source(preimage.IDLE))
+    room.write_text(patch(baseline.read_text(), wide=True))
     print("refill room.blood", sha256(room.read_bytes()).hexdigest(), flush=True)
 
 

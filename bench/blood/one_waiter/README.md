@@ -25,7 +25,9 @@ should make the first two cases agree again.
 
 ## A limit on the batch does not measure demand
 
-One queued GET displaced three idle owners in the [shipping loop](../../../src/blood/room.blood#L655-L688).
+The [listener integration](listener/) repeats this experiment after changing the live path. “Shipping” below refers to the original listener.
+
+One queued GET displaced three idle owners in the [original loop](https://github.com/davidfowl/wirelab/blob/3d50286b30693fa538d9823d6fce79b0faff237b/src/blood/room.blood#L655-L688).
 It checks demand before the loop and checks each old peer for new bytes.
 It can close a whole share before the next accept. The two checks answer
 different questions. An idle peer can be safe to retire even after the

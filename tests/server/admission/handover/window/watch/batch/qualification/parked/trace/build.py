@@ -3,12 +3,13 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
+from tests.server.admission.handover.window import preimage
 from tests.server.admission.handover.window.watch.batch.build import ROOT, patch, probe
 from tests.server.admission.handover.window.watch.observe import with_output
 
 
 def build(dest):
-    probe.prepare(dest, ROOT)
+    preimage.prepare(dest)
     change = probe.change
     # PeerAddress.lookup records the source port, retaining the default zero cap.
     app = dest / probe.HELLO / "main.blood"

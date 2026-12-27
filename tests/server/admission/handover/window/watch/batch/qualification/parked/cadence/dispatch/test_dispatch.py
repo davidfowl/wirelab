@@ -1,6 +1,7 @@
 from hashlib import sha256
 import unittest
 
+from tests.server.admission.handover.window import preimage
 from tests.server.admission.handover.window.watch.boundary import function
 from ..build import ROOT, candidate, patch, pins
 from .build import dispatch
@@ -10,7 +11,7 @@ from .run import WINDOW
 
 class Dispatch(unittest.TestCase):
     def test_local_change(self):
-        base = candidate(patch((ROOT / "src/blood/room.blood").read_text(), wide=True))
+        base = candidate(patch(preimage.source(preimage.ROOM), wide=True))
         actual = dispatch(base)
         self.assertEqual(sha256(actual.encode()).hexdigest(), pins(base).dispatch)
         for name in ("make_room", "give_up", "retirement_budget", "longest", "call", "put_back", "following_scan"):

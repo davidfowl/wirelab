@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from tests.server.admission.handover.window import preimage
 from ...watch.boundary import function, LIB, MS
 from .build import change, extend
 
@@ -29,7 +30,7 @@ def lean(samples):
 
 
 def compare():
-    original = (LIB/"room.blood").read_text()
+    original = preimage.source(preimage.ROOM)
     plain = function(extend(original, False), "protected_wait")
     switched = function(extend(original, True), "protected_wait")
     if plain != switched:

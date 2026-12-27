@@ -2,6 +2,7 @@
 from hashlib import sha256
 from pathlib import Path
 
+from tests.server.admission.handover.window import preimage
 from ..build import ROOT, candidate, patch, pins, probe
 
 HELPERS = """
@@ -53,7 +54,7 @@ def dispatch(source):
 
 
 def materialize(work, single=False, ordinary=False):
-    probe.prepare(work, ROOT)
+    preimage.prepare(work)
     path = work / "src/blood/room.blood"
     source = path.read_text()
     expected = pins(source)

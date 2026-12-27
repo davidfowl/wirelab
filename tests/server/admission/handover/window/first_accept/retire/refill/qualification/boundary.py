@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from tests.server.admission.handover.window import preimage
 from ...boundary import inputs, lean, MS
 from .production import CANDIDATE, function, probe, ROOT, watcher
 
@@ -38,4 +39,4 @@ def check(source):
 
 
 if __name__ == "__main__":
-    check((ROOT/"src/blood/room.blood").read_text())
+    check(preimage.source(preimage.ROOM))

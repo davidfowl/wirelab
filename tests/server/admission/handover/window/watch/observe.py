@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryFile
 
+from tests.server.admission.handover.window import preimage
 from ...clock.replay import require
 from ...run import listener
 from ..gap.identity.capture import wave
@@ -20,7 +21,7 @@ def with_output(source, names):
 
 
 def build(dest):
-    probe.prepare(dest, ROOT)
+    preimage.prepare(dest)
     path = dest / "src/blood/shutdown.blood"
     path.write_text(with_output(path.read_text(), ["with_watch"]))
     path = dest / "src/blood/room.blood"

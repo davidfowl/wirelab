@@ -1,6 +1,7 @@
 from hashlib import sha256
 import unittest
 
+from tests.server.admission.handover.window import preimage
 from . import build, replay
 
 
@@ -10,7 +11,7 @@ def traced(waiting):
 
 class Refill(unittest.TestCase):
     def test_same_selection(self):
-        stock = (build.ROOT / "src/blood/room.blood").read_text()
+        stock = preimage.source(preimage.ROOM)
         guarded = build.candidate(build.patch(stock, wide=True))
         joint = build.combined(stock)
         self.assertEqual(sha256(joint.encode()).hexdigest(),

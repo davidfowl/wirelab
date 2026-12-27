@@ -3,6 +3,7 @@ from hashlib import sha256
 from io import StringIO
 from unittest import TestCase
 
+from tests.server.admission.handover.window import preimage
 from ...production import function
 from . import build, replay, returning
 from .replay import HERE, MS, read
@@ -18,7 +19,7 @@ def tags(r, tag):
 
 class Paired(TestCase):
     def test_source(self):
-        raw = (build.trial.ROOT/"src/blood/room.blood").read_text()
+        raw = preimage.source(preimage.ROOM)
         previous = build.checked(build.trial.wakeup(build.trial.watcher(raw)))
         candidate = build.paired(previous)
         self.assertEqual(sha256(candidate.encode()).hexdigest(),

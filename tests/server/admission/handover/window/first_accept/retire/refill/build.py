@@ -3,6 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
+from tests.server.admission.handover.window import preimage
 from ....watch.batch.qualification.parked.cadence.build import candidate, patch, pins, probe, ROOT
 from ....watch.boundary import function
 from ..build import extend
@@ -20,7 +21,7 @@ def combined(source):
 
 
 def build(dest):
-    probe.prepare(dest, ROOT)
+    preimage.prepare(dest)
     path = dest / "src/blood/room.blood"
     path.write_text(combined(path.read_text()))
     print("watcher", sha256(path.read_bytes()).hexdigest(), flush=True)

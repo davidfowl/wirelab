@@ -2,12 +2,13 @@ from contextlib import redirect_stdout
 from io import StringIO
 import unittest
 
+from tests.server.admission.handover.window import preimage
 from . import production, replay
 
 
 class FullWorkspace(unittest.TestCase):
     def test_watch(self):
-        original = (production.ROOT/"src/blood/room.blood").read_text()
+        original = preimage.source(preimage.ROOM)
         simple = production.watcher(original)
         combined = production.combined(original)
         for name in ("retirement_budget", "give_up", "accept_some", "make_room"):

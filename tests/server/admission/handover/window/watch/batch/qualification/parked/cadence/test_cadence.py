@@ -2,6 +2,7 @@ from copy import deepcopy
 from hashlib import sha256
 import unittest
 
+from tests.server.admission.handover.window import preimage
 from .....boundary import function
 from ....build import patch, ROOT
 from . import replay
@@ -10,7 +11,7 @@ from .build import candidate, pins
 
 class Cadence(unittest.TestCase):
     def test_only_scheduling(self):
-        base = patch((ROOT / "src/blood/room.blood").read_text(), wide=True)
+        base = patch(preimage.source(preimage.ROOM), wide=True)
         trial = candidate(base, measured=True)
         self.assertEqual(sha256(trial.encode()).hexdigest(), pins(base).measured)
         guarded = candidate(base)
@@ -20,7 +21,7 @@ class Cadence(unittest.TestCase):
             self.assertEqual(function(base, name), function(trial, name))
 
     def test_source_drift(self):
-        base = patch((ROOT / "src/blood/room.blood").read_text(), wide=True)
+        base = patch(preimage.source(preimage.ROOM), wide=True)
         with self.assertRaisesRegex(ValueError, "trial source"):
             candidate(base + " ")
 

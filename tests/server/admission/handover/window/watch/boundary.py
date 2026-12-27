@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from tests.server.admission.handover.window import preimage
 from .build import ROOT, policy, probe
 
 LIB = ROOT / "src/blood"
@@ -27,8 +28,8 @@ def function(source, name):
 
 
 def fixture(rows, mutate):
-    idle = (LIB / "idle.blood").read_text()
-    room = (LIB / "room.blood").read_text()
+    idle = preimage.source(preimage.IDLE)
+    room = preimage.source(preimage.ROOM)
     constants = [line for line in idle.splitlines() if line.startswith("priv const ")]
     code = ["namespace wire", *constants, function(idle, "patience")]
     # Isolate the ordinary time comparison from the table traversal.

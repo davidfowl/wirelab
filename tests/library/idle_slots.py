@@ -3,6 +3,7 @@
 A listener may close a connection only while it waits for its next request, only
 when every slot is taken, and only when another client is queued (#55)."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 import socket
 import sys
@@ -319,6 +320,34 @@ def descriptors(process, port, slots):
     return max(waited, replaced)
 
 
+def one_waiter(port, slots):
+    """#303. A single arrival cannot spend a three-connection budget."""
+    with ExitStack() as stack:
+        def connect():
+            peer = Client(port)
+            stack.callback(peer.close)
+            assert peer.get().get("Connection", "").lower() != "close", "unexpected final reply"
+            return peer
+
+        time.sleep(SETTLE)  # Let the startup probe release its slot.
+        oldest = connect()
+        time.sleep(.020)
+        others = [connect() for _ in range(slots - 1)]
+        time.sleep(SETTLE)
+        assert not any(peer.closed() for peer in [oldest, *others]), "closed before pressure"
+        start = time.monotonic()
+        newcomer = connect()
+        took = time.monotonic() - start
+        if took >= LIMIT:
+            raise AdmissionMiss(f"a new client waited {took:.6f} s")
+        time.sleep(SETTLE)
+        assert oldest.closed(), "oldest owner kept its slot"
+        assert not any(peer.closed() for peer in others), "extra retirement for one waiter"
+        for peer in [*others, newcomer]:
+            assert peer.get().get("Connection", "").lower() != "close", "unexpected close on reuse"
+        return took
+
+
 def check(name):
     command, port = EXAMPLES[name]
     slots = SLOTS[name]
@@ -336,6 +365,12 @@ def check(name):
         grown = open_files(process) - before
         assert grown <= slots, f"{grown} more descriptors after a full listener"
         print(name, f"{50 * slots} waits and {20 * slots} connections, {descriptors(process, port, slots)} more descriptors", flush=True)
+
+    if name == "blood":
+        # With eight slots the budget is one, hiding a stale queue observation.
+        with server(command + [str(port), "0", "24"], port):
+            took = one_waiter(port, 24)
+            print(name, f"one waiter in {took * 1000:.0f} ms, 24 connections reused", flush=True)
 
 
 if __name__ == "__main__":
