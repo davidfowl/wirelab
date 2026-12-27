@@ -5941,3 +5941,17 @@ the allocator kept. A prepared response skips handler dispatch and
 still uses the normal encoder and write deadline. The timing client
 caught a change to just the final byte. CPU and latency remain open
 in #297.
+
+## 507 · Seeing contention through the latency noise
+
+One Blood host [alternated two lock scopes](../bench/blood/profile/copy/paired/)
+and ran a control with identical code under two labels. With four
+senders, copying 64 KiB while holding the visibility mutex pushed
+mean callback entry to 2,323 ns across the three inside labels.
+Copying after release took 48 ns to enter. With one sender both
+averaged 48 ns.
+
+The uninstrumented control still swung by hundreds of microseconds
+at p99. Keep the evidence local to this mutex. The mutable store
+would need a stable snapshot through replacement before using that
+shorter critical section. No release threshold changed (#297).

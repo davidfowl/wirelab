@@ -16,8 +16,8 @@ buffer lifetime or a memory bound from it.
 For [#297](https://github.com/davidfowl/wirelab/issues/297), keep the
 mutable store's ownership and ordering intact. Prepared responses are
 worth considering for immutable content when memory matters. The measurements
-give no reliable latency benefit. A tighter comparison would switch modes
-within one long-running host and measure time waiting for this exact mutex.
+give no reliable latency benefit. We [followed up](paired/) by switching modes
+within one running host and measuring entry to the mutex callback.
 
 ## Four senders, 64 KiB per reply
 

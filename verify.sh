@@ -29,6 +29,8 @@ python -B -m unittest bench.blood.profile.test_clocks bench.blood.profile.test_s
 python -B -m bench.blood.profile.check
 python -B -m unittest bench.blood.profile.copy.test_copy
 python -B -m bench.blood.profile.copy.check
+python -B -m unittest bench.blood.profile.copy.paired.test_paired
+python -B -m bench.blood.profile.copy.paired.check
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)

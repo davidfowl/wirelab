@@ -1,7 +1,7 @@
 namespace copy_bench
 
 @derive(Copy)
-enum Mode { Inside, Outside, Direct, Prepared }
+enum Mode { Inside, Outside, Direct, Prepared, Alternate }
 
 @derive(Copy)
 struct Route { mode: Mode, size: u64 }
@@ -41,10 +41,16 @@ impl wire.Handler for Reply {
         wire.Handler.projection(app.routes)
     }
 
-    fn handle(app: Self, _req: wire.Request, mut res: wire.Response) {
+    fn handle(app: Self, req: wire.Request, mut res: wire.Response) {
         // Only visibility needs the lock. The bytes stay immutable for
         // the listener lifetime. All writes take place after the callback.
-        match app.mode {
+        let mode = if app.mode is .Alternate {
+            // Equal-length targets go through the same selector. Only B
+            // moves the copy. A, C and D all execute the inside path.
+            if std.bytes.eq(req.target.view_of(), b"/stored-body?B") { Mode.Outside }
+            else { Mode.Inside }
+        } else { app.mode }
+        match mode {
             .Inside => { app.ready.with { visible => fill(app.data.view_of(), visible, mut res) } },
             .Outside => {
                 let visible = app.ready.with { visible => visible }
@@ -52,6 +58,7 @@ impl wire.Handler for Reply {
             },
             .Direct => { fill(app.data.view_of(), true, mut res) },
             .Prepared => { res.status = 500 },
+            .Alternate => { res.status = 500 },
         }
     }
 }
@@ -66,6 +73,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         let mode: Mode = if args[3] == "inside" { .Inside }
             else if args[3] == "outside" { .Outside }
             else if args[3] == "direct" { .Direct }
+            else if args[3] == "alternate" { .Alternate }
             else if args[3] == "prepared" { .Prepared }
             else { return 2 }
         let size: u64 = if args[4] == "3" { 3 } else if args[4] == "65536" { 65536 } else { return 2 }
