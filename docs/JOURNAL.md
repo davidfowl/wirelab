@@ -7820,3 +7820,22 @@ watcher's own refills separately. The combined trial took 144 and
 Four recent eight-client bursts went from 1219–1274 to 854–929 ms,
 at a higher median server CPU cost. Advance the candidate to review.
 Public integration and the full server checks remain open (#303).
+
+## 624 · What did it cost to release a worker's upload buffer?
+
+On the Rattle listener after §618, a paused upload can outlive
+its first worker's turn. [Moving its prefix into mapped storage](../bench/soak/rattle/worker_recovery/resident_entry/)
+at the pause worked in all four eligible probes. It cost five more
+reads in each than the earlier staged build. Keep the first rejected
+timer trace too. A small unmap came after the final wake.
+
+In two mixed runs the shipping listener used 93,204 and 99,292 KiB
+at final quiet. With shared staging, guarded reclamation and the
+new pause together that fell to 14,644 and 13,096 KiB. Both still
+missed the growth limit. One also exceeded peak. Every candidate reader in
+both last periods had already read in the first.
+
+Reviewer `root` reversed the order from f71d2ac2. In both orders
+the candidate completed fewer replies per active second and spent
+more server CPU per reply. Reject it. The builds predate §622.
+Recovery remains open (#257).
