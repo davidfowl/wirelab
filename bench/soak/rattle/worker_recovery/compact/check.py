@@ -6,6 +6,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+from unittest.mock import patch
 
 from bench.soak import run
 from conformance.run import HOST, TIMEOUT, child, equal
@@ -17,6 +18,7 @@ from ..size_class import capacity, compare, paused
 HERE = Path(__file__).parent
 ARMS = ("refund", "compact")
 LIMIT = run.LARGEST
+STOPS = tuple(sorted((*paused.STOPS, 8193)))
 STAGES = (16384, 32768, 65536, 131072, 258048, LIMIT)
 LENGTHS = sorted({n for _, n in capacity.cases()} |
                  {n + delta for n in (8192, *STAGES[:-1]) for delta in (-1, 0, 1)})
@@ -36,11 +38,15 @@ def probe(exe, sums):
     cmd = [str(exe.resolve()), str(port), "1", str(LIMIT)]
     pipe = subprocess.PIPE
     with child(cmd, port, stdin=pipe, stdout=pipe) as proc, proc.stdin:
-        with ExitStack() as stack:
-            peer = credit.connect(stack, port, proc)
-            values = [capacity.prompt(peer, mode, n, sums[n]) for mode in (0, 1) for n in LENGTHS]
-            peer[0].shutdown(socket.SHUT_WR)
-            equal(peer[1].read(1), b"", "EOF")
+        # Four requests per probe. Keep each framing below the ordinary
+        # 100-request connection limit without dropping a successor.
+        values = []
+        for mode in (0, 1):
+            with ExitStack() as stack:
+                peer = credit.connect(stack, port, proc)
+                values.extend(capacity.prompt(peer, mode, n, sums[n]) for n in LENGTHS)
+                peer[0].shutdown(socket.SHUT_WR)
+                equal(peer[1].read(1), b"", "EOF")
         proc.stdin.close()
         equal(proc.wait(timeout=TIMEOUT), 0, "exit")
         equal(proc.stdout.read(), b"stopped\n", "drained")
@@ -77,7 +83,8 @@ def capture(paths, folder):
     check_sizes(rows)
     data = {n: capacity.sizes.DATA[:n] for n in set(paused.MODES.values())}
     results = {n: b"%d %d" % (n, run.checksum(body)) for n, body in data.items()}
-    with (folder / "partial.csv").open("x") as stream:
+    # Add the first fixed jump without dropping a stop from the old sequence.
+    with patch.object(paused, "STOPS", STOPS), (folder / "partial.csv").open("x") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(paused.FIELDS)
         for arm, path, pin in zip(ARMS, paths, hashes, strict=True):
@@ -88,7 +95,8 @@ def capture(paths, folder):
 
 
 def verify_partial(rows, hashes):
-    expected = ((a, m, n) for a in ARMS for m in paused.MODES for n in paused.stops(m))
+    with patch.object(paused, "STOPS", STOPS):
+        expected = [(a, m, n) for a in ARMS for m in paused.MODES for n in paused.stops(m)]
     for row, key in zip(rows, expected, strict=True):
         arm, digest, mode, *fields = row
         n, free, rss, vm, elapsed = map(int, fields)
