@@ -6,6 +6,16 @@ Three servers implement the same HTTP/1.1 rules on three runtimes. This page sho
 
 ## What all three share
 
+### What the fixture exercises
+
+All three protocol fixtures now use their [library session](../src/#how-much-code-does-a-fixture-test-exercise)
+for ordinary echo and health. The [lifetime control](../tests/library/README.md#does-the-fixture-use-the-public-session)
+changes the shared close decision in Blood and Rattle. Fixture and Hello
+must both stop after the second reply while keeping different health
+responses. Their listeners still differ. A slow peer holds a fixture
+worker in these two languages. Use the public listeners for concurrency
+and memory comparisons.
+
 ### The life of a connection
 
 ```mermaid
