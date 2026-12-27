@@ -6,7 +6,8 @@ import sys
 
 from tests.server.admission.handover.window.first_accept.retire.refill.qualification.wakeup.pair import build as prior
 
-PIN = "5da678dcbfa269fc13f4b841d9062c6c321062d9"
+PIN = "1fa39ac09f8e152c8bb395d0a87ef364a0df4eba"
+ORIGINAL = "5da678dcbfa269fc13f4b841d9062c6c321062d9"
 ROOT = prior.trial.ROOT
 change = prior.change
 HELPERS = """priv fn oldest_idle(table: view Table) -> u64 {
@@ -57,22 +58,27 @@ def watcher(source, age):
         state.noticed = false""")
 
 
-def build(root, name):
-    if name not in ("pair", "age", "age_trace"):
+def prepare(root, name, revision):
+    if name not in ("pair", "age", "age_trace", "age_delay_trace"):
         raise ValueError(name)
     dest = root / name
     dest.mkdir(parents=True)
-    archive = subprocess.check_output(["git", "archive", PIN, "*.blood"], cwd=ROOT)
+    archive = subprocess.check_output(["git", "archive", revision, "*.blood"], cwd=ROOT)
     subprocess.run(["tar", "-xC", dest], input=archive, check=True)
     room = dest / "src/blood/room.blood"
     room.write_text(watcher(room.read_text(), name != "pair"))
-    if name == "age_trace":
-        prior.instrument(dest, True, False)
+    if name.endswith("_trace"):
+        prior.instrument(dest, True, name == "age_delay_trace")
         room.write_text(change(room.read_text(), """            next_age(now, since, moved, state.first_scan)""", r"""            let first = state.first_scan
             let due = next_age(now, since, moved, first)
             std.sys.Stdio.write_out("D $now $since $moved $first $due\n") ?? ()
             due"""))
     print(name, "source", sha256(room.read_bytes()).hexdigest(), flush=True)
+    return dest
+
+
+def build(root, name, revision):
+    dest = prepare(root, name, revision)
     example = dest / "examples/blood"
     (dest / "db").mkdir()
     for args in (["check"], ["lint"], ["build", "-o", "probe"]):
@@ -82,5 +88,6 @@ def build(root, name):
 
 if __name__ == "__main__":
     folder = Path(sys.argv[1]).resolve()
-    for mode in sys.argv[2:]:
-        build(folder, mode)
+    pin = {"original": ORIGINAL, "current": PIN}[sys.argv[2]]
+    for mode in sys.argv[3:]:
+        build(folder, mode, pin)

@@ -130,6 +130,16 @@ def failures(row):
 
 def main(root, mode):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "use CPUs 0 and 1")
+    if mode == "delay":
+        # Repeat the paired watcher's two 35 ms pauses without changing
+        # the original driver, client clocks or one-second target.
+        failed = False
+        for phase in (0, 40):
+            row = prev.collect(root, ("age_delay_trace", phase, False))
+            print(json.dumps(row, separators=(",", ":")), flush=True)
+            failed |= ("error" in row or row["closed"] != list(range(8)) or row["reused"] != 8
+                       or any(c-a >= run.WINDOW for a, _, c in row["stamps"]))
+        return int(failed)
     if mode == "controls":
         return prev.capture.controls.run(root, "age")
     if mode in ("first", "reverse"):
