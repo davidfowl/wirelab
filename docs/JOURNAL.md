@@ -7012,3 +7012,19 @@ through that pause. The slowest reply took 373 to 392 ms, up from
 a late worker could still announce closure. The interrupted run in
 entry 566 lacks those clocks. We kept the trial out of the server
 and [#303](https://github.com/davidfowl/wirelab/issues/303) open.
+
+## 571 · The replies finished. Why did memory stay high?
+
+[All 9,000 traced GETs finished](../tests/server/slow_replies/wait/retention/).
+With immediate handback, 1,849 of 3,000 replies finished on a different
+worker. Every wave ended with zero bytes charged to parked replies.
+An altered Blood build that returned one byte too little on each
+resumption still delivered every response correctly. Its final
+charge was 363 bytes.
+
+Changing just the server's glibc allocation threshold cut quiet PSS
+from 122 to 8.4 MiB with immediate handback. Server CPU rose from
+2.66 to 5.16 ms per GET. The ordinary build also paid more CPU.
+We kept both defaults. The next comparison for
+[#297](https://github.com/davidfowl/wirelab/issues/297) is to avoid
+the copy while keeping the stored version alive through the last send.
