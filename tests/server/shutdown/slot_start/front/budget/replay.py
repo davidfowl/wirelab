@@ -33,6 +33,9 @@ def checked(rows):
         batches = process(row, (trial, placement, "jit"), queues=(first, 129 - first),
                           counters=observer == "counters", peak_errors=drops)
         for batch, (depth, stats, stamps) in zip(row["batches"], batches, strict=True):
+            for t in batch["warmups"] + batch["measured"]:
+                if not t["start"] < t["front"] < t["reply"]:
+                    raise ValueError("unresolved front interval")
             for stamp in stamps:
                 if stamp in seen:
                     raise ValueError("repeated launch")
@@ -47,9 +50,15 @@ def rank(values, percent):
     return sorted(values)[(percent * len(values) - 1) // 100]
 
 
+def joint_hits(pairs):
+    return sum(r <= 3 * MS and h <= 10 * MS for r, h in pairs)
+
+
 def evaluate(pairs, warm):
+    if len(pairs) != 300 or len(warm) != 60:
+        raise ValueError("expected 300 measurements and 60 warmups per cell")
     slower = [max(pair) for pair in pairs]
-    hits = sum(r <= 3 * MS and h <= 10 * MS for r, h in pairs)
+    hits = joint_hits(pairs)
     p95, p99 = rank(slower, 95), rank(slower, 99)
     worst = max(max(slower), max(warm))
     accepted = (2 * hits >= len(pairs) and p95 <= 30 * MS and p99 <= 100 * MS
@@ -86,8 +95,7 @@ def report(cells, errors):
     for depth in (1, 128):
         batches = [s for key, group in cells.items() if key[-1] == depth for s in group]
         pairs = [pair for b in batches for pair in b["pairs"]]
-        warm = [v for b in batches for v in b["warm"]]
-        print("depth", depth, "joint hits", evaluate(pairs, warm)[1], "of", len(pairs),
+        print("depth", depth, "joint hits", joint_hits(pairs), "of", len(pairs),
               "minima (ns)", *map(min, zip(*pairs)), "max measured (ns)", max(map(max, pairs)))
         for name, divisor in [("reply", MS), ("last", MS), ("front", MS), ("wait", MS),
                               ("launch", MS), ("cpu", MS * CYCLES), ("client", MS * CYCLES),

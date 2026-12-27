@@ -20,7 +20,22 @@ class Budget(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 self.assertFalse(report(cells, errors))
 
+    def test_same_binaries(self):
+        # Replay checks every row against the first one within each archive.
+        with gzip.open(STARTS, "rt") as a, gzip.open(HERE / "repeat.jsonl.gz", "rt") as b:
+            self.assertEqual(json.loads(next(a))["hashes"], json.loads(next(b))["hashes"])
+
+    def test_unresolved_clock(self):
+        with gzip.open(STARTS, "rt") as stream:
+            row = json.loads(next(stream))
+        sample = row["batches"][0]["measured"][0]
+        sample["front"] = sample["last"] = sample["reply"] = sample["start"]
+        with self.assertRaisesRegex(ValueError, "unresolved front"):
+            checked([row])
+
     def test_incomplete(self):
+        with self.assertRaisesRegex(ValueError, "300 measurements"):
+            evaluate([(1, 1)], [1])
         with gzip.open(STARTS, "rt") as stream:
             row = json.loads(next(stream))
         with self.assertRaises(ValueError):
