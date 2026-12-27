@@ -7995,3 +7995,17 @@ startup and warmup through both windows, the differences shrank to
 JIT thread was still active, and client scheduling varied sharply.
 None of the three comparisons cleared the existing repeatability
 rule. Leave the runtime default and #295 open.
+
+## 633 · How many idle connections should one queued GET cost?
+
+A batch limit controls how many owners a watcher can retire. It cannot
+tell the watcher when demand has run out. [With 24 idle peers](../bench/blood/one_waiter/),
+shipping Blood closed three for a single arrival. Refilling between
+retirements closed two when the last queue check was missing. Keeping
+the check closed just one. At eight slots all three looked identical.
+
+A reviewer rebuilt all three and reproduced the counts in reverse
+order. All 54 arrivals across both orders met one second. The refill
+kept eight more connections than shipping but spent more server CPU in
+these short runs. Keep the standalone regression and the earlier four
+delayed admission misses. No listener change. Leave #303 open.
