@@ -3,14 +3,15 @@ set -eu
 cd "$(dirname "$0")"
 for proof in prove_scan.c prove_body.c prove_field.c; do
     echo "Checking $proof"
-    cbmc "$proof" --drop-unused-functions --unsigned-overflow-check --slice-formula --arrays-uf-always
+    cbmc -I core "$proof" --drop-unused-functions --unsigned-overflow-check --slice-formula --arrays-uf-always
 done
 
 # Eva can return success with alarms. Require a completed, clean analysis.
 report=$(mktemp)
 trap 'rm -f "$report"' EXIT
 if ! frama-c -no-autoload-plugins -load-module Inout,Eva,Scope -machdep x86_64 \
-    -eva reader.c syntax.c target.c options.c framing.c body.c exchange.c \
+    -cpp-extra-args=-Icore -eva core/reader.c core/syntax.c core/target.c \
+    core/options.c core/framing.c core/body.c core/exchange.c \
     prove_reader.c > "$report" 2>&1; then
     cat "$report"
     exit 1

@@ -55,7 +55,7 @@ The [demo](docs/guide.md#run-the-three-server-demo) uses fixed routes so the sam
 | [C# · .NET 11](src/csharp) | [FixtureApplication.cs](src/csharp/FixtureApplication.cs) | [RequestOnce.cs](src/csharp/RequestOnce.cs) | [Wire.cs](src/csharp/Wire.cs) · [Response.cs](src/csharp/Response.cs) |
 | [Blood](src/blood) | [fixture.blood](src/blood/fixture.blood) | [request_once.blood](src/blood/request_once.blood) | [request.blood](src/blood/request.blood) · [head.blood](src/blood/head.blood) |
 | [Rattle](src/rattle) | [main.rs](src/rattle/src/main.rs) | [client.rs](src/rattle/src/client.rs) | [message.rs](src/rattle/src/message.rs) |
-| [C17 · Linux](src/c) | [test_listener.c](src/c/test_listener.c) | Server only | [framing.c](src/c/framing.c) · [body.c](src/c/body.c) |
+| [C17 · Linux](src/c) | [test_listener.c](src/c/test_listener.c) | Server only | [framing.c](src/c/core/framing.c) · [body.c](src/c/core/body.c) |
 
 [Follow a request through the code](src) · [Run the three-server demo](docs/guide.md#run-the-three-server-demo) · [Run the C server](src/c/README.md#run-the-linux-listener) · [Browse comparison projects](comparison)
 

@@ -248,7 +248,7 @@ used Lean 4.19.0, GCC 14.2, CBMC 6.11.0 and Frama-C Manganese (Debian 20220511-m
 
 ```sh
 python3 tools/generate.py
-git diff --exit-code -- src/c/policy.h
+git diff --exit-code -- src/c/core/policy.h
 src/c/check.sh
 src/c/prove.sh
 ```
@@ -295,7 +295,7 @@ reader tests. The [listener checks](listener_checks.py) also run the
 
 ### Buffered connection and socket checks
 
-[connection.h](connection.h) separates input, output and transport teardown.
+[connection.h](core/connection.h) separates input, output and transport teardown.
 The transport keeps the cursor suffix while a response is outstanding.
 After a short send it reports the exact count. The next request starts
 only after the final write. A grant is a separate write before body input.
@@ -318,7 +318,7 @@ write leaves its 30 s deadline unchanged. Date uses the UTC wall clock.
 
 nginx [caches the HTTP date](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_times.c#L103-L126)
 and [copies it into the header](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L475-L480).
-C17 keeps [one stamp per thread](http_date.h), so workers share no mutable
+C17 keeps [one stamp per thread](core/http_date.h), so workers share no mutable
 date buffer. Each response samples the clock and copies the text into its
 own head. Any change of second refreshes the stamp, even a backwards step.
 The upstream [proxy header test](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/proxy_merge_headers.t#L115-L118)
@@ -431,7 +431,7 @@ markers and requires the scanner to recognize the companion adapter.
 It runs the same 48 [Continue and reuse schedules](../../conformance/continue_pipeline.py)
 against each. After the echo, only the fixture serves `/health`.
 The shared consumer test now exercises the standalone binary.
-Use [listener.h](listener.h) for an application. Supply a thread-safe
+Use [listener.h](core/listener.h) for an application. Supply a thread-safe
 handler to `wl_settings`, pass the settings and an IPv4 address to
 `wl_bind`, then call `wl_serve` once. The caller owns the listener until
 `wl_destroy` after serve returns. The default is eight workers and
@@ -599,7 +599,7 @@ the demo made that distinction. All four modes passed 113 requests from
 ### Require C in the portable suite
 
 `src/c/build.sh core` writes the static library to `src/c/bin/libwirelab.a`.
-Compile the application with `-std=c17 -pthread -Isrc/c` and link the
+Compile the application with `-std=c17 -pthread -Isrc/c/core` and link the
 archive after its objects. The build links each adapter against that same
 archive. Run the unmodified suite from the repository root.
 

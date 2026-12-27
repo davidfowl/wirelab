@@ -33,7 +33,8 @@ for mode in release address undefined thread; do
         set -- -O1 -g -fno-omit-frame-pointer "-fsanitize=$mode" -fno-sanitize-recover=all
     fi
     set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread "$@"
-    ./archive.sh "$work/libwirelab.a" "$@"
+    core/archive.sh "$work/libwirelab.a" "$@"
+    set -- -Icore "$@"
     "${CC:-cc}" "$@" -c echo.c -o "$work/echo.o"
     "${CC:-cc}" "$@" example.c "$work/echo.o" "$work/libwirelab.a" -o "$work/example"
     for test in quiet duplex hints scan frame body target head exchange connection socket listener shutdown upload handoff address; do

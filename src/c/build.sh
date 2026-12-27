@@ -8,7 +8,8 @@ case ${1:-all} in
 esac
 mkdir -p bin
 set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread -O2
-./archive.sh bin/libwirelab.a "$@"
+core/archive.sh bin/libwirelab.a "$@"
+set -- -Icore "$@"
 if [ "$target" = core ]; then exit 0; fi
 if [ "$target" != fixtures ]; then
     "${CC:-cc}" "$@" example.c echo.c bin/libwirelab.a -o bin/example
