@@ -8856,3 +8856,14 @@ for it. The same trace failed against reversed Python operations.
 Withdrawing the source of the hard link first prevents that late
 publication. This assumes the helper gets to run and one owner
 controls the directory. The experiment used loopback only.
+
+## 688 · Does Rattle agree with the proxies too?
+
+Yes. [Behind nginx, HAProxy, Apache and Go](../comparison/proxies/) native
+Rattle gives the same answer as C# and Blood to every ordinary request
+and to all 37 with a hidden one. Refused uploads keep their 413, and no
+cut upload counts as complete.
+
+One control had gone stale. Blood moved the code that collects an upload,
+so the build meant to accept a cut one no longer did. It is repaired, and
+all nine faults are caught again (#79).
