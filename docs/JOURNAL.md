@@ -8053,3 +8053,20 @@ outside shipping and leave #257 open.
 The [failed Linux count](../bench/deployment/footprint/accepts/#a-failed-linux-check) and the managed counter disagreed. Setting the name before thread startup left the host name visible to Linux on this runtime. Moving the assignment into the running watcher made six threads visible with twelve handlers blocked on four processors. Reverting just that change restored zero.
 
 [Three deliberate changes](../bench/csharp/watch_count/) separate the questions. Hiding names produced zero, removing the worker cap produced fourteen, and preventing takeover timed out. A generic failure in the same test used to conflate them. All 288 warmed probes completed within 500 ms. The earlier listener already passed the smaller dispatch check, so this is better evidence about worker counts, with no demonstrated speedup. [#295](https://github.com/davidfowl/wirelab/issues/295) still needs the CPU comparison.
+
+## 637 · Can resident memory grow without another reader?
+
+[Yes, even without huge pages](../bench/soak/rattle/worker_recovery/paired_pages/).
+During one mixed Rattle start the wider gate went from 4,140 to
+4,700 KiB. All 56 tasks that read bytes had already done so at
+the first sample. The listener could not use transparent huge
+pages. Neither a new reader nor a huge page was necessary for
+this miss. We still cannot assign the increase to an allocation.
+
+Across both page settings and both orders the narrower gate had
+fewer readers in all 16 pairs. It passed all 16 starts where the
+wider gate missed seven. Keep the earlier narrow miss in §635.
+The narrower gate used less CPU per reply in only two of four
+mixed comparisons, with different amounts of work delivered.
+Leave #257 open. Compare equal completed work next while retaining
+the timed windows and the middle readings.
