@@ -7364,3 +7364,18 @@ met the intended schedule. Keep that invalid setup and all six earlier
 policy failures. The disposable watcher passed 26 existing controls.
 [Qualification](https://github.com/davidfowl/wirelab/issues/303)
 and the shipping decision remain open.
+
+## 593 · When does the first client start waiting?
+
+The client already had a GET in the queue when the host decided to
+[start the C# listener](../tests/server/shutdown/slot_start/front/caller/).
+In the independent run with 128 clients and a separate reader,
+scheduling the call on the thread pool looked faster from inside the
+call. The median front reply dropped from 2.36 to 1.06 ms. From the
+host decision, it rose from 2.36 to 4.03 ms.
+
+None of the 24 full-queue comparisons improved both the front reply
+and the last handler. Keep the direct call. The scheduled caller
+preserved the backlog in the tested launch failures. The held-worker
+control caught all 18 skipped joins. The [startup budget](https://github.com/davidfowl/wirelab/issues/234)
+remains open.
