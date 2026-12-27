@@ -19,7 +19,6 @@ struct wl_config wl_defaults(wl_handler handler)
 static void reset(struct wl_connection *c, uint64_t now)
 {
     c->owner = NULL;
-    c->head = (struct wl_head){0};
     c->stage = WL_READING_HEAD;
     c->deadline = until(now, c->config.head_ms);
     c->size = 0;
@@ -30,6 +29,7 @@ bool wl_open(struct wl_connection *c, struct wl_config config, uint64_t now)
 {
     if (!config.handle || !config.requests || config.body_limit > WL_BODY_LIMIT ||
         !config.head_ms || !config.body_ms || !config.write_ms) return false;
+    c->head = (struct wl_head){0};
     c->config = config;
     c->outcome = NULL;
     c->pull = NULL;
@@ -445,6 +445,13 @@ bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
         if (stop_at(c) || c->exchange.closing || wl_after_reply(&c->head, &c->body, &c->exchange) != WL_REUSE)
             c->stage = WL_CLOSING;
         else {
+            /* The scanner writes a prefix. Keep the whole head zero-initialized
+             * for the next request without rewriting the untouched 64 KiB tail. */
+            struct wl_head *h = &c->head;
+            _Static_assert(offsetof(struct wl_head, section.bytes) == 0, "section bytes first");
+            memset(h->section.bytes, 0, h->section.used);
+            size_t start = sizeof h->section.bytes;
+            memset((unsigned char *)h + start, 0, sizeof *h - start);
             c->exchange.remaining--;
             reset(c, now);
         }
