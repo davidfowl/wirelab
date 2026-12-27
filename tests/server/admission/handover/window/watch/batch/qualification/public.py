@@ -28,6 +28,23 @@ def defaults():
     print(f"Default 511 partial heads preserved, EOF at {elapsed:.2f} ms, waiter {took * 1000:.2f} ms")
 
 
+def extra():
+    """One extra place passes the free-place test but leaves no reason to retire."""
+    command, port = EXAMPLES["blood"]
+    args = [*command, str(port), "0", str(DEFAULT + 1)]
+    with server(args, port):
+        isolation.probe(("127.0.0.1", port), DEFAULT - 1)
+    with server(args, port):
+        try:
+            idle_slots.idle(port, DEFAULT, False)
+        except AssertionError as error:
+            if str(error) != "closed 0 connections for one client":
+                raise
+            print("Extra place passed free-place reuse, then caught", error)
+        else:
+            raise AssertionError("expected to detect an extra connection slot")
+
+
 def isolated():
     """The Blood rows of tests.library.isolation, including the shared store."""
     command, port = EXAMPLES["blood"]
@@ -62,7 +79,7 @@ def overlapping():
 
 
 if __name__ == "__main__":
-    cases = {f.__name__: f for f in (defaults, isolated, overlapping)}
+    cases = {f.__name__: f for f in (defaults, extra, isolated, overlapping)}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=cases)
     args = parser.parse_args()

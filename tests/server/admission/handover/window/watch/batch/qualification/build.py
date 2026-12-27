@@ -17,7 +17,7 @@ def prepare(dest):
     dest.mkdir()
     # Include all workspace members. Lint checks for exports that no program uses.
     workspace = ROOT / "workspace.blood"
-    files = [workspace, ROOT / "tools/netns.py"]
+    files = [workspace, ROOT / "tools/netns.py", ROOT / "bench/library.py"]
     for member in re.findall(r'"([^"]+)"', workspace.read_text()):
         files.extend((ROOT / member).glob("[!.]*.blood"))
     for directory in ("tests", "comparison/boundary"):
@@ -29,6 +29,10 @@ def prepare(dest):
     shutil.copytree(ROOT / "conformance", dest / "conformance",
                     ignore=shutil.ignore_patterns("__pycache__"))
     room = dest / "src/blood/room.blood"
+    # Keep the unpatched source inside this disposable tree. The earlier
+    # timing controls still have to run on the same baseline.
+    baseline = dest / Path(__file__).relative_to(ROOT).with_name("room.original")
+    shutil.copyfile(room, baseline)
     room.write_text(patch(room.read_text(), wide=True))
     print("refill room.blood", sha256(room.read_bytes()).hexdigest(), flush=True)
 
