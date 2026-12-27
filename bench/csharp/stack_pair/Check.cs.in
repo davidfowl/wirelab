@@ -1,3 +1,4 @@
+#nullable enable
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -20,7 +21,7 @@ var write = writer.GetType().GetMethod("Write", Hidden)!.CreateDelegate<SendPair
 int Cost(Func<object> create)
 {
     var keep = new object[1024];
-    create();
+    for (int i = 0; i < keep.Length; ++i) keep[i] = create();
     long before = GC.GetAllocatedBytesForCurrentThread();
     for (int i = 0; i < keep.Length; ++i) keep[i] = create();
     long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
