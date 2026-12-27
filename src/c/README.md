@@ -8,8 +8,10 @@ HTTP/1.1 through a C handler. TLS and a client are outside this port.
 
 ## Progress on issue 333
 
-These checkpoints are on the [development branch](https://github.com/davidfowl/wirelab/tree/c17-http11-333).
-They are separate from release approval and the four landings on main.
+The [reader](https://github.com/davidfowl/wirelab/commit/0da1d448) and
+[buffered connection](https://github.com/davidfowl/wirelab/commit/29d11316)
+landed separately on main. The table records the first development
+checkpoints. Release approval requires the full gate.
 
 | Stage | Branch checkpoint | Evidence |
 | --- | --- | --- |
@@ -64,6 +66,20 @@ the native compiler.
 
 The complete native repository gate, remaining altered builds, independent
 reproduction and measurements including native Rattle are still open.
+
+At [b7500c12](https://github.com/davidfowl/wirelab/commit/b7500c12),
+the portable server suite passed all 3,908 schedules again. The updated
+shared idle-slot checks passed in all four builds. A clean archive of
+`src/c` built the standalone example. A GET, a binary echo and another
+GET each returned 200 over the same TCP connection.
+
+Two earlier runs saw EOF in the eight-slot busy check. At `8c788b3a`
+the full ASan adapter failed on follow-up 12. At `162d2de6` the
+listener-stage release adapter failed on follow-up 15. Each passed
+three isolated repeats. We separated the compiler and test CPU sets
+for the later socket runs. All runs kept the same 250 ms idle threshold.
+The timing observations alone cannot identify when the server began
+waiting or establish the cause of the early closes.
 
 ### Earlier runs and what changed
 
