@@ -2,16 +2,16 @@ stock 4 pipelines passed, including 2 with 100 Continue
 stock 2 pipelines returned the original and replacement bytes in order
 C# 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
 stock HEAD 200 / GET 304 / HEAD 304 Content-Length ['3', 'absent', 'absent']
-stock GET 200 304 304 200 200
-stock HEAD 200 304 304 200 200
+stock GET 200 304 304 200 200 200 304 404 404
+stock HEAD 200 304 304 200 200 200 304 404 404
 project 4 pipelines passed, including 2 with 100 Continue
 project 2 pipelines returned the original and replacement bytes in order
 C# 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
 project HEAD 200 / GET 304 / HEAD 304 Content-Length ['3', 'absent', 'absent']
-project GET 200 304 304 200 200
-project HEAD 200 304 304 200 200
+project GET 200 304 304 200 200 200 304 404 404
+project HEAD 200 304 304 200 200 200 304 404 404
 neighbor 4 pipelines passed, including 2 with 100 Continue
 neighbor 2 pipelines returned the original and replacement bytes in order
 C# 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
-neighbor GET 200 200 200 200 200
-neighbor HEAD 200 200 200 200 200
+neighbor GET 200 200 200 200 200 200 200 404 404
+neighbor HEAD 200 200 200 200 200 200 200 404 404
