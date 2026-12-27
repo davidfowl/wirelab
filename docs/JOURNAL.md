@@ -5910,3 +5910,18 @@ We varied the order of restoration and reuse. We also held the same
 the difference consistently. Refill cost less CPU per GET in the
 long series and more in the short pairs. Keep the live rule unchanged
 pending a more stable CPU comparison (#303).
+
+## 505 · The busiest worker changed while we measured
+
+We tried to [profile the store](../bench/blood/profile/) by following
+the nginx worker that had used the most CPU through warmup. It once
+produced zero samples during the next 20,000 checked replies. We changed
+the harness to follow all four workers and kept the idle ones visible.
+
+Blood used less CPU than nginx in all ten 100-open pairs. At 64 KiB
+it used more in eight. Among 849 Blood samples for that reply, 428
+landed on send paths, 136 on synchronization and 22 on parsing.
+Separate timing runs also showed high runnable delay. Next isolate
+the store copy from the socket write. The native Rattle control is
+older and has no stack profile here. No server or release gate changed
+(#297).
