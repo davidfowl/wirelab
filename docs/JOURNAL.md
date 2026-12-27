@@ -7839,3 +7839,20 @@ Reviewer `root` reversed the order from f71d2ac2. In both orders
 the candidate completed fewer replies per active second and spent
 more server CPU per reply. Reject it. The builds predate §622.
 Recovery remains open (#257).
+
+## 625 · How long should a slow batch affect the next request?
+
+A single 16 ms operation alone can leave the .NET watch sharing for
+47 more batches, even if each costs nothing. [Voting on four recent
+batches](../bench/csharp/batch_vote/) forgets the delay after two
+light ones. We saw the vote send a ready side to the pool before
+the 200 µs cutoff. All 64 independent probes per build finished
+while another callback waited. Without standby, all 16 waited too.
+
+Twice on tiny replies both vote copies used less CPU than either
+original. Each time the originals differed by more than the saving.
+At 64 KiB the paired median saving was 1.46%. With an expensive
+handler the median cost rose 7.18%. None of 18 comparisons cleared
+the existing CPU rule. Only one of 72 runs had a watch thread we
+could match across both scans. Keep the current listener and count
+handoffs through watcher turnover before tuning again (#295).
