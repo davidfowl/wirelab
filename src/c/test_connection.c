@@ -213,6 +213,39 @@ static bool confirm(void *ok)
     return *(bool *)ok;
 }
 
+static struct wl_reply repeat_hint(void *context, unsigned index)
+{
+    assert(context == &calls && index == calls + 1);
+    calls++;
+    struct wl_reply r = propose(context, NULL, NULL, (struct wl_bytes){0});
+    r.next = repeat_hint;
+    return r;
+}
+
+static struct wl_reply legacy_hint(void *context, const struct wl_head *head,
+                                   const struct wl_body *body, struct wl_bytes content)
+{
+    struct wl_reply r = propose(context, head, body, content);
+    r.next = repeat_hint;
+    return r;
+}
+
+static void legacy_limit(void)
+{
+    calls = 0;
+    struct wl_config cfg = wl_defaults(legacy_hint);
+    cfg.context = &calls;
+    cfg.max_interim = 1;
+    assert(wl_open(&c, cfg, 0));
+    struct wl_cursor in = bytes("GET / HTTP/1.0\r\n\r\n");
+    assert(wl_drive(&c, &in, false, 1) == WL_AGAIN && !calls);
+    assert(wl_drive(&c, &in, false, 2) == WL_AGAIN && calls == 1);
+    assert(wl_drive(&c, &in, false, 3) == WL_WRITE && calls == 1);
+    assert(!memcmp(c.header, "HTTP/1.1 500 ", 13));
+    assert(wl_written(&c, c.output.len, 4) && c.stage == WL_CLOSING);
+    wl_dispose(&c);
+}
+
 static void hints(void)
 {
     struct wl_config cfg = wl_defaults(propose);
@@ -255,11 +288,12 @@ int main(void)
     assert(!strcmp(wl_http_date(0), "Thu, 01 Jan 1970 00:00:00 GMT"));
     assert(!strcmp(wl_http_date(86400), "Fri, 02 Jan 1970 00:00:00 GMT"));
     assert(!strcmp(wl_http_date(86399), "Thu, 01 Jan 1970 23:59:59 GMT"));
-    hints();
     admission();
     budget();
     pipeline();
     deadlines();
     replies();
+    legacy_limit();
+    hints();
     puts("connection checks passed");
 }

@@ -37,7 +37,7 @@ the updated listener passed the following checks on Linux x86-64.
 | `src/c/suite.sh` | 3,908 schedules across six server profiles (374), streamed requests (48) and handoff (3,486). Client profiles are outside the port. |
 | `src/c/check.sh` | Release, ASan, UBSan and TSan passed, including the [quiet socket test](test_quiet.c), [deadlines and uploads](#what-the-socket-checks-add), [RFC cases](#upgrade-and-connect), 130 requests for 11 public records and 699 coding chains. |
 | `src/c/prove.sh` | Three CBMC harnesses passed. Frama-C Eva reported zero alarms under the [reader assumptions](#what-the-proof-establishes). |
-| `python3 evidence/check-c17.py` and the socket controls in `check.sh` | 18 direct changes and nine altered listeners, with four overlaps. The [23 distinct changes](../../evidence/MUTATION.md#additional-c17-socket-checks) cover part of the shared list. |
+| `python3 evidence/check-c17.py` and the socket controls in `check.sh` | 20 direct changes and nine altered listeners, with four overlaps. The [25 distinct changes](../../evidence/MUTATION.md#additional-c17-socket-checks) cover part of the shared list. |
 
 The [first scale run](../../bench/scale/README.md#preliminary-c17-comparison)
 exposed the cost of keeping a session on every socket. In
@@ -482,7 +482,8 @@ passes. Twelve changes cover section, field and line limits, suffix
 position, method and target status, one-letter field names,
 transfer parameters, authority form, switch eligibility, publication and
 reuse. Six more cover 505 text, exact budget fits, body storage, grants, earned
-body time and the write deadline. A build error or a different assertion
+body time and the write deadline. Two more cover the clock after a 103
+and the limit on suppressed HTTP/1.0 hints. A build error or a different assertion
 is a failed check. These local controls do not establish coverage of all
 transport schedules or all altered builds in the other languages.
 

@@ -186,6 +186,19 @@ different paths, so testing a head alone could miss a wrong trailer
 response. Count each scanner change once. Including the 18 direct
 controls and subtracting four overlaps gives 23 distinct changes.
 
+### C17 Early Hints
+
+Two additional [connection controls](check-c17.py) bring the total to
+20 direct and 25 distinct changes. One restarts the write clock for the
+final response after a hint. The other skips the charge for a suppressed
+HTTP/1.0 hint. The [direct tests](../src/c/test_connection.c) require
+the original deadline and exactly one callback with a limit of one.
+
+The first combined run caught the earlier write-deadline change at a
+new hint assertion. The runner rejected that result because it no longer
+demonstrated the original boundary. The original deadline check now runs
+first. Keep the named assertion when adding overlapping checks.
+
 ## Not done
 
 - The other C# files, among them the client, the switch and the duplex code.
