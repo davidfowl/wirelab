@@ -460,7 +460,9 @@ fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } f
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    // Hermetic by construction: files in, text out. No clock, no network, no
+    // randomness and no other process is provided, so nothing below can use one.
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
         let out = std.bytes.Bytes.new()
         let problem = ""
         let ok = try {

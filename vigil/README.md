@@ -36,6 +36,8 @@ There are three layers, and only the first is fixed.
 
 The language has no operating system under it and none in it: no socket, no thread, no processor. Those are facts a model states. Nothing in this folder reads a file outside it.
 
+It is hermetic. The program is given files, its arguments and standard output, and nothing else: no clock, no network, no randomness, no other process. The Blood compiler enforces that, because `main` provides only those three services. The same files and the same seed give the same bytes of output on every run.
+
 ```sh
 cd vigil
 blood test src/vigil_tests.blood   # 39 tests
