@@ -7322,3 +7322,18 @@ The step was already known. An earlier experiment had measured it as
 half of a larger change and left both out, because the proofs did not
 accept the new layout. This half needed changes to two extractors and
 one Lean file. The other half stays an experiment.
+
+## 590 · Did the slower requests even run the changed code?
+
+A Blood worker counted 527,872 backward comparisons as one field grew
+a letter at a time. [Saving a position](../tests/server/partial_heads/cursor/)
+cut that to four. Skipping the search when the entire prefix fits in
+one line cut it to zero. Lean checked both length decisions. The latter
+also kept the original slot size.
+
+That version used less CPU for fragmented requests. With the server
+and client on separate CPUs, ordinary GET throughput fell 10.1% and
+6.5% in two batches. Separate diagnostics counted 240,000 whole GETs
+and zero visits to the changed branch. Splitting the first byte
+activated the counter. The timings alone cannot tell us why throughput
+fell. We kept the original listener and added the boundary tests (#291).
