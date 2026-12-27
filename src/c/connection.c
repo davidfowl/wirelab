@@ -560,8 +560,14 @@ bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
     } else {
         if (c->stream.produce) {
             if (!produce(c)) {
-                c->stage = WL_BROKEN;
-                return false;
+                /* The previous send succeeded. End HTTP without a last
+                 * chunk, but still let the transport shut down and drain. */
+                c->output = (struct wl_bytes){0};
+                release(c);
+                if (c->outcome) atomic_store(c->outcome, WL_INTERRUPTED);
+                c->outcome = NULL;
+                c->stage = WL_CLOSING;
+                return true;
             }
             if (c->output.len) {
                 c->stage = WL_REPLY_DATA;

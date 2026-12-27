@@ -350,6 +350,34 @@ static void duplex(void)
     }
 }
 
+static bool short_writer(void *context, struct wl_writer *writer, size_t offset)
+{
+    (void)context;
+    return offset || wl_write(writer, (struct wl_bytes){(const uint8_t *)"a", 1});
+}
+
+static struct wl_reply short_reply(void *context, const struct wl_head *head,
+                                   const struct wl_body *body, struct wl_bytes content)
+{
+    (void)context; (void)head; (void)body; (void)content;
+    return (struct wl_reply){.status = 200, .outcome = &outcome, .stream = {
+        .produce = short_writer, .length = 3, .trailer = {"X-End", "yes"}}};
+}
+
+static void short_close(void)
+{
+    outcome = WL_PENDING;
+    struct wl_cursor in = bytes("GET / HTTP/1.1\r\nHost: x\r\nConnection: TE\r\nTE: trailers\r\n\r\n" GET);
+    assert(wl_open(&c, wl_defaults(short_reply), 0));
+    assert(wl_drive(&c, &in, false, 1) == WL_WRITE);
+    assert(wl_written(&c, c.output.len, 2));
+    assert(c.output.len == 6 && !memcmp(c.output.data, "1\r\na\r\n", 6));
+    assert(wl_written(&c, 6, 3));
+    assert(wl_drive(&c, &in, false, 4) == WL_FINISH && !c.output.len);
+    assert(outcome == WL_INTERRUPTED && in.n - in.pos == sizeof GET - 1);
+    wl_dispose(&c);
+}
+
 int main(void)
 {
     assert(!wl_http_date(-1));
@@ -365,5 +393,6 @@ int main(void)
     legacy_limit();
     hints();
     duplex();
+    short_close();
     puts("connection checks passed");
 }

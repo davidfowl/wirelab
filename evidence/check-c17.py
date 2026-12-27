@@ -53,6 +53,8 @@ CASES = {
               "if (c->head.options.invitation == 2 &&", "connection", "c.stage == WL_GRANT"),
     "body-rate": ("connection", "(c->size / 65536)", "(c->size / 65537)", "connection",
                   "c.deadline == 31001"),
+    "short-stream-close": ("connection", "if (!produce(c)) {", "if (!produce(c)) { return false;",
+                           "connection", "wl_written(&c, 6, 3)"),
     "hint-final-clock": ("connection", "if (!c->hints) c->deadline = until(now, c->config.write_ms);\n    c->stage",
                          "c->deadline = until(now, c->config.write_ms);\n    c->stage", "connection",
                          "c.deadline == 101 && c.stage == WL_REPLY_HEAD"),
