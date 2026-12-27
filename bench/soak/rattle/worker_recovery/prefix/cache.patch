@@ -1,0 +1,174 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -713,14 +713,70 @@
+     shared: Arc<BodyBalance>,
+ }
+
++// #257 disposable build. Only the unexposed prefix can be returned.
++// Each attempt is nonblocking, including on the worker that resumes it.
++struct PrefixCache {
++    cap: usize,
++    idle: std::sync::Mutex<Vec<Vec<u8>>>,
++    taken: AtomicUsize,
++    hits: AtomicUsize,
++    given: AtomicUsize,
++    saved: AtomicUsize,
++}
++
+ struct BodyBalance {
++    cache: PrefixCache,
+     capacity: usize,
+     available: AtomicUsize,
+ }
+
+ impl RequestBodyBudget {
+     pub fn new(capacity: usize) -> Self {
+-        Self { shared: Arc::new(BodyBalance { capacity, available: AtomicUsize::new(capacity) }) }
++        Self::with_prefix_cache(capacity, 0)
++    }
++
++    pub fn with_prefix_cache(capacity: usize, slots: usize) -> Self {
++        let cache = PrefixCache {
++            cap: slots.min(2), idle: std::sync::Mutex::new(Vec::with_capacity(2)),
++            taken: AtomicUsize::new(0), hits: AtomicUsize::new(0),
++            given: AtomicUsize::new(0), saved: AtomicUsize::new(0),
++        };
++        Self { shared: Arc::new(BodyBalance { capacity, available: AtomicUsize::new(capacity), cache }) }
++    }
++
++    pub fn prefix_counts(&self) -> String {
++        let c = &self.shared.cache;
++        let idle = match c.idle.try_lock() {
++            Ok(guard) => guard.len(),
++            Err(_) => return String::from("busy"),
++        };
++        format!("{} {} {} {} {} {}", c.cap, c.taken.load(Ordering::Relaxed),
++            c.hits.load(Ordering::Relaxed), c.given.load(Ordering::Relaxed),
++            c.saved.load(Ordering::Relaxed), idle)
++    }
++
++    fn take_prefix(&self) -> Vec<u8> {
++        let c = &self.shared.cache;
++        c.taken.fetch_add(1, Ordering::Relaxed);
++        if let Ok(mut idle) = c.idle.try_lock() {
++            if let Some(body) = idle.pop() {
++                c.hits.fetch_add(1, Ordering::Relaxed);
++                return body;
++            }
++        }
++        Vec::with_capacity(request_body::PREFIX)
++    }
++
++    fn give_prefix(&self, mut body: Vec<u8>) {
++        let c = &self.shared.cache;
++        c.given.fetch_add(1, Ordering::Relaxed);
++        body.clear();
++        if let Ok(mut idle) = c.idle.try_lock() {
++            if idle.len() < c.cap {
++                idle.push(body);
++                c.saved.fetch_add(1, Ordering::Relaxed);
++            }
++        }
+     }
+
+     pub fn capacity(&self) -> usize { self.shared.capacity }
+@@ -1224,7 +1280,7 @@
+             if buffer && !input.is_complete() {
+                 let (payload, mut cursor) = input.parts();
+                 let mut source = Intake::body(payload, idle, partial);
+-                if cursor.collect_into(&mut source, &mut body, bytes) {
++                if cursor.collect_into(&mut source, &mut body, bytes, self.options.body_budget.as_ref()) {
+                     // Diagnostic only. Restore credit before returning kept
+                     // pages. Other requests can start during that call.
+                     if bytes == 4 << 20 && body.len() == bytes {
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -6,12 +6,35 @@
+ // The capacity of the reader's buffer. A read this large goes past it.
+ const DIRECT_BYTES: usize = 8192;
+
++pub(super) const PREFIX: usize = 258048;
++
++// Move just the received payload. No lock is held for the allocation
++// or copy. The eventual handler owns its entire body, never a cache slot.
++fn detach(body: &mut Vec<u8>, size: usize, cache: &crate::RequestBodyBudget) {
++    let mut owned = Vec::with_capacity(size);
++    owned.extend_from_slice(body);
++    let prefix = std::mem::replace(body, owned);
++    cache.give_prefix(prefix);
++}
++
+ // The fixed length is already known and charged. For chunked input
+ // choose the smallest of five stages before crossing the heap boundary.
+ // Only bytes supplied to the decoder can require a new stage.
+-fn compact_upload(body: &mut Vec<u8>, part: &[u8], charged: usize, fixed: bool) {
++fn compact_upload(body: &mut Vec<u8>, part: &[u8], charged: usize, fixed: bool,
++                  cache: Option<&crate::RequestBodyBudget>) {
+     let len = body.len();
+     let needed = len + part.len();
++    if let Some(cache) = cache {
++        if needed > body.capacity() && needed > DIRECT_BYTES {
++            if needed <= PREFIX {
++                let mut prefix = cache.take_prefix();
++                prefix.extend_from_slice(body);
++                *body = prefix;
++            } else if body.capacity() == PREFIX {
++                detach(body, charged, cache);
++            }
++        }
++    }
+     if charged <= 4 << 20 && needed > body.capacity() {
+         let target = if needed <= DIRECT_BYTES {
+             (body.capacity() * 2).max(8).max(needed).min(DIRECT_BYTES)
+@@ -153,20 +176,28 @@
+
+     /// Read a whole body. Returns false on a fault, or if the worker must
+     /// leave a slow peer. The source knows which.
+-    pub(super) fn collect_into<S: Source>(&mut self, source: &mut S, body: &mut Vec<u8>, charged: usize) -> bool {
++    pub(super) fn collect_into<S: Source>(&mut self, source: &mut S, body: &mut Vec<u8>, charged: usize,
++                                          budget: Option<&crate::RequestBodyBudget>) -> bool {
+         // Ask for twice what came last. A slow peer costs no large clearing.
+         let mut window = DIRECT_BYTES;
+         let fixed = self.length.is_some();
++        let cache = if !fixed && charged == 4 << 20 { budget } else { None };
+         while !self.is_complete() {
+             let fits = window.min(self.left) <= body.capacity() - body.len();
+             let taken = if self.left >= DIRECT_BYTES && body.len() >= DIRECT_BYTES
+                 && (fits || charged > 4 << 20) {
+                 self.step_direct(source, window, body)
+             } else {
+-                self.step(source, usize::MAX, |part| compact_upload(body, part, charged, fixed))
++                self.step(source, usize::MAX, |part| compact_upload(body, part, charged, fixed, cache))
+             };
+             let Ok(count) = taken else { return false; };
+             window = (count * 2).clamp(DIRECT_BYTES, 8 * DIRECT_BYTES);
++        }
++        if let Some(cache) = cache {
++            if body.capacity() == PREFIX {
++                let len = body.len();
++                detach(body, len, cache);
++            }
+         }
+         true
+     }
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -26,6 +26,9 @@
+     if path == "/free" {
+         return Response::text(200, &budget.available().to_string());
+     }
++    if path == "/cache" {
++        return Response::text(200, &budget.prefix_counts());
++    }
+     if path == "/capacity" {
+         return Response::text(200, &format!("{} {}", request.body.len(), request.body.capacity()));
+     }
+@@ -50,7 +53,7 @@
+     let capacity = args.next().and_then(|s| s.parse().ok()).ok_or(io::ErrorKind::InvalidInput)?;
+     if args.next().is_some() { return Err(io::ErrorKind::InvalidInput.into()); }
+
+-    let budget = RequestBodyBudget::new(capacity);
++    let budget = RequestBodyBudget::with_prefix_cache(capacity, 0);
+     let brief = Duration::from_secs(2);
+     let options = ServerOptions {
+         workers, max_connections: workers.max(512), max_body_bytes: 4 << 20, body_budget: Some(budget.clone()),

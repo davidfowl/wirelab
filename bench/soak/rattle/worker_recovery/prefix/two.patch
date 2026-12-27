@@ -1,0 +1,11 @@
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -53,7 +53,7 @@
+     let capacity = args.next().and_then(|s| s.parse().ok()).ok_or(io::ErrorKind::InvalidInput)?;
+     if args.next().is_some() { return Err(io::ErrorKind::InvalidInput.into()); }
+
+-    let budget = RequestBodyBudget::with_prefix_cache(capacity, 0);
++    let budget = RequestBodyBudget::with_prefix_cache(capacity, 2);
+     let brief = Duration::from_secs(2);
+     let options = ServerOptions {
+         workers, max_connections: workers.max(512), max_body_bytes: 4 << 20, body_budget: Some(budget.clone()),

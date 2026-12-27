@@ -6564,3 +6564,20 @@ early return on 18 altered schedules that omitted a join. Keep the
 launch gate. Precompiling the application helps cold starts here.
 It leaves the cost of launching another listener within a running
 process [open](https://github.com/davidfowl/wirelab/issues/234).
+
+## 543 · Can two cached prefixes cover a burst?
+
+A [native Rattle comparison](../bench/soak/rattle/worker_recovery/prefix/)
+kept each paused upload's staging buffer with its connection. Two
+idle slots passed all ten turnover starts, eight held starts and both
+mixed starts. With zero slots the rotating chunked case grew 16.6%
+once. Both mixed starts also missed quiet growth. The ordinary
+collector exceeded peak and quiet in both mixed starts.
+
+All 87,874 checked replies succeeded. At 64 workers the two-slot
+build still missed both partial starts and one one-byte start. At
+8,193 received bytes a parked chunked upload could hold 258,048
+slots. The chunked turnover median fell from 3,766 to 2,232 KiB
+after the bursts, but server CPU per reply rose. Keep the patch
+experimental and [#257](https://github.com/davidfowl/wirelab/issues/257)
+open.
