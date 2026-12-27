@@ -12,21 +12,25 @@ from ..capture import FILES
 from .capture import CYCLES, WARMUPS, order
 
 
-def process(row, point):
+def process(row, point, *, queues=(1, 128), counters=True, peak_errors=None):
     if (tuple(row["point"]) != point or type(row["point"][0]) is not int
             or row["jit"] is not (point[2] == "jit")
             or row["serverGC"] is not True or row["runtime"] != "11.0.1"):
         raise ValueError("wrong launch, runtime or collector")
     closed = 0
     peak = 0
-    for batch, queued in zip(row["batches"], (1, 128), strict=True):
+    for batch, queued in zip(row["batches"], queues, strict=True):
         if (type(batch["queued"]) is not int or batch["queued"] != queued
                 or len(batch["warmups"]) != WARMUPS or len(batch["measured"]) != CYCLES):
             raise ValueError("wrong queue or launch count")
         totals = {k: batch[k] for k in ("cpu", "client", "allocated", "rss", "peak")}
         if (any(type(v) is not int or v <= 0 for v in totals.values())
-                or max(peak, totals["rss"]) > totals["peak"]):
+                or totals["rss"] > totals["peak"]):
             raise ValueError("invalid process totals")
+        if peak > totals["peak"]:
+            if peak_errors is None:
+                raise ValueError("invalid process totals")
+            peak_errors.append((peak, totals["peak"]))
         peak = totals["peak"]
         samples = []
         for t, reader in zip(batch["warmups"] + batch["measured"], batch["reader"], strict=True):
@@ -34,19 +38,27 @@ def process(row, point):
             if t["offer"] < closed:
                 raise ValueError("overlapping listener lifetimes")
             closed = t["closed"]
-            cpu, wait, elapsed = reader
-            if (any(type(v) is not int or v < 0 for v in reader)
-                    or not 0 < elapsed <= t["sent"] - t["armed"]):
-                raise ValueError("invalid reader clock")
-            samples.append(dict(reply=t["reply"] - t["start"], last=t["last"] - t["start"],
-                                front=t["front"] - t["start"], wait=t["reply"] - t["send"],
-                                launch=t["returned"] - t["start"], join=t["joined"] - t["done"],
-                                reader_cpu=cpu, runnable=wait, excess=max(0, cpu + wait - elapsed)))
+            sample = dict(reply=t["reply"] - t["start"], last=t["last"] - t["start"],
+                          front=t["front"] - t["start"], wait=t["reply"] - t["send"],
+                          launch=t["returned"] - t["start"], join=t["joined"] - t["done"])
+            if not counters:
+                if reader is not None:
+                    raise ValueError("unexpected reader counters")
+            else:
+                if not isinstance(reader, list) or len(reader) != 3:
+                    raise ValueError("missing reader counters")
+                cpu, wait, elapsed = reader
+                if (any(type(v) is not int or v < 0 for v in reader)
+                        or not 0 < elapsed <= t["sent"] - t["armed"]):
+                    raise ValueError("invalid reader clock")
+                sample.update(reader_cpu=cpu, runnable=wait, excess=max(0, cpu + wait - elapsed))
+            samples.append(sample)
         measured = samples[WARMUPS:]
         stats = {k: median(t[k] for t in measured) for k in measured[0]}
         for key in ("reply", "last"):
             stats[key + "_p95"] = sorted(t[key] for t in measured)[23]
-        stats["over"] = sum(bool(t["excess"]) for t in measured)
+        if counters:
+            stats["over"] = sum(bool(t["excess"]) for t in measured)
         stats["pairs"] = [(t["reply"], t["last"]) for t in measured]
         yield queued, totals | stats, [(t["start"], t["joined"]) for t in batch["warmups"] + batch["measured"]]
 

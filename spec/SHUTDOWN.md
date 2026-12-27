@@ -78,6 +78,23 @@ entry, transport write and client read separately. The first handler may
 run while the launcher is still signalling, and the full response can reach
 the client before the server resumes from the write.
 
+### How long can startup delay a queued request?
+
+For a borrowed C# listener, measure from the listener call to the
+complete front reply and to the last handler entry on the **same**
+launch. Keep client send time separate. A small first-reply median
+alone can hide slow progress for the other requests. Neither clock
+can waive registration, cancellation, rollback or drain requirements.
+
+The [local repeated-start screen](../tests/server/shutdown/slot_start/front/budget/)
+uses 3 ms for the front reply and 10 ms for last entry together
+on at least half of starts. It also limits the slower clock at p95,
+p99 and maximum. The first two runs failed the memory check. Two
+[follow-up runs](../tests/server/shutdown/slot_start/front/budget/accounting/)
+passed both timing and the strict .NET peak check. Accept the ordinary
+128-slot JIT gate for this exercise. No deployment deadline or memory
+ceiling follows from these measurements.
+
 ### What does joining a thread actually guarantee?
 
 During a native run we saw three workers launch before a fourth stack reservation failed. Two workers called `exit(0)`. Then the host entered `exit_group(1)` before we observed the third worker's exit. Explicit joins still allowed that ordering. Rattle's [join implementation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/lang/rust/thread.rt#L65-L78) waits for [thread-local cleanup](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/thread/ending.rt#L24-L32). Its [scoped callback](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/thread/scoped.rt#L275-L296) signals completion before returning to the runtime. In our model `Exit` ends the callback. Linux can still be retiring the task.

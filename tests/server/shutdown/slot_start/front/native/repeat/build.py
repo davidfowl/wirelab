@@ -5,7 +5,7 @@ import sys
 from ..build import instrument, prepare, publish
 
 
-def build(folder):
+def prepare_batch(folder):
     host = prepare(folder)
     file = host / "Program.cs"
     source = file.read_text()
@@ -19,7 +19,11 @@ def build(folder):
              long allocated, long rss, long peak);
 record Report(List<Batch> batches,"""),
     ])
-    publish(folder, host)
+    return host
+
+
+def build(folder):
+    publish(folder, prepare_batch(folder))
 
 
 if __name__ == "__main__":

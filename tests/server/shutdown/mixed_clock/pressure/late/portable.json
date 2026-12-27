@@ -1,0 +1,676 @@
+{
+  "version": 1,
+  "manifestSha256": "ee5c7c889bdc82b9505a488c9dd17b91ec0bdf69660d9472161ae15966fe8c07",
+  "vectorsSha256": "27c647ec5e39467b1d31912a9ab0228bd6a2524409b22290e556132667a1baf3",
+  "shutdownSha256": "cf186a43acfc78ff70007ba3fd395bba69863f2f8fb5af686978bf7a116b9fc1",
+  "observerSha256": "657abe55203569dfe4b99a1ddc5b26279fb6593505e57fb4463bc3dba9186c39",
+  "suiteSha256": "ca83923add0999f843bb5778f2b7a19246f74b5be6c461e8efc789cfa4221c57",
+  "closePolicySha256": "cd5042355760da23c7d7fcadd520c8c1a6812259e7c0d1f2e1df8500eb0eb6d9",
+  "requireClosePolicyFor": [],
+  "closePolicies": {
+    ".NET 11": {
+      "mode": "closePolicy",
+      "status": "untested",
+      "passedSchedules": 0
+    }
+  },
+  "passedClosePolicySchedules": 0,
+  "failedClosePolicies": 0,
+  "untestedClosePolicies": 1,
+  "forwardSha256": "6dc33b59a37be0d995dbaf69f46c0fec37224b6071ef76aca5bb25dc09697345",
+  "requireForwardFor": [],
+  "forwards": {
+    ".NET 11": {
+      "mode": "forward",
+      "status": "untested",
+      "passedSchedules": 0
+    }
+  },
+  "passedForwardSchedules": 0,
+  "failedForwards": 0,
+  "untestedForwards": 1,
+  "tunnelSha256": "4a757f128f1b04350c31d77cb9d3cf7bfccf66d5041abd873cef56f1a9cbf94b",
+  "requireTunnelFor": [],
+  "tunnels": {
+    ".NET 11": {
+      "mode": "tunnel",
+      "status": "untested",
+      "passedSchedules": 0
+    }
+  },
+  "passedTunnelSchedules": 0,
+  "failedTunnels": 0,
+  "untestedTunnels": 1,
+  "handoffSha256": "bcc77db3e8f16840d6a0d5306a93b993e9c45e5c036b98309bf17fa0a6e4c6b3",
+  "requireHandoffFor": [],
+  "handoffs": {
+    ".NET 11": {
+      "mode": "handoff",
+      "status": "untested",
+      "passedSchedules": 0
+    }
+  },
+  "passedHandoffSchedules": 0,
+  "failedHandoffs": 0,
+  "untestedHandoffs": 1,
+  "serverHandoffSha256": "26f3ef4252758d01c9ff7de90eddf3291ff8db36121dfd603a1d37a1aef24a93",
+  "requireServerHandoffFor": [
+    ".NET 11"
+  ],
+  "serverHandoffs": {
+    ".NET 11": {
+      "mode": "serverHandoff",
+      "status": "passed",
+      "passedSchedules": 3486,
+      "command": [
+        "dotnet",
+        "tests/library/csharp/bin/Release/net11.0/Checks.dll",
+        "--server-handoff"
+      ]
+    }
+  },
+  "passedServerHandoffSchedules": 3486,
+  "failedServerHandoffs": 0,
+  "untestedServerHandoffs": 0,
+  "downloadSha256": "9b6bb75c49b3b55acc8709edaee5fef0fbcde7aa53a11ea67ecae44a44b86aeb",
+  "requireDownloadFor": [],
+  "downloads": {
+    ".NET 11": {
+      "mode": "download",
+      "status": "untested",
+      "passedSchedules": 0
+    }
+  },
+  "passedDownloadSchedules": 0,
+  "failedDownloads": 0,
+  "untestedDownloads": 1,
+  "sourceSha256": "ad4f005ec7f1c091061929ee5ac5ae91c09142f87b9326f7cfee5675286c5cad",
+  "requireSourceFor": [],
+  "sources": {
+    ".NET 11": {
+      "mode": "source",
+      "status": "untested",
+      "passedSchedules": 0
+    }
+  },
+  "passedSourceSchedules": 0,
+  "failedSources": 0,
+  "untestedSources": 1,
+  "requestBodySha256": "c37b6259c3401bcd1f367bb00c26836d16fd7e85bdfa96f31365feeecd692efb",
+  "requireRequestBodyFor": [
+    ".NET 11"
+  ],
+  "requestBodies": {
+    ".NET 11": {
+      "mode": "requestBody",
+      "status": "passed",
+      "passedSchedules": 48,
+      "command": [
+        "dotnet",
+        "tests/library/csharp/bin/Release/net11.0/Checks.dll",
+        "--request-body"
+      ]
+    }
+  },
+  "passedRequestBodySchedules": 48,
+  "failedRequestBodies": 0,
+  "untestedRequestBodies": 0,
+  "pipelineSha256": "edc0bc210c3a6096e5dcd804ae3f9fc26b752ea72e450aaae0fe4f0a003fb99f",
+  "requirePipelineFor": [],
+  "pipelines": {
+    ".NET 11": {
+      "mode": "pipeline",
+      "status": "untested",
+      "passedSchedules": 0
+    }
+  },
+  "passedPipelineSchedules": 0,
+  "failedPipelines": 0,
+  "untestedPipelines": 1,
+  "pipelineHandoffSha256": "1edae622374a3eeb43bbf39aa1fed24b4a48baac4dc21cb1e731705d2e550fdb",
+  "requirePipelineHandoffFor": [],
+  "pipelineHandoffs": {
+    ".NET 11": {
+      "mode": "pipelineHandoff",
+      "status": "untested",
+      "passedSchedules": 0
+    }
+  },
+  "passedPipelineHandoffSchedules": 0,
+  "failedPipelineHandoffs": 0,
+  "untestedPipelineHandoffs": 1,
+  "switchFailureSha256": "e3e7c0e6e7128e08f893473cb2f4f6927bc91bc3c38e9e49e1bc63d62716e6f2",
+  "requireSwitchFailureFor": [],
+  "switchFailures": {
+    ".NET 11": {
+      "mode": "switchFailure",
+      "status": "untested",
+      "passedSchedules": 0
+    }
+  },
+  "passedSwitchFailureSchedules": 0,
+  "failedSwitchFailures": 0,
+  "untestedSwitchFailures": 1,
+  "pipelinePressureSha256": "484db594b83c54f1f3c6ae1d8b8f05fbd3e4d121ea22cecf03b2681916993f98",
+  "requirePipelinePressureFor": [],
+  "pipelinePressureTests": {
+    ".NET 11": {
+      "mode": "pipelinePressure",
+      "status": "untested",
+      "passedSchedules": 0
+    }
+  },
+  "passedPipelinePressureSchedules": 0,
+  "failedPipelinePressureTests": 0,
+  "untestedPipelinePressureTests": 1,
+  "pipelineWriteSha256": "370c1e2872561f09e0655e40e38d1608484689406d5c174023738f92eb44ffcc",
+  "requirePipelineWriteFor": [],
+  "pipelineWrites": {
+    ".NET 11": {
+      "mode": "pipelineWrite",
+      "status": "untested",
+      "passedSchedules": 0
+    }
+  },
+  "passedPipelineWriteSchedules": 0,
+  "failedPipelineWrites": 0,
+  "untestedPipelineWrites": 1,
+  "windowSha256": "ab15208a50b3a177defd6fba7581a19ffe5b7e9c12fabf1b7387dd320efe4e2d",
+  "upgradeFieldsSha256": "ff0aee267aab338c72542b51989a8cd6226b64d7d035f74dc2ce0dc888943a24",
+  "requireReadsFor": [],
+  "controlledReads": {
+    ".NET 11": [
+      {
+        "mode": "widths",
+        "status": "untested",
+        "passedSchedules": 0
+      },
+      {
+        "mode": "endings",
+        "status": "untested",
+        "passedSchedules": 0
+      }
+    ]
+  },
+  "passedReadSchedules": 0,
+  "failedReadModes": 0,
+  "untestedReadModes": 2,
+  "required": [
+    "admission",
+    "pressure",
+    "server",
+    "shutdown",
+    "storage",
+    "stream"
+  ],
+  "requireAllFor": [],
+  "candidates": {
+    ".NET 11": [
+      {
+        "profile": "server",
+        "status": "passed",
+        "passedSchedules": 297,
+        "results": [
+          {
+            "id": "server.request-line",
+            "passed": true,
+            "schedules": 237
+          },
+          {
+            "id": "server.chunk-trailer-reuse",
+            "passed": true,
+            "schedules": 51
+          },
+          {
+            "id": "server.fixed-binary-reuse",
+            "passed": true,
+            "schedules": 9
+          }
+        ],
+        "untested": [],
+        "command": [
+          "dotnet",
+          "examples/csharp/bin/Release/net11.0/Example.dll"
+        ],
+        "port": 0
+      },
+      {
+        "profile": "storage",
+        "status": "passed",
+        "passedSchedules": 28,
+        "results": [
+          {
+            "id": "storage.echo-boundary",
+            "passed": true,
+            "schedules": 28
+          }
+        ],
+        "untested": [],
+        "command": [
+          "dotnet",
+          "examples/csharp/bin/Release/net11.0/Example.dll"
+        ],
+        "port": 0
+      },
+      {
+        "profile": "stream",
+        "status": "passed",
+        "passedSchedules": 11,
+        "results": [
+          {
+            "id": "stream.fixed",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "stream.chunked",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "stream.abort",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "stream.short",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "stream.over",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "stream.empty",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "stream.head",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "stream.head-fixed",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "stream.tail",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "stream.no-offer",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "stream.tail-short",
+            "passed": true,
+            "schedules": 1
+          }
+        ],
+        "untested": [],
+        "command": [
+          "dotnet",
+          "tests/library/csharp/bin/Release/net11.0/Checks.dll"
+        ],
+        "port": 0
+      },
+      {
+        "profile": "admission",
+        "status": "passed",
+        "passedSchedules": 4,
+        "results": [
+          {
+            "id": "admission.overlap",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "admission.producer",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "admission.producer-abort",
+            "passed": true,
+            "schedules": 1
+          },
+          {
+            "id": "admission.release",
+            "passed": true,
+            "schedules": 1
+          }
+        ],
+        "untested": [],
+        "command": [
+          "dotnet",
+          "tests/library/csharp/bin/Release/net11.0/Checks.dll"
+        ],
+        "port": 0
+      },
+      {
+        "profile": "pressure",
+        "status": "passed",
+        "passedSchedules": 10,
+        "results": [
+          {
+            "id": "pressure.progress",
+            "passed": true,
+            "schedules": 10
+          }
+        ],
+        "untested": [],
+        "slots": 128,
+        "command": [
+          "dotnet",
+          "comparison/boundary/csharp/bin/Release/net11.0/Store.dll"
+        ],
+        "port": 0
+      },
+      {
+        "profile": "shutdown",
+        "status": "passed",
+        "passedSchedules": 24,
+        "results": [
+          {
+            "id": "shutdown.empty.finish",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 17.0,
+            "restart": true
+          },
+          {
+            "id": "shutdown.held.finish",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 112.3,
+            "restart": true
+          },
+          {
+            "id": "shutdown.held.expire",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1306.1,
+            "restart": true
+          },
+          {
+            "id": "shutdown.stream.finish",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 116.6,
+            "restart": true
+          },
+          {
+            "id": "shutdown.stream.expire",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1013.6,
+            "restart": true
+          },
+          {
+            "id": "shutdown.continue.finish",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 118.1,
+            "restart": true
+          },
+          {
+            "id": "shutdown.continue.expire",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1113.3,
+            "restart": true
+          },
+          {
+            "id": "shutdown.read.finish",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 119.1,
+            "restart": true,
+            "read_ms": 13.0
+          },
+          {
+            "id": "shutdown.read.expire",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1299.8,
+            "restart": true,
+            "read_ms": 1279.9
+          },
+          {
+            "id": "shutdown.read.deadline",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 504.7,
+            "restart": true,
+            "read_ms": 1001.1
+          },
+          {
+            "id": "shutdown.trailers.finish",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 119.5,
+            "restart": true,
+            "read_ms": 12.5
+          },
+          {
+            "id": "shutdown.trailers.expire",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1044.6,
+            "restart": true,
+            "read_ms": 1029.3
+          },
+          {
+            "id": "shutdown.trailers.deadline",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 501.7,
+            "restart": true,
+            "read_ms": 998.0
+          },
+          {
+            "id": "shutdown.write.finish",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 135.6,
+            "restart": true
+          },
+          {
+            "id": "shutdown.write.expire",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1064.4,
+            "restart": true
+          },
+          {
+            "id": "shutdown.full.finish",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 119.6,
+            "restart": true
+          },
+          {
+            "id": "shutdown.full.expire",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1292.7,
+            "restart": true
+          },
+          {
+            "id": "shutdown.writers.finish",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 177.2,
+            "restart": true,
+            "bodyBytes": [
+              16777216,
+              16777216,
+              16777216
+            ],
+            "reader_eof_ms": [
+              69.8,
+              51.8,
+              31.7
+            ]
+          },
+          {
+            "id": "shutdown.writers.expire",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1018.9,
+            "restart": true,
+            "bodyBytes": [
+              3768320,
+              3768320,
+              3768320
+            ],
+            "reader_eof_ms": [
+              1022.9,
+              1026.8,
+              1030.5
+            ]
+          },
+          {
+            "id": "shutdown.mixed.expire",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1127.4,
+            "restart": true,
+            "bodyBytes": [
+              3768320,
+              16777216,
+              16777216
+            ],
+            "reader_eof_ms": [
+              1137.2,
+              78.8,
+              133.1
+            ]
+          },
+          {
+            "id": "shutdown.olderFixed.finish",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1407.5,
+            "restart": true,
+            "old_failure_ms": 1194.1
+          },
+          {
+            "id": "shutdown.olderFixed.expire",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1890.6,
+            "restart": true,
+            "old_failure_ms": 957.2
+          },
+          {
+            "id": "shutdown.olderTrailers.finish",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1485.4,
+            "restart": true,
+            "old_failure_ms": 1056.7
+          },
+          {
+            "id": "shutdown.olderTrailers.expire",
+            "passed": true,
+            "schedules": 1,
+            "stop_ms": 1817.3,
+            "restart": true,
+            "old_failure_ms": 1219.5
+          }
+        ],
+        "untested": [],
+        "command": [
+          "dotnet",
+          "tests/library/csharp/bin/Release/net11.0/Checks.dll",
+          "--shutdown"
+        ],
+        "port": 0
+      },
+      {
+        "profile": "client",
+        "status": "untested",
+        "passedSchedules": 0,
+        "results": [],
+        "untested": [
+          "client.hints-head-chunks",
+          "client.short-fixed",
+          "client.short-trailer",
+          "client.reset-reuse",
+          "client.close-delimited"
+        ]
+      },
+      {
+        "profile": "client-api",
+        "status": "untested",
+        "passedSchedules": 0,
+        "results": [],
+        "untested": [
+          "client-api.sections",
+          "client-api.close",
+          "client-api.nonempty-reset"
+        ]
+      },
+      {
+        "profile": "duplex",
+        "status": "untested",
+        "passedSchedules": 0,
+        "results": [],
+        "untested": [
+          "duplex.stall",
+          "duplex.stop",
+          "duplex.short",
+          "duplex.hint",
+          "duplex.early-ok",
+          "duplex.redirect",
+          "duplex.unavailable"
+        ]
+      },
+      {
+        "profile": "expect",
+        "status": "untested",
+        "passedSchedules": 0,
+        "results": [],
+        "untested": [
+          "expect.grant",
+          "expect.partial",
+          "expect.silent",
+          "expect.hint-timeout",
+          "expect.refusal",
+          "expect.early-ok",
+          "expect.short",
+          "expect.no-budget",
+          "expect.last-grant",
+          "expect.shared-budget",
+          "expect.closing-grant",
+          "expect.unexpected-switch",
+          "expect.eof"
+        ]
+      },
+      {
+        "profile": "eof",
+        "status": "untested",
+        "passedSchedules": 0,
+        "results": [],
+        "untested": [
+          "eof.fixed",
+          "eof.fixed-close",
+          "eof.hints-trailer",
+          "eof.head",
+          "eof.reset",
+          "eof.until-close"
+        ]
+      }
+    ]
+  },
+  "passedSchedules": 374,
+  "failedProfiles": 0,
+  "untestedProfiles": 5
+}

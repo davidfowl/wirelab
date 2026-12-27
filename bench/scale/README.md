@@ -383,3 +383,271 @@ The wait accounts for about 1.6 of the 2.5 µs between them, and most of the dif
 Memory is what the process holds after the last request, with shared pages counted once. 1 MB is 1,024 KiB.
 
 [Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 200000` for a server that has run for a while, or `--server Rattle` to measure only some, or `--aot` to add the .NET servers with Native AOT
+
+## Measure the C17 port
+
+[Issue 333](https://github.com/davidfowl/wirelab/issues/333) adds C17 as
+an opt-in target of the four-sender runner. Prepare the other stores and
+the pinned nginx and Go binaries as in [the build steps](active/#reproduce).
+From the root, with env.sh loaded, run
+
+```sh
+src/c/build.sh
+python tools/netns.py python -m bench.scale.run \
+  --go-origin "$job/go-origin" --nginx "$job/nginx-build/objs/nginx" \
+  --c17 src/c/bin/listener --server C17 --server nginx --server 'nginx x4' \
+  --server 'C#' --server Blood --server Rattle > "$job/c17.csv"
+```
+
+The C fixture stores the initial PUT in memory and keeps those bytes
+immutable while serving concurrent GETs. The listener uses eight workers
+and the larger of 512 slots or the requested connections plus 24. As with
+the other engines, the load generator verifies each complete response.
+On kernels without the per-task children file the runner uses PPid from
+each process status file and still requires the expected process count.
+
+### Preliminary C17 comparison
+
+[Three rounds](c17-partial.csv) at [2419650f](https://github.com/davidfowl/wirelab/commit/2419650f)
+checked 2,130,000 measured GETs across five workloads on Linux x86-64.
+Four senders kept four requests in flight even with 1,000 sockets open.
+The Rattle bootstrap and verification shared the four-CPU quota. Native
+Rattle was unavailable. These medians describe that run. They cannot
+establish a language ranking or a result for #332.
+
+| Server | 3 B GET/s | 64 KiB GET/s | 1 MiB GET/s | 100 open GET/s | 1,000 open GET/s | 1,000 open end PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| C17 | 38,258 | 30,880 | 3,860 | 40,137 | 32,461 | 143,318 |
+| nginx | 28,015 | 47,799 | 1,774 | 21,430 | 28,179 | 3,305 |
+| nginx ×4 | 51,852 | 41,701 | 1,787 | 23,372 | 30,087 | 8,897 |
+| C# | 19,571 | 13,374 | 2,948 | 25,408 | 18,819 | 41,511 |
+| Blood | 48,825 | 24,365 | 4,134 | 32,726 | 33,209 | 2,384 |
+
+At 64 KiB C used 35.94 µs of server CPU per GET and one-process nginx
+used 17.51. At 1 MiB the order reversed, with 207.56 and 385.95 µs.
+The clearest cost to investigate is [session storage](../../docs/ARCHITECTURE.md#how-much-memory-does-a-c-connection-reserve).
+With 1,000 connections the three C end PSS readings ranged from 143,314
+to 143,318 KiB while throughput varied from 24,540 to 36,709 GET/s.
+
+Use the command above with `--trials 3` and omit `--server Rattle` to
+repeat this subset. The run used shared loopback because this host denied
+network namespaces. Replay throughput, CPU, p99 latency and PSS with
+
+```sh
+python -m bench.scale.c17 bench/scale/c17-partial.csv --trials 3 --without-rattle
+```
+
+Without the last flag replay requires native Rattle in every round.
+Repeat the full comparison on a quiet host before drawing conclusions.
+
+### What does a quiet C socket retain?
+
+[Four alternating rounds](c17-quiet.csv) compared
+[2419650f](https://github.com/davidfowl/wirelab/commit/2419650f)
+with [e3684a36](https://github.com/davidfowl/wirelab/commit/e3684a36).
+Both used eight workers. Each sample warmed up with 20,000 GETs then
+measured 40,000 more with three-byte replies and four senders. At 1,000
+open sockets every sample made zero new connections during measurement.
+The server builds shared the host with verification and compiler jobs.
+
+| Open | End PSS KiB before → after | GET/s before → after | CPU µs/GET before → after | p99 µs before → after |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 1,158.5 → 2,838 | 24,503.5 → 20,055 | 35.33 → 32.03 | 2,306 → 3,072 |
+| 100 | 21,475.5 → 2,585 | 27,166 → 24,405 | 36.96 → 38.08 | 1,415 → 2,197 |
+| 1,000 | 143,310 → 1,531.5 | 20,612 → 17,707.5 | 55.01 → 40.93 | 2,085 → 3,420 |
+
+These are medians. At 1,000 open the [new listener](../../docs/ARCHITECTURE.md#how-much-memory-does-a-c-connection-reserve)
+used under 1,600 KiB in all four rounds. It served more GETs per second
+in the first two rounds and fewer in the last two. With four connections,
+keeping up to eight spare sessions can cost more than keeping four live
+ones. The memory saving depends on how many sockets can release their
+buffers. This run tells us little about 1,000 simultaneous uploads.
+
+An earlier C-only run was interrupted by another build replacing its
+binary. Use distinct paths outside the build directories. Build once
+in each checkout with `src/c/build.sh "$job/before"` or
+`src/c/build.sh "$job/after"`, respectively. Then run from the current
+checkout with the environment loaded.
+
+```sh
+python tools/netns.py python -m bench.scale.c17_pair "$job/before" "$job/after" > "$job/quiet.csv"
+python -m bench.scale.c17_pair --replay bench/scale/c17-quiet.csv
+```
+
+The recorded run used shared loopback. Replay checks the workload,
+the number of samples and the reversed order in even rounds.
+
+### Does clearing fewer bytes help?
+
+A [second alternating comparison](c17-reset.csv) used the same procedure
+with [e3684a36](https://github.com/davidfowl/wirelab/commit/e3684a36)
+as the baseline. At [7516801a](https://github.com/davidfowl/wirelab/commit/7516801a)
+the connection clears the portion of the request area that the scanner
+filled, plus its metadata. The rest started zeroed and stayed untouched.
+A cached session starts the next head without a second clear.
+Replay with `python -m bench.scale.c17_pair --replay bench/scale/c17-reset.csv`.
+
+| Open | End PSS KiB before → after | GET/s before → after | CPU µs/GET before → after | p99 µs before → after |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 2,542 → 2,727.5 | 30,817.5 → 22,738.5 | 25.63 → 30.94 | 1,420 → 3,248 |
+| 100 | 2,869.5 → 2,087 | 22,440 → 28,394 | 38.43 → 26.01 | 2,225 → 1,286 |
+| 1,000 | 1,527 → 1,589 | 17,556 → 24,651.5 | 37.46 → 31.31 | 2,904 → 2,307 |
+
+The 1,000-socket median stayed below 1.6 MiB. Median throughput rose
+with 100 and 1,000 sockets but fell with four. The same baseline varied
+between the two comparisons. Repeat under controlled load before
+attributing the changes in throughput or latency to the reset alone.
+
+### Compare the redesigned C listener
+
+[Three new rounds](c17-reuse.csv) at [21d8ba7e](https://github.com/davidfowl/wirelab/commit/21d8ba7e)
+used the same five workloads and four senders as the preliminary run.
+The C executable matched the one used for the reset comparison byte
+for byte. C# and Blood were rebuilt from this checkout. The nginx
+build stayed pinned. Each row below gives the medians at 1,000 open
+connections with three-byte replies. All 15 samples made zero new
+connections during measurement.
+
+| Server | GET/s | CPU µs/GET | p99 µs | End PSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| C17 | 36,084 | 26.02 | 857 | 1,588 |
+| nginx | 18,019 | 24.43 | 2,735 | 3,312 |
+| nginx ×4 | 24,024 | 28.64 | 1,892 | 8,857 |
+| C# | 15,220 | 61.11 | 3,635 | 52,965 |
+| Blood | 40,259 | 14.08 | 847 | 2,372 |
+
+C had the lowest median end PSS in this case. At 64 KiB it used
+41.28 µs of CPU per GET against 20.11 for one-process nginx.
+For 1 MiB replies the median trial p99 was 31.38 ms in C and
+11.86 ms in C#. Compiler and verification jobs shared the four-CPU
+quota, so these latency and throughput differences need a quiet repeat.
+Native Rattle was still building.
+
+Replay all five workloads with
+`python -m bench.scale.c17 bench/scale/c17-reuse.csv --trials 3 --without-rattle`.
+Use the preliminary capture command and give `--c17` its own binary path.
+
+### What did we learn from nginx?
+
+[Three rounds](c17-date.csv) after [caching Date per worker](../../src/c/README.md#buffered-connection-and-socket-checks)
+at [f69a4cc3](https://github.com/davidfowl/wirelab/commit/f69a4cc3) used
+four senders and the same scale command restricted to C17, nginx and nginx x4.
+The table gives median GET/s and CPU µs per GET, in that order.
+
+| Workload | C17 | nginx | nginx ×4 |
+| --- | ---: | ---: | ---: |
+| 3 B | 36,339 / 30.56 | 29,168 / 24.39 | 40,201 / 23.42 |
+| 64 KiB | 31,429 / 38.45 | 38,551 / 19.76 | 28,307 / 37.63 |
+| 1 MiB | 5,438 / 257.34 | 2,170 / 412.42 | 3,198 / 451.16 |
+| 100 open | 36,296 / 33.90 | 16,977 / 25.65 | 19,830 / 40.05 |
+| 1,000 open | 32,456 / 35.21 | 23,354 / 25.65 | 14,186 / 37.17 |
+
+At 1,000 open connections C used 1,532 KiB end PSS against 3,334 for
+single-process nginx, but its p99 was 1,602 µs against 1,405. That latency
+ordering reversed from the previous run. Builds and verification shared
+the same four CPUs. These runs cannot isolate the effect of the date cache.
+At 64 KiB nginx again used about half the CPU. The harness explicitly
+enables [nginx sendfile](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/os/unix/ngx_linux_sendfile_chain.c#L177-L202)
+for its files. C serves immutable memory. nginx also reopens fewer
+connections at four senders because the request quotas differ.
+
+Replay just this comparison from the repository root.
+
+```sh
+python - <<'PY'
+import csv
+from bench.scale.c17 import summarize
+with open("bench/scale/c17-date.csv") as f:
+    for row in summarize(csv.DictReader(f), 3, ("C17", "nginx", "nginx x4")):
+        print(*row)
+PY
+```
+
+### How many workers help with four senders?
+
+Use the [same executable](https://github.com/davidfowl/wirelab/commit/f7af8be7)
+for each C pool. The adapter accepts `--scale PORT SLOTS [WORKERS]`.
+The ordinary C17 entry keeps eight workers. C17 x1 and C17 x4 are opt-in.
+They change only the worker count. Every C pool shares one epoll set and
+has a separate acceptor. nginx x4 uses four worker processes. Equal counts
+do not imply the same scheduling model.
+
+```sh
+src/c/build.sh "$PWD/src/c/bin/scale"
+python -m bench.scale.run --go-origin "$GO_ORIGIN" --nginx "$NGINX" \
+  --c17 src/c/bin/scale --trials 3 --server C17 --server 'C17 x1' \
+  --server 'C17 x4' --server nginx --server 'nginx x4' > pools.csv
+python -m bench.scale.c17 pools.csv --trials 3 --worker-comparison
+```
+
+The [worker check](../../src/c/listener_checks.py) counts Linux tasks
+after a successful PUT, including the acceptor and, under TSan, its helper.
+Replay requires all five configurations on every workload in every round.
+
+[Three rounds](c17-pools.csv) measured 2,130,000 GETs across 75 samples.
+Each cell gives median GET/s and CPU µs per GET. Four senders ran throughout.
+The build and verification jobs shared the four-CPU quota.
+
+| Configuration | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C17 ×1 | 59,939 / 9.62 | 19,113 / 33.88 | 3,520 / 260.14 | 48,531 / 11.05 | 61,170 / 8.78 |
+| C17 ×4 | 68,373 / 17.04 | 36,513 / 34.04 | 6,339 / 213.89 | 56,073 / 20.74 | 39,629 / 22.78 |
+| C17 ×8 (default) | 54,036 / 25.34 | 38,315 / 32.32 | 6,558 / 197.61 | 44,859 / 28.13 | 37,748 / 27.08 |
+| nginx | 46,445 / 16.58 | 39,561 / 20.30 | 1,727 / 508.86 | 29,614 / 21.20 | 31,177 / 21.11 |
+| nginx ×4 | 44,835 / 24.20 | 30,859 / 27.13 | 2,246 / 481.71 | 31,145 / 22.05 | 15,268 / 48.95 |
+
+At 1,000 open connections no sample needed a new connection. One C worker
+beat both nginx configurations on throughput and CPU per GET in each round.
+Its median trial p99 was 321 µs and end PSS was 505 KiB, against 1,044 µs
+and 3,321 KiB for single-process nginx. The same C worker managed less than
+half the nginx throughput at 64 KiB. Eight workers helped with large replies
+but spent more CPU on small ones. Keep the general default unchanged.
+These results cover a memory store and four active senders. Repeat with the
+intended handler and concurrency before choosing a pool size.
+
+### Should a single worker collect more ready sockets?
+
+The [nginx epoll loop](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/event/modules/ngx_epoll_module.c#L800-L843)
+requests a list of events and dispatches them in turn. The upstream
+[keepalive test](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_keepalive.t#L92-L97)
+checks reuse limits. It does not measure event dispatch. We read both
+sources and ran the WireLab workload. We did not run that upstream test.
+
+Two local prototypes started from [ed40abb2](https://github.com/davidfowl/wirelab/commit/ed40abb2).
+Both used one C worker. The paired runner started each binary through
+a wrapper that appended `1` after the slot count, equivalent to C17 x1.
+Four senders requested 3-byte replies. The native compiler build and
+compatibility checks shared the four CPUs. Compare only within each run.
+
+* [Batch](c17-batch.csv) collected up to 16 events per wait, keeping the
+  generation and ownership checks on every event.
+* [Level](c17-level.csv) collected one event, kept level-triggered
+  notifications enabled and skipped the epoll modification when the
+  socket was already waiting for reads and still needed reads.
+
+Replay now reports the median of the within-round changes alongside the
+separate build medians. For example, at 100 open connections the batch
+prototype won three rounds with a median paired gain of 20.6%. Its
+separate throughput median fell from 31,793 to 31,345 GET/s. A slow
+round moved the two summaries in different directions. At four connections
+it lost every round. At 1,000 it lost three. We kept one event per wait.
+
+Keeping read notifications enabled initially looked promising. The
+[six-round repeat](c17-level-repeat.csv) used the same two executables.
+Each cell shows rounds with higher throughput, median paired throughput
+change and median paired CPU time change per GET. Lower CPU time is better.
+
+| Level vs original | 4 open | 100 open | 1,000 open |
+| --- | ---: | ---: | ---: |
+| First run | 4/4, +19.4%, −18.7% | 1/4, −12.7%, +11.8% | 3/4, +23.4%, −20.7% |
+| Repeat | 2/6, −12.8%, +14.4% | 2/6, −18.9%, +8.3% | 2/6, −13.6%, +11.9% |
+
+The gains did not repeat. Keep the same one-shot registration for all
+worker counts. The changing load limits what we can infer about the
+cost of an individual system call. Neither experiment measured nginx.
+
+```sh
+python -m bench.scale.c17_pair --replay bench/scale/c17-batch.csv
+python -m bench.scale.c17_pair --replay bench/scale/c17-level.csv
+python -m bench.scale.c17_pair --pairs 3 --replay bench/scale/c17-level-repeat.csv
+```
