@@ -1,0 +1,23 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -10,7 +10,8 @@
+ // for both framings. Larger grants skip the middle thread classes.
+ fn append(body: &mut Vec<u8>, bytes: &[u8], charge: usize) {
+     const SMALL: usize = 258048;
+-    const LOCAL: usize = 32768;
++    const LOCAL: usize = 16384;
++    const EARLY: usize = 262144;
+     // One mapping unit less the pinned byte alignment and header.
+     const SHARED: usize = 524288 - 64 - 32;
+     let n = body.len() + bytes.len();
+@@ -18,7 +19,9 @@
+         let target = if n > SHARED {
+             charge
+         } else if charge > SMALL && n > LOCAL {
+-            SHARED.min(charge)
++            // Keep the first request within 16x accepted bytes. The
++            // second can fit the same first shared mapping.
++            (if n <= EARLY { EARLY } else { SHARED }).min(charge)
+         } else {
+             let cap = if charge > SMALL { LOCAL } else { charge.max(8) };
+             (body.capacity() * 2).max(8).max(n).min(cap)
