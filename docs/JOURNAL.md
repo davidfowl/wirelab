@@ -7099,3 +7099,16 @@ benchmark did, on its third load. The model has no failing calls. The
 [new test](../tests/library/large_replies.py) counts descriptors.
 [#332](https://github.com/davidfowl/wirelab/issues/332) asks how much
 all of this saves someone who starts again (#297).
+
+## 576 · Why was C# slow in its first second?
+
+.NET was still compiling the server. With
+[Native AOT](../bench/scale/README.md#c-compiled-ahead-of-time) the
+first second goes from 29,230 small replies to 59,320, level with
+nginx, and a small server holds 12 MB instead of 45. Kestrel gains from
+AOT too, up to 34,538. Once warm, AOT is about 6% slower on small replies.
+
+The library needed no change to its code. The conformance kit, the CVE
+tests and the socket tests [run unchanged](../tests/library/native.py)
+on the compiled programs. One check failed at first because it counts
+buffers through event tracing, which AOT leaves out by default (#295).
