@@ -125,8 +125,8 @@ CPU µs per GET, client p99 µs and GET/s.
 
 The three plain builds also passed the original 160-peer progress,
 130 splits, trickle, refusal and deadline guards. The improvement
-in allocation does not establish a speedup. A useful next comparison
-would change only the receive size while keeping the original copy.
+in allocation does not establish a speedup. The [follow-up](size) separates
+receive size from ownership and tests the cost of rounding.
 
 ## Repeat
 

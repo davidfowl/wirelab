@@ -1,6 +1,6 @@
 # What changed as we learned more
 
-[Technical executive review, 26 December 2026](reports/2026-12-26/) · [Current release criteria](READINESS.md#production-exit-criteria)
+[What we’ve learned about HTTP/1.1, 27 December 2026](reports/2026-12-27/) · [Technical executive review, 26 December 2026](reports/2026-12-26/) · [Current release criteria](READINESS.md#production-exit-criteria)
 
 Start with a question, then follow the evidence to the implementation. CVE references identify historical cases that prompted a check. A passing test here says nothing about whether the original incident has been reproduced.
 

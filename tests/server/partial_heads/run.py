@@ -13,7 +13,7 @@ from bench.library import process_clock
 from tests.interop import server
 from tests.library.quiet_connections import GET, HELLO, connect, response
 from ..slow_replies.dispatch.capture import pss, schedule
-from .build import PIN, POLICIES, digest
+from .build import PIN, POLICIES, SIZE_POLICIES, digest
 
 PORT = 18097
 ARMS = (*POLICIES, "repeat")
@@ -111,6 +111,12 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("case", choices=("fragments", "prompt"))
     parser.add_argument("--apart", action="store_true", help="pin server to CPU 1, run caller on CPU 0")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--size", action="store_true")
+    group.add_argument("--rounded", action="store_true")
     args = parser.parse_args()
-    for number, arm in schedule(ARMS):
+    arms = (*SIZE_POLICIES, "repeat") if args.size else ARMS
+    if args.rounded:
+        arms = ("copy", "rounded", "bounded", "repeat")
+    for number, arm in schedule(arms):
         trial(args.root.resolve(), args.case, number, arm, args.apart)
