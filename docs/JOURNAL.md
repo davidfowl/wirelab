@@ -8797,7 +8797,23 @@ miss exceeded the limit by 72 KiB even after crediting all worker
 mapping growth. Keep #257 open and the original callback. Separate
 receiver costs from retained memory outside the worker mappings.
 
-## 684 · Is a pending read a one-time cost?
+## 684 · How much time does the last Blood follower have?
+
+[Marking the first owner during collection](../bench/blood/poll_pair/)
+kept two reports in one watch turn from starting together. The
+second worker entered 100–106 ms later. All seven followers joined
+in every marked trace. Seven full drains take 700 ms, leaving at
+most 50 ms for other work before the 750 ms cutoff when the group
+forms before the first drain.
+
+At full capacity and zero offset, both orders still retired a
+newcomer. In one burst 130 ms elapsed between dispatch and the
+start of a single drain. In the other a drain finished 35 ms late.
+Two further misses had timely first bytes and late verification.
+All 36 matrix cases passed. Keep the listener unchanged and #303
+open. Separate wake delays from reply work at the slow handoffs.
+
+## 685 · Is a pending read a one-time cost?
 
 [Move the first wait into the C# connection loop](../bench/deployment/footprint/first_fill/).
 A JIT heap walk had found a 104-byte Fill continuation per waiting
