@@ -1,0 +1,1 @@
+bench.soak.rattle.worker_recovery.guarded_residency.bands.PollBusy: expected all workers polling

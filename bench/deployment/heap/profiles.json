@@ -1,0 +1,135 @@
+{
+  "ready": {
+    "live": 1114358,
+    "arrays": 1,
+    "wires": 0,
+    "checked": 0
+  },
+  "cold": {
+    "live": 11452514,
+    "arrays": 1000,
+    "wires": 1000,
+    "checked": 2000
+  },
+  "open": {
+    "live": 20105549,
+    "arrays": 2000,
+    "wires": 1000,
+    "checked": 20000,
+    "owners": {
+      "wires": 1000,
+      "sockets": 1003,
+      "disposed": 2,
+      "buffers": 2000,
+      "inputs": 1000,
+      "outputs": 1000,
+      "splitLines": 0,
+      "receiveInputs": 1000,
+      "pooled": 0,
+      "other": 0
+    }
+  },
+  "wait": {
+    "live": 12013877,
+    "arrays": 1013,
+    "wires": 1000,
+    "checked": 20000
+  },
+  "both": {
+    "live": 3740857,
+    "arrays": 8,
+    "wires": 1000,
+    "checked": 20000,
+    "owners": {
+      "wires": 1000,
+      "sockets": 1003,
+      "disposed": 2,
+      "buffers": 8,
+      "inputs": 0,
+      "outputs": 0,
+      "splitLines": 0,
+      "receiveInputs": 0,
+      "pooled": 8,
+      "other": 0
+    }
+  },
+  "closed": {
+    "live": 3374113,
+    "arrays": 140,
+    "wires": 0,
+    "checked": 20000,
+    "owners": {
+      "wires": 0,
+      "sockets": 1003,
+      "disposed": 1002,
+      "buffers": 140,
+      "inputs": 0,
+      "outputs": 0,
+      "splitLines": 0,
+      "receiveInputs": 0,
+      "pooled": 140,
+      "other": 0
+    }
+  },
+  "trace": {
+    "eventsLost": 0,
+    "starts": {
+      "induced": [
+        0,
+        0,
+        0
+      ],
+      "natural": [
+        2,
+        1,
+        0
+      ]
+    },
+    "heapBytes": {
+      "count": 3,
+      "min": 1955368,
+      "max": 15337552,
+      "last": 15337552
+    },
+    "intervalBytes": 35784688,
+    "samples": {
+      "awaitableSocketEvent": {
+        "ticks": 79,
+        "objectBytes": 23384
+      },
+      "linked1": {
+        "ticks": 74,
+        "objectBytes": 4736
+      },
+      "bytes": {
+        "ticks": 73,
+        "objectBytes": 583456
+      },
+      "unknown": {
+        "ticks": 40,
+        "objectBytes": 4048
+      },
+      "string": {
+        "ticks": 21,
+        "objectBytes": 1032
+      },
+      "httpRequest": {
+        "ticks": 15,
+        "objectBytes": 1320
+      },
+      "other": {
+        "ticks": 14,
+        "objectBytes": 33712
+      },
+      "httpResponse": {
+        "ticks": 12,
+        "objectBytes": 864
+      },
+      "httpFields": {
+        "ticks": 9,
+        "objectBytes": 360
+      }
+    },
+    "checked": 20000
+  }
+}

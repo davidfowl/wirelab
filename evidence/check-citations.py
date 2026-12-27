@@ -38,6 +38,20 @@ for entry in git("ls-files", "--stage", "--", "comparison/sources").splitlines()
         links[path] = rev
 if links != expected:
     raise SystemExit("Submodule index differs from evidence/sources.lock. Check git submodule status --cached.")
+
+# Runtime links cite the compiler checkout, which is independent of the
+# HTTP comparison submodules. Always check that the pinned revision agrees.
+setup = (root / "scripts/setup-rattle.sh").read_text()
+[rattle_rev] = re.findall(r"^rattle_commit=([0-9a-f]{40})$", setup, re.MULTILINE)
+[rattle_sha] = re.findall(r"^rattle_sha=([0-9a-f]{64})$", setup, re.MULTILINE)
+record = (root / "evidence/rattle-bootstrap.log").read_text().splitlines()
+for stage in ("stage4", "stage5"):
+    if f"{rattle_sha}  ../.tools/rattle/rattle/build/{stage}/rattle" not in record:
+        raise SystemExit(f"Rattle compiler digest disagrees with {stage}")
+if args.rattle:
+    if git("rev-parse", "HEAD", cwd=args.rattle) != rattle_rev:
+        raise SystemExit(f"Expected Rattle toolchain {rattle_rev}")
+
 if args.pins_only:
     print(f"{len(links)} submodule paths, URLs and revisions match evidence/sources.lock")
     raise SystemExit()
@@ -49,13 +63,7 @@ for name, (path, rev) in repos.items():
     if actual != rev:
         raise SystemExit(f"{name} has {actual}, expected {rev}")
 
-# Runtime links cite the compiler checkout, which is independent of the
-# HTTP comparison submodules. Always check that the pinned revision agrees.
-setup = (root / "scripts/setup-toolchains.sh").read_text()
-[rattle_rev] = re.findall(r"^rattle_commit=([0-9a-f]{40})$", setup, re.MULTILINE)
 if args.rattle:
-    if git("rev-parse", "HEAD", cwd=args.rattle) != rattle_rev:
-        raise SystemExit(f"Expected Rattle toolchain {rattle_rev}")
     repos["anthropics/rattle"] = args.rattle, rattle_rev
 
 

@@ -1,0 +1,31 @@
+// Private observer in the instrumented library, shared by all watch generations.
+public static class WatchTotals
+{
+    internal static long Found, Batches, Direct, Cost, Budget, Pause, Limit, Drain;
+    internal static long Local, Pool, Reads, Writes, Watches, Replaced, Returned, Sleeping, Wakes;
+    internal static bool Forget;
+
+    static string Sample() => string.Join(' ', new long[] {
+        Interlocked.Read(ref Found), Interlocked.Read(ref Batches), Interlocked.Read(ref Direct),
+        Interlocked.Read(ref Cost), Interlocked.Read(ref Budget), Interlocked.Read(ref Pause),
+        Interlocked.Read(ref Limit), Interlocked.Read(ref Drain), Interlocked.Read(ref Local),
+        Interlocked.Read(ref Pool), Interlocked.Read(ref Reads), Interlocked.Read(ref Writes),
+        Interlocked.Read(ref Watches), Interlocked.Read(ref Replaced), Interlocked.Read(ref Returned),
+        Interlocked.Read(ref Sleeping), Interlocked.Read(ref Wakes)
+    });
+
+    public static string Quiet()
+    {
+        string first = Sample();
+        for (int i = 0; i < 40; i++)
+        {
+            Thread.Sleep(25);
+            string last = Sample();
+            if (first == last) return last;
+            first = last;
+        }
+        throw new TimeoutException("watch counters changed");
+    }
+
+    public static void DropTakeovers() => Forget = true;
+}

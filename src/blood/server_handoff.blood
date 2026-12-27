@@ -105,7 +105,7 @@ priv fn switch_read(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut into: std.byte
     if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
     if rx.len() == 0 {
         let cap = if limit < IO_BLOCK_BYTES { limit } else { IO_BLOCK_BYTES }
-        if receive_bounded(peer, mut rx, until, .None, cap)? == 0 { return 0 }
+        if receive_bounded(peer, mut rx, until, cap)? == 0 { return 0 }
         if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
     }
     let count = if rx.len() < limit { rx.len() } else { limit }

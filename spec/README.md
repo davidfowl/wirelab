@@ -69,6 +69,27 @@ The [test](../tests/library/boundaries.py) starts the example on loopback. It di
 
 After [building all three examples](../tests/library), omit `csharp` to run the same experiment against C#, Blood and native Rattle. The [streaming fixtures](STREAMING.md) have a different obligation. Once they have started a response, a late failure can force them to abort it.
 
+### Try the same request on C17
+
+On Linux, run the unchanged [boundary test](../tests/library/boundaries.py)
+against the [standalone C handler](../src/c/handlers/echo.c) on a temporary port.
+
+```sh
+src/c/build.sh app
+python3 - <<'PY'
+from tests.library import boundaries
+from tests.library.outcomes import free_port
+
+boundaries.EXAMPLES["c"] = (["src/c/bin/example"], free_port())
+boundaries.check("c")
+PY
+```
+
+The C example passed six trailer controls. All 26 splits preserved the
+payload and the following GET. All 25 incomplete prefixes returned 400
+and closed. See the [C reader](../src/c/README.md#reproduce-the-first-reader-checks)
+for the separate comparison against Lean.
+
 ## How do production servers handle this?
 
 We ran the same 25 body bytes through Kestrel, Go, Node and nginx. Each stored the three payload bytes and served them back on the same connection, at all 26 write boundaries. We also tried a fixed length, two chunks and a chunk extension.

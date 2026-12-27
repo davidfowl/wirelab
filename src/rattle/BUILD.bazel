@@ -4,13 +4,13 @@ HTTP_DEPS = ["@rattle//library/std", "//lines:lines", "//framing:framing", "//ch
 COMPAT = ["src/gate.rs", "src/line_table.rs", "src/coding_table.rs", "src/upgrade_table.rs"]
 
 rattle_binary(
-    proofs = [],
+    proofs = ["//fixture:proofs/Lib.antt"],
     name = "wire",
     proved = True,
-    srcs = glob(["src/*.rs"], exclude = COMPAT + ["src/lib.rs"]),
+    srcs = glob(["src/*.rs"], exclude = COMPAT),
     crate_features = ["contracts"],
     root = "src/main.rs",
-    deps = HTTP_DEPS + ["//grant:grant"],
+    deps = HTTP_DEPS + ["//grant:grant", "//declaration:declaration", "//outbound:outbound"],
 )
 
 rattle_library(
@@ -18,7 +18,7 @@ rattle_library(
     name = "http11",
     proved = True,
     root = "src/lib.rs",
-    srcs = glob(["src/*.rs"], exclude = COMPAT + ["src/main.rs"]),
+    srcs = glob(["src/*.rs"], exclude = COMPAT + ["src/main.rs", "src/fixture.rs", "src/fixture_server.rs"]),
     crate_features = ["contracts"],
     deps = HTTP_DEPS + ["//declaration:declaration", "//outbound:outbound"],
 )
@@ -57,8 +57,10 @@ rattle_binary(
     root = "checks/handler.rs",
     srcs = [
         "checks/handler.rs",
+        "checks/async_pool.rs",
         "checks/body_budget.rs",
         "checks/client_pool.rs",
+        "checks/tasks.rs",
         "checks/duplex.rs",
         "checks/eof.rs",
         "checks/handoff.rs",
@@ -67,6 +69,7 @@ rattle_binary(
         "checks/pipeline.rs",
         "checks/request_body.rs",
         "checks/server_handoff.rs",
+        "checks/shared.rs",
         "checks/shutdown.rs",
         "checks/source.rs",
         "checks/upgrade_required.rs",
@@ -90,6 +93,24 @@ rattle_binary(
     proved = True,
     root = "checks/client_bench.rs",
     srcs = ["checks/client_bench.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
+
+rattle_binary(
+    proofs = [],
+    name = "client_pool_bench",
+    proved = True,
+    root = "checks/client_pool_bench.rs",
+    srcs = ["checks/client_pool_bench.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
+
+rattle_binary(
+    proofs = [],
+    name = "async_pool_bench",
+    proved = True,
+    root = "checks/async_pool_bench.rs",
+    srcs = ["checks/async_pool_bench.rs", "checks/tasks.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
 
@@ -126,5 +147,14 @@ rattle_binary(
     proved = True,
     root = "checks/soak.rs",
     srcs = ["checks/soak.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
+
+rattle_binary(
+    proofs = [],
+    name = "proxied",
+    proved = True,
+    root = "checks/proxied.rs",
+    srcs = ["checks/proxied.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )

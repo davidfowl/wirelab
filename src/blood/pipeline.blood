@@ -13,7 +13,19 @@ priv fn pipeline_action(closing: bool, more: bool, buffered: bool) -> PipelineAc
 /// Publish completed finals in order. False means the batch did not
 /// complete. Previously delivered responses remain valid. Never retry here.
 pub fn ClientConnection.pipeline(mut client: ClientConnection, requests: Vec<ClientRequest>,
-    deliver: Response -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    deliver: Response -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    pipeline_run(mut client, requests, false, |_request: u64, _status: u16, _fields: Vec<Field>| -> bool { true }, deliver)?
+}
+
+/// The same, with each interim reply and the index of the request it belongs to.
+/// See send_observed.
+pub fn ClientConnection.pipeline_observed(mut client: ClientConnection, requests: Vec<ClientRequest>,
+    interim: (u64, u16, Vec<Field>) -> bool, deliver: Response -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    pipeline_run(mut client, requests, true, interim, deliver)?
+}
+
+priv fn pipeline_run(mut client: ClientConnection, requests: Vec<ClientRequest>, observe: bool,
+    interim: (u64, u16, Vec<Field>) -> bool, deliver: Response -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     defer { client_retire(mut client) }
     let ms = client.options.exchange_timeout_ms
     if !client_open(mut client) || ms == 0 || ms > MAX_TIMEOUT_MS || requests.len() == 0 ||
@@ -27,19 +39,19 @@ pub fn ClientConnection.pipeline(mut client: ClientConnection, requests: Vec<Cli
         if req.method != "GET" && req.method != "HEAD" && req.method != "OPTIONS" { return false }
         // RFC 9112 §9.6. Nothing may follow a request that says close.
         if req.close && i + 1 < requests.len() { return false }
-        if !client_head(mut batch, client.authority.view_of(), req, .None, client.options.max_request_body_bytes) { return false }
+        if !client_head(mut batch, client.authority.view_of(), req, .None, [], client.options.max_request_body_bytes) { return false }
     }
     client.ready = false
     client.used = true
     let until = deadline(ms)
     std.sys.Net.set_nonblocking(client.peer, true)?
     transmit(client.peer, batch, until)?
-    let state = ClientRead { remaining: client.options.max_interim }
+    let state = ClientRead { remaining: client.options.max_interim, observe }
     for i in 0..requests.len() {
         // Reset the hint allowance for each method, preserving the receive buffer.
         state.remaining = client.options.max_interim
         let .Some(reply) = client_reply(client.peer, requests[i].method == "HEAD", false, until,
-            mut state, false, |_bytes: [u8]| -> bool { false }, .None)? else { return false }
+            mut state, false, |status: u16, fields: Vec<Field>| -> bool { interim(i, status, fields) }, |_bytes: [u8]| -> bool { false }, .None)? else { return false }
         if !deliver(reply) { return false }
         match pipeline_action(state.closing, i + 1 < requests.len(), state.rx.len() != 0) {
             .Advance => continue,

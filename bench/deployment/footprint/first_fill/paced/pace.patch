@@ -1,0 +1,11 @@
+--- a/main.go
++++ b/main.go
+@@ -117,0 +118,4 @@
++	period, err := time.ParseDuration(os.Getenv("WIRELAB_PERIOD"))
++	if err != nil || period <= 0 {
++		return result{}, fmt.Errorf("invalid period")
++	}
+@@ -141,0 +146,3 @@
++		// Late waves start as soon as the previous replies are checked.
++		// Always use the original clock. No skipped work or reset on delay.
++		time.Sleep(time.Until(origin.Add(time.Duration(w) * period)))

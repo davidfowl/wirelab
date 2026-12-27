@@ -45,7 +45,8 @@ sealed partial class Wire
         if (request.ExpectContinue && !chunked && length == 0)
             throw new InvalidDataException("100-continue requires request content");
         bool sized = request.Upload != null || length != 0 || method is "POST" or "PUT" or "PATCH";
-        if (request.Headers.Count > Limits.Fields - (sized ? 2 : 1) - (request.ExpectContinue ? 1 : 0) - (request.Close ? 1 : 0))
+        announced = AnnounceTrailers(request.Upload);
+        if (request.Headers.Count > Limits.Fields - (sized ? 2 : 1) - (announced != null ? 1 : 0) - (request.ExpectContinue ? 1 : 0) - (request.Close ? 1 : 0))
             throw new InvalidDataException("Too many fields");
 
         // RFC 9112 §§3.2 and 6.3. Own Host and framing. Validate the entire
@@ -68,7 +69,12 @@ sealed partial class Wire
         }
         if (request.Close) output.Append("Connection: close\r\n"u8);
         if (request.ExpectContinue) output.Append("Expect: 100-continue\r\n"u8);
-        if (chunked) output.Append("Transfer-Encoding: chunked\r\n"u8);
+        if (chunked)
+        {
+            output.Append("Transfer-Encoding: chunked\r\n"u8);
+            // RFC 9110 §6.6.2. Tell the recipient which fields to expect.
+            if (announced != null) output.Field("Trailer", string.Join(", ", announced), 0);
+        }
         else if (sized)
         {
             output.Append("Content-Length: "u8);
@@ -115,15 +121,37 @@ sealed partial class Wire
         }
     }
 
+    // Our client's socket reads rent their buffer when the reply arrives.
+    readonly LateBuffer? late;
+
+    internal Wire(Stream transport, CancellationToken token, LateBuffer late) : this(transport, token) =>
+        this.late = transport is NetworkStream ? late : null;
+
+    // The read has ended, so nothing else uses the array. Dispose clears it.
+    void TakeLate()
+    {
+        if (input.Length == 0) input = late!.Take();
+    }
+
     // Each of these internal operations has one awaiter.
     internal async ValueTask<(ClientResponse Response, bool Reusable)> ExchangeAsync(
         ClientRequest request, ClientOptions options, CancellationTokenSource exchange)
     {
         int remaining = options.MaxInterim;
         clientBodyLimit = options.MaxResponseBodyBytes;
-        await transport.WriteAsync(output.Written, token);
-        token.ThrowIfCancellationRequested();
+        // A short body leaves with its head in one write. It then runs beside
+        // the reader like any other body, so an early refusal is still seen.
+        bool joined = request.Upload == null && !request.ExpectContinue &&
+            !request.Body.IsEmpty && request.Body.Length <= output.Free;
+        if (joined) output.Append(request.Body.Span);
+        else
+        {
+            await transport.WriteAsync(output.Written, token);
+            token.ThrowIfCancellationRequested();
+            output.Dispose();
+        }
         responseFields = [];
+        observer = request.OnInterim;
         if (request.ExpectContinue)
         {
             await transport.FlushAsync(token);
@@ -142,6 +170,7 @@ sealed partial class Wire
                     return (await CompleteClientReplyAsync(status, mode, size), false);
                 }
                 remaining--;
+                if (observer != null) await ReportInterimAsync(status);
                 if (action == ContinueAction.Send) break;
             }
             token.ThrowIfCancellationRequested();
@@ -159,10 +188,11 @@ sealed partial class Wire
         if (request.Upload != null && !request.ExpectContinue) await transport.FlushAsync(token);
         var writer = request.Upload is { } source
             ? WriteSourceAsync(source, options.MaxRequestBodyBytes, request.ExpectContinue, exchange, upload.Token)
-            : WriteClientBodyAsync(request.Body, upload.Token);
+            : WriteClientBodyAsync(joined ? output.Written : request.Body, upload.Token);
         if (writer.IsCompleted)
         {
             await writer;
+            output.Dispose();
             return await ReadClientReplyAsync(request.Method, remaining, null);
         }
 
@@ -196,6 +226,9 @@ sealed partial class Wire
     async ValueTask<(ClientResponse Response, bool Reusable)> ReadClientReplyAsync(
         string method, int remaining, CancellationTokenSource? upload)
     {
+        // Wait here and not inside the parser. Every nested call that waits
+        // keeps an object, and most of a slow request is this wait (#331).
+        if (pos == end) await Fill();
         var (status, mode, size, close) = await ReadFinalHeadAsync(method, remaining);
         // RFC 9112 §9.5. Stop at the error head. The peer may wait for
         // FIN before sending content. A general Stream has no half-close.
@@ -209,6 +242,15 @@ sealed partial class Wire
         return (result, ClientReuse(close, end - pos));
     }
 
+    // RFC 9110 §15.2. The caller can keep the list, so the next head gets a new one.
+    async ValueTask ReportInterimAsync(int status)
+    {
+        var fields = responseFields!;
+        responseFields = [];
+        await observer!(new(status, fields), token);
+        token.ThrowIfCancellationRequested();
+    }
+
     async ValueTask<(int status, Mode mode, int size, bool close)> ReadFinalHeadAsync(string method, int remaining)
     {
         while (true)
@@ -218,6 +260,7 @@ sealed partial class Wire
             if (status < 200)
             {
                 if (remaining-- == 0) throw new InvalidDataException("Too many interim responses");
+                if (observer != null) await ReportInterimAsync(status);
                 continue;
             }
             return (status, mode, size, close);
@@ -233,13 +276,54 @@ sealed partial class Wire
         }
     }
 
+    // The ordinary reader takes the last bytes of a long reply. It has room for
+    // more, so it can see a peer that sends past the end (RFC 9112 §9.2).
+    const int LastWindowBytes = Limits.ReadBufferBytes / 2;
+
+    // How much of a long fixed reply to read straight into its body. Zero
+    // leaves the next read to the ordinary buffer.
+    static int DirectWindow(int left, int room)
+    {
+        int window = Math.Min(left - LastWindowBytes, room);
+        return window < LastWindowBytes ? 0 : window;
+    }
+
+    async Task<HttpField[]> PumpFixedAsync(int size, BodyBuffer stage)
+    {
+        BeginPayload(Mode.Fixed, size);
+        stage.Begin(Math.Min(size, end - pos), size);
+        while (payloadEnd == null)
+        {
+            if (pos == end)
+            {
+                var room = stage.Window(size);
+                int window = DirectWindow(payloadLeft, room.Length);
+                if (window != 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int count = await transport.ReadAsync(room[..window], token);
+                    if (count == 0) throw new EndOfStreamException();
+                    if ((uint)count > (uint)window) throw new InvalidDataException("Read exceeds its window");
+                    stage.Received(count);
+                    payloadLeft -= count;
+                    continue;
+                }
+            }
+            int n = await PayloadAvailable();
+            stage.Append(input.AsSpan(pos, n), size);
+            AdvancePayload(n);
+        }
+        return payloadEnd;
+    }
+
     async Task<ClientResponse> CompleteClientReplyAsync(int status, Mode mode, int size)
     {
         // RFC 9110 §15.3.6. A streaming 205 cannot retract content after
         // the first write. Still parse the last chunk and trailers (§6.5).
         if (DownloadDestination != null && !MayPublish(status, 1)) clientBodyLimit = 0;
         using var stage = DownloadDestination == null ? new BodyBuffer() : null;
-        var trailers = await Pump(mode, size, stage, DownloadDestination);
+        var trailers = stage != null && mode == Mode.Fixed && size > Limits.ReadBufferBytes
+            ? await PumpFixedAsync(size, stage) : await Pump(mode, size, stage, DownloadDestination);
         token.ThrowIfCancellationRequested();
         if (!MayPublish(status, stage?.Length ?? downloaded)) throw new InvalidDataException("Content on 205");
         return new ClientResponse(status, responseFields!, stage?.Retain() ?? default,

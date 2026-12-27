@@ -58,6 +58,8 @@ impl Probe {
                 if !self.hold() { assert!(self.control.wait_cancelled()); }
                 Response::text(200, "ok")
             }
+            // More than both socket buffers hold.
+            "/large" => Response::new(200, vec![b'x'; 8 << 20]),
             "/stream/fail" => Response::stream(200, None, |body| {
                 body.write(b"a")?;
                 Err(io::ErrorKind::Other.into())
@@ -136,14 +138,14 @@ fn command() -> String {
 // Rattle selects the handler kind once per listener. The overload schedule
 // must hold a real buffered reservation, while pull schedules use the reader.
 pub fn run(args: Vec<String>, buffered: bool) -> io::Result<()> {
-    assert_eq!(args.len(), 8);
+    assert_eq!(args.len(), 9);
     let millis = |index: usize| Duration::from_millis(args[index].parse().unwrap());
     let reports = Arc::new(Reports(ServerMetrics::new()));
     let observer: Arc<dyn ExchangeObserver> = reports.clone();
     let options = ServerOptions {
         observer: Some(observer),
         workers: args[1].parse().unwrap(),
-        max_body_bytes: 4, max_buffered_body_bytes: 4,
+        max_body_bytes: 4, max_buffered_body_bytes: args[8].parse().unwrap(),
         header_timeout: millis(4), body_timeout: millis(5),
         write_timeout: millis(6), handoff_timeout: millis(7),
         tunnel_authority: Some("a:1".to_owned()), upgrade_protocol: Some("fixture/1".to_owned()),

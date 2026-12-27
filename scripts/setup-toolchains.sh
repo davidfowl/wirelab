@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # Installs the pinned tools beside the checkout, where env.sh looks for them.
 # Needs Linux x64, git, curl, zstd, unzip, rustup, Clang 19 and LLD 19. The TLA+ tools need Java.
-# Pass --rattle to also bootstrap the Rattle compiler, which takes hours.
+# Pass --rattle to install the pinned compiler and AnTT. A source bootstrap takes hours.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$(cd .. && pwd)
 tools=$root/.tools downloads=$root/scratch/downloads
-rattle_commit=3237c1496bb7566637d2bacf51c67d8c984d4e56
-rattle_sha=f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
 mkdir -p "$tools/bin" "$downloads"
 
 # fetch SHA256 URL FILE
@@ -54,16 +52,5 @@ sh "$downloads/blood-install.sh" --version 0.0.19 --no-default
 ln -sfn "${BLOOD_HOME:-$HOME/.blood}/toolchains/v0.0.19/blood" "$tools/bin/blood"
 
 if [[ ${1:-} == --rattle ]]; then
-  if [[ ! -e $tools/rattle ]]; then
-    git init -q "$tools/rattle"
-    git -C "$tools/rattle" fetch -q --depth 1 https://github.com/anthropics/rattle "$rattle_commit"
-    git -C "$tools/rattle" checkout -q FETCH_HEAD
-  fi
-  [[ $(git -C "$tools/rattle" rev-parse HEAD) == "$rattle_commit" ]] || { echo "Unexpected Rattle revision" >&2; exit 1; }
-  if [[ ! -x $tools/rattle/rattle/build/rattle ]]; then
-    (cd "$tools/rattle/antt" && rustup target add x86_64-unknown-linux-musl)
-    "$tools/rattle/rattle/bootstrap.sh" 2>&1 | tee "$root/scratch/bootstrap.log"
-  fi
-  # Compare with the compiler that produced the recorded evidence.
-  echo "$rattle_sha  $tools/rattle/rattle/build/rattle" | sha256sum --check
+  scripts/setup-rattle.sh
 fi

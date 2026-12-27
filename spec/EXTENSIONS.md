@@ -118,8 +118,7 @@ refinement and live limit proofs remain open.
 ## Reproduction
 
 From the project root after building the direct readers, run the following.
-The explicit compatibility argument to the control builds a changed
-Rust executable. Omit it for the C# and Blood controls alone.
+The control builds its Rattle clients with rustc, not natively.
 
 ```sh
 source env.sh
@@ -127,7 +126,7 @@ bash verification/prove.sh
 python evidence/check-chunk-caller.py
 python tools/generate_ext.py
 python -m tests.framing.extension_checks
-python evidence/check-ext.py compat
+python evidence/check-ext.py
 bash evidence/check-trailer-pairs.sh --live
 bash evidence/check-antt.sh
 ```
@@ -141,7 +140,9 @@ server and three write widths per client, with a following exchange.
 
 The [changed readers](../evidence/check-ext.py) allow end of line while
 still inside quotes. The proof rejects the new C# matrix and checks the
-changed cell. Only the changed builds accept the unfinished value.
+changed cell. Only the changed clients accept the unfinished value, in
+all three languages. The servers refuse every extension, so they cannot
+show the difference.
 AnTT evenSlashes, oddSlashes and escapeSplit check the quoted subgrammar
 as events. A changed escape transition breaks oddSlashes. These
 experiments do not establish native verification of the full reader.

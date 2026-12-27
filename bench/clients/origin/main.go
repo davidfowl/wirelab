@@ -7,7 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 var replies = map[string][]byte{
@@ -22,7 +26,7 @@ func sized(n int) []byte {
 	return append([]byte(head), bytes.Repeat([]byte("x"), n)...)
 }
 
-func serve(peer net.Conn) {
+func serve(peer net.Conn, delay time.Duration) {
 	defer peer.Close()
 	input := bufio.NewReader(peer)
 	for {
@@ -53,6 +57,7 @@ func serve(peer net.Conn) {
 		if _, err := input.Discard(size); err != nil && err != io.EOF {
 			return
 		}
+		time.Sleep(delay)
 		if _, err := peer.Write(reply); err != nil {
 			return
 		}
@@ -60,16 +65,31 @@ func serve(peer net.Conn) {
 }
 
 func main() {
+	var delay time.Duration
+	if len(os.Args) > 1 { // Milliseconds before each reply.
+		number, err := strconv.Atoi(os.Args[1])
+		if err != nil {
+			panic(err)
+		}
+		delay = time.Duration(number) * time.Millisecond
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println(listener.Addr().(*net.TCPAddr).Port)
+	var accepted atomic.Int64
+	go func() { // Each input line asks for the number of connections so far.
+		for input := bufio.NewScanner(os.Stdin); input.Scan(); {
+			fmt.Println(accepted.Load())
+		}
+	}()
 	for {
 		peer, err := listener.Accept()
 		if err != nil {
 			panic(err)
 		}
-		go serve(peer)
+		accepted.Add(1)
+		go serve(peer, delay)
 	}
 }

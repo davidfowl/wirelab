@@ -1,0 +1,30 @@
+--- a/main.go
++++ b/main.go
+@@ -118,2 +118,6 @@
+-	barrier.Add(len(peers))
+-	for i, p := range peers {
++	lanes, err := strconv.Atoi(os.Getenv("WIRELAB_SENDERS"))
++	if err != nil || lanes <= 0 || lanes > len(peers) || len(peers)%lanes != 0 {
++		return result{}, fmt.Errorf("invalid sender count")
++	}
++	barrier.Add(lanes)
++	for lane := range lanes {
+@@ -127 +131,3 @@
+-					errors[i] = p.exchange(request, origin, deadline, &data.Waves[w][i])
++					for i := lane; i < len(peers); i += lanes {
++						errors[i] = peers[i].exchange(request, origin, deadline, &data.Waves[w][i])
++					}
+@@ -136 +142 @@
+-		barrier.Add(len(peers))
++		barrier.Add(lanes)
+@@ -290 +296,9 @@
+-	return control(input, "")
++	if err := control(input, ""); err != nil {
++		return err
++	}
++	// The parent has finished sampling. No redials, even for this last GET.
++	last := time.Now()
++	return warm(n, limit, func(i int) error {
++		var sample timing
++		return peers[i].exchange(request, last, last.Add(timeout), &sample)
++	})

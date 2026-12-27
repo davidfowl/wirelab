@@ -88,7 +88,7 @@ run uses rustc. The harness owns its listeners and sends only loopback traffic.
 |---|---|---|
 | 18090 | [Kestrel](../comparison/kestrel/Program.cs) reads and flushes asynchronously | Framework parser, backpressure and cancellation trusted |
 | 18091 | [Blood](../comparison/blood-http/stream.blood) uses next_head and ChunkedDecoder, four accept workers | One connection loop with nonblocking [socket operations](../comparison/blood-http/transport.blood), 10 s per head and 30 s per body and reply. Each active exchange occupies a worker |
-| 18092 | [Dialect adapter](../src/rattle/src/main.rs) uses [a bounded pump](../src/rattle/src/message.rs) for both buffered and streaming operations | Eight blocking workers and per-operation timeouts. Native build pending |
+| 18092 | [Dialect adapter](../src/rattle/src/fixture_server.rs) uses [a bounded pump](../src/rattle/src/message.rs) for both buffered and streaming operations | Eight blocking workers and per-operation timeouts. Native build pending |
 
 [The socket suite](../tests/streaming/stream_checks.py) withholds all but nine octets
 until the response delivers those nine bytes, even within a single
@@ -236,8 +236,8 @@ not wait for EOF.
 [Before the change](../evidence/head-eof-before.log), C# closed silently
 for all of these incomplete prefixes. Both choices are permitted. The
 difference exposed an unstated project policy. The C# [request reader](../src/csharp/Server.cs)
-now checks for the first byte before entering the EOF handler for the
-start line. It accepts bytes already buffered from the preceding read.
+now waits for the first byte in the session, before it calls the line
+reader and its EOF handler. It accepts bytes already buffered from the preceding read.
 Subsequent field lines always count as part of a started message.
 
 ### Does CRLF by itself start a request?
@@ -265,7 +265,9 @@ and count request bytes after it. HeadEOF.exact retains the ordinary case.
 [The extractor](../verification/head_path.py) finds all three call arguments
 in the Release assembly. It checks the synchronous awaiter path, the
 empty-line branch, the local passed to the parser and the field loop.
-Lean checks the prefetch guard and exception translation. At the successful
+It also finds the wait for input before each of the two start-line reads
+and none before the field read. Lean checks what EOF means at each read
+and the exception translation. At the successful
 quota branch it checks that the store clears the same commitment flag
 that the [outer handler](../lean/EOFIL.lean) reads.
 
@@ -285,7 +287,7 @@ The [current C# check](../evidence/check-head-eof.py) rebuilds Direct.dll
 and Http11.dll and runs Lean on both. It exercises Direct.dll at 51 cuts
 without the prefix and 53 with it, following zero, one and two complete
 requests. Each case checks any preceding responses before the final
-outcome. Flipping each of the three arguments, reversing the empty-line
+outcome. Removing either wait, adding one before the fields, reversing the empty-line
 branch or incorrectly treating request three as already committed changes
 a loopback result. Each altered assembly must also fail the corresponding
 theorem or extractor check.

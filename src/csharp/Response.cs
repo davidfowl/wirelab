@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Http11;
 
 sealed partial class Wire
 {
     List<HttpField>? responseFields;
+    // Set by a client whose caller wants the interim replies to this request.
+    Func<ClientInterim, CancellationToken, ValueTask>? observer;
     // Only the standalone range command observes these fields. The compiler
     // removes both calls when building the public client library.
     partial void BeginRangeReply();
@@ -38,7 +41,7 @@ sealed partial class Wire
             if (line.Length == 0) break;
             if (fields >= Limits.Fields) throw new InvalidDataException("Too many fields");
             var (name, value) = Field(line.Span);
-            if (status >= 200) responseFields?.Add(new(name, value));
+            if (status >= 200 || observer != null) responseFields?.Add(new(name, value));
             ObserveRangeField(name, value);
             switch (name)
             {

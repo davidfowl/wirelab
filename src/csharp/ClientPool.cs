@@ -9,7 +9,7 @@ namespace Http11;
 
 public sealed record ClientPoolOptions
 {
-    /// <summary>Open connections, counting those being opened (RFC 9112 §9.4).</summary>
+    /// <summary>Open connections, counting those being opened or closed (RFC 9112 §9.4).</summary>
     public int MaxConnections { get; init; } = 8;
     /// <summary>Close a connection unused for this long. Choose less than the origin allows,
     /// so that it seldom closes one just as a request leaves.</summary>

@@ -97,11 +97,11 @@ struct State<T> {
 }
 
 impl<T> State<T> {
-    // Whoever is woken first passes it on if there is more to take.
-    fn wake(&self, limit: usize) {
-        if self.open < limit || !self.idle.is_empty() {
-            if let Some((_, turn)) = self.waiting.first() { turn.notify_all(); }
-        }
+    // Whoever is woken first passes it on if there is more to take. Notify it
+    // after the lock is free, or it wakes only to sleep again on the lock.
+    fn next(&self, limit: usize) -> Option<Arc<Condvar>> {
+        if self.open >= limit && self.idle.is_empty() { return None; }
+        self.waiting.first().map(|(_, turn)| turn.clone())
     }
 }
 
@@ -130,7 +130,9 @@ impl<T: ClientTransport> Drop for Lease<'_, T> {
             // The client does not look for unread bytes before its first request.
             if held.answered && held.client.can_send() && !state.closed {
                 state.idle.push((held, Instant::now()));
-                state.wake(pool.options.max_connections);
+                let next = state.next(pool.options.max_connections);
+                drop(state);
+                if let Some(turn) = next { turn.notify_all(); }
                 return;
             }
             // Close before the place is free, or the peer could see one too many.
@@ -235,8 +237,9 @@ impl<T: ClientTransport> ClientPool<T> {
             state = turn.wait_timeout(state, left).unwrap().0;
         };
         if ticket.is_some() { state.waiting.retain(|(id, _)| Some(*id) != ticket); }
-        state.wake(limit);
+        let next = state.next(limit);
         drop(state);
+        if let Some(turn) = next { turn.notify_all(); }
         result.map(|held| Lease { pool: self, held })
     }
 
@@ -258,7 +261,7 @@ impl<T: ClientTransport> ClientPool<T> {
 
     fn release(&self, state: &mut State<T>, count: usize) {
         state.open -= count;
-        state.wake(self.options.max_connections);
+        if let Some(turn) = state.next(self.options.max_connections) { turn.notify_all(); }
         if state.closed && state.open == 0 { self.drained.notify_all(); }
     }
 }

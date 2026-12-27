@@ -15,6 +15,7 @@ from tests.server.admission.blood_timing.replay import events, owners
 from tests.server.admission.busy_gap import report as gap
 from tests.server.admission.busy_gap.run import digest
 from tests.server.admission.metrics import monitor
+from . import reuse
 
 
 def cases():
@@ -80,11 +81,12 @@ def build(name, work):
         logged = probe.build(work / "logged", "hello")
         return ordinary, logged, None, dict(ordinary=digest(ordinary), logged=digest(logged))
     hook = monitor.build(work)
-    logged = busy_probe.build(work)
+    logged = busy_probe.build(work, handover=True)
     ordinary = Path(busy.COMMAND[1])
     hashes = {key: [digest(path), digest(path.with_name("Http11.dll"))]
               for key, path in (("ordinary", ordinary), ("logged", logged))}
-    return ordinary, logged, hook, dict(hashes, meter=digest(hook))
+    config = reuse.meter_config(ordinary, work)
+    return ordinary, logged, hook, dict(hashes, meter=digest(hook), meter_config=digest(config))
 
 
 def trial(name, folder, case, cpus, app, hook):
@@ -98,13 +100,16 @@ def trial(name, folder, case, cpus, app, hook):
         else:
             start = time.process_time_ns()
             busy.workload(folder, split=False, hook=hook, probe=app if case["logged"] else None,
-                          server_cpu=cpu)
+                          server_cpu=cpu, runtime_config=folder.parent / "meter.runtimeconfig.json")
             (folder / "client.cpu").write_text(str(time.process_time_ns() - start))
             trace = json.loads((folder / "clients.json").read_text())
             summary = gap.trial(folder, dict(client=cpus[0], other=cpus[1]),
                                 "apart" if case["apart"] else "together",
-                                "observed" if case["logged"] else "ordinary")
+                                "observed" if case["logged"] else "ordinary", join=reuse.join)
             row.update(csharp(summary, case["logged"]))
+            row.update(reuse.client_counts(trace))
+            if "dispatches" in summary:
+                row.update(dispatches=summary["dispatches"], pressure_source=summary["pressure_source"])
         row["passed"] = passed(row, idle_slots.SLOTS[name])
     except Exception as error:
         # An incomplete join must fail. Keep usable client counts and run the other cases.

@@ -57,9 +57,16 @@ class Visibility(unittest.TestCase):
             replay.replay(self.rows)
 
     def test_recovery_order(self):
-        self.rows[6]["observation"]["reports"][1][0] = "interrupted 3"
-        with self.assertRaisesRegex(ValueError, "mismatch"):
-            replay.replay(self.rows)
+        # Preserve this archived outcome. In share/two.jsonl row 12 the
+        # same byte count and first line preceded an interrupted task.
+        reports = self.rows[6]["observation"]["reports"]
+        self.assertEqual(reports[1][0], "written 3")
+        reports[1][0] = "interrupted 3"
+        self.assertEqual([i for i, _ in replay.replay(self.rows)[1]], [7, 11])
+        for wrong in ("interrupted 1", "interrupted 2", "written 2"):
+            reports[1][0] = wrong
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                replay.replay(self.rows)
 
     def test_reader_order(self):
         self.rows[6]["points"]["3"][-1]["checked"] = self.rows[6]["end"]

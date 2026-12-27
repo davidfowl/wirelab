@@ -1,0 +1,113 @@
+namespace wire
+
+// Status, close, content, trailers and the bytes left over, as text. None if
+// the reply is refused or has no end yet.
+priv fn outcome(status: u64, close: bool, body: std.bytes.Bytes, trailers: u64, left: u64) -> Option<str> {
+    let size = body.len()
+    let sum: u64 = 0
+    for b in body.view_of() { sum = (sum * 31 + b.to_u64()) % 1000003 }
+    .Some("$status $close $size $sum $trailers $left")
+}
+
+// All the bytes are there. A read finds a descriptor that is not open.
+priv fn blocking(bytes: [u8]) -> Option<str> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    let peer: std.os.Fd = std.os.from_raw(-1)
+    defer { let _ = std.os.into_raw(move peer) }
+    let state = ClientRead { remaining: 16 }
+    state.rx.push_bytes(bytes)
+    match move (try client_reply(peer, false, false, NEVER, mut state, false, |_status: u16, _fields: Vec<Field>| -> bool { true }, |_bytes: [u8]| -> bool { false }, .None)) {
+        .Ok(.Some(res)) => outcome(res.status.to_u64(), state.closing, res.body, res.trailers.len(), state.rx.len()),
+        _ => .None,
+    }
+}
+
+priv fn pieces(bytes: [u8], step: u64, ends: bool) -> Option<str> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let peer: std.os.Fd = std.os.from_raw(-1)
+    defer { let _ = std.os.into_raw(move peer) }
+    let reply = new_reply(16)
+    let at: u64 = 0
+    while reply.stage != .Done && at < bytes.len {
+        let next = if at + step < bytes.len { at + step } else { bytes.len }
+        reply.kept.push_bytes(bytes[at..next])
+        at = next
+        if !reply_feed(mut reply, peer, false, false) { return .None }
+    }
+    if reply.stage != .Done && (!ends || !reply_ended(mut reply)) { return .None }
+    outcome(reply.status, reply.msg.close, reply.body, reply.msg.request.trailers.len(), reply.kept.len() + bytes.len - at)
+}
+
+// #321. Both clients must agree on every reply, however it is cut.
+test "the async pool reads replies like the blocking client" {
+    let replies: [[u8]; 22] = [
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nokHTTP/1.1",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+        b"HTTP/1.1 103 Hints\r\nLink: a\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nx",
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n1;x=y\r\nd\r\n0\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nX: y\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabcd\r\n0\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\nabc\r\n0\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nHost: a\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\r\n0\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffffff\r\n",
+        b"HTTP/1.1 204 No Content\r\n\r\n",
+        b"HTTP/1.1 205 Reset\r\nContent-Length: 0\r\n\r\n",
+        b"HTTP/1.1 205 Reset\r\nContent-Length: 1\r\n\r\nx",
+        b"HTTP/1.1 205 Reset\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+        b"HTTP/1.1 101 Switching\r\nConnection: upgrade\r\nUpgrade: x\r\n\r\n",
+        b"HTTP/1.1 200 OK\nContent-Length: 2\r\n\r\nok",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2x\r\n\r\nok",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nok",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 99999999999\r\n\r\n",
+        b"\r\nHTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok",
+    ]
+    provide { std.sys.Host } {
+        let good: u64 = 0
+        for bytes in replies {
+            let expected = blocking(bytes)
+            if expected is .Some(_) { good += 1 }
+            for step in [1u64, 2, 3, 7, bytes.len] { assert pieces(bytes, step, true) == expected }
+        }
+        // Neither may pass by refusing everything.
+        assert good == 10
+        let open = b"HTTP/1.1 200 OK\r\n\r\nuntil the end"
+        for step in [1u64, 2, 3, 7, open.len] {
+            assert pieces(open, step, false) is .None
+            let whole = pieces(open, step, true) ?? "refused"
+            assert whole.starts_with("200 true 13 ")
+        }
+    }
+}
+
+// One request is on its way and one waits when the serving task is cancelled.
+// Each still gets its one result, and nothing can start after that.
+test "cancelling the task that runs the pool ends every request" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer { std.sys.Net.close(move listener) ?? () }
+        let port = std.sys.Net.local_port(listener)?
+        let pool = AsyncClientPool.new(std.sys.SocketAddr.localhost(port), "localhost", 5000, ClientPoolOptions { max_connections: 1 })?
+        defer { pool.release() }
+        for tag in 1..3u64 { assert pool.start(tag, ClientRequest { method: "GET", target: "/" }) == .Started }
+        let ended = std.sync.Atomic.new<u64>(0)
+        scope {
+            let token = std.tasks.scope_token()
+            let serving = fork { count_cancelled(pool, ended) }
+            // The first request has its connection, so the other one waits.
+            let peer = try std.sys.Net.accept(listener)
+            assert ended.load(.SeqCst) == 0
+            token.cancel()
+            std.tasks.Task.join_ok(move serving)
+            if move peer is .Ok(fd) { std.sys.Net.close(move fd) ?? () }
+        }
+        assert ended.load(.SeqCst) == 2
+        assert pool.start(3, ClientRequest { method: "GET", target: "/" }) == .Closed
+    }
+}
+
+priv fn count_cancelled(pool: view AsyncClientPool, ended: std.sync.Atomic<u64>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let _ = try pool.run(|tag: u64, move result: ClientPoolResult| {
+        if (tag == 1 || tag == 2) && result is .Cancelled { let _ = ended.fetch_add(1, .SeqCst) }
+    })
+}

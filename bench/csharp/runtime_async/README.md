@@ -93,7 +93,7 @@ knew awaiter calls and generated fields. They now read the new bodies
 through [body.py](../../../verification/body.py). At an await they check
 which task goes into the call and where its result is stored. That
 suspension, exceptions and cancellation behave as documented at the call
-is an assumption. [#288](https://github.com/davidfowl/wirelab/issues/288) tracks testing it.
+is an assumption. [We test it](../../../verification/runtime_await) on the pinned runtime.
 
 [check.py](check.py) requires the shipped library's methods to be runtime
 async and the proof input to match the diagnostic output.

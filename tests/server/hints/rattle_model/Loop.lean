@@ -169,4 +169,38 @@ theorem zeroLimitMissed :
     (project correct 0 true false false false [{}]).count .callback ≤ 0 - 1 ∧
     ¬ (1 + (project correct 0 true false false false [{}]).count .callback ≤ 0) := by decide
 
+-- One admitted upload can cross workers any finite number of times.
+-- Each resume reparses the same head. Reaching the hint loop assumes
+-- that any required 100 write and flush succeeded.
+def sends (firstOnly resumed expect chunks positiveSize : Bool) : Bool :=
+  (!firstOnly || !resumed) && expect && (chunks || positiveSize)
+
+def grants (firstOnly : Bool) (resumes : Nat) (expect chunks positiveSize : Bool) : Nat :=
+  (sends firstOnly false expect chunks positiveSize).toNat +
+    resumes * (sends firstOnly true expect chunks positiveSize).toNat
+
+-- The loop reconstructs the debit from the head, independent of which
+-- worker reaches it. Relate that debit to the count of actual grants.
+theorem uploadBudget (resumes cap : Nat) (expect chunks positiveSize legacy tunnel switch : Bool)
+    (hs : List Hint) (positive : 1 ≤ cap) (bounded : cap ≤ 16) :
+    let debit := expect && (chunks || positiveSize)
+    let sent := grants true resumes expect chunks positiveSize
+    sent = debit.toNat ∧
+      sent + (project correct cap debit legacy tunnel switch hs).count .callback ≤ cap := by
+  let debit := expect && (chunks || positiveSize)
+  have count : grants true resumes expect chunks positiveSize = debit.toNat := by
+    simp [grants, sends, debit]
+  have bound := (validatedBudget cap debit legacy tunnel switch hs positive bounded).2.1
+  refine ⟨count, ?_⟩
+  rw [count]
+  change debit.toNat + (project correct cap debit legacy tunnel switch hs).count .callback ≤ cap
+  revert bound
+  cases debit <;> exact id
+
+-- One resume, a chunked upload and a one-slot cap. Checking only the
+-- callback trace would miss a duplicate 100 before that trace begins.
+def resumeWitness (firstOnly : Bool) (rules : Rules) : Bool :=
+  grants firstOnly 1 true true false == 1 &&
+    project rules 1 true false false false [{}] == [.refuse]
+
 end HintLoop

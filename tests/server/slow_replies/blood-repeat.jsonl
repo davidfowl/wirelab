@@ -1,0 +1,1 @@
+{"burst_ns":92435,"wake_late_ns":247364,"connect_ns":155847,"setup_ns":194725,"send_ns":20299,"kernel_ns":352877058,"peek_ns":352969382,"complete_ns":353170746,"clock_delta_ns":2174,"hz":100,"server_ticks_before":41,"server_ticks_during":47,"server":"blood","binary":"299b97fb94747ebe1d724fdd475bb53ea0d281fc139db4c5c63a0e31ae7d3eb4","cpus":[0,1],"drained":true}

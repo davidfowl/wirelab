@@ -95,7 +95,7 @@ EDITS = {
         "blood": (BLOOD + "server.blood", "            if n == 0 { return fields(Buffered { protocol: \"\" }, peer, mut rx, mut req, true, until, .None)? }\n",
                   "            if n == 0 { req.ready = true; return 0 }\n"),
         "rattle": (RATTLE + "request_body.rs",
-                   "                let fields = message::read_trailers(&mut self.source, &mut self.chunks.over_fields).ok_or(io::ErrorKind::InvalidData)?;\n",
+                   "                let fields = message::read_trailers(source, &mut self.chunks.over_fields).ok_or(io::ErrorKind::InvalidData)?;\n",
                    "                let fields: Fields = Vec::new();\n"),
     },
     # One Transfer-Encoding line only, as in Go and nginx (#88, CVE-2024-1135).
@@ -270,9 +270,9 @@ EDITS = {
                   "        if status != 0 || req.close { return }\n",
                   "        if req.close { return }\n"),
         "rattle": (RATTLE + "lib.rs",
-                   '                    let status = input.failure().unwrap_or("400 Bad Request");\n'
+                   '                    let status = cursor.failure().unwrap_or("400 Bad Request");\n'
                    "                    return self.reject(reader.get_mut(), status);\n",
-                   '                    let status = input.failure().unwrap_or("400 Bad Request");\n'
+                   '                    let status = cursor.failure().unwrap_or("400 Bad Request");\n'
                    "                    self.reject(reader.get_mut(), status)?;\n"
                    "                    continue;\n"),
     },
@@ -284,8 +284,8 @@ EDITS = {
                   "            if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return 400 }\n",
                   "            if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return 0 }\n"),
         "rattle": (RATTLE + "request_body.rs",
-                   "        if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }\n",
-                   "        if n == 0 { self.trailers = Some(Vec::new()); self.failed = false; return Ok(0); }\n"),
+                   "        if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }\n        accept(",
+                   "        if n == 0 { self.trailers = Some(Vec::new()); self.failed = false; return Ok(0); }\n        accept("),
     },
     "ignore spaces inside Content-Length": {
         "csharp": (CS_SERVER, CS_COUNT,
@@ -310,8 +310,7 @@ EDITS = {
                    "    let n = s[..i].iter().fold(0u32, |n, &c| (n << 4) | (c as char).to_digit(16).unwrap()) as usize;\n"),
     },
     "skip every empty line before a request": {
-        "csharp": (CS_SERVER, "                if (line.IsEmpty) line = await RequestLine(true);\n",
-                   "                while (line.IsEmpty) line = await RequestLine(true);\n"),
+        "csharp": (CS_SERVER, "                if (line.IsEmpty)\n", "                while (line.IsEmpty)\n"),
         "blood": (BLOOD + "server.blood",
                   "        if buf.len() == 0 {\n"
                   "            budget -= 2\n",
@@ -322,7 +321,7 @@ EDITS = {
                    "            while first == Some(true) && line.is_empty() {\n"),
     },
     "skip no empty line before a request": {
-        "csharp": (CS_SERVER, "                if (line.IsEmpty) line = await RequestLine(true);\n", ""),
+        "csharp": (CS_SERVER, "                if (line.IsEmpty)\n", "                if (line.IsEmpty && line.Length > 0)\n"),
         "blood": (BLOOD + "server.blood",
                   "        if buf.len() == 0 {\n"
                   "            budget -= 2\n",

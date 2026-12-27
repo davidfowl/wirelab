@@ -52,7 +52,24 @@ python3 -B -m scripts.ci.admission lean
 python3 -B -m scripts.ci.admission tlc
 ```
 
-## Try all three servers
+## Run the C17 server
+
+On Linux, build the [C library and example](../src/c) with a C17 compiler,
+libc with pthreads, and `ar`. From the repository root, run
+
+```sh
+src/c/build.sh app
+src/c/bin/example 8080
+```
+
+In another terminal, use the [GET and echo commands](../README.md#build-an-application).
+The [example](../src/c/app/example.c) gives the [handler](../src/c/handlers/echo.c)
+to the shared epoll listener. Only the test fixture adds `/health`.
+C17 has no client. The multi-language demo below covers C#, Blood and Rattle.
+
+<a id="try-all-three-servers"></a>
+
+## Run the three-server demo
 
 The complete research harness assumes a provisioned Linux workspace.
 The [toolchain notes](#toolchains) list the versions. The SDKs, external
@@ -89,6 +106,16 @@ show how applications supply their own handlers. See [release criteria](READINES
 
 Choose a build below and run it from the repository root. In a second terminal, use the matching port to send a request. Stop the server with Ctrl+C.
 
+### C17 · port 18096
+
+```sh
+src/c/build.sh fixtures
+src/c/bin/listener --direct 18096
+```
+
+Use the [portable C17 suite](../conformance/README.md#run-the-c17-server)
+for the other profiles. Each selects its own adapter mode.
+
 ### C# · port 18094
 
 Install the [pinned .NET 11 SDK](../global.json).
@@ -107,7 +134,7 @@ Use [Blood](https://github.com/anomalyco/blood) 0.0.19 with Clang and LLD 19 on 
 
 ### Native Rattle · port 18092
 
-Use Bazel 9.3.1 and the [bootstrapped Rattle toolchain](#toolchains). The [Bazel module](../src/rattle/MODULE.bazel) expects the Rattle checkout at `../.tools/rattle` relative to this repository. The native build checks the [component libraries](../src/rattle).
+Use Bazel 9.3.1 and the [pinned Rattle toolchain](#toolchains). The [Bazel module](../src/rattle/MODULE.bazel) expects the Rattle checkout at `../.tools/rattle` relative to this repository. The native build checks the [component libraries](../src/rattle).
 
 ```sh
 (cd src/rattle && bazel build :wire) && src/rattle/bazel-bin/wire
@@ -132,7 +159,45 @@ curl --http1.1 --data-binary 'hello world' "http://127.0.0.1:$PORT/echo"
 
 ## Run the checks
 
-From the repository root in the provisioned workspace, run the native suite.
+Both verification modes run the [C17 host check](../src/c/preflight.sh)
+before the longer suites. On Linux install a C17 compiler with pthreads,
+epoll headers and the address, undefined behaviour and thread sanitizer
+runtimes. Put [CBMC](https://github.com/diffblue/cbmc/releases/tag/cbmc-6.11.0)
+and [Frama-C](https://www.frama-c.com/) with Eva on PATH. The workspace
+installer does not provide these tools. The [reader checks](../src/c/README.md)
+used GCC 14.2, CBMC 6.11.0 and Frama-C Manganese on x86-64.
+
+On Debian 13 x86-64, the [local installer](../src/c/setup-proofs.py)
+can supply both proof tools without changing the system. It needs
+Python 3.11 or later, curl and dpkg-deb. It checks each download
+against a pinned SHA-256 before unpacking it. Use a new directory
+under an existing parent. Keep it in place for the OCaml search path.
+
+```sh
+source env.sh
+python3 src/c/setup-proofs.py "$root/.tools/c-proofs"  # once
+export PATH="$root/.tools/c-proofs/bin:$PATH"          # each shell
+src/c/preflight.sh
+src/c/prove.sh
+```
+
+If the tools are already available, run `source env.sh` and `src/c/preflight.sh`
+to check the tools separately. A successful probe only establishes that
+they start. The full suite regenerates the C tables, compares them with
+the checked-in copy and runs the proofs and tests.
+
+On a fresh workspace, populate the comparison package cache before the
+long proof run. From the repository root with `env.sh` loaded, run
+
+```sh
+(cd comparison/blood-http && blood pkg fetch && blood check)
+```
+
+The fetch verifies the four dependencies in [the lockfile](../comparison/blood-http/package.lock).
+A missing cache can surface as a failure to verify the HTTP package path
+even after the policy checks pass.
+
+Run the native suite in the provisioned workspace.
 
 ```sh
 ./verify.sh native
@@ -141,10 +206,10 @@ From the repository root in the provisioned workspace, run the native suite.
 This verifies Lean, generates the policy, checks the compiled C# table, builds
 Kestrel and Blood, builds the native Rattle target with Bazel, runs the
 loopback suite and checks the [restricted regression profile](PROFILE.md).
-The native suite requires the bootstrapped Rattle compiler. For a separate
+The native suite requires the pinned Rattle compiler. For a separate
 rustc compatibility run, use `./verify.sh compat`. This skips native Rattle verification.
 Both modes run the [AnTT checks](../evidence/check-antt.sh) and need the
-AnTT executable from the [Rattle bootstrap](#toolchains).
+AnTT executable from the [Rattle installer](#toolchains).
 
 For individual services after a compatibility build, run one command per terminal.
 
@@ -167,16 +232,20 @@ instances before running the harness.
 
 ## Code and trust boundary
 
+- [C17](../src/c) uses a checked cursor and generated tables.
+  [CBMC and Eva](../src/c/README.md#what-the-proof-establishes) check
+  buffer bounds. The [socket checks](../src/c/tests/listener_checks.py)
+  separately exercise deadlines, admission and connection reuse.
 - [Kestrel](../comparison/kestrel/Program.cs) uses ASP.NET Core Http1 plus a 1.1 version check.
   The SocketsHttpHandler client requests exactly 1.1. [Blood](../comparison/blood-http/main.blood)
   uses the locked Blood http package over cleartext loopback. The package includes
   other protocols, but these endpoints do not enable them.
-- [Rattle](../src/rattle/src/main.rs) uses the .rs dialect for sockets and .rt libraries for [five decisions](../evidence/NATIVE.md).
+- [Rattle](../src/rattle/src/fixture_server.rs) uses the .rs dialect for sockets and .rt libraries for [five decisions](../evidence/NATIVE.md).
   [Message parsing](../src/rattle/src/message.rs) and [chunk extensions](../src/rattle/src/extensions.rs)
   operate on bytes. Eight workers accept connections. The streaming route
   forwards bounded blocks. Other routes buffer bodies. Some errors close without an HTTP error response.
 - [Lean authority](../lean/Authority.lean) proves occurrence counting, routing precedence
-  and properties of a separate origin key. [All three target parsers](../spec/TARGETS.md)
+  and properties of a separate origin key. [The target parsers](../spec/TARGETS.md)
   validate a subset of URI syntax. [Lean checks the C# selector](../lean/AuthorityIL.lean)
   against the routing model for ordinary origin and absolute requests. The
   [IPvFuture proof](../lean/LiteralIL.lean) checks the compiled lookup used
@@ -186,7 +255,7 @@ instances before running the harness.
   [Test provenance](../evidence/TESTS.md) distinguishes stack policy from RFC rules.
 - [Lean policy](../lean/Policy.lean) defines 48 combinations of role, transfer
   coding and length classification. [Generation](../tools/generate.py) writes tables
-  for all three languages. The C# executable enumerates the table and the
+  for all four languages. The C# executable enumerates the table and the
   suite compares every result with Lean. Kestrel and Blood perform their own
   parsing first. A post-parse consistency check cannot recover discarded
   fields. Raw field classification, compiler output and runtime behavior
@@ -248,14 +317,18 @@ Run `python evidence/length-demo.py` after sourcing `env.sh` to reproduce the
 
 ## Streaming
 
+For C17, see the [producer and pull handler](../src/c/README.md#streaming),
+[alternating upload and response callbacks](../src/c/README.md#replying-during-an-upload)
+and [handoff checks](../src/c/README.md#upgrade-and-connect).
+
 [The streaming contract](../spec/STREAMING.md) covers delivery, failure and reuse.
 POST /stream returns a chunked response while the request is still arriving.
-All three main listeners handle both streamed and buffered routes on a single connection.
+The C#, Blood and Rattle demo listeners handle both streamed and buffered routes on a single connection.
 Run `python -m tests.streaming.stream_checks` after building with all manual listeners stopped.
 
 ## Other tests
 
-All three direct clients and servers support a private fixture/1 upgrade on
+The C#, Blood and Rattle client and server fixtures support a private fixture/1 upgrade on
 `/handoff` and CONNECT to the listener's own localhost authority.
 [Handoff rules and proof boundaries](../spec/HANDOFF.md) describe the policy.
 Run `python -m tests.streaming.handoff_checks` with the listeners stopped. After the switch the fixtures echo opaque bytes
@@ -278,15 +351,48 @@ source references, separate from runtime binaries.
 [scripts/setup-toolchains.sh](../scripts/setup-toolchains.sh) installs the pinned Lean,
 Dafny, Bazel, TLA+ and Blood releases and the SDK beside the checkout, checking each download
 against a recorded SHA-256. Install Clang 19, LLD 19, rustup and Java first. Pass `--rattle` to
-bootstrap the Rattle compiler too and compare it with the [recorded hash](../evidence/rattle-bootstrap.log).
+install Rattle and AnTT too.
 
 See [env.sh](../env.sh) for workspace-local paths. Versions used here are Lean
 4.19.0, Blood 0.0.19 with Clang/LLD 19, .NET SDK 11.0.101, Dafny 4.11.0,
 Rust 1.100.1 for compatibility, Bazel 9.3.1 and anthropics/rattle
 3237c1496bb7566637d2bacf51c67d8c984d4e56 in ../.tools/rattle.
-The Rattle bootstrap uses its pinned nightly and musl target. Check
-../scratch/bootstrap.log before running another bootstrap. Upstream's
-bootstrap script deletes intermediate stage directories on restart.
+
+### Reuse the Rattle compiler
+
+On x86-64 Linux with AVX2, run [scripts/setup-rattle.sh](../scripts/setup-rattle.sh)
+to install just these tools. Sibling checkouts share an installation. The
+installer takes a workspace lock with `flock` and checks the upstream revision.
+The compiler must match the [SHA-256 recorded by the source build](../evidence/rattle-bootstrap.log).
+
+1. Reuse the installed compiler or a copy in `../scratch/downloads/rattle-<sha256>`.
+2. Otherwise, request `rattle-linux-x86_64` from the WireLab GitHub release
+   tagged `rattle-<full upstream commit>`. The installer checks the downloaded
+   bytes before making them executable. A mismatch or failed transfer stops installation.
+3. If the asset is absent (HTTP 404), bootstrap from the pinned source. This
+   can take hours. The log is in `../scratch/bootstrap.log`. Avoid running
+   upstream's bootstrap separately because it deletes intermediate stages.
+
+Use `scripts/setup-rattle.sh --require-prebuilt` to exclude the long bootstrap.
+Use `scripts/setup-rattle.sh --source` to skip the cache and release lookup
+when the compiler is missing. Both verification modes also need the standalone
+AnTT checker. The installer builds it locally from the pinned source when
+missing, using upstream's nightly and musl target. A cached compiler supplies
+no proof results. Continue to run the normal build and verification commands.
+
+#### Prepare a compiler release
+
+From a clean, trusted source bootstrap, run
+`scripts/setup-rattle.sh --prepare-release ../scratch/rattle-assets` with
+a new output directory. The command compares both final stages and the
+installed executable with the compiler pin. It runs upstream's networked
+notice collector with the original Cargo lockfile and prepares the compiler,
+`notices.tar.gz` and `SHA256SUMS`. Review all three files and publish them
+together under the printed tag as a toolchain prerelease. The command does
+not publish anything. Keep the source checkout, caches, AnTT executable
+and intermediate stages out of the release.
+
+Run `python -B -m unittest scripts.test_setup_rattle` for offline installer checks.
 
 See the [coverage matrix](COVERAGE.md) for remaining work.
 

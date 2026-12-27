@@ -1,10 +1,24 @@
 # How each server is built
 
-Three servers implement the same HTTP/1.1 rules on three runtimes. This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
+WireLab has four HTTP/1.1 servers in [C#](#c-on-net-11), [Blood](#blood), [native Rattle](#native-rattle) and [C17](#plain-c-on-linux). This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
 
 **Keep this page current.** If a change alters a threading model, a parser limit or a step in the connection's life, update this page in the same change. [CONTRIBUTING.md](../CONTRIBUTING.md#merge-without-a-pull-request) lists it with the other shared files.
 
-## What all three share
+## What the servers share
+
+### What the fixture exercises
+
+The C#, Blood and Rattle protocol fixtures use their [library session](../src/#how-much-code-does-a-fixture-test-exercise)
+for ordinary echo and health. The [lifetime control](../tests/library/README.md#does-the-fixture-use-the-public-session)
+changes the shared close decision in Blood and Rattle. Fixture and Hello
+must both stop after the second reply while keeping different health
+responses. Their listeners still differ. A slow peer holds a fixture
+worker in these two languages. Use the public listeners for concurrency
+and memory comparisons.
+
+The [C17 example](../src/c/app/example.c) and [fixture](../src/c/fixtures/test_listener.c)
+link the same static library. Both echo a POST. Only the fixture serves
+`/health`. [Shared checks](../src/c/tests/listener_checks.py) exercise both paths.
 
 ### The life of a connection
 
@@ -13,7 +27,7 @@ stateDiagram-v2
     [*] --> Accepted
     Accepted --> Idle: slot taken
     Idle --> Head: reader gets first byte
-    Idle --> Closing: listener full, client waiting, idle 100 ms
+    Idle --> Closing: listener full, client waiting, idle threshold reached
     Idle --> Closing: client closes or 10 s pass
     Head --> Rejected: bad syntax, too large, or 10 s pass
     Head --> Admission: head valid
@@ -31,7 +45,7 @@ stateDiagram-v2
     Switched --> [*]: new owner finishes
 ```
 
-Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client without a warning. Once the reader gets the first byte, idle retirement cannot interrupt that request. A client can still send before it learns of a close.
+The C17 listener considers idle retirement after 250 ms under pressure. Each phase has one deadline that progress cannot renew. A slow client cannot extend the head deadline by sending one byte at a time. Only a connection in `Idle` can be closed for another client without a warning. Once the reader gets the first byte, idle retirement cannot interrupt that request. A client can still send before it learns of a close.
 
 ### Endpoint plans and shared admission
 
@@ -100,9 +114,9 @@ For example, a future endpoint could declare which query keys it needs. A reques
 | A bad line in a head or trailer section | [Refused when it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused) | A refused request should not hold a slot while the rest of it trickles in |
 | `%00` in a target | [Rejected](../spec/TARGETS.md#can-a-target-hold-an-encoded-nul) | A zero byte can end a string early in whatever reads the path next |
 
-The decisions that matter most are finite tables. Which framing applies, whether a connection may be reused, whether a switch is allowed. We write each table once in [Lean](../lean), prove properties of it, and [generate](../tools/generate.py) the same table into C#, Blood and Rattle. The three servers cannot drift apart on those decisions without a check failing.
+The decisions that matter most are finite tables. Which framing applies, whether a connection may be reused, whether a switch is allowed. We write each table once in [Lean](../lean), prove properties of it, and [generate](../tools/generate.py) the tables for C#, Blood, Rattle and [C17](../src/c/core/policy.h). The gate checks regeneration and compares C reader results with Lean.
 
-What the proofs do **not** cover: the loops that read bytes and call those tables, the clock, and the operating system. [READINESS.md](READINESS.md) lists these gaps.
+The [C reader checks](../src/c/README.md#what-the-proof-establishes) also cover buffer bounds under stated assumptions. The table proofs alone do not cover parsing loops, clocks or the operating system. [READINESS.md](READINESS.md) lists these gaps.
 
 ## C# on .NET 11
 
@@ -113,14 +127,18 @@ flowchart LR
     L --> SN[Slot task N]
     W[Watcher task] -. cancels pending idle read .-> S2
     S1 --> H[Handler, async]
-    P[.NET thread pool] --- S1
-    P --- S2
-    P --- SN
+    E[Socket watch, one thread] -- serves what it finds --> S1
+    E --> S2
+    E -- expensive or many --> P[.NET thread pool]
+    P --> SN
+    U[Second thread] -. takes the watch from a blocked handler .-> E
 ```
 
-- **Threads.** No thread per connection. `MaxConnections` slot tasks (128 by default, up to 16,384) each accept one connection, serve it, and accept again. They run on the .NET thread pool and wait without holding a thread. [Server.cs](../src/csharp/Server.cs)
+- **Threads.** No thread per connection. `MaxConnections` slot tasks (128 by default, up to 16,384) each accept one connection, serve it, and accept again. They wait without holding a thread. [Server.cs](../src/csharp/Server.cs)
+- **Socket watch.** On Linux [one thread](../src/csharp/SocketWatch.cs) waits for every connection in the process and serves what it finds, as an nginx worker does. .NET itself would read the event on one thread and continue the request on another, which cost more than the request. A handler may block: a second thread then [takes the watch](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) after a millisecond or two, and the thread pool serves everything for a while. The pool also gets a share when requests are expensive or many arrive at once. On other systems connections use .NET's sockets as before. `ServeConnectionAsync` is unchanged, because its host owns the stream. Each watcher names itself on entry so Linux can [count workers during a blocking callback](../bench/csharp/watch_count/).
 - **Startup.** One shared task releases all slots after registration and creation of the aggregate wait. The [failure path](../spec/SHUTDOWN.md#who-owns-a-queued-get-if-c-startup-fails) releases them without accepting and joins them before returning the error. The wait happens once per slot. [Go starts a goroutine after accept](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3803), so it has no equivalent fixed pool to prepare. Our [startup comparison](../tests/server/shutdown/slot_start/) measures the cost to the first waiting client separately from the time to reach every handler.
-- **Parsing.** One rented 8 KiB buffer per connection, cleared when returned. Field names and values are copied out, so nothing a handler holds points into that buffer. [Wire.cs](../src/csharp/Wire.cs)
+- **Parsing.** [Wire](../src/csharp/Wire.cs) rents an 8 KiB input buffer per connection and clears it on return. Selected field names and values have independent storage.
+- **Body ownership.** A synchronous [borrowed endpoint](../src/csharp/BorrowedEndpoint.cs) can read a positive fixed body directly when the entire body is already in the input window. [Session](../src/csharp/Server.cs) still checks admission, reserves the bytes and advances the payload once. It leaves any pipelined successor unread. The handler receives a span. An echo can keep the slice through the last response write, including a write still pending after cancellation. Only then can the connection reuse the window and refund the budget. Split and chunked input still take the ordinary payload path, and handlers that may retain a request never borrow this slice. The [held-write and socket checks](../bench/representations/ownership/integration/) exercise both paths. As in [Kestrel’s header reader](../bench/representations/borrowing/README.md), a complete input window avoids staging. That comparison concerns the parsing technique. It does not establish equivalent body lifetimes or a throughput advantage.
 - **Connection life.** Every wait takes a cancellation token, so a deadline or a stop ends it. When the listener is full and a client is waiting, the next connection to finish a request [says so in its reply and leaves](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). For peers that stay silent, one [watcher task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. Like [nginx](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) it selects a bounded batch of the longest idle connections. C# checks for [queued input](../spec/CONNECTIONS.md#what-if-a-byte-is-waiting-in-the-socket) before cancelling the selected first read. It [keeps the first selection visible](../spec/CONNECTIONS.md#why-did-one-waiter-displace-30-peers) through cancellation and teardown. Each watcher poll probes at most 32 sockets. A worker whose idle read was cancelled [checks its own queue once more](../spec/CONNECTIONS.md#what-if-input-arrives-during-idle-cancellation) before ending input. If all probes fail and more candidates remain, the [next poll continues past those peers](../spec/CONNECTIONS.md#can-32-readable-peers-hide-a-silent-one). The watcher still scans every slot for pending retirements. If the read has returned a byte, the worker finishes the request under the existing deadline. A [split GET](../spec/CONNECTIONS.md#who-can-end-a-pending-read) tests that window. We have no equivalent race measurement for nginx, Go or Kestrel.
 - **Handlers** are asynchronous and can stream requests and responses, send Early Hints, and take over the connection after an Upgrade.
 - **Time and scheduling.** Every deadline reads `ServerOptions.TimeProvider`. Our [seeded schedules](../spec/SIMULATION.md) control transport completions, timers and posted work on a single thread. The ordinary library runs buffered, streaming, duplex, interim response and protocol switch cases. A separate build maps sockets to a scripted listener for admission, retirement and shutdown. Go also [uses a simulated listener and clock](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8372-L8436). .NET timers count whole milliseconds. `Date` fields still use the system clock.
@@ -142,7 +160,16 @@ A previously accepted peer still belongs to the old process. In
 [eight matched pairs](../tests/server/shutdown/handover/blood/) the
 replacement answered first and the old process completed all eight
 partial GETs with preparation. Direct stop completed none of those GETs.
-Native Rattle still stops acceptance and request admission together.
+
+[Native Rattle](../spec/ACTIVATION.md#preparing-an-inherited-rattle-listener)
+also separates the two decisions on request. Like Kestrel, it can give up
+the listener before draining requests. Its acknowledgement orders the
+last accept under a mutex, while a worker can still be publishing the
+socket. An opt-in listener counts accept batches through publication and
+uses the existing keeper for expiry. No extra thread or per-peer timer is
+needed. [The two-process test](../tests/server/shutdown/handover/rattle/)
+checks that a peer waiting for a slot stays with its original generation.
+It does not compare restart speed with the upstream servers.
 
 We read the pinned sources and the Go test below. These are design
 comparisons. We did not run the upstream servers in this experiment.
@@ -165,18 +192,18 @@ comparisons. We did not run the upstream servers in this experiment.
 
 ```mermaid
 flowchart LR
-    L[Listening socket] --> W1[Worker task 1]
-    L --> W2[Worker task 2]
-    L --> WN[Worker task N]
-    W1 --> P1[Poller for its connection]
-    W2 --> P2[Poller for its connection]
+    L[Listening socket] --> P[One poll set]
+    Q[Quiet connections] --> P
+    P --> W1[Worker with the watch]
     W1 --> H[Handler]
-    W2 -. checks listener when full .-> L
+    W1 -. busy requests .-> W2[Other workers]
+    W2 -. no next request .-> Q
+    D[Watchdog] -. passes the watch on .-> W2
 ```
 
-- **Threads.** `workers` scoped tasks (8 by default) share the listener. Each owns one connection at a time and holds a thread while it serves, so [the runtime's thread limit applies](../src/blood/README.md#how-many-workers-can-i-ask-for): 190 on four CPUs, and never more than 1,024. [shutdown.blood](../src/blood/shutdown.blood)
+- **Threads.** `workers` scoped tasks, 8 by default. Each holds a thread while it serves, so [the runtime's thread limit applies](../src/blood/README.md#how-many-workers-can-i-ask-for) to requests served at once: 189 on four CPUs, and never more than 1,024. A connection between requests [needs none](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), so 512 can stay open by default and up to 16,384. A slow request [needs none either](../spec/CONNECTIONS.md#what-if-the-request-itself-is-slow), unless the handler reads the body itself. [room.blood](../src/blood/room.blood)
 - **Parsing.** The compiler tracks which functions may touch the network or the clock. Tests replace the network with a scripted one, so parser tests need no socket. [head.blood](../src/blood/head.blood)
-- **Connection life.** Each worker waits on a poller for its own connection. When the listener is full and a client is queued, the next worker to finish a request [says so in its reply and leaves](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). An idle worker checks every 100 ms whether a client is queued, looks again 50 ms later, and [decides for its own connection](../src/blood/idle.blood). Before giving up its slot it [tries one more receive](../spec/CONNECTIONS.md#what-if-the-next-get-arrives-during-selection). This costs one syscall on that path. A successful read keeps the original deadline and may delay the waiting client. The [three-worker model](../tla/IdleSlots.tla) checks for excess retirements. A separate [one-worker model](../tests/server/admission/blood_recheck/Turns.tla) checks how the request quota limits repeated reuse.
+- **Connection life.** One worker at a time watches every connection, accepts clients and serves what it finds. When its handler blocks, a watchdog passes the watch on. After a large reply a worker [stays with its client](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) for up to 5 ms. When the listener is full and a client is queued, the next worker to finish a request [says so in its reply and leaves](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). Otherwise the watch closes the connections that have waited longest, after a last look for unread bytes. A [model](../tla/Watch.tla) checks that no request is forgotten between two workers and that a stop is noticed while every handler blocks.
 - **Handlers** run on the worker. Streaming responses use callbacks.
 
 ## Native Rattle
@@ -192,13 +219,104 @@ flowchart LR
     T1 --> H[Handler]
 ```
 
-- **Threads.** A fixed pool, 8 by default and up to 1,024. A request blocks its thread from the moment it is complete to the end of its reply. A streaming handler starts earlier, at the end of the head. A connection between requests [needs none](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), and neither does [a request that arrives slowly](../spec/CONNECTIONS.md#what-if-the-request-itself-is-slow), so 512 can stay open by default. [room.rs](../src/rattle/src/room.rs)
+- **Threads.** A fixed pool, 8 by default and up to 1,024. A request blocks its thread from the moment it is complete until the client stops taking the reply. A streaming handler starts earlier, at the end of the head. A connection between requests [needs none](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), and neither does [a request that arrives slowly](../spec/CONNECTIONS.md#what-if-the-request-itself-is-slow), so 512 can stay open by default. [room.rs](../src/rattle/src/room.rs)
 - **Idle reads.** An empty input buffer normally gets [one receive capped at 100 ms](../src/rattle/src/phase.rs). A prompt request saves one system call compared with polling first. Then the connection waits in the epoll set for the balance. If no other worker is free it goes there at once. Buffered successors skip both waits. A signal, the first byte and the rest of the head spend one deadline. [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L2290-L2331) can also release empty buffers and start a new header deadline after probing. Rattle keeps the buffers and has one deadline for the wait and the head together. We read Go’s [idle timeout test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L5906-L5958) and [reuse test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L8372-L8436). Our [reuse experiment](../tests/library/IDLE-FIN.md) checks before and after expiry. [Read traces](../tests/library/README.md#why-did-the-next-get-have-no-reply) distinguish interruption, EOF and terminal errors.
 - **Parsing.** Nine small components, such as line endings, framing and the coding chain, carry contracts that the Rattle compiler proves before it produces a binary. The rest is ordinary code that calls them. [message.rs](../src/rattle/src/message.rs)
-- **Connection life.** When the listener is full and a client waits, the next worker to finish a request [says so in its reply and leaves](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). A worker that accepts a client beyond `max_connections` holds it. If no reply makes room within 50 ms, the calling thread closes the single longest-idle connection. Each connection has a second descriptor so another thread can end its blocked read.
+- **Connection life.** When the listener is full and a client waits, the next worker to finish a request [says so in its reply and leaves](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). A worker that accepts a client beyond `max_connections` holds it. If no reply makes room within 50 ms, the calling thread closes the single longest-idle connection. Each connection has a second descriptor so another thread can end its blocked read. During stop, the caller [rechecks active workers](../spec/SHUTDOWN.md#why-can-a-drained-listener-still-wait-for-grace) when it retires the last quiet connection. A handler still running keeps the rest of its grace period. Like [Go’s shutdown loop](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3533-L3557), Rattle tracks active connections through shutdown. Its [admission count](../tests/server/shutdown/quiet/transfer/) still includes an upload between a waiting seat and a worker, even when both look empty.
 - **Handover.** A [supervisor-owned listener](../src/rattle/README.md#serving-a-socket-opened-by-a-supervisor) shares the epoll set with the connections. A lock orders nonblocking accept against stop. Response and upload I/O stay outside that lock. Like [Go and Kestrel](../spec/ACTIVATION.md#how-does-the-host-pass-a-socket), the host can supply an existing TCP socket. The Rattle adapter currently needs Linux x86-64 and a nonblocking handle. The queue survives a worker change. Already accepted connections stay with their generation.
 - **Handlers** run on the worker thread and block it. A handler can [send Early Hints](../src/rattle/README.md#sending-early-hints) before its final response. Each step after a hint also runs on that worker. A streaming handler can also [reply while the upload is still arriving](../src/rattle/README.md#replying-during-an-upload). The producer runs on the same worker, so its reads and writes take turns.
 - **Who owns a switch during shutdown?** [Go's Shutdown](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3466-L3474) leaves hijacked connections to their owners. Its [shutdown test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6023-L6053) waits for a stop signal inside a running handler. We used that ordering in [two Upgrade cases](../tests/library/README.md#how-did-each-exchange-end). Rattle keeps the worker responsible through the protocol callback. Once it observes stop it declines a new switch. This gives the host one place to observe completion but leaves fewer workers for HTTP while upgraded connections stay open. We read the Go sources and ran the Rattle cases.
+
+## Plain C on Linux
+
+| Decision | C# | Blood | Native Rattle | C17 |
+|---|---|---|---|---|
+| Default connection slots | 128 | 512 | 512 | 512 |
+| Waiting between requests | Asynchronous | Shared readiness | Shared epoll | Shared one-shot epoll |
+| Request head | 8 KiB line, 64 KiB section, 100 fields | Same | Same | Same |
+| Handler execution | Depends on handler | Worker | Worker | Worker, eight by default |
+
+The [C listener](../src/c/core/listener.c) assigns the listening socket and
+deadline scans to the calling thread. Workers share one epoll set for
+accepted sockets. A seat and turn identify each event across descriptor
+reuse. A worker saves the cursor before yielding a partial read or write.
+A slow peer keeps a slot and its buffers. A blocking callback also keeps
+one worker. Like [nginx](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default),
+the listener bounds concurrent connections. The default slot count alone
+says little about memory use. Each buffered request can retain up to 16 MiB
+of body storage through its final write. The listener reserves up to
+128 MiB across requests and separately allows 128 MiB for waiting reply
+payloads. An optional per-address limit counts each accepted socket
+until teardown, folding IPv4-mapped peers into IPv4 and grouping native
+IPv6 peers by /64. Stop closes admission and gives all validated requests
+one shared grace period. A handler doing long-running work must check
+`wl_cancelled`. The library joins all workers before returning.
+A synchronous upload handler holds a worker through its reads. It may
+[transfer the remaining upload](../src/c/README.md#replying-during-an-upload)
+to a callback. After transfer, reads and writes alternate on the connection.
+Both wait in epoll under the earlier of the body and write deadlines.
+This lets a worker serve another socket while the upload is paused. A response
+producer supplies at most 8 KiB at a time. Between producer calls a slow
+socket waits in epoll. Under pressure the listener can retire the oldest
+idle peer after 250 ms. It checks for a queued byte first. The
+[server starts that clock at its write](../src/c/README.md#when-did-the-idle-clock-start).
+Neither WireLab nor nginx can see when the client application reads a reply.
+
+nginx 1.31.12 [defaults the minimum to zero](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3990-L3995).
+A connection can [enter the reusable queue immediately](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L3549-L3564).
+When at most one slot in sixteen is free, nginx can
+[reclaim several connections](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c#L1405-L1444).
+Its [minimum keep-alive interval](https://nginx.org/en/docs/http/ngx_http_core_module.html#keepalive_min_timeout)
+is configurable. WireLab C gives an idle peer a longer minimum by default
+at the cost of making a new client wait when every slot is taken.
+
+A [103 continuation](../src/c/README.md#sending-early-hints) runs on
+a worker after a successful flush. The first hint starts the write clock
+for the whole chain through final output. HTTP/1.0 still runs the callback
+and charges the proposal against the limit, without writing a 103.
+The listener hands a selected Upgrade or local CONNECT to a synchronous
+owner only after the switching response reaches the socket. Buffered
+bytes go to the new owner first. Returning closes the connection.
+
+The [reader checks](../src/c/README.md) combine generated Lean decisions,
+CBMC and Frama-C Eva. Those results cover the stated reader inputs and
+assumptions. Socket schedules and TSan exercise the separate ownership
+rules in the listener. The C port has no client or TLS implementation.
+
+### How much memory does a C connection reserve?
+
+Since [e3684a36](https://github.com/davidfowl/wirelab/commit/e3684a36),
+a quiet C connection uses an 80-byte slot in the listener on Linux
+x86-64. The slot retains the descriptor, address key, event generation,
+start of the current head deadline and remaining request count. Its
+session pointer is null. The first readable event attaches a session.
+A partial message, pending output or buffered successor keeps that
+session attached. Between requests a worker can keep one spare session
+and returns any additional spare to the allocator.
+
+For 1,024 slots and eight workers, the slots take 80 KiB and the worker
+caches can hold another 1.62 MiB. In the worst case every socket is
+active and needs its own session too. Kernel sockets, allocation overhead
+and payloads are separate. The [ownership test](../src/c/tests/test_quiet.c)
+checks the transfer between sockets and prints both structure sizes.
+The [C# heap study](../bench/deployment/heap/sustained/parked/live/)
+also found that quiet connections released their input buffers.
+
+At [2419650f](https://github.com/davidfowl/wirelab/commit/2419650f)
+with GCC 14.2 on Linux x86-64, each configured seat took 64 bytes.
+Accepting a socket allocated a further 211,880 bytes for its
+[session](../src/c/core/listener.c). That session kept its buffers while
+waiting for the next request. Of those bytes, 67,360 hold the request
+head, 70,432 hold body state including trailers and 65,537 hold the
+response head. These three amounts are part of the same
+[connection](../src/c/core/connection.h). The transport also keeps an 8 KiB
+input buffer. The separate payload budgets above exclude these costs.
+
+At 1,000 live sessions that works out to about 202 MiB of session
+storage before payloads. Pages can remain untouched. Compare that
+calculation with proportional set size (PSS) in the
+[scale measurements](../bench/scale/README.md#measure-the-c17-port),
+which counts resident pages and apportions shared pages across processes.
 
 ## What keeps a live stream open?
 
@@ -220,8 +338,8 @@ The [live workload](../bench/live) checks the terminal chunk independently of th
 
 | | Production servers | Ours | Verdict |
 |---|---|---|---|
-| Threads | nginx runs an event loop per worker process. Kestrel is asynchronous. Go starts [a goroutine per connection](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3803). | C# is asynchronous. Rattle uses a thread per request in progress. Blood uses a thread per connection. | C#: same idea, far less tested. Rattle: **behind**. Quiet connections and slow requests are cheap, but slow readers and handlers that read an upload themselves each hold one of its threads. Blood: **further behind**, with at most [190 connections on four CPUs](../src/blood/README.md#how-many-workers-can-i-ask-for). |
-| Connections at once | [nginx and Apache have admission limits. Kestrel, Go and Node need deployment choices.](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default) | C# defaults to 128 slots and Blood to eight. Rattle defaults to 512 connections with eight requests at a time. | These are configuration limits. Sustained capacity needs a workload and a measured latency budget. |
+| Threads | nginx runs an event loop per worker process. Kestrel is asynchronous. Go starts [a goroutine per connection](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3803). | C# is asynchronous, and on Linux one thread waits for sockets and serves them. Blood and Rattle use a thread per request in progress. | C#: same idea as nginx, with a second thread for handlers that block. Far less tested. Blood and Rattle: **behind**. Quiet connections, slow requests and slow readers are cheap, but handlers that read an upload or write a reply as a stream each hold one of their threads ([#291](https://github.com/davidfowl/wirelab/issues/291)). |
+| Connections at once | [nginx and Apache have admission limits. Kestrel, Go and Node need deployment choices.](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default) | C# defaults to 128 slots. Blood and Rattle default to 512 connections with eight requests at a time. | These are configuration limits. Sustained capacity needs a workload and a measured latency budget. |
 | Head limits | Kestrel: [8 KiB line, 32 KiB head, 100 fields](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L23-L33). nginx: [four 8 KiB buffers](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3630-L3634). Go: [1 MiB](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1022). | 8 KiB line, 64 KiB head, 100 fields. | Different byte and field budgets. |
 | Line endings and ambiguous framing | Each has accepted a bare LF or a conflicting length at some point, and several CVEs came from that. | Rejected in all three, from one proved table. | **Stricter.** The cost is that a sloppy but harmless client is refused. |
 | Empty labels in a host name | nginx refuses [two dots in a row](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L2386-L2391) and a host that is only a dot, and accepts a leading dot. Go checks only the characters. | A leading dot or two dots in a row get 400, in `Host` and in an absolute-form target. One trailing dot is kept. | **Stricter than nginx by the leading dot, stricter than Go.** The nginx test inputs get nginx's answer from all three. |
@@ -231,9 +349,9 @@ The [live workload](../bench/live) checks the terminal chunk independently of th
 | A field that should appear once | nginx refuses a repeated `Content-Length`, `Authorization` and conditional fields. Go refuses a repeated `Content-Length`. | A repeated `Content-Length`, `Authorization` or `Proxy-Authorization` is refused. Repeated conditions are [handled as the RFC says](../spec/FRAMING.md#repeated-fields-we-still-accept). | Same on the fields that decide framing and identity. More permissive than nginx on conditions. |
 | Our clients: an unasked reply on a kept connection | Go [reads an idle connection all the time](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport.go#L2076-L2095) and nginx [peeks when it becomes readable](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_upstream_keepalive_module.c#L414). Both then close it. | [All three clients look at the socket](../spec/CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for) before each request after the first, and close if anything is there. | Same at the moment of sending. **Behind** in between, because an idle connection stays open until its next use. |
 | HTTP/1.0 clients | Go, nginx and Kestrel serve them, and nginx and Go can keep such a connection alive. | [Served](../spec/START-LINES.md#http10-clients) with one reply and a close, never chunked. | Same for one request at a time. **Behind** on HTTP/1.0 keep-alive, which we do not offer. |
-| Early Hints (103) | nginx [skips the 103 below HTTP/1.1](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L646-L648) and writes every field in the request's output list. Go [flushes each 1xx head](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1306-L1320) with the handler's whole field map and has no HTTP/1.0 check in those lines. | [All three](../spec/EARLY-HINTS.md) send only Link fields, check the whole hint first, flush it before the handler goes on, and allow at most 16 interim replies per request. None is sent to HTTP/1.0. | Same idea, **stricter** on fields and count. None of ours has been run behind a proxy that forwards 103. |
-| Replying during an upload | Go lets a handler [turn it on per request](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L516), and by default [first reads up to 256 KiB of the unread upload](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1522-L1536). | [All three](../spec/DUPLEX-RESPONSE.md) let a handler choose it per response. No last chunk goes out unless the whole upload was read. C#, the Blood listener and Rattle TCP can overlap one read with one write. | Same per-request choice as Go. Rattle spends one extra thread and one TCP descriptor during [parallel I/O](../tests/server/duplex_progress/). No comparative throughput claim. |
-| Chunk extensions | Kestrel [refuses every one unless a switch is set](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L345-L362), since its request smuggling fix. With the switch it parses the grammar strictly. Go and nginx skip them. | [All three servers reject request chunk extensions with 400](../spec/EXTENSIONS.md). Our clients still parse response chunk extensions. | **Same as Kestrel’s default, stricter than Go and nginx.** All three servers gave the default Kestrel answer on its 19 test inputs. We read the Kestrel code without running it. |
+| Early Hints (103) | nginx [skips the 103 below HTTP/1.1](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L646-L648) and writes every field in the request's output list. Go [flushes each 1xx head](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1306-L1320) with the handler's whole field map and has no HTTP/1.0 check in those lines. | [All four](../spec/EARLY-HINTS.md) send only Link fields, check the whole hint first, flush it before the handler goes on, and allow at most 16 interim replies per request. None is sent to HTTP/1.0. | Same idea, **stricter** on fields and count. None of ours has been run behind a proxy that forwards 103. |
+| Replying during an upload | Go lets a handler [turn it on per request](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L516), and by default [first reads up to 256 KiB of the unread upload](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1522-L1536). | [All four](../spec/DUPLEX-RESPONSE.md) let a handler choose it per response. No last chunk goes out unless the whole upload was read. C#, the Blood listener and Rattle TCP can overlap one read with one write. C17 alternates bounded reads and writes through epoll. | Same per-request choice as Go. Rattle spends one extra thread and one TCP descriptor during [parallel I/O](../tests/server/duplex_progress/). No comparative throughput claim. |
+| Chunk extensions | Kestrel [refuses every one unless a switch is set](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L345-L362), in this newer source. With the switch it parses the grammar strictly. [Release 11.0.1](https://github.com/dotnet/aspnetcore/blob/v11.0.1/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L358-L409) accepts them and refuses only an unpaired CR or LF, its fix for CVE-2025-55315. Go and nginx skip them. | [All four servers reject request chunk extensions with 400](../spec/EXTENSIONS.md). Our clients still parse response chunk extensions. | **Same as the default in newer Kestrel source, stricter than Kestrel 11.0.1, Go and nginx.** C#, Blood and Rattle gave that default answer on its 19 test inputs. We read the newer code without running it, and [ran 11.0.1](../comparison/cve). |
 | `https://` target on a cleartext listener | We make no claim about other servers here. | 421 and a close, as [RFC 9110 §7.4 asks](../spec/TARGETS.md#what-does-an-https-target-get). | **Strict by choice.** The cost: a gateway that forwards such targets gets 421. We have not run this behind a proxy. |
 | 426 from a handler | nginx, Kestrel and Go leave the required `Upgrade` field to the application. nginx writes its own `Connection`. | [The library writes `Upgrade` and its connection option](../spec/HANDOFF.md#what-does-a-426-say), or sends 500 when no protocol is configured. | **Stricter.** A 426 never leaves without the field. **Behind** in reach: one protocol, and no `Upgrade` on other replies. |
 | [Per-address admission](../spec/CONNECTIONS.md#can-one-address-take-all-the-slots) | nginx [limits a shared key during preaccess](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L766-L772). | Optional per-listener limit on IPv4 peers and IPv6 /64s. C# and Rattle count live keys under a lock. Blood scans one cell per worker under a mutex. All release the lock before socket I/O. | Earlier coverage of idle sockets and incomplete heads. Behind nginx on key selection and sharing across processes. |
@@ -247,17 +365,18 @@ We read the cited code at the pinned commits. We did not run those projects' tes
 
 ## Are ours more secure or faster?
 
-**Not shown, and we should not say so yet.**
+**Not shown, and we should not say so yet.** [The security matrix](../evidence/SECURITY-MATRIX.md) puts all seven servers beside each other on the same questions, with a source for each cell. We are **ahead** on strict parsing and default deadlines, the **same** as nginx when full, and **behind** on slow streams, TLS and real traffic. On [our tests for 11 published CVEs](../comparison/cve) nginx, Kestrel, Go and Node hold up too, so that is no lead.
 
 What we can say about security:
 
 - The parser is stricter than the servers above on the inputs behind request smuggling. That removes a class of bug by refusing the input. It is a design choice, not a measurement.
-- The framing and reuse decisions are the same proved table in all three servers. No production server we read has that.
-- Of [24 published CVEs](../evidence/CVE-TESTS.md) we track, 22 have a test and an altered build that the test catches. None has a proof from the wire to the handler. The list was chosen by hand and is not complete. [#70](https://github.com/davidfowl/wirelab/issues/70) to [#74](https://github.com/davidfowl/wirelab/issues/74) widen it and run each test on every server.
+- All four servers use generated framing and reuse tables. The [C17 checks](../src/c/README.md#what-the-proof-establishes) distinguish the Lean decisions from the C code that supplies their inputs.
+- Of [24 published CVEs](../evidence/CVE-TESTS.md) we track, 22 have a test and an altered build that the test catches. One rule, behind two of them, is [proved from the wire to the handler](../evidence/HEAD-PATHS.md) in C#. The list was chosen by hand and is not complete. [#70](https://github.com/davidfowl/wirelab/issues/70) to [#74](https://github.com/davidfowl/wirelab/issues/74) widen it and run each test on every server.
 - Small code helps. Each server is a few thousand lines with no HTTP dependency. It also means features that production servers harden for us, such as TLS, are missing.
 
 What we can say about speed:
 
+- On [four-sender store runs](../bench/scale/README.md#how-many-workers-help-with-four-senders), one C17 worker beat nginx on small replies across 1,000 sockets. One nginx process led all three C17 pool sizes at 64 KiB. These short runs shared four CPUs with other jobs.
 - In [matched runs](../bench/paired/reader), C# used less CPU than Kestrel in 24 of 24 pairs for small replies, and allocated about three times as many bytes. Kestrel does much more per request.
 - The C# library is compiled with [.NET runtime async](../bench/csharp/runtime_async), still a preview feature. It cut server CPU per GET by 5 to 15% against generated state machines. With 16 connections and inline completions, throughput fell about 6% and p99 rose. The comparisons with other servers on this page were made before that change.
 - Beside the others, on one small GET with a long warmup ([runs at 5d97877](../bench/history/RESULTS.md#2026-12-26-batch6-warm-4), medians of seven trials, four clients):
@@ -273,16 +392,29 @@ What we can say about speed:
   | Kestrel | 24,191 | 77.1 | 638 | 71.8 |
 
   - Blood and Rattle are **the same as** nginx on throughput and **behind** it on CPU, by about a third, and slightly on p99. They are **ahead of** Go.
-  - C# is **ahead of** Kestrel and **behind** Go, at about twice Go's CPU. It took about as much memory as Kestrel. Most of that CPU is [.NET handing work between threads](../bench/csharp/threadpool). A process whose handlers never block can turn on inline completions, which brought C# to 30 µs and about 54,500 requests per second in a separate run. Kestrel was not measured that way.
+  - C# was **behind** Go in that run, at about twice Go's CPU, because [.NET handed work between threads](../bench/csharp/threadpool). Since [#295](https://github.com/davidfowl/wirelab/issues/295) it no longer does on Linux. See the next item.
   - The clients ran on the same four CPUs, so they limit the fastest servers. CPU per request says more than requests per second. nginx answers from a configured `return`, and the others run a handler.
 - [Large replies and many connections](../bench/scale), measured on the same kind of machine:
-  - **64 KiB and 1 MiB replies:** Rattle and Blood are **the same as or slightly ahead of** nginx with four workers on throughput. Blood ties with Go at 1 MiB and is well **ahead** at 64 KiB, and so is Rattle.
-  - **1,000 open connections:** Rattle is **ahead of** nginx on throughput, CPU and memory, with 1.6 MB where four nginx workers need 9.5. That holds for clients that rest between whole requests. Clients that read slowly hold a worker, and there Rattle is **behind** ([#291](https://github.com/davidfowl/wirelab/issues/291)). C# is **behind** nginx and uses less memory than Kestrel. Blood is **behind** and cannot hold more than 190 on four CPUs.
-- In both of those comparisons Kestrel used .NET's server GC and our C# server used workstation GC. Ours now [uses server GC too](../bench/csharp/collector). That takes 12% to 17% less memory with four connections and about 13% more with 1,000 open, with no clear change in CPU. The tables above are from before the change.
+  - **64 KiB and 1 MiB replies:** In [one run of all servers](../bench/scale/README.md#all-servers-at-bd5c8d55) Rattle and Blood are **ahead of** nginx on throughput at 64 KiB, with one process or four, and C# is 8% to 10% **behind** one process. On CPU all three are **behind** one process there: Rattle 22.4 µs, Blood 25.9 and C# 26.0 against 20.2. Rattle is **ahead of** four-worker nginx at 24.5. Blood makes [one more system call](../bench/scale/README.md#why-blood-spends-more-on-64-kib-than-rattle) per reply, because its library has no read with a time limit. At 1 MiB Rattle and Blood are **ahead of** every other server we measured on throughput and CPU, because they send stored content without a copy ([Rattle](../bench/scale/README.md#rattle-without-a-copy-of-stored-content), [Blood](../bench/scale/README.md#blood-without-a-copy-of-stored-content)). C# is **ahead of** both nginx setups there. All three are well **ahead of** Go at 64 KiB.
+  - **[Active and quiet connections with Hyper](../bench/scale/hyper/)** at 7780e93a. With 1,000 active clients Hyper used 9.39 µs per GET, Blood 10.74, native Rattle 11.33 and C# 18.67. With 10,000 quiet sockets Rattle held 3.83 MiB of process memory, Blood 5.73, nginx 10.97, C# 77.28 and Hyper 102.86. On fresh connections C# cost 300.56 µs per GET against nginx’s 42.57. Even identical nginx launches differed by 3.86× on active p99 in one paired round. [#9](https://github.com/davidfowl/wirelab/issues/9) needs sustained arrivals from a separate machine.
+  - **[1,000 clients released together](../bench/scale/workers/)** gave Blood less CPU per GET than single-process nginx, four-worker nginx and Go in all five paired rounds. Both four-worker runs served more GETs per second. With 10,000 quiet sockets Blood held 5.73 MiB of process memory, against 10.98 for single-process nginx and 200.70 for Go. These trials left 24 spare slots. [Admission at capacity](https://github.com/davidfowl/wirelab/issues/303) remains open.
+  - **1,000 open connections:** Rattle and Blood are **the same as** one nginx process on throughput and CPU, and **ahead of** nginx with four workers. They hold 2 MB, where nginx needs 4 and 9. That holds for clients that rest between whole requests. Slow requests and slow readers need no worker either. Handlers that stream do, and there both are **behind** ([#291](https://github.com/davidfowl/wirelab/issues/291)).
+  - **C#, once .NET has compiled it:** with its [socket watch](../bench/scale/README.md#c-after-its-own-socket-watch) a small reply costs 13.0 µs of CPU instead of 37.7, a 64 KiB reply 23.0 instead of 55.1, and one of 1,000 open connections 15.3 instead of 47.5. That is **the same as** one nginx process on small replies and with 1,000 open, slightly **ahead of** nginx with four workers there, and well **ahead of** Go and Kestrel. At 64 KiB one nginx process [uses about a quarter less CPU](../bench/scale/README.md#all-servers-at-6300dd02).
+  - **C# in its first second** is **behind** nginx by over four times on CPU as `dotnet run` starts it. Published [with Native AOT](../bench/scale/README.md#c-compiled-ahead-of-time) it is **the same as** one nginx process on small replies from the start, and **ahead of** Kestrel with AOT by about 70%. Once warm it is about 6% slower on small replies than without AOT.
+  - **C# memory** is **behind** nginx and Go and **ahead of** Kestrel. With 1,000 open it holds [85 MB](../bench/scale/README.md#all-three-after-the-slow-client-and-buffer-changes), Kestrel 96, Go 40 and one nginx process 4. It held 130 before quiet connections gave their buffers back ([#296](https://github.com/davidfowl/wirelab/issues/296)). Built with Native AOT and the same server GC it [holds 34 MiB with 1,000 open and 7 with four](../bench/csharp/continuations) since the session waits for the next request itself, **ahead of** Go, and **ahead of** four-worker nginx with four connections but **behind** it with 1,000. The workstation collector with a small first generation [held 21](../bench/deployment/smallest) before that change.
+- In both of those comparisons Kestrel used .NET's server GC and our C# server used workstation GC. Ours now [uses server GC too](../bench/csharp/collector). That takes 12% to 17% less memory with four connections and about 13% more with 1,000 open, with no clear change in CPU. The comparison of small GETs above is from before the change.
 - Each of those runs lasted seconds, on loopback. Sustained load beside nginx and Kestrel is not measured. [#9](https://github.com/davidfowl/wirelab/issues/9) has the rest.
-- [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: hyper 31, Rattle 31, Blood 34, C# 103, `HttpClient` 112, Go 113. The two .NET clients overlap.
-  - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies Rattle is **behind** hyper.
-  - C# is **the same as** `HttpClient` on a small GET, **ahead** on 64 KiB and **behind** on a small POST. It does less work per call, so level is not good enough.
-  - Many client connections at once are not measured.
+- [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: Rattle 19, hyper 20, Blood 22, `HttpClient` 68, C# 70, Go 73. The last three overlap.
+  - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies both take 30, slightly **behind** hyper at 27.
+  - C# is **the same as** `HttpClient` on small requests and **ahead** on 64 KiB. With inline completions it takes 22, close to hyper, and is [still **the same as** `HttpClient` on small requests](../bench/clients#where-does-the-time-go-in-net). A process may turn that on if its callbacks never block.
+  - C# peaks at 47 MiB with this repository's settings, **behind** Go at 13. Built with Native AOT and a small first GC generation it peaks at [9.8, **ahead of** Go](../bench/clients/memory#how-small-can-it-get).
+- [Our client pools beside others](../bench/clients/pool), small GETs from up to 64 callers.
+  - Blood and Rattle each have [a pool whose waiting requests hold no thread](../spec/CLIENT-POOL.md#how-does-a-request-wait-without-a-thread), beside the blocking one. C# never held one.
+  - With a connection for each of 64 callers, CPU µs per request: Blood async 7, Rattle async 9, Rattle blocking 15, hyper 16, `HttpClient` 17, C# 19, Blood blocking 23, Go 30. All of ours are **ahead of** Go, and the two async pools **ahead of** hyper. Blood async calls back on its own loop, which [spares it a step the others take](../bench/clients/pool).
+  - With 1,000 requests waiting, C# peaks at 90 MiB, **ahead of** `HttpClient` at 112 and **behind** Go at 54. With Native AOT and a small first GC generation it takes [25, **ahead of** both](../bench/clients/pool#what-does-a-waiting-request-hold-in-c). Blood and Rattle async take 4.
+  - With 64 callers on 8 connections: Blood async 9, Rattle async 13, hyper 20, `HttpClient` 24, C# 25, Go 28, Rattle blocking 30, Blood blocking 38. The two blocking pools are **behind** Go on CPU.
+  - With one caller Rattle async takes 53, **behind** blocking Rattle (22) and hyper (26). Blood async takes 24.
+  - C# is **about the same as** `HttpClient`. An earlier entry here had it behind Go, because .NET was [still compiling while we measured](../bench/clients/pool#why-did-net-look-slower-before).
+  - With 1,000 requests waiting 100 ms each, Rattle async needs 2 threads and 4 MiB, Blood async 3 and 4, hyper 3 and 25, Go 6 and 55, C# 16 and 159 before the change above. Ours are **ahead of** hyper on CPU and memory, except C#. Blocking Rattle takes 1,001 threads, and blocking Blood ran only about 253 requests at a time.
 
 The honest summary: these servers are small, strict and unusually well checked for their size. Whether that makes them safer or faster than nginx or Kestrel in production is the question the [burn-down list](https://github.com/davidfowl/wirelab/issues/1) exists to answer.

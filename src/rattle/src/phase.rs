@@ -56,9 +56,10 @@ pub struct Phase<'a, T = TcpStream> {
     pub(super) expired: bool,
     pub(super) patience: u64,
     // Bytes are known to be there, so the next read needs no new timeout.
-    // The first read of a phase always sets one.
+    // The first read of a phase sets one, unless it has that value already.
     pub(super) ready: bool,
-    armed: bool,
+    // The timeout the transport has now, or 0 if this phase does not know.
+    pub(super) armed: u64,
     // The framing parser returns Option. Preserve a transport failure
     // separately so a reset cannot become a syntactic rejection.
     pub(super) read_error: Option<io::ErrorKind>,
@@ -69,7 +70,7 @@ impl<'a, T: TimedRead> Phase<'a, T> {
 
     pub fn new(reader: &'a mut BufReader<T>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
-        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, patience: u64::MAX, ready: false, armed: false, read_error: None }
+        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, patience: u64::MAX, ready: false, armed: 0, read_error: None }
     }
 
     /// #101. Move the deadline of a body that has earned time. Call only
@@ -154,14 +155,17 @@ impl<T: TimedRead> Phase<'_, T> {
             self.timed_out = true;
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let known = std::mem::take(&mut self.ready) && self.armed;
+        let known = std::mem::take(&mut self.ready) && self.armed != 0;
         if self.reader.buffer().is_empty() && !known {
             let wait = left.min(self.patience);
-            if let Err(error) = self.reader.get_ref().read_timeout(Duration::from_nanos(wait)) {
-                self.read_error = Some(error.kind());
-                return Err(error);
+            if self.armed != wait {
+                self.armed = 0;
+                if let Err(error) = self.reader.get_ref().read_timeout(Duration::from_nanos(wait)) {
+                    self.read_error = Some(error.kind());
+                    return Err(error);
+                }
+                self.armed = wait;
             }
-            self.armed = true;
         }
         let result = read(self.reader);
         if let Ok(count) = &result { self.saw_byte |= *count != 0; }
@@ -255,7 +259,7 @@ impl Drop for AddressLease {
     }
 }
 
-pub(super) fn start_workers<T>(
+pub(crate) fn start_workers<T>(
     children: usize,
     mut builder: impl FnMut() -> io::Result<std::thread::Builder>,
     run: impl Fn(usize) + Sync,

@@ -18,15 +18,33 @@ test -x "$root/.tools/rattle/rattle/build/cargo/release/antt" || {
   echo "Both verification modes need AnTT. Run scripts/setup-toolchains.sh --rattle." >&2
   exit 1
 }
+src/c/preflight.sh
+python -m unittest bench.scale.test_c17
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
 python -m bench.history.report
 # The recorder refuses a soak workload that nobody reviewed. It reads the commit, not uncommitted edits.
 python -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast
 python -m unittest bench.csharp.runtime_async.test_report
+python -B -m unittest bench.deployment.smallest.test_smallest
+python -B -m unittest bench.csharp.continuations.test_continuations
+python -B -m unittest comparison.cve.test_results
 python -m bench.csharp.runtime_async.report
 python -m bench.csharp.runtime_async.report bench/csharp/runtime_async/repeat.jsonl
+python -B -m unittest bench.blood.profile.test_clocks bench.blood.profile.test_stacks bench.blood.profile.test_check
+python -B -m bench.blood.profile.check
+python -B -m unittest bench.blood.profile.copy.test_copy
+python -B -m bench.blood.profile.copy.check
+python -B -m unittest bench.blood.profile.copy.paired.test_paired
+python -B -m bench.blood.profile.copy.paired.check
+python -B -m bench.blood.profile.copy.snapshot.compare --report bench/blood/profile/copy/snapshot/trials.jsonl
+python -B -m unittest bench.blood.profile.copy.snapshot.test_direct
+python -B -m bench.blood.profile.copy.snapshot.compare --report bench/blood/profile/copy/snapshot/direct.jsonl
+python -B -m bench.blood.profile.copy.snapshot.pressure --report bench/blood/profile/copy/snapshot/pressure.jsonl
+python -B -m bench.blood.profile.copy.snapshot.pressure --report bench/blood/profile/copy/snapshot/pressure-repeat.jsonl
+lean -DwarningAsError=true bench/blood/profile/copy/snapshot/Snapshot.lean
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
+python -B -m tests.server.hints.rattle_model.run
 (cd lean && lean -o Chunks.olean Chunks.lean)
 ./evidence/check-pump.sh
 bash evidence/check-chunk-stream.sh
@@ -47,6 +65,8 @@ python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m unittest tests.server.shutdown.mixed_clock.placement.test_replay tests.server.shutdown.mixed_clock.decision.test_replay
 lean -DwarningAsError=true tests/server/shutdown/mixed_clock/placement/Isolation.lean
 python -u -m tests.server.shutdown.mixed_clock.decision.model.check
+python -m unittest tests.server.shutdown.mixed_clock.pressure.test_probe tests.server.shutdown.mixed_clock.pressure.test_pressure
+python -u -m tests.server.shutdown.mixed_clock.pressure.replay
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
 lean -DwarningAsError=true tests/server/shutdown/slot_start/front/groups/Groups.lean
@@ -60,6 +80,8 @@ python -m unittest bench.rollout.rattle.test_accounting bench.rollout.receipts.t
 python -u tests/server/shutdown/handover/model/check.py
 python -u tests/server/shutdown/handover/blood/model/check.py
 python -u -m tests.server.shutdown.handover.blood.replay
+python -u tests/server/shutdown/handover/rattle/model/check.py
+python -u -m tests.server.shutdown.handover.rattle.replay
 python -m unittest bench.rollout.first_request.test_history bench.rollout.first_request.test_replay
 python -u bench/rollout/first_request/model/check.py
 lean -DwarningAsError=true bench/rollout/receipts/model/Receipts.lean
@@ -73,8 +95,16 @@ python -u tla/check-duplex.py
 python -u tla/check-pool.py
 python -u tla/check-effects.py
 python -u tla/check-isolation.py
-python -u tla/check-idle-slots.py
+python -u tla/check-watch.py
+python -u tla/check-socket-watch.py
+lean -DwarningAsError=true bench/deployment/heap/sustained/Ready.lean
+python -B -m unittest bench.deployment.heap.sustained.test_sustained
+python -B -m bench.deployment.heap.sustained.audit
 python -u tla/check-room.py
+python -B -m tests.server.shutdown.quiet.model
+python -B -m tests.server.shutdown.quiet.transfer.model
+lean -DwarningAsError=true tests/server/shutdown/quiet/transfer/Occupancy.lean
+python -B -m unittest tests.server.shutdown.quiet.transfer.test_driver
 python -u tla/check-idle-batch.py
 python -m unittest tests.server.idle_reuse.test_reuse
 python -m tests.server.idle_reuse.run --replay tests/server/idle_reuse/fixture
@@ -87,6 +117,13 @@ python -B -m unittest tests.server.admission.handover.window.gap.test_gap
 python -B -m unittest tests.server.admission.handover.window.gap.identity.test_streams tests.server.admission.handover.window.gap.identity.test_replay
 python -B -m tests.server.admission.handover.window.gap.identity.model.check
 python -B -m unittest tests.server.admission.handover.window.floor.test_floor
+python -B -m unittest tests.server.admission.handover.window.watch.test_watch
+python -B -m unittest tests.server.admission.handover.window.watch.batch.test_batch
+python -B -m unittest tests.server.admission.handover.window.watch.batch.traffic.test_traffic
+python -B -m unittest tests.server.admission.handover.window.watch.batch.traffic.phases.test_phases
+python -B -m unittest tests.server.admission.handover.window.watch.batch.departures.test_departures
+TLC_JAR="${TLC_JAR:-../scratch/tla2tools.jar}" python -B -m tests.server.admission.handover.window.watch.batch.departures.model
+bash tests/server/admission/handover/window/watch/batch/traffic/model/check.sh "${TLC_JAR:-../scratch/tla2tools.jar}"
 lean tests/server/admission/recheck/Recheck.lean
 python -m unittest tests.server.admission.recheck.test_replay
 python -u -m tests.server.admission.recheck.model
@@ -111,6 +148,11 @@ python -u evidence/cve_matrix.py --check
 python -u evidence/check-rfc9112.py
 python evidence/check-switch-screen.py
 python tools/generate.py
+git diff --exit-code -- src/c/core/policy.h
+src/c/prove.sh
+src/c/check.sh
+src/c/suite.sh
+python3 evidence/check-c17.py
 bash verification/prove.sh
 python -u evidence/check-buffered-line.py
 python -u evidence/check-request-fields.py
@@ -187,6 +229,8 @@ if [[ ${1:-native} == native ]]; then
   dotnet build examples/client/csharp -c Release
   (cd examples/client/blood && blood check && blood lint && blood build -o client)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll waiting-client
+  python -u evidence/check-long-replies.py
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
   python -u -m tests.library.client_rules
@@ -198,11 +242,20 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.client_reuse
   python -u -m tests.library.client_close
   python -u -m tests.library.client_framing
+  python -u -m tests.library.client_long
+  python -u -m tests.library.upload_trailers
+  python -u evidence/check-upload-trailers.py
+  python -u -m tests.library.interim
+  python -u evidence/check-interim.py
   python -u -m tests.library.pipelines
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll server-handoff-lifetime
   python -u -m tests.library.handoff
   dotnet build comparison/boundary/csharp -c Release
   (cd comparison/boundary/blood && blood check && blood lint && blood build -o store)
+  (cd bench/blood/profile/copy/blood && mkdir -p bin && blood check && blood lint && blood build -o bin/reply)
+  python -B -m bench.blood.profile.copy.smoke --store comparison/boundary/blood/store --reply bench/blood/profile/copy/blood/bin/reply
+  python -B -m bench.blood.profile.copy.snapshot.replacement --store comparison/boundary/blood/store
+  python -B -m bench.blood.profile.copy.snapshot.lifetime --store comparison/boundary/blood/store
   python -u comparison/boundary/run.py --libraries-only --histories --offers --replay-clients
   python -u tla/check-reset.py --replay
   python -u tla/check-trailer-relay.py --replay
@@ -239,6 +292,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control
+  python -B -m tests.server.shutdown.quiet.run
   src/rattle/bazel-bin/handler_checks --server-write-budget
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
@@ -270,6 +324,7 @@ if [[ ${1:-native} == native ]]; then
   python -u tests/server/duplex_progress/model/check.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   dotnet build verification/inspect -c Release
   python -B -m bench.csharp.runtime_async.check
+  python -B verification/runtime_await/check.py
   python -u verification/duplex_response.py
   python -u tests/models/duplex_response.py "${TLC_JAR:-../scratch/tla2tools.jar}"
   python -u evidence/check-body-budget.py
@@ -282,6 +337,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-accept-retry.py
   python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
+  python -u -m tests.server.shutdown.handover.rattle.run src/rattle/bazel-bin/activation
   python -u evidence/check-rollout.py
   dotnet build bench/rollout/csharp -c Release
   python -u -m bench.rollout.receipts.control bench/rollout/csharp/bin/Release/net11.0/Probe.dll
@@ -293,6 +349,9 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-shutdown-action.py
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll pipeline
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll retirement
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll watch
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll watch portable
+  python -u evidence/check-csharp-watch.py
   python evidence/check-pipeline.py
   python evidence/check-pipeline-write.py
   python evidence/check-retirement.py
@@ -376,6 +435,8 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.head_timeline
   python -u -m tests.library.consumers
   python -u -m tests.library.separation
+  python -B -m tests.library.session_control blood standard --pair src/blood/wire examples/blood/hello
+  python -B -m tests.library.session_control rattle standard --pair "$RATTLE_EXE" "$RATTLE_EXAMPLE"
   python -u -m tests.library.isolation
   python -u -m tests.library.isolation_control
   python -u -m tests.library.teardown
@@ -386,6 +447,11 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.response_injection
   python -u -m tests.library.targets
   python -u -m tests.library.early_refusal
+  # The C# server again, compiled ahead of time.
+  python -u -m tests.library.native bash -e -c '
+    python conformance/suite.py conformance/project.json --servers-only ".NET 11"
+    for name in cve_public rfc9112 framing_edges deadlines idle_slots; do python -u -m tests.library.$name csharp; done
+    for mode in watch waiting-client request-body response-edges listener-stop; do dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll $mode; done'
   python -u -m tests.library.upgrade_required
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py
@@ -408,6 +474,9 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-quiet-connections.py
   python -u -m tests.library.slow_heads
   python -u -m tests.library.slow_bodies
+  python -u -m tests.library.slow_replies
+  python -u -m tests.library.large_replies
+  python -u -m tests.library.shared_replies
   python -u evidence/check-slow-requests.py
   python -u -m bench.recovery --trials 1
   python -u -m tests.library.boundaries
@@ -460,6 +529,7 @@ python -u evidence/check-head-eof.py
 python -u evidence/check-error-writer.py
 dotnet run --project bench/dotnet-error-writes/transport -c Release
 python -u evidence/check-request-line.py
+python -u evidence/check-head-paths.py
 python -u -m tests.server.literal_checks
 python -u evidence/check-literal.py
 python -u evidence/check-tunnel-order.py
@@ -469,7 +539,7 @@ python -u -m tests.framing.section_checks
 python -u -m tests.server.field_wire_checks
 python -u -m tests.framing.line_checks
 python -u -m tests.framing.extension_checks
-python -u evidence/check-ext.py "${1:-native}"
+python -u evidence/check-ext.py
 python -u evidence/check-chunk-caller.py
 python -u -m tests.server.version_checks
 python -u -m tests.server.method_checks

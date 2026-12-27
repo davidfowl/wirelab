@@ -19,12 +19,13 @@ from tests.library.outcomes import free_port
 FILE = "src/blood/listener.blood"
 RULE = "workers > limit - (limit + 3) / 4 {"
 CHANGES = {
-    "accept any count": ("workers > limit && limit == 0 {", "11 workers started, expected a refusal"),
-    "leave the host no threads": ("workers > limit {", "11 workers started, expected a refusal"),
+    "accept any count": ("workers > limit && limit == 0 {", "10 workers started, expected a refusal"),
+    "leave the host no threads": ("workers > limit {", "10 workers started, expected a refusal"),
 }
 # The runtime takes a quarter of the process limit and keeps two threads.
 # That leaves 14 and 48. The listener leaves a quarter of those to the host.
-LIMITS = {64: 10, 200: 36}
+# One of the rest keeps the quiet connections.
+LIMITS = {64: 9, 200: 35}
 LONG = 60000
 
 
@@ -53,7 +54,7 @@ def together(port, count):
 
 def graceful(checks, processes, workers, fits):
     port = free_port()
-    child = start([checks, "--outcomes", port, workers, 2000, 0, LONG, LONG, LONG, LONG], processes)
+    child = start([checks, "--outcomes", port, workers, 2000, 0, LONG, LONG, LONG, LONG, 4], processes)
     try:
         ready = child.stdout.readline().strip() == "ready"
         if ready != fits:
@@ -102,8 +103,8 @@ def schedules(root):
         for processes, limit in LIMITS.items():
             graceful(checks / "checks", processes, limit, True)
             graceful(checks / "checks", processes, limit + 1, False)
-        plain(checks / "checks", 52, True)
-        plain(checks / "checks", 48, False)
+        plain(checks / "checks", 56, True)
+        plain(checks / "checks", 52, False)
     except AssertionError as error:
         return str(error)
 

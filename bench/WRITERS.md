@@ -63,6 +63,8 @@ An earlier run overlapped compiler jobs and had large timing swings. We repeated
 
 The [matched follow-up](csharp/writer_cost) found higher CPU in three of eight short pairs. A separate test on one binary found lower CPU with inline socket completions in all 16 pairs. The library still uses the runtime defaults.
 
+**What became of it:** later matched runs did not reproduce the rise consistently, so its cause is not known. Most of the CPU in those runs went to [handing work between .NET threads](csharp/threadpool). On Linux the server has since [stopped doing that](scale/README.md#c-after-its-own-socket-watch) ([#295](https://github.com/davidfowl/wirelab/issues/295)). In [one run of all servers](scale/README.md#all-servers-at-bd5c8d55) a small C# reply took 13.5 µs, and one nginx process took 13.2.
+
 ## Reproduce
 
 Use the [store build instructions](../comparison/boundary#reproduce-the-run) on Linux. For the previous binaries build revision `5f8e1da` in a separate checkout. The Rattle programs used here were built by replaying the native actions from the audited Bazel graph with cached dependencies. The driver checks both executables against their verdicts.

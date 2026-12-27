@@ -3,11 +3,19 @@ namespace wire
 priv const FIXTURE_HANDOFF_MS: u64 = 5000
 priv const FIXTURE_EXCHANGE_MS: u64 = 30000
 
+@derive(Copy, std.Eq)
+priv enum Route { Trace, Options, Connect, Upgrade, Echo, Live, Health, Head, Authority, NoContent, Missing, Reset }
+
 // Loopback-only origin used by the protocol tests. Consumers supply their
 // own handler and never dispatch through this resource table.
 // Only the fixture interprets ranges, dates and entity tags. Keep its
 // accumulators off the public request and client reply paths.
 priv struct Fixture {
+    route: Route = .Missing,
+    resource: u64 = 0,
+    routing: u16 = 0,
+    tunnel_allowed: bool = false,
+    local_trace: bool = false,
     now: std.time.Timestamp,
     ranges: Ranges = Ranges {},
     ims: DateField = DateField {},
@@ -20,27 +28,27 @@ priv struct Fixture {
 impl RequestPolicy for Fixture {
     fn offer(_policy: Self) -> view str { "fixture/1" }
 
-    fn option(_policy: Self, name: [u8], mut req: Incoming) {
-        if same(name, "x-trace") { req.local_trace = true }
+    fn option(mut fixture: Self, name: [u8]) {
+        if same(name, "x-trace") { fixture.local_trace = true }
     }
 
-    fn target(_policy: Self, method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16 {
-        fixture_target(method, raw, path, mut req)
+    fn target(mut policy: Self, method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16 {
+        fixture_target(mut policy, method, raw, path, req)
     }
 
-    fn header(mut policy: Self, name: [u8], value: [u8], mut req: Incoming) {
-        fixture_header(mut policy, name, value, req)
+    fn header(mut policy: Self, name: [u8], value: [u8]) {
+        fixture_header(mut policy, name, value)
     }
 }
 
-priv fn fixture_target(method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16 {
+priv fn fixture_target(mut fixture: Fixture, method: [u8], raw: [u8], path: [u8], req: Incoming) -> u16 {
     if req.connect {
-        req.tunnel_allowed = std.bytes.eq(raw, b"localhost:18095")
-        req.route = .Connect
+        fixture.tunnel_allowed = std.bytes.eq(raw, b"localhost:18095")
+        fixture.route = .Connect
         return 0
     }
     if std.bytes.eq(raw, b"*") {
-        req.route = .Options
+        fixture.route = .Options
         return 0
     }
     let route: Route = if std.bytes.eq(path, b"/health") { .Health }
@@ -53,7 +61,7 @@ priv fn fixture_target(method: [u8], raw: [u8], path: [u8], mut req: Incoming) -
         else if std.bytes.eq(path, b"/stream") { .Live }
         else if std.bytes.eq(path, b"/handoff") { .Upgrade }
         else { .Missing }
-    req.resource = match route {
+    fixture.resource = match route {
         .Health => 1, .Authority => 1, .NoContent => 1, .Reset => 1,
         .Trace => 2, .Echo => 2, .Live => 2, .Upgrade => 3, _ => 0,
     }
@@ -62,96 +70,139 @@ priv fn fixture_target(method: [u8], raw: [u8], path: [u8], mut req: Incoming) -
         else if std.bytes.eq(method, b"POST") { 2 }
         else if std.bytes.eq(method, b"OPTIONS") { 3 }
         else { 4 }
-    req.routing = method_step(req.resource, verb)
-    if req.routing == 0 {
-        req.route = if req.head_only && route == .Health { .Head } else { route }
+    fixture.routing = method_step(fixture.resource, verb)
+    if fixture.routing == 0 {
+        fixture.route = if req.head_only && route == .Health { .Head } else { route }
     }
     // Refused once the whole head is valid, below.
-    if misdirected(raw) { req.routing = 421 }
+    if misdirected(raw) { fixture.routing = 421 }
     0
 }
 
-priv fn fixture_header(mut fixture: Fixture, name: [u8], value: [u8], req: Incoming) {
+priv fn fixture_header(mut fixture: Fixture, name: [u8], value: [u8]) {
     let now = fixture.now
-    if req.route == .Health && same(name, "range") {
+    if fixture.route == .Health && same(name, "range") {
         let plan: u64 = if fixture.ranges.seen { 0 } else { range_plan(value, 3, mut fixture.ranges) }
         fixture.ranges.plan = plan
         fixture.ranges.seen = true
-    } else if req.route == .Health && same(name, "if-range") {
+    } else if fixture.route == .Health && same(name, "if-range") {
         fixture.ranges.enabled = !fixture.ranges.guarded && (std.bytes.eq(value, b"\"ok,v1\"") || read_date(value, now) == 20000229123456)
         fixture.ranges.guarded = true
-    } else if req.resource == 1 && same(name, "if-modified-since") {
+    } else if fixture.resource == 1 && same(name, "if-modified-since") {
         date_line(value, mut fixture.ims, now)
-    } else if req.resource == 1 && same(name, "if-unmodified-since") {
+    } else if fixture.resource == 1 && same(name, "if-unmodified-since") {
         date_line(value, mut fixture.ius, now)
-    } else if req.resource != 0 && same(name, "if-match") {
+    } else if fixture.resource != 0 && same(name, "if-match") {
         if !tag_line(value, true, mut fixture.required) { fixture.bad_tags = true }
-    } else if req.resource != 0 && same(name, "if-none-match") {
+    } else if fixture.resource != 0 && same(name, "if-none-match") {
         if !tag_line(value, false, mut fixture.excluded) { fixture.bad_tags = true }
     }
 }
 
-priv fn session(peer: std.os.Fd, options: ServerOptions) needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
-    let rx = std.bytes.Bytes.new()
-    let tx = std.bytes.Bytes.new()
-    for index in 0..options.max_requests {
-        let req = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), close: index+1 == options.max_requests }
-        let staged = std.bytes.Bytes.new()
-        let head_deadline = deadline(options.header_timeout_ms)
-        let fixture = Fixture { now: std.sys.Clock.wall() }
-        let status = read_fields(mut fixture, peer, mut rx, mut req, false, head_deadline, .None)?
-        if status == 1 { return }
-        // Validate Host before applying the destination allowlist (spec/TARGETS.md).
-        if status == 0 && req.connect && !req.tunnel_allowed { status = 403 }
-        if status == 0 && req.routing == 421 { status = 421 }
-        let until = deadline(options.body_timeout_ms)
-        if status == 0 && (req.route == .Connect || req.route == .Upgrade) {
-            let tunnel = req.route == .Connect
-            let accepted = if tunnel { std.bytes.eq(req.host.view_of(), b"localhost:18095") }
-                else { req.nominated && (req.protocols == 1 || req.protocols == 3) }
-            if !accepted || req.close || req.expect || req.length != 0 || req.chunked {
-                status = 400
-            } else {
-                switch_server(peer, mut rx, tunnel)?
-                return
-            }
+// The ordinary routes use the same Handler, body collector and writer as
+// a hosted application. Only the route policy knows which requests get here.
+@derive(Copy)
+priv struct FixtureApp {}
+
+impl Handler for FixtureApp {
+    fn handle(_app: Self, req: Request, mut res: Response) {
+        if std.bytes.eq(req.method.view_of(), b"POST") {
+            res.echo_body = true
+        } else {
+            health_fields(mut res, 200, false)
+            res.text = "ok\n"
         }
-        if status == 0 { status = evaluate_tags(mut req, fixture) }
-        if status == 0 && (req.routing == 304 || req.routing >= 400) && req.expect && (req.chunked || req.length > 0) {
-            req.close = true
-            reply(mut tx, req, fixture.ranges, staged, 0)
-            transmit(peer, tx, until)?
-            return
-        }
-        let live = status == 0 && req.route == .Live
-        if status == 0 {
-            if req.expect && (req.chunked || req.length > 0) {
-                tx.clear()
-                tx.push_str("HTTP/1.1 100 Continue\r\n\r\n")
-                transmit(peer, tx, until)?
-            }
-            if live {
-                reply_start(mut tx, 200, req.close)
-                tx.push_str("Transfer-Encoding: chunked\r\n\r\n")
-                transmit(peer, tx, until)?
-            }
-            status = body_in(peer, mut rx, mut req, mut staged, until)?
-        }
-        if live {
-            if status != 0 { return }
-            tx.clear()
-            tx.push_str("0\r\n\r\n")
-        } else { reply(mut tx, req, fixture.ranges, staged, status) }
-        transmit(peer, tx, until)?
-        if status != 0 || req.close { return }
     }
 }
 
-priv fn serve_fixture() needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+priv layer FixtureHead: SessionHead needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    fn read(peer: std.os.Fd, mut _policy: Buffered, mut rx: std.bytes.Bytes, mut req: Incoming,
+        mut tx: std.bytes.Bytes, until: u64, timeout_ms: u64) -> HeadResult fails { std.sys.IoError } {
+        fixture_request(peer, mut rx, mut req, mut tx, until, timeout_ms)?
+    }
+}
+
+priv fn fixture_request(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming,
+    mut tx: std.bytes.Bytes, head_deadline: u64, timeout_ms: u64) -> HeadResult
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let fixture = Fixture { now: std.sys.Clock.wall() }
+    let status = read_fields(mut fixture, peer, mut rx, mut req, false, head_deadline, .None)?
+    if status == 1 { return .End }
+    // Validate Host before applying the destination allowlist (spec/TARGETS.md).
+    if status == 0 && req.connect && !fixture.tunnel_allowed { status = 403 }
+    if status == 0 && fixture.routing == 421 { status = 421 }
+    let until = deadline(timeout_ms)
+    if status == 0 && (fixture.route == .Connect || fixture.route == .Upgrade) {
+        let tunnel = fixture.route == .Connect
+        let accepted = if tunnel { std.bytes.eq(req.host.view_of(), b"localhost:18095") }
+            else { req.nominated && (req.protocols == 1 || req.protocols == 3) }
+        if !accepted || req.close || req.expect || req.length != 0 || req.chunked {
+            status = 400
+        } else {
+            switch_server(peer, mut rx, tunnel)?
+            return .End
+        }
+    }
+    if status == 0 { status = evaluate_tags(mut fixture) }
+    if status != 0 || (fixture.routing == 0 &&
+        (fixture.route == .Echo || fixture.route == .Health || fixture.route == .Head)) {
+        return .Dispatch { status, fixed: .Some(until) }
+    }
+
+    // Special fixture responses can finish before the upload or write while
+    // reading it. Keep the raw trailer lines for the X-Trace demonstration.
+    req.capture = .None
+    let staged = std.bytes.Bytes.new()
+    if req.expect && (req.chunked || req.length > 0) {
+        if fixture.routing == 304 || fixture.routing >= 400 {
+            req.close = true
+            reply(mut tx, req, fixture, staged, 0)
+            transmit(peer, tx, until)?
+            return .End
+        }
+        send_continue(peer, mut tx, until)?
+    }
+    if fixture.route == .Live {
+        reply_start(mut tx, 200, req.close)
+        tx.push_str("Transfer-Encoding: chunked\r\n\r\n")
+        transmit(peer, tx, until)?
+        let output = Output { remaining: .None, chunked: true, until }
+        status = read_body_until(peer, mut rx, mut req, until) { bytes =>
+            write_segment(peer, mut output, bytes)?
+        }?
+        if status != 0 { return .End }
+        tx.clear()
+        tx.push_str("0\r\n\r\n")
+    } else {
+        status = read_body_until(peer, mut rx, mut req, until) { bytes =>
+            if fixture.route == .Trace { staged.push_bytes(bytes) }
+            true
+        }?
+        reply(mut tx, req, fixture, staged, status)
+    }
+    transmit(peer, tx, until)?
+    if status != 0 { return .End }
+    .Replied
+}
+
+priv fn session(peer: std.os.Fd, options: ServerOptions, budget: std.sync.Semaphore)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let visit = Visit { used: 0, began: std.sys.Clock.now(), since: 0, until: 0 }
+    defer { let Visit { .. } = move visit }
+    let exchange = Exchange {}
+    provide { FixtureHead } {
+        serve_exchanges(peer, options, FixtureApp {}, budget, .None, .None, 0, mut visit,
+            { _rx, _cursor, _data, _action, _outgoing, _output, _commit => .Ok(.Failed) },
+            { => true }, mut exchange)?
+    }
+}
+
+priv fn serve_fixture() needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     let options = ServerOptions { port: 18095, workers: 4 }
+    let budget = RequestBodyBudget.new(options.max_buffered_body_bytes)
     let listener = bind_listener(options, options.max_buffered_body_bytes)?
     defer { std.sys.Net.close(move listener) ?? () }
     let _ = std.tasks.run_workers(options.workers.to_u64()) { _ =>
-        accept_loop(listener, options) { peer => session(peer, options) ?? () }
+        accept_loop(listener, options) { peer => session(peer, options, budget.free) ?? () }
     }
 }

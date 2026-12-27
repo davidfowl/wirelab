@@ -1,0 +1,47 @@
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -5,14 +5,15 @@
+
+-fn download(size: usize) -> Response {
+-    // RFC 9112 §6.3. Supply the exact length even for the empty download.
+-    // A single block serves every write, including the stalled-reader case.
++use std::sync::Arc;
++const BLOCK: usize = 16_384;
++const PERIOD: usize = 251;
++
++fn download(size: usize, table: &Arc<Vec<u8>>) -> Response {
++    // RFC 9112 §6.3. Preserve every original block boundary.
++    let bytes = table.clone();
+     Response::stream(200, Some(size), move |body| {
+-        let mut block = [0u8; 16_384];
+         let mut at = 0;
+         while at < size {
+-            let take = block.len().min(size - at);
+-            for (i, byte) in block[..take].iter_mut().enumerate() {
+-                *byte = ((at + i) % 251) as u8;
+-            }
+-            body.write(&block[..take])?;
++            let take = BLOCK.min(size - at);
++            let offset = at % PERIOD;
++            body.write(&bytes[offset..offset + take])?;
+             at += take;
+@@ -23,3 +24,3 @@
+
+-fn handle(request: Request, budget: &RequestBodyBudget) -> Response {
++fn respond(request: Request, budget: &RequestBodyBudget, table: &Arc<Vec<u8>>) -> Response {
+     let path = request.path();
+@@ -36,3 +37,3 @@
+     if let Some(size) = path.strip_prefix("/bytes/").and_then(|s| s.parse::<usize>().ok()) {
+-        return download(size);
++        return download(size, table);
+     }
+@@ -49,2 +50,9 @@
+
++    // The last legal starting offset is PERIOD - 1.
++    let mut bytes = Vec::with_capacity(BLOCK + PERIOD - 1);
++    for i in 0..BLOCK + PERIOD - 1 {
++        bytes.push((i % PERIOD) as u8);
++    }
++    let table = Arc::new(bytes);
++    let handle = |request: Request, budget: &RequestBodyBudget| respond(request, budget, &table);
+     let budget = RequestBodyBudget::new(capacity);

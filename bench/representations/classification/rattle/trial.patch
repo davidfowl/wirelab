@@ -152,8 +152,7 @@ index 90dc8cf..a94bd3b 100644
                  // RFC 9110 §8.6 lets a recipient accept equal lengths in a
                  // list or on two lines. We refuse any repeat, in a request
                  // (#104) and in a response (#186). One value has one reader.
-@@ -496,11 +527,11 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
-                 canonical = Some(digits.to_vec());
+@@ -497,10 +528,10 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
              }
              // RFC 9110 §§7.8, 10.1.1. Ignore TE, Expect and Upgrade from HTTP/1.0.
 -            "te" if response_to.is_none() && !legacy => preferences.preference(value)?,

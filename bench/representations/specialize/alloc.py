@@ -13,13 +13,19 @@ from .build import prepare
 from .run import workload
 
 
+def instrument_csharp(server):
+    # Both the original call and the borrowed branch can dispatch synchronously.
+    source = server.read_text()
+    markers = ("                var response = borrow\n", "                if (!await app.RespondAsync(")
+    if sum(source.count(marker) for marker in markers) != 1:
+        raise ValueError(f"Expected one dispatch in {server}")
+    marker = next(marker for marker in markers if marker in source)
+    server.write_text(source.replace(marker, "                Meter.Visit();\n" + marker) + alloc.CS)
+
+
 def instrument(work, specialized):
     prepare(work, specialized)
-    cs = work / "src/csharp/Server.cs"
-    marker = "                if (!await app.RespondAsync("
-    edit(cs, marker, "                Meter.Visit();\n" + marker)
-    with cs.open("a") as file:
-        file.write(alloc.CS)
+    instrument_csharp(work / "src/csharp/Server.cs")
     rust = work / "src/rattle/src/endpoints.rs"
     marker = "        let Self::Route(_, endpoint) = self else { return None; };"
     edit(rust, marker, "        meter::visit();\n" + marker)

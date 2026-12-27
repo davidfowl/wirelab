@@ -1,0 +1,150 @@
+namespace client_pool_bench
+
+// Many callers on our Blood pool. See ../README.md for the protocol with run.py.
+@derive(Copy)
+priv struct Local { port: u16 }
+
+impl wire.ClientOrigin for Local {
+    fn connect(origin: Local, dial: (std.sys.SocketAddr, Option<std.os.Timespec>) -> bool) {
+        let _ = dial(std.sys.SocketAddr.localhost(origin.port), .Some(std.os.Timespec { sec: 2, nsec: 0 }))
+    }
+}
+
+priv fn call(pool: view wire.ClientPool<Local>, next: std.sync.Atomic<u64>, count: u64) -> Vec<u64>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let took: Vec<u64> = []
+    while next.fetch_add(1, .Relaxed) < count {
+        let start = std.sys.Clock.now()
+        let result = pool.send(wire.ClientRequest { method: "GET", target: "/small" })
+        let good = match move result {
+            .Reply { response } => response.status == 200 && response.body.len() == 13,
+            _ => false,
+        }
+        assert good
+        took.push(std.sys.Clock.now() - start)
+    }
+    took
+}
+
+priv fn run(pool: view wire.ClientPool<Local>, callers: u64, count: u64) -> Vec<u64>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let next = std.sync.Atomic.new<u64>(0)
+    let all: Vec<u64> = []
+    scope {
+        let tasks = Vec.new_linear<std.tasks.Task<Vec<u64>, std.tasks.NoError>>()
+        for _ in 0..callers { tasks.push_linear(fork { call(pool, next, count) }) }
+        tasks.drain_with { move task => for each in std.tasks.Task.join_ok(move task) { all.push(each) } }
+    }
+    all
+}
+
+// The same load on the pool that holds no thread for a request. A result starts
+// the caller's next request.
+priv struct Load {
+    next: u64,
+    count: u64,
+    busy: u64,
+    began: Vec<u64>,
+    took: Vec<u64>,
+}
+
+priv struct Phase { load: std.sync.Mutex<Load>, over: std.sync.Channel<bool> }
+
+priv fn ask(pool: view wire.AsyncClientPool, caller: u64) needs { std.sys.Clock } {
+    assert pool.start(caller, wire.ClientRequest { method: "GET", target: "/small" }) == .Started
+}
+
+priv fn answered(pool: view wire.AsyncClientPool, phase: view Phase, caller: u64, move result: wire.ClientPoolResult) needs { std.sys.Clock } {
+    let good = match move result {
+        .Reply { response } => response.status == 200 && response.body.len() == 13,
+        _ => false,
+    }
+    assert good
+    let now = std.sys.Clock.now()
+    let (more, over) = phase.load.with { mut load =>
+        load.took.push(now - load.began[caller])
+        if load.next < load.count {
+            load.next += 1
+            load.began[caller] = now
+            (true, false)
+        } else {
+            load.busy -= 1
+            (false, load.busy == 0)
+        }
+    }
+    if more { ask(pool, caller) }
+    if over { let _ = phase.over.try_send(true) }
+}
+
+priv fn serve(pool: view wire.AsyncClientPool, phase: view Phase) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let result = try pool.run(|caller: u64, move result: wire.ClientPoolResult| { answered(pool, phase, caller, move result) })
+    assert result is .Ok(_)
+}
+
+priv fn run_async(pool: view wire.AsyncClientPool, phase: view Phase, callers: u64, count: u64) -> Vec<u64> needs { std.sys.Clock } {
+    // Never more callers than requests, so each has a first one.
+    let now = std.sys.Clock.now()
+    phase.load.with { mut load =>
+        load.count = count
+        load.next = callers
+        load.busy = callers
+        load.began = Vec.filled<u64>(callers, now)
+        load.took = []
+    }
+    for caller in 0..callers { ask(pool, caller) }
+    let _ = phase.over.recv() catch { std.sync.ChannelClosed {} => false }
+    phase.load.with { mut load => std.mem.replace<Vec<u64>>(mut load.took, []) }
+}
+
+priv fn async_main(port: u16, connections: u64, callers: u64, warm: u64, count: u64)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let options = wire.ClientPoolOptions { max_connections: connections }
+    let pool = wire.AsyncClientPool.new(std.sys.SocketAddr.localhost(port), "127.0.0.1:$port", 2000, options)?
+    defer { pool.release() }
+    let load = Load { next: 0, count: 0, busy: 0, began: [], took: [] }
+    let phase = Phase { load: std.sync.Mutex.new(move load), over: std.sync.Channel.new<bool>(0) }
+    defer {
+        let Phase { load: last, over } = move phase
+        let _ = std.sync.Mutex.into_inner(move last)
+        over.release()
+    }
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    scope {
+        let serving = fork { serve(pool, phase) }
+        let _ = run_async(pool, phase, callers, warm)
+        std.sys.Stdio.write_out("ready\n") ?? ()
+        let _go: Option<Option<str>> = try input.next_line()
+        let took = run_async(pool, phase, callers, count)
+        std.sys.Stdio.write_out("done\n") ?? ()
+        let _end: Option<Option<str>> = try input.next_line()
+        for each in took { std.sys.Stdio.write_out("$each\n") ?? () }
+        pool.close()
+        std.tasks.Task.join_ok(move serving)
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        // PORT CONNECTIONS CALLERS WARM COUNT [async]
+        if args.len() != 5 && args.len() != 6 { return 2 }
+        let .Some(port) = wire.port_number(args[0]) else { return 2 }
+        let callers = std.num.parse_u64(args[2]) ?? 0
+        if args.len() == 6 {
+            async_main(port, std.num.parse_u64(args[1]) ?? 0, callers, std.num.parse_u64(args[3]) ?? 0, std.num.parse_u64(args[4]) ?? 0)?
+            return 0
+        }
+        let options = wire.ClientPoolOptions { max_connections: std.num.parse_u64(args[1]) ?? 0 }
+        let pool = wire.ClientPool.new(Local { port }, "127.0.0.1:$port", options)?
+        defer { pool.release() }
+        let input = std.io.StdinLineReader.new(std.io.Options.default())
+        let _ = run(pool, callers, std.num.parse_u64(args[3]) ?? 0)
+        std.sys.Stdio.write_out("ready\n")?
+        let _go: Option<Option<str>> = try input.next_line()
+        let took = run(pool, callers, std.num.parse_u64(args[4]) ?? 0)
+        std.sys.Stdio.write_out("done\n")?
+        let _end: Option<Option<str>> = try input.next_line()
+        for each in took { std.sys.Stdio.write_out("$each\n")? }
+        0
+    }
+}

@@ -3,7 +3,7 @@ bb_15:
   %r_24 = trunc i8 %r_24.b8 to i1
   br i1 %r_24, label %bb_16, label %bb_17
 bb_16:
-  %gep_f_5 = getelementptr inbounds i8, ptr %arg_2, i64 360
+  %gep_f_5 = getelementptr inbounds i8, ptr %arg_2, i64 352
   %r_26 = load i64, ptr %gep_f_5, align 8
   %ovp_6 = call { i64, i1 } @llvm.uadd.with.overflow.i64(i64 %r_26, i64 1)
   %ovb_6 = extractvalue { i64, i1 } %ovp_6, 1
@@ -13,9 +13,9 @@ ov_trap_6:
   unreachable
 ov_ok_6:
   %r_27 = extractvalue { i64, i1 } %ovp_6, 0
-  %gep_f_7 = getelementptr inbounds i8, ptr %arg_2, i64 360
+  %gep_f_7 = getelementptr inbounds i8, ptr %arg_2, i64 352
   store i64 %r_27, ptr %gep_f_7, align 8
-  %gep_f_8 = getelementptr inbounds i8, ptr %arg_2, i64 360
+  %gep_f_8 = getelementptr inbounds i8, ptr %arg_2, i64 352
   %r_30 = load i64, ptr %gep_f_8, align 8
   %r_31 = icmp ugt i64 %r_30, LIMIT
   br i1 %r_31, label %bb_19, label %bb_20

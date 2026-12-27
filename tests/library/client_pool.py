@@ -27,6 +27,11 @@ class Connection:
         self.peer, self.seen, self.data = peer, seen, b""
         peer.settimeout(TIMEOUT)
 
+    def more(self, size=4096):
+        part = self.peer.recv(size)
+        assert part, "closed too soon"
+        return part
+
     def request(self):
         """Read one request and return its path."""
         while (end := self.data.find(b"\r\n\r\n")) < 0:
@@ -162,7 +167,7 @@ def newest(command):
 
 
 def maximum(command):
-    with Bench(command, most=2) as bench:
+    with Bench(command, most=2, wait=60000) as bench:  # The wait is longer than TIMEOUT, so only a wakeup passes.
         bench.tell(*(f"send /{number}" for number in range(6)))
         both = [bench.accept(), bench.accept()]
         waiting = [connection.request() for connection in both]
@@ -256,6 +261,74 @@ def retired(command):
             bench.accept().expect("/2")
             bench.says(said, "/2 200")
             old.ended()
+
+
+def closing(command, reasons=("retired", "expired", "stale")):
+    """A discarded connection counts until its close ends. The adapter holds every close until it reads "release"."""
+    last = OK.replace(b"\r\n\r\n", b"\r\nConnection: close\r\n\r\n")
+    for why in reasons:
+        with Bench(command, idle=200 if why == "expired" else 60000, extra=["held"]) as bench:
+            first = "/a#b" if why == "refused" else "/1"
+            bench.tell("send " + first)
+            old = bench.accept()
+            if why != "refused":
+                old.expect(first, last if why == "retired" else OK)
+            now = why in ("retired", "refused")  # The first request itself waits for the close.
+            if now:
+                bench.says("closing")
+            else:
+                bench.says("/1 200")
+                if why == "stale":
+                    old.peer.shutdown(socket.SHUT_WR)
+                time.sleep(0.6 if why == "expired" else 0.05)
+            bench.tell("send /2", "send /3")
+            if not now:
+                bench.says("closing")
+            bench.nobody()
+            old.silent()
+            bench.tell("release")
+            new = bench.accept()
+            paths = [new.request()]
+            new.answer()
+            paths.append(new.request())
+            new.answer()
+            assert sorted(paths) == ["/2", "/3"], paths
+            bench.says("/2 200", "/3 200", *[first + (" 200" if why == "retired" else " failed")] * now)
+            old.ended()
+
+
+def unanswered(command):
+    """The pool, not its client, closes a connection that never answered."""
+    closing(command, ["refused"])
+
+
+def spare(command):
+    """One of two idle connections expires. The request that takes the other may be the one that has to close it."""
+    with Bench(command, most=2, idle=1000, extra=["held"]) as bench:
+        bench.tell("send /1", "send /2")
+        old, used = bench.accept(), bench.accept()
+        for connection in (old, used):
+            path = connection.request()
+            connection.answer()
+            bench.says(path + " 200")
+        time.sleep(0.6)
+        bench.tell("send /3")
+        used.expect("/3")
+        bench.says("/3 200")
+        time.sleep(0.6)
+        bench.tell("send /4", "send /5")
+        bench.says("closing")
+        bench.nobody()
+        old.silent()
+        bench.tell("release")
+        for _ in range(2):  # On either connection. The three pools differ in who goes first.
+            ready = select.select([bench.listener, used.peer], [], [], TIMEOUT)[0]
+            assert ready, "a request was forgotten"
+            connection = used if used.peer in ready else bench.accept()
+            path = connection.request()
+            connection.answer()
+            bench.says(path + " 200")
+        old.ended()
 
 
 def unreachable(command):
@@ -360,6 +433,133 @@ def cancelled(command):
         bench.one("/4")
 
 
+def refused_early(command):
+    """The client refuses a bad target at once. It takes no connection and leaves the pool as it was."""
+    with Bench(command) as bench:
+        bench.tell("send /a#b")
+        bench.says("/a#b failed")
+        bench.nobody()
+        used = bench.one("/1")
+        bench.tell("send /a#b")
+        bench.says("/a#b failed")
+        bench.tell("send /2")
+        used.expect("/2")
+        bench.says("/2 200")
+
+
+def dropped(command):
+    """The caller drops a request that waits for a connection, then one that waits for its reply."""
+    with Bench(command) as bench:
+        bench.tell("send /1")
+        only = bench.accept()
+        assert only.request() == "/1"
+        bench.tell("drop /2", "now")
+        bench.says("/2 cancelled")
+        only.answer()
+        bench.says("/1 200")
+        only.silent()
+        bench.tell("drop /3")
+        assert only.request() == "/3"
+        bench.tell("now")
+        bench.says("/3 cancelled")
+        only.peer.settimeout(1)  # Well before the exchange's own limit of two seconds would close it.
+        only.ended()
+        bench.one("/4")
+
+
+def pieces(command):
+    """A reply that arrives a byte at a time, after a hint and in chunks."""
+    reply = (b"HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n"
+             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\no\r\n1\r\nk\r\n0\r\nX: y\r\n\r\n")
+    with Bench(command) as bench:
+        bench.tell("send /1")
+        only = bench.accept()
+        only.peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        assert only.request() == "/1"
+        for byte in reply:
+            only.answer(bytes([byte]))
+            time.sleep(0.001)
+        bench.says("/1 200")
+        bench.tell("send /2")
+        only.expect("/2")
+        bench.says("/2 200")
+
+
+def large(command):
+    """Sixteen megabytes each way, to a peer that reads and writes slowly, then a refusal in the middle of an upload."""
+    size = 16 << 20
+    with Bench(command) as bench:
+        # More than the kernel holds, so an upload cannot end before the peer reads.
+        bench.listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 16)
+        bench.tell("echo /1")
+        only = bench.accept()
+        while (end := only.data.find(b"\r\n\r\n")) < 0:
+            only.data += only.more()
+        head, body = only.data[:end], bytearray(only.data[end + 4:])
+        assert f"content-length: {size}".encode() in head.lower(), head
+        time.sleep(0.1)  # Both socket buffers fill up.
+        while len(body) < size:
+            body += only.more(65536)
+        assert body == (bytes(range(251)) * (size // 251 + 1))[:size], "the content changed"
+        only.answer(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % size)
+        for start in range(0, size, 4 << 20):
+            only.answer(body[start:start + (4 << 20)])
+            time.sleep(0.02)
+        bench.says("/1 200")
+        only.data = b""
+        bench.tell("send /2")
+        only.expect("/2")
+        bench.says("/2 200")
+        bench.tell("echo /3")
+        while b"\r\n\r\n" not in only.data:
+            only.data += only.more()
+        only.answer(b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n")
+        bench.says("/3 413")  # The reply counts, although the upload never ended.
+        while only.peer.recv(65536):  # What was on its way, and then the end.
+            pass
+        bench.one("/4")
+
+
+def extra(command):
+    """Bytes after a reply belong to no request, so its connection is not used again."""
+    with Bench(command) as bench:
+        bench.tell("send /1")
+        old = bench.accept()
+        old.expect("/1", OK + OK)
+        bench.says("/1 200")
+        old.ended()
+        bench.one("/2")
+
+
+def prompt(command):
+    """The pool notices the end of an idle connection by itself, not at the next request."""
+    with Bench(command) as bench:
+        old = bench.one("/1")
+        old.peer.shutdown(socket.SHUT_WR)
+        old.ended()
+
+
+def threads(command, count=1000):
+    """Neither kind of waiting holds a thread: not for a reply, and not for a connection."""
+    limit = 32  # C# has a thread pool of its own. A thread for each request would be a thousand.
+    for most in (count, 1):
+        with Bench(command, most=most, wait=60000) as bench:
+            bench.listener.listen(count)
+            bench.tell(*(f"send /{number}" for number in range(count)))
+            held = [bench.accept() for _ in range(most)]
+            paths = [connection.request() for connection in held]
+            status = open(f"/proc/{bench.proc.pid}/status").read()
+            running = int(re.search(r"Threads:\s+(\d+)", status)[1])
+            assert running <= limit, f"{running} threads for {count} requests on {most} connections"
+            for connection, path in zip(held, paths):
+                connection.answer()
+            for _ in range(count - most):
+                held[0].request()
+                held[0].answer()
+            said = Counter(bench.lines.get(timeout=TIMEOUT).split()[1] for _ in range(count))
+            assert said == {"200": count}, said
+
+
 def close(command):
     with Bench(command, most=2) as bench:
         bench.tell("send /1")
@@ -440,14 +640,29 @@ CASES = [("a connection is used again", reuse), ("the last used connection goes 
          ("the maximum holds and nobody is forgotten", maximum), ("a full pool gives up in time", full),
          ("a connection idle too long is not used", idle), ("a connection that ended while idle", stale),
          ("a peer that speaks while idle", chatter), ("no request is sent twice", once),
-         ("a retired connection makes room", retired), ("an origin that cannot be reached", unreachable),
+         ("a retired connection makes room", retired), ("a closing connection keeps its place", closing), ("a closing spare keeps its place", spare),
+         ("an origin that cannot be reached", unreachable),
          ("the first to wait goes first", fair), ("a peer that never answers", mute),
          ("a request the client refuses", refused), ("stale connections keep their places", both),
          ("close", close), ("close while a request waits", waiter), ("a storm of requests", storm)]
 
 # What only some of the three do. See the table in the specification.
 CANCEL = ("a cancelled request gives its place back", cancelled)
-OWN = {"csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL], "blood": [CANCEL]}
+UNANSWERED = ("an unanswered connection keeps its place while it closes", unanswered)
+THREADS = ("a thousand waiting requests without a thread each", threads)
+# This pool opens its own sockets and closes them on one thread, so no test can hold a close open.
+HELD = (closing, spare)
+OWN = {"async": [THREADS, ("a request the client refuses at once", refused_early), ("a dropped request gives its place back", dropped),
+                 ("a timer closes an idle connection", timer), ("a reply in small pieces", pieces),
+                 ("large content both ways", large), ("bytes after a reply", extra), ("the end of an idle connection", prompt)],
+       "csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL, UNANSWERED, THREADS],
+       "blood": [CANCEL], "rattle": [UNANSWERED], "rust": [UNANSWERED]}
+
+
+def own_cases(name):
+    if not name.endswith("-async"):
+        return CASES + OWN.get(name, [])
+    return [case for case in CASES if case[1] not in (*HELD, refused)] + OWN["async"]
 
 
 def failures(command, cases):
@@ -465,10 +680,14 @@ def main():
     if not __debug__:
         raise SystemExit("Run without -O")
     # "rust" is a rustc build of the Rattle checks. It carries no native verdict.
-    commands = dict(STREAMING, rust=[os.environ.get("RUST_CHECKS", "")])
+    rust = os.environ.get("RUST_CHECKS", "")
+    commands = dict(STREAMING, rust=[rust])
+    # The pools that hold no thread for a request.
+    commands |= {"rattle-async": [*STREAMING["rattle"], "--async"], "rust-async": [rust, "--async"],
+                 "blood-async": [*STREAMING["blood"], "--async"]}
     failed = False
-    for name in sys.argv[1:] or STREAMING:
-        cases = CASES + OWN.get(name, [])
+    for name in sys.argv[1:] or [*STREAMING, "rattle-async", "blood-async"]:
+        cases = own_cases(name)
         found = failures(commands[name], cases)
         failed |= bool(found)
         print(name, *found, sep="\n  ") if found else print(name, len(cases), "pool cases passed", flush=True)

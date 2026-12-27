@@ -410,7 +410,9 @@ Run `python tla/offers.py` with the pinned jar. The [checker](offers.py) reads e
 
 [Isolation](Isolation.tla) keeps release of idle clients optional. Run `python tla/check-isolation.py` to compare progress after release with progress while another connection stays idle. The [guide](../spec/CONNECTIONS.md) explains the fairness assumptions and native tests.
 
-[IdleSlots](IdleSlots.tla) checks that Blood workers deciding separately close one idle connection per waiting client. Run `python tla/check-idle-slots.py`. See [the rule](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot).
+[Watch](Watch.tla) checks how Blood's workers take turns at watching every connection. No request is forgotten between two workers, one free worker is enough to serve them all, and a stop is noticed while every handler blocks. Run `python tla/check-watch.py`. It also rejects dropping a report, forgetting reports too late, watching before the queue is empty, and leaving the watch for the next free worker. See [the rules](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection).
+
+[SocketWatch](SocketWatch.tla) does the same for the C# listener, where one thread waits and serves and a second one takes over. Run `python tla/check-socket-watch.py`. It also rejects dropping a report for a connection that is being served, waiting without looking for a report, leaving a batch with a blocked handler, and never taking the watch from one.
 
 [Room](Room.tla) checks that a quiet Rattle connection moves between the epoll set and one worker without losing a request or getting two owners. Run `python tla/check-room.py`. It also rejects a stale event without a turn number, closing a connection with unread bytes, reporting a connection before it is in its seat, and forgetting to look at the accept queue again. See [the rules](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection).
 
@@ -709,4 +711,4 @@ Each scan selects a full batch atomically. This leaves out changed stamps,
 socket readiness checks, memory ordering inside the scan, later arrivals
 and peers becoming idle again. The result gives no time bound or
 proof of refinement to the runtime. See the [connection policy](../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot)
-for the implementation checks and the separate [Blood worker model](IdleSlots.tla).
+for the implementation checks and the separate [former Blood worker model](https://github.com/davidfowl/wirelab/blob/fc62fa15/tla/IdleSlots.tla).

@@ -50,6 +50,45 @@ python conformance/run.py storage ./my-server
 
 Skip a profile when your server has no such feature, and say why. [Known gaps](https://github.com/davidfowl/wirelab/tree/main/comparison/kit#what-the-kit-asks-that-these-servers-cannot-give) lists what the kit asks that production servers cannot give.
 
+### Can the client wait for 100 Continue?
+
+Run this additional [echo and reuse check](continue_pipeline.py) with an
+adapter that takes a loopback port as its last argument. Select the
+expected application before testing. These 48 schedules are separate
+from the eleven profiles.
+
+```sh
+python conformance/continue_pipeline.py hello -- ./my-server
+python conformance/continue_pipeline.py fixture -- ./my-health-server
+```
+
+Both applications accept a nonempty `POST /echo` and return 200 with
+the exact three bytes `a\x00b`. The next request on the same connection
+is `GET /health` with `Connection: close`. With `hello`, expect 404 and
+`Not found`. With `fixture`, expect 200 and `ok\n`. Both final responses
+use Content-Length. Expect the close indication on the second response
+and then EOF. These are application choices.
+
+| Client action | Fixed | Chunked |
+|---|---:|---:|
+| Send both requests in one write | 1 | 1 |
+| Split the upload at each encoded body boundary, including both ends | 4 | 19 |
+| Send only the head, wait for a complete 100, then split as above | 4 | 19 |
+
+The client queues the GET with the end of the upload. Write boundaries
+do not guarantee particular TCP reads. The adapter always accepts this
+echo and sends exactly one interim response when asked. This narrow
+profile excludes early final refusals, 103 hints and clients that stop
+waiting. See [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1)
+and [RFC 9112 §9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2).
+
+The [two-party model](../tla/ContinuePipeline.md) explains why a correct
+response sequence alone cannot establish when a client sent its body.
+`python conformance/test_runner.py` checks the observer with missing,
+partial and duplicate grants. The `--tlc` run also replays the waiting
+cycle against a scripted reader. A timeout on a real connection cannot
+by itself identify the cause.
+
 ### Run just the public servers
 
 After building the [public adapters](../tests/library), select the server candidates by name. The same command accepts names from a different manifest.
@@ -59,6 +98,23 @@ python conformance/suite.py conformance/project.json --servers-only ".NET 11" Bl
 ```
 
 Every named candidate must provide server, storage, stream, admission, pressure and shutdown profiles, plus request body and server handoff probes. A missing candidate or adapter fails before launch. The JSON report keeps excluded client capabilities marked untested. The [controlled write checks](../spec/TEARDOWN.md#what-if-the-last-write-succeeds-too-late) run separately because they require control of the local transport.
+
+### Run the C17 server
+
+The [C port](../src/c/README.md#progress-on-issue-333) has a server-only
+[manifest](c17.json). From the WireLab checkout, run
+`src/c/suite.sh > c17-results.json`. This links the public archive and
+selects C17 with the same required profiles and probes. To rerun against
+the binaries already built, use
+
+```sh
+python tools/netns.py python conformance/suite.py conformance/c17.json --servers-only C17
+```
+
+The initial C run covered 374 network schedules, 48 upload schedules
+and 3,486 handoffs. The client entries remain untested by design. Report
+them separately from server failures. The portable results do not cover
+the [public regression and socket checks](../src/c/tests/listener_checks.py).
 
 ### Graceful shutdown adapter
 
@@ -111,6 +167,8 @@ Implement the following fixture behavior on top of the public server API. Return
 4. After every slot exits, print `stopped Drained 0` or `stopped TimedOut 0`. The number is the actual successor count. On `restart`, rebind in the same process, print `ready` and serve the new probe. The last `stop` needs only the final drained report. Exit successfully.
 
 For `read` and `trailers` the observer requires `complete 0` or `complete 1` respectively before accepting a response. Both failed paths require `failed`, silent EOF and zero successor calls. In `.expire` the peer makes progress halfway through a one-second grace period. In `.deadline` the peer makes progress about 500 ms into a one-second body budget, then asks for stop with five seconds of grace and sends `wait`. The read must still fail at the original body deadline. Only grace expiry should report `TimedOut`. Time the lower bound from sending the prefix or stop, allowing 50 ms early. For the upper bound allow 35% over budget from observing `reading` or sending stop, respectively. These wall-clock tolerances assume a responsive host. If the observer itself wakes after the deadline and finds an exchange already finished, it cannot tell an early host from a punctual one. That run fails with `inconclusive`. Repeat it on a less contended machine.
+
+In `shutdown.read.expire` and `shutdown.trailers.expire`, the observer must finish checking the `failed` line **before 1,350 ms** from sending stop. On a late check, `draining_ms`, `report_wait_start_ms` and `report_checked_ms` give the times since stop when the observer saw `draining`, began waiting for the line and finished checking it. The interval between the last two includes observer scheduling. The host may already have written the line. The cutoff uses unrounded time and comes before the EOF check. The separate `read_ms` on success starts when the observer sees `reading`.
 
 A newly serialized final head signals closure. An already committed head stays unchanged. An expired stream must end without a zero chunk. For the fixed write, the observer keeps the receive window small, waits for the shutdown report before reading on expiry and requires a nonempty proper prefix. A platform that buffers the entire write cannot establish this precondition. The timing checks allow 50 ms for early timer granularity and one second for scheduling after the deadline. These are test tolerances. For expiry, the observer watches all paused non-writing peers together for early completion. It relies on the adapter to witness a pending fixed write because the peer already has readable data.
 
@@ -829,3 +887,27 @@ For output pressure, replace the grant condition in [PressureAdapter.lean](Press
 4. Save the revision, artifact hashes, profile, command, JSON results, proof assumptions and uncovered paths. A skipped profile is an open obligation. Repeat the same observations against a second independent implementation.
 
 Use `python conformance/check.py --export kit.zip` to create a deterministic source archive including the runner, vectors, observer controls, Lean sources and TLA+ models. It excludes compilers, the TLC jar and server binaries.
+
+## 5. Check the kit away from the checkout
+
+Run from the repository root with Lean on PATH and TLC_JAR set to the
+absolute path of the pinned jar. Use a fresh directory so a file left
+from another export cannot hide a missing dependency.
+
+```sh
+kit=$(mktemp -d)
+python conformance/check.py --export "$kit/kit.zip"
+python -m zipfile -e "$kit/kit.zip" "$kit/source"
+(
+  cd "$kit/source" || exit 1
+  python conformance/test_runner.py &&
+  python conformance/check.py --lean --tlc "$TLC_JAR"
+)
+```
+
+The package test compares the model and configuration bytes in a new
+ZIP with the files used by the TLC driver. It caught the omission of
+both Forward files when we replayed the old export list (#336).
+Running the extracted kit also exercises the observer imports, Lean
+adapters and expected counterexamples. These checks qualify the kit.
+A server still needs its own adapter and live runs.

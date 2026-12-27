@@ -24,7 +24,7 @@ def listener(program, *, output=subprocess.DEVNULL, arguments=()):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    limits = FULL["rattle"] if "rattle" in program else []
+    limits = next((full for name, full in FULL.items() if name in program), [])
     host = ["dotnet"] if program.endswith(".dll") else []
     process = subprocess.Popen([*host, program, str(port), *limits, *arguments], stdout=output)
     try:

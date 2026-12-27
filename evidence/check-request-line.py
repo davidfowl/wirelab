@@ -80,7 +80,7 @@ def check(work):
 
     # The splitter does not know which line it receives. Check the compiled
     # caller independently by reversing the one-empty-line decision.
-    skip = "if (line.IsEmpty) line = await RequestLine(true);"
+    skip = "if (line.IsEmpty)\n"
     if source.count(skip) != 1:
         raise ValueError("Missing empty line check")
     path.write_text(source.replace(skip, skip.replace("line.IsEmpty", "!line.IsEmpty")))

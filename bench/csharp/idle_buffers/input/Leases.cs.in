@@ -3,7 +3,7 @@
 public static class Leases
 {
     static readonly System.Collections.Generic.HashSet<byte[]> owned = new();
-    static int rents, returns, missingClear, cancellations;
+    static int rents, returns, missingClear, cancellations, parks;
 
     internal static byte[] Rent(int size)
     {
@@ -38,11 +38,18 @@ public static class Leases
         }
     }
 
-    public static string Sample(int expected)
+    internal static void Park()
+    {
+        lock (owned) parks++;
+    }
+
+    public static string Idle(int expected) => Sample(expected, countParks: true);
+
+    public static string Sample(int expected, bool countParks = false)
     {
         if (!SpinWait.SpinUntil(() => { lock (owned) return owned.Count == expected; },
                                 TimeSpan.FromSeconds(3)))
             throw new InvalidOperationException($"expected {expected} leases");
-        lock (owned) return $"{owned.Count} {rents} {returns} {missingClear} {cancellations}";
+        lock (owned) return $"{owned.Count} {rents} {returns} {missingClear} {(countParks ? parks : cancellations)}";
     }
 }

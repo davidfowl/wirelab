@@ -19,9 +19,12 @@ pub fn RequestBodyBudget.available(budget: view RequestBodyBudget) -> u64 { budg
 
 pub struct ServerOptions {
     pub port: u16 = 8080,
-    /// Connections served at once. Listening fails with EINVAL if the
-    /// runtime cannot give each one a thread.
+    /// Requests served at once. Listening fails with EINVAL if the runtime
+    /// cannot give each one a thread.
     pub workers: u16 = 8,
+    /// Connections open at once, at least one per worker. A quiet one needs
+    /// no thread.
+    pub connections: u16 = 512,
     /// Public listeners only. Per IPv4 address or IPv6 /64, including idle
     /// peers. Keep zero (off) behind a proxy sharing one transport address.
     pub max_connections_per_address: u16 = 0,
@@ -52,18 +55,18 @@ pub struct ServerOptions {
     pub allow_duplex: bool = false,
 }
 
-pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     let budget = RequestBodyBudget.new(options.max_buffered_body_bytes)
     budget.listen(options, app)?
 }
 
 /// Like wire.listen, but charge request bodies to this budget.
-pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     provide { NoPeerAddress } { budget.listen_with_addresses(.None, options, app)? }
 }
 
 /// Bind or adopt a listener with a host-supplied peer lookup.
-pub fn RequestBodyBudget.listen_with_addresses<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
+pub fn RequestBodyBudget.listen_with_addresses<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
     let listener = prepare_listener(move inherited, options, budget.capacity, 1)?
     serve_forever(move listener, options, app, budget)
 }
@@ -74,11 +77,11 @@ priv fn bind_listener(options: ServerOptions, capacity: u64) -> std.os.Fd needs 
 }
 
 // A paired upload and response can each block on their own carrier.
-// Charge for both before accepting clients, even for inherited listeners.
+// One more task guards the watch. Charge for all before accepting clients, even for inherited listeners.
 // This checks the pool ceiling. Other listeners share that same pool.
 priv fn listener_threads(options: ServerOptions) -> u64 {
     let workers = options.workers.to_u64()
-    if options.allow_duplex { workers * 2 } else { workers }
+    1 + (if options.allow_duplex { workers * 2 } else { workers })
 }
 
 // Every worker holds a runtime thread for as long as it serves. Beyond the
@@ -98,6 +101,7 @@ priv fn validate_server(options: ServerOptions, capacity: u64) fails { std.sys.I
 priv fn validate_limits(options: ServerOptions, capacity: u64) fails { std.sys.IoError } {
     if !valid_switch_options(options) ||
         options.workers == 0 || options.workers.to_u64() > MAX_WORKERS ||
+        options.connections < options.workers || options.connections.to_u64() > MAX_CONNECTIONS ||
         options.max_interim == 0 || options.max_interim > MAX_INTERIM ||
         options.max_requests == 0 || options.max_requests > MAX_REQUESTS ||
         options.max_body_bytes > MAX_BODY_BYTES || capacity < options.max_body_bytes {
@@ -149,14 +153,15 @@ pub fn RequestBodyBudget.protocol(budget: view RequestBodyBudget, move options: 
 
 /// Consume a connected descriptor. Net writes are direct on TCP. For a
 /// buffered provider, flush must commit pending output before returning true.
-pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(server: ServerProtocol, move peer: std.os.Fd, app: H, flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(server: ServerProtocol, move peer: std.os.Fd, app: H, flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     defer { std.sys.Net.close(move peer) ?? () }
     std.sys.Net.set_nonblocking(peer, true)?
     defer { finish_output(peer, server.options.drain_timeout_ms) ?? () }
     let budget = server.shared ?? server.own
     // The host owns this connection's slot, so nothing here can give it up.
-    let idle: Option<std.sys.Poller> = .None
-    serve_application(peer, server.options, app, budget.free, .None, .None, .None, 0, mut idle,
+    let visit = Visit { used: 0, began: std.sys.Clock.now(), since: 0, until: 0 }
+    defer { let Visit { .. } = move visit }
+    serve_application(peer, server.options, app, budget.free, .None, .None, 0, mut visit,
         { rx, cursor, data, action, outgoing, output, commit =>
             // Hosted transports need no task service. Preserve their flush
             // callback and complete the write before waiting for input.

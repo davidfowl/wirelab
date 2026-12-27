@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.Diagnostics.Runtime" HintPath="$(DumpToolDir)/Microsoft.Diagnostics.Runtime.dll" />
+    <Reference Include="Microsoft.Diagnostics.Tracing.TraceEvent" HintPath="$(TraceToolDir)/Microsoft.Diagnostics.Tracing.TraceEvent.dll" />
+    <Reference Include="Microsoft.Diagnostics.FastSerialization" HintPath="$(TraceToolDir)/Microsoft.Diagnostics.FastSerialization.dll" />
+  </ItemGroup>
+</Project>

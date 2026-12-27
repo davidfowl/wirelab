@@ -1,15 +1,64 @@
 //! Borrow an exact prefix or stream through EOF, with bounded read-ahead.
-use crate::message;
+use crate::{message, Fields, Response};
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+// This profile admits extension metadata and three defined trailer fields.
+// The application owns the meaning of any extension it puts here.
+pub(crate) fn trailer_name(name: &str) -> bool {
+    (name.len() > 2 && name.as_bytes()[..2].eq_ignore_ascii_case(b"x-"))
+        || name.eq_ignore_ascii_case("content-digest")
+        || name.eq_ignore_ascii_case("repr-digest")
+        || name.eq_ignore_ascii_case("server-timing")
+}
 
 /// The caller owns the source. A known length leaves any suffix unread.
 /// With no length the client may read one byte past the configured cap.
 pub struct ClientUpload<'a> {
     pub source: &'a mut (dyn Read + Send),
     pub length: Option<usize>,
+    /// Send trailer fields after a chunked upload. Not allowed with a length.
+    pub trailers: Option<ClientTrailers<'a>>,
+}
+
+/// Trailer fields for an upload, such as a digest of it. The client announces
+/// `names` before the content and calls `read` once, after the source has ended.
+/// `read` may leave out a name and may repeat one, but any other field fails the
+/// upload. Each name is an X- field, Content-Digest, Repr-Digest or Server-Timing.
+/// A server may ignore trailers.
+pub struct ClientTrailers<'a> {
+    pub names: &'a [&'a str],
+    pub read: &'a mut (dyn FnMut() -> io::Result<Fields> + Send),
+}
+
+fn announced(names: &[&str], name: &str) -> bool { names.iter().any(|known| known.eq_ignore_ascii_case(name)) }
+
+impl ClientTrailers<'_> {
+    // The value of the Trailer field. A name announced twice says nothing
+    // more, so it is taken for a mistake.
+    pub(super) fn announce(&self) -> Option<String> {
+        if self.names.is_empty() || self.names.len() > message::MAX_FIELDS { return None; }
+        for (i, name) in self.names.iter().enumerate() {
+            if !trailer_name(name) || !name.bytes().all(message::token) || announced(&self.names[..i], name) { return None; }
+        }
+        Some(self.names.join(", "))
+    }
+
+    // Add the whole trailer section to the last chunk. A bad field fails
+    // before any of it is sent, so the server never sees a complete request.
+    fn stage(self, end: &mut Vec<u8>) -> io::Result<()> {
+        let fields = (self.read)()?;
+        let start = end.len();
+        if fields.len() > message::MAX_FIELDS { return Err(io::ErrorKind::InvalidInput.into()); }
+        for (name, value) in &fields {
+            if !announced(self.names, name) { return Err(io::ErrorKind::InvalidInput.into()); }
+            Response::append_field(end, name, value, start).ok_or(io::ErrorKind::InvalidInput)?;
+        }
+        if end.len() - start + 2 > message::SECTION { return Err(io::ErrorKind::InvalidInput.into()); }
+        Ok(())
+    }
 }
 
 impl ClientUpload<'_> {
@@ -39,7 +88,12 @@ impl ClientUpload<'_> {
                 if !chunked || (expect && left == limit) {
                     return Err(io::ErrorKind::UnexpectedEof.into());
                 }
-                return writer.write_all(b"0\r\n\r\n");
+                let Some(trailers) = self.trailers else { return writer.write_all(b"0\r\n\r\n"); };
+                let mut end = b"0\r\n".to_vec();
+                trailers.stage(&mut end)?;
+                if stopped.load(Ordering::Acquire) { return Err(io::ErrorKind::BrokenPipe.into()); }
+                end.extend_from_slice(b"\r\n");
+                return writer.write_all(&end);
             }
             let end = PREFIX + n;
             if chunked {

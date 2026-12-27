@@ -1,0 +1,31 @@
+    // Only the temporary clock build has this method. Each stats request
+    // follows a complete batch, so no handler is updating the counters.
+    fn observed(app: Self, req: wire.Request, _selection: Option<wire.HeaderSelection>, mut res: wire.Response, now: () -> u64) {
+        let target = req.target.view_of()
+        if std.bytes.eq(target, b"/stored-body?T") {
+            res.body.push_u64(app.calls.swap(0, .SeqCst))
+            res.body.push_byte(32)
+            res.body.push_u64(app.outside.swap(0, .SeqCst))
+            res.body.push_byte(32)
+            res.body.push_u64(app.enter.swap(0, .SeqCst))
+            res.body.push_byte(32)
+            res.body.push_u64(app.inner.swap(0, .SeqCst))
+            res.body.push_byte(32)
+            res.body.push_u64(app.finish.swap(0, .SeqCst))
+            return
+        }
+        let outside = std.bytes.eq(target, b"/stored-body?B")
+        let before = now()
+        let (visible, acquired, leaving) = app.ready.with { visible =>
+            let acquired = now()
+            if !outside { fill(app.data.view_of(), visible, mut res) }
+            (visible, acquired, now())
+        }
+        if outside { fill(app.data.view_of(), visible, mut res) }
+        let done = now()
+        let _ = app.enter.fetch_add(acquired - before, .Relaxed)
+        let _ = app.inner.fetch_add(leaving - acquired, .Relaxed)
+        let _ = app.finish.fetch_add(done - leaving, .Relaxed)
+        let _ = app.calls.fetch_add(1, .Relaxed)
+        if outside { let _ = app.outside.fetch_add(1, .Relaxed) }
+    }

@@ -1,0 +1,64 @@
+namespace wire
+
+// Script a competing increment/decrement during the probe. A negative
+// balance also occurs in the ordinary listener when reports outnumber waiters.
+priv fn pulse(listener: Acceptor, signal: u64, drift: i64) -> bool fails { std.sys.IoError } {
+    let _ = listener.room.free.fetch_add(drift, .SeqCst)
+    if signal == 2 { fail std.sys.io_of(std.os.EIO, "") }
+    signal == 1
+}
+
+OFFER
+
+priv fn exercise(observed: i64, signal: u64, drift: i64, closed: u64, fault: u64)
+    needs { std.sys.Net, std.sys.Stdio } fails { std.sys.IoError } {
+    let options = ServerOptions { workers: 1, connections: 1 }
+    let socket = std.sys.Net.socket(.V4, .Stream)?
+    let listener = Acceptor.new(move socket, options)
+    defer { listener.release() }
+    listener.room.free.store(observed, .SeqCst)
+    if closed == 1 { std.sync.Channel.close(listener.room.ready) }
+    let peer = std.sys.Net.socket(.V4, .Stream)?
+    let place: u64 = 0
+    let offered = scripted(listener, signal, drift, fault)
+    let guest = Guest { peer: move peer, place, began: 5, since: 5, until: 17, used: 0, closing: false }
+    if offered {
+PUBLISH
+    } else {
+        listener.room.table.with { table => sit(mut table, move guest) }
+    }
+    let outstanding = listener.room.free.load(.SeqCst)
+    let sent = false
+    let valid = true
+    match (take_job(listener)) {
+        .Serve(job) => { sent = true; valid = job.until == 17; drop_guest(move job) },
+        .Again => {},
+        .Report(_) => { valid = false },
+        .Stop => { valid = false },
+    }
+    let seated = listener.room.table.with { table => stand(mut table, place) }
+    if move seated is .Some(job) {
+        valid = valid && !sent && job.until == 17
+        drop_guest(move job)
+    } else { valid = valid && sent }
+    if !valid { fail std.sys.io_of(std.os.EIO, "fixture state") }
+    let done = listener.room.free.load(.SeqCst)
+    let won = if offered { 1u64 } else { 0u64 }
+    let queued = if sent { 1u64 } else { 0u64 }
+    std.sys.Stdio.write_out("$won $outstanding $queued $done\n")?
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        for fault in 0..4 {
+            for observed in [-1i64, 0i64, 1i64, 2i64, 8i64] {
+                for signal in 0..3 {
+                    for drift in [-1i64, 0i64, 1i64] {
+                        for closed in 0..2 { exercise(observed, signal, drift, closed, fault)? }
+                    }
+                }
+            }
+        }
+        0
+    }
+}

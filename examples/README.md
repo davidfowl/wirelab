@@ -1,18 +1,21 @@
 # Write a handler
 
-Try the [task board and live job monitor](apps) for concurrent edits, conditional requests, incremental uploads and server-sent events in all three languages.
+Try the [task board and live job monitor](apps) for concurrent edits, conditional requests, incremental uploads and server-sent events in C#, Blood and Rattle.
 
 Use the [live connection examples](live) to hold event streams and long polls open while publishing a message, echoing an upload or switching to a raw echo channel.
 
-To make requests, see the [client examples](client). Each can use any of the three servers below.
+See the [C# blocking dependency example](blocking) for bounded admission, a 503 response when busy and a health check that stays responsive.
 
-Choose one example and run its command from the repository root. All three listen on loopback port 8080 by default. Pass another port as the first argument to the program.
+To make requests, see the [client examples](client). C#, Blood and Rattle include clients. C17 is server-only.
+
+Choose an example in the [build table](../README.md#build-an-application). The commands there use loopback port 8080. The C17 example requires the port as its first argument.
 
 | Language | Application | Library |
 | --- | --- | --- |
 | [C#](csharp) | [Program.cs](csharp/Program.cs) | [Http11](../src/csharp/Http11) |
 | [Blood](blood) | [main.blood](blood/main.blood) | [wire](../src/blood/application.blood) |
 | [Rattle or Rust](../src/rattle/examples) | [hello.rs](../src/rattle/examples/hello.rs) | [http11](../src/rattle/src/lib.rs) |
+| [C17 on Linux](../src/c) | [example.c](../src/c/app/example.c) · [echo.c](../src/c/handlers/echo.c) | [listener.h](../src/c/core/listener.h) |
 
 The Rattle example lives inside its Bazel module so it can depend on the library target directly.
 

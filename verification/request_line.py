@@ -12,6 +12,10 @@ INDEX = f"System.MemoryExtensions::Int32 IndexOf[Byte]({SPAN}, Byte)"
 SLICE = f"{SPAN}::{SPAN} Slice(Int32)"
 TWO = f"{SPAN}::{SPAN} Slice(Int32, Int32)"
 ERROR = "System.IO.InvalidDataException::Void .ctor()"
+FILL = """ldarg this
+        call Wire::System.Threading.Tasks.ValueTask Fill()
+        await System.Threading.Tasks.ValueTask
+        """
 
 
 def read(dll, *method):
@@ -76,9 +80,9 @@ def check_caller(parser, session):
           23: TWO, 42: TWO, 53: SLICE})
     call = f"Wire::System.ValueTuple`3[System.String,System.String,System.Int32] ParseRequestLine({SPAN})"
     # RFC 9112 §2.2. The first nonempty line branches directly to the
-    # projection. Otherwise the second await replaces the same local.
-    # Check both stores and the sole branch to the join. What an await
-    # returns is outside this check.
+    # projection. Otherwise wait for input and let the second read
+    # replace the same local. Check both stores and the sole branch to the
+    # join. What an await returns is outside this check.
     line = f"{MEMORY} line"
     request = f"""ldarg this
         ldc 1
@@ -86,18 +90,18 @@ def check_caller(parser, session):
         await System.Threading.Tasks.ValueTask`1[{MEMORY}]
         stloc {line}"""
     try:
-        i = session.only(call) - 15
+        i = session.only(call) - 18
         block = session.match(i, f"""
             {request}
             ldloca {line}
             call {MEMORY}::Boolean get_IsEmpty()
             brfalse.s
-            {request}
+            {FILL}{request}
             ldloca {line}
             call {MEMORY}::{SPAN} get_Span()
             call {call}""")
     except ValueError as error:
         raise ValueError(f"Unrecognized request-line instructions: {error}") from error
-    if block[7]["targets"] != [block[13]["start"]] or sum(
-            row["targets"].count(block[13]["start"]) for row in session.rows) != 1:
+    if block[7]["targets"] != [block[16]["start"]] or sum(
+            row["targets"].count(block[16]["start"]) for row in session.rows) != 1:
         raise ValueError("Unexpected branch to request-line span")

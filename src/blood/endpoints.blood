@@ -130,7 +130,8 @@ priv fn return_request_slot(slots: RequestSlots) {
 
 // Called only for an accepted head. Both gates are nonblocking. A refusal
 // before the second acquisition rolls back the first one immediately.
-priv fn admit_endpoint(selection: Option<HeaderSelection>, mut req: Incoming) -> u16 {
+// A request that comes back still has both.
+priv fn admit_endpoint(selection: Option<HeaderSelection>, mut req: Incoming, again: bool) -> u16 {
     let .Some(key) = selection else { return 0 }
     let .Some(table) = key.endpoints else { return 0 }
     let .Some(plan) = key.matched else { return 404 }
@@ -140,6 +141,7 @@ priv fn admit_endpoint(selection: Option<HeaderSelection>, mut req: Incoming) ->
         let count = if key.extra is .Single(slot) { slot.count } else { 0 }
         if count > 1 || (count == 0 && plan.multiplicity == .Required) { return 400 }
     }
+    if again { return 0 }
     if !try_request_slot(plan.slots) { return 503 }
     if !try_request_slot(table.slots) {
         return_request_slot(plan.slots)

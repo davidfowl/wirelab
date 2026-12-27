@@ -27,6 +27,8 @@ class History(unittest.TestCase):
         views = render(self.root)
         self.assertEqual(views["summary.csv"].count("same-id,"), 3)
         self.assertIn("50,000", views["RESULTS.md"])
+        self.assertIn("| Clients | Warmup | Measured | Trials |", views["RESULTS.md"])
+        self.assertIn("](runs/same-id/trials.csv) | 1 | 64 | 64 | 1 |", views["RESULTS.md"])
         rows = csv.DictReader(views["summary.csv"].splitlines())
         tied = [(r["throughput_leads"], r["p99_leads"]) for r in rows if r["run"] == "same-id"]
         self.assertEqual(tied, [("1", "1")] * 3)

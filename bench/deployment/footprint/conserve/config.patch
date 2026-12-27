@@ -1,0 +1,7 @@
+--- a/comparison/boundary/csharp/Program.cs
++++ b/comparison/boundary/csharp/Program.cs
+@@ -11,0 +12,4 @@
++foreach (var entry in GC.GetConfigurationVariables())
++    if (entry.Key.Contains("Conserve", StringComparison.OrdinalIgnoreCase))
++        Console.WriteLine($"{entry.Key} {entry.Value}");
++Console.WriteLine("configured");

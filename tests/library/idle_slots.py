@@ -11,11 +11,11 @@ import time
 from tests.interop import server
 from tests.library.consumers import EXAMPLES, HELLO, request, response
 
-# The default number of slots in each library.
+# Test at the C# default and at one place per worker in Blood and Rattle.
 SLOTS = {"csharp": 128, "blood": 8, "rattle": 8}
-# Rattle counts connections apart from workers. Let the tests fill it with as
-# many as it has workers: no limit per address, then the limit for all.
-FULL = {"rattle": ["0", str(SLOTS["rattle"])]}
+# Blood and Rattle count connections apart from workers. Let the tests fill them
+# with as many as they have workers: no limit per address, then the limit for all.
+FULL = {name: ["0", str(SLOTS[name])] for name in ("blood", "rattle")}
 GET = request(b"GET", b"/")
 LIMIT = 1.0
 IDLE_MS = 100
@@ -190,7 +190,9 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
             if split:
                 row["prefix"].append(sent)
         try:
-            client.get(initial_get)
+            fields = client.get(initial_get)
+            if trace is not None and trace.get("measure_reuse"):
+                assert fields.get("Connection", "").lower() != "close", "close before waiter"
         except (AssertionError, OSError) as error:
             if trace is not None:
                 record_failure(index, 0, time.monotonic_ns(), error)
@@ -228,7 +230,14 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
                         client.peer.sendall(data)
                         row["sent"].append(time.monotonic_ns())
                         port_before = client.peer.getsockname()[1]
-                        client = announced(client, client.reply())
+                        fields = client.reply()
+                        # #341. A verified closing reply precedes EOF and the new
+                        # handshake. Keep the original loop timestamps as well.
+                        if trace.get("measure_reuse"):
+                            row.setdefault("verified", []).append(time.monotonic_ns())
+                            if fields.get("Connection", "").lower() == "close":
+                                row.setdefault("announced", []).append(number)
+                        client = announced(client, fields)
                         if client.peer.getsockname()[1] != port_before:
                             row.setdefault("reconnected", []).append([number, client.peer.getsockname()[1]])
                 except (AssertionError, OSError) as error:
@@ -281,6 +290,10 @@ def queue(port, slots):
     return slowest
 
 
+def open_files(process):
+    return len(list(Path(f"/proc/{process.pid}/fd").iterdir()))
+
+
 def descriptors(process, port, slots):
     """Neither repeated waits nor new connections may collect descriptors."""
     def held():
@@ -315,9 +328,13 @@ def check(name):
         # C# timestamps the beginning of a wait in whole milliseconds.
         took, elapsed = started(port, slots, 1 if name == "csharp" else 0)
         print(name, f"{slots - 1} partial requests finished, EOF by {elapsed:.2f} ms, new client in {took * 1000:.0f} ms", flush=True)
+        before = open_files(process)
         took, longest = busy(port, slots)
         print(name, f"{slots} busy clients finished, longest pause {longest:.2f} ms, new client in {took * 1000:.0f} ms", flush=True)
         print(name, f"{slots} queued clients behind {slots} idle, slowest {queue(port, slots) * 1000:.0f} ms", flush=True)
+        time.sleep(SETTLE)
+        grown = open_files(process) - before
+        assert grown <= slots, f"{grown} more descriptors after a full listener"
         print(name, f"{50 * slots} waits and {20 * slots} connections, {descriptors(process, port, slots)} more descriptors", flush=True)
 
 

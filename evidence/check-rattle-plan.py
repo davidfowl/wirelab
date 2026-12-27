@@ -56,12 +56,12 @@ def audit(graph,project):
         args=a['arguments']
         require(args[1:4]==[name,'--crate-name','wire'],'Wrong crate or step')
         require(not {'--axiom','--unproved','--trial'}.intersection(args),'Unexpected proof option')
-    sources={p.relative_to(project).as_posix() for p in (project/'src').rglob('*') if p.suffix in ('.rs','.rt') and p!=project/'src/lib.rs'}
+    sources={p.relative_to(project).as_posix() for p in (project/'src').rglob('*') if p.suffix in ('.rs','.rt')}
     sources.remove('src/shutdown/linux.rs')
     require('src/shutdown/linux.rs' not in inputs(theorem),'Compatibility listener included')
     args=theorem['arguments']
     require(('--feature','wire/contracts') in zip(args,args[1:]),'Missing native feature')
-    for crate,compat in [('clock',None),('reset',None),('grant','src/gate.rs'),('lines','src/line_table.rs'),('framing',None),('chain','src/coding_table.rs'),('upgrade','src/upgrade_table.rs')]:
+    for crate,compat in [('clock',None),('declaration',None),('outbound',None),('reset',None),('grant','src/gate.rs'),('lines','src/line_table.rs'),('framing',None),('chain','src/coding_table.rs'),('upgrade','src/upgrade_table.rs')]:
         if compat:
             sources.remove(compat)
             require(compat not in inputs(theorem),'Compatibility source reachable '+compat)
@@ -108,6 +108,11 @@ def audit(graph,project):
     require('src/message.rs' in inputs(library) and 'src/upgrade_table.rs' not in inputs(library),
             'Expected the native Upgrade reader')
     require('src/shutdown/linux.rs' not in inputs(library),'Compatibility listener included in library')
+    fixture = {'src/main.rs', 'src/fixture.rs', 'src/fixture_server.rs'}
+    require('fixture/proofs/Lib.antt' in inputs(theorem) and
+            'Lib.antt=fixture/proofs/Lib.antt' in theorem['arguments'], 'Missing wire session proof')
+    require(fixture <= inputs(theorem), 'Missing fixture application or adapter in wire')
+    require(not fixture.intersection(inputs(library)), 'Fixture included in the public library')
     require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
     for name, source in (('hello', 'examples/hello.rs'), ('store', 'examples/store.rs'),
                          ('activation', 'checks/activation.rs'), ('duplex_progress', 'checks/duplex_progress.rs'),
@@ -157,7 +162,7 @@ def main():
         shutil.copytree(PROJECT/'proofs',work/'proofs')
         shutil.copytree(PROJECT/'examples',work/'examples')
         shutil.copytree(PROJECT/'checks',work/'checks')
-        for crate in ('grant','lines','framing','chain','upgrade','reset','clock','outbound','declaration'): shutil.copytree(PROJECT/crate,work/crate)
+        for crate in ('fixture','grant','lines','framing','chain','upgrade','reset','clock','outbound','declaration'): shutil.copytree(PROJECT/crate,work/crate)
         for name in ('.bazelversion','MODULE.bazel','MODULE.bazel.lock'):
             shutil.copy(PROJECT/name,work)
         src=(PROJECT/'BUILD.bazel').read_text()

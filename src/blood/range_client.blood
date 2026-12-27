@@ -60,7 +60,7 @@ priv fn range_client(port: str, start: str, stop: str) -> u8 needs { std.sys.Net
     transmit(peer, tx, until)?
     let rx = std.bytes.Bytes.new()
     for i in 0..17 {
-        let msg = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), route: .Echo }
+        let msg = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
         let status = response_head(peer, mut rx, mut msg, false, until)?
         if status == 0 { return 1 }
         if status < 200 { continue }

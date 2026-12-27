@@ -6,6 +6,130 @@
 
 Each row in the comparison answers one question. How many **validated GETs** could these builds complete per second, with this number of clients and this warmup? Compare the rows within a run before comparing different commits. The fastest server changes across the saved trials.
 
+## Did sharing the fixture session change the public store?
+
+[#323](https://github.com/davidfowl/wirelab/issues/323) changed where
+ordinary echo and health requests run. The public stores still handle
+`GET /control/links` with their own applications. They never select a
+fixture route. This check measures the public path after the refactor.
+
+We ran [one](runs/323-before-1/trials.csv) then
+[four clients](runs/323-before-4/trials.csv) at
+[839dbb47](https://github.com/davidfowl/wirelab/tree/839dbb47),
+then [four](runs/323-after-4/trials.csv) and
+[one](runs/323-after-1/trials.csv) at
+[5b24ae3b](https://github.com/davidfowl/wirelab/tree/5b24ae3b).
+Each cell compares medians of three trials. Each server ran first,
+second and third once per load. We checked 200,192 warmup and 32,768
+measured responses per launch, 1,179,648 measured across 36 launches.
+Peak RSS is the median of process peaks. The p99 column is the median
+of the three trial percentiles.
+
+| Clients | Store | GET/s | Server CPU µs/GET | Peak RSS MiB | p99 µs |
+|---:|---|---:|---:|---:|---:|
+| 1 | C# | 24,172 → 24,005 | 17.21 → 19.46 | 60.27 → 60.02 | 195 → 186 |
+| 1 | Blood | 26,409 → 24,378 | 16.26 → 18.12 | 2.76 → 2.73 | 132 → 122 |
+| 1 | Rattle | 25,934 → 25,958 | 14.87 → 15.17 | 1.20 → 1.21 | 131 → 125 |
+| 4 | C# | 49,639 → 19,699 | 15.90 → 68.64 | 60.74 → 61.50 | 289 → 477 |
+| 4 | Blood | 45,378 → 54,102 | 14.49 → 15.97 | 2.76 → 2.73 | 361 → 257 |
+| 4 | Rattle | 31,019 → 48,696 | 20.36 → 20.10 | 1.51 → 1.52 | 451 → 282 |
+
+**The unchanged control moved.** The C# store and library had identical
+hashes in all four manifests. Within the second four-client run alone
+its throughput ranged from 18,662 to 63,254 GET/s and server CPU from
+15.66 to 77.07 µs/GET. The shared host had a four-CPU quota. Contention,
+runtime warmup and scheduling remain possible explanations. These rows
+cannot establish a speedup, a regression or performance equivalence.
+
+Repeat [the capture procedure](#add-a-run) at both revisions with
+`--trials 3 --warmup 3128 --rounds 512` for each of `--lanes 1` and
+`--lanes 4`. Use fresh IDs. The manifests retain artifact hashes,
+runtime versions and CPU quota counters. The original pairs can be
+checked from the repository root.
+
+```sh
+python -B -m bench.history.report --pair 323-before-1 323-before-4
+python -B -m bench.history.report --pair 323-after-1 323-after-4
+```
+
+## Does every GET exercise the same application work?
+
+The three [store applications](../../comparison/boundary/#which-application-does-the-benchmark-time)
+now answer `GET /control/links` before accessing storage. The route reads
+no keys. At [3918a5ad](https://github.com/davidfowl/wirelab/tree/3918a5ad)
+Blood and Rattle still took a map lock. Blood also converted the target
+to a key. C# already skipped the dictionary. At
+[ec7d5dc2](https://github.com/davidfowl/wirelab/tree/ec7d5dc2)
+the same driver checked 64 replies per connection through the public
+library in each language. The protocol fixtures never served this load.
+
+### What repeated across both passes?
+
+**Only Blood with four clients improved throughput, CPU per GET and p99
+in both passes.** Its median moved from 17,816 to 32,794 GETs/s in the
+first pass and from 20,649 to 37,577 in the second. We changed more than
+one thing. The data cannot isolate the cost of locking.
+
+| Clients | Store | GETs/s before → after | CPU µs/GET | Peak MiB | p99 µs |
+|---:|---|---:|---:|---:|---:|
+| 1 | C# | 4,672.5 → 6,065 | 245.17 → 183.05 | 41.35 → 40.52 | 1,881 → 994 |
+| 1 | Blood | 17,978.5 → 20,317.5 | 25.47 → 22.05 | 2.53 → 2.52 | 337 → 271 |
+| 1 | Rattle | 20,724.5 → 20,388.5 | 19.27 → 19.15 | 1.15 → 1.13 | 195 → 170 |
+| 4 | C# | 12,900 → 16,680.5 | 109.98 → 86.58 | 40.48 → 39.65 | 2,805 → 1,801 |
+| 4 | Blood | 19,717.5 → 36,222 | 36.89 → 21.94 | 2.53 → 2.52 | 1,803 → 684 |
+| 4 | Rattle | 26,465.5 → 32,070.5 | 37.61 → 30.36 | 1.40 → 1.38 | 1,138 → 822 |
+
+Each side is the median of 14 trials from the saved CSVs. Each process
+handled 2,048 warmup and 8,192 measured GETs. All 1,376,256 measured
+responses passed. Reviewer `progress_review` independently checked the
+eight manifests and recomputed the results from the 168 trials.
+
+We ran [before](RESULTS.md#2026-12-27-before-split-1),
+[after](RESULTS.md#2026-12-27-after-split-4),
+[after](RESULTS.md#2026-12-27-repeat-after-1),
+[before](RESULTS.md#2026-12-27-repeat-before-4), alternating which
+client count ran first. The binaries matched within each revision.
+The first four-client baseline saw throttling in 51 of 244 CPU quota
+periods. Each later four-client capture in this series saw two.
+Even the unchanged baseline Rattle binary went from 18,027 to 33,421
+GETs/s. Its four-client throughput rose in one pass and fell in the
+other. Keep the simpler handlers because the operation needs no shared
+state. A precise speedup needs a quieter host.
+
+### How much does warmup affect the result?
+
+C# was sensitive to the warmup. With the same four-client workload,
+its median CPU fell from 92.3 to 49.9 µs/GET and peak memory rose
+from 41.35 to 59.93 MiB. A short run can miss both effects.
+
+We repeated the **same refactored binaries** with 32,768 measured GETs
+per trial. Each server started first, second and third once. We ran
+the long warmup at [four](RESULTS.md#2026-12-27-warm-split-4) then
+[one](RESULTS.md#2026-12-27-warm-split-1) client, followed by the short
+warmup at [one](RESULTS.md#2026-12-27-short-split-1) then
+[four](RESULTS.md#2026-12-27-short-split-4). All 1,179,648 measured
+responses passed. Each cell compares medians from three trials with
+2,048 → 200,192 warmup requests.
+
+| Clients | Store | GETs/s | CPU µs/GET | Peak MiB | p99 µs |
+|---:|---|---:|---:|---:|---:|
+| 1 | C# | 8,153 → 9,036 | 168.8 → 109.2 | 59.06 → 59.15 | 720 → 576 |
+| 1 | Blood | 20,815 → 20,041 | 21.2 → 22.2 | 2.53 → 2.52 | 206 → 189 |
+| 1 | Rattle | 20,388 → 21,437 | 19.3 → 18.5 | 1.15 → 1.15 | 177 → 163 |
+| 4 | C# | 16,699 → 25,549 | 92.3 → 49.9 | 41.35 → 59.93 | 2,004 → 1,213 |
+| 4 | Blood | 32,595 → 33,768 | 27.3 → 25.2 | 2.52 → 2.53 | 936 → 839 |
+| 4 | Rattle | 28,215 → 33,393 | 37.4 → 29.4 | 1.41 → 1.46 | 1,125 → 844 |
+
+The four-client long-warmup medians for Blood and Rattle differ by
+375 GETs/s. Rattle alone ranged from 30,525 to 63,331. These trials
+cannot settle the ranking or establish a steady state. We did not
+measure compilation events. A useful next check would alternate
+warmup lengths on an isolated host and track CPU throughout each run.
+
+To repeat this check with [fresh capture IDs](#add-a-run), use
+`--trials 3 --rounds 512` and vary `--warmup 32` and `--warmup 3128`.
+The `--rounds` and `--warmup` options count connections of 64 requests each.
+
 ## Did Blood lead at 78b71f3?
 
 **Yes for four-client median throughput.** nginx led with one client.

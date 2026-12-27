@@ -3,6 +3,8 @@
     <OutputType>Exe</OutputType>
     <!-- Set this in your own application too. A library cannot choose it. -->
     <ServerGarbageCollection>true</ServerGarbageCollection>
+    <!-- `dotnet publish` then compiles to machine code, so the first second is as fast as the rest. -->
+    <PublishAot>true</PublishAot>
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <NuGetAudit>false</NuGetAudit>

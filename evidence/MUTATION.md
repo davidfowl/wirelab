@@ -130,6 +130,110 @@ The runs above make faults blindly. This part removes one named rule at a time, 
 
 On 26 December 2026, on four CPUs shared with other work, they took 229 s, 142 s, 460 s and 196 s, about 17 minutes in all. They tested 95 different alterations, some of them in more than one checker, in 144 runs. The Blood and Rattle builds added since ([#138](https://github.com/davidfowl/wirelab/issues/138)) make that 125 alterations in 174 runs. The framing edge and CVE checkers were rerun in full and caught their 113. The other two did not change. Some altered builds in the CVE test make the server wait, and each such row runs into its 5 second limit.
 
+## C17 progress on [#333](https://github.com/davidfowl/wirelab/issues/333)
+
+At [cbc81449](https://github.com/davidfowl/wirelab/commit/cbc81449),
+two runs of `python3 evidence/check-c17.py` each detected all 18 changes.
+The [runner](check-c17.py) builds and runs each original observer before
+linking it with one changed object. A timeout, a compiler error or a
+different assertion fails the run. Use `--reader` for the 12 reader changes.
+
+| Observer | Changes detected |
+| --- | --- |
+| Section scanner | Shorter line, section or field limits, lost suffix, wrong 501 or 414, refusal of a one-letter name |
+| Request head and target | Refusal of a transfer parameter or authority form |
+| Exchange | Refusal of a tunnel, handoff or reuse at a valid transition |
+| Connection | Missing 505 text, refusal of an exact budget fit, excess capacity, missing grant, late body credit or early write timeout |
+
+### What reached the socket?
+
+At [09142570](https://github.com/davidfowl/wirelab/commit/09142570),
+two runs of `python3 evidence/check-c17.py --sockets` each caught seven
+changes with the unchanged [framing checks](../tests/library/framing_edges.py).
+Run on loopback as part of `src/c/check.sh`. The original must pass every
+selected row. Each changed listener must produce the exact expected
+mismatch. Four changes also appear in the direct run, so the two runs
+cover 21 distinct changes.
+
+| Public row | Required result | Changed result |
+| --- | --- | --- |
+| Method of 9,000 bytes | 501 | 414 |
+| Long target after an empty line | 414 | 400 |
+| Request line of 8,193 bytes | 414 | 400 |
+| One-letter field name | 200 | 400 |
+| HTTP/2.0 GET | 505 with explanation | 505 with empty body |
+| 101 fields or a 65,537-byte head, separate builds | 431 | 400 |
+
+The first attempt paired the 8,193-byte line with the change to target
+handling. It still passed. That line reaches the limit in the version,
+after the target has ended. The longer target reaches it before the next
+space. Keeping both rows guards the two paths that produce 414. Match
+the input to the decision before counting a rule as covered. The rest
+of the [shared table](#altered-builds-in-three-languages) remains open.
+
+### Additional C17 socket checks
+
+At [f296847e](https://github.com/davidfowl/wirelab/commit/f296847e),
+two repeats of `python3 evidence/check-c17.py --sockets` each caught
+nine builds across 11 cases. Refusing one leading empty line changed a
+200 to 400. Adding three bytes to an empty error reply kept the status
+but failed the body check. The two builds changing 431 to 400 now have
+to fail both the head checks above and the corresponding
+[public trailer cases](../tests/library/cve_public.py) for CVE-2023-46589.
+
+Head and trailer checks share a scanner. They produce error replies through
+different paths, so testing a head alone could miss a wrong trailer
+response. Count each scanner change once. Including the 18 direct
+controls and subtracting four overlaps gives 23 distinct changes.
+
+### C17 Early Hints
+
+Two additional [connection controls](check-c17.py) bring the total to
+20 direct and 25 distinct changes. One restarts the write clock for the
+final response after a hint. The other skips the charge for a suppressed
+HTTP/1.0 hint. The [direct tests](../src/c/tests/test_connection.c) require
+the original deadline and exactly one callback with a limit of one.
+
+The first combined run caught the earlier write-deadline change at a
+new hint assertion. The runner rejected that result because it no longer
+demonstrated the original boundary. The original deadline check now runs
+first. Keep the named assertion when adding overlapping checks.
+
+### C17 listener capacity
+
+Two runs of `python3 evidence/check-c17.py --sockets` caught all ten
+changed listeners. The [isolation observer](../tests/library/isolation.py)
+first required a waiter to stay queued behind 512 active uploads. The
+runner then linked a temporary object with one more slot. Only
+`OverCapacity` counts as detection. The observer checks every original
+holder before reporting that the extra client was served. Together with
+the direct checks, this brings the C count to 26 distinct changes.
+
+### C17 short stream
+
+The [short producer test](../src/c/tests/test_connection.c) commits one byte
+of a promised three, then stops. Its successful send must advance to
+staged shutdown. Returning failure immediately bypasses the drain. The
+runner requires the assertion at `wl_written(&c, 6, 3)` to catch this
+change. This makes 21 direct and ten socket changes with four overlaps,
+or 27 distinct changes. The wire case alone passed three isolated repeats
+on the older branch despite an earlier reset.
+
+### C17 quoted commas and target decisions
+
+At [6467306b](https://github.com/davidfowl/wirelab/commit/6467306b),
+the unchanged framing observer caught a 400 for a valid quoted comma.
+The [target observer](../tests/library/targets.py) caught two more changes.
+One returned 400 for a cleartext HTTPS target instead of 421. The other
+required a lowercase scheme and failed on the uppercase HTTP authority
+row. Both changes still refuse HTTPS. These observations establish status
+and case handling only. They do not exercise every change in the shared
+target table.
+
+The runner keeps the original executable separate from the changed one
+so a later baseline check always runs against the original. The 21 direct
+and 13 socket changes overlap in four places, giving 30 distinct builds.
+
 ## Not done
 
 - The other C# files, among them the client, the switch and the duplex code.

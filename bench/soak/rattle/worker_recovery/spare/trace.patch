@@ -1,0 +1,62 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -44,4 +44,13 @@
+     trailers: Option<Fields>,
+     failed: bool,
++    // #257. Diagnostic totals follow this body across parked workers.
++    attempts: usize,
++    offered: usize,
++    used: usize,
++    short: usize,
++    empty: usize,
++    grows: usize,
++    unused_growth: usize,
++    buffered: usize,
+ }
+
+@@ -65,5 +74,7 @@
+         chunks.plain = true;
+         Self { length, left: length.unwrap_or(0), earned: 0, frozen: false, chunks, ending: false,
+-            trailers: if length == Some(0) { Some(Vec::new()) } else { None }, failed: false }
++            trailers: if length == Some(0) { Some(Vec::new()) } else { None }, failed: false,
++            attempts: 0, offered: 0, used: 0, short: 0, empty: 0, grows: 0,
++            unused_growth: 0, buffered: 0 }
+     }
+
+@@ -135,7 +146,14 @@
+             } else {
+-                self.step(source, usize::MAX, |part| body.extend_from_slice(part))
++                let count = self.step(source, usize::MAX, |part| body.extend_from_slice(part));
++                self.buffered += count.as_ref().map_or(0, |n| *n);
++                count
+             };
+             let Ok(count) = taken else { return false; };
+             window = (count * 2).clamp(DIRECT_BYTES, 8 * DIRECT_BYTES);
++        }
++        if body.len() == 4194304 {
++            eprintln!("slots {} {} {} {} {} {} {} {} {} {}",
++                self.length.is_some() as usize, body.capacity(), self.attempts, self.offered,
++                self.used, self.short, self.empty, self.grows, self.unused_growth, self.buffered);
+         }
+         true
+@@ -147,7 +165,19 @@
+         self.failed = true;
+         let start = body.len();
+-        body.resize(start + window.min(self.left), 0);
++        let capacity = body.capacity();
++        let size = window.min(self.left);
++        body.resize(start + size, 0);
+         let taken = source.direct(&mut body[start..]);
+         body.truncate(start + taken.as_ref().map_or(0, |count| *count));
++        let used = body.len() - start;
++        self.attempts += 1;
++        self.offered += size;
++        self.used += used;
++        self.short += (used < size) as usize;
++        self.empty += (used == 0) as usize;
++        if body.capacity() > capacity {
++            self.grows += 1;
++            self.unused_growth += (body.len() <= capacity) as usize;
++        }
+         let n = taken?;
+         if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }

@@ -114,8 +114,8 @@ def render(root=HERE):
              "Each row covers one run. Read across it to compare throughput at the same load. "
              "Different rows can have different binaries, host contention, warmup and clients. "
              "A dash means the server was absent.", "",
-             "| Run and raw data | Clients | Warmup | Trials | " + " | ".join(ALL) + " |",
-             "|---|" + "---:|" * (len(ALL) + 3)]
+             "| Run and raw data | Clients | Warmup | Measured | Trials | " + " | ".join(ALL) + " |",
+             "|---|" + "---:|" * (len(ALL) + 4)]
     details, excluded, summaries = [], [], []
     seen = set()
     for name, record, filename, manifest in records(root):
@@ -138,7 +138,8 @@ def render(root=HERE):
         p99_leads = round_leads(data, "p99_us")
         stats = {server: summary(rows) for server, rows in data.items()}
         rates = [f"{stats[s]['rps']:,}" if s in stats else "–" for s in ALL]
-        lines.append(f"| [{name}]({filename}) | {dims['lanes']} | {dims['warmup']:,} | {dims['trials']} | "
+        lines.append(f"| [{name}]({filename}) | {dims['lanes']} | {dims['warmup']:,} | "
+                     f"{dims['requests']:,} | {dims['trials']} | "
                      + " | ".join(rates) + " |")
         commit = record["source"] or record["recorded"]
         commit = SOURCE_LINKS.get(commit, commit)

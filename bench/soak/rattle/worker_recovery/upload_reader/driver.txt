@@ -1,0 +1,1 @@
+mixed 1 reuse ['period 0: a slow head outlived its deadline', 'period 0: a slow head outlived its deadline', 'period 0: a slow head outlived its deadline', 'peak RSS 77308 KiB, planned 67236', 'quiet RSS grew from 7120 to 18184 KiB'] over peak True

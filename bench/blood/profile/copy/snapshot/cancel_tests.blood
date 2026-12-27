@@ -1,0 +1,120 @@
+namespace wire
+
+priv fn serve_cancelled_get<H: ?Discard + Handler + std.Shareable>(
+    listener: std.os.Fd, server: ServerProtocol, app: H) -> bool
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } {
+    let peer = std.sys.Net.accept(listener) catch { std.sys.IoError { .. } => return false }
+    let flushed = false
+    let result = try server.serve_connection(move peer, app) {
+        flushed = true
+        true
+    }
+    result is .Err(error) && error.kind is .TimedOut && !flushed
+}
+
+priv fn first_binary_bytes(client: std.os.Fd, mut reply: std.bytes.Bytes, until: u64) -> u64
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
+    let start = b"HTTP/1.1 200 OK\r\nDate: "
+    let end = b"\r\nContent-Length: 8388608\r\n\r\n"
+    let date_end = start.len + 29
+    let head = date_end + end.len
+    while reply.len() < head + 64 {
+        let left = head + 64 - reply.len()
+        if (receive_bounded(client, mut reply, until, left) ?? 0) == 0 { return 0 }
+    }
+    if !std.bytes.eq(reply.view_range(0, start.len), start) ||
+        read_date(reply.view_range(start.len, date_end), std.sys.Clock.wall()) == 0 ||
+        !std.bytes.eq(reply.view_range(date_end, head), end) || reply.byte(head) != 255 { return 0 }
+    head
+}
+
+priv fn publish_during_get<H: ?Discard + Handler + std.Shareable>(
+    listener: std.os.Fd, server: ServerProtocol, app: H, until: u64) -> bool
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    let port = std.sys.Net.local_port(listener)?
+    let client = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: 5, nsec: 0 }))?
+    defer { std.sys.Net.close(move client) ?? () }
+    std.sys.Net.send(client, b"PUT / HTTP/1.1\r\nHost: test\r\nContent-Length: 3\r\nConnection: close\r\n\r\nnew")?
+    std.sys.Net.shutdown_write(client)?
+    std.sys.Net.set_nonblocking(client, true)?
+    let peer = std.sys.Net.accept(listener)?
+    server.serve_connection(move peer, app, { => true })?
+    let ack = std.bytes.Bytes.new()
+    let start = b"HTTP/1.1 204 \r\nDate: "
+    let end = b"\r\nConnection: close\r\n\r\n"
+    let date_end = start.len + 29
+    while receive(client, mut ack, until)? != 0 {
+        if ack.len() > date_end + end.len { return false }
+    }
+    ack.len() == date_end + end.len && std.bytes.starts_with(ack.view_of(), start) &&
+        read_date(ack.view_range(start.len, date_end), std.sys.Clock.wall()) != 0 &&
+        std.bytes.ends_with(ack.view_of(), end)
+}
+
+pub fn cancellation_payload() -> std.bytes.Bytes {
+    // Larger than this Linux host's 4 MiB tcp_wmem maximum. Check the
+    // actual prefix at EOF too, so a fully buffered send cannot pass.
+    let size: u64 = 8388608
+    // The marker and block index expose a restart at the wrong offset.
+    let data = std.bytes.Bytes.with_capacity(size)
+    let block = std.bytes.Bytes.new()
+    for i in 0..1016 { block.push_byte((255 - i % 251).to_u8()) }
+    for i in 0..8192 {
+        data.push_bytes(block.view_of())
+        data.push_u64_le(i)
+    }
+    assert data.len() == size
+    move data
+}
+
+pub fn cancel_binary_get<H: ?Discard + Handler + std.Shareable>(
+    app: H, body: std.sync.Shared<std.bytes.Bytes>, replace: bool)
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let size = body.with { data => data.len() }
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 1 })?
+    defer { std.sys.Net.close(move listener) ?? () }
+    let port = std.sys.Net.local_port(listener)?
+    let server = ServerProtocol.new(ServerOptions { port, write_timeout_ms: 30000 })?
+    let client = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: 5, nsec: 0 }))?
+    defer { std.sys.Net.close(move client) ?? () }
+    std.sys.Net.send(client, b"GET / HTTP/1.1\r\nHost: test\r\n\r\nGET /next HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")?
+    std.sys.Net.shutdown_write(client)?
+    std.sys.Net.set_nonblocking(client, true)?
+    let reply = std.bytes.Bytes.new()
+    let head: u64 = 0
+    let until = deadline(10000)
+    scope {
+        let token = std.tasks.scope_token()
+        let serving = fork { serve_cancelled_get(listener, server, app) }
+        head = first_binary_bytes(client, mut reply, until)
+        // The witness and GET each hold a reference. Until replacement
+        // the store owns a third, which the successful PUT must retire.
+        let held = body.strong_count() == (if replace { 3 } else { 2 })
+        let published = !replace || (publish_during_get(listener, server, app, until) ?? false)
+        let retained = body.strong_count() == 2
+        token.cancel()
+        let stopped = std.tasks.Task.join_ok(move serving)
+        if head == 0 || !held || !published || !retained || !stopped { fail std.sys.io_of(std.os.EIO, "cancel schedule") }
+    }
+    // No reads to unblock the writer until after it has stopped.
+    if std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "observer") }
+    if body.strong_count() != 1 { fail std.sys.io_of(std.os.EIO, "retained after join") }
+    while receive(client, mut reply, until)? != 0 {
+        if reply.len() >= head + size { fail std.sys.io_of(std.os.EIO, "complete response") }
+    }
+    let sent = reply.len() - head
+    if sent < 64 || sent >= size { fail std.sys.io_of(std.os.EIO, "prefix length") }
+    std.sys.Stdio.write_out("Received $sent body bytes before EOF.\n")?
+    let exact = body.with { bytes => std.bytes.eq(reply.view_range(head, reply.len()), bytes.view_range(0, sent)) }
+    if !exact { fail std.sys.io_of(std.os.EIO, "prefix content") }
+}
+
+test "cancelling a partial binary GET releases its body and stops the pipeline" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let body = std.sync.Shared.new(cancellation_payload())
+        defer std.sync.Shared.release(move body)
+        let app = LifetimeApp { body, expected: .Cancelled }
+        cancel_binary_get(app, body, false)?
+        assert app.calls.load(.SeqCst) == 1 && app.ended_count.load(.SeqCst) == 1
+    }
+}

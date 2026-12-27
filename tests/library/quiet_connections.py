@@ -1,8 +1,8 @@
-"""Quiet connections wait without a worker in the Rattle listener (#270).
+"""Quiet connections wait without a worker in Blood and Rattle (#270).
 
-The listener under test has 8 workers. Its handler reads the request
-body itself, so a client that sends part of one keeps a worker busy and eight of
-them leave nobody free. See
+The listener under test has 8 workers. A client that sends part of a request
+body keeps a worker busy, and eight of them leave nobody free. Rattle needs a
+handler that reads the body itself for this. See
 spec/CONNECTIONS.md, "Who waits for a quiet connection?"."""
 from pathlib import Path
 import resource
@@ -18,7 +18,10 @@ WORKERS = SLOTS["rattle"]
 GET = request(b"GET", b"/")
 UPLOAD = request(b"POST", b"/echo", b"Content-Length: 5\r\n") + b"hello"
 HEAD_SECONDS = 10
-COMMAND = ["src/rattle/bazel-bin/handler_checks", "--occupied"]
+COMMANDS = {"blood": lambda port, *limit: ["tests/library/blood/checks", "--occupied", port, *limit],
+            "rattle": lambda port, *limit: ["src/rattle/bazel-bin/handler_checks", "--occupied", port, *limit]}
+# Threads besides the workers. Blood has its main thread and the watchdog.
+OTHERS = {EXAMPLES["blood"][1]: 2, EXAMPLES["rattle"][1]: 1}
 
 
 def connect(port):
@@ -74,12 +77,14 @@ def descriptors(process):
 
 def many(process, port):
     """Far more connections than workers, each served in turn, twice."""
+    # The server accepts before all of its threads have started.
+    time.sleep(.3)
     before, count = descriptors(process), 40 * WORKERS
     peers = [connect(port) for _ in range(count)]
     for _ in range(2):
         for peer in peers:
             get(peer)
-    assert tasks(process) == WORKERS + 1, f"{tasks(process)} threads for {count} connections"
+    assert tasks(process) == WORKERS + OTHERS[port], f"{tasks(process)} threads for {count} connections"
     # None of them keeps a worker, so slow clients can have all but one.
     time.sleep(.3)
     busy = occupy(port, WORKERS - 1)
@@ -96,6 +101,39 @@ def many(process, port):
         assert time.monotonic() < limit, f"{descriptors(process) - before} descriptors left behind"
         time.sleep(.01)
     return f"{count} connections on {WORKERS} workers"
+
+
+def last_worker(process, port):
+    """One free worker serves every request that arrives at once."""
+    peers = [connect(port) for _ in range(2 * WORKERS)]
+    # Slow requests first, so that the listener expects more of them.
+    release(first := occupy(port))
+    busy = occupy(port, WORKERS - 1)
+    for _ in range(3):
+        for peer in peers:
+            peer.sendall(GET)
+        for peer in peers:
+            answered(peer, 2)
+    release(busy)
+    close([*first, *busy, *peers])
+    return f"{len(peers)} requests at once with one worker free"
+
+
+def next_request(process, port):
+    """Requests that follow the last reply at once, on many connections."""
+    # Two sets keep each connection below its 100 requests.
+    for _ in range(2):
+        peers = [connect(port) for _ in range(4)]
+        for _ in range(25):
+            for peer in peers:
+                peer.sendall(GET)
+            for peer in peers:
+                answered(peer, 2)
+                peer.sendall(GET)
+            for peer in peers:
+                answered(peer, 2)
+        close(peers)
+    return "400 requests right after a reply"
 
 
 def quota(process, port):
@@ -176,20 +214,21 @@ def full_and_waiting(process, port):
     return "kept the client whose request was waiting"
 
 
-def check(only=None):
-    port = EXAMPLES["rattle"][1]
+def check(name, only=None):
+    port = EXAMPLES[name][1]
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     resource.setrlimit(resource.RLIMIT_NOFILE, (min(hard, max(soft, 4096)), hard))
-    for limits, checks in (([], (many, quota, no_worker_needed, late_worker)), ([str(WORKERS + 1)], (full_and_waiting,))):
+    for limits, checks in (([], (many, last_worker, next_request, quota, no_worker_needed, late_worker)), ([str(WORKERS + 1)], (full_and_waiting,))):
         checks = [one for one in checks if only in (None, one)]
         if not checks:
             continue
-        with server(COMMAND + [str(port), *limits], port) as process:
+        with server(COMMANDS[name](str(port), *limits), port) as process:
             for one in checks:
-                print(f"rattle {one.__name__}: {one(process, port)}", flush=True)
+                print(f"{name} {one.__name__}: {one(process, port)}", flush=True)
 
 
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("run without -O")
-    check()
+    for name in sys.argv[1:] or COMMANDS:
+        check(name)

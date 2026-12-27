@@ -1,8 +1,8 @@
 """Check that the client tests reject clients with a check or a rule taken out.
 
 Each change is made in a copy of one library. `tests.library.client_reuse`,
-`client_framing`, `client_close`, `client_hold` or `client_shared` must then fail with the message the change
-should cause. The Rattle copies are built with rustc and carry no native
+`client_framing`, `client_close`, `client_hold`, `client_shared` or `client_long` must then fail with the
+message the change should cause. The Rattle copies are built with rustc and carry no native
 verdict. `python evidence/check-client-reuse.py csharp` tries one language."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -13,7 +13,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 UNASKED, ENDED = "8192 bytes: the client sent", "('{}', 'extra bytes'"
-REUSE, FRAMING, CLOSE, HOLD, SHARED = "client_reuse", "client_framing", "client_close", "client_hold", "client_shared"
+REUSE, FRAMING, CLOSE, HOLD, SHARED, LONG = "client_reuse", "client_framing", "client_close", "client_hold", "client_shared", "client_long"
 TE, TRAILER = "bad_fields(): sent", "a framing field in the trailers of a reply"
 UNSAID, AGAIN = "{}, get: wrote b", "{}, {}: reported"
 CS, BL, RS = "src/csharp/", "src/blood/", "src/rattle/src/"
@@ -49,11 +49,13 @@ CHANGES = {
         "say close at the end of a pipeline and send again": (BL + "pipeline.blood", "client.ready = !requests[i].close", "client.ready = true", CLOSE, AGAIN.format("blood", "pipeline")),
         "take close before the last request of a pipeline": (BL + "pipeline.blood", "        if req.close && i + 1 < requests.len() { return false }\n", "", CLOSE, "blood, close before the last request"),
         "leave a connection open after a pipeline": (BL + "pipeline.blood", "    defer { client_retire(mut client) }\n", "", HOLD, "left the connection open"),
+        "read a long reply to its end directly": (BL + "connection.blood", "LAST_READ_BYTES: u64 = 4096", "LAST_READ_BYTES: u64 = 0", LONG, "left the extra byte unread"),
+        "take a cut long reply": (BL + "connection.blood", "end - body.len())? == 0 { return .None }", "end - body.len())? == 0 { return .Some(0) }", LONG, "accepted a cut reply"),
         "let the caller set TE": (BL + "request_once.blood", '&& !same(d, "te") ', "", SHARED, TE),
         "take Authorization in a trailer": (BL + "request.blood", '|| same(name, "authorization") ', "", SHARED, TRAILER),
     },
     "rattle": {
-        "never look": (RS + "connection.rs", "{ shutdown::unread(self) }", "{ Ok(false) }", REUSE, UNASKED),
+        "never look": (RS + "connection.rs", "{ shutdown::unread(self, 0) }", "{ Ok(false) }", REUSE, UNASKED),
         "skip empty codings": (RS + "message.rs", "if value.split(|&c| c == b',').any(", "if response_to.is_none() && value.split(|&c| c == b',').any(", FRAMING, "a comma after chunked"),
         "take two Transfer-Encoding lines": (RS + "message.rs", "if coded { return None; }", "if response_to.is_none() && coded { return None; }", FRAMING, "HEAD, gzip and chunked on two lines"),
         "take two Content-Length lines": (RS + "message.rs", "if canonical.is_some() || value.is_empty()", "if value.is_empty()", FRAMING, "one length on two lines"),
@@ -62,6 +64,9 @@ CHANGES = {
         "say close at the end of a pipeline and send again": (RS + "connection.rs", "if !request.close { self.reader = Some(reader); }", "self.reader = Some(reader);", CLOSE, AGAIN.format("rattle", "pipeline")),
         "take close before the last request of a pipeline": (RS + "connection.rs", "if request.close && i + 1 < requests.len()", "if request.close && i + 1 < 0", CLOSE, "rattle, close before the last request"),
         "leave a connection open after late bytes": (RS + "connection.rs", "        if self.used && reader.get_ref().unread()? {\n", "        if self.used && reader.get_ref().unread()? {\n            std::mem::forget(reader);\n", HOLD, "left the connection open"),
+        "read a long reply to its end directly": (RS + "connection.rs", "const LAST: usize = 4096;", "const LAST: usize = 0;", LONG, "left the extra byte unread"),
+        "take a cut long reply": (RS + "connection.rs", "if count == 0 || count > end - filled { return None; }", "if count == 0 { body.truncate(filled); return Some(0); }", LONG, "accepted a cut reply"),
+        "believe a promised length": (RS + "connection.rs", "if size / 2 <= filled { size }", "if size >= filled { size }", LONG, "a promise of 16 MiB"),
         "let the caller set TE": (RS + "connection.rs", '"connection", "te", ', '"connection", ', SHARED, TE),
         "take Authorization in a trailer": (RS + "message.rs", ' | "expect" | "authorization"', ' | "expect"', SHARED, TRAILER),
     },
@@ -103,6 +108,9 @@ with socket.create_server(("127.0.0.1", 0)) as listener:
         found = client_hold.failures(checks, first=True) if module == "client_hold" else client_shared.failures(command, client_shared.CASES)
         assert not found, found
         if module == "client_shared": client_shared.bad_fields(checks)
+    elif module == "client_long":
+        from tests.library import client_long as test
+        test.run(name, checks)
     else:
         from tests.library import client_framing as test
         test.check(listener, name, command)
@@ -128,7 +136,7 @@ def run(name, edit):
             if done.returncode:
                 raise RuntimeError(done.stdout + done.stderr)
         results = []
-        for module in [edit[3]] if edit else [REUSE, FRAMING, CLOSE, HOLD, SHARED]:
+        for module in [edit[3]] if edit else [REUSE, FRAMING, CLOSE, HOLD, SHARED, LONG]:
             done = subprocess.run([sys.executable, "-c", RUN, str(copy), name, module], cwd=ROOT, text=True, capture_output=True, timeout=300)
             results.append(done.stderr.strip().splitlines()[-1] if done.returncode else "")
         return results
@@ -139,7 +147,7 @@ for name in sys.argv[1:] or CHANGES:
     plain = pool.submit(run, name, None)
     altered = [pool.submit(run, name, edit) for edit in CHANGES[name].values()]
     results = plain.result()
-    assert results == [""] * 5, f"the unchanged {name} copy: {results}"
+    assert results == [""] * 6, f"the unchanged {name} copy: {results}"
     print(f"the unchanged {name} copy passed", flush=True)
     for (change, edit), future in zip(CHANGES[name].items(), altered, strict=True):
         result, = future.result()

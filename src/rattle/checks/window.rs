@@ -56,8 +56,7 @@ impl Read for Script<'_> {
             if self.fault { return Err(io::ErrorKind::ConnectionReset.into()); }
             return Ok(0);
         }
-        let n = self.width.min(self.bytes.len() - start);
-        if dst.len() < n { return Err(io::ErrorKind::InvalidInput.into()); }
+        let n = self.width.min(self.bytes.len() - start).min(dst.len());
         dst[..n].copy_from_slice(&self.bytes[start..start + n]);
         self.trace.fetched.set(start + n);
         Ok(n)

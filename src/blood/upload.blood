@@ -65,7 +65,7 @@ priv fn upload(port: str, trace: bool) -> u8 needs { std.sys.Fs, std.tasks.Tasks
     } else {
         let start: u64 = 0
         for i in 0..(upload_limit() + 1) {
-            let message = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), route: .Echo }
+            let message = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
             let status = response_head(peer, mut rx, mut message, false, until)?
             if status == 0 { return 1 }
             let action = gate(false, status, i)
@@ -111,9 +111,9 @@ priv fn upload(port: str, trace: bool) -> u8 needs { std.sys.Fs, std.tasks.Tasks
     0
 }
 
-priv fn upload_reply(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut stage: std.bytes.Bytes, mut tails: std.bytes.Bytes, start: u64, until: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn upload_reply(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut stage: std.bytes.Bytes, mut tails: std.bytes.Bytes, start: u64, until: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     for i in start..(upload_limit() + 1) {
-        let message = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new(), route: .Echo }
+        let message = Incoming { trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
         let status = response_head(peer, mut rx, mut message, false, until)?
         if status == 0 { return false }
         if gate(true, status, i) == 2 {

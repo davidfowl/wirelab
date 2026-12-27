@@ -59,7 +59,8 @@ sealed partial class Wire
     static bool CloseAfterRequest(bool closing, bool complete) => closing || !complete;
 
     internal async Task<bool> DispatchAsync(HandlerApplication app, RequestHead head, HttpField[] headers,
-        BodyBuffer? stage, HttpField[] endFields, CancellationTokenSource lifetime)
+        BodyBuffer? stage, HttpField[] endFields, CancellationTokenSource lifetime,
+        ReadOnlyMemory<byte> data)
     {
         bool close = head.Close;
         int headStart;
@@ -69,7 +70,6 @@ sealed partial class Wire
         bool hintBudgetStarted = false;
         ResponseDeadline deadline = default;
         bool chunked;
-        ReadOnlyMemory<byte> data;
         try
         {
             HttpResponse response;
@@ -80,11 +80,11 @@ sealed partial class Wire
                 : null;
             if (borrowed != null)
             {
-                // Session owns the staging blocks until all writes have completed.
+                // Session owns the input window and staging blocks through the final write.
                 // Never expose this memory to a callback that can retain it.
                 phase = ExchangeOutcome.HandlerTimeout;
                 lifetime.CancelAfter(options.HandlerTimeout);
-                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? default, endFields)).Response;
+                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? data, endFields)).Response;
             }
             else if (app is BufferedApplication buffered)
             {
@@ -203,6 +203,8 @@ sealed partial class Wire
                 if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
                 close = true;
             }
+            // The borrowed handler has returned. An echo already holds its
+            // own view. From here the same slot carries only response bytes.
             data = response.Body;
             if (response.GeneratesBody && !data.IsEmpty) throw new InvalidDataException();
             // A stream of unknown length cannot promise an empty representation.
@@ -252,7 +254,12 @@ sealed partial class Wire
 
         phase = ExchangeOutcome.ResponseTimeout;
         if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);
-        await deadline.WriteAsync(transport, output.Written[headStart..]);
+        if (placement == BodyWrite.Separate && transport is WatchedStream both)
+        {
+            await deadline.WriteAsync(both, output.Written[headStart..], data);
+            placement = BodyWrite.Omit;
+        }
+        else await deadline.WriteAsync(transport, output.Written[headStart..]);
         if (streaming != null)
         {
             // Only normal producer completion can authorize the staged zero chunk
@@ -418,6 +425,13 @@ sealed partial class Wire
 
     // RFC 9110 §§6.5.1, 6.6.2. Only the declaration folds duplicates.
     // Check omitted trailers against the same limits without encoding them.
+    // What we send in a trailer, in a response or after an upload.
+    static bool TrailerName(ReadOnlySpan<char> token) =>
+        token.Length > 2 && Ascii.EqualsIgnoreCase(token[..2], "x-"u8) && !token[2..].ContainsAnyExcept(TokenChars) ||
+        Ascii.EqualsIgnoreCase(token, "content-digest"u8) ||
+        Ascii.EqualsIgnoreCase(token, "repr-digest"u8) ||
+        Ascii.EqualsIgnoreCase(token, "server-timing"u8);
+
     void SerializeTrailers(List<HttpField> trailers, bool emit)
     {
         Span<int> hashes = stackalloc int[Limits.Fields];
@@ -435,12 +449,7 @@ sealed partial class Wire
             ReadOnlySpan<char> token = name;
             // Validate the actual name being appended, even on the second
             // pass over the application's mutable fields.
-            if (!(token.Length > 2 && Ascii.EqualsIgnoreCase(token[..2], "x-"u8) &&
-                  !token[2..].ContainsAnyExcept(TokenChars)) &&
-                !Ascii.EqualsIgnoreCase(token, "content-digest"u8) &&
-                !Ascii.EqualsIgnoreCase(token, "repr-digest"u8) &&
-                !Ascii.EqualsIgnoreCase(token, "server-timing"u8))
-                throw new InvalidDataException();
+            if (!TrailerName(token)) throw new InvalidDataException();
             if (DeclaredEarlier(trailers, hashes, index++, name)) continue;
             length += (length == 0 ? 0 : 2) + name.Length;
             if (!FieldFits("Trailer".Length, length)) throw new InvalidDataException();

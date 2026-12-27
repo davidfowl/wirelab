@@ -10,10 +10,10 @@ use super::phase::{Input, finish_output, AddressLease, AddressLimit, Budget, Pha
 use super::shutdown::{poll_read, unread};
 use super::{line_table, message, ExchangeOutcome};
 use std::cell::Cell;
-use std::io::{self, BufRead};
+use std::io::{self, BufRead, BufReader};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -57,13 +57,45 @@ pub(super) struct Rules {
     pub(super) connections: usize,
     pub(super) header_timeout: Duration,
     pub(super) body_timeout: Duration,
+    pub(super) write_timeout: Duration,
+    pub(super) unsent: usize,
     pub(super) drain_timeout: Duration,
     pub(super) retry_delay: Duration,
 }
 
+/// A connection between two workers. It keeps the reader if that holds bytes,
+/// such as a request sent behind one whose reply is still going out.
+pub(super) enum Link {
+    Bare(TcpStream),
+    Buffered(BufReader<TcpStream>),
+}
+
+impl Link {
+    pub(super) fn reader(self) -> BufReader<TcpStream> {
+        match self { Self::Bare(socket) => BufReader::new(socket), Self::Buffered(reader) => reader }
+    }
+
+    pub(super) fn new(reader: BufReader<TcpStream>) -> Self {
+        if reader.buffer().is_empty() { Self::Bare(reader.into_inner()) } else { Self::Buffered(reader) }
+    }
+}
+
+impl std::ops::Deref for Link {
+    type Target = TcpStream;
+    fn deref(&self) -> &TcpStream {
+        match self { Self::Bare(socket) => socket, Self::Buffered(reader) => reader.get_ref() }
+    }
+}
+
+impl std::ops::DerefMut for Link {
+    fn deref_mut(&mut self) -> &mut TcpStream {
+        match self { Self::Bare(socket) => socket, Self::Buffered(reader) => reader.get_mut() }
+    }
+}
+
 /// A connection and all that must follow it from one worker to the next.
 pub(super) struct Guest {
-    pub(super) socket: TcpStream,
+    pub(super) socket: Link,
     // A graceful listener ends a blocked read or write through this one.
     pub(super) second: Option<TcpStream>,
     lease: AddressLease,
@@ -130,22 +162,44 @@ pub(super) struct Room {
     free: AtomicU64,
     open: AtomicU64,
     holding: AtomicU64,
+    // Only an inherited listener with a preparation window needs to
+    // distinguish an empty room from an accept still being published.
+    preparable: bool,
+    preparing: AtomicBool,
+    accepting: AtomicU64,
     // Who is making room with a last reply, when that last happened, and
     // the last millisecond in which a reply looked for a waiting client.
     claim: AtomicU64,
     moved: AtomicU64,
     probed: AtomicU64,
+    // Bytes of replies that wait here for their client.
+    unsent: AtomicU64,
     inside: Mutex<Inside>,
     changed: Condvar,
 }
 
-/// A request whose body is still arriving. The next worker reads the head
-/// again and goes on from here. It owns the capacity that `reserved` and the
-/// endpoint's limits have given it, so only a worker may end it.
+/// An admitted request that waits for its client. The next worker reads the
+/// head again and goes on from here. It owns the capacity that the body budget
+/// and the endpoint's limits have given it, so only a worker may end it.
 pub(super) struct Upload {
     pub(super) head: Vec<u8>,
-    pub(super) body: Vec<u8>,
-    pub(super) state: super::request_body::Paused,
+    pub(super) stage: Stage,
+    // Its share of `Room::unsent`.
+    pub(super) unsent: usize,
+}
+
+pub(super) enum Stage {
+    // The content so far of a body that is still arriving.
+    Body(Vec<u8>, super::request_body::Paused),
+    // A reply that the client has yet to read.
+    Reply(super::Reply),
+}
+
+impl Upload {
+    fn events(&self) -> u32 {
+        // A client that sends more while it reads must not wake a worker.
+        match self.stage { Stage::Body(..) => EPOLLIN | EPOLLRDHUP, Stage::Reply(_) => EPOLLOUT }
+    }
 }
 
 /// The connection a worker is serving, as its session sees it.
@@ -232,8 +286,30 @@ impl Slot<'_> {
 
     pub(super) fn parting(&self) -> bool { self.leaving.get() }
 
-    /// The body that this visit continues.
-    pub(super) fn upload(&self) -> Option<Box<Upload>> { self.upload.take() }
+    /// The request that this visit continues.
+    pub(super) fn upload(&self) -> Option<Box<Upload>> {
+        let upload = self.upload.take()?;
+        self.room.unsent.fetch_sub(upload.unsent as u64, ORDER);
+        Some(upload)
+    }
+
+    /// Whether a reply may wait here with so many bytes. Slow readers must
+    /// not hold more memory than the listener allows for uploads, so the
+    /// oldest replies make room for a new one. One that is too large on its
+    /// own keeps its worker.
+    pub(super) fn holds(&self, bytes: usize) -> bool {
+        let most = self.room.rules.unsent as u64;
+        if bytes as u64 > most { return false; }
+        let held = self.room.unsent.fetch_add(bytes as u64, ORDER) + bytes as u64;
+        if held > most { self.room.shed(held - most); }
+        true
+    }
+
+    /// The memory of a finished head, for the next one.
+    pub(super) fn recycle(&self, mut head: Vec<u8>) {
+        head.clear();
+        self.kept.set(head);
+    }
 
     pub(super) fn keep_upload(&self, upload: Upload) { self.upload.set(Some(Box::new(upload))); }
 
@@ -266,7 +342,8 @@ impl Slot<'_> {
         if room.probed.swap(now / MILLI, ORDER) == now / MILLI { return false; }
         let held = room.claim.load(ORDER);
         if claim_live(held, now) { return false; }
-        let waiting = room.holding.load(ORDER) != 0 || poll_read(self.queue.as_raw_fd(), 0) > 0;
+        let waiting = room.holding.load(ORDER) != 0
+            || (!room.preparing.load(ORDER) && poll_read(self.queue.as_raw_fd(), 0) > 0);
         if !waiting || !silent() { return false; }
         if room.claim.compare_exchange(held, claim_word(now, self.index), ORDER, ORDER).is_err() { return false; }
         room.moved.store(now, ORDER);
@@ -521,7 +598,11 @@ impl Guest {
         // delay, not the client's. Once for each request.
         let mut late = self.late;
         if !late && !self.over && budget.as_ref().is_some_and(|it| it.remaining() == 0) {
-            budget = Some(Budget::start(if self.upload.is_some() { room.rules.body_timeout } else { room.rules.header_timeout }));
+            budget = Some(Budget::start(match self.upload.as_ref().map(|it| &it.stage) {
+                None => room.rules.header_timeout,
+                Some(Stage::Body(..)) => room.rules.body_timeout,
+                Some(Stage::Reply(_)) => room.rules.write_timeout,
+            }));
             late = true;
         }
         Slot {
@@ -533,6 +614,16 @@ impl Guest {
     }
 }
 
+impl Guest {
+    // An admitted request that must end now. The kernel reports the closed
+    // socket, whatever we watch it for, and a worker does the rest.
+    fn finish(&mut self) {
+        self.over = true;
+        self.deadline = NEVER;
+        let _ = self.socket.shutdown(Shutdown::Both);
+    }
+}
+
 /// What a connection leaves behind while its socket is with the session.
 pub(super) struct Record {
     second: Option<TcpStream>,
@@ -541,7 +632,7 @@ pub(super) struct Record {
 }
 
 impl Guest {
-    pub(super) fn split(self) -> (TcpStream, Record) {
+    pub(super) fn split(self) -> (Link, Record) {
         let Guest { socket, second, lease, watched, .. } = self;
         (socket, Record { second, lease, watched })
     }
@@ -550,7 +641,7 @@ impl Guest {
 impl Record {
     pub(super) fn second(&mut self) -> &mut Option<TcpStream> { &mut self.second }
 
-    pub(super) fn join(self, socket: TcpStream, slot: &Slot<'_>) -> Guest {
+    pub(super) fn join(self, socket: Link, slot: &Slot<'_>) -> Guest {
         let (kept, upload) = (slot.kept.take(), slot.upload.take());
         // A request that has begun keeps its place in a full listener.
         let begun = !kept.is_empty() || upload.is_some();
@@ -564,7 +655,7 @@ impl Record {
 }
 
 impl Room {
-    pub(super) fn new(rules: Rules) -> io::Result<Self> {
+    pub(super) fn new(rules: Rules, preparable: bool) -> io::Result<Self> {
         let set = own(linux::epoll_create1(CLOEXEC))?;
         let bell = own(linux::eventfd2(1, CLOEXEC))?;
         let inside = Inside {
@@ -572,9 +663,10 @@ impl Room {
             rearm: NEVER, wake: NEVER, news: false, stopping: false, expired: 0, cancelled: 0,
         };
         Ok(Self {
+            preparable, preparing: AtomicBool::new(false), accepting: AtomicU64::new(0),
             set, bell, opened: Instant::now(), rules,
             free: AtomicU64::new(0), open: AtomicU64::new(0), holding: AtomicU64::new(0),
-            claim: AtomicU64::new(0), moved: AtomicU64::new(0), probed: AtomicU64::new(NEVER),
+            claim: AtomicU64::new(0), moved: AtomicU64::new(0), probed: AtomicU64::new(NEVER), unsent: AtomicU64::new(0),
             inside: Mutex::new(inside), changed: Condvar::new(),
         })
     }
@@ -630,7 +722,17 @@ impl Room {
                     let [_, _, _, _, a, b, c, d, e, f, g, h] = entry;
                     let data = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
                     if data == BELL { return; }
-                    let found = if data == LISTENER { self.admit(listener, addresses, second, accept) } else { self.take(data) };
+                    let found = if data == LISTENER {
+                        // #276. Count before taking the accept lock. A successful
+                        // accept can still be between the syscall and open/held.
+                        if self.preparable { self.accepting.fetch_add(1, ORDER); }
+                        let guest = self.admit(listener, addresses, second, accept);
+                        if self.preparable {
+                            self.accepting.fetch_sub(1, ORDER);
+                            if self.preparing.load(ORDER) { self.notify(); }
+                        }
+                        guest
+                    } else { self.take(data) };
                     let Some(guest) = found else { continue; };
                     guest
                 }
@@ -728,7 +830,8 @@ impl Room {
         }
         else { guest.deadline = now.saturating_add(guest.budget.as_ref().map_or(0, |it| it.remaining())); }
         let deadline = guest.deadline;
-        let refused = inside.seat(guest, |fd, data, known| self.watch(fd, data, EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, known));
+        let events = guest.upload.as_ref().map_or(EPOLLIN | EPOLLRDHUP, |it| it.events());
+        let refused = inside.seat(guest, |fd, data, known| self.watch(fd, data, events | EPOLLONESHOT, known));
         if deadline < inside.wake || inside.held.is_some() || inside.deaf || inside.stopping { self.tell(&mut inside); }
         refused
     }
@@ -753,12 +856,21 @@ impl Room {
         let mut inside = self.inside.lock().unwrap();
         let Some(held) = inside.held.take() else {
             self.open.fetch_sub(1, ORDER);
-            if inside.stopping || inside.deaf { self.tell(&mut inside); }
+            if inside.stopping || inside.deaf || self.preparing.load(ORDER) { self.tell(&mut inside); }
             return None;
         };
         self.holding.store(0, ORDER);
         self.expect(listener);
         Some(fresh(held.socket, held.second, held.lease, self.now()))
+    }
+
+    // Called under the accept lock. Neither method takes the room lock.
+    pub(super) fn close_queue(&self) { self.preparing.store(true, ORDER); }
+
+    // After the gate closes, check in transfer order. A held client is
+    // promoted before holding falls, or takes a departing worker's place.
+    pub(super) fn returned_queue(&self) -> bool {
+        self.accepting.load(ORDER) == 0 && self.holding.load(ORDER) == 0 && self.is_empty()
     }
 
     /// Close admission and every quiet connection. Requests in progress go on.
@@ -782,8 +894,32 @@ impl Room {
         self.tell(&mut inside);
     }
 
-    /// Whether no connection waits here.
-    pub(super) fn is_empty(&self) -> bool { self.inside.lock().unwrap().seated == 0 }
+    /// Count a connection through both transfers between a seat and a
+    /// worker (#339). Neither holds it visibly for the entire handoff.
+    /// The shutdown monitor calls this under the admission lock.
+    pub(super) fn is_empty(&self) -> bool { self.open.load(ORDER) == 0 }
+
+    // End the oldest replies here until so many bytes are on their way out.
+    fn shed(&self, mut excess: u64) {
+        let mut inside = self.inside.lock().unwrap();
+        while excess != 0 {
+            let mut oldest: Option<(usize, u64, u64)> = None;
+            for (index, seat) in inside.seats.iter().enumerate() {
+                let Some(guest) = &seat.guest else { continue; };
+                let bytes = guest.upload.as_ref().map_or(0, |it| it.unsent) as u64;
+                if bytes == 0 { continue; }
+                if oldest.is_none_or(|(_, least, _)| guest.deadline < least) { oldest = Some((index, guest.deadline, bytes)); }
+            }
+            let Some((index, _, bytes)) = oldest else { return; };
+            if let Some(guest) = &mut inside.seats[index].guest {
+                guest.finish();
+                // Its bytes are as good as gone. Do not end another for them.
+                if let Some(upload) = &mut guest.upload { upload.unsent = 0; }
+                self.unsent.fetch_sub(bytes, ORDER);
+            }
+            excess = excess.saturating_sub(bytes);
+        }
+    }
 
     /// The grace period is over. Send every unfinished body to a worker,
     /// which will find it cancelled. Returns whether one is still here.
@@ -794,9 +930,7 @@ impl Room {
             let Some(guest) = &mut seat.guest else { continue; };
             if guest.upload.is_none() { continue; }
             left = true;
-            guest.over = true;
-            guest.deadline = NEVER;
-            let _ = guest.socket.shutdown(Shutdown::Both);
+            guest.finish();
         }
         left
     }
@@ -816,9 +950,16 @@ impl Room {
         let mut inside = self.inside.lock().unwrap();
         if !inside.news {
             let now = self.now();
+            let had_guests = inside.seated != 0;
             let wake = self.tend(&mut inside, listener, now);
             // Report first. The next round waits.
             if inside.expired != 0 { return; }
+            // If we retired the last guest, nobody else need wake the
+            // monitor (#338). Recheck active slots once. Returning on
+            // every empty round would spin while a handler uses its grace.
+            if had_guests && inside.seated == 0 && (inside.stopping || self.preparing.load(ORDER)) {
+                return;
+            }
             inside.wake = wake;
             let pause = Duration::from_nanos(wake.saturating_sub(now));
             let pause = match left { Some(left) => pause.min(left), None => pause };
@@ -853,6 +994,15 @@ impl Room {
                 if guest.closing {
                     drop(inside.evict(index));
                     self.open.fetch_sub(1, ORDER);
+                    continue;
+                }
+                if guest.upload.as_ref().is_some_and(|it| matches!(it.stage, Stage::Reply(_))) {
+                    // It cannot be written to. Closing the other side wakes a
+                    // worker, which reports the timeout.
+                    guest.over = true;
+                    guest.deadline = NEVER;
+                    let _ = guest.socket.shutdown(Shutdown::Read);
+                    self.watch(guest.socket.as_raw_fd(), token(index, turn), EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, true);
                     continue;
                 }
                 // Bytes in time are a request, however long they wait for a worker.
@@ -930,7 +1080,7 @@ impl Room {
 
 fn fresh(socket: TcpStream, second: Option<TcpStream>, lease: AddressLease, now: u64) -> Guest {
     Guest {
-        socket, second, lease, budget: None, kept: Vec::new(), upload: None, over: false, late: false, used: 0, began: now, since: now,
+        socket: Link::Bare(socket), second, lease, budget: None, kept: Vec::new(), upload: None, over: false, late: false, used: 0, began: now, since: now,
         deadline: NEVER, watched: false, closing: false,
     }
 }
@@ -1167,5 +1317,58 @@ fn a_client_waits_outside_while_nobody_can_make_room() {
         left.set_nonblocking(false).unwrap();
         left.read_exact(&mut start).unwrap();
         assert_eq!(&start, b"GET ");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_reply_nobody_reads_ends_on_time() {
+    use std::io::{Read, Write};
+    // The deadline ends it, the client reads it after a stop, or the end of
+    // the grace period cancels it.
+    for expected in [ExchangeOutcome::ResponseTimeout, ExchangeOutcome::Completed, ExchangeOutcome::Cancelled] {
+        let metrics = Arc::new(super::ServerMetrics::new());
+        let late = expected == ExchangeOutcome::ResponseTimeout;
+        let options = super::ServerOptions { workers: 2, observer: Some(metrics.clone()),
+            write_timeout: Duration::from_millis(if late { 500 } else { 20_000 }), ..super::ServerOptions::default() };
+        let server = super::Server::bind("127.0.0.1:0", options).unwrap();
+        let address = server.listener.local_addr().unwrap();
+        std::thread::scope(|scope| {
+            let graceful = server.graceful(Duration::from_secs(1)).unwrap();
+            let control = graceful.shutdown_handle();
+            let run = scope.spawn(move || graceful.serve(|request| {
+                super::Response::new(200, vec![b'x'; if request.path() == "/" { 16 << 20 } else { 1 }])
+            }).unwrap());
+            let mut clients = Vec::new();
+            for _ in 0..5 {
+                let mut client = TcpStream::connect(address).unwrap();
+                client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                client.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+                clients.push(client);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+            // Both workers are free for others.
+            let mut other = TcpStream::connect(address).unwrap();
+            other.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+            other.write_all(b"GET /small HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap();
+            assert!(other.read(&mut [0; 512]).unwrap() > 0);
+            if late {
+                std::thread::sleep(Duration::from_millis(700));
+                assert_eq!(metrics.count(expected), 5);
+            }
+            let started = Instant::now();
+            control.stop().unwrap();
+            if expected == ExchangeOutcome::Cancelled { std::thread::sleep(Duration::from_millis(1300)); }
+            for mut client in clients {
+                let mut reply = Vec::new();
+                let _ = client.read_to_end(&mut reply);
+                let whole = reply.len() > 16 << 20;
+                assert_eq!(whole, expected == ExchangeOutcome::Completed, "{} bytes", reply.len());
+            }
+            let result = run.join().unwrap();
+            assert_eq!(result == super::ShutdownResult::TimedOut, expected == ExchangeOutcome::Cancelled);
+            assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        });
+        assert_eq!(metrics.count(expected), if expected == ExchangeOutcome::Completed { 6 } else { 5 });
     }
 }

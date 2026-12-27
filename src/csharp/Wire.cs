@@ -19,20 +19,37 @@ sealed partial class Wire(Stream transport, CancellationToken token,
     const int Limit = Http11.Limits.BodyBytes;
     // Every deadline on this connection reads time here.
     readonly TimeProvider clock = settings.TimeProvider;
-    // Only the connection owns these buffers. Handler-visible bodies must
+    // Only the connection owns these buffers. Retainable bodies must
     // survive independently, even if an asynchronous handler is cancelled.
-    byte[] input = ArrayPool<byte>.Shared.Rent(Http11.Limits.ReadBufferBytes);
+    byte[] input = [];
     byte[]? splitLine;
     // The last line failed only for its length. splitLine holds the bytes before the limit.
     bool lineOverflow;
-    Memory<byte> ReadWindow => input.AsMemory(0, Http11.Limits.ReadBufferBytes);
-
-    public void Dispose()
+    // Rent only when issuing a positive-size read. A cancelled idle wait
+    // needs no lease unless the retiring reader finds bytes queued (#157).
+    Memory<byte> ReadWindow
     {
-        if (input.Length == 0) return;
-        ArrayPool<byte>.Shared.Return(input, clearArray: true);
-        input = [];
-        if (splitLine != null) ArrayPool<byte>.Shared.Return(splitLine, clearArray: true);
+        get
+        {
+            if (input.Length == 0) input = ArrayPool<byte>.Shared.Rent(Http11.Limits.ReadBufferBytes);
+            return input.AsMemory(0, Http11.Limits.ReadBufferBytes);
+        }
+    }
+
+    public void Dispose() => ReleaseBuffers();
+
+    void ReleaseBuffers()
+    {
+        if (input.Length != 0)
+        {
+            ArrayPool<byte>.Shared.Return(input, clearArray: true);
+            input = [];
+        }
+        if (splitLine != null)
+        {
+            ArrayPool<byte>.Shared.Return(splitLine, clearArray: true);
+            splitLine = null;
+        }
         output.Dispose();
     }
 
@@ -54,7 +71,20 @@ sealed partial class Wire(Stream transport, CancellationToken token,
         // Only a connection between requests may be closed for another client.
         var waiting = !active && phase == Http11.ExchangeOutcome.HeaderTimeout ? idleSlot : null;
         var readToken = waiting?.Wait(token) ?? token;
-        try { end = await transport.ReadAsync(ReadWindow, readToken); }
+        try
+        {
+            // RFC 9112 §9.3, #296. No pipelined suffix remains and the last
+            // response write has finished. An empty read signals readiness,
+            // never EOF. Keep the leases if the next request is already here.
+            if (waiting is not null && transport is NetworkStream or WatchedStream)
+            {
+                var ready = transport.ReadAsync(Memory<byte>.Empty, readToken);
+                if (!ready.IsCompleted) ReleaseBuffers();
+                await ready;
+            }
+            end = await (late is not null && input.Length == 0
+                ? late.ReadAsync(transport, readToken) : transport.ReadAsync(ReadWindow, readToken));
+        }
         catch (OperationCanceledException) when (waiting is not null &&
             readToken.IsCancellationRequested && !token.IsCancellationRequested)
         {
@@ -67,14 +97,18 @@ sealed partial class Wire(Stream transport, CancellationToken token,
             var retiring = waiting;
             waiting = null;
             end = 0;
-            if (transport is NetworkStream { DataAvailable: true })
+            if (transport is NetworkStream { DataAvailable: true } or WatchedStream { DataAvailable: true })
                 end = await transport.ReadAsync(ReadWindow, token);
             if (end == 0)
                 retiring.EndIdleRead();
             else
                 waiting = retiring;
         }
-        finally { waiting?.Resume(); }
+        finally
+        {
+            waiting?.Resume();
+            if (late is not null) TakeLate();
+        }
         if (end == 0) throw new EndOfStreamException();
         Arrive();
     }

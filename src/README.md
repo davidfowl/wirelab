@@ -1,12 +1,84 @@
 # HTTP/1.1 implementations
 
+## Which server am I looking at?
+
+Start with the **application** column to build a service. It contains the
+handler and depends on the library. The protocol fixtures own special
+routes and command-line clients for repeatable wire tests. The store
+benchmark starts a separate application built on each public library.
+
+| Language | Public application | Library entry and session | Test fixture | Timed store |
+| --- | --- | --- | --- | --- |
+| .NET 11 C# | [Hello](../examples/csharp/Program.cs) | [HttpServer](csharp/HttpServer.cs) → [Wire.Session](csharp/Server.cs) | [Program](csharp/Program.cs) → [FixtureApplication](csharp/FixtureApplication.cs) | [Handle](../comparison/boundary/csharp/Program.cs) |
+| Blood | [Hello](../examples/blood/main.blood) | [listen](blood/listener.blood) → [serve_exchanges](blood/application.blood) | [main](blood/main.blood) → [Fixture](blood/fixture.blood) | [Store](../comparison/boundary/blood/main.blood) |
+| Rattle | [Hello](rattle/examples/hello.rs) | [Server and ServerProtocol](rattle/src/lib.rs) → [worker pool](rattle/src/room.rs) | [main](rattle/src/main.rs) → [adapter](rattle/src/fixture_server.rs) → [response plan](rattle/src/fixture.rs) | [store](rattle/examples/store.rs) |
+| [C17 · Linux](c) | [Hello](c/app/example.c) → [echo handler](c/handlers/echo.c) | [wl_serve](c/core/listener.c) → [wl_drive](c/core/connection.c) | [test_listener.c](c/fixtures/test_listener.c) | [`--scale`](../bench/scale/README.md#how-many-workers-help-with-four-senders) |
+
+### How much code does a fixture test exercise?
+
+* **C#** compiles the same session source into two assemblies. The
+  [library project](csharp/Http11/Http11.csproj) excludes fixture code.
+  Both programs use a [ServerApplication](csharp/ServerApplication.cs)
+  to choose how to consume the request and produce a response.
+* **Blood** uses [serve_exchanges](blood/application.blood) in both
+  programs. The public listener supplies `ApplicationHead`. The
+  [fixture](blood/fixture.blood) supplies `FixtureHead` to evaluate its
+  route, preconditions and range. Both send ordinary requests through
+  the same body collector, handler dispatch and response writer.
+* **Rattle** compiles [ServerProtocol](rattle/src/lib.rs) into both
+  targets. The blocking fixture supplies a head callback to
+  `session_with`. The [ordinary handler](rattle/src/fixture.rs) receives
+  the same Request and returns the same Response type as Hello. Only
+  `:wire` includes the command line, routes and fixture adapter.
+* **C17** links both programs against [libwirelab.a](c/build.sh). The
+  [example](c/app/example.c) serves GET and HEAD on `/` and POST on `/echo`.
+  The [fixture](c/fixtures/test_listener.c) adds test routes and the scale store.
+  See [the C checks](c/README.md#run-the-linux-listener) for the shared
+  Continue and reuse schedules.
+
+The C#, Blood and Rattle paths cover POST /echo and ordinary GET and HEAD /health. Each
+session decides when to grant Continue, consumes the body and charges
+the request against one connection lifetime. The fixture may finish a
+special exchange at the head callback. Conditional refusals can precede
+the upload. Range, status and authority demonstrations keep their exact
+response formats. The stream and trailer tests observe individual writes
+or trailer lines, and CONNECT and Upgrade transfer the reader. A completed
+special exchange uses one turn in the same session.
+
+The [paired check](../tests/library/separation.py) runs the same
+[48 schedules](../conformance/#can-the-client-wait-for-100-continue)
+against both programs. It splits fixed and chunked uploads with and
+without waiting for 100 Continue. Both must echo the three bytes
+before answering the pipelined `GET /health`.
+The fixture returns 200 and the example returns 404. Those status codes
+are application policy. Response order is required by RFC 9112 §9.3.2.
+
+```sh
+# After building the direct commands and native Hello applications
+python -B -m tests.library.separation
+python -B -m tests.library.consumers
+```
+
+The [two-response control](../tests/library/README.md#does-the-fixture-use-the-public-session)
+changes a single lifetime decision in each shared loop. It checks whether
+both applications follow the change.
+
+The listeners still schedule work differently. Blood's four fixture workers
+keep a fixed exchange deadline. Rattle's blocking fixture uses eight
+workers and a ten-second write budget. Each holds a worker while a
+connection waits. The public listeners can park connections and resume
+work elsewhere. A passing fixture exchange alone cannot establish public listener
+behavior. Use the [public handler checks](../tests/library/), the
+[portable conformance kit](../conformance/) and the
+[store benchmark](../bench/history/) for application claims.
+
 ## Application libraries
 
-Start with a [consumer](../examples) and follow its callback into [C#](csharp/HttpServer.cs), [Blood](blood/application.blood) or [Rattle](rattle/src/lib.rs). See the [findings index](../docs) for the decisions behind the code comments.
+Start with a [consumer](../examples) and follow its callback into [C#](csharp/HttpServer.cs), [Blood](blood/application.blood), [Rattle](rattle/src/lib.rs) or [C17](c/core/listener.h). See the [findings index](../docs) for the decisions behind the code comments.
 
-To [stream server input](../spec/REQUEST-END.md), use the [async C# handler](csharp/Http11#reading-a-request-as-it-arrives), [Blood read callback](blood#reading-a-request-as-it-arrives) or [borrowed Rattle reader](rattle#reading-a-request-as-it-arrives). Complete the read or explicitly drain the remainder to keep the connection eligible for reuse.
+To [stream server input](../spec/REQUEST-END.md), use the [async C# handler](csharp/Http11#reading-a-request-as-it-arrives), [Blood read callback](blood#reading-a-request-as-it-arrives), [borrowed Rattle reader](rattle#reading-a-request-as-it-arrives) or [C17 pull handler](c/README.md#streaming). Complete the read or explicitly drain the remainder to keep the connection eligible for reuse.
 
-For streaming server output, start with [C#](csharp/Http11#streaming-a-response), [Blood](blood#streaming-a-response) or [Rattle](rattle#streaming-a-response). Each producer writes application bytes. The library owns framing and [the final decision to reuse or close](../spec/OUTBOUND.md#can-a-failed-writer-recover).
+For streaming server output, start with [C#](csharp/Http11#streaming-a-response), [Blood](blood#streaming-a-response), [Rattle](rattle#streaming-a-response) or [C17](c/README.md#streaming). Each producer writes application bytes. The library owns framing and [the final decision to reuse or close](../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
 For a [client application](../examples/client), open a transport and pass it to [C# ClientConnection](csharp/ClientConnection.cs), [Blood ClientConnection](blood/connection.blood) or [Rattle ClientConnection](rattle/src/connection.rs). Each client takes typed requests and supports buffered replies or [streaming downloads](../examples/client#download-into-a-destination). All three [stream requests](../spec/UPLOAD-SOURCE.md) from an application source.
 
@@ -14,15 +86,15 @@ The application owns the routes. [One regression test](../tests/library/separati
 
 ## Protocol fixtures
 
-Follow a `POST /echo` through the three servers. Each connection keeps its own read buffer. The reader must consume exactly one body and leave the next request untouched, even when both arrive in a single read.
+Follow a `POST /echo` through the four servers. Each connection keeps its own read buffer. The reader must consume exactly one body and leave the next request untouched, even when both arrive in a single read.
 
-| Step | C# | Blood | Rattle |
-| --- | --- | --- | --- |
-| Accept a TCP connection | [Listen](csharp/Server.cs) | [main](blood/main.blood) | [main](rattle/src/main.rs) |
-| Read the request line and fields | [Session](csharp/Server.cs) · [ReadLine](csharp/Wire.cs) | [start_line and field](blood/request.blood) | [read_head](rattle/src/message.rs) |
-| Choose the body framing | [Policy.Select](csharp/Policy.g.cs) | [select](blood/policy.blood) | [select](rattle/src/policy.rs) |
-| Consume the body | [Pump](csharp/Server.cs) | [body_in](blood/server.blood) | [read_body](rattle/src/message.rs) |
-| Write the response and decide whether to loop | [Session](csharp/Server.cs) · [FixtureApplication](csharp/FixtureApplication.cs) | [reply](blood/reply.blood) · [session](blood/fixture.blood) | [session](rattle/src/main.rs) |
+| Step | C# | Blood | Rattle | C17 |
+| --- | --- | --- | --- | --- |
+| Accept a TCP connection | [Listen](csharp/Server.cs) | [main](blood/main.blood) | [listen](rattle/src/fixture_server.rs) | [wl_serve](c/core/listener.c) |
+| Read the request line and fields | [Session](csharp/Server.cs) · [ReadLine](csharp/Wire.cs) | [start_line and field](blood/request.blood) | [read_head](rattle/src/message.rs) | [wl_head_read](c/core/framing.c) · [scanner](c/core/reader.c) |
+| Choose the body framing | [Policy.Select](csharp/Policy.g.cs) | [select](blood/policy.blood) | [select](rattle/src/policy.rs) | [framing tables](c/core/policy.h) |
+| Consume the body | [Pump](csharp/Server.cs) | [read_body](blood/server.blood) | [read_body](rattle/src/message.rs) | [wl_body_read](c/core/body.c) |
+| Write the response and decide whether to loop | [Session](csharp/Server.cs) · [FixtureApplication](csharp/FixtureApplication.cs) | [reply](blood/reply.blood) · [session](blood/fixture.blood) | [session](rattle/src/fixture_server.rs) | [wl_written](c/core/connection.c) · [exchange](c/core/exchange.c) |
 
 For the other end of the connection, start with the [C#](csharp/RequestOnce.cs), [Blood](blood/request_once.blood) or [Rattle](rattle/src/client.rs) client. The [wire tests](../tests) exercise both sides. [Verification tools](../verification) extract selected decisions for Lean. The [comparison projects](../comparison) run separately.
 
@@ -75,7 +147,7 @@ rustc --edition=2024 -A dead_code src/rattle/src/main.rs -o src/rattle/compat
 python -m tests.client.upload_checks --direct
 python -m tests.framing.line_checks
 python -m tests.framing.extension_checks
-python evidence/check-ext.py compat
+python evidence/check-ext.py
 python -m tests.client.client_pipeline
 python -m tests.client.dispatch_checks
 python -m tests.client.notice_checks

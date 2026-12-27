@@ -1,0 +1,76 @@
+using System.Text;
+using Http11;
+
+// RFC 9110 §§5.1–5.5. Fold names only. Keep each value in wire order.
+// Both full requests exceed the 8 KiB read window. Compare retained
+// sections after the smaller successor and after the server has returned.
+static HttpField[] Full(char tag)
+{
+    string[] names = ["X-Trace", "x-tRaCe", "X-TracE", "X-TracF", "Y-Trace", "X-Other", "X-Trace-Id"];
+    return [new("Host", "example.org"), .. Enumerable.Range(0, 99).Select(i =>
+        new HttpField(names[i % names.Length], i == 1 ? "" : $"{tag}{i}:Azÿ-{new string(tag, 96)}"))];
+}
+
+HttpField[][] requests = [Full('A'), Full('B'), [new("Host", "last.example")]];
+byte[] input = Encoding.Latin1.GetBytes(string.Concat(requests.Select((fields, i) =>
+    $"GET /{i} HTTP/1.1\r\n" +
+    string.Concat(fields.Select(f => $"{f.Name}: \t{f.Value} \r\n")) + "\r\n")));
+
+foreach (int width in new[] { 1, 17, 8192 })
+foreach (bool projected in new[] { false, true })
+{
+    using var peer = new Peer(input, width);
+    var options = new ServerOptions { MaxRequests = requests.Length };
+    List<HttpRequest> all = [];
+    List<ProjectedRequest> selected = [];
+    if (projected)
+    {
+        var projection = HeaderProjection.Select("X-tRACE", "X-Other");
+        await HttpServer.ServeProjectedConnectionAsync(peer, options, projection, (request, _) =>
+        {
+            selected.Add(request);
+            return ValueTask.FromResult(new HttpResponse(204));
+        });
+    }
+    else
+    {
+        await HttpServer.ServeConnectionAsync(peer, options, (request, _) =>
+        {
+            all.Add(request);
+            return ValueTask.FromResult(new HttpResponse(204));
+        });
+    }
+
+    if (all.Count + selected.Count != requests.Length)
+        throw new InvalidDataException($"Incomplete pipeline at width {width}, projected={projected}");
+    for (int i = 0; i < requests.Length; i++)
+    {
+        var actual = projected ? selected[i].SelectedHeaders : all[i].Headers;
+        var expected = requests[i].Select(f => new HttpField(f.Name.ToLowerInvariant(), f.Value))
+            .Where(f => !projected || f.Name is "x-trace" or "x-other").ToArray();
+        if (actual.Count != expected.Length)
+            throw new InvalidDataException($"Request {i} expected {expected.Length} fields, got {actual.Count}");
+        for (int j = 0; j < expected.Length; j++)
+            if (expected[j] != actual[j])
+                throw new InvalidDataException($"Request {i} field {j}, width {width}, projected={projected}: " +
+                    $"expected {expected[j]}, got {actual[j]}");
+    }
+    peer.CheckResponses(requests.Length);
+}
+Console.WriteLine("18 requests passed at widths 1, 17 and 8192 with full and projected fields.");
+
+sealed class Peer(byte[] input, int width) : TestConnection(input, width)
+{
+    public void CheckResponses(int count)
+    {
+        var remaining = output.WrittenSpan;
+        for (int i = 0; i < count; i++)
+        {
+            int end = remaining.IndexOf("\r\n\r\n"u8);
+            if (end < 0 || !remaining.StartsWith("HTTP/1.1 204 "u8))
+                throw new InvalidDataException($"Unexpected reply {i}");
+            remaining = remaining[(end + 4)..];
+        }
+        if (!remaining.IsEmpty) throw new InvalidDataException("Trailing output");
+    }
+}

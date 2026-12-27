@@ -24,6 +24,7 @@ pub struct ShutdownHandle {
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
+    preparation: Option<Duration>,
     // Quiet connections. The room has a lock of its own. Never hold both.
     room: Room,
 }
@@ -33,6 +34,7 @@ struct State {
     slots: Vec<Option<Peer>>,
     workers: usize,
     grace: Duration,
+    preparing: Option<Budget>,
     stopped: Option<Budget>,
     expired: bool,
 }
@@ -71,7 +73,7 @@ impl Server {
     /// Consume the listener. Each connection needs one extra socket
     /// descriptor so the coordinator can interrupt a blocked read or write.
     pub fn graceful(self, grace: Duration) -> io::Result<GracefulServer> {
-        GracefulServer::new(self, grace, false)
+        GracefulServer::new(self, grace, false, None)
     }
 }
 
@@ -109,11 +111,15 @@ pub(super) fn lengthen_queue(listener: &TcpListener) {
 pub(super) fn unread(socket: &TcpStream, millis: u32) -> io::Result<bool> {
     let result = poll_read(socket.as_raw_fd(), millis);
     if result >= 0 { return Ok(result > 0); }
+    Err(os_error(result))
+}
+
+/// The error of a system call that has just failed.
+pub(super) fn os_error(result: isize) -> io::Error {
     #[cfg(feature = "contracts")]
-    let error = io::Error::from_raw_os_error(-(result as i32));
+    return io::Error::from_raw_os_error(-(result as i32));
     #[cfg(not(feature = "contracts"))]
-    let error = io::Error::last_os_error();
-    Err(error)
+    { let _ = result; io::Error::last_os_error() }
 }
 
 impl GracefulServer {
@@ -121,15 +127,30 @@ impl GracefulServer {
     /// The host must keep it nonblocking for the lifetime of every generation.
     /// Neither file status flags nor the shared accept queue are reset on stop.
     pub fn from_listener(listener: TcpListener, options: ServerOptions, grace: Duration) -> io::Result<Self> {
+        Self::inherited(listener, options, grace, None)
+    }
+
+    /// Like from_listener, with a separate, bounded interval during which
+    /// the host can hand back the accept queue before closing head admission.
+    pub fn with_preparation(listener: TcpListener, options: ServerOptions, grace: Duration,
+                            interval: Duration) -> io::Result<Self> {
+        if interval.is_zero() || interval.as_nanos() > u64::MAX as u128 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Self::inherited(listener, options, grace, Some(interval))
+    }
+
+    fn inherited(listener: TcpListener, options: ServerOptions, grace: Duration,
+                 preparation: Option<Duration>) -> io::Result<Self> {
         let flags = linux::fcntl_getfl(listener.as_raw_fd() as u32, F_GETFL);
         if flags < 0 || flags & O_NONBLOCK == 0 {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a nonblocking listener"));
         }
         let protocol = ServerProtocol::new(options)?;
-        Self::new(Server::new(listener, protocol), grace, true)
+        Self::new(Server::new(listener, protocol), grace, true, preparation)
     }
 
-    fn new(server: Server, grace: Duration, inherited: bool) -> io::Result<Self> {
+    fn new(server: Server, grace: Duration, inherited: bool, preparation: Option<Duration>) -> io::Result<Self> {
         if grace.is_zero() || grace.as_nanos() > u64::MAX as u128 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -144,15 +165,42 @@ impl GracefulServer {
         for _ in 0..workers { slots.push(None); }
         let state = State {
             listener, slots, workers,
-            grace, stopped: None, expired: false,
+            grace, preparing: None, stopped: None, expired: false,
         };
-        let room = Room::new(server.rules())?;
-        let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), room });
+        let room = Room::new(server.rules(), preparation.is_some())?;
+        let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), preparation, room });
         Ok(GracefulServer { server, control: ShutdownHandle { shared } })
     }
 }
 
 impl ShutdownHandle {
+    /// Give back the queue once. A racing accept belongs to this generation
+    /// if it won the lock. Without an interval this requests ordinary stop.
+    /// False means there is no preparation window.
+    pub fn prepare(&self) -> io::Result<bool> {
+        let Some(interval) = self.shared.preparation else {
+            self.stop()?;
+            return Ok(false);
+        };
+        {
+            let mut state = self.shared.state.lock().unwrap();
+            if state.stopped.is_some() || state.workers == 0 { return Ok(false); }
+            if state.preparing.is_some() { return Ok(true); }
+            state.preparing = Some(Budget::start(interval));
+            self.shared.room.close_queue();
+        }
+        self.shared.room.notify();
+        Ok(true)
+    }
+
+    /// Wait for actual stop, including automatic retirement after preparation.
+    /// False means the server exited without a stop signal.
+    pub fn wait_stopping(&self) -> bool {
+        let state = self.shared.state.lock().unwrap();
+        let state = self.shared.changed.wait_while(state, |s| s.stopped.is_none() && s.workers != 0).unwrap();
+        state.stopped.is_some()
+    }
+
     /// Close admission once. Repeated calls cannot renew the grace period.
     pub fn stop(&self) -> io::Result<()> {
         {
@@ -201,7 +249,10 @@ impl Worker<'_> {
     // exchange belongs to, even when its whole head is already buffered.
     pub(super) fn phase(&self, active: bool) -> Option<()> {
         let mut state = self.control.shared.state.lock().unwrap();
-        if state.stopped.is_some() { return None; }
+        // A late monitor cannot extend the window for head admission.
+        if state.stopped.is_some() || state.preparing.as_ref().is_some_and(|b| b.remaining() == 0) {
+            return None;
+        }
         state.slots[self.index].as_mut()?.active = active;
         Some(())
     }
@@ -210,7 +261,7 @@ impl Worker<'_> {
     // a stop leaves every later client to the next generation.
     fn accept(&self, listener: &TcpListener) -> Option<super::room::Accepted> {
         let state = self.control.shared.state.lock().unwrap();
-        if state.stopped.is_some() { return None; }
+        if state.preparing.is_some() || state.stopped.is_some() { return None; }
         Some(listener.accept())
     }
 
@@ -305,15 +356,27 @@ impl GracefulServer {
         }
         let report = |outcome| self.server.protocol.report(outcome);
         loop {
-            let quiet = shared.room.is_empty();
             let left = {
                 let mut state = shared.state.lock().unwrap();
                 match &state.stopped {
                     None if state.workers == 0 => break,
-                    None => None,
+                    None => match &state.preparing {
+                        None => None,
+                        Some(window) => {
+                            let remaining = window.remaining();
+                            if remaining == 0 || shared.room.returned_queue() {
+                                drop(state);
+                                self.control.stop()?;
+                                continue;
+                            }
+                            Some(Duration::from_nanos(remaining))
+                        }
+                    },
                     Some(budget) => {
                         let left = Duration::from_nanos(budget.remaining());
-                        if quiet && state.slots.iter().all(|slot| slot.is_none()) { break; }
+                        // Sample after stop has closed admission. An earlier snapshot
+                        // can miss a request admitted before stop acquired this lock.
+                        if shared.room.is_empty() && state.slots.iter().all(|slot| slot.is_none()) { break; }
                         if left.is_zero() {
                             state.expired = true;
                             state.interrupt();

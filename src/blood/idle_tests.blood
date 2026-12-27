@@ -18,3 +18,30 @@ test "an idle worker is patient only while last replies make room" {
     assert patience(5000 * ms, 5100 * ms - 1) == QUIET_NS
     assert patience(5000 * ms, 5100 * ms) == CROWD_INTERVAL_NS
 }
+
+// #291. A line that fits exactly may follow an earlier line. Compare both
+// sides of the prefix shortcut with an independent forward search.
+test "only the current line counts toward the extension limit" {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str("Host: local\r\n")
+    let first = bytes.len()
+    while bytes.len() < first + MAX_LINE_BYTES + 1 { bytes.push_byte(97) }
+    for stop in (MAX_LINE_BYTES - 1)..(bytes.len() + 1) {
+        let part = bytes.view_range(0, stop)
+        let tail: u64 = 0
+        for b in part {
+            if b == 10 { tail = 0 } else { tail += 1 }
+        }
+        assert lengthens(part, first) == (tail <= MAX_LINE_BYTES)
+        assert lengthens(part, stop - 1) == (tail <= MAX_LINE_BYTES)
+    }
+    let line = bytes.view_range(first, bytes.len())
+    assert lengthens(line[0..MAX_LINE_BYTES], 0)
+    assert !lengthens(line, MAX_LINE_BYTES)
+}
+
+test "a short prefix still checks new bytes after CR" {
+    assert lengthens(b"X: a\r", 3)
+    assert !lengthens(b"X: a\r\n", 5)
+    assert !lengthens(b"X: a\r\nB: b", 4)
+}

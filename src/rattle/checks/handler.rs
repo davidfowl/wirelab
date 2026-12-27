@@ -1,6 +1,8 @@
 mod pipeline;
 mod request_body;
+mod async_pool;
 mod client_pool;
+mod tasks;
 mod body_budget;
 mod source;
 mod server_handoff;
@@ -9,6 +11,7 @@ mod handoff;
 mod eof;
 mod hints;
 mod duplex;
+mod shared;
 mod shutdown;
 mod outcomes;
 mod upgrade_required;
@@ -198,6 +201,10 @@ fn main() -> std::io::Result<()> {
     if port == "--pipeline-pressure" { return pipeline::pressure(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--reuse" { return pipeline::reuse(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--hold" { return pipeline::hold(&args.next().unwrap(), &args.next().unwrap(), &args.next().unwrap()); }
+    if port == "--async" {
+        args.next();
+        return async_pool::run(&args.next().unwrap(), args.collect());
+    }
     if port == "--pool" { return client_pool::run(&args.next().unwrap(), args.collect()); }
     if port == "--fields" { return pipeline::fields(&args.next().unwrap()); }
     if port == "--close" { return pipeline::close(&args.next().unwrap(), &args.next().unwrap()); }
@@ -213,6 +220,8 @@ fn main() -> std::io::Result<()> {
         return outcomes::run(args.collect(), port == "--outcomes-buffered");
     }
     if port == "--upload-echo" { return source::echo(&args.next().unwrap()); }
+    if port == "--interim" { return source::interim(args.collect()); }
+    if port == "--upload-trailers" { return source::trailers(args.collect()); }
     if port == "--source" { return source::observe(args.collect()); }
     if port == "--download" { return window::run(true); }
     if port == "--window" { return window::run(false); }
@@ -228,6 +237,7 @@ fn main() -> std::io::Result<()> {
         return shutdown::run(&args.next().unwrap(), args.next().unwrap().parse().unwrap(),
             args.next().map(|arg| arg.parse().unwrap()));
     }
+    if port == "--shared" { return shared::listen(&args.next().unwrap()); }
     if port == "--occupied" { return occupied(&args.next().unwrap(), args.next()); }
     let options = ServerOptions { max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4, ..ServerOptions::default() };
     let gate = Arc::new(Gate { open: Mutex::new(false), changed: Condvar::new() });

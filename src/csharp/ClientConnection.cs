@@ -21,7 +21,17 @@ public sealed record ClientOptions
 
 /// <summary>Borrow a readable stream for one exchange. With a length, send that
 /// exact prefix. Without a length, send chunks through EOF. The caller owns Source.</summary>
-public sealed record ClientUpload(Stream Source, int? Length = null);
+public sealed record ClientUpload(Stream Source, int? Length = null)
+{
+    /// <summary>Send trailer fields after a chunked upload. Not allowed with a Length.</summary>
+    public ClientTrailers? Trailers { get; init; }
+}
+
+/// <summary>Trailer fields for an upload, such as a digest of it. The client announces Names
+/// before the content and calls Read once, after the source has ended. Read may leave out a
+/// name and may repeat one, but any other field fails the upload. Each name is an X- field,
+/// Content-Digest, Repr-Digest or Server-Timing. A server may ignore trailers.</summary>
+public sealed record ClientTrailers(IReadOnlyList<string> Names, Func<CancellationToken, ValueTask<IReadOnlyList<HttpField>>> Read);
 
 public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<byte> Body = default)
 {
@@ -34,8 +44,15 @@ public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<
     /// this request and refuses another send, whatever the response says. In a pipeline, set it on
     /// the last request only.</summary>
     public bool Close { get; init; }
+    /// <summary>Called with each complete interim reply, such as 103 Early Hints, in order. The
+    /// client waits for it before it reads on. An exception fails the exchange. Its fields are
+    /// advice from the server and never part of the final reply.</summary>
+    public Func<ClientInterim, CancellationToken, ValueTask>? OnInterim { get; init; }
     public List<HttpField> Headers { get; } = [];
 }
+
+/// <summary>A reply with a 1xx status, other than 101. The final reply is still to come.</summary>
+public sealed record ClientInterim(int StatusCode, IReadOnlyList<HttpField> Headers);
 
 public sealed record ClientResponse(int StatusCode, IReadOnlyList<HttpField> Headers,
     ReadOnlyMemory<byte> Body, IReadOnlyList<HttpField> Trailers)
@@ -90,6 +107,10 @@ public sealed partial class ClientConnection : IAsyncDisposable
         return SendCoreAsync(request, destination, cancellationToken);
     }
 
+    readonly LateBuffer late = new();
+    // The deadline of the last exchange, stopped and ready for the next.
+    CancellationTokenSource? clock;
+
     async ValueTask<ClientResponse> SendCoreAsync(ClientRequest request, Stream? destination,
         CancellationToken cancellationToken)
     {
@@ -97,11 +118,13 @@ public sealed partial class ClientConnection : IAsyncDisposable
         if (Interlocked.CompareExchange(ref state, Busy, Ready) != Ready)
             throw new InvalidOperationException("Connection is busy or closed");
         bool reusable = true;
+        CancellationTokenSource? timeout = null;
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout = Interlocked.Exchange(ref clock, null) ?? new();
+            using var caller = cancellationToken.UnsafeRegister(static source => ((CancellationTokenSource)source!).Cancel(), timeout);
             timeout.CancelAfter(options.ExchangeTimeout);
-            using var wire = new Wire(transport, timeout.Token) { DownloadDestination = destination };
+            using var wire = new Wire(transport, timeout.Token, late) { DownloadDestination = destination };
             wire.PrepareRequest(authority, request, options.MaxRequestBodyBytes);
             timeout.Token.ThrowIfCancellationRequested();
             // From the first attempted write through complete framing, every
@@ -120,6 +143,10 @@ public sealed partial class ClientConnection : IAsyncDisposable
         }
         finally
         {
+            // Application code may have left a callback on its token. Then use a new source.
+            if (reusable && transport is NetworkStream && destination == null && request.Upload == null && timeout!.TryReset())
+                clock = timeout;
+            else timeout?.Dispose();
             if (reusable) Interlocked.CompareExchange(ref state, Ready, Busy);
             else await RetireAsync();
         }

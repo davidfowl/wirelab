@@ -15,38 +15,97 @@ priv fn trailer(mut res: wire.Response, name: str, value: str) {
 }
 
 // Loopback comparison application. Keys are the ASCII targets from run.py.
-priv fn handle(mut items: Map<str, std.bytes.Bytes>, req: wire.Request, mut res: wire.Response) {
-    let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return } }
+// A control response uses only the request. Keep the map lock off the
+// benchmark path and out of all stateless handlers (#322).
+priv fn control(req: wire.Request, mut res: wire.Response) -> bool {
+    let target = req.target.view_of()
     let method = req.method.view_of()
-    if std.bytes.eq(method, b"GET") && key == "/control/tails/names" {
+    if std.bytes.eq(method, b"GET") && std.bytes.eq(target, b"/control/tails/names") {
         trailer(mut res, "X-Zone", "west")
         trailer(mut res, "X-Note", "red, blue")
         trailer(mut res, "x-zone", "east")
         res.body.push_str("abc")
-        return
+        return true
     }
-    if std.bytes.eq(method, b"GET") && (key == "/control/tails/body" || key == "/control/tails/empty") {
+    if std.bytes.eq(method, b"GET") && (std.bytes.eq(target, b"/control/tails/body") || std.bytes.eq(target, b"/control/tails/empty")) {
         header(mut res, "X-Note", "start")
         trailer(mut res, "X-Note", "end")
-        if key == "/control/tails/body" { res.body.push_str("abc") }
-        return
+        if std.bytes.eq(target, b"/control/tails/body") { res.body.push_str("abc") }
+        return true
     }
-    if key == "/control/links" && (std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD")) {
+    if std.bytes.eq(target, b"/control/links") && (std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD")) {
         header(mut res, "X-Label", "  red:blue  ")
         header(mut res, "Link", "</a>; rel=first; title=\"a,b\"")
         header(mut res, "Link", "</b>; rel=last; title=\"c:d\"")
         res.body.push_str("abc")
-        return
+        return true
     }
-    if std.bytes.eq(method, b"GET") && std.bytes.eq(req.target.view_of(), b"/control/reset") {
+    if std.bytes.eq(method, b"GET") && std.bytes.eq(target, b"/control/reset") {
         res.status = 205
-        return
+        return true
     }
+    false
+}
+
+// The map points to stable slots. PUT replaces a slot's owner. GET
+// acquires its own reference under the same lock, so a later PUT cannot
+// change the bytes it selected (RFC 9112 §9.3.2, spec/PIPELINING.md).
+struct Items {
+    slots: Map<str, u64>,
+    values: Vec<std.sync.Shared<std.bytes.Bytes>>,
+}
+
+struct Store {
+    items: std.sync.Mutex<Items>,
+}
+
+priv fn open_store() -> Store {
+    let items = Items { slots: Map.new<str, u64>(), values: Vec.new_linear<std.sync.Shared<std.bytes.Bytes>>() }
+    Store { items: std.sync.Mutex.new(move items) }
+}
+
+priv fn close_store(move app: Store) {
+    let Items { values, .. } = std.sync.Mutex.into_inner(move app.items)
+    values.drain_with { move item => std.sync.Shared.release(move item) }
+}
+
+priv fn replace(mut items: Items, key: str, move data: std.bytes.Bytes) -> Option<std.sync.Shared<std.bytes.Bytes>> {
+    let next = std.sync.Shared.new(move data)
+    if items.slots.lookup_str(key) is .Some(index) {
+        let retired = std.mem.replace(mut items.values[index], move next)
+        return .Some(move retired)
+    }
+    items.slots.insert_str_view(key, items.values.len_linear())
+    items.values.push_linear(move next)
+    .None
+}
+
+priv fn publish(app: Store, key: str, body: [u8]) -> u16 {
+    let data = std.bytes.Bytes.with_capacity(body.len)
+    data.push_bytes(body)
+    let old = app.items.with { mut items =>
+        replace(mut items, key, std.mem.replace(mut data, std.bytes.Bytes.new()))
+    }
+    if move old is .Some(previous) {
+        std.sync.Shared.release(move previous)
+        return 204
+    }
+    201
+}
+
+priv fn snapshot(app: Store, key: str) -> Option<std.sync.Shared<std.bytes.Bytes>> {
+    app.items.with { items =>
+        let .Some(index) = items.slots.lookup_str(key) else { return .None }
+        .Some(items.values.view_linear()[index].share())
+    }
+}
+
+
+priv fn stored(app: Store, req: wire.Request, mut res: wire.Response) -> Option<std.sync.Shared<std.bytes.Bytes>> {
+    let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return .None } }
+    let method = req.method.view_of()
     if std.bytes.eq(method, b"PUT") {
-        res.status = if items.contains(key) { 204 } else { 201 }
-        let data = std.bytes.Bytes.new()
-        data.push_bytes(req.body.view_of())
-        items.insert(move key, move data)
+        res.status = publish(app, key, req.body.view_of())
         for i in 0..req.trailers.len() {
             let t = req.trailers[i]
             if std.bytes.eq(t.name.view_of(), b"x-note") && std.bytes.eq(t.value.view_of(), b"end") {
@@ -55,44 +114,50 @@ priv fn handle(mut items: Map<str, std.bytes.Bytes>, req: wire.Request, mut res:
             }
         }
     } else if std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD") {
-        let .Some(data) = items.get_view(key) else { res.status = 404; return }
+        let .Some(value) = move snapshot(app, key) else { res.status = 404; return .None }
         // The comparison sends one literal wildcard for an existing key.
         for i in 0..req.headers.len() {
             let h = req.headers[i]
             if std.bytes.eq(h.name.view_of(), b"if-none-match") && std.bytes.eq(h.value.view_of(), b"*") {
                 res.status = 304
-                return
+                std.sync.Shared.release(move value)
+                return .None
             }
         }
-        res.body.push_bytes(data.view_of())
+        return .Some(move value)
     } else {
         res.status = 501
     }
-}
-
-struct Store {
-    items: std.sync.Mutex<Map<str, std.bytes.Bytes>>,
+    .None
 }
 
 impl wire.Handler for Store {
-    fn handle(app: Store, req: wire.Request, mut res: wire.Response) {
-        app.items.with { items => store.handle(mut items, req, mut res) }
+    // A stored value goes out without a copy.
+    fn handle_shared(app: Store, req: wire.Request, _selection: Option<wire.HeaderSelection>, mut res: wire.Response)
+        -> Option<std.sync.Shared<std.bytes.Bytes>> {
+        if control(req, mut res) { return .None }
+        stored(app, req, mut res)
     }
+
+    fn handle(_app: Store, _req: wire.Request, mut res: wire.Response) { res.status = 500 }
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args.len() == 0 || args.len() > 2 { return 2 }
+        if args.len() == 0 || args.len() > 3 { return 2 }
         let .Some(port) = wire.port_number(args[0]) else { return 2 }
-        let items: Map<str, std.bytes.Bytes> = Map.new()
-        let app = Store { items: std.sync.Mutex.new(move items) }
-        defer { let _ = std.sync.Mutex.into_inner(move app.items) }
-        // The connection benchmark asks for more workers than the default.
+        let app = open_store()
+        defer close_store(move app)
+        // PORT WORKERS CONNECTIONS. The connection benchmark asks for many.
         let options = wire.ServerOptions { port: port }
-        if args.len() == 2 {
+        if args.len() > 1 {
             let .Some(workers) = wire.port_number(args[1]) else { return 2 }
             options.workers = workers
+        }
+        if args.len() > 2 {
+            let .Some(connections) = wire.port_number(args[2]) else { return 2 }
+            options.connections = connections
         }
         wire.listen(options, app)?
         0

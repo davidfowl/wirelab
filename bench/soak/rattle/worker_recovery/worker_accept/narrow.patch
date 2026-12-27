@@ -1,0 +1,10 @@
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -50,6 +50,7 @@
+     let budget = RequestBodyBudget::new(capacity);
+     let brief = Duration::from_secs(2);
+     let options = ServerOptions {
++        narrow: true,
+         workers, max_connections: workers.max(512), max_body_bytes: 4 << 20, body_budget: Some(budget.clone()),
+         header_timeout: brief, body_timeout: brief, write_timeout: brief,
+         ..ServerOptions::default()

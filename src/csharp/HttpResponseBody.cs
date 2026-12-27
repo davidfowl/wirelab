@@ -51,6 +51,13 @@ internal readonly struct ResponseDeadline
         await destination.WriteAsync(bytes, Token);
         Check();
     }
+
+    internal async ValueTask WriteAsync(WatchedStream destination, ReadOnlyMemory<byte> head, ReadOnlyMemory<byte> body)
+    {
+        Check();
+        await destination.WriteAsync(head, body, Token);
+        Check();
+    }
 }
 
 /// <summary>Sequential writer for one streaming response. Await each write before starting the next.</summary>

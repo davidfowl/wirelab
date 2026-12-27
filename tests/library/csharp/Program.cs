@@ -19,6 +19,12 @@ if (args is ["--duplex", var duplexPort, var duplexMode])
     return;
 }
 
+if (args is ["watch", .. var watchArgs])
+{
+    await WatchChecks.Check(watchArgs is ["portable"]);
+    return;
+}
+
 if (args is ["retirement"])
 {
     await RetirementChecks.Check();
@@ -33,7 +39,7 @@ if (args is ["--pipeline-pressure", var peerPort, var millis, ..])
 
 if (args is ["--pool", var poolPort, var poolMax, var poolIdle, var poolWait, .. var poolStream])
 {
-    await PoolProbe.Run(int.Parse(poolPort), int.Parse(poolMax), int.Parse(poolIdle), int.Parse(poolWait), poolStream is ["wrapped"]);
+    await PoolProbe.Run(int.Parse(poolPort), int.Parse(poolMax), int.Parse(poolIdle), int.Parse(poolWait), poolStream);
     return;
 }
 
@@ -284,6 +290,18 @@ if (args is ["--source-probe"])
     return;
 }
 
+if (args is ["--interim", _, _, _])
+{
+    await SourceChecks.Interim(args);
+    return;
+}
+
+if (args is ["--upload-trailers", _, _, _])
+{
+    await SourceChecks.SendTrailers(args);
+    return;
+}
+
 if (args is ["--upload-echo", var targetPort])
 {
     await SourceChecks.Echo(int.Parse(targetPort));
@@ -296,7 +314,14 @@ if (args is ["client"])
     await DownloadChecks.Check();
     await HandoffProbe.Check();
     await ClientUploadChecks.Check();
+    await LongReplyChecks.Check();
     await SourceChecks.Check();
+    return;
+}
+
+if (args is ["waiting-client"])
+{
+    await WaitingClientChecks.Check();
     return;
 }
 

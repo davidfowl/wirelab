@@ -38,6 +38,18 @@ static class SourceChecks
         }
     }
 
+    // "ab", then a byte now and then until the 100 byte limit.
+    sealed class Slow() : Source("ab"u8.ToArray(), 8)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            if (await base.ReadAsync(buffer, token) is > 0 and var count) return count;
+            await Task.Delay(50, token);
+            buffer.Span[0] = (byte)'c';
+            return 1;
+        }
+    }
+
     sealed class Pending(bool fail) : Source([], 1)
     {
         internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -177,9 +189,108 @@ static class SourceChecks
         }
     }
 
+    static ClientRequest Trailing(Stream source, string[] names, Func<IReadOnlyList<HttpField>> read, int? length = null) =>
+        new("POST", "/echo") { Upload = new(source, length) { Trailers = new(names, _ => new(read())) } };
+
+    // RFC 9110 §§6.5.1 and 6.6.2. The exact bytes when a trailer is accepted. Otherwise
+    // nothing after the last content chunk, so the server never sees a complete request.
+    static async Task CheckTrailers()
+    {
+        string many = new('v', 8000);
+        var x = new HttpField("X-Sum", "1");
+        (string[] Names, HttpField[] Fields, string? Wire)[] cases =
+        [
+            (["X-Sum"], [x], "X-Sum: 1\r\n"),
+            (["X-Sum", "Content-Digest"], [new("content-digest", "a=:YQ==:"), x], "content-digest: a=:YQ==:\r\nX-Sum: 1\r\n"),
+            (["X-Sum"], [x, new("x-sum", "")], "X-Sum: 1\r\nx-sum: \r\n"),
+            (["X-Sum"], [], ""),
+            (["X-Sum"], [new("X-Other", "1")], null),
+            (["X-Sum"], [x, new("Content-Length", "1")], null),
+            (["X-Sum"], [new("X-Sum", "1\r\nX-Sum: 2")], null),
+            (["X-Sum"], [new("X-Sum", "\u00e9")], null),
+            (["X-Sum"], [new("X-Sum", null!)], null),
+            (["X-Sum"], [.. Enumerable.Repeat(x, 100)], string.Concat(Enumerable.Repeat("X-Sum: 1\r\n", 100))),
+            (["X-Sum"], [.. Enumerable.Repeat(x, 101)], null),
+            (["X-Sum"], [.. Enumerable.Repeat(new HttpField("X-Sum", many), 9)], null),
+        ];
+        foreach (var (names, fields, wire) in cases)
+        {
+            var peer = new Peer(Ok);
+            await using var client = new ClientConnection(peer, "example.org");
+            var source = new Source("ab"u8.ToArray(), 8);
+            int reads = 0;
+            var request = Trailing(source, names, () => { if (source.Reads != 2) throw new Exception("Read early"); reads++; return fields; });
+            string sent = Start + "Transfer-Encoding: chunked\r\nTrailer: " + string.Join(", ", names) + "\r\n\r\n2\r\nab\r\n";
+            if (wire == null) await Reject<Exception>(client.SendAsync(request));
+            else if ((await client.SendAsync(request)).StatusCode != 200) throw new Exception("Trailer reply");
+            if (reads != 1 || client.CanSend != (wire != null) || peer.Sent != (wire == null ? sent : sent + "0\r\n" + wire + "\r\n"))
+                throw new Exception($"Wrong trailer bytes: {peer.Sent}");
+        }
+
+        // Nothing is sent or read for a name we would not send, or without chunks.
+        var idle = new Peer(Ok);
+        await using var ready = new ClientConnection(idle, "example.org");
+        var body = new Source("ab"u8.ToArray(), 8);
+        string[][] refused = [[], ["Content-Length"], ["X-"], ["X Sum"], ["X-A", "x-a"], ["X-A, X-B"], [null!],
+            [.. Enumerable.Range(0, 101).Select(i => $"X-{i}")], [.. Enumerable.Range(0, 5).Select(i => "X-" + i + many)]];
+        foreach (var names in refused)
+            await Reject<InvalidDataException>(ready.SendAsync(Trailing(body, names, () => [])));
+        await Reject<InvalidDataException>(ready.SendAsync(Trailing(body, ["X-Sum"], () => [], 2)));
+        var full = Trailing(body, ["X-Sum"], () => []);
+        for (int i = 0; i < 98; i++) full.Headers.Add(new("X-H", "1"));
+        await Reject<InvalidDataException>(ready.SendAsync(full));
+        if (!ready.CanSend || idle.Sent != "" || body.Reads != 0) throw new Exception("Trailer preflight touched I/O");
+        full.Headers.RemoveAt(0);
+        if ((await ready.SendAsync(full)).StatusCode != 200) throw new Exception("Trailer field budget");
+
+        // A source that fails and a refusal both end the upload before the trailers are read.
+        foreach (bool refuse in new[] { false, true })
+        {
+            var peer = new Peer(refuse ? Refusal : "");
+            await using var client = new ClientConnection(peer, "example.org");
+            var source = new Pending(!refuse);
+            var pending = client.SendAsync(Trailing(source, ["X-Sum"], () => throw new Exception("Read trailers")));
+            source.Release.SetResult();
+            if (!refuse) await Reject<IOException>(pending);
+            else if ((await pending).StatusCode != 413) throw new Exception("Refusal");
+            if (client.CanSend || !peer.Sent.EndsWith("Trailer: X-Sum\r\n\r\n")) throw new Exception("Sent a trailer after a failure");
+        }
+
+        // A refusal can also arrive while the trailers are being read.
+        {
+            var peer = new Peer(Refusal);
+            await using var client = new ClientConnection(peer, "example.org");
+            var hold = new TaskCompletionSource<IReadOnlyList<HttpField>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pending = client.SendAsync(new("POST", "/echo") { Upload = new(Stream.Null) { Trailers = new(["X-Sum"], _ => new(hold.Task)) } });
+            if (pending.IsCompleted) throw new Exception("Returned before the trailers settled");
+            hold.SetResult([x]);
+            if ((await pending).StatusCode != 413 || client.CanSend || !peer.Sent.EndsWith("Trailer: X-Sum\r\n\r\n"))
+                throw new Exception("Late trailer");
+        }
+        Console.WriteLine($"{cases.Length} trailer sections, {refused.Length + 2} refused before sending and 3 failures passed");
+    }
+
+    // A caller can keep each interim reply. Reading on must not change it.
+    static async Task CheckInterim()
+    {
+        var kept = new List<ClientInterim>();
+        var peer = new Peer("HTTP/1.1 103 Hints\r\nLink: a\r\n\r\nHTTP/1.1 103 Hints\r\nLink: b\r\n\r\n" + Ok);
+        await using var client = new ClientConnection(peer, "example.org");
+        var reply = await client.SendAsync(new("GET", "/") { OnInterim = (interim, _) => { kept.Add(interim); return default; } });
+        if (kept is not [{ StatusCode: 103, Headers: [{ Value: "a" }] }, { StatusCode: 103, Headers: [{ Value: "b" }] }] ||
+            reply.Headers is not [{ Value: "0" }]) throw new Exception("Interim fields changed");
+        // Without a function the fields are dropped.
+        kept.Clear();
+        var second = new Peer("HTTP/1.1 103 Hints\r\nLink: a\r\n\r\n" + Ok);
+        await using var plain = new ClientConnection(second, "example.org");
+        if ((await plain.SendAsync(new("GET", "/"))).Headers is not [{ Value: "0" }] || kept.Count != 0) throw new Exception("Leaked a hint");
+    }
+
     internal static async Task Check()
     {
         await CheckPreflight();
+        await CheckInterim();
+        await CheckTrailers();
         await CheckWindow();
         await CheckProbe();
         await CheckCancellation();
@@ -228,6 +339,57 @@ static class SourceChecks
         catch (Exception e) when (e is IOException or InvalidDataException) { status = 0; }
         if (source.Closed) throw new Exception("Closed caller-owned input");
         Console.WriteLine($"{status} {source.Consumed} {(client.CanSend ? 1 : 0)} {sink.Sent.Length}");
+    }
+
+    // tests/library/interim.py. Print each interim reply as it arrives, and fail at the numbered one.
+    internal static async Task Interim(string[] args)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", int.Parse(args[1]));
+        await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{args[1]}");
+        int left = int.Parse(args[3]);
+        Func<ClientInterim, CancellationToken, ValueTask> Report(int index) => async (reply, _) =>
+        {
+            Console.WriteLine($"interim {index} {reply.StatusCode} {string.Join(';', reply.Headers.Select(f => f.Name + "=" + f.Value))}");
+            await Task.Yield();
+            if (--left == 0) throw new IOException("Told to fail");
+        };
+        ValueTask Final(ClientResponse reply, CancellationToken _ = default)
+        {
+            Console.WriteLine($"final {reply.StatusCode} {string.Join(';', reply.Headers.Select(f => f.Name + "=" + f.Value))}");
+            return default;
+        }
+        try
+        {
+            if (args[2] == "pipeline")
+                await client.PipelineAsync([new("HEAD", "/1") { OnInterim = Report(0) }, new("GET", "/2") { OnInterim = Report(1) }], Final);
+            else
+                await Final(await client.SendAsync(new(args[2] == "get" ? "GET" : "POST", "/1")
+                {
+                    OnInterim = Report(0),
+                    ExpectContinue = args[2] == "expect",
+                    Upload = args[2] == "get" ? null : new(new Source("ab"u8.ToArray(), 8)),
+                }));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException) { }
+        Console.WriteLine(client.CanSend ? "ready" : "closed");
+    }
+
+    // tests/library/upload_trailers.py. Fields are name=value, one to a line. "!" fails the callback.
+    internal static async Task SendTrailers(string[] args)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", int.Parse(args[1]));
+        await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{args[1]}");
+        string[] names = args[2] == "" ? [] : args[2].Split(',');
+        var request = Trailing(args[3] == "?" ? new Slow() : new Source("ab"u8.ToArray(), 8), names, () => args[3] is "!" or "?" ? throw new IOException() :
+            [.. args[3].Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('=', 2)).Select(f => new HttpField(f[0], f[1]))]);
+        var sink = new Peer("");
+        int status;
+        try { status = (await client.DownloadAsync(request, sink)).StatusCode; }
+        catch (Exception e) when (e is IOException or InvalidDataException) { status = 0; }
+        int next = client.CanSend ? (await client.SendAsync(new("GET", "/next"))).StatusCode : 0;
+        Console.WriteLine($"{status} {next} {sink.Sent}");
     }
 
     internal static async Task Echo(int port)

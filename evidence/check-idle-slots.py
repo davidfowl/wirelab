@@ -14,15 +14,10 @@ from tests.library import idle_slots
 from tests.library.consumers import EXAMPLES
 
 CSHARP, WIRE, BLOOD = "src/csharp/IdleSlots.cs", "src/csharp/Wire.cs", "src/blood/idle.blood"
+WATCH = "src/blood/room.blood"
 RATTLE, ROOM = "src/rattle/src/phase.rs", "src/rattle/src/room.rs"
 WAITED, EARLY = "a new client waited", "closed while nobody waited"
 NEWEST = "the connection idle for the shortest time was closed"
-# Hold a connection that is being given up for 150 ms, longer than one check
-# interval. Closing one too many is rare without it: 7 of 968 trials.
-SLOWLY = (BLOOD, "    times[index].store(state, .SeqCst)\n",
-          "    times[index].store(state, .SeqCst)\n    let gone = std.sys.Clock.now()\n"
-          "    while state == GIVEN_UP && std.sys.Clock.now() - gone < 150000000 {}\n")
-PASS = "must pass"
 CHANGES = {
     "csharp": {
         "retire after 10 ms": (CSHARP, "IntervalMs = 100;", "IntervalMs = 10;", "idle connection retired early"),
@@ -33,20 +28,21 @@ CHANGES = {
     },
     "blood": {
         "retire after 10 ms": (BLOOD, "CROWD_INTERVAL_NS: u64 = 100000000", "CROWD_INTERVAL_NS: u64 = 10000000", "idle connection retired early"),
-        "never close an idle connection": (BLOOD, "full && should_give_up", "full && false && should_give_up", WAITED),
-        "do not look for a waiting client": (BLOOD, "longer < share && has_queued_peer(listener)", "longer < share", EARLY),
-        "close the shortest idle first": (BLOOD, "if since < mine ||", "if since > mine ||", NEWEST),
-        "close slowly": (*SLOWLY, PASS),
-        "close slowly and forget connections already closing": (*SLOWLY, BLOOD, "since < mine || since == GIVEN_UP", "since < mine",
-            "connections for one client"),
-        "never close the poller": (BLOOD, "    defer { let _ = try std.sys.Poll.close(mut poll) }\n    let previous = slot.idle",
-            "    let previous = slot.idle", "after new connections"),
+        "never close an idle connection": (WATCH, "if full && now >= state.crowd {", "if false && full && now >= state.crowd {", WAITED),
+        "do not look for a waiting client": (WATCH, " || !has_queued_peer(listener) {", " {", EARLY),
+        "close the shortest idle first": (WATCH, "guest.since < since && now", "(found is .None || guest.since > since) && now", NEWEST),
+        "close them all": (WATCH, "let share = if seated / 8 > 1 { seated / 8 } else { 1 }", "let share = seated", "connections for one client"),
+        "treat a partial request as idle": (BLOOD, "closed to make room.\n        visit.since = NEVER", "closed to make room.\n        visit.since = std.sys.Clock.now()", None),
+        "never close the poller": (BLOOD, "    defer { let _ = try std.sys.Poll.close(mut poll) }\n    std.sys.Poll.register_fd(mut poll, fd.borrow()",
+            "    std.sys.Poll.register_fd(mut poll, fd.borrow()", "after a full listener"),
     },
     # Rattle holds a client before it closes anything, so it has no way to
     # close a connection for nobody. A connection that has sent a byte is with
     # a worker, where this rule cannot reach it.
     "rattle": {
-        "retire after 10 ms": (RATTLE, "IDLE_MILLIS: u64 = 100;", "IDLE_MILLIS: u64 = 10;", "idle connection retired early"),
+        # The worker keeps a quiet connection for as long, so change both.
+        "retire after 10 ms": (RATTLE, "IDLE_MILLIS: u64 = 100;", "IDLE_MILLIS: u64 = 10;",
+            RATTLE, "PROMPT_NANOS: u64 = 100_000_000;", "PROMPT_NANOS: u64 = 10_000_000;", "idle connection retired early"),
         "never close an idle connection": (ROOM, "            self.close(guest, now);\n            return soon.min(guest.deadline);", "            return soon;", WAITED),
         "close the shortest idle first": (ROOM, "guest.since < least", "guest.since > least", NEWEST),
     },
@@ -94,7 +90,7 @@ for name in sys.argv[1:] or CHANGES:
                     assert text.count(old) == 1, f"{change}: the original text moved"
                     (copy / file).write_text(text.replace(old, new))
             error = run(copy, name)
-            if not edit or expected == PASS:
+            if not edit:
                 assert error is None, f"{name}, {change}: {error}"
                 continue
             assert error and (expected is None or expected in error), f"{name}, {change}: {error}"

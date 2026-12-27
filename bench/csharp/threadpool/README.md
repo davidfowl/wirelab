@@ -2,6 +2,8 @@
 
 # Where does C# spend twice Go's CPU?
 
+> These numbers led to [#295](https://github.com/davidfowl/wirelab/issues/295). The listener now [waits for its own connections on Linux](../../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), so neither setting is needed there. [Current numbers](../../scale/README.md).
+
 **In .NET's hand-off between threads, not in our library.** By default the runtime reads a socket event on one thread and continues the request on a thread pool thread. Pool threads also spin for a while before they sleep. Two runtime settings change that. Each used less CPU than the default in all 16 pairs, and the CPU ranges do not overlap.
 
 Eight rounds at 11d9a87, 32,768 warmup and 32,768 measured GETs per server and trial, medians:

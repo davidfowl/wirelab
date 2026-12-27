@@ -1,12 +1,16 @@
 # What changed as we learned more
 
+[What we’ve learned about HTTP/1.1, 27 December 2026](reports/2026-12-27/) · [Technical executive review, 26 December 2026](reports/2026-12-26/) · [Current release criteria](READINESS.md#production-exit-criteria)
+
 Start with a question, then follow the evidence to the implementation. CVE references identify historical cases that prompted a check. A passing test here says nothing about whether the original incident has been reproduced.
 
 | Question | Decision | Evidence and remaining gap |
 | --- | --- | --- |
-| Can a field end with a bare LF? | Kestrel exercises two modes. We require CRLF in all three readers. | [Line grammar and CVEs](../evidence/LINES.md) · [Lean](../lean/StrictLine.lean) · [Rattle](../src/rattle/lines/src/lib.rt). Other recipients may normalize differently. |
+| What should an idle connection keep? | The [C17 listener](../src/c/core/listener.c) returns the request buffers to the worker between requests. | [Memory by connection count](../bench/scale/README.md#what-does-a-quiet-c-socket-retain) · [When nginx was faster](../bench/scale/README.md#how-many-workers-help-with-four-senders) |
+| What does a checked C cursor establish? | The [reader](../src/c/core/reader.h) returns the consumed prefix. The connection retains the suffix. | [CBMC bounds and Eva assumptions](../src/c/README.md#what-the-proof-establishes) · [Checks outside the proof](../src/c/README.md#what-the-socket-checks-add) |
+| Can a field end with a bare LF? | Kestrel exercises two modes. We require CRLF in all four request readers. | [Line grammar and CVEs](../evidence/LINES.md) · [Lean](../lean/StrictLine.lean) · [Rattle](../src/rattle/lines/src/lib.rt). Other recipients may normalize differently. |
 | Can a small body still carry a lot of framing? | Charge the entire size line plus four delimiter bytes per chunk, with a separate trailer budget. | [Go, Apache and llhttp findings](../evidence/METADATA.md) · [Lean](../lean/Metadata.lean). The 1 MiB ceiling is a local choice. |
-| Does a socket timeout bound the time to read a head? | The first Rattle library renewed on every read. All three now use a single budget across fields. | [Timeout cases](../evidence/CASES.md) · [PhaseClock](../lean/PhaseClock.lean). [Clock proof and transport assumptions](../spec/TEARDOWN.md#one-budget-across-many-reads). |
+| Does a socket timeout bound the time to read a head? | The first Rattle library renewed on every read. All four servers now use a single budget across fields. | [Timeout cases](../evidence/CASES.md) · [PhaseClock](../lean/PhaseClock.lean). [Clock proof and transport assumptions](../spec/TEARDOWN.md#one-budget-across-many-reads). |
 | Can the last Transfer-Encoding field override earlier ones? | Combine values in order, then check framing and decoder support separately. | [Kestrel tests and historical cases](../evidence/CODINGS.md) · [Lean](../lean/Codings.lean) · [Rattle](../src/rattle/chain/src/lib.rt). A token proof assumes correct tokenization. |
 | Does the last chunk finish the request? | Read the complete trailer section before dispatch. Close on incomplete input. | [Trailer policy](../spec/TRAILERS.md) · [Discard experiments](../evidence/DRAIN.md). Live tests sample transport behavior. |
 | Can a server reuse the socket and still deliver the wrong field? | Check the trailer in the application separately from the body. Blood now lowercases names in both paths. | [Production comparison](../comparison/boundary) · [What the handler sees](../spec/TRAILERS.md#what-the-handler-sees). The proof covers one compiled helper and the model. |
