@@ -45,7 +45,14 @@ sealed class BlockingWorkers : IDisposable
 
     void Run()
     {
-        foreach (var job in jobs.GetConsumingEnumerable()) job();
+        // Return to the worker's clean context after each dependency call.
+        // A consuming iterator can retain its last Current while it waits.
+        var clean = ExecutionContext.Capture()!;
+        while (jobs.TryTake(out var job, Timeout.Infinite))
+        {
+            ExecutionContext.Run(clean, static state => ((Action)state!)(), job);
+            job = null;
+        }
     }
 
     // Null means busy. The operation must observe cancellation itself.

@@ -1,8 +1,11 @@
+using System.Runtime.CompilerServices;
+
 const int capacity = 4;
 var timeout = TimeSpan.FromSeconds(10);
 
 foreach (bool onDemand in new[] { false, true })
 {
+    CheckLifetime(onDemand, timeout);
     using var workers = new BlockingWorkers(capacity, startOnDemand: onDemand);
     CheckStarted(0);
     // Threads started during submission must not retain the first caller's context.
@@ -105,4 +108,50 @@ foreach (bool onDemand in new[] { false, true })
         }
         if (calls != count) throw new InvalidOperationException("Unexpected execution count");
     }
+}
+
+static void CheckLifetime(bool onDemand, TimeSpan limit)
+{
+    using var worker = new BlockingWorkers(1, startOnDemand: onDemand);
+    var marker = new AsyncLocal<object?>();
+    int first = 0;
+    bool inherited = false;
+    RunOne(worker, _ =>
+    {
+        first = Environment.CurrentManagedThreadId;
+        marker.Value = new object();
+    }, limit);
+    RunOne(worker, _ =>
+    {
+        if (first != Environment.CurrentManagedThreadId)
+            throw new InvalidOperationException("Expected the same worker");
+        inherited = marker.Value != null;
+    }, limit);
+
+    // Completion may wake us before the worker has returned to its idle loop.
+    // Do not submit a sentinel job: it could displace a retained callback.
+    var reference = LastJob(worker, limit);
+    var spin = new SpinWait();
+    for (int i = 0; i < 32 && reference.IsAlive; i++)
+    {
+        spin.SpinOnce();
+        GC.Collect();
+    }
+    if (inherited || reference.IsAlive)
+        throw new InvalidOperationException($"Inherited context={inherited}, retained job={reference.IsAlive}");
+}
+
+[MethodImpl(MethodImplOptions.NoInlining)]
+static WeakReference LastJob(BlockingWorkers worker, TimeSpan limit)
+{
+    var payload = new object();
+    var reference = new WeakReference(payload);
+    RunOne(worker, _ => GC.KeepAlive(payload), limit);
+    return reference;
+}
+
+static void RunOne(BlockingWorkers worker, Action<CancellationToken> work, TimeSpan limit)
+{
+    var job = worker.TryRun(work, default) ?? throw new InvalidOperationException("Missing capacity");
+    job.WaitAsync(limit).GetAwaiter().GetResult();
 }
