@@ -18,7 +18,7 @@ in the 16/3 schedule. Check native idle order on a separate build.
 All 12 ordinary bursts on the combined candidate met those targets.
 The earlier wait by itself failed the 8/8 deadline twice and displaced
 too many peers in all four 512-place bursts. **The candidate remains
-experimental.** Preserve [the earlier misses](../), including those
+experimental.** The [full-workspace follow-up](qualification/) missed four first replies at 8/8. Preserve [the earlier misses](../), including those
 in the [parked-body trial](../../../watch/batch/qualification/parked/).
 
 [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5)

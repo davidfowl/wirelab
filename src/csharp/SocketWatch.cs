@@ -23,9 +23,9 @@ sealed class SocketWatch
     const int AwayMs = 1;
     // After this long on one batch the thread pool gets the rest of it.
     static readonly long BatchTicks = Stopwatch.Frequency / 5000;
-    // Handing a connection to the pool costs about this much. Share a batch
-    // from the start only when its requests cost more.
-    static readonly long HandTicks = Stopwatch.Frequency / 1_000_000 * 30;
+    // Handing a connection to the pool costs about 30 µs. Share a batch from
+    // the start only when its requests cost clearly more. A 64 KiB reply does not.
+    static readonly long HandTicks = Stopwatch.Frequency / 1_000_000 * 50;
     // After a handler blocked, the pool serves everything for a while. The
     // pause doubles while handlers keep blocking.
     const int FirstPauseMs = 10, LastPauseMs = 1000;
@@ -289,6 +289,9 @@ sealed class SocketWatch
         // One try, after Consume. False means that the socket has to be ready first.
         protected abstract bool Try(out int count, out Exception? error);
 
+        // The same after a report, which can answer without asking the kernel.
+        protected virtual bool TryReported(out int count, out Exception? error) => Try(out count, out error);
+
         // Called after a first try failed.
         protected void Begin(CancellationToken cancellation)
         {
@@ -325,7 +328,7 @@ sealed class SocketWatch
         public void Execute()
         {
             Consume();
-            if (Try(out int count, out var error)) Complete(count, error);
+            if (TryReported(out int count, out var error)) Complete(count, error);
             else Wait();
         }
 
@@ -394,6 +397,15 @@ sealed class WatchedStream : Stream
             if (status != SocketError.Success) error = Failed(status);
             // Like nginx, take a short read to mean that the kernel has no more.
             more = count == destination.Length;
+            return true;
+        }
+
+        // An empty read only waits for bytes, and .NET would peek at one. The
+        // report says enough. The next read asks the kernel in any case.
+        protected override bool TryReported(out int count, out Exception? error)
+        {
+            if (!destination.IsEmpty) return Try(out count, out error);
+            (count, error, more) = (0, null, true);
             return true;
         }
 

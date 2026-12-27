@@ -7,6 +7,7 @@ The standalone HTTP/1.1 servers and clients live in [src](../src). This director
 - [CONNECT through nginx](connect) checks distinct destinations and a closing 200 for all nine pairs.
 - [Upgrade through nginx and Go](upgrade) checks whether replies survive a client half-close after two pipelined requests.
 - [Production HTTP engines](boundary) covers trailers, pipelined reads and writes, HEAD, 205 and 304 on Kestrel, Go, Node, nginx and the three project libraries.
+- [CVE tests](cve) sends our tests for published CVEs to nginx, Kestrel, Go and Node.
 - [Conformance kit](kit) runs the server side of our kit against Go, Node, nginx and Kestrel and explains the first difference on each schedule.
 - [Kestrel](kestrel) hosts the ASP.NET Core comparison server and .NET HTTP client.
 - [Reverse proxies](proxies) puts nginx, HAProxy, Apache and Go in front of our servers and tries to smuggle requests past them.

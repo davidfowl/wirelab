@@ -7408,3 +7408,145 @@ shipping listener unchanged. The ordinary listener missed a slow
 request deadline in two reverse blocks. One also had an incomplete
 read. Both blocks still fail replay and need an isolated repeat
 before attribution (#257).
+
+## 596 · Can the full Blood build repeat the eight-place result?
+
+The [candidate without an experiment selector](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/)
+passed all 26 earlier controls. It still missed the one-second
+deadline on three of eight first replies and on one in reverse order.
+All eight sends had completed within 1.12 ms in both bursts.
+
+On the same binary with fewer compilers active, the slowest reply
+took 808.337 ms. The host was shared throughout. We need watch
+wake and vacancy times beside client receipt before assigning the
+delay. Keep both loaded failures and the two failed 512-client
+setups. [Blood admission](https://github.com/davidfowl/wirelab/issues/303)
+remains open and the shipping watcher stays unchanged.
+
+## 597 · Which .NET method is still waiting?
+
+[Follow the continuations](../bench/deployment/heap/sustained/parked/live/methods/)
+in the JIT store. With 1,000 peers, all 1,000 Fill objects now point
+directly to Session. The original wait included RequestLine. Excluding
+the fixed slots, the chain shrank from 920 to 824 bytes per peer.
+Session alone takes 448. The first attempt to find it by the exact
+base type name missed the derived runtime layouts.
+
+Two series of eight dumps agreed on the chains. In the first, five
+to seven arrays per dump had unknown owners and one socket count
+failed to reconcile. Both observations cleared on repeat after a
+concurrent build released memory. No causal explanation yet (#296).
+
+## 598 · Do our CVE tests find anything in the servers we compare with?
+
+No. We sent [the same 130 requests](../comparison/cve) to nginx, Kestrel,
+Go and Node. All four held up. They accept more than we do, mostly where
+the RFC lets them. Every difference had a public explanation, and we
+would have stopped at one that did not (#298).
+
+It corrected us instead. We had written that refusing every chunk
+extension is Kestrel's default. That is so in the newer source we read.
+The release we ran accepts them. Reading a source and running a release
+are two different checks.
+
+Our first table was also wrong. It counted two requests per server as
+accepted against our rule, when only the text of a 404 page differed.
+
+## 599 · Why can the same one-second check fail three ways?
+
+[Clocking Blood's eight-place queue](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/poll/)
+showed a client already late at accept, another late by worker entry
+and a third only late at receipt. Each kept its own clock through the
+verified response. All 128 replacement clients completed another GET.
+
+In a disposable watcher we requested a 35 ms pause on each positive
+first scan. Refreshing the clock afterward kept both uninstrumented
+bursts on time. Removing the refresh made both late. The refresh
+also gave the correct relative waits in the traced builds, yet both
+held traces still missed. Keep all eleven late replies and the earlier
+qualification failures. No shipping change (#303).
+
+## 600 · Can another server use the kit without our checkout?
+
+The [export](../conformance/README.md#5-check-the-kit-away-from-the-checkout)
+at 51a942a2 passed Lean. TLC stopped when it reached Forward. Both
+the model and its configuration existed only in the checkout.
+
+The package test now follows the driver's schedule and compares each
+model and configuration with the ZIP. Restoring the old list failed
+on exactly those two files. At ea7d22fd a clean extraction passed 91
+observer tests, the portable Lean checks and 191 TLC cases across 29
+models, including the deliberate faults and weakened rules. Exporting
+again from the extracted kit reproduced every byte. This checks the
+portable suite. Connecting a new server still requires an adapter and
+live observations (#336).
+
+## 601 · What did C# do twice for one reply?
+
+For each 64 KiB reply it woke another thread about twice and read the
+socket twice. The first read was a one-byte peek by .NET, to learn what
+epoll had just said. Requests also went to another thread once they cost
+more than 30 µs, which is what handing them over costs.
+
+Without the peek and with the limit at 50 µs, [a 64 KiB reply costs 22%
+less CPU](../bench/scale/README.md#c-compiled-ahead-of-time) and small
+replies about 1 µs less. A new altered build drops the bytes behind an
+empty read, and the watch checks catch it (#295).
+
+## 602 · Did doubling the .NET worker minimum help the front client?
+
+Keep the default. With 128 queued GETs, [raising the minimum from two
+to four](../tests/server/shutdown/slot_start/front/native/workers/)
+improved the first reply and last handler across all five clocks in
+two of 24 comparisons. A second agent reversed the order with the
+same binaries. None of 24 improved. Each run served 46,440 GETs.
+
+With Native AOT and a shared reader the first reply from the host
+decision fell from 7.59 to 3.53 ms, then rose from 5.29 to 6.98 ms
+in reverse. Managed allocation rose in 35 of 48 full-queue comparisons
+and fell in none. The timed builds lacked the socket watch change in
+entry 601. The release budget stays open (#234).
+
+## 603 · Did moving a reservation earlier fix Rattle's growth?
+
+[On a quieter host](../bench/soak/rattle/worker_recovery/quiet_repeat/)
+the incomplete read and two late requests did not recur. All four
+mixed starts still missed a memory limit. Keep both rejected comparisons.
+
+For large grants a disposable listener entered shared storage after
+16 KiB of accepted input instead of 32 KiB. The first mapping moved
+earlier without an extra remap in three traces. Mixed peaks fell in
+both orders but CPU per reply reversed direction. Both builds missed
+four of eight starts on quiet growth. A paused upload run went from
+2,296 to 2,612 to 2,504 KiB. The last reading alone would pass. We
+kept the middle miss and left the server unchanged (#257).
+
+## 604 · Which wait does a fast first reply hide?
+
+[With eight places](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/wakeup/known/) nginx served eight
+new clients within 5 ms in both orders. Shipping Blood missed three
+one-second deadlines. Waking a disposable Blood listener on new
+demand cut the longest wait to 771 ms or less in these two bursts.
+Every survivor and newcomer answered another GET.
+
+When 16 clients kept coming back, nginx completed the most replies
+but 61 of 81 reuse attempts returned no bytes. Both Blood builds
+answered every reuse attempt and each left one fresh request pending.
+Retries hide those costs. A separate 1,104.618 ms reply and an idle
+close noticed before writing keep the revised watcher experimental.
+Keep the deadline and distinguish the two outcomes (#303).
+
+## 605 · Which clock missed the shutdown cutoff?
+
+The .NET single-reader expiry test once failed during other work.
+It measured when the observer checked a line from the host. The old
+message said the read survived shutdown. We had no timestamp for that.
+
+[Two fixed-body runs](../tests/server/shutdown/reader_clock/single/)
+show why this matters. In one, the observer received the line at 1,006 ms
+and checked it at 1,507 ms. In the other, the server delivered the timer
+callback at 1,409 ms. Both failed the same 1,350 ms cutoff. Lean gives
+two ordered histories with identical observer times and opposite answers
+about the catch. The observer now reports its own times. All 24 ordinary
+schedules passed on each server. The original miss remains unexplained
+(#337, #10).
