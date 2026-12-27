@@ -3,9 +3,6 @@ namespace wire
 // Lets a listener whose workers are all taken give up connections that are
 // waiting for their next request. See spec/CONNECTIONS.md.
 
-// Acceptor.since holds the time a wait began, or one of these.
-priv const BUSY: u64 = 0
-priv const GIVEN_UP: u64 = 18446744073709551615
 // How often a waiting worker looks for a queued client while the listener is
 // full, and how long it must have waited before it closes for one.
 priv const CROWD_INTERVAL_NS: u64 = 100000000
@@ -16,50 +13,76 @@ priv const QUIET_NS: u64 = 1000000000
 priv const GRACE_NS: u64 = 50000000
 
 @derive(Copy, Eq)
-priv enum Next { Request, End, Expired }
+priv enum Next { Request, End, Parked }
 
-// One poller and one wake handle last the whole connection. Opening them for
-// each wait costs seven system calls.
-priv fn open_idle_poll(peer: std.os.Fd, slot: view HeadWait) -> Option<std.sys.Poller> needs { std.sys.Poll } fails { std.sys.IoError } {
-    let poll = std.sys.Poll.open()?
-    errdefer { let _ = try std.sys.Poll.close(mut poll) }
-    std.sys.Poll.register_fd(mut poll, peer.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
-    let handle = poll.waker(std.sys.WAKE_TOKEN)?
-    slot.idle.with { w =>
-        let previous = std.mem.replace(mut w, .Some(handle.share()))
-        if move previous is .Some(old) { old.release() }
+// Take what has arrived until the parser can finish with it. If the head is
+// not all there, the connection waits in the room with the bytes so far
+// (#291). Its deadline does not move. The parser never knows, because it
+// starts a head from its first byte.
+priv fn await_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, seen: u64, until: u64, listener: Acceptor, mut visit: Visit, place: u64, served: bool, policy: Buffered) -> Next needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let judged = seen
+    while true {
+        if rx.len() != judged {
+            if whole_head(rx.view_of(), judged) { return .Request }
+            if !lengthens(rx.view_of(), judged) && decided(peer, rx, policy) { return .Request }
+            judged = rx.len()
+        }
+        forget_news(listener.room, place)
+        match (arrived(peer, mut rx)?) {
+            // The parser reports a truncated request.
+            .Some(.End) => return if rx.len() == 0 { .End } else { .Request },
+            .Some(_) => {},
+            .None => break,
+        }
     }
-    handle.release()
-    .Some(move poll)
+    if rx.len() != 0 {
+        visit.head.push_bytes(rx.view_of())
+        // Only its deadline ends a request that has begun. It is never
+        // closed to make room.
+        visit.since = NEVER
+    } else if served { visit.since = std.sys.Clock.now() }
+    visit.until = until
+    visit.parked = true
+    .Parked
 }
 
-priv fn close_idle_poll(move poll: std.sys.Poller, slot: view HeadWait) needs { std.sys.Poll } {
-    defer { let _ = try std.sys.Poll.close(mut poll) }
-    let previous = slot.idle.with { w => std.mem.replace(mut w, .None) }
-    if move previous is .Some(handle) { handle.release() }
+// Whether an empty line ends the head. Bytes before from were checked.
+priv fn whole_head(bytes: [u8], from: u64) -> bool {
+    let end: [u8] = b"\r\n\r\n"
+    if bytes.len < end.len { return false }
+    // Usually nothing follows a head yet.
+    if std.bytes.eq(bytes[bytes.len-end.len..bytes.len], end) { return true }
+    let i = if from > 3 { from + 1 } else { 4 }
+    while i <= bytes.len {
+        if bytes[i-1] == 10 && std.bytes.eq(bytes[i-4..i], end) { return true }
+        i += 1
+    }
+    false
 }
 
-// Wait for the first bytes of a request without parsing them. Each worker
-// decides only for its own connection. A positive read protects the
-// request. Bytes arriving after the final empty sample can still be lost.
-priv fn await_request(mut idle: Option<std.sys.Poller>, peer: std.os.Fd, mut rx: std.bytes.Bytes, until: u64, listener: Acceptor, slot: view HeadWait, index: u64) -> Next needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
-    if rx.len() != 0 { return .Request }
-    // A busy client has usually sent its next request already.
-    if arrived(peer, mut rx)? is .Some(next) { return next }
-    // Matching .Some(poll) in place would bind a copy. Descriptors added to a
-    // copy are never closed, so move the poller out and put it back.
-    let taken = std.mem.replace(mut idle, .None)
-    let .Some(poll) = move taken else { return .Request }
-    let times = listener.since.view_of()
-    let now = std.sys.Clock.now()
-    times[index].store(now, .SeqCst)
-    let next = try idle_wait(mut poll, peer, mut rx, until, listener, slot, index)
-    idle = .Some(move poll)
-    let state = if next is .Ok(.Expired) { GIVEN_UP } else { BUSY }
-    times[index].store(state, .SeqCst)
-    match move next {
-        .Ok(result) => result,
-        .Err(error) => fail error,
+// Whether the bytes since from only lengthen an unfinished line. Then a
+// parse would learn nothing, and a head sent byte by byte costs no parse per
+// byte. The parser sees every end of line, bad byte and line over the limit.
+priv fn lengthens(bytes: [u8], from: u64) -> bool {
+    let start = from
+    while start > 0 && bytes[start-1] != 10 { start -= 1 }
+    if bytes.len - start > MAX_LINE_BYTES { return false }
+    let after_cr = from > 0 && bytes[from-1] == 13
+    for i in from..bytes.len {
+        let action = line_step(bytes[i], after_cr)
+        if action == 2 { after_cr = true } else if action != 1 { return false }
+    }
+    true
+}
+
+// Try a copy. False means that the parser needs more bytes.
+priv fn decided(peer: std.os.Fd, rx: std.bytes.Bytes, policy: Buffered) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let copy = std.bytes.Bytes.new()
+    copy.push_bytes(rx.view_of())
+    let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    match (try fields(policy, peer, mut copy, mut req, false, NEVER, .Some(.Held))) {
+        .Ok(_) => true,
+        .Err(error) => !(error.kind is .WouldBlock),
     }
 }
 
@@ -73,59 +96,16 @@ priv fn arrived(peer: std.os.Fd, mut rx: std.bytes.Bytes) -> Option<Next> needs 
     }
 }
 
-priv fn idle_wait(mut poll: std.sys.Poller, peer: std.os.Fd, mut rx: std.bytes.Bytes, until: u64, listener: Acceptor, slot: view HeadWait, index: u64) -> Next needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
-    let events: Vec<std.sys.PollEvent> = []
-    let noticed = false
-    loop {
-        let now = std.sys.Clock.now()
-        if slot.stopping.is_set() || std.tasks.scope_cancelled() || now >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
-        // The worker that takes the last slot wakes the others to start looking.
-        let full = is_full(listener)
-        let left = until - now
-        let interval = if noticed { GRACE_NS } else { CROWD_INTERVAL_NS }
-        let wait = if full && left > interval { interval } else { left }
-        let _ = std.sys.Poll.wait(mut poll, mut events, .Some(wait))?
-        if arrived(peer, mut rx)? is .Some(next) { return next }
-        let chosen = full && should_give_up(listener, index)
-        if chosen && !noticed {
-            noticed = true
-            continue
-        }
-        noticed = false
-        if chosen {
-            // Scanning the slots and polling the listener can take time.
-            // Give bytes queued during selection one nonblocking read.
-            if arrived(peer, mut rx)? is .Some(next) { return next }
-            return .Expired
-        }
-    }
-}
-
 priv fn is_full(listener: Acceptor) -> bool {
-    listener.taken.load(.SeqCst) == listener.slots.len()
+    listener.open.load(.SeqCst) == listener.connections
 }
 
-priv fn take_slot(listener: Acceptor) {
-    if listener.taken.fetch_add(1, .SeqCst) + 1 != listener.slots.len() { return }
-    let slots = listener.slots.view_linear()
-    let times = listener.since.view_of()
-    for i in 0..slots.len {
-        let slot: view HeadWait = slots[i]
-        let since = times[i].load(.SeqCst)
-        if since != BUSY {
-            slot.idle.with { w => if w is .Some(handle) { handle.wake() } }
-        }
-    }
-}
-
-priv fn leave_slot(listener: Acceptor, index: u64) needs { std.sys.Clock } {
-    let _ = listener.released.fetch_add(1, .SeqCst)
-    let times = listener.since.view_of()
-    times[index].store(BUSY, .SeqCst)
-    let _ = listener.taken.fetch_sub(1, .SeqCst)
+priv fn leave_place(listener: Acceptor, place: u64) needs { std.sys.Clock } {
+    listener.addresses.with { peers => if place < peers.len() { peers[place] = .None } }
+    let _ = listener.open.fetch_sub(1, .SeqCst)
     // The vacancy is visible, so the next claim needs another waiter.
     let held = listener.claim.load(.SeqCst)
-    if claimed_by(held, index) {
+    if claimed_by(held, place) {
         listener.moved.store(std.sys.Clock.now(), .SeqCst)
         let _ = listener.claim.compare_exchange(held, 0, .SeqCst, .SeqCst)
     }
@@ -167,30 +147,6 @@ priv fn hand_over(listener: Acceptor, index: u64, began: u64, peer: std.os.Fd, m
     if !won { return false }
     listener.moved.store(now, .SeqCst)
     true
-}
-
-// Up to an eighth of the waiting connections go at once, as in nginx's
-// ngx_drain_connections, so a long queue does not wait one interval each.
-// A connection already given up counts toward the eighth until its slot is
-// free. If a slot was freed while we looked, the client may already have it.
-priv fn should_give_up(listener: Acceptor, index: u64) -> bool needs { std.sys.Poll, std.sys.Clock } {
-    let released = listener.released.load(.SeqCst)
-    let times = listener.since.view_of()
-    let mine = times[index].load(.SeqCst)
-    let now = std.sys.Clock.now()
-    if now - mine < patience(listener.moved.load(.SeqCst), now) || !is_full(listener) { return false }
-    if claim_live(listener.claim.load(.SeqCst), now) { return false }
-    let waiting: u64 = 0
-    let longer: u64 = 0
-    for i in 0..times.len {
-        let since = times[i].load(.SeqCst)
-        if since != BUSY {
-            waiting += 1
-            if since < mine || since == GIVEN_UP { longer += 1 }
-        }
-    }
-    let share = if waiting / 8 > 1 { waiting / 8 } else { 1 }
-    longer < share && has_queued_peer(listener) && listener.released.load(.SeqCst) == released
 }
 
 // A readable listener has a client in its queue. Without one, waiting

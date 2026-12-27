@@ -1,6 +1,6 @@
-"""A slow request head does not keep a Rattle worker (#291).
+"""A slow request head does not keep a Blood or Rattle worker (#291).
 
-The listener has 8 workers. See spec/CONNECTIONS.md, "Who waits for a quiet
+Each listener has 8 workers. See spec/CONNECTIONS.md, "Who waits for a quiet
 connection?"."""
 import socket
 import sys
@@ -137,16 +137,17 @@ def refusals(port):
     return f"{len(cases)} faults answered"
 
 
-def check(only=None):
+def check(name, only=None):
     tests = [one for one in (half, splits, trickle, refusals, deadline) if only in (None, one)]
-    command, port = EXAMPLES["rattle"]
+    command, port = EXAMPLES[name]
     if tests:
         with server(command + [str(port)], port):
             for one in tests:
-                print(f"rattle {one.__name__}: {one(port)}", flush=True)
+                print(f"{name} {one.__name__}: {one(port)}", flush=True)
 
 
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("run without -O")
-    check()
+    for name in sys.argv[1:] or ("blood", "rattle"):
+        check(name)

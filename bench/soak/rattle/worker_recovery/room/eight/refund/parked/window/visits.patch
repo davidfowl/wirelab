@@ -1,0 +1,37 @@
+--- a/src/rattle/src/shutdown.rs
++++ b/src/rattle/src/shutdown.rs
+@@ -190,5 +190,5 @@
+ pub(super) struct Worker<'a> {
+     control: &'a ShutdownHandle,
+-    index: usize,
++    pub(super) index: usize,
+ }
+
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1206,9 +1206,18 @@
+                 None => (Vec::new(), Cursor::new(&h, limit), None),
+             };
++            // Diagnostic only. The short parked-credit adapter uses this exact budget.
++            let trace = bytes != 0 && self.options.body_budget.as_ref().is_some_and(|b| b.capacity() == 4259840);
++            let owner = worker.map_or(usize::MAX, |w| w.index);
+             let mut input = RequestBody::new(payload, cursor);
+             if buffer && !input.is_complete() {
+                 let (payload, mut cursor) = input.parts();
+                 let mut source = Intake::body(payload, idle, partial);
+-                if cursor.collect_into(&mut source, &mut body) {
++                let initial = body.len();
++                let slots = body.capacity();
++                let done = cursor.collect_into(&mut source, &mut body);
++                if trace {
++                    println!("visit {} {} {} {} {} {} {}", bytes, owner, initial, slots, body.len(), body.capacity(), done as usize);
++                }
++                if done {
+                     cursor.swap_trailers(&mut trailers);
+                     input = RequestBody::new(source.done(), cursor);
+@@ -1242,4 +1251,5 @@
+                 upgrade_protocol: if eligible && !tunnel { self.options.upgrade_protocol.clone() } else { None },
+             }, &mut input, matched, &field)?;
++            if trace { println!("returned {} {}", bytes, owner); }
+             drop(field);
+             // RFC 9112 §9.3, CVE-2022-22720. A failed drain overrides a

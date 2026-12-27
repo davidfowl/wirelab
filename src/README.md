@@ -75,7 +75,7 @@ rustc --edition=2024 -A dead_code src/rattle/src/main.rs -o src/rattle/compat
 python -m tests.client.upload_checks --direct
 python -m tests.framing.line_checks
 python -m tests.framing.extension_checks
-python evidence/check-ext.py compat
+python evidence/check-ext.py
 python -m tests.client.client_pipeline
 python -m tests.client.dispatch_checks
 python -m tests.client.notice_checks

@@ -90,7 +90,9 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         std.sys.Stdio.write_out("ready\n")?
         let start = command()
         if start != "go\n" && start != "go 1\n" { return 2 }
-        let options = wire.ServerOptions { port: 0, backlog: 0, workers: if start == "go 1\n" { 1 } else { 4 } }
+        // One place for each worker, so that a client stays in the queue.
+        let count: u16 = if start == "go 1\n" { 1 } else { 4 }
+        let options = wire.ServerOptions { port: 0, backlog: 0, workers: count, connections: count }
         let ok = false
         scope {
             let server = fork {

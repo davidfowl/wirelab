@@ -10,6 +10,38 @@ impl wire.ClientOrigin for Local {
     }
 }
 
+// Says that a connection is closing, and keeps it open until the test lets it.
+// Everything else goes to the network unchanged.
+priv layer HeldNet(release: std.sync.Shared<std.sync.WaitFlag>): std.sys.Net needs { std.sys.Net, std.sys.Stdio } {
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
+        if !(release.with { flag => flag.wait_cancel(.Some(0)) }) {
+            std.sys.Stdio.write_out("closing\n") ?? ()
+            let _ = release.with { flag => flag.wait_cancel(.None) }
+        }
+        std.sys.Net.close(move fd)?
+    }
+    fn socket(family: std.sys.IpFamily, kind: std.sys.SockKind) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.socket(family, kind)? }
+    fn listen(addr: std.sys.SocketAddr, options: std.sys.ListenOptions) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.listen(addr, options)? }
+    fn accept(fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept(fd)? }
+    fn accept_nonblocking(fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept_nonblocking(fd)? }
+    fn connect(addr: std.sys.SocketAddr, timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.connect(addr, timeout)? }
+    fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } { std.sys.Net.connect_start(addr)? }
+    fn connect_finish(fd: std.os.Fd) fails { std.sys.IoError } { std.sys.Net.connect_finish(fd)? }
+    fn set_nonblocking(fd: std.os.Fd, on: bool) fails { std.sys.IoError } { std.sys.Net.set_nonblocking(fd, on)? }
+    fn local_port(fd: std.os.Fd) -> u16 fails { std.sys.IoError } { std.sys.Net.local_port(fd)? }
+    fn send(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } { std.sys.Net.send(fd, bytes)? }
+    fn send_from(fd: std.os.Fd, tx: std.bytes.Bytes, from: u64) -> u64 fails { std.sys.IoError } { std.sys.Net.send_from(fd, tx, from)? }
+    fn send_vectored2(fd: std.os.Fd, a: [u8], b: [u8]) -> u64 fails { std.sys.IoError } { std.sys.Net.send_vectored2(fd, a, b)? }
+    fn try_sendfile_os(fd: std.os.Fd, file: std.sys.NativeFileFd, offset: u64, len: u64) -> Option<u64> fails { std.sys.IoError } { std.sys.Net.try_sendfile_os(fd, file, offset, len)? }
+    fn native_fd(fd: std.os.Fd) -> Option<std.sys.NativeSocketFd> { std.sys.Net.native_fd(fd) }
+    fn recv_upto(fd: std.os.Fd, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { std.sys.IoError } { std.sys.Net.recv_upto(fd, mut into, limit)? }
+    fn readable(fd: std.os.Fd) -> u64 fails { std.sys.IoError } { std.sys.Net.readable(fd)? }
+    fn shutdown_write(fd: std.os.Fd) fails { std.sys.IoError } { std.sys.Net.shutdown_write(fd)? }
+    fn bind(fd: std.os.Fd, addr: std.sys.SocketAddr) fails { std.sys.IoError } { std.sys.Net.bind(fd, addr)? }
+    fn send_to(fd: std.os.Fd, addr: std.sys.SocketAddr, bytes: [u8]) -> u64 fails { std.sys.IoError } { std.sys.Net.send_to(fd, addr, bytes)? }
+    fn recv_from(fd: std.os.Fd, mut into: std.bytes.Bytes, limit: u64) -> std.sys.DatagramInfo fails { std.sys.IoError } { std.sys.Net.recv_from(fd, mut into, limit)? }
+}
+
 priv struct PoolCommand { post: bool, path: str }
 
 priv fn pool_send(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<PoolCommand>)
@@ -44,7 +76,13 @@ priv fn pool_close(pool: view wire.ClientPool<Local>) needs { std.sys.Net, std.s
     if pool.close() { std.sys.Stdio.write_out("closed\n") ?? () }
 }
 
-priv fn pool_probe(port: u16, options: wire.ClientPoolOptions) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn held_pool_probe(port: u16, options: wire.ClientPoolOptions) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let release = std.sync.Shared.new(std.sync.WaitFlag.new())
+    defer { std.sync.Shared.release(move release) }
+    provide { HeldNet(release) } { pool_probe(port, options, release)? }
+}
+
+priv fn pool_probe(port: u16, options: wire.ClientPoolOptions, release: std.sync.Shared<std.sync.WaitFlag>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let pool = wire.ClientPool.new(Local { port }, "127.0.0.1:$port", options)?
     defer { pool.release() }
     let commands = std.sync.Channel.new<PoolCommand>(0)
@@ -55,6 +93,10 @@ priv fn pool_probe(port: u16, options: wire.ClientPoolOptions) needs { std.sys.N
         while (input.next_line() ?? .None) is .Some(line) {
             if line == "close" {
                 tasks.push_linear(fork { pool_close(pool) })
+                continue
+            }
+            if line == "release" {
+                release.with { flag => flag.notify_all() }
                 continue
             }
             if line.starts_with("cancel ") {

@@ -3,7 +3,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from tests.server.admission.probe import ROOT, instrument
+from tests.server.admission.probe import DISPATCH, ROOT, instrument
 
 
 def build(work: Path, refund: bool) -> list[str]:
@@ -32,10 +32,9 @@ def build(work: Path, refund: bool) -> list[str]:
         }
 
         """ + release)])
-        respond = "if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;"
-        instrument(library / "Server.cs", [(respond, """if (mode == Mode.Chunks && stage?.Length == 3 && options.MaxBodyBytes == 4)
+        instrument(library / "Server.cs", [(DISPATCH, """if (mode == Mode.Chunks && stage?.Length == 3 && options.MaxBodyBytes == 4)
                     reservation = reservation.Shrink();
-                """ + respond)])
+                """ + DISPATCH)])
         altered = compile_at(library / "Http11")
         shutil.copyfile(altered / "Http11.dll", output / "Http11.dll")
     return ["dotnet", str(output / "Checks.dll")]

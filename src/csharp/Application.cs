@@ -59,7 +59,8 @@ sealed partial class Wire
     static bool CloseAfterRequest(bool closing, bool complete) => closing || !complete;
 
     internal async Task<bool> DispatchAsync(HandlerApplication app, RequestHead head, HttpField[] headers,
-        BodyBuffer? stage, HttpField[] endFields, CancellationTokenSource lifetime)
+        BodyBuffer? stage, HttpField[] endFields, CancellationTokenSource lifetime,
+        ReadOnlyMemory<byte> data)
     {
         bool close = head.Close;
         int headStart;
@@ -69,7 +70,6 @@ sealed partial class Wire
         bool hintBudgetStarted = false;
         ResponseDeadline deadline = default;
         bool chunked;
-        ReadOnlyMemory<byte> data;
         try
         {
             HttpResponse response;
@@ -80,11 +80,11 @@ sealed partial class Wire
                 : null;
             if (borrowed != null)
             {
-                // Session owns the staging blocks until all writes have completed.
+                // Session owns the input window and staging blocks through the final write.
                 // Never expose this memory to a callback that can retain it.
                 phase = ExchangeOutcome.HandlerTimeout;
                 lifetime.CancelAfter(options.HandlerTimeout);
-                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? default, endFields)).Response;
+                response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? data, endFields)).Response;
             }
             else if (app is BufferedApplication buffered)
             {
@@ -203,6 +203,8 @@ sealed partial class Wire
                 if (response.StatusCode is >= 200 and < 300) throw new InvalidDataException();
                 close = true;
             }
+            // The borrowed handler has returned. An echo already holds its
+            // own view. From here the same slot carries only response bytes.
             data = response.Body;
             if (response.GeneratesBody && !data.IsEmpty) throw new InvalidDataException();
             // A stream of unknown length cannot promise an empty representation.

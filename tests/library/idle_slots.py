@@ -13,9 +13,9 @@ from tests.library.consumers import EXAMPLES, HELLO, request, response
 
 # The default number of slots in each library.
 SLOTS = {"csharp": 128, "blood": 8, "rattle": 8}
-# Rattle counts connections apart from workers. Let the tests fill it with as
-# many as it has workers: no limit per address, then the limit for all.
-FULL = {"rattle": ["0", str(SLOTS["rattle"])]}
+# Blood and Rattle count connections apart from workers. Let the tests fill them
+# with as many as they have workers: no limit per address, then the limit for all.
+FULL = {name: ["0", str(SLOTS[name])] for name in ("blood", "rattle")}
 GET = request(b"GET", b"/")
 LIMIT = 1.0
 IDLE_MS = 100
@@ -281,6 +281,10 @@ def queue(port, slots):
     return slowest
 
 
+def open_files(process):
+    return len(list(Path(f"/proc/{process.pid}/fd").iterdir()))
+
+
 def descriptors(process, port, slots):
     """Neither repeated waits nor new connections may collect descriptors."""
     def held():
@@ -315,9 +319,13 @@ def check(name):
         # C# timestamps the beginning of a wait in whole milliseconds.
         took, elapsed = started(port, slots, 1 if name == "csharp" else 0)
         print(name, f"{slots - 1} partial requests finished, EOF by {elapsed:.2f} ms, new client in {took * 1000:.0f} ms", flush=True)
+        before = open_files(process)
         took, longest = busy(port, slots)
         print(name, f"{slots} busy clients finished, longest pause {longest:.2f} ms, new client in {took * 1000:.0f} ms", flush=True)
         print(name, f"{slots} queued clients behind {slots} idle, slowest {queue(port, slots) * 1000:.0f} ms", flush=True)
+        time.sleep(SETTLE)
+        grown = open_files(process) - before
+        assert grown <= slots, f"{grown} more descriptors after a full listener"
         print(name, f"{50 * slots} waits and {20 * slots} connections, {descriptors(process, port, slots)} more descriptors", flush=True)
 
 

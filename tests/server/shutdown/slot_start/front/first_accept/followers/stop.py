@@ -8,15 +8,12 @@ from ....run import PROJECT, ROOT, instrument
 from .variant import BROADCAST, DECISION, YIELD, configure
 
 
-def build(work):
-    src = work / "src/csharp"
-    for name in ("global.json", "Directory.Build.props"):
-        shutil.copy(ROOT / name, work)
-    shutil.copytree(ROOT / "src/csharp", src, ignore=shutil.ignore_patterns("bin", "obj"))
+def instrument_stop(src):
     configure(src, "first", False)
     server = src / "Server.cs"
+    wait = "await (index == 0 ? first.Task : launch)"
     instrument(server, [
-        ("if (!await (index == 0 ? first.Task : ready.Task)) return;", """bool decision = await (index == 0 ? first.Task : ready.Task);
+        (f"if (!{wait}) return;", f"""bool decision = {wait};
             StopProbe.Decisions[index] = decision;
             if (!decision) return;"""),
         ("accepted = await listener.AcceptAsync(accepting);", """
@@ -45,6 +42,14 @@ public static class StopProbe
     public static readonly TaskCompletionSource Past = new(Async);
 }
 """)
+
+
+def build(work):
+    src = work / "src/csharp"
+    for name in ("global.json", "Directory.Build.props"):
+        shutil.copy(ROOT / name, work)
+    shutil.copytree(ROOT / "src/csharp", src, ignore=shutil.ignore_patterns("bin", "obj"))
+    instrument_stop(src)
     app = work / "stop"
     app.mkdir()
     reference = '<ItemGroup><ProjectReference Include="../src/csharp/Http11/Http11.csproj" /></ItemGroup>'

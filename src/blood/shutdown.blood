@@ -58,34 +58,6 @@ pub fn Shutdown.wait_draining(control: view Shutdown) -> bool { control.draining
 @derive(Copy)
 pub enum ShutdownResult { Drained, TimedOut }
 
-// A worker only needs a wake handle while waiting for accept or head bytes.
-// Stop closes the listener under the same mutex used for nonblocking accept.
-// No descriptor numbers survive a close.
-priv struct HeadWait {
-    stopping: std.sync.WaitFlag,
-    // #275. A partial head and an accept can use the same worker at
-    // different times. Preparation must wake only the accept poller.
-    accepting: std.sync.Mutex<Option<std.sys.Waker>>,
-    wake: std.sync.Mutex<Option<std.sys.Waker>>,
-    // Wakes this worker's wait for a request. See idle.blood.
-    idle: std.sync.Mutex<Option<std.sys.Waker>>,
-}
-
-priv fn HeadWait.interrupt(slot: view HeadWait) {
-    slot.stopping.notify_all()
-    slot.wake.with { w => if w is .Some(handle) { handle.wake() } }
-    slot.idle.with { w => if w is .Some(handle) { handle.wake() } }
-}
-
-priv fn clear_wait(slot: view HeadWait) {
-    let previous = slot.wake.with { w => std.mem.replace(mut w, .None) }
-    if move previous is .Some(handle) { handle.release() }
-}
-
-priv fn arm_wait(slot: view HeadWait, mut poll: std.sys.Poller) fails { std.sys.IoError } {
-    arm_poller(slot.wake, mut poll)?
-}
-
 priv fn arm_poller(target: view std.sync.Mutex<Option<std.sys.Waker>>, mut poll: std.sys.Poller) fails { std.sys.IoError } {
     let handle = poll.waker(std.sys.WAKE_TOKEN)?
     target.with { w =>
@@ -95,112 +67,155 @@ priv fn arm_poller(target: view std.sync.Mutex<Option<std.sys.Waker>>, mut poll:
     handle.release()
 }
 
-priv fn interrupted(slot: Option<view HeadWait>) -> bool {
-    if slot is .Some(gate) { return gate.stopping.is_set() }
-    false
-}
-
 priv struct Acceptor {
     socket: std.sync.Mutex<Option<std.os.Fd>>,
-    slots: Vec<HeadWait>,
     addresses: std.sync.Mutex<Vec<Option<AddressKey>>>,
-    // When each worker began waiting for a request. See idle.blood.
-    since: Vec<std.sync.Atomic<u64>>,
-    taken: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
-    // Counts released slots, so a worker can tell that one went meanwhile.
-    released: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    room: Room,
+    connections: u64,
+    open: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
     // Who is making room with a last reply, and when that last happened.
     claim: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
     moved: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
     probed: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
 }
 
-priv fn next_peer(listener: Acceptor, slot: view HeadWait, retire: view std.sync.WaitFlag) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
-    let poll = std.sys.Poll.open()?
-    defer { let _ = try std.sys.Poll.close(mut poll) }
-    // Install before checking the shared descriptor. A handback between
-    // WouldBlock and Poll.wait either sets retire or leaves a pending wake.
-    arm_poller(slot.accepting, mut poll)?
-    defer { release_wake(slot.accepting.with { w => std.mem.replace(mut w, .None) }) }
-    let registered = false
-    let events: Vec<std.sys.PollEvent> = []
-    while !retire.is_set() && !std.tasks.scope_cancelled() {
-        let result = listener.socket.with { current =>
-            try accept_ready(current, mut poll, mut registered)
-        }
-        match move result {
-            .Ok(accepted) => if move accepted is .Some(peer) { return .Some(move peer) },
-            .Err(error) => fail error,
-        }
-        if retire.is_set() { break }
-        let _ = std.sys.Poll.wait(mut poll, mut events, .None)?
+// RFC 9112 §9.3.2 orders responses within each connection. A quiet
+// connection must leave the workers free to serve independent clients.
+priv fn run_room<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, PeerAddress } {
+    scope {
+        let guard = fork { guard_watch(listener, options, control) }
+        room_workers(listener, options, app, control, budget, 0, options.workers.to_u64())
+        std.tasks.Task.join_ok(move guard)
     }
-    .None
 }
 
-// RFC 9112 §9.3.2 orders responses within each connection. An idle
-// keep-alive must leave other workers free to serve independent clients. Only
-// a worker that already owns a slot may accept a connection.
-priv fn controlled_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, index: u64, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, PeerAddress } {
+priv fn room_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, index: u64, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, PeerAddress } {
     if count > 1 {
         scope {
-            let other = fork { controlled_workers(listener, options, app, control, budget, index, count / 2) }
-            controlled_workers(listener, options, app, control, budget, index + count / 2, count - count / 2)
+            let other = fork { room_workers(listener, options, app, control, budget, index, count / 2) }
+            room_workers(listener, options, app, control, budget, index + count / 2, count - count / 2)
             std.tasks.Task.join_ok(move other)
         }
         return
     }
-    let slots = listener.slots.view_linear()
-    let slot: view HeadWait = slots[index]
-    while !control.retire.is_set() && !std.tasks.scope_cancelled() {
-        let accepted = next_peer(listener, slot, control.retire) catch {
-            std.sys.IoError { .. } => {
-                let _ = control.retire.wait_cancel(.Some(options.accept_retry_ms * 1000000))
-                continue
-            }
+    if index == 0 { start_watch(listener, options) }
+    while true {
+        let found = match (take_up(listener)) {
+            .Some(watch) => with_watch(listener, options, control, move watch),
+            .None => without_watch(listener),
         }
-        let .Some(peer) = move accepted else { return }
-        let limit = options.max_connections_per_address
-        if limit != 0 && !admit_peer(listener, peer, index, limit) {
-            // nginx limit_conn defaults to 503. Try one nonblocking write,
-            // without waiting for a head or queuing a drain.
-            let _ = std.sys.Net.send_vectored2(peer, b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", b"") ?? 0
-            std.sys.Net.close(move peer) ?? ()
-            continue
+        match move found {
+            .Serve(guest) => {
+                let began = std.sys.Clock.now()
+                visit_guest(listener, options, app, control, budget, move guest)
+                note_cost(listener, std.sys.Clock.now() - began)
+            },
+            .Report(outcome) => Handler.ended(app, outcome),
+            .Again => {},
+            .Stop => return,
         }
-        defer { if limit != 0 { listener.addresses.with { peers => peers[index] = .None } } }
-        defer { std.sys.Net.close(move peer) ?? () }
-        take_slot(listener)
-        defer { leave_slot(listener, index) }
-        let idle = open_idle_poll(peer, slot) catch { std.sys.IoError { .. } => continue }
-        serve_application(peer, options, app, budget, .Some(slot), .Some(control), .Some(listener), index, mut idle,
-            { rx, cursor, data, action, outgoing, output, _commit =>
-                try parallel_chunk(peer, mut rx, mut cursor, mut data, action, outgoing, output)
-            }, { => true }) ?? ()
-        if move idle is .Some(poll) { close_idle_poll(move poll, slot) }
-        // A connection given up for another client has nothing left to deliver.
-        let times = listener.since.view_of()
-        let since = times[index].load(.SeqCst)
-        if !control.is_cancelled() && since != GIVEN_UP { finish_output(peer, options.drain_timeout_ms) ?? () }
     }
 }
 
-priv fn Acceptor.retire(listener: Acceptor) needs { std.sys.Net } {
-    let current = listener.socket.with { fd => std.mem.replace(mut fd, .None) }
-    if move current is .Some(fd) { std.sys.Net.close(move fd) ?? () }
-    let slots = listener.slots.view_linear()
-    for i in 0..slots.len {
-        let slot: view HeadWait = slots[i]
-        slot.accepting.with { w => if w is .Some(handle) { handle.wake() } }
+// Without a poll set nobody can wait, so try again until there is one.
+priv fn start_watch(listener: Acceptor, options: ServerOptions) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+    while !std.tasks.scope_cancelled() {
+        match (try open_watch(listener)) {
+            .Ok(watch) => {
+                set_aside(listener, move watch, 0)
+                return
+            },
+            .Err(_) => { std.tasks.sleep(std.time.millis(options.accept_retry_ms.to_i64())) ?? () },
+        }
     }
 }
 
-priv fn Acceptor.interrupt_heads(listener: Acceptor) {
-    let slots = listener.slots.view_linear()
-    for i in 0..slots.len {
-        let slot: view HeadWait = slots[i]
-        HeadWait.interrupt(slot)
+priv enum Step {
+    Serve { guest: Guest },
+    Report(ExchangeOutcome),
+    Again,
+    Stop,
+}
+
+priv fn with_watch(listener: Acceptor, options: ServerOptions, control: Shutdown, move watch: Watch) -> Step needs { std.sys.Net, std.sys.Clock, std.sys.Poll, PeerAddress } {
+    let state = move watch
+    while true {
+        // What is due goes first. The poll set can wait that long.
+        let quick = listener.room.cost.load(.Relaxed) <= QUICK_NS
+        match (pop_due(mut state)) {
+            .Some(guest) => {
+                set_aside(listener, move state, std.sys.Clock.now())
+                if !quick && listener.room.free.load(.SeqCst) > 0 { send_job(listener, .Look) }
+                return .Serve(move guest)
+            },
+            .None => {},
+        }
+        // Then what waits for any worker. All the others may be busy, and
+        // nobody would come for it while this one waits on the poll set.
+        match (take_job(listener)) {
+            .Again => {},
+            other => {
+                set_aside(listener, move state, std.sys.Clock.now())
+                return move other
+            },
+        }
+        if std.tasks.scope_cancelled() || !keep_watch(listener, options, control, mut state) { break }
+        if welcome(listener, mut state, if quick { NEVER } else { 1 }) { accept_clients(listener, options, mut state) }
     }
+    close_watch(listener, move state)
+    // Reports may be left. The others find them too.
+    .Again
+}
+
+priv fn take_job(listener: Acceptor) -> Step {
+    while true {
+        let next = listener.room.ready.try_recv()
+        let .Ok(job) = move next else { return .Again }
+        // This job no longer needs a waiting worker.
+        let _ = listener.room.free.fetch_add(1, .SeqCst)
+        match move job {
+            .Serve(guest) => return .Serve(move guest),
+            .Report(outcome) => return .Report(outcome),
+            .Look => {},
+        }
+    }
+    .Again
+}
+
+priv fn without_watch(listener: Acceptor) -> Step needs { std.sys.Net } {
+    // Tell the watchdog, which may hold the watch for want of a free worker.
+    let _ = listener.room.free.fetch_add(1, .SeqCst)
+    if listener.room.guarding.load(.SeqCst) { ring(listener.room) }
+    match (try listener.room.ready.recv()) {
+        .Ok(.Serve(guest)) => .Serve(move guest),
+        .Ok(.Report(outcome)) => .Report(outcome),
+        .Ok(.Look) => .Again,
+        .Err(_) => .Stop,
+    }
+}
+
+// Serve one connection until it is quiet or finished.
+priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, move guest: Guest) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    let visit = Visit { used: guest.used, began: guest.began, since: guest.since, until: guest.until,
+        head: std.mem.replace<std.bytes.Bytes>(mut guest.head, std.bytes.Bytes.new()) }
+    serve_application(guest.peer, options, app, budget, .Some(control), .Some(listener), guest.place, mut visit,
+        { rx, cursor, data, action, outgoing, output, _commit =>
+            try parallel_chunk(guest.peer, mut rx, mut cursor, mut data, action, outgoing, output)
+        }, { => true }) ?? ()
+    guest.used = visit.used
+    guest.since = visit.since
+    guest.until = visit.until
+    guest.head = move visit.head
+    // RFC 9112 §9.6. The table discards late input until the peer ends.
+    if !visit.parked { begin_close(listener, mut guest, options, std.sys.Clock.now()) }
+    put_back(listener, options, move guest)
+}
+
+// The worker with the watch closes the listening socket, because only it can
+// take the descriptor out of the poll set first.
+priv fn Acceptor.retire(listener: Acceptor) {
+    ring(listener.room)
+    let _ = listener.room.handed.wait_cancel(.None)
 }
 
 priv fn release_wake(move pending: Option<std.sys.Waker>) {
@@ -211,12 +226,13 @@ priv fn Acceptor.release(move listener: Acceptor) needs { std.sys.Net } {
     let socket = std.sync.Mutex.into_inner(move listener.socket)
     let _ = std.sync.Mutex.into_inner(move listener.addresses)
     if move socket is .Some(fd) { std.sys.Net.close(move fd) ?? () }
-    listener.slots.drain_with { move slot =>
-        let HeadWait { stopping: _, accepting, wake, idle } = move slot
-        release_wake(std.sync.Mutex.into_inner(move accepting))
-        release_wake(std.sync.Mutex.into_inner(move wake))
-        release_wake(std.sync.Mutex.into_inner(move idle))
-    }
+    let Room { ready, aside, dog, table, bell, .. } = move listener.room
+    let left = std.sync.Mutex.into_inner(move aside)
+    if move left is .Some(watch) { drop_watch(move watch) }
+    release_wake(std.sync.Mutex.into_inner(move dog))
+    clear_table(std.sync.Mutex.into_inner(move table))
+    release_wake(std.sync.Mutex.into_inner(move bell))
+    std.sync.Channel.close_drain(move ready) { move job => drop_job(move job) }
 }
 
 /// Serve a listening, nonblocking socket opened by the host. Move a
@@ -234,7 +250,7 @@ pub fn RequestBodyBudget.listen_on<H: ?Discard + Handler + std.Shareable>(budget
 priv fn serve_forever<H: ?Discard + Handler + std.Shareable>(move listener: Acceptor, options: ServerOptions, app: H, budget: view RequestBodyBudget) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, PeerAddress } {
     defer { listener.release() }
     let control = Shutdown.new()
-    controlled_workers(listener, options, app, control, budget.free, 0, options.workers.to_u64())
+    run_room(listener, options, app, control, budget.free)
 }
 
 /// One absolute grace interval covers all outstanding transactions. Application
@@ -261,23 +277,13 @@ pub fn RequestBodyBudget.listen_on_gracefully<H: ?Discard + Handler + std.Sharea
 }
 
 priv fn Acceptor.new(move fd: std.os.Fd, options: ServerOptions) -> Acceptor {
-    let workers = options.workers
-    let count = if options.max_connections_per_address == 0 { 0u64 } else { workers.to_u64() }
+    let count = if options.max_connections_per_address == 0 { 0u64 } else { options.connections.to_u64() }
     let addresses = std.sync.Mutex.new(Vec.filled<Option<AddressKey>>(count, .None))
-    let slots = Vec.new_linear<HeadWait>()
-    for _ in 0..workers.to_u64() {
-        slots.push_linear(HeadWait {
-            stopping: std.sync.WaitFlag.new(),
-            accepting: std.sync.Mutex.new<Option<std.sys.Waker>>(.None),
-            wake: std.sync.Mutex.new<Option<std.sys.Waker>>(.None),
-            idle: std.sync.Mutex.new<Option<std.sys.Waker>>(.None),
-        })
-    }
     Acceptor {
         addresses: move addresses,
         socket: std.sync.Mutex.new<Option<std.os.Fd>>(.Some(move fd)),
-        slots: move slots,
-        since: Vec.zeroed_atomic_u64(workers.to_u64()),
+        room: new_room(options.connections.to_u64()),
+        connections: options.connections.to_u64(),
     }
 }
 
@@ -325,7 +331,7 @@ pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler 
     scope {
         let token = std.tasks.scope_token()
         let serving = fork {
-            controlled_workers(listener, options, app, control, budget.free, 0, options.workers.to_u64())
+            run_room(listener, options, app, control, budget.free)
             control.done.notify_all()
             // No worker remains to admit another request. Let preparation
             // finish early even if the supervisor never sends stop.
@@ -348,7 +354,7 @@ pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler 
             listener.retire()
             control.prepared.notify_all()
         }
-        listener.interrupt_heads()
+        ring(listener.room)
         control.draining.notify_all()
         let now = std.sys.Clock.now()
         if !control.done.is_set() && (now >= until || !control.done.wait_cancel(.Some(until - now))) {
@@ -358,19 +364,4 @@ pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler 
         std.tasks.Task.join_ok(move serving)
     }
     if control.is_cancelled() { .TimedOut } else { .Drained }
-}
-
-priv fn accept_ready(current: Option<std.os.Fd>, mut poll: std.sys.Poller, mut registered: bool) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
-    let .Some(fd) = current else { return .None }
-    if !registered {
-        std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
-        registered = true
-    }
-    let peer = std.sys.Net.accept_nonblocking(fd) catch {
-        std.sys.IoError { kind, path } => {
-            if kind is .WouldBlock { return .None }
-            fail std.sys.IoError { kind, path }
-        }
-    }
-    .Some(move peer)
 }

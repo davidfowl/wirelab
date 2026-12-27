@@ -1,0 +1,618 @@
+namespace wire
+
+// A quiet connection waits here without a thread (#270, spec/CONNECTIONS.md).
+//
+// One worker at a time has the watch. It waits for bytes on every connection,
+// accepts clients and keeps the time. It serves what it finds itself, as an
+// nginx worker does, because waking another thread costs more than a small
+// request. When requests take long it first passes the watch to a free
+// worker. A handler can still block without warning, so a watchdog passes the
+// watch on after a millisecond, as Go's scheduler does for a blocked thread.
+//
+// A connection joins the poll set once and stays there until it closes. The
+// set reports only new bytes, so a worker reads until the socket is empty
+// before it lets go. A report for a connection that is with a worker is kept
+// in the table for its return.
+
+// Clients accepted before the watch looks at the connections again.
+priv const ACCEPT_BATCH: u64 = 64
+priv const NEVER: u64 = 18446744073709551615
+priv const LISTENER_TOKEN: u64 = 9223372036854775808
+// How long the worker with the watch may serve before it loses the watch.
+priv const WATCH_NS: u64 = 1000000
+// Requests that take longer than this on average are served without the
+// watch. Waking a thread costs a few microseconds.
+priv const QUICK_NS: u64 = 50000
+priv const SLOWEST_NS: u64 = 400000
+// Reads of late input before the watch turns to others.
+priv const SWEEP_READS: u64 = 16
+
+/// A connection and all that follows it from one worker to the next. Its
+/// place is its own until it closes.
+priv linear struct Guest {
+    peer: std.os.Fd,
+    place: u64,
+    began: u64,
+    since: u64,
+    // When the watch acts.
+    until: u64,
+    used: u64,
+    // A request head that has begun, from its first byte.
+    head: std.bytes.Bytes = std.bytes.Bytes.new(),
+    // Our side is shut. Only the peer's end or the clock is left.
+    closing: bool,
+}
+
+// What one visit to a worker learns and leaves behind.
+priv struct Visit {
+    used: u64,
+    began: u64,
+    since: u64,
+    until: u64,
+    parked: bool = false,
+    head: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+// The connections nobody serves. The lock is never held during a wait.
+priv struct Table {
+    seats: Vec<Option<Guest>>,
+    // Bytes were reported while a worker had the connection.
+    news: Vec<bool>,
+    vacant: Vec<u64>,
+    seated: u64,
+    // When the watch looks at the clock next.
+    next: u64,
+    // The listener is stopping, so nobody may start to wait.
+    ending: bool,
+}
+
+// What the worker with the watch needs.
+priv linear struct Watch {
+    poll: std.sys.Poller,
+    // Connections with bytes that this worker serves next, the first last.
+    due: Vec<Guest>,
+    events: Vec<std.sys.PollEvent> = [],
+    // Whether the listener is in the poll set, and when to try again after
+    // a failed accept.
+    listening: bool = false,
+    rearm: u64 = 0,
+    // When a full listener looks for waiting clients again.
+    crowd: u64 = 0,
+    noticed: bool = false,
+}
+
+priv enum Job {
+    Serve { guest: Guest },
+    // An unfinished request ended while it waited.
+    Report(ExchangeOutcome),
+    // The watch is aside. A free worker should take it up.
+    Look,
+}
+
+priv struct Room {
+    ready: std.sync.Channel<Job>,
+    // The watch while its worker serves a request.
+    aside: std.sync.Mutex<Option<Watch>>,
+    // When that began, or zero.
+    since: std.sync.Atomic<u64>,
+    // Workers that wait for a job, less the jobs already sent to them.
+    free: std.sync.Atomic<i64>,
+    // Whether somebody waits on the poll set, and whether it is the watchdog.
+    waiting: std.sync.Atomic<bool>,
+    guarding: std.sync.Atomic<bool>,
+    // What requests cost lately.
+    cost: std.sync.Atomic<u64>,
+    dog: std.sync.Mutex<Option<std.sys.Waker>>,
+    asleep: std.sync.Atomic<bool>,
+    table: std.sync.Mutex<Table>,
+    bell: std.sync.Mutex<Option<std.sys.Waker>>,
+    // Nothing is left to serve.
+    over: std.sync.WaitFlag,
+    // Set once the watch has given up the listening socket.
+    handed: std.sync.WaitFlag,
+}
+
+priv fn new_room(count: u64) -> Room {
+    let seats = Vec.new_linear<Option<Guest>>()
+    let vacant: Vec<u64> = []
+    for i in 0..count {
+        seats.push_linear(.None)
+        vacant.push(count - 1 - i)
+    }
+    let table = Table { seats: move seats, news: Vec.filled<bool>(count, false), vacant: move vacant, seated: 0, next: NEVER, ending: false }
+    Room {
+        ready: std.sync.Channel.new<Job>(0),
+        aside: std.sync.Mutex.new<Option<Watch>>(.None), since: std.sync.Atomic.new<u64>(0),
+        free: std.sync.Atomic.new<i64>(0), guarding: std.sync.Atomic.new<bool>(false),
+        waiting: std.sync.Atomic.new<bool>(false), cost: std.sync.Atomic.new<u64>(0),
+        dog: std.sync.Mutex.new<Option<std.sys.Waker>>(.None), asleep: std.sync.Atomic.new<bool>(false),
+        table: std.sync.Mutex.new<Table>(move table),
+        bell: std.sync.Mutex.new<Option<std.sys.Waker>>(.None), handed: std.sync.WaitFlag.new(), over: std.sync.WaitFlag.new(),
+    }
+}
+
+priv fn ring(room: view Room) {
+    room.bell.with { w => if w is .Some(handle) { handle.wake() } }
+}
+
+priv fn drop_guest(move guest: Guest) needs { std.sys.Net } {
+    let Guest { peer, .. } = move guest
+    std.sys.Net.close(move peer) ?? ()
+}
+
+priv fn clear_table(move table: Table) needs { std.sys.Net } {
+    let Table { seats, .. } = move table
+    seats.drain_with { move seat => if move seat is .Some(guest) { drop_guest(move guest) } }
+}
+
+priv fn sit(mut table: Table, move guest: Guest) needs { std.sys.Net } {
+    let place = guest.place
+    if guest.until < table.next { table.next = guest.until }
+    table.seated += 1
+    // A place has one connection, so nobody can be sitting here.
+    let earlier = std.mem.replace(mut table.seats[place], .Some(move guest))
+    if move earlier is .Some(other) { drop_guest(move other) }
+}
+
+priv fn stand(mut table: Table, place: u64) -> Option<Guest> {
+    let taken = std.mem.replace(mut table.seats[place], .None)
+    if taken is .Some(_) { table.seated -= 1 }
+    move taken
+}
+
+// Closing the descriptor takes it out of the poll set.
+priv fn vacate(listener: Acceptor, mut table: Table, move guest: Guest) needs { std.sys.Net, std.sys.Clock } {
+    let place = guest.place
+    drop_guest(move guest)
+    table.vacant.push(place)
+    leave_place(listener, place)
+}
+
+// RFC 9112 §9.6. Discard late input until the peer ends or time runs out.
+// Returns true when more input may be waiting.
+priv fn sweep(listener: Acceptor, mut table: Table, move guest: Guest) -> bool needs { std.sys.Net, std.sys.Clock } {
+    let discard = std.bytes.Bytes.new()
+    for _ in 0..SWEEP_READS {
+        discard.clear()
+        let more = match (try std.sys.Net.recv_upto(guest.peer, mut discard, IO_BLOCK_BYTES)) {
+            .Ok(n) => n != 0,
+            .Err(error) => {
+                if error.kind is .WouldBlock {
+                    sit(mut table, move guest)
+                    return false
+                }
+                false
+            },
+        }
+        if !more {
+            vacate(listener, mut table, move guest)
+            return false
+        }
+    }
+    sit(mut table, move guest)
+    true
+}
+
+priv fn begin_close(listener: Acceptor, mut guest: Guest, options: ServerOptions, now: u64) needs { std.sys.Net } {
+    std.sys.Net.shutdown_write(guest.peer) ?? ()
+    if guest.head.len() != 0 {
+        guest.head = std.bytes.Bytes.new()
+        send_job(listener, .Report(if now >= guest.until { .HeaderTimeout } else { .Cancelled }))
+    }
+    guest.closing = true
+    guest.until = now + options.drain_timeout_ms * 1000000
+}
+
+// Forget earlier reports before reading until the socket is empty. A report
+// after that is about bytes this worker has not seen.
+priv fn forget_news(room: view Room, place: u64) {
+    room.table.with { table => table.news[place] = false }
+}
+
+// A worker is done with a connection for now. If more bytes were reported
+// since it last looked, the connection joins the queue for a worker.
+priv fn put_back(listener: Acceptor, options: ServerOptions, move guest: Guest) needs { std.sys.Net, std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    let place = guest.place
+    let (again, call) = listener.room.table.with { table =>
+        let news = table.news[place]
+        table.news[place] = false
+        if !guest.closing && table.ending { begin_close(listener, mut guest, options, now) }
+        if news && !guest.closing { (Option<Guest>.Some(move guest), false) }
+        else {
+            let early = guest.until < table.next
+            let full = table.vacant.len() == 0
+            let more = if guest.closing { sweep(listener, mut table, move guest) } else {
+                sit(mut table, move guest)
+                false
+            }
+            // The watch comes back for the rest.
+            if more { table.news[place] = true }
+            (Option<Guest>.None, early || more || table.ending || (full && table.vacant.len() != 0))
+        }
+    }
+    if call && listener.room.waiting.load(.SeqCst) { ring(listener.room) }
+    if move again is .Some(more) { send_job(listener, .Serve(move more)) }
+}
+
+// The descriptor may be shared with the host, so take it out of the poll
+// set before closing our copy.
+priv fn hand_back(listener: Acceptor) needs { std.sys.Net } {
+    let current = listener.socket.with { fd => std.mem.replace(mut fd, .None) }
+    if move current is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+    listener.room.handed.notify_all()
+}
+
+priv fn watch(mut poll: std.sys.Poller, peer: std.os.Fd, place: u64) needs { std.sys.Poll } fails { std.sys.IoError } {
+    std.sys.Poll.register_fd(mut poll, peer.borrow(), std.sys.Token { raw: place }, std.sys.Interest.of(.Readable).with(.Edge))?
+}
+
+priv fn open_watch(listener: Acceptor) -> Watch needs { std.sys.Poll } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    arm_poller(listener.room.bell, mut poll)?
+    Watch { poll: move poll, due: Vec.new_linear<Guest>() }
+}
+
+// One turn of the watch. Returns false once nothing is left to watch.
+priv fn keep_watch(listener: Acceptor, options: ServerOptions, control: view Shutdown, mut state: Watch) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, PeerAddress } {
+    if control.retire.is_set() && !listener.room.handed.is_set() {
+        unlisten(listener, mut state)
+        hand_back(listener)
+    }
+    // Before looking at the table, so a change after that rings.
+    listener.room.waiting.store(true, .SeqCst)
+    defer { listener.room.waiting.store(false, .SeqCst) }
+    let now = std.sys.Clock.now()
+    let (next, full) = check_clock(listener, options, control.is_stopping(), now)
+    if full && now >= state.crowd { make_room(listener, mut state, now) }
+    // Closing the last connection wakes nobody, so ask after the clock.
+    let handed = listener.room.handed.is_set()
+    if handed && listener.open.load(.SeqCst) == 0 { return false }
+    let crowded = is_full(listener)
+    if crowded || handed || now < state.rearm { unlisten(listener, mut state) }
+    else if (try relisten(listener, mut state)) is .Err(_) { state.rearm = now + options.accept_retry_ms * 1000000 }
+    let until = next
+    if crowded && !handed && state.crowd < until { until = state.crowd }
+    if state.rearm > now && state.rearm < until { until = state.rearm }
+    let wait: Option<u64> = if until == NEVER { .None } else if until > now { .Some(until - now) } else { .Some(0) }
+    let _ = std.sys.Poll.wait(mut state.poll, mut state.events, wait) ?? 0
+    true
+}
+
+// The watchdog. It sleeps while no worker serves with the watch aside.
+priv fn guard_watch(listener: Acceptor, options: ServerOptions, control: Shutdown) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, PeerAddress } {
+    while !std.tasks.scope_cancelled() {
+        match (try guard_open(listener, options, control)) {
+            .Ok(_) => break,
+            .Err(_) => { std.tasks.sleep(std.time.millis(options.accept_retry_ms.to_i64())) ?? () },
+        }
+    }
+    hand_back(listener)
+    std.sync.Channel.close(listener.room.ready)
+}
+
+priv fn guard_open(listener: Acceptor, options: ServerOptions, control: Shutdown) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poll) }
+    arm_poller(listener.room.dog, mut poll)?
+    defer { release_wake(listener.room.dog.with { w => std.mem.replace(mut w, .None) }) }
+    let events: Vec<std.sys.PollEvent> = []
+    let quiet: u64 = 0
+    let last: u64 = 0
+    let offered: u64 = 0
+    while !std.tasks.scope_cancelled() && !listener.room.over.is_set() {
+        let since = listener.room.since.load(.SeqCst)
+        let now = std.sys.Clock.now()
+        if since != 0 && now >= since + WATCH_NS {
+            // Offer the watch once. If no worker is free, keep it here.
+            if since != offered && listener.room.free.load(.SeqCst) > 0 && offer_watch(listener, since, now) { offered = now }
+            else if take_up(listener) is .Some(watch) { offered = keep_for_workers(listener, options, control, move watch) }
+            continue
+        }
+        // A few turns without a new visit before going to sleep.
+        quiet = if since == last { quiet + 1 } else { 0 }
+        last = since
+        if quiet > 4 && since == 0 {
+            listener.room.asleep.store(true, .SeqCst)
+            if listener.room.since.load(.SeqCst) == 0 && !listener.room.over.is_set() { let _ = std.sys.Poll.wait(mut poll, mut events, .None)? }
+            listener.room.asleep.store(false, .SeqCst)
+            quiet = 0
+        } else { let _ = std.sys.Poll.wait(mut poll, mut events, .Some(WATCH_NS))? }
+    }
+}
+
+// Returns false if somebody took the watch up meanwhile.
+priv fn offer_watch(listener: Acceptor, since: u64, now: u64) -> bool needs { std.sys.Net } {
+    let (_, same) = listener.room.since.compare_exchange(since, now, .SeqCst, .SeqCst)
+    if same { send_job(listener, .Look) }
+    same
+}
+
+// Every worker is busy. Clients, deadlines and a stop still need the watch.
+// Returns when it was offered to a worker, or zero after closing it.
+priv fn keep_for_workers(listener: Acceptor, options: ServerOptions, control: Shutdown, move watch: Watch) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, PeerAddress } {
+    let state = move watch
+    listener.room.guarding.store(true, .SeqCst)
+    defer { listener.room.guarding.store(false, .SeqCst) }
+    while listener.room.free.load(.SeqCst) <= 0 {
+        if std.tasks.scope_cancelled() || !keep_watch(listener, options, control, mut state) {
+            close_watch(listener, move state)
+            return 0
+        }
+        if welcome(listener, mut state, 0) { accept_clients(listener, options, mut state) }
+    }
+    let now = std.sys.Clock.now()
+    set_aside(listener, move state, now)
+    send_job(listener, .Look)
+    now
+}
+
+priv fn close_watch(listener: Acceptor, move watch: Watch) needs { std.sys.Net, std.sys.Poll } {
+    let Watch { poll, due, .. } = move watch
+    due.drain_with { move guest => drop_guest(move guest) }
+    std.sys.Poll.close(mut poll) ?? ()
+    release_wake(listener.room.bell.with { w => std.mem.replace(mut w, .None) })
+    hand_back(listener)
+    listener.room.over.notify_all()
+    listener.room.dog.with { w => if w is .Some(handle) { handle.wake() } }
+    std.sync.Channel.close(listener.room.ready)
+}
+
+priv fn set_aside(listener: Acceptor, move watch: Watch, now: u64) needs { std.sys.Net } {
+    let holder: Option<Watch> = .Some(move watch)
+    listener.room.aside.with { w =>
+        std.mem.swap(mut w, mut holder)
+        listener.room.since.store(now, .SeqCst)
+    }
+    // Only one watch exists, so nothing was there.
+    if move holder is .Some(other) { drop_watch(move other) }
+    if now != 0 && listener.room.asleep.swap(false, .SeqCst) { listener.room.dog.with { w => if w is .Some(handle) { handle.wake() } } }
+}
+
+priv fn take_up(listener: Acceptor) -> Option<Watch> {
+    // The stamp changes under the lock, so it always belongs to this watch.
+    listener.room.aside.with { w =>
+        listener.room.since.store(0, .SeqCst)
+        std.mem.replace(mut w, .None)
+    }
+}
+
+priv fn note_cost(listener: Acceptor, spent: u64) {
+    let sample = if spent < SLOWEST_NS { spent } else { SLOWEST_NS }
+    // Only a hint, so workers may overwrite each other.
+    let before = listener.room.cost.load(.Relaxed)
+    listener.room.cost.store(before - before / 8 + sample / 8, .Relaxed)
+}
+
+priv fn check_clock(listener: Acceptor, options: ServerOptions, stopping: bool, now: u64) -> (u64, bool) needs { std.sys.Net, std.sys.Clock } {
+    listener.room.table.with { table =>
+        if stopping && !table.ending {
+            table.ending = true
+            table.next = 0
+        }
+        if now >= table.next { look_at_clock(listener, options, mut table, now) }
+        (table.next, table.vacant.len() == 0)
+    }
+}
+
+priv fn unlisten(listener: Acceptor, mut state: Watch) needs { std.sys.Poll } {
+    if !state.listening { return }
+    listener.socket.with { current => if current is .Some(fd) { std.sys.Poll.deregister_fd(mut state.poll, fd.borrow()) ?? () } }
+    state.listening = false
+}
+
+priv fn relisten(listener: Acceptor, mut state: Watch) needs { std.sys.Poll } fails { std.sys.IoError } {
+    if state.listening { return }
+    let added = listener.socket.with { current => try listen_in(current, mut state.poll) }
+    match move added {
+        .Ok(_) => {},
+        .Err(error) => fail error,
+    }
+    state.listening = true
+}
+
+priv fn listen_in(current: Option<std.os.Fd>, mut poll: std.sys.Poller) needs { std.sys.Poll } fails { std.sys.IoError } {
+    if current is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: LISTENER_TOKEN }, std.sys.Interest.of(.Readable))? }
+}
+
+priv fn send_job(listener: Acceptor, move job: Job) needs { std.sys.Net } {
+    let _ = listener.room.free.fetch_sub(1, .SeqCst)
+    match move listener.room.ready.try_send(move job) {
+        .Ok(_) => {},
+        .Err(.Full { item }) => drop_job(move item),
+        .Err(.Closed { item }) => drop_job(move item),
+    }
+}
+
+priv fn drop_job(move job: Job) needs { std.sys.Net } {
+    match move job {
+        .Serve(guest) => drop_guest(move guest),
+        .Report(_) => {},
+        .Look => {},
+    }
+}
+
+priv fn drop_watch(move watch: Watch) needs { std.sys.Net } {
+    let Watch { due, .. } = move watch
+    due.drain_with { move guest => drop_guest(move guest) }
+}
+
+// Look at the reports. The caller keeps up to most connections with bytes and
+// shares the rest. Returns whether a client waits.
+priv fn welcome(listener: Acceptor, mut state: Watch, most: u64) -> bool needs { std.sys.Net, std.sys.Clock } {
+    let clients = false
+    let count = state.events.len()
+    for n in 0..count {
+        let i = count - 1 - n
+        let place = state.events[i].token.raw
+        if place == LISTENER_TOKEN { clients = true }
+        else if place < listener.connections {
+            let called = listener.room.table.with { table => call(listener, mut table, place) }
+            if move called is .Some(guest) {
+                if state.due.len() < most { state.due.push_linear(move guest) }
+                else { send_job(listener, .Serve(move guest)) }
+            }
+        }
+    }
+    state.events.clear()
+    clients
+}
+
+priv fn call(listener: Acceptor, mut table: Table, place: u64) -> Option<Guest> needs { std.sys.Net, std.sys.Clock } {
+    let .Some(guest) = stand(mut table, place) else {
+        table.news[place] = true
+        return .None
+    }
+    if !guest.closing { return .Some(move guest) }
+    // No second report comes for bytes that are left behind.
+    if sweep(listener, mut table, move guest) {
+        table.news[place] = true
+        table.next = 0
+    }
+    .None
+}
+
+priv fn look_at_clock(listener: Acceptor, options: ServerOptions, mut table: Table, now: u64) needs { std.sys.Net, std.sys.Clock } {
+    table.next = NEVER
+    let busy = false
+    for i in 0..table.seats.len() {
+        let due = if table.seats[i] is .Some(guest) {
+            if guest.until <= now { true } else if guest.closing { table.news[i] } else { table.ending }
+        } else { false }
+        if !due {
+            if table.seats[i] is .Some(guest) && guest.until < table.next { table.next = guest.until }
+        } else if stand(mut table, i) is .Some(guest) {
+            if guest.closing && guest.until <= now { vacate(listener, mut table, move guest) }
+            else {
+                if !guest.closing {
+                    // A report joins the queue, and maybe no other worker is free.
+                    if guest.head.len() != 0 { busy = true }
+                    begin_close(listener, mut guest, options, now)
+                }
+                table.news[i] = false
+                if sweep(listener, mut table, move guest) {
+                    table.news[i] = true
+                    busy = true
+                }
+            }
+        }
+    }
+    if busy { table.next = 0 }
+}
+
+// Up to an eighth of the waiting connections go at once, as in nginx's
+// ngx_drain_connections, so a long queue does not wait one interval each.
+// The longest waiting go first (#55, #264).
+priv fn make_room(listener: Acceptor, mut state: Watch, now: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let quiet = patience(listener.moved.load(.SeqCst), now)
+    let (oldest, seated) = listener.room.table.with { table => (longest(table, now, quiet), table.seated) }
+    if oldest is .None || claim_live(listener.claim.load(.SeqCst), now) || !has_queued_peer(listener) {
+        state.noticed = false
+        state.crowd = now + CROWD_INTERVAL_NS
+        return
+    }
+    // A finished reply may make room first.
+    if !state.noticed {
+        state.noticed = true
+        state.crowd = now + GRACE_NS
+        return
+    }
+    state.noticed = false
+    state.crowd = now + CROWD_INTERVAL_NS
+    let share = if seated / 8 > 1 { seated / 8 } else { 1 }
+    for _ in 0..share {
+        let called = listener.room.table.with { table =>
+            let found = longest(table, now, quiet)
+            if found is .Some(place) { give_up(listener, mut table, place) } else { Option<Guest>.None }
+        }
+        if move called is .Some(guest) { send_job(listener, .Serve(move guest)) }
+    }
+}
+
+// Bytes that came while we looked protect the connection.
+priv fn give_up(listener: Acceptor, mut table: Table, place: u64) -> Option<Guest> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let .Some(guest) = stand(mut table, place) else { return .None }
+    if ready_now(guest.peer) { return .Some(move guest) }
+    vacate(listener, mut table, move guest)
+    .None
+}
+
+priv fn longest(table: view Table, now: u64, quiet: u64) -> Option<u64> {
+    let found: Option<u64> = .None
+    let since = NEVER
+    for i in 0..table.seats.len() {
+        if table.seats[i] is .Some(guest) && !guest.closing && guest.since < since && now >= guest.since + quiet {
+            since = guest.since
+            found = .Some(i)
+        }
+    }
+    found
+}
+
+priv fn ready_now(peer: std.os.Fd) -> bool needs { std.sys.Poll } { sample(peer) ?? true }
+
+priv fn sample(peer: std.os.Fd) -> bool needs { std.sys.Poll } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poll) }
+    std.sys.Poll.register_fd(mut poll, peer.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    let events: Vec<std.sys.PollEvent> = []
+    std.sys.Poll.wait(mut poll, mut events, .Some(0))? > 0
+}
+
+// Only the watch fills places, so the last vacant one stays vacant.
+priv fn accept_clients(listener: Acceptor, options: ServerOptions, mut state: Watch) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, PeerAddress } {
+    for _ in 0..ACCEPT_BATCH {
+        let free: Option<u64> = listener.room.table.with { table => try table.vacant.pop() }
+        let .Some(place) = free else { return }
+        let accepted = listener.socket.with { current => try accept_one(current) }
+        let arrived: Option<std.os.Fd> = match move accepted {
+            .Ok(got) => move got,
+            .Err(_) => {
+                state.rearm = std.sys.Clock.now() + options.accept_retry_ms * 1000000
+                .None
+            },
+        }
+        let .Some(peer) = move arrived else {
+            listener.room.table.with { table => table.vacant.push(place) }
+            return
+        }
+        let limit = options.max_connections_per_address
+        if limit != 0 && !admit_peer(listener, peer, place, limit) {
+            // nginx limit_conn defaults to 503. Try one nonblocking write,
+            // without waiting for a head or queuing a drain.
+            let _ = std.sys.Net.send_vectored2(peer, b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", b"") ?? 0
+            std.sys.Net.close(move peer) ?? ()
+            listener.room.table.with { table => table.vacant.push(place) }
+            continue
+        }
+        let _ = listener.open.fetch_add(1, .SeqCst)
+        let now = std.sys.Clock.now()
+        let watched = try watch(mut state.poll, peer, place)
+        let guest = Guest {
+            peer: move peer, place, began: now, since: now, used: 0, closing: false,
+            until: now + options.header_timeout_ms * 1000000,
+        }
+        listener.room.table.with { table =>
+            table.news[place] = false
+            if watched is .Err(_) { vacate(listener, mut table, move guest) } else { sit(mut table, move guest) }
+        }
+    }
+}
+
+priv fn accept_one(current: Option<std.os.Fd>) -> Option<std.os.Fd> needs { std.sys.Net } fails { std.sys.IoError } {
+    let .Some(fd) = current else { return .None }
+    let peer = std.sys.Net.accept_nonblocking(fd) catch {
+        std.sys.IoError { kind, path } => {
+            if kind is .WouldBlock { return .None }
+            fail std.sys.IoError { kind, path }
+        }
+    }
+    .Some(move peer)
+}
+
+priv fn pop_due(mut state: Watch) -> Option<Guest> {
+    match (try state.due.pop()) {
+        .Ok(guest) => .Some(move guest),
+        .Err(_) => .None,
+    }
+}

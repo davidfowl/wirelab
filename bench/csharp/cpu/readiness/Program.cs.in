@@ -1,0 +1,189 @@
+#nullable enable
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Http11;
+
+// Each launch has its own listener, worker settings and three warm connections.
+// The clock and the driver remain independent of the server's worker pool.
+if (args.Length != 4 || args[0] is not ("default" or "limited")
+    || args[1] is not ("sync" or "async" or "dedicated") || args[2] is not ("observe" or "blind"))
+    throw new ArgumentException("pool wait observer window-ms");
+string mode = args[1];
+const int owners = 2;
+int window = int.Parse(args[3]);
+TimeSpan watchdog = TimeSpan.FromSeconds(10);
+if (Thread.CurrentThread.IsThreadPoolThread || Stopwatch.Frequency != 1_000_000_000 || window is < 1 or > 2000)
+    throw new InvalidOperationException("Need a dedicated driver and nanosecond clock");
+ThreadPool.GetMaxThreads(out int original, out int io);
+if (args[0] == "limited")
+{
+    ThreadPool.GetMinThreads(out _, out int minIO);
+    if (!ThreadPool.SetMinThreads(owners, minIO) || !ThreadPool.SetMaxThreads(owners, io))
+        throw new InvalidOperationException("Worker control unavailable");
+}
+ThreadPool.GetMaxThreads(out int maximum, out int actualIO);
+if (actualIO != io || maximum != (args[0] == "limited" ? owners : original))
+    throw new InvalidOperationException("Worker settings changed");
+
+using var listener = new TcpListener(IPAddress.Loopback, 0);
+listener.Start();
+using var stop = new CancellationTokenSource();
+using var release = new SemaphoreSlim(0, owners);
+using var entered = new CountdownEvent(owners);
+using var workers = mode == "dedicated" ? new BlockingWorkers(owners) : null;
+var metrics = new ServerMetrics();
+int errors = 0, calls = 0;
+int[] sites = new int[owners];
+long handler = 0, complete = 0;
+var options = new ServerOptions
+{
+    MaxConnections = 8, Metrics = metrics, ConnectionError = _ => Interlocked.Increment(ref errors)
+};
+var serving = HttpServer.ListenGracefullyAsync(listener.Server, options, Handle, stop.Token);
+using var first = Connect();
+using var second = Connect();
+using var probe = Connect();
+var firstStream = first.GetStream();
+var secondStream = second.GetStream();
+var probeStream = probe.GetStream();
+ReadWatch.Port = ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+Warm(first, "/warm");
+Warm(second, "/warm");
+Warm(probe, "/watch");
+if (!ReadWatch.Pending.Wait(watchdog) || ReadWatch.Peer == null)
+    throw new TimeoutException("Probe did not arm");
+long start = 0, ready = 0, released = 0;
+Exception? failure = null;
+var reader = new Thread(() =>
+{
+    try
+    {
+        Check(probeStream, "ok", true);
+        complete = Stopwatch.GetTimestamp();
+    }
+    catch (Exception e) { failure = e; }
+}) { IsBackground = true };
+
+try
+{
+    Send(first, "/hold", true);
+    Send(second, "/hold", true);
+    if (!entered.Wait(watchdog)) throw new TimeoutException("Both holds must enter");
+    if (mode != "async" && sites[0] == sites[1]) throw new InvalidOperationException("Expected two threads");
+    if (workers != null && workers.TryRun(_ => throw new InvalidOperationException(), default) != null)
+        throw new InvalidOperationException("Accepted a third job");
+    reader.Start();
+    start = Stopwatch.GetTimestamp();
+    Send(probe, "/probe", true);
+    if (args[2] == "observe")
+    {
+        // One non-consuming observation. Losing the race proves nothing.
+        try
+        {
+            if (ReadWatch.Peer.Available > 0) ready = Stopwatch.GetTimestamp();
+        }
+        catch (ObjectDisposedException) { }
+    }
+    long deadline = start + window * 1_000_000L;
+    while (Stopwatch.GetTimestamp() < deadline) Thread.Sleep(1);
+}
+finally
+{
+    released = Stopwatch.GetTimestamp();
+    release.Release(owners);
+}
+if (!reader.Join(watchdog)) throw new TimeoutException("No probe reply after release");
+if (failure != null) throw failure;
+Check(firstStream, "done", true);
+Check(secondStream, "done", true);
+stop.Cancel();
+if (serving.WaitAsync(watchdog).GetAwaiter().GetResult() != ShutdownResult.Drained || errors != 0)
+    throw new InvalidOperationException("Listener failed to drain cleanly");
+foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+    if (metrics[outcome] != (outcome == ExchangeOutcome.Completed ? 6 : 0))
+        throw new InvalidOperationException(outcome.ToString());
+if (workers != null)
+    (workers.TryRun(_ => { }, default) ?? throw new InvalidOperationException("Lost capacity"))
+        .WaitAsync(watchdog).GetAwaiter().GetResult();
+long resumed = Volatile.Read(ref ReadWatch.Resume);
+if (calls != owners || !ReadWatch.OnPool || !(start <= resumed && resumed <= handler && handler <= complete))
+    throw new InvalidOperationException("Missing or unordered observations");
+long observed = ready > start && ready < resumed ? ready - start : -1;
+Console.WriteLine($"{maximum},{observed},{resumed-start},{handler-start},{complete-start},{released-start},{metrics[ExchangeOutcome.Completed]}");
+
+TcpClient Connect()
+{
+    var client = new TcpClient { NoDelay = true, ReceiveTimeout = (int)watchdog.TotalMilliseconds,
+        SendTimeout = (int)watchdog.TotalMilliseconds };
+    client.Connect((IPEndPoint)listener.LocalEndpoint);
+    return client;
+}
+
+void Warm(TcpClient client, string path)
+{
+    Send(client, path, false);
+    Check(client.GetStream(), "ok", false);
+}
+
+static void Send(TcpClient client, string path, bool close)
+{
+    string header = close ? "Connection: close\r\n" : "";
+    client.GetStream().Write(Encoding.ASCII.GetBytes($"GET {path} HTTP/1.1\r\nHost: localhost\r\n{header}\r\n"));
+    if (close) client.Client.Shutdown(SocketShutdown.Send);
+}
+
+static void Check(NetworkStream stream, string expected, bool close)
+{
+    Span<byte> head = stackalloc byte[1024];
+    int length = 0;
+    while (!head[..length].EndsWith("\r\n\r\n"u8))
+    {
+        int value = stream.ReadByte();
+        if (value < 0 || length == head.Length) throw new InvalidDataException("Incomplete response");
+        head[length++] = (byte)value;
+    }
+    string text = Encoding.ASCII.GetString(head[..length]);
+    if (!text.StartsWith("HTTP/1.1 200 OK\r\n", StringComparison.Ordinal)
+        || !text.Contains($"\r\nContent-Length: {expected.Length}\r\n")
+        || text.Contains("\r\nConnection: close\r\n") != close)
+        throw new InvalidDataException(text);
+    foreach (char c in expected)
+        if (stream.ReadByte() != c) throw new InvalidDataException("Wrong body");
+    if (close && stream.ReadByte() != -1) throw new InvalidDataException("Expected EOF");
+}
+
+void Enter(bool pool)
+{
+    if (Thread.CurrentThread.IsThreadPoolThread != pool) throw new InvalidOperationException("Wrong wait site");
+    int index = Interlocked.Increment(ref calls) - 1;
+    sites[index] = Environment.CurrentManagedThreadId;
+    entered.Signal();
+}
+
+async ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+{
+    switch (request.Path)
+    {
+        case "/watch": ReadWatch.Armed = true; break;
+        case "/warm": break;
+        case "/probe": handler = Stopwatch.GetTimestamp(); break;
+        case "/hold":
+            if (mode == "dedicated")
+            {
+                var task = workers!.TryRun(t => { Enter(false); release.Wait(t); }, token);
+                if (task == null) return new HttpResponse(503);
+                await task;
+            }
+            else
+            {
+                Enter(true);
+                if (mode == "async") await release.WaitAsync(token);
+                else release.Wait(token);
+            }
+            return HttpResponse.Text("done");
+        default: throw new InvalidDataException("Unexpected route");
+    }
+    return HttpResponse.Text("ok");
+}

@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as tmp:
         raise RuntimeError("Missing witness. Check whether the successor was buffered before stop.")
 
     # Stop must not buy the application a fresh request body budget.
-    enter = "                if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;"
+    enter = "                var response = borrow"
     if original.count(enter) != 1:
         raise ValueError("unexpected streaming dispatch")
     source.write_text(original.replace(enter, """                using var renew = handling == BodyHandling.Pull

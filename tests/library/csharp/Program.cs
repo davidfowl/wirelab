@@ -33,7 +33,7 @@ if (args is ["--pipeline-pressure", var peerPort, var millis, ..])
 
 if (args is ["--pool", var poolPort, var poolMax, var poolIdle, var poolWait, .. var poolStream])
 {
-    await PoolProbe.Run(int.Parse(poolPort), int.Parse(poolMax), int.Parse(poolIdle), int.Parse(poolWait), poolStream is ["wrapped"]);
+    await PoolProbe.Run(int.Parse(poolPort), int.Parse(poolMax), int.Parse(poolIdle), int.Parse(poolWait), poolStream);
     return;
 }
 

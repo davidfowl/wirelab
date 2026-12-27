@@ -1,0 +1,67 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -345,6 +345,24 @@ sealed partial class Wire
+         throw new Rejection(413);
+     }
+
++    // RFC 9112 §7.1. Requests require the entire line to be hexadecimal.
++    // Utf8Parser accepts a prefix, so check consumption before the size limit.
++    static int RequestChunkSize(ReadOnlySpan<byte> line)
++    {
++        if (!Utf8Parser.TryParse(line, out uint n, out int used, 'X'))
++        {
++            // Only a syntactically valid overflow is 413. Keep the extra
++            // scan off the successful path, including zero-padded sizes.
++            if (line.IsEmpty) throw new InvalidDataException();
++            foreach (byte digit in line)
++                if (!char.IsAsciiHexDigit((char)digit)) throw new InvalidDataException();
++            throw new Rejection(413);
++        }
++        if (used != line.Length) throw new InvalidDataException();
++        if (n > Limit) throw new Rejection(413);
++        return (int)n;
++    }
++
+     // RFC 9112 §§7.1–7.1.1. Parse only the hex prefix as a number.
+     // The extension table consumes the remaining octets, including obs-text.
+     static int Chunk(ReadOnlySpan<byte> s)
+@@ -407,10 +425,7 @@ sealed partial class Wire
+             // Kestrel refuses them by default since its smuggling fix
+             // (CVE-2025-55315), and we have no old clients to keep working (#74).
+             // Our client still reads them in a response.
+-            if (servingRequest)
+-                foreach (byte digit in line.Span)
+-                    if (!char.IsAsciiHexDigit((char)digit)) throw new InvalidDataException();
+-            payloadLeft = Chunk(line.Span);
++            payloadLeft = servingRequest ? RequestChunkSize(line.Span) : Chunk(line.Span);
+             if (payloadLeft == 0)
+             {
+                 // A zero chunk starts the trailer section. Even an empty
+--- a/tests/library/csharp/ChunkLineChecks.cs
++++ b/tests/library/csharp/ChunkLineChecks.cs
+@@ -1,7 +1,7 @@
+ using System.Text;
+ using Http11;
+
+-// The shared parser has different extension policies for requests and
++// The two size readers have different extension policies for requests and
+ // responses. See spec/FRAMING.md and RFC 9112 §7.1.1.
+ sealed class ChunkLineChecks(byte[] bytes, int width) : TestConnection(bytes, width)
+ {
+@@ -87,11 +87,15 @@ sealed class ChunkLineChecks(byte[] bytes, int width) : TestConnection(bytes, wi
+
+             foreach (string line in (string[])["", " 1", "+1", "1 ", "1\t", "1;", "1;a", "1;a=b", "1 ;a", "0x1", "1g", .. malformed])
+                 await UploadCheck(line + "\r\na\r\n0\r\n\r\n", width, 400);
++            // The same disallowed extension remains a syntax error when
++            // the size exceeds either the body allowance or the uint range.
++            foreach (string line in new[] { "1000001;a", "100000000;a" })
++                await UploadCheck(line + "\r\n", width, 400);
+             foreach (string line in new[] { "1000001", "ffffffff", "100000000", new string('F', 8192) })
+                 await UploadCheck(line + "\r\n", width, 413);
+         }
+         // One chunk of exactly the body limit is served. One byte more is refused above.
+         await LargestChunk();
+-        Console.WriteLine("Chunk lines passed 64 uploads and 12 downloads at three read widths.");
++        Console.WriteLine("Chunk lines passed 70 uploads and 12 downloads at three read widths.");
+     }
+ }

@@ -5,8 +5,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from bench.representations.once.alloc import CS
-from bench.representations.once.selected import edit
+from bench.representations.specialize.alloc import instrument_csharp
 
 
 def build(root, dest, meter):
@@ -18,11 +17,7 @@ def build(root, dest, meter):
         shutil.copyfile(Path(__file__).resolve().parents[1] / "specialize/Routes.cs",
                         work / "examples/csharp/Program.cs")
         if meter:
-            server = work / "src/csharp/Server.cs"
-            marker = "                if (!await app.RespondAsync("
-            edit(server, marker, "                Meter.Visit();\n" + marker)
-            with server.open("a") as f:
-                f.write(CS)
+            instrument_csharp(work / "src/csharp/Server.cs")
         subprocess.run(["dotnet", "build", "examples/csharp", "-c", "Release",
                         "-o", dest / "csharp"], cwd=work, check=True)
 

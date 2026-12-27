@@ -1,0 +1,11 @@
+build,method,tier,bytes
+before,Field,FullOpts,923
+before,Count[byte],FullOpts,159
+before,LongOrEmptyLength[byte],FullOpts,217
+before,Session,FullOpts,16073
+after,Field,FullOpts,923
+after,Count,FullOpts,89
+after,LongOrEmptyLength[byte],FullOpts,217
+after,Count[byte],FullOpts,159
+after,Session,FullOpts,16073
+after,Packed,FullOpts,404

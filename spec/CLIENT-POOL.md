@@ -7,7 +7,7 @@ The pools are [ClientPool.cs](../src/csharp/ClientPool.cs), [client_pool.blood](
 ## What does the pool promise?
 
 1. **One origin.** The caller gives the authority and a function that opens a transport. The pool never picks an address.
-2. **A maximum.** It counts connections that are opening, in use, idle or closing. A place is free only after its connection has closed. At the maximum a request waits its turn, for a bounded time. If none comes free, it fails and nothing was sent.
+2. **A maximum.** It counts connections that are opening, in use, idle or closing. A place is free only after its connection has closed, in all three. The [test](../tests/library/client_pool.py) holds a close open at the maximum and sees that nothing opens until it ends. At the maximum a request waits its turn, for a bounded time. If none comes free, it fails and nothing was sent.
 3. **Reuse only by permission.** A connection goes back only if its client may send again ([the rule](CLIENT-EOF.md)). A stale one is replaced by a new one, never by another idle one, so a request tries two at most. The one used last is taken first, so that spare ones age and go.
 4. **No stale connection.** One idle for longer than the limit is closed instead of used. One that the peer closed, or wrote to, while it was idle is closed too, and the request goes out on another.
 5. **At most one send.** After the first byte of a request is offered to a transport, the pool never sends it again. The caller gets the error and decides.

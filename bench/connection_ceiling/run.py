@@ -20,7 +20,7 @@ SERVERS = {
     "Blood": [str(HERE / "blood/ceiling")],
 }
 SECTION, FIELDS = 65536, 100
-# Blood needs a thread per connection. Its runtime allows 190 workers here.
+# Measured while Blood needed a thread per connection and allowed 190 workers here.
 COUNTS = (32, 160)
 QUIET = ("idle", "downloaded", "uploaded")
 STATES = (*QUIET, "head", "trailers", "full")

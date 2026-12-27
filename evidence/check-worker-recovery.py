@@ -141,8 +141,8 @@ def blood(work, altered):
         'Workspace { members: ["src/blood", "tests/library/worker_recovery"] }\n')
     if altered:
         path = work / "src/blood/shutdown.blood"
-        site = "if !control.is_cancelled() { finish_output(peer, options.drain_timeout_ms) ?? () }"
-        path.write_text(replace(path.read_text(), site, site + "\n        if index == 0 { return }"))
+        site = "note_cost(listener, std.sys.Clock.now() - began)"
+        path.write_text(replace(path.read_text(), site, site + "\n                if index == 0 { return }"))
     probe = work / "probe"
     subprocess.run(["blood", "build", "-o", probe], cwd=work / "tests/library/worker_recovery",
                    check=True, timeout=300)
