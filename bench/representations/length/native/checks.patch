@@ -1,0 +1,66 @@
+diff --git a/src/rattle/checks/representations.rs b/src/rattle/checks/representations.rs
+index 53e4f94b..77b7b576 100644
+--- a/src/rattle/checks/representations.rs
++++ b/src/rattle/checks/representations.rs
+@@ -332,6 +332,19 @@ fn endpoints_share_method_path_decision_and_only_reserve_buffered_bytes() {
+     assert_eq!(budget.available(), 8);
+ }
+
++#[test]
++fn selected_length_keeps_spelling_while_framing_uses_the_count() {
++    let input = b"POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 0003\r\nConnection: close\r\n\r\nabc";
++    let routes = http11::Endpoints::new()
++        .required("POST", "/", "Content-Length", 3, None, |request, value| {
++            assert_eq!(value, b"0003");
++            assert_eq!(request.body(), b"abc");
++            Response::new(200, request.into_body())
++        }).unwrap();
++    let wire = exchange(&server(), &routes, input);
++    assert!(wire.starts_with(OK) && wire.ends_with("\r\n\r\nabc"));
++}
++
+ #[test]
+ fn endpoints_preserve_validation_and_reject_before_continue() {
+     let protocol = ServerProtocol::new(ServerOptions { max_body_bytes: 4, ..ServerOptions::default() }).unwrap();
+diff --git a/src/rattle/compat_tests.rs b/src/rattle/compat_tests.rs
+index fb05cc43..5a2554b8 100644
+--- a/src/rattle/compat_tests.rs
++++ b/src/rattle/compat_tests.rs
+@@ -208,6 +208,37 @@ fn decimal_boundary() {
+     assert_eq!(parse(head,Some("HEAD"),1),Some((vec![],head.len() as u64)));
+ }
+
++#[test]
++fn length_classification_survives_the_body_limit() {
++    // RFC 9110 §8.6 and evidence/LENGTHS.md. Even after the accumulator
++    // exceeds the budget, the entire field must still be decimal.
++    for width in [1, 7, 8192] {
++        for (raw, status) in [("16777217", "413 Content Too Large"),
++                              ("18446744073709551616", "413 Content Too Large"),
++                              ("18446744073709551616x", "400 Bad Request")] {
++            let line = format!("Host: x\r\nContent-Length: {raw}\r\n");
++            let mut reader = BufReader::with_capacity(width, Cursor::new(line.as_bytes()));
++            let mut refusal = "400 Bad Request";
++            assert!(message::read_head_reporting(&mut reader, b"POST / HTTP/1.1", None, None,
++                                                &mut refusal).is_none());
++            assert_eq!(refusal, status);
++        }
++        for (raw, size) in [("000", 0), ("00016777216", message::MAX_BODY),
++                            ("18446744073709551616", message::MAX_BODY + 1)] {
++            let fields = format!("Content-Length: {raw}\r\n\r\n");
++            for (start, method, body) in [("HTTP/1.1 200 OK", "GET", true),
++                                          ("HTTP/1.1 200 OK", "HEAD", false),
++                                          ("HTTP/1.1 304 Not Modified", "GET", false)] {
++                let mut reader = BufReader::with_capacity(width, Cursor::new(fields.as_bytes()));
++                let h = message::read_head(&mut reader, start.as_bytes(), Some(method)).unwrap();
++                assert_eq!(h.size, size);
++                assert_eq!(h.too_large, body && size > message::MAX_BODY);
++                assert_eq!(h.fields[0].1, raw.as_bytes());
++            }
++        }
++    }
++}
++
+ #[test]
+ fn bounded_pump_stops_on_sink_failure() {
+     use std::io::Write;

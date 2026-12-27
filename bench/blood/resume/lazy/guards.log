@@ -1,0 +1,10 @@
+copy 09e2c42f17471ff78f1c699d170dd7fd70c5334f8131c2cb52dbcb52f3d9ed9c
+half 160 unfinished heads, a new client served 50 ms after the first
+splits 130 splits
+trickle 32 clients, a prompt one waited at most 29 ms
+deadline ended within 11.0 s
+lazy 435d89a5e1d5f667238bb51a038d324617d8251780d1b98d20879e454da26c0d
+half 160 unfinished heads, a new client served 79 ms after the first
+splits 130 splits
+trickle 32 clients, a prompt one waited at most 55 ms
+deadline ended within 11.1 s

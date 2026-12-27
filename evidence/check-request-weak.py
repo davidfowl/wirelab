@@ -73,14 +73,14 @@ def run(work,dependencies,original):
     replay['plan']['audit'](graph,project)
     base=(dependencies/'bazel-out').resolve().parent
     (work/out/'framing').mkdir(parents=True)
-    for name in ('external','grant','lines','chain','upgrade','reset','clock'):
+    for name in ('external','grant','lines','chain','upgrade','reset','clock','declaration','outbound'):
         (work/out/name).symlink_to((base/out/name).resolve(strict=True))
     (work/'external').mkdir()
     for mapping in (root/'evidence/rattle-logic.txt').read_text().splitlines():
         dep=Path(mapping.split('=',1)[1]).parts[1]
         link=work/'external'/dep
         if not link.exists(): link.symlink_to((base/'external'/dep).resolve(strict=True))
-    for folder in ('src','framing/src','framing/proofs'):
+    for folder in ('src','framing/src','framing/proofs','fixture/proofs'):
         shutil.copytree(project/folder,work/folder)
     src=work/'framing/src/lib.rt'
     steps=list(replay['applications'](graph))

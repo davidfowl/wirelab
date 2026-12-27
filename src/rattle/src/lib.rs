@@ -241,6 +241,16 @@ enum Content {
     Stream(Option<usize>, Producer),
     Duplex(DuplexProducer),
     StaticText(&'static str),
+    Shared(Arc<Vec<u8>>),
+}
+
+// The socket timeouts in nanoseconds, so that setting the same one again is
+// skipped. Zero means unknown. An exchange takes them and gives them back only
+// after a whole reply, so any other end forgets them.
+#[derive(Default)]
+struct Timers {
+    read: u64,
+    write: u64,
 }
 
 // spec/DUPLEX-RESPONSE.md. The producer borrows the rest of the upload and
@@ -309,14 +319,20 @@ impl Reply {
 impl Output<'_> {
     // Returns false if the client is slow and the connection should wait
     // without this worker. A client that keeps reading keeps it.
-    fn deliver(&mut self, reply: &mut Reply, slot: &room::Slot<'_>, resumed: bool) -> io::Result<bool> {
+    // `armed` is the write timeout the transport has now, or 0.
+    fn deliver(&mut self, reply: &mut Reply, slot: &room::Slot<'_>, resumed: bool, armed: &mut u64) -> io::Result<bool> {
         let total = reply.size();
         let mut patience = if resumed { 0 } else { phase::PROMPT_NANOS };
         while reply.sent < total {
             let left = self.budget.wait()?;
             let brief = patience == 0 || slot.alone();
             let wait = left.min(Duration::from_nanos(if brief { 1_000_000 } else { patience }));
-            self.socket.write_timeout(wait)?;
+            let nanos = wait.as_nanos() as u64;
+            if *armed != nanos {
+                *armed = 0;
+                self.socket.write_timeout(wait)?;
+                *armed = nanos;
+            }
             let count = {
                 let [first, body, end] = reply.parts();
                 let mut parts = [IoSlice::new(first), IoSlice::new(body), IoSlice::new(end)];
@@ -624,8 +640,22 @@ impl Response {
         response
     }
 
+    /// Send stored content without copying it. The server keeps a reference
+    /// until the client has the reply, so replacing the stored value does not
+    /// change a reply on its way. Leave the public body vector empty. With
+    /// content in both places the client gets a 500.
+    ///
+    /// A slow client's reply counts in full toward the memory that
+    /// `max_buffered_body_bytes` allows for unsent replies.
+    pub fn shared(status: usize, content: Arc<Vec<u8>>) -> Self {
+        let mut response = Self::new(status, Vec::new());
+        response.stream = Some(Content::Shared(content));
+        response
+    }
+
     fn payload(&self) -> &[u8] {
         match &self.stream {
+            Some(Content::Shared(content)) => content,
             Some(Content::StaticText(text)) => text.as_bytes(),
             _ => &self.body,
         }
@@ -1172,11 +1202,14 @@ impl ServerProtocol {
         // The first request here can be one whose body another worker began.
         // It was admitted then, so a stop no longer turns it away.
         let mut upload = idle.and_then(|(slot, _)| slot.upload());
+        let mut timers = Timers::default();
         for index in served..self.options.max_requests {
+            let mut armed = std::mem::take(&mut timers);
             let mut upload = upload.take().map(|it| *it);
             if let (Some(slot), None) = (worker, &upload) { slot.phase(false)?; }
             let again = upload.as_mut().map(|it| std::mem::take(&mut it.head));
             let mut head = Intake::head(Phase::new(reader, self.options.header_timeout), idle, again);
+            head.phase.armed = armed.read;
             // A failed idle read ends this request attempt. In particular,
             // bytes buffered by a late refill must never reach the parser.
             let mut first = match head.begin(upload.is_some()) {
@@ -1241,6 +1274,7 @@ impl ServerProtocol {
                 }
                 return self.reject(reader.get_mut(), refusal);
             };
+            armed.read = head.phase.armed;
             let whole = head.finish();
             match capability::request_error(h.mode, h.unsupported) {
                 0 => {}
@@ -1315,7 +1349,7 @@ impl ServerProtocol {
                     let Some((slot, _)) = idle else { return None; };
                     let mut output = Output::new(reader.get_mut(), self.options.write_timeout);
                     slot.resume(&mut output.budget);
-                    match output.deliver(&mut reply, slot, true) {
+                    match output.deliver(&mut reply, slot, true, &mut 0) {
                         Ok(true) => {}
                         Ok(false) => {
                             exchange.observer = None;
@@ -1483,12 +1517,14 @@ impl ServerProtocol {
                                                     self.options.upgrade_protocol.as_deref()) else {
                 return self.output(reader.get_mut(), hinted).refuse("500 Internal Server Error");
             };
+            // Reading content, a 100 and a 103 all set timeouts of their own.
+            if hinted.is_some() || h.mode == policy::Mode::Chunks || h.size > 0 { armed = Timers::default(); }
             let mut output = self.output(reader.get_mut(), hinted);
             // A producer writes as it goes and keeps its worker.
             if let (Some((slot, _)), false) = (idle, matches!(response.stream, Some(Content::Stream(..)))) {
                 let mut reply = Reply { response, envelope, sent: 0, close };
-                match output.deliver(&mut reply, slot, false) {
-                    Ok(true) => {}
+                match output.deliver(&mut reply, slot, false, &mut armed.write) {
+                    Ok(true) => timers = armed,
                     Ok(false) => {
                         exchange.observer = None;
                         leave(slot, index, whole, room::Stage::Reply(reply), permits, reservation);

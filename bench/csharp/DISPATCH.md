@@ -2,7 +2,7 @@
 
 # What happens when the application blocks a socket thread?
 
-**Since [#295](https://github.com/davidfowl/wirelab/issues/295) no setting stalls another client on Linux.** The listener [waits for its own connections](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), and a second thread takes over when a handler blocks. `python -m bench.csharp.dispatch --check` now requires all eight probes to finish in every case, with the default settings and with one inline socket thread. The rest of this page is from before that change. It still describes listeners on other systems.
+**On Linux, all [288 warmed probes](watch_count/) finished within 500 ms while one callback waited.** The listener [waits for its own connections](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), and a second thread can take over when a handler blocks. The [#295](https://github.com/davidfowl/wirelab/issues/295) check still requires all eight probes in every case with the default settings and with one inline socket thread. This test excludes new accepts. The rest of this page describes the earlier scheduling experiment.
 
 The [small-response experiment](writer_cost) measured lower CPU with inline completions. A [slow reader](../PRESSURE.md) still let the other connections run. Then we changed who was waiting. We made application code on the server wait for an external signal.
 

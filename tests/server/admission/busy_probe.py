@@ -6,7 +6,7 @@ from pathlib import Path
 from tests.server.admission.probe import DISPATCH, HERE, REPLIED, ROOT, instrument
 
 
-def build(work: Path, *, short_timer=False) -> Path:
+def build(work: Path, *, short_timer=False, handover=False) -> Path:
     work = work.resolve()
     app, lib = work / "examples/csharp", work / "src/csharp"
     shutil.copy(ROOT / "global.json", work)
@@ -26,6 +26,15 @@ var options = new ServerOptions"""),
     # Fail on drift in the time source, rounding or policy used by Lean.
     clock = "internal long Now() => Milliseconds(provider.GetTimestamp());"
     interval = "const int IntervalMs = 100;"
+    # #341. A finished response can notice the backlog before the
+    # periodic watcher. Distinguish their polls in the private log.
+    if handover:
+        instrument(lib / "IdleSlots.cs", [
+            ("if (!HasWaiter() || slot.Peer?.Available > 0 || !TryClaim(now)) return false;",
+             """if (!HasWaiter()) return false;
+            Console.Error.WriteLine($"busy {System.Diagnostics.Stopwatch.GetTimestamp()} -1 0 handover 0 0");
+            if (slot.Peer?.Available > 0 || !TryClaim(now)) return false;"""),
+        ])
     instrument(lib / "IdleSlots.cs", [
         (clock, clock + """
         internal long Sample(out long ns)
@@ -55,7 +64,7 @@ var options = new ServerOptions"""),
             if (previous != seen) return false;"""),
         ("using (read) read!.Cancel();", "trace.BeforeCancel(); using (read) read!.Cancel(); trace.Cancelled();"),
         ("Peer?.Shutdown(SocketShutdown.Receive);", 'Peer?.Shutdown(SocketShutdown.Receive); Trace.Log("shutdown");'),
-        (".Close(oldest[i].Since)", ".Close(oldest[i].Since, latest + IntervalMs)"),
+        (".Close(oldest[i].Since)", ".Close(oldest[i].Since, now)"),
         ("if (HasWaiter()) CloseLongestIdle();", """if (HasWaiter())
                 {
                     Console.Error.WriteLine($"busy {System.Diagnostics.Stopwatch.GetTimestamp()} -1 0 queued 0 0");
@@ -82,6 +91,13 @@ var options = new ServerOptions"""),
         ("retiring.EndIdleRead();", '{ retiring.Trace.Log("read_cancel"); retiring.EndIdleRead(); }'),
         ("waiting?.Resume();", "waiting?.Resume(); waiting?.Trace.Resumed();"),
     ])
+    # Record even the response that ends this socket. Preserve the
+    # original short-circuit and await the application exactly once.
+    completed = REPLIED + '\n                idleSlot?.Trace.Log("replied");'
+    if handover:
+        completed = """bool reuse = await response;
+                idleSlot?.Trace.Log("replied", head.Close ? 1 : 0);
+                if (!reuse) return;"""
     instrument(lib / "Server.cs", [
         ("try { await Serve(accepted); }", """slot.Trace = new BusyTrace(index, accepted);
                 slot.Trace.Log("accept");
@@ -89,7 +105,7 @@ var options = new ServerOptions"""),
         ("idle.Release(slot);", 'idle.Release(slot);\n                        slot.Trace.Log("release");'),
         ("socket.Shutdown(SocketShutdown.Send);", 'socket.Shutdown(SocketShutdown.Send); slot.Trace.Log("close");'),
         (DISPATCH, 'idleSlot?.Trace.Log("respond");\n                ' + DISPATCH),
-        (REPLIED, REPLIED + '\n                idleSlot?.Trace.Log("replied");'),
+        (REPLIED, completed),
     ])
     subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q"],
                    cwd=app, check=True, timeout=300)

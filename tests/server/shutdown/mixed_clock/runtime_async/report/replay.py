@@ -103,23 +103,21 @@ def traced(row):
     return result
 
 
-def trial(row, cpus, cpu, instrumented, phase, previous, ticks, hold="none", *, server=None):
+def trial(row, cpus, cpu, instrumented, phase, previous, ticks, hold="none", *, server=None, boundary=False):
     jobs = JOBS if phase == "during" else set()
     if server is None:
         server = 1 - cpu  # The original series always used disjoint CPUs.
     masks = dict(client=[cpus[cpu]], server=[cpus[server]])
     masks.update(dict.fromkeys(jobs, [cpus[0]]))
+    if boundary:
+        # An exited compiler has no affinity at the pause barrier.
+        for job in jobs:
+            if row["masks"][job] is None:
+                require(row["portable"]["2"]["before"][job] is None, "compiler returned after exit")
+                masks[job] = None
     require(row["cpus"] == cpus and row["masks"] == masks and row["begin"] > previous and
             row.get("phase") == phase and row["traced"] is instrumented and row["sampled"] is True,
             "schedule or placement")
-    if instrumented:
-        require(row["hold"] == hold and "third" in row and row["clock"]["frequency"] == SECOND,
-                "wrong diagnostic")
-        result = traced(row)
-    else:
-        require("decision" not in row and "hold" not in row, "traced control")
-        timing(row)
-        result = row["verdict"].get("error", "passed")
     points = [row["portable"][k] for k in sorted(row["client"])]
     for point in [row, *points]:
         require(point["before"].keys() == point["after"].keys() == jobs, "wrong compiler set")
@@ -129,15 +127,36 @@ def trial(row, cpus, cpu, instrumented, phase, previous, ticks, hold="none", *, 
         for key, point in zip(sorted(row["client"]), points, strict=True):
             lo, hi = point["before"][job], point["after"][job]
             counts.extend((lo, hi))
-            if lo == hi:
+            if lo is not None and lo == hi:
                 misses.append(f"no {job} tick for {key}")
         ticks[job] = row["after"][job]
         counts.append(ticks[job])
+        if boundary and None in counts:
+            tail = counts.index(None)
+            require(all(n is None for n in counts[tail:]), "compiler returned after exit")
+            counts = counts[:tail]
+            misses.append(f"{job} exited during stop")
         require(all(type(n) is int for n in counts) and counts == sorted(counts), "compiler clock")
+    observed = row
+    if boundary and None in row["after"].values():
+        # exact_reads requires uninterrupted compiler clocks. Check the
+        # portable timeline separately. The loop above checked every
+        # available counter and recorded the exit as a load miss.
+        isolated = {k: dict(v, before={}, after={}) if k != "1" else v
+                    for k, v in row["portable"].items()}
+        observed = dict(row, before={}, after={}, portable=isolated)
+    if instrumented:
+        require(row["hold"] == hold and "third" in row and row["clock"]["frequency"] == SECOND,
+                "wrong diagnostic")
+        result = traced(observed)
+    else:
+        require("decision" not in row and "hold" not in row, "traced control")
+        timing(observed)
+        result = row["verdict"].get("error", "passed")
     return result, misses
 
 
-def episode(data, *, plan=None):
+def episode(data, *, plan=None, allow_exit=False):
     if plan is None:
         plan = [(phase, cpu, 1 - cpu, traced) for phase, cpu, traced in PLAN]
     *rows, summary, final = data
@@ -153,7 +172,9 @@ def episode(data, *, plan=None):
     previous, ticks, misses = 0, dict.fromkeys(JOBS, 0), []
     for i, (row, (phase, cpu, server, instrumented)) in enumerate(zip(rows, plan, strict=True), 1):
         require(row["binaries"] == plain and row["host"] == final["hosts"][instrumented], "host changed")
-        result, gaps = trial(row, cpus, cpu, instrumented, phase, previous, ticks, server=server)
+        boundary = allow_exit and phase == "during" and (i == len(plan) or plan[i][0] != "during")
+        result, gaps = trial(row, cpus, cpu, instrumented, phase, previous, ticks,
+                             server=server, boundary=boundary)
         previous = row["end"]
         if result != "passed":
             misses.append((i, result))

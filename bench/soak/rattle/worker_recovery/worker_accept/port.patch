@@ -1,0 +1,89 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -54,6 +54,7 @@
+ /// The limits of one listener.
+ #[derive(Clone, Copy)]
+ pub(super) struct Rules {
++    pub(super) workers: usize,
+     pub(super) connections: usize,
+     pub(super) header_timeout: Duration,
+     pub(super) body_timeout: Duration,
+@@ -171,6 +172,8 @@
+     unsent: AtomicU64,
+     inside: Mutex<Inside>,
+     changed: Condvar,
++    gate: Mutex<(usize, bool)>,
++    ready: Vec<Condvar>,
+ }
+
+ /// An admitted request that waits for its client. The next worker reads the
+@@ -662,8 +665,11 @@
+             seats: Vec::new(), vacant: Vec::new(), seated: 0, held: None, deaf: false,
+             rearm: NEVER, wake: NEVER, news: false, stopping: false, expired: 0, cancelled: 0,
+         };
++        let mut ready = Vec::new();
++        for _ in 0..rules.workers { ready.push(Condvar::new()); }
+         Ok(Self {
++            gate: Mutex::new((0, false)), ready,
+             preparable, preparing: AtomicBool::new(false), accepting: AtomicU64::new(0),
+             set, bell, opened: Instant::now(), rules,
+             free: AtomicU64::new(0), open: AtomicU64::new(0), holding: AtomicU64::new(0),
+             claim: AtomicU64::new(0), moved: AtomicU64::new(0), probed: AtomicU64::new(NEVER), unsent: AtomicU64::new(0),
+@@ -684,7 +690,11 @@
+     }
+
+     /// Send every worker home, now and whenever one asks again.
+-    pub(super) fn ring(&self) { self.watch(self.bell.as_raw_fd(), BELL, EPOLLIN, false); }
++    pub(super) fn ring(&self) {
++        self.watch(self.bell.as_raw_fd(), BELL, EPOLLIN, false);
++        self.gate.lock().unwrap().1 = true;
++        for signal in &self.ready { signal.notify_all(); }
++    }
+
+     fn tell(&self, inside: &mut Inside) {
+         inside.news = true;
+@@ -706,11 +716,21 @@
+         // worker has returned its unused pages, it sleeps indefinitely.
+         const RETURN_AFTER_MS: u32 = 500;
+         let mut used = false;
++        let mut busy = false;
+         let mut next: Option<Guest> = None;
+         loop {
+             let guest = match next.take() {
+                 Some(guest) => guest,
+                 None => {
++                    // Pending returns must reach the timed poll even when
++                    // this worker would otherwise wait at the gate.
++                    {
++                        let mut gate = self.gate.lock().unwrap();
++                        if busy { gate.0 -= 1; busy = false; }
++                        let gate = self.ready[index].wait_while(gate,
++                            |g| !g.1 && !used && index >= g.0 + 2).unwrap();
++                        if gate.1 { return; }
++                    }
+                     let mut entry = event(0, 0);
+                     let timeout = if used { RETURN_AFTER_MS } else { u32::MAX };
+                     self.free.fetch_add(1, ORDER);
+@@ -734,6 +754,12 @@
+                     let [_, _, _, _, a, b, c, d, e, f, g, h] = entry;
+                     let data = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
+                     if data == BELL { return; }
++                    {
++                        let mut gate = self.gate.lock().unwrap();
++                        gate.0 += 1;
++                        busy = true;
++                        if let Some(signal) = self.ready.get(gate.0 + 1) { signal.notify_all(); }
++                    }
+                     let found = if data == LISTENER {
+                         // #276. Count before taking the accept lock. A successful
+                         // accept can still be between the syscall and open/held.
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -999,6 +999,7 @@
+     fn rules(&self) -> Rules {
+         let options = &self.protocol.options;
+         Rules {
++            workers: options.workers,
+             connections: options.max_connections, header_timeout: options.header_timeout, body_timeout: options.body_timeout,
+             write_timeout: options.write_timeout, unsent: options.max_buffered_body_bytes,
+             drain_timeout: options.drain_timeout, retry_delay: options.accept_retry_delay,

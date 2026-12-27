@@ -163,6 +163,16 @@ fn greeting(name: &str) -> Response {
 
 The buffered constructors use the complete body to determine framing. The server offers a validated head, the original body slice and any trailer suffix in one vectored write. It uses a single ordinary write when only the head remains. A transport can accept a partial vector or use the default scalar fallback. The [cursor rule](../../spec/OUTBOUND.md#when-is-the-last-slice-finished) describes how to resume without duplicating bytes.
 
+## Sending stored content
+
+```rust
+fn reply(stored: &std::sync::Arc<Vec<u8>>) -> http11::Response {
+    http11::Response::shared(200, stored.clone())
+}
+```
+
+Use this for content that many clients ask for. The server sends it without a copy and keeps a reference until the client has the reply, so replacing the stored value does not change a reply on its way. Leave `body` empty: content in both places gets a closing 500. A reply waiting for a slow client counts in full toward the memory allowed for unsent replies, even when several share one value. The [example store](examples/store.rs) does this for GET. [Tests](../../tests/library/shared_replies.py).
+
 ## Streaming a response
 
 ```rust
