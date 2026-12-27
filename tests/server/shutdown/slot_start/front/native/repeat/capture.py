@@ -23,7 +23,7 @@ def cycle(proc, queued):
     return events, counters
 
 
-def sample(folder, point, *, queues=(1, 128), read=cycle, args=()):
+def sample(folder, point, *, queues=(1, 128), read=cycle, args=(), after_batch=None):
     _, reader, mode = point
     os.sched_setaffinity(0, run.READERS[reader])
     command = ["taskset", "-c", "0,1", folder / mode / "Cold", *args]
@@ -36,6 +36,8 @@ def sample(folder, point, *, queues=(1, 128), read=cycle, args=()):
                 before = process_time_ns()
                 measured = [read(proc, queued) for _ in range(CYCLES)]
                 client.append((queued, process_time_ns() - before, warmups + measured))
+                if after_batch is not None:
+                    after_batch(proc, queued, start)
             report = json.loads(proc.stdout.readline())
             if proc.wait(timeout=10) or proc.stdout.read():
                 raise ValueError("unexpected process exit")
