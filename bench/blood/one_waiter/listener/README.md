@@ -163,3 +163,35 @@ passed each ordinary server and caught all five Blood alterations.
 One separately compiled Rattle compatibility control announced a
 close after only 1.24 ms but also lost a reused request. The checker
 reported that loss first, so the control failed its expected verdict.
+
+## Branch verification at 5f873f63
+
+On Linux x86-64 the exclusive repeat of the combined check passed
+all three native baselines and caught all 11 alterations. The six
+altered Rattle builds use rustc for compatibility. The seven unaltered
+Rattle targets used the audited native build actions at 050fed0e and
+matched their verdicts. The merged Blood build passed 31 native tests
+and all eight idle controls. The handover suite ran 220 tests, with
+one loopback calibration skipped and then run separately on Linux.
+
+The portable server run passed 374 schedules, 3,486 server handoffs
+and 48 request-body schedules per language. It did not run the client
+profiles. The separate public idle-slot repeat passed after a C#
+descriptor-check EOF. A .NET shutdown fixture build hit its 180 s limit
+and passed on repeat. The protocol runs also needed the compiled Lean
+chunk modules and exclusive use of the shared client port.
+
+```sh
+python conformance/suite.py conformance/project.json --servers-only ".NET 11" Blood "Native Rattle"
+python -u -m tests.library.isolation
+python -u -m tests.library.isolation_control
+python -u -m tests.library.idle_slots
+python -u -m tests.library.head_timeline
+```
+
+Of 143 test command lines in verify.sh at this revision, 136 passed
+including repeats. The [Rattle prompt trace](https://github.com/davidfowl/wirelab/issues/348)
+failed twice. Six lines remain outside this run, covering the public
+security tests, the combined Native AOT block and differential fuzzing.
+The prior busy-return failures remain open. The run predates the
+later #340 client fixture changes. No production qualification follows.
