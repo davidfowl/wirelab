@@ -145,11 +145,31 @@ different assertion fails the run. Use `--reader` for the 12 reader changes.
 | Exchange | Refusal of a tunnel, handoff or reuse at a valid transition |
 | Connection | Missing 505 text, refusal of an exact budget fit, excess capacity, missing grant, late body credit or early write timeout |
 
-The two status choices, one-letter field and 505 text correspond to rows
-in [the shared table](#altered-builds-in-three-languages). These observers
-check the C library directly. The unaltered listener also runs the shared
-socket cases. Passing those cases does not show which altered servers they
-would catch. Keep that comparison open and count only observed failures.
+### What reached the socket?
+
+At [09142570](https://github.com/davidfowl/wirelab/commit/09142570),
+two runs of `python3 evidence/check-c17.py --sockets` each caught seven
+changes with the unchanged [framing checks](../tests/library/framing_edges.py).
+Run on loopback as part of `src/c/check.sh`. The original must pass every
+selected row. Each changed listener must produce the exact expected
+mismatch. Four changes also appear in the direct run, so the two runs
+cover 21 distinct changes.
+
+| Public row | Required result | Changed result |
+| --- | --- | --- |
+| Method of 9,000 bytes | 501 | 414 |
+| Long target after an empty line | 414 | 400 |
+| Request line of 8,193 bytes | 414 | 400 |
+| One-letter field name | 200 | 400 |
+| HTTP/2.0 GET | 505 with explanation | 505 with empty body |
+| 101 fields or a 65,537-byte head, separate builds | 431 | 400 |
+
+The first attempt paired the 8,193-byte line with the change to target
+handling. It still passed. That line reaches the limit in the version,
+after the target has ended. The longer target reaches it before the next
+space. Keeping both rows guards the two paths that produce 414. Match
+the input to the decision before counting a rule as covered. The rest
+of the [shared table](#altered-builds-in-three-languages) remains open.
 
 ## Not done
 

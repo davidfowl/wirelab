@@ -24,6 +24,10 @@ covered 130 requests for 11 records and 699 coding chains. Those observations
 come from development runs as each feature was added. Rerun on the exact
 revision proposed for release.
 
+At [10f4fcda](https://github.com/davidfowl/wirelab/commit/10f4fcda),
+`src/c/suite.sh` passed all 3,908 schedules and `src/c/check.sh` finished
+in release, ASan, UBSan and TSan. That full run preceded the additions below.
+
 At [fdd916fa](https://github.com/davidfowl/wirelab/commit/fdd916fa),
 the IPv4 mapping and IPv6 /64 checks and a live IPv6 loopback quota
 test passed in release, ASan, UBSan and TSan. At
@@ -31,8 +35,12 @@ test passed in release, ASan, UBSan and TSan. At
 the updated scanner and connection tests passed in those four modes.
 Two runs caught all [18 local changes](../../evidence/MUTATION.md#c17-progress-on-333).
 
-Open work includes the shared native gate, full sanitizer reruns on the
-integrated code, remaining applicable altered builds, independent review
+The [seven altered listeners](../../evidence/MUTATION.md#what-reached-the-socket)
+at [09142570](https://github.com/davidfowl/wirelab/commit/09142570)
+each failed the intended shared assertion in two runs.
+
+Open work includes the shared native gate, rerunning the integrated
+checks after those additions, further altered builds, independent review
 and scale measurements. An ASan timing run saw a 331 ms client pause
 exceed the 250 ms pressure threshold. Three isolated repeats passed.
 Retain the miss when interpreting the repeats. The first four-server
