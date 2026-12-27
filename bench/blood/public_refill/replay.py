@@ -65,15 +65,24 @@ def review(root):
     for file in ("bursts.jsonl", "wide-controls.jsonl"):
         require(all(r["sha256"] == HELLO for r in pair.read(root/file)), "wrong example")
     failures = check.review(root)
+    failures.extend(delays(root/"delay.jsonl"))
+    if root.resolve() == HERE.resolve():
+        failures.extend(delays(root/"repeat.jsonl"))
+    return failures
+
+
+def delays(file):
+    print(file.name)
+    failures = []
     points, waits = [], []
-    for row, phase in zip(pair.read(root/"delay.jsonl"), PHASES, strict=True):
+    for row, phase in zip(pair.read(file), PHASES, strict=True):
         steps = []
         late, costs = delayed(row, phase, steps, waits)
         points.extend(steps)
         print("Eighth accept lower bounds, minimum and measured holds, ms",
               *(round(n/MS, 3) for n in bounds(row, steps)))
         if late:
-            failures.append(("delay", phase, [i+1 for i in late]))
+            failures.append((file.stem, phase, [i+1 for i in late]))
         print(phase, "ms phase, eighth connect+send, before accept, kernel lower, verified ms",
               *(round(n/MS, 3) for n in costs[-1]))
     pair.prove(points)

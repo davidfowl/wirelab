@@ -45,8 +45,20 @@ before that client's connect. All columns are in milliseconds.
 
 The server had yet to call accept at the deadline in both cases.
 The first failure follows from the measured refill intervals alone.
-The second needs some of the additional time between turns. A
-different client wake cannot recover either missed deadline.
+The second needs some of the additional time between turns. Simply
+reading the response earlier cannot recover either missed deadline.
+
+Reviewer `blood_progress` independently rebuilt the four public programs
+from 250924bb and the delayed probe, using the driver at 89957367.
+All five hashes matched. The five public cases passed, with all 511
+partial heads preserved and the waiter served in 151 ms. The
+[repeat](repeat.jsonl) retained the same two late eighth replies,
+1,061 and 1,079 ms. The pre-accept stamps were 1,056.730 and
+1,076.531 ms. Measured refill intervals give lower bounds of 1,046 and
+1,024 ms. At the second offset even the minimum intervals imply
+1,003 ms because the first observation came later. All 16 successors
+were usable again. The reviewer also checked the five offline tests
+at ca1754a2 before we added their two observations to replay.
 
 [Floor.lean](Floor.lean) checks a lower bound in nanoseconds. Starting at
 the first notice, allow 50 ms to confirm demand. After each of the next
@@ -58,9 +70,9 @@ the bound. The notice can precede the last client's start.
 
 [Replay](replay.py) feeds the actual stamps to Lean and checks both bounds
 against the stamp **before** taking the listener socket for the last accept.
-It checks each added pause after poll return, the warmup workers, 14
+It checks each added pause after poll return, the warmup workers, 28
 [paired deadlines](../../../tests/server/admission/handover/window/first_accept/retire/refill/qualification/wakeup/pair/)
-and 45 poll calculations. Timestamps cannot distinguish sleep from
+and 91 poll calculations over both runs. Timestamps cannot distinguish sleep from
 preemption. Kernel times use Linux SO_TIMESTAMPNS and assume a stable
 offset within each sampled wall/monotonic bracket. The proof assumes
 ordered, nonwrapping clocks. It gives no upper bound on scheduling.
@@ -80,8 +92,7 @@ capacity. With room, the store served a new client in 57 ms during 20
 stalled replies. The slow reader crowd test completed 23 of 100 large
 replies, within its existing bounded-memory acceptance range. The two
 session adapters closed on response three for both fixed and chunked
-requests. These checks cover specific workloads. They cannot establish behavior for
-all connections.
+requests. These checks only cover the listed workloads.
 
 The [control preparation](controls.py) only operates on the pinned
 candidate in a disposable tree. Checking the queue once more can hide
@@ -107,7 +118,7 @@ python -B -m unittest "$k.test_replay" bench.blood.return_seat.test_replay \
   "$q.test_controls" "$q.parked.test_parked" "${q%.*.*}.test_watch"
 python -B -m bench.blood.return_seat.model
 python -B -m bench.blood.return_seat.decision
-python -B -m "$k.replay"   # exits 1 for client eight in both phases
+python -B -m "$k.replay"   # exits 1 for all four eighth-client misses
 ```
 
 Use fresh, executable temporary storage. Keep the two builds separate.

@@ -10,7 +10,8 @@ from .build import PIN, seat
 
 class Evidence(unittest.TestCase):
     def test_raw_results(self):
-        self.assertEqual(replay.review(replay.HERE), [("delay", 0, [8]), ("delay", 40, [8])])
+        self.assertEqual(replay.review(replay.HERE),
+                         [(arm, phase, [8]) for arm in ("delay", "repeat") for phase in (0, 40)])
 
     def test_wrong_client_or_program(self):
         row = replay.pair.read(replay.HERE/"delay.jsonl")[0]
