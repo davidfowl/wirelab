@@ -21,6 +21,16 @@ class Trace(unittest.TestCase):
             self.assertTrue(row["passed"])
             self.assertTrue(all(event[0] == "A" for event in row["events"]))
 
+    def test_independent_repeat(self):
+        with gzip.open(replay.HERE / "repeat.jsonl.gz", "rt") as stream:
+            rows = list(map(json.loads, stream))
+        self.assertEqual(rows[0]["sha256"], self.rows[0]["sha256"])
+        self.assertEqual(replay.review(rows), [
+            "announced on return", "late attempt after retirement", "retired before target", [], [],
+        ])
+        self.assertEqual([sum(row["done"]) for row in rows[3:]], [670, 2048])
+        self.assertTrue(all(row["passed"] for row in rows[3:]))
+
     def test_no_unanswered_extra_send(self):
         for original in self.rows[3:]:
             row = deepcopy(original)

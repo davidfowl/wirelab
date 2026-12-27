@@ -118,5 +118,13 @@ event on every connection. The timed driver may stop after a wake.
 The fixed-count driver must account for each client's final reply.
 The reviewer reran [3fcd159f](https://github.com/davidfowl/wirelab/tree/3fcd159f).
 All seven tests passed and the extra send failed both schedules.
-This independent replay checks the saved evidence. It does not repeat
-a live failure.
+
+The reviewer then [repeated all five captures](repeat.jsonl.gz)
+with the same native diagnostic binary. The ordinary return got its
+announced reply at 351.08 ms. The two retiring polls ended by 682.50
+and 667.89 ms, respectively, with the same order relative to each
+send target. Both decisions agreed with Lean. The fresh crowded and
+fixed-count runs served 670 and 2,048 replies without any forced
+retirement or loss, even with a 206.15 ms wake delay in the latter.
+This independently repeated the controls. It did not reproduce either
+ordinary loss. The tests replay both archives.
