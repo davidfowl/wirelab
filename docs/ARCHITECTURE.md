@@ -156,7 +156,16 @@ A previously accepted peer still belongs to the old process. In
 [eight matched pairs](../tests/server/shutdown/handover/blood/) the
 replacement answered first and the old process completed all eight
 partial GETs with preparation. Direct stop completed none of those GETs.
-Native Rattle still stops acceptance and request admission together.
+
+[Native Rattle](../spec/ACTIVATION.md#preparing-an-inherited-rattle-listener)
+also separates the two decisions on request. Like Kestrel, it can give up
+the listener before draining requests. Its acknowledgement orders the
+last accept under a mutex, while a worker can still be publishing the
+socket. An opt-in listener counts accept batches through publication and
+uses the existing keeper for expiry. No extra thread or per-peer timer is
+needed. [The two-process test](../tests/server/shutdown/handover/rattle/)
+checks that a peer waiting for a slot stays with its original generation.
+It does not compare restart speed with the upstream servers.
 
 We read the pinned sources and the Go test below. These are design
 comparisons. We did not run the upstream servers in this experiment.

@@ -7856,3 +7856,37 @@ handler the median cost rose 7.18%. None of 18 comparisons cleared
 the existing CPU rule. Only one of 72 runs had a watch thread we
 could match across both scans. Keep the current listener and count
 handoffs through watcher turnover before tuning again (#295).
+
+## 626 · When does an accepted socket belong to the old generation?
+
+A successful send still [does not establish dispatch](../bench/rollout/first_request/).
+On the [native Rattle listener](../spec/ACTIVATION.md#preparing-an-inherited-rattle-listener)
+we now separate giving back the queue from closing request admission.
+The old generation must count an accept that won the lock even before
+a worker has published the socket. Otherwise an apparently empty
+listener can retire while it owns the first client.
+
+In [eight matched pairs](../tests/server/shutdown/handover/rattle/) at
+2b786b13 the replacement replied first. Finishing the old head then
+worked eight times with preparation and zero times with direct stop.
+Replacement median latency rose from 11.63 to 18.50 ms on a shared
+host. The ranges overlap. Combined median child CPU was 3.09 and
+3.14 ms respectively. Neither run bounds the cost under sustained load.
+
+Reviewer `address_blood` compared the archived sources to the build inputs,
+checked the executable against its verdict, replayed 112 rows and reran
+all 14 schedules independently with that binary. The reviewer asked what
+happens if expiry precedes the keeper's wake. In a disposable native build
+we paused the keeper at expiry. The worker refused the late head. Removing
+its deadline check admitted it. In the separate accept barrier, ignoring an
+unpublished accept lost the first GET. TLC checks the ownership rules in a
+[bounded model](../tests/server/shutdown/handover/rattle/model/). Refinement
+to the compiled scheduler remains open.
+
+The server suite passed on Blood and Rattle. On .NET, setup consumed
+the separation needed for `olderFixed.finish` during builds. A .NET-only
+rerun alongside other checks instead recorded `held.expire` at 2,137 ms
+against 2,000 ms. With the other runs finished, all 24 .NET shutdown
+schedules passed. A separate native buffered read-failure timeline saw
+unexpected response bytes once. All 22 timelines passed when repeated.
+No threshold changed and neither cause is established (#10, #291).

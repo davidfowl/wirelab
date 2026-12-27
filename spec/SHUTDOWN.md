@@ -102,6 +102,12 @@ The [C# listener](../src/csharp/Server.cs) registers cancellation while reading 
 
 The [Blood listener](../src/blood/shutdown.blood) checks the stop flag before reservation. Stop wakes tasks blocked on accept or an incomplete head. The coordinator starts the grace clock when it observes the request, closes the listener and acknowledges draining. Expiry cancels the worker scope. The [native Rattle listener](../src/rattle/src/shutdown.rs) uses the same lock for stop and admission. A stop closes [quiet connections](CONNECTIONS.md#who-waits-for-a-quiet-connection) at once and does not start a request that still waits for a worker. It duplicates socket handles so a different thread can interrupt I/O without taking ownership from the worker. A private listener is shut down for reading. A [supervisor-owned listener](ACTIVATION.md) gives up the child's descriptor and leaves the host's copy alone. In both, workers wait for an event outside the lock, and the last event sends them all home.
 
+[Optional Rattle preparation](ACTIVATION.md#preparing-an-inherited-rattle-listener)
+only closes the accept gate. The old generation must count sockets from
+successful accept through publication before deciding it can retire.
+Its separate deadline bounds head admission. Grace still starts at
+actual stop, and cancellation still occurs at grace expiry.
+
 **Do idle acceptors count against grace?** The Rattle monitor used to time all workers until the last one retired. A worker waiting in a 10 ms readiness poll could consume a 1 ms grace with no connections left. The opposite error was possible too. A late worker could leave before the monitor looked at the clock. The revised monitor checks occupied slots under the stop lock. Retiring a slot at or beyond the deadline records expiry under that same lock. No slot can be admitted once stop has won it. The enclosing scope still joins every worker before returning.
 
 [Lean](../lean/ListenerDrain.lean) checks an independent requirement over arbitrary finite retirement histories. Every peer present at stop must retire strictly before grace expires. Empty cleanup events leave the recorded expiry unchanged. The proof assumes closed admission, one retirement per occupied slot, serialized observations under the lock and a monotone clock. It does not prove thread termination or the lock implementation.
