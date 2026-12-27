@@ -32,6 +32,15 @@ theorem handoff (parked upload : Bool) (bytes old start : Nat)
     simp [h, restore, pos, Nat.mod_eq_of_lt bounded]
   · simp [h, restore]
 
+-- Four persistent connections may carry at most 99 requests each
+-- across either end of the measured interval. Assume exactly one
+-- redial for every group of 100 and no other replacements.
+theorem replacementBound (initial final dials : Nat)
+    (hi : initial ≤ 4 * 99) (hf : final ≤ 4 * 99)
+    (accounted : initial + 40000 = dials * 100 + final) :
+    397 ≤ dials ∧ dials ≤ 403 := by
+  omega
+
 end Remember
 
 def main : IO Unit := do

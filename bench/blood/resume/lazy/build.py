@@ -25,7 +25,16 @@ priv fn saved_count(used: u64) -> u32 {
 """
 
 
+def outside_git(tree):
+    # git apply can silently skip files outside the current Git prefix.
+    probe = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=tree,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    if probe.returncode == 0 and probe.stdout.strip() == "true":
+        raise ValueError("set TMPDIR outside a Git working tree")
+
+
 def prepare(tree, arm, trace):
+    outside_git(tree)
     if arm != "lazy":
         raise ValueError("unexpected layout")
     example = prepare_cursor(tree, "cursor", trace)
