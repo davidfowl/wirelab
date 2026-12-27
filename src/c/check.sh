@@ -24,6 +24,7 @@ run_local() {
         python3 ../../tools/netns.py python3 "$@"
     fi
 }
+run_local ../../evidence/check-c17.py --sockets
 for mode in release address undefined thread; do
     echo "Checking $mode"
     if [ "$mode" = release ]; then

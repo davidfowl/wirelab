@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import resource
 import signal
+import socket
+import sys
 import subprocess
 import tempfile
 
@@ -57,8 +59,43 @@ CASES = {
 }
 
 
-def check(work, reader):
+# Shared public rows, with the complete mismatch required on the changed server.
+SOCKET_CASES = {
+    "method-status": ("a method of 9000 bytes", "status 414, expected 501"),
+    "target-status": ("a long target after an empty line", "status 400, expected 414"),
+    "version-limit-status": ("a request line of 8193 bytes", "status 400, expected 414"),
+    "one-letter-field": ("a field name of one letter", "status 400, expected 200"),
+    "version-text": ("HTTP/2.0 gets a short text", "body b''"),
+    "field-status": ("101 field lines", "status 400, expected 431"),
+    "section-status": ("a head of 65537 bytes", "status 400, expected 431"),
+}
+SOCKET_ONLY = {
+    "version-limit-status": ("syntax", "if (!inside) return 414;", "if (!inside) return 400;"),
+    "field-status": ("reader", "!s->trailers) return WL_TOO_MANY;",
+                     "!s->trailers) return WL_BAD;"),
+    "section-status": ("reader", "? WL_TOO_MANY : WL_MORE", "? WL_BAD : WL_MORE"),
+}
+
+
+def observe(exe, cases):
+    from tests.interop import server
+    from tests.library.framing_edges import CASES as rows, check_case
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    with server([str(exe), str(port)], port):
+        for name in cases:
+            label, _ = SOCKET_CASES[name]
+            [row] = [item for item in rows if item[0] == label]
+            check_case("c", port, label, *row[2:])
+
+
+def check(work, reader, sockets):
     units = READER if reader else READER + CONNECTION
+    if sockets:
+        units += ["listener"]
+        sys.path.insert(0, str(SOURCE.parents[1]))
     flags = [os.environ.get("CC", "cc"), "-std=c17", "-Wall", "-Wextra", "-Wpedantic",
              "-Werror", "-pthread", "-O2", "-I", str(SOURCE)]
     env = dict(os.environ, LC_ALL="C")
@@ -66,18 +103,28 @@ def check(work, reader):
     for unit, obj in objects.items():
         subprocess.run([*flags, "-c", SOURCE / (unit + ".c"), "-o", obj], check=True)
 
-    def run(test, changed=None):
+    def link(test, changed=None):
         exe = work / "observe"
         inputs = [work / "change.o" if name == changed else obj for name, obj in objects.items()]
         subprocess.run([*flags, SOURCE / ("test_" + test + ".c"), *inputs, "-o", exe], check=True)
+        return exe
+
+    def run(test, changed=None):
+        exe = link(test, changed)
         return subprocess.run([exe], cwd=work, env=env, text=True, capture_output=True, timeout=10)
 
     failures = []
     passed = set()
-    for name, (unit, old, new, test, witness) in CASES.items():
+    if sockets:
+        observe(link("listener"), SOCKET_CASES)
+    for name in SOCKET_CASES if sockets else CASES:
+        if sockets:
+            unit, old, new = SOCKET_ONLY[name] if name in SOCKET_ONLY else CASES[name][:3]
+        else:
+            unit, old, new, test, witness = CASES[name]
         if unit not in units:
             continue
-        if test not in passed:
+        if not sockets and test not in passed:
             run(test).check_returncode()
             passed.add(test)
         original = (SOURCE / (unit + ".c")).read_text()
@@ -86,6 +133,17 @@ def check(work, reader):
         path = work / "change.c"
         path.write_text(original.replace(old, new))
         subprocess.run([*flags, "-c", path, "-o", work / "change.o"], check=True)
+        if sockets:
+            label, reason = SOCKET_CASES[name]
+            try:
+                observe(link("listener", unit), [name])
+            except AssertionError as error:
+                if str(error) != f"c, {label}: {reason}":
+                    raise
+                print(f"{name} detected by {label}", flush=True)
+            else:
+                failures.append(f"{name} missed by {label}")
+            continue
         result = run(test, unit)
         if result.returncode != -signal.SIGABRT or witness not in result.stderr:
             failures.append(f"{name} missed its witness in {test}: {result.stderr}")
@@ -97,8 +155,12 @@ def check(work, reader):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reader", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--reader", action="store_true")
+    mode.add_argument("--sockets", action="store_true")
+    if not __debug__:
+        parser.error("observers require assertions")
     args = parser.parse_args()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with tempfile.TemporaryDirectory() as folder:
-        check(Path(folder), args.reader)
+        check(Path(folder), args.reader, args.sockets)
