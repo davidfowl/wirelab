@@ -1,0 +1,29 @@
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
+
+// Resolve the diagnostic's IL offsets in the measured module's own symbols.
+using var pe = new PEReader(File.OpenRead(args[0]));
+using var provider = MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(Path.ChangeExtension(args[0], ".pdb")));
+var pdb = provider.GetMetadataReader();
+var id = new BlobContentId(pdb.DebugMetadataHeader!.Id);
+var link = pe.ReadDebugDirectory().Single(e => e.Type == DebugDirectoryEntryType.CodeView);
+if (id.Guid != pe.ReadCodeViewDebugDirectoryData(link).Guid || id.Stamp != link.Stamp)
+    throw new InvalidDataException("PDB mismatch");
+var md = pe.GetMetadataReader();
+var type = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "SocketWatch");
+var method = type.GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "Watch");
+var il = pe.GetMethodBody(md.GetMethodDefinition(method).RelativeVirtualAddress).GetILBytes()!;
+var debug = pdb.GetMethodDebugInformation(method);
+var doc = pdb.GetDocument(debug.Document);
+var src = File.ReadAllBytes(args[1]);
+if (Path.GetFileName(pdb.GetString(doc.Name)) != "SocketWatch.cs" ||
+    !SHA256.HashData(src).SequenceEqual(pdb.GetBlobBytes(doc.Hash)))
+    throw new InvalidDataException("source mismatch");
+Console.WriteLine($"DLL {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(args[0])))}");
+Console.WriteLine($"SocketWatch.cs {Convert.ToHexString(SHA256.HashData(src))}");
+Console.WriteLine($"SocketWatch.Watch {il.Length} {Convert.ToHexString(SHA256.HashData(il))}");
+var lines = File.ReadAllLines(args[1]);
+foreach (var point in debug.GetSequencePoints())
+    if (!point.IsHidden)
+        Console.WriteLine($"{point.Offset:x3} {point.StartLine} {lines[point.StartLine - 1].Trim()}");

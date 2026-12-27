@@ -1,0 +1,14 @@
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:27.72
+{'stock': '7c7c2d4c9d2928d8b62eef4d437d472ada810b9deae8ed3d9ec20ab6bad1d356', 'Store.dll': '943d6589cb1897d260cb5cc1f036fdb6cd7bf8d44ab6d1114160cc7891914ae1', 'Store.deps.json': 'fbfcec30b3bd28507d4c86bb139169ee723ae264e756e0e3c4266328dc7b6579', 'Store.runtimeconfig.json': '61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9', 'early': 'a5579dfec5c0b19b70e197b79d47351cd07a274bb1890bcb13ed8dc4849e7820'}
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:08.62
+906 bodies, changes SocketWatch.Watch
+906 bodies, changes

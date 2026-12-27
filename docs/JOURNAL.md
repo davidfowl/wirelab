@@ -8332,3 +8332,52 @@ process cost rose to 87.62 MiB beside 76.24 and 76.76 MiB for stock.
 CPU reversed between rounds. Keep the current listener. Leave [#296](https://github.com/davidfowl/wirelab/issues/296)
 open for further work. Compare ordinary process mappings before drawing
 a conclusion from smaller managed objects.
+
+## 654 · Who owns the reply that closes a busy connection?
+
+[The socket that sent the request](../tests/server/admission/qualification/REUSE.md).
+After #264, one client can finish 41 GETs across several connections.
+The original checker missed a queue observation on the reply path and
+counted requests only on the initial socket. Its meter also needed
+startup hooks enabled for the JIT sample. Keep the eight failed launches.
+
+The first corrected run and its independent repeat passed. Review then
+found two impossible event orders that passed too. We added both as
+controls and repeated the experiment in two checkouts. All 83,968 busy
+replies and 16 waiting replies passed, including 38 announced reconnects.
+One launch reached 318 ms p99. A 426 ms client pause in a different
+launch tells us little about the server's own idle clock.
+
+Lean proves the abstract attribution rule for any list of changes.
+The live checker still depends on trace completeness and socket identity.
+Close [#341](https://github.com/davidfowl/wirelab/issues/341) for this
+workload. The earlier unexplained EOFs and sustained-load criteria stay
+visible. No server change.
+
+## 655 · Which C# loop compiled twice?
+
+[Native .NET 11 JIT records](../bench/csharp/jit_repeat/) show one
+Session compilation per process. Watch compiled again at two loop
+locations across the stock launches. The portable symbols place
+them at the locked event scan and the dispatch loop. Early
+optimization of Watch alone yielded one 1,026-byte entry. Both
+libraries passed the eight warmed probes with a blocked handler.
+
+Keep the default. The two identical stock launches used 349.22
+and 122.16 µs per GET over process lifetime. In all three comparisons
+even zero CPU would fail the existing spread rule. JIT cycle counters
+cannot attribute that process cost. Leave #295 open.
+
+## 656 · Who paced the next Blood request?
+
+The [Blood watcher experiment](../bench/blood/drain_dispatch/) passed
+the held-open serial bursts with all three policies. The last owner
+sometimes sent over half a second late because the client waited
+for an earlier reply. Independent writers exposed lost reuse and
+late admission. Keep both workloads.
+
+Wait for the previous seat before looking for its drain. In the
+quiet repeat, that order preserved 32 announced closes and 32
+second GETs, yet two arrivals still missed one second. The model
+rejected the reversed lookup order and still permits an overlap
+at timeout. Leave #303 open and the shipping watcher unchanged.
