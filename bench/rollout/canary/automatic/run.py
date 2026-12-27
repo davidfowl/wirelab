@@ -31,7 +31,7 @@ def persistent(client, original):
         raise ValueError("client reconnected")
 
 
-def account(rows, starts, stopped):
+def account(rows, starts, stopped, observed=None):
     if not 0 < len(starts) <= MAX_DOWN or len(rows) != 2 * COUNT + len(starts):
         raise ValueError("missing observations")
     # The same peer starts the healthy and post-stop phases. Every other
@@ -51,13 +51,15 @@ def account(rows, starts, stopped):
         raise ValueError("healthy sample or rollback")
     if fallback not in during or not set(during) <= {local, disabled, fallback}:
         raise ValueError("no masked upstream failure")
+    off = stopped if observed is None else min(observed, stopped)
     for start, row in zip(starts, during, strict=True):
-        if start >= stopped and row == fallback:
+        if start >= off and row == fallback:
             raise ValueError("post-stop upstream attempt")
     at = during.index(fallback)
     return dict(clients_200=len(rows), healthy_attempts=first.count(candidate),
                 outage_requests=len(during), fallbacks=during.count(fallback),
-                first_failed_get_start_to_off_us=(stopped - starts[at]) / 1000,
+                first_failed_get_start_to_observed_off_us=(off - starts[at]) / 1000,
+                first_failed_get_start_to_monitor_return_us=(stopped - starts[at]) / 1000,
                 after_off=len(last), after_off_selected=last.count(disabled),
                 after_off_attempts=sum(r[2] != "-" for r in last))
 
@@ -81,9 +83,14 @@ def exercise(nginx, app, origin):
                 raise RuntimeError("unexpected early stop")
             trial.stop(app)
             starts = []
+            observed = None
             while not future.done() and len(starts) < MAX_DOWN:
                 starts.append(time.monotonic_ns())
                 trial.request(port, trial.PATH)
+                # Cleanup waits for the independent helper. Continue traffic
+                # through that wait and check the earlier visible cutoff too.
+                if observed is None and not flag.exists():
+                    observed = time.monotonic_ns()
             cause, stopped = future.result(timeout=2)
             if cause != "fallback" or flag.exists():
                 raise ValueError(f"expected automatic fallback stop, got {cause}")
@@ -94,7 +101,7 @@ def exercise(nginx, app, origin):
             while time.monotonic() < until:
                 lines = log.read_text().splitlines()
                 if len(lines) >= 2 * COUNT + len(starts):
-                    return account(lines, starts, stopped)
+                    return account(lines, starts, stopped, observed)
                 time.sleep(.001)
             raise RuntimeError("incomplete edge log")
         finally:
@@ -102,18 +109,18 @@ def exercise(nginx, app, origin):
                 flag.unlink(missing_ok=True)
 
 
-def run(nginx, cmd):
+def run(nginx, cmd, scenario):
     origin = trial.free_port()
     app = subprocess.Popen([*cmd, str(origin)], stdout=subprocess.DEVNULL)
     try:
         trial.wait_ready(app, origin)
         trial.request(origin, "/")
-        return exercise(nginx, app, origin)
+        return scenario(nginx, app, origin)
     finally:
         trial.stop(app)
 
 
-def main():
+def main(scenario=exercise):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("nginx", "csharp", "blood", "rattle", "verdict"):
         parser.add_argument(name, type=Path)
@@ -125,7 +132,7 @@ def main():
     print(json.dumps(dict(sha256=hashes)), flush=True)
     for name, cmd in (("csharp", ["dotnet", args.csharp]), ("blood", [args.blood]), ("rattle", [args.rattle])):
         try:
-            result = run(args.nginx, cmd)
+            result = run(args.nginx, cmd, scenario)
         except Exception as error:
             print(json.dumps(dict(server=name, failed=type(error).__name__)), flush=True)
             raise
