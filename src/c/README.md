@@ -59,9 +59,21 @@ With 1,000 connections open, the original C process ended at about 140 MiB PSS
 in all three trials. See the [fixed storage breakdown](../../docs/ARCHITECTURE.md#how-much-memory-does-a-c-connection-reserve).
 Other jobs shared the host. Native Rattle is missing from those results.
 
-Open work includes the shared native gate, another integrated run
-after the admission callback change, further altered builds, independent
-review and the full scale comparison. An ASan timing run saw a 331 ms
+At [f70ee87b](https://github.com/davidfowl/wirelab/commit/f70ee87b)
+the integrated four-mode run passed after the admission callback change,
+including the RFC and deadline cases. The subsequent
+[quiet socket change](../../bench/scale/README.md#what-does-a-quiet-c-socket-retain)
+cut median end PSS at 1,000 open sockets from 143,310 to 1,531.5 KiB.
+At [7516801a](https://github.com/davidfowl/wirelab/commit/7516801a)
+the [reset change](../../bench/scale/README.md#does-clearing-fewer-bytes-help)
+kept the median at 1,589 KiB. Both comparisons saw lower median
+throughput at four connections. All 3,908 portable schedules passed
+on both builds. The [ownership test](test_quiet.c) passed in all four
+build modes on both.
+
+Open work includes the native gate, the integrated sanitizer rerun for
+the updated listener, further [altered builds](../../evidence/MUTATION.md#additional-c17-socket-checks),
+independent review and the full scale comparison. An ASan timing run saw a 331 ms
 client pause exceed the 250 ms pressure threshold. Three isolated repeats
 passed. Retain the miss when interpreting the repeats.
 
