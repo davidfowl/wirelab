@@ -36,3 +36,15 @@ in a batch of two. That last group identifies a narrow alternative.
 Serve one more side only when it would finish a pair within the
 decision budget. The operation itself could take longer. Keep every
 deadline check, the standby and the forced pauses.
+
+## Intervention planned after the two observations
+
+For 64 KiB the second observer saw 1,668 switches within budget
+and only 311 on pairs. Test the broader option of serving up to two
+sides before sharing on cost. Apply the 200 µs test from the second
+side as before, with no changes to pauses or takeover. Recheck the
+normal and deliberately incomplete counters on the blocked handler.
+Use one short instrumented window for each body and both orders on
+64 KiB in a fresh build with all instrumentation removed. Keep both
+original controls, all deadlines and the existing CPU rule. A pair
+of launches per build can reject an idea but cannot establish a win.
