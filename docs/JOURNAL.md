@@ -8711,3 +8711,13 @@ Both ordinary marked repeats lost an announcement and a reuse
 even with at most 1.05 ms of launch lag. A separate clock audit
 failed on a successful delivery. Keep #303 open. Check reports
 collected in one poll before the first marker can be installed.
+
+## 678 · Can an already owned name replace a fresh string?
+
+[The private C# reader](../bench/csharp/fields/neighbor/) reused the
+preceding name on an exact ASCII case-insensitive match. Fifty repeated
+fields saved 49 strings, or 1,568 bytes per exchange. Both collection
+runs cleared the CPU rule. Neither full exchange did. A length-only
+mutation mislabelled the fourth field after Host. Keep the current
+reader and #295 open. Revisit this if actual requests show frequent
+runs of identical names.

@@ -1,0 +1,31 @@
+        var fields = new HttpField[input.Fields + 1];
+        fields[0] = new("host", "example.org");
+        var text = new StringBuilder($"GET {input.Target} HTTP/1.1\r\nHost: example.org\r\n");
+        for (int i = 0; i < input.Fields; i++)
+        {
+            string key = shape == "distinct" ? $"X-P{i:00}" : input.Key;
+            string value = new('a', input.Width);
+            fields[i + 1] = new(key.ToLowerInvariant(), value);
+            text.Append($"{key}: {value}\r\n");
+        }
+        var content = Encoding.ASCII.GetBytes(text.Append("\r\n").ToString());
+        if (altered) fields[0] = new("host", "example.com");
+        var transport = new MemoryStream(content, writable: false);
+        var type = bound.GetType("Wire", true)!;
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var wire = (IDisposable)Activator.CreateInstance(type, flags, null,
+            new object[] { transport, CancellationToken.None }, null)!;
+        var fill = type.GetMethod("Fill", flags)!.CreateDelegate<Func<ValueTask>>(wire);
+        var collect = type.GetMethod("Collect", flags)!.CreateDelegate<Func<HttpField[]>>(wire);
+        void Read()
+        {
+            for (int i = 0; i < ScanInput.Batch; i++)
+            {
+                transport.Position = 0;
+                var ready = fill();
+                if (!ready.IsCompletedSuccessfully) throw new InvalidOperationException("fill");
+                ready.GetAwaiter().GetResult();
+                if (transport.Position != content.Length) throw new InvalidDataException("short fill");
+                if (!collect().AsSpan().SequenceEqual(fields)) throw new InvalidDataException("field mismatch");
+            }
+        }
