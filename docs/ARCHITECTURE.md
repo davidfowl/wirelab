@@ -204,6 +204,21 @@ flowchart LR
 - **Handlers** run on the worker thread and block it. A handler can [send Early Hints](../src/rattle/README.md#sending-early-hints) before its final response. Each step after a hint also runs on that worker. A streaming handler can also [reply while the upload is still arriving](../src/rattle/README.md#replying-during-an-upload). The producer runs on the same worker, so its reads and writes take turns.
 - **Who owns a switch during shutdown?** [Go's Shutdown](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3466-L3474) leaves hijacked connections to their owners. Its [shutdown test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6023-L6053) waits for a stop signal inside a running handler. We used that ordering in [two Upgrade cases](../tests/library/README.md#how-did-each-exchange-end). Rattle keeps the worker responsible through the protocol callback. Once it observes stop it declines a new switch. This gives the host one place to observe completion but leaves fewer workers for HTTP while upgraded connections stay open. We read the Go sources and ran the Rattle cases.
 
+## Plain C on Linux
+
+| Reader limit | C# | Blood | Native Rattle | C17 |
+|---|---|---|---|---|
+| Line | 8 KiB | 8 KiB | 8 KiB | 8 KiB |
+| Section | 64 KiB | 64 KiB | 64 KiB | 64 KiB |
+| Fields | 100 | 100 | 100 | 100 |
+
+The [C reader](../src/c/README.md) keeps a checked cursor and stores
+validated spans as offsets in a bounded section. The section limit is
+twice the [Kestrel section limit](#how-does-this-compare-with-the-servers-we-study)
+with the same line and field limits. Generated Lean tables decide framing.
+CBMC checks individual transitions and Frama-C Eva checks the reader
+under the documented assumptions. This first stage has no socket listener.
+
 ## What keeps a live stream open?
 
 The [same application](../examples/live) publishes one message at a time. A subscriber has its own event counter. Each connection consumes one slot, including while the subscriber waits. Eight event streams on an eight-slot listener leave no room for a publisher. Reserve headroom for polls and updates when choosing the slot budget.

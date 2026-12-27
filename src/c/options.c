@@ -55,7 +55,13 @@ static bool credentials(struct wl_cursor c, bool *seen)
         space(&c);
         if (!eat(&c, '=')) return false;
         space(&c);
-        if (!argument(&c)) return false;
+        /* SignedHeaders in the shared AWS4 case is a semicolon list. */
+        if (eat(&c, '"')) {
+            if (!quoted_tail(&c)) return false;
+        } else {
+            if (!word(&c)) return false;
+            while (eat(&c, ';')) if (!word(&c)) return false;
+        }
         space(&c);
         struct wl_cursor next = c;
         if (wl_stored(&next, &b) && b != ',') return false;
@@ -76,6 +82,28 @@ static bool parameters(struct wl_cursor *c, bool allow_space)
         space(c);
     }
     return true;
+}
+
+/* Parse each parameter before looking for the next separator. A quoted
+ * string may contain both escaped quotes and commas. */
+unsigned wl_codings(struct wl_cursor c, bool *unsupported)
+{
+    unsigned state = 0;
+    do {
+        space(&c);
+        struct wl_cursor name = c;
+        if (!word(&c)) return 3;
+        name.n = c.pos;
+        bool chunked = wl_matches(name, "chunked");
+        if (chunked) space(&c);
+        else {
+            if (!parameters(&c, true)) return 3;
+            *unsupported = true;
+        }
+        state = wl_coding_table[2 * state + chunked];
+    } while (eat(&c, ','));
+    if (c.pos != c.n) return 3;
+    return state == 2 ? 1 : state == 1 ? 2 : 3;
 }
 
 static bool member(struct wl_options *o, enum wl_list kind, struct wl_cursor *c)

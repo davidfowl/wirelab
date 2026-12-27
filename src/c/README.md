@@ -193,3 +193,12 @@ the version table alone would miss the exception. The existing
 decisions, so the C tests check the caller as well. The older Frame model
 cannot establish authority selection, request admission, chunk handling,
 reuse or handover. Keep those obligations separate when recording results.
+
+### Reader handoff
+
+Run `python3 evidence/check-c17.py`. The original must pass before nine
+altered builds are scored. Each change must fail at the intended assertion.
+A compiler error, a timeout or the wrong assertion is a failed check.
+The public transfer and authorization cases added two distinctions beyond
+the first Lean framing comparison. A quoted comma belongs to its transfer
+parameter. A semicolon can occur in SignedHeaders. Both now have C checks.
