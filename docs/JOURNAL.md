@@ -7712,3 +7712,22 @@ replies are kept. Taking one copy at that moment changes nothing there, and
 it is as costly as every reply was before. Sixteen waiting clients got the old
 file through three replacements. Three altered builds lose the copy, do
 not count it, or mix two contents. The checks catch each (#297).
+
+## 618 · Can a request disappear between two tables?
+
+The worker had removed an upload from its seat and had yet to publish
+its slot. Both tables were empty. The old listener reported a drain
+while the client still had one byte to send. Even reading both tables
+at the same instant would miss this request.
+
+The [new rule](../tests/server/shutdown/quiet/transfer/) follows the
+connection from admission to release. Holding the worker at the handoff
+made the old failure repeatable. The new listener lets the upload finish
+or cancels it at expiry. TLC also found the reverse transfer. Lean shows
+why the count works for any finite history of the modeled steps, assuming
+the implementation keeps the count accurate.
+
+A second stop command could also hit a closed pipe. With one command,
+the original listener passed 118/120 paired cases and the changed listener
+passed 120/120. The controlled schedule explains the upload. We still
+cannot attribute every incomplete large reply to the same cause (#339).
