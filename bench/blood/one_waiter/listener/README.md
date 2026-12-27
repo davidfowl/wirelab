@@ -100,6 +100,13 @@ passed. Keep two distinct failures on this loaded host.
   can differ. These samples have no internal idle timestamps to tell us
   whether they did here.
 
+[Separate repeats](repeat.jsonl) on the same executable passed both cases.
+At eight arrivals, the slowest complete reply took 143.192 ms. At 65
+it took 286.040 ms. Both retired the expected prefix and verified 512
+reuses. The 65-arrival setup took 1.110 s compared with 6.579 s in the
+first run. Other work shared the machine. The repeats do not establish
+the cause of either miss.
+
 Removing just the in-loop queue check in the
 [controlled build](../../../../evidence/check-idle-slots.py) passed the
 eight-place cases, including eight arrivals behind eight idle owners.
