@@ -13,26 +13,30 @@ from .run import ARMS, BUILDS, schedule
 HERE = Path(__file__).parent
 
 
-def check(pins, rows, probe, seen=None):
+def check(pins, rows, probe, seen=None, *, nginx=False):
     files = {f"{arm}/{file}" for arm in BUILDS for file in ("Store", "Probe", "jit/Http11.dll")}
+    if nginx:
+        files.add("nginx")
     require(set(pins) == files | {"client"} and len(set(pins.values())) == len(pins)
             and all(re.fullmatch("[0-9a-f]{64}", v) for v in pins.values()), "artifact list")
     result = {}
     if seen is None:
         seen = set()
-    for row, key in zip(rows, schedule(probe), strict=True):
+    for row, key in zip(rows, schedule(probe, nginx=nginx), strict=True):
         batch, lanes, arm = key
         require("failed" not in row and (row["batch"], row["senders"], row["server"]) == key, "order")
         build = "stock" if arm == "repeat" else arm
         file = "Probe" if probe else "Store"
-        require(row["processes"] == 1 and row["binary"] == pins[f"{build}/{file}"], "host")
+        host = "nginx" if arm == "nginx" else f"{build}/{file}"
+        processes = 5 if arm == "nginx" else 1
+        require(row["processes"] == processes and row["binary"] == pins[host], "host")
         require(row["warm_peers"] == row["end_peers"] == PEERS and
                 max(row["peak_waiters"]) <= lanes and row["client_cpu_ns"] > 0, "workload")
         for phase in ("idle", "warm", "end"):
             p = row[phase]
             require(set(p) == {"Pss", "Pss_File", "Pss_Anon", "Pss_Shmem"} and
                     all(type(v) is int and v >= 0 for v in p.values()) and
-                    0 <= 2 * p["Pss"] - sum(p.values()) < 3, "memory counters")
+                    0 <= 2 * p["Pss"] - sum(p.values()) < 3 * processes, "memory counters")
         sample = dict(row, clients=PEERS, status="ok", samples_kib=[],
                       **{k + "_kib": row[k]["Pss"] for k in ("idle", "warm", "end")})
         with patch.object(active, "WAVES", WAVES):
@@ -60,13 +64,15 @@ def metrics(r):
             *(r[k + "_us"][1]/1000 for k in ("dispatch", "exchange", "release"))]
 
 
-def report(folder):
+def captures(folder, *, nginx=False):
     pins, trials = read(folder / "trials.jsonl")
     extra, probes = read(folder / "probe.jsonl")
     require(pins == extra, "different artifacts")
     seen = set()
-    rows = check(pins, trials, False, seen)
-    gc = check(pins, probes, True, seen)
+    return check(pins, trials, False, seen, nginx=nginx), check(pins, probes, True, seen, nginx=nginx)
+
+
+def compare(rows, gc):
     groups = []
     for lanes in (4, PEERS):
         print("senders", lanes, "idle/warm/end/anon MiB, server/client CPU µs/GET, GET/s, p99 ms dispatch/exchange/release")
@@ -91,6 +97,10 @@ def report(folder):
                 print(n, arm, "B/GET", round((b["allocated"]-a["allocated"])/REQUESTS, 2),
                       "collections", [j-i for i, j in zip(a["collections"], b["collections"])])
     verify(groups)
+
+
+def report(folder):
+    compare(*captures(folder))
 
 
 if __name__ == "__main__":
