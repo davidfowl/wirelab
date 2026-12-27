@@ -1,0 +1,268 @@
+diff --git a/src/blood/application.blood b/src/blood/application.blood
+--- a/src/blood/application.blood
++++ b/src/blood/application.blood
+@@ -196,9 +196,27 @@
+     tx.push_str("\r\n")
+ }
+
++priv fn encode_binary(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool, protocol: view str, binary: std.sync.Shared<std.bytes.Bytes>) -> EncodedResponse needs { std.sys.Clock } {
++    binary.with { bytes => encode_body(mut tx, mut tail, res, head, close, nominated, willing, protocol, bytes) }
++}
++
+ priv fn encode_response(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool, protocol: view str) -> EncodedResponse needs { std.sys.Clock } {
++    encode_body(mut tx, mut tail, res, head, close, nominated, willing, protocol, res.body)
++}
++
++priv fn release_binary(move binary: Option<std.sync.Shared<std.bytes.Bytes>>) {
++    if move binary is .Some(value) { std.sync.Shared.release(move value) }
++}
++
++priv fn send_binary(peer: std.os.Fd, tx: std.bytes.Bytes, binary: std.sync.Shared<std.bytes.Bytes>, until: u64)
++    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
++    let result = binary.with { bytes => try transmit_pair(peer, tx.view_of(), bytes, until) }
++    if result is .Err(err) { fail err }
++}
++
++priv fn encode_body(mut tx: std.bytes.Bytes, mut tail: std.bytes.Bytes, res: Response, head: bool, close: bool, nominated: bool, willing: bool, protocol: view str, body: std.bytes.Bytes) -> EncodedResponse needs { std.sys.Clock } {
+     let code = res.status
+-    let size = res.body.len()
++    let size = body.len()
+     if res.text.len != 0 {
+         if size != 0 { return .Invalid }
+         size = res.text.len
+@@ -262,7 +280,7 @@
+         let spare = tx.cap() - tx.len()
+         if size > spare || tail.len() > spare - size { return .SeparateBody }
+         if res.text.len != 0 { tx.push_str(res.text) }
+-        else { tx.push_bytes(res.body.view_of()) }
++        else { tx.push_bytes(body.view_of()) }
+         tx.push_bytes(tail.view_of())
+     }
+     .Buffered
+@@ -431,6 +449,13 @@
+ }
+
+ pub trait Handler {
++    /// The listener owns the returned reference through the final write.
++    fn handle_binary(app: Self, req: Request, selection: Option<HeaderSelection>, mut res: Response)
++        -> Option<std.sync.Shared<std.bytes.Bytes>> {
++        Handler.handle_selected(app, req, selection, mut res)
++        .None
++    }
++
+     fn handle_stream_selected(app: Self, req: Request, _selection: Option<HeaderSelection>, mut res: Response,
+         length: Option<u64>, read: (mut std.bytes.Bytes, BodyRead) -> BodyStep) {
+         Handler.handle_stream(app, req, mut res, length, read)
+@@ -621,11 +646,18 @@
+             // RFC 9112 §9.3.2. Complete application effects before the next
+             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
+             let prepared = prepared_reply(chosen)
+-            if pull {
++            let binary: Option<std.sync.Shared<std.bytes.Bytes>> = if pull {
+                 status = handle_input(peer, mut rx, mut req, app, chosen, mut res, mut cursor, mut exchange)?
+                 // The upload may have earned time for a duplex reply (#101).
+                 body_until = exchange.until
+-            } else if prepared is .None { Handler.handle_selected(app, req.request, chosen, mut res) }
++                .None
++            } else if prepared is .None { Handler.handle_binary(app, req.request, chosen, mut res) }
++            else { .None }
++            defer release_binary(move binary)
++            if binary is .Some(_) && (res.hints || res.duplex_mode || res.stream is .Some(_) ||
++                res.handoff is .Some(_) || res.echo_body || res.text.len != 0 || res.body.len() != 0) {
++                status = 500
++            }
+             if std.tasks.scope_cancelled() { return }
+             if status == 0 && res.hints {
+                 // RFC 9112 §9.2. A 103 keeps this request outstanding. Its
+@@ -673,7 +705,11 @@
+                 if !req.close && !res.duplex_mode && listener is .Some(full) {
+                     req.close = hand_over(full, index, began, peer, mut rx)
+                 }
+-                let encoded = encode_response(mut tx, mut tail, output, req.head_only, req.close, req.te, req.willing, configured_protocol(options))
++                let encoded = if binary is .Some(shared) {
++                    encode_binary(mut tx, mut tail, output, req.head_only, req.close, req.te, req.willing, configured_protocol(options), shared)
++                } else {
++                    encode_response(mut tx, mut tail, output, req.head_only, req.close, req.te, req.willing, configured_protocol(options))
++                }
+                 // RFC 9112 §6.1. An HTTP/1.0 client cannot read chunks. A
+                 // stream of unknown length ends when we close. Take the
+                 // framing back out of the encoded head, so the writer sends
+@@ -700,7 +736,8 @@
+                         // Materialize text only when it cannot fit into the
+                         // reusable head buffer. Keep the paired write deadline.
+                         if res.text.len != 0 { res.body.push_str(res.text) }
+-                        if prepared is .Some(reply) { transmit_pair(peer, tx.view_of(), reply.body, until)? }
++                        if binary is .Some(shared) { send_binary(peer, tx, shared, until)? }
++                        else if prepared is .Some(reply) { transmit_pair(peer, tx.view_of(), reply.body, until)? }
+                         else { transmit_pair(peer, tx.view_of(), res.body, until)? }
+                         transmit(peer, tail, until)?
+                     },
+diff --git a/comparison/boundary/blood/main.blood b/comparison/boundary/blood/main.blood
+--- a/comparison/boundary/blood/main.blood
++++ b/comparison/boundary/blood/main.blood
+@@ -68,32 +68,32 @@
+ }
+
+ // Loopback comparison application. Keys are the ASCII targets from run.py.
+-priv fn handle(app: Store, req: wire.Request, mut res: wire.Response) {
+-    let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return } }
++priv fn handle(app: Store, req: wire.Request, mut res: wire.Response) -> Option<std.sync.Shared<std.bytes.Bytes>> {
++    let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return .None } }
+     let method = req.method.view_of()
+     if std.bytes.eq(method, b"GET") && key == "/control/tails/names" {
+         trailer(mut res, "X-Zone", "west")
+         trailer(mut res, "X-Note", "red, blue")
+         trailer(mut res, "x-zone", "east")
+         res.body.push_str("abc")
+-        return
++        return .None
+     }
+     if std.bytes.eq(method, b"GET") && (key == "/control/tails/body" || key == "/control/tails/empty") {
+         header(mut res, "X-Note", "start")
+         trailer(mut res, "X-Note", "end")
+         if key == "/control/tails/body" { res.body.push_str("abc") }
+-        return
++        return .None
+     }
+     if key == "/control/links" && (std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD")) {
+         header(mut res, "X-Label", "  red:blue  ")
+         header(mut res, "Link", "</a>; rel=first; title=\"a,b\"")
+         header(mut res, "Link", "</b>; rel=last; title=\"c:d\"")
+         res.body.push_str("abc")
+-        return
++        return .None
+     }
+     if std.bytes.eq(method, b"GET") && std.bytes.eq(req.target.view_of(), b"/control/reset") {
+         res.status = 205
+-        return
++        return .None
+     }
+     if std.bytes.eq(method, b"PUT") {
+         res.status = publish(app, key, req.body.view_of())
+@@ -105,26 +105,30 @@
+             }
+         }
+     } else if std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD") {
+-        let .Some(value) = move snapshot(app, key) else { res.status = 404; return }
+-        defer std.sync.Shared.release(move value)
++        let .Some(value) = move snapshot(app, key) else { res.status = 404; return .None }
+         // The comparison sends one literal wildcard for an existing key.
+         for i in 0..req.headers.len() {
+             let h = req.headers[i]
+             if std.bytes.eq(h.name.view_of(), b"if-none-match") && std.bytes.eq(h.value.view_of(), b"*") {
++                std.sync.Shared.release(move value)
+                 res.status = 304
+-                return
++                return .None
+             }
+         }
+-        value.with { data => res.body.push_bytes(data.view_of()) }
++        return .Some(move value)
+     } else {
+         res.status = 501
+     }
++    .None
+ }
+
+ impl wire.Handler for Store {
+-    fn handle(app: Store, req: wire.Request, mut res: wire.Response) {
++    fn handle_binary(app: Store, req: wire.Request, _selection: Option<wire.HeaderSelection>, mut res: wire.Response)
++        -> Option<std.sync.Shared<std.bytes.Bytes>> {
+         store.handle(app, req, mut res)
+     }
++
++    fn handle(_app: Store, _req: wire.Request, mut res: wire.Response) { res.status = 500 }
+ }
+
+ pub fn main() -> u8 fails { std.sys.IoError } {
+diff --git a/src/blood/lifetime_tests.blood b/src/blood/lifetime_tests.blood
+new file mode 100644
+--- /dev/null
++++ b/src/blood/lifetime_tests.blood
+@@ -0,0 +1,86 @@
++namespace wire
++
++priv struct LifetimeApp {
++    body: view std.sync.Shared<std.bytes.Bytes>,
++    expected: ExchangeOutcome = .TransportFailed,
++    calls: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
++    ended_count: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
++}
++
++impl Handler for LifetimeApp {
++    fn handle(_app: LifetimeApp, _req: Request, mut _res: Response) { assert false }
++
++    fn handle_binary(app: LifetimeApp, _req: Request, _selection: Option<HeaderSelection>,
++        mut _res: Response) -> Option<std.sync.Shared<std.bytes.Bytes>> {
++        let _ = app.calls.fetch_add(1, .SeqCst)
++        assert app.body.strong_count() == 1
++        let held = app.body.share()
++        if app.body.strong_count() != 2 {
++            std.sync.Shared.release(move held)
++            assert false
++            return .None
++        }
++        .Some(move held)
++    }
++
++    fn ended(app: LifetimeApp, outcome: ExchangeOutcome) {
++        assert outcome == app.expected
++        let _ = app.ended_count.fetch_add(1, .SeqCst)
++    }
++}
++
++test "a failed response write releases the shared body" {
++    provide { std.sys.Host } {
++        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 1 })?
++        defer { std.sys.Net.close(move listener) ?? () }
++        let port = std.sys.Net.local_port(listener)?
++        let server = ServerProtocol.new(ServerOptions { port })?
++        let client = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
++        defer { std.sys.Net.close(move client) ?? () }
++        std.sys.Net.send(client, b"GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")?
++        std.sys.Net.shutdown_write(client)?
++
++        // Keep the request readable but close the local write half before
++        // serving it. No race with a remote close on the first paired write.
++        let peer = std.sys.Net.accept(listener)?
++        if (try std.sys.Net.shutdown_write(peer)) is .Err(error) {
++            std.sys.Net.close(move peer) ?? ()
++            fail error
++        }
++        let body = std.sync.Shared.new(std.bytes.Bytes.zeroed(65536))
++        defer std.sync.Shared.release(move body)
++        let app = LifetimeApp { body }
++        let result = try server.serve_connection(move peer, app, { => true })
++        assert result is .Err(_)
++        assert app.calls.load(.SeqCst) == 1
++        assert app.ended_count.load(.SeqCst) == 1
++        assert body.strong_count() == 1
++    }
++}
++
++test "each pipelined GET owns a shared body through flush only" {
++    provide { std.sys.Host } {
++        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 1 })?
++        defer { std.sys.Net.close(move listener) ?? () }
++        let port = std.sys.Net.local_port(listener)?
++        let server = ServerProtocol.new(ServerOptions { port })?
++        let client = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
++        defer { std.sys.Net.close(move client) ?? () }
++        std.sys.Net.send(client, b"GET / HTTP/1.1\r\nHost: test\r\n\r\nGET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")?
++        std.sys.Net.shutdown_write(client)?
++        let body = std.sync.Shared.new(std.bytes.Bytes.zeroed(8192))
++        defer std.sync.Shared.release(move body)
++        let app = LifetimeApp { body, expected: .Completed }
++        let flushes: u64 = 0
++        let peer = std.sys.Net.accept(listener)?
++        server.serve_connection(move peer, app) {
++            assert app.body.strong_count() == 2
++            flushes += 1
++            true
++        }?
++        assert flushes == 2
++        assert app.calls.load(.SeqCst) == 2
++        assert app.ended_count.load(.SeqCst) == 2
++        assert body.strong_count() == 1
++    }
++}

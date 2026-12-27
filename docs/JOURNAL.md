@@ -5926,7 +5926,65 @@ the store copy from the socket write. The native Rattle control is
 older and has no stack profile here. No server or release gate changed
 (#297).
 
-## 506 · A slow upload needs no thread in Blood
+## 506 · Five wins turned into five losses
+
+We [moved a 64 KiB copy](../bench/blood/profile/copy/) outside a mutex
+and measured the same bytes with one sender. Keeping the copy inside
+the lock used less CPU in every pair. We reversed the launch order
+with the same binaries. Keeping it inside now cost more in every pair.
+The four-sender result changed direction too. The measurements do
+not justify changing the mutable store.
+
+Prepared immutable responses ended 504–512 KiB lower in process PSS
+than direct copies in all ten large-reply pairs. This includes memory
+the allocator kept. A prepared response skips handler dispatch and
+still uses the normal encoder and write deadline. The timing client
+caught a change to just the final byte. CPU and latency remain open
+in #297.
+
+## 507 · Seeing contention through the latency noise
+
+One Blood host [alternated two lock scopes](../bench/blood/profile/copy/paired/)
+and ran a control with identical code under two labels. With four
+senders, copying 64 KiB while holding the visibility mutex pushed
+mean callback entry to 2,323 ns across the three inside labels.
+Copying after release took 48 ns to enter. With one sender both
+averaged 48 ns.
+
+The uninstrumented control still swung by hundreds of microseconds
+at p99. Keep the evidence local to this mutex. The mutable store
+would need a stable snapshot through replacement before using that
+shorter critical section. No release threshold changed (#297).
+
+## 508 · A faster lock can still lose a request benchmark
+
+The [mutable Blood experiment](../bench/blood/profile/copy/snapshot/)
+retained a version under the mutex and copied it after unlocking.
+The 64 KiB median p99 fell from 1.46 to 1.26 ms. Yet only three of
+six pairs used less CPU, five small-reply p99s rose, and the 1 MiB
+median p99 rose from 6.29 to 7.18 ms. Keep the simpler store (#297).
+
+Two readers finished the right 1 MiB version across each replacement
+and then got the new bytes on the same sockets. A deliberately stale
+store failed. A serialized server could still pass, so keep this as
+a check on application behavior. Concurrency needs its own evidence.
+
+## 509 · Which change saved the memory?
+
+The [direct Blood writer experiment](../bench/blood/profile/copy/snapshot/DIRECT.md)
+kept the selected version alive through the paired socket write. With
+1 MiB replies the median end PSS fell from 11,207 to 3,136 KiB against
+staging the same selection. The difference repeated in all eight rounds.
+At 64 KiB the direct writer beat the current handler on p99 seven times
+but beat the staged snapshot only twice. Keep it experimental (#297).
+
+A reply can have the right length and splice bytes from two versions.
+Lean rejected the rule that lets PUT replace outstanding bytes. A native
+test caught an ignored write failure and checked release after the error.
+The model assumes a stable reference. The tests sample its lifetime
+and leave cancellation during partial output open.
+
+## 510 · A slow upload needs no thread in Blood
 
 Bodies now wait like heads ([#291](https://github.com/davidfowl/wirelab/issues/291)).
 The connection keeps its head, the content so far and what it reserved.
@@ -5941,7 +5999,7 @@ that queued it then slept on the connections, and nobody else was free. It
 failed once in a full run and never alone. The new test does not wait for
 that luck: it measures how long after the close the report comes.
 
-## 507 · A slow reader needs no thread either
+## 511 · A slow reader needs no thread either
 
 A reply that the client does not take now waits with its connection in
 [Blood and Rattle](../spec/CONNECTIONS.md#what-if-the-client-reads-slowly)
