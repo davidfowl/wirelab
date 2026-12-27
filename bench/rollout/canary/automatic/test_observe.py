@@ -4,10 +4,12 @@ from pathlib import Path
 import socket
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
+from time import monotonic
 import unittest
+from unittest.mock import patch
 
 from ..trial import BODY, HOST
-from .observe import observe
+from .observe import Probe, observe
 from .test_watch import CANDIDATE, LOCAL
 
 WRONG = b"Hello World?"
@@ -56,15 +58,30 @@ class Observations(unittest.TestCase):
         worker.start()
         self.addCleanup(worker.join, 1)
         self.addCleanup(server.shutdown)
+        launches = []
+        start = Probe.start
+
+        def record(probe):
+            launches.append(flag.exists())
+            start(probe)
+
         try:
-            result = observe(self.root, origin=server.server_port, window=.5,
-                             interval=.15, budget=.1)
+            with patch.object(Probe, "start", record):
+                result = observe(self.root, origin=server.server_port, window=.5,
+                                 interval=.15, budget=.1)
         finally:
             release.set()
         self.assertFalse(flag.exists())
         self.assertEqual((result["stop"], result["outcome"]), (stop, outcome))
         self.assertEqual(tuple(result[k] for k in ("candidate", "fallback", "local")), counts)
-        self.assertEqual([active for active, *_ in calls], [False] + [True] * (len(calls) - 1))
+        self.assertEqual(launches, [False] + [True] * (len(calls) - 1))
+        arrivals = [active for active, *_ in calls]
+        # Only the last follow-up can straddle expiry. An earlier follow-up
+        # must already have reached the origin with sampling enabled.
+        if stop == "deadline" and len(calls) >= 3 and not arrivals[-1]:
+            self.assertEqual(arrivals[:-1], launches[:-1])
+        else:
+            self.assertEqual(arrivals, launches)
         for _, request, host in calls:
             self.assertEqual((request, host), ("GET / HTTP/1.1", "wirelab.example"))
         if before != BODY:
@@ -72,8 +89,50 @@ class Observations(unittest.TestCase):
         elif stop in ("wrong-response", "slow"):
             self.assertEqual((len(calls), result["checks"]), (2, 1))
         elif stop == "deadline":
+            self.assertEqual(result["checks"], len(calls))
             self.assertGreater(result["checks"], 1)
             self.assertGreater(result["peak_ns"], 0)
+
+    def test_probe_in_flight_when_sampling_ends(self):
+        # Give the observer one edge candidate and one completed follow-up.
+        # The final direct GET starts while armed and returns after disarm.
+        for failure in (None, "wrong-response"):
+            with self.subTest(failure=failure):
+                self.log.write_text("")
+                arrived, release = Event(), Event()
+                phases = []
+
+                def direct(origin, budget):
+                    phases.append(self.flag.exists())
+                    if len(phases) == 3:
+                        arrived.set()
+                        if not release.wait(2):
+                            raise AssertionError("probe was not released")
+                        return failure
+
+                def window(directory, *, window, cancelled):
+                    self.flag.touch()
+                    try:
+                        self.log.write_text(CANDIDATE)
+                        self.assertFalse(cancelled())
+                        until = monotonic() + 2
+                        while not arrived.is_set() and monotonic() < until:
+                            self.assertFalse(cancelled())
+                            arrived.wait(.001)
+                        self.assertTrue(arrived.is_set())
+                    finally:
+                        self.flag.unlink()
+                        release.set()
+                    return "deadline"
+
+                with patch(__package__ + ".observe.watch", window), patch(__package__ + ".observe.request", direct):
+                    result = observe(self.root, origin=1, window=2, interval=.001, budget=1)
+                self.assertFalse(self.flag.exists())
+                self.assertEqual(phases, [False, True, True])
+                self.assertEqual(result["candidate"], 1)
+                self.assertEqual(result["checks"], 2 if failure else 3)
+                self.assertEqual(result["stop"], failure or "deadline")
+                self.assertEqual(result["outcome"], "failed" if failure else "sampled")
 
     def test_failed_preflight_never_arms(self):
         self.exercise("wrong-response", before=WRONG)

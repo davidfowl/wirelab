@@ -9039,3 +9039,22 @@ on the measured GET with the actual stored bytes. Each build passed
 535 EOF cases, including waiting for previous replies before starting
 the next request. The paired CPU gate still failed. This changes the
 evidence for #296 and leaves the server unchanged.
+
+## 700 · Can a successful sample fail after we turn sampling off?
+
+Yes. nginx had already forwarded a GET when we switched sampling off.
+The [controlled origin](../bench/rollout/canary/automatic/test_late.py)
+finished with 503. nginx supplied the usual greeting and a 200.
+The first count saw no failure. The completed log recorded a fallback.
+
+The [final check](../bench/rollout/canary/automatic/#did-any-upstream-replies-finish-late)
+compares the original prefix with the drained log, counts the later
+replies and checks an optional independent total. It can withdraw a
+success. It cannot promote an inconclusive observation. The operator
+still has to establish that the route has drained.
+
+We kept both early misses, one traffic window and one 221 ms direct
+check against a 200 ms budget. The rebuilt examples and a separate
+same-host replay passed 24,000 loopback GETs together. All 12,000 after
+disarm stayed local. #347 covers this rehearsal. A live trial still
+needs a designated endpoint, operator and window.
