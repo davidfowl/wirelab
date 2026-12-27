@@ -4,6 +4,7 @@ from itertools import combinations
 from pathlib import Path
 import subprocess
 
+from . import observer
 from .capture import LIMIT, colocated, schedule
 from ..runtime_async.report import replay as report
 from ..runtime_async.replay import first_outcome
@@ -69,13 +70,22 @@ def compare(folder, *, late=False):
                 print(name, index, "failed shutdown, writer 2 reported", first_outcome(lines))
             if row["phase"] != "during":
                 continue
-            reader = row["client"]["2"]
             origin = round(row["portable"]["2"]["origin"] * report.SECOND)
-            decision = row.get("decision", {}).get("checked")
-            print(name, index, "client/server", *[row["masks"][k][0] for k in ("client", "server")],
-                  "read2 cpu/wait ms", *(round((reader[1][j] - reader[0][j]) / 1e6, 3) for j in (1, 2)),
-                  "final check ms", round((decision - origin) / 1e6, 3) if decision else None,
-                  "stop ms", row["verdict"].get("stop_ms"))
+            for key, reader in row["client"].items():
+                decision = row.get("decision" if key == "2" else "third", {}).get("checked")
+                observed = row["reports"].get(key)
+                eof = round(row["portable"][key]["stamps"][1] * report.SECOND)
+                print(name, index, "client/server", *[row["masks"][k][0] for k in ("client", "server")],
+                      "reader", key, "cpu/wait ms",
+                      *(round((reader[1][j] - reader[0][j]) / 1e6, 3) for j in (1, 2)),
+                      "final check ms", round((decision - origin) / 1e6, 3) if decision else None,
+                      "EOF ms", round((eof - origin) / 1e6, 3),
+                      "report ms", round((observed["after"][0] - origin) / 1e6, 3) if observed else None,
+                      "stop ms", row["verdict"].get("stop_ms"))
+    if late:
+        [control] = report.records(folder / "observer.jsonl")
+        observer.check(control, pins[0])
+        print("Forced observer delay retained the grace failure")
     print("Lean occupancy samples", report.check_lean(all_rows))
     print("Lean report pairs and ambiguous brackets", *verify_order(all_rows))
     return failures
@@ -83,9 +93,9 @@ def compare(folder, *, late=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, nargs="?", default=HERE)
+    parser.add_argument("folder", type=Path, nargs="?")
     parser.add_argument("--late", action="store_true", help="check the extended same-CPU runs")
     args = parser.parse_args()
-    misses = compare(args.folder, late=args.late)
+    misses = compare(args.folder or (HERE / "late" if args.late else HERE), late=args.late)
     print("misses", misses)
     raise SystemExit(int(bool(misses)))

@@ -3,6 +3,7 @@ from itertools import product
 import subprocess
 import unittest
 
+from . import observer
 from .capture import LIMIT, colocated, schedule
 from ..replay import MISMATCH
 from ..runtime_async import replay
@@ -170,3 +171,41 @@ class Extended(unittest.TestCase):
                 self.row["portable"][key][name]["blood"] = None
         self.row["after"]["blood"] = None
         self.assertEqual(self.check(), ("passed", ["blood exited during stop"]))
+
+
+class LateReport(unittest.TestCase):
+    def setUp(self):
+        self.rows = report.records(HERE / "late/two.jsonl")
+        self.late = self.rows[15]
+
+    def test_both_reports_but_shared_grace_missed(self):
+        self.assertEqual(series(self.rows, True, late=True), [(16, replay.LATE_READS)])
+        self.assertEqual([self.late["reports"][k]["line"] for k in ("2", "3")],
+                         ["written 2", "written 3"])
+
+    def test_cannot_relabel_as_a_pass(self):
+        early = next(r for r in self.rows if r.get("phase") == "before" and not r["traced"])
+        self.late["verdict"] = early["verdict"]
+        with self.assertRaises(ValueError):
+            replay.timing(self.late)
+
+    def test_early_reports_are_not_evidence_of_late_delivery(self):
+        early = next(r for r in self.rows if r.get("phase") == "before" and not r["traced"])
+        early["verdict"] = self.late["verdict"]
+        del early["portable"]["1"]
+        with self.assertRaisesRegex(ValueError, "no late report"):
+            replay.timing(early)
+
+    def test_paused_writer_must_stay_paused(self):
+        self.late["verdict"]["restart"] = True
+        with self.assertRaisesRegex(ValueError, "continued after grace"):
+            replay.timing(self.late)
+
+    def test_observer_needed_a_complete_queued_line(self):
+        [row] = report.records(HERE / "late/observer.jsonl")
+        pin = self.rows[-1]["hosts"][0]
+        observer.check(row, pin)
+        for point in [*row["points"]["3"], row["reports"]["3"]]:
+            point["pending"] = min(point["pending"], 9)
+        with self.assertRaisesRegex(ValueError, "complete line"):
+            observer.check(row, pin)

@@ -123,11 +123,15 @@ def failed_read(row):
                 round(origin * SECOND) + times[-1] * 1e6 - 50001 <= row["end"], "wrong recovery times")
 
 
+LATE_READS = "readable peers did not finish during grace"
+
+
 def timing(row):
     clocks = row["portable"]
     verdict = row["verdict"]
     start = round(clocks["2"]["origin"] * SECOND)
     kind = verdict.get("type")
+    late_reads = kind == "TimeoutError" and verdict.get("error") == LATE_READS
     first_mismatch = kind == "WriterMismatch" and row["observation"]["writer"] == 2
     readers = ("2",) if first_mismatch else ("2", "3")
     reports = {"2"} if kind == "ShortWrite" else set(readers)
@@ -138,6 +142,11 @@ def timing(row):
     if "error" in verdict and kind in ("ShortWrite", "WriterMismatch"):
         require(clocks.keys() == set(readers) and "restart" not in verdict, "continued after failed read")
         failed_read(row)
+    elif late_reads:
+        # conformance/shutdown.py checks the common deadline only after
+        # both reports. Neither the paused reader nor restart ran here.
+        require(clocks.keys() == {"2", "3"} and "observation" not in row
+                and verdict.keys() == {"error", "type"}, "continued after grace failure")
     elif "error" in verdict:
         # The observed late wakeup was after both reads but before the
         # paused writer or restart. Other failures require separate review.
@@ -160,9 +169,13 @@ def timing(row):
     ordered(row["begin"], start, *(s[0] for s in samples), row["end"])
     # A first mismatch is already a failed stop. Preserve a late report as
     # evidence without awarding credit for progress.
-    if not first_mismatch:
+    if late_reads:
+        # Insufficient evidence if the clock crossed the limit only
+        # after the last sample. Never classify that as a passing stop.
+        require(start + SECOND <= samples[-1][0], "no late report observed")
+    elif not first_mismatch:
         require(row["reports"]["2"]["after"][0] < start + SECOND, "late first report")
-    if kind not in ("ShortWrite", "WriterMismatch"):
+    if not late_reads and kind not in ("ShortWrite", "WriterMismatch"):
         require(samples[-1][0] < start + SECOND, "late reports")
     for i in (1, 2):
         values = [s[i] for s in samples]
