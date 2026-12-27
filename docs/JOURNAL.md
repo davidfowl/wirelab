@@ -7185,3 +7185,20 @@ under 27 ms. In a follow-up five individual connection attempts took
 over a second. The first probe starts too late to see that delay.
 The smaller reads and rounded transfers from §578 sometimes helped
 and sometimes cost latency. We kept the existing listener (#291, #303).
+
+## 581 · Why did a ready GET wait more than a second?
+
+[Bracket each successful Blood accept](../tests/server/admission/handover/window/first_accept/)
+and record the first worker visit. All eight places held partial
+requests. Even the first client to finish sending its last request
+waited past the newcomer's one-second target in all four runs.
+After acceptance the worker arrived in 0.026 and 0.101 ms in the
+two traces. With one extra place all four waits were under 7 ms.
+
+In a separate workload six requests on reused connections went
+unanswered and six clients saw EOF before sending. For all four
+unanswered requests with server clocks a new client took the place
+before the old client woke. We cannot time the other two departures.
+The fixed-work retry passed. All three earlier failures remain in
+replay. No listener or limit changed.
+[Issue #303](https://github.com/davidfowl/wirelab/issues/303) remains open.
