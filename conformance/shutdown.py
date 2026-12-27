@@ -263,6 +263,26 @@ def read_result(proc, sock, phase, failed):
         observe(proc, f"complete {count}")
 
 
+class LateReadReport(TimeoutError):
+    """The observer missed its cutoff for checking the failed read report."""
+
+    def __init__(self, message, observation):
+        super().__init__(message)
+        self.observation = observation
+
+
+def check_read_report(start, draining, waiting, observed, grace):
+    # #337. Use the original stop clock and unrounded cutoff. Neither the
+    # host timer nor the application catch is visible on the control pipe.
+    elapsed = (observed - start) * 1000
+    if elapsed >= grace * 1.35:
+        raise LateReadReport(
+            f"checked failed read report at {elapsed:.3f} ms since stop (required below {grace * 1.35:g} ms)",
+            dict(grace_ms=grace, draining_ms=round(draining * 1000, 3),
+                 report_wait_start_ms=round((waiting - start) * 1000, 3),
+                 report_checked_ms=round(elapsed, 3)))
+
+
 # The first reader spends half its budget before the next two start.
 # Each reader must still respect its own clock during the shared grace.
 STAGGERED = {
@@ -547,11 +567,13 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
                 if tracking and not (kind == "write" and expire):
                     outcomes.peers["active"] = "observing"
                 if kind in READS:
+                    if expire:
+                        report_wait = time.monotonic()
                     read_result(proc, sock, kind, expire or deadline)
                     observed = time.monotonic()
                     read_ms = (observed - paused) * 1000
-                    if expire and (observed - start) * 1000 >= grace * 1.35:
-                        raise TimeoutError("read survived the shared grace period")
+                    if expire:
+                        check_read_report(start, draining, report_wait, observed, grace)
                     if deadline and read_ms >= BODY_MS * 1.35:
                         raise TimeoutError(f"body deadline extended to {read_ms:.1f} ms")
                 finish(sock, reader, kind, expire or deadline)
@@ -641,6 +663,8 @@ def observe_cases(cases, command, port, measure=False, *, collect_peers=False):
                 yield dict(id=case["id"], passed=False, error=message, **detail)
                 return
             details = outcomes.result(str(exc)) if outcomes else {}
+            if isinstance(exc, LateReadReport):
+                details.update(exc.observation)
             if isinstance(exc, WaitingPeerError):
                 details["waitingPeerError"] = True
             yield dict(id=case["id"], passed=False, error=(outcomes and outcomes.first_error) or str(exc), **details)
