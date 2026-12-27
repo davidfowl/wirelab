@@ -12,7 +12,7 @@ from bench.scale.run import SPARE
 from conformance.run import child
 from tests.interop import port_lock
 from .build import digest
-from .control import check, parse, pins, KEYS
+from .control import check, parse, pins
 
 PORT = PORTS["C#"]
 WARM, COUNT = 5000, 10000
@@ -29,7 +29,9 @@ def delta(row):
     start, end = row["start"], row["end"]
     check(start)
     check(end)
-    counts = {k: end[k] - start[k] for k in KEYS}
+    if start.keys() != end.keys():
+        raise ValueError("changed counter schema")
+    counts = {k: end[k] - start[k] for k in start}
     check(counts, 0)
     return counts
 
@@ -69,21 +71,24 @@ def measure(root, client, size):
                 start=start, end=end)
 
 
-def run(root, client):
+def run(root, client, within, sizes):
     if not __debug__ or digest(client) != CLIENT:
         raise ValueError("enable assertions and use the pinned client")
     ids = pins(root)
-    for size in SIZES:
+    for size in sizes:
         row = measure(root, client, size)
         if pins(root) != ids or digest(client) != CLIENT or row["requests"] != COUNT:
             raise ValueError("changed binary or short reply count")
         print(json.dumps(dict(ids=ids, driver=CLIENT, **row), separators=(",", ":")), flush=True)
-        delta(row)
+        if ("switch" in delta(row)) != within:
+            raise ValueError("wrong observer")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("client", type=Path)
+    parser.add_argument("--within", action="store_true")
+    parser.add_argument("--size", type=int, choices=SIZES, help="check only one of the two stores")
     args = parser.parse_args()
-    run(args.root.resolve(), args.client.resolve())
+    run(args.root.resolve(), args.client.resolve(), args.within, [args.size] if args.size else SIZES)

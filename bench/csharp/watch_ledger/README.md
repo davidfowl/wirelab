@@ -21,3 +21,18 @@ Use the existing eight-probe blocked-handler check, then omit a
 takeover count without changing how anything runs. The wire check
 should still pass while accounting fails. This is a diagnostic, with
 no speedup claim or change to the public listener.
+
+## What can we change?
+
+In the first pass, 4,296 of 4,394 pool dispatches for 3 B and 4,665
+of 4,755 for 64 KiB were under the cost rule. That includes the
+rest of each batch after the first such dispatch. Sharing short
+circuits the deadline test. A late operation could still have gone
+to the pool without that rule.
+
+In a separate copy, count only switches caused by cost, then those
+still inside the 200 µs budget at observation, then just the switches
+in a batch of two. That last group identifies a narrow alternative.
+Serve one more side only when it would finish a pair within the
+decision budget. The operation itself could take longer. Keep every
+deadline check, the standby and the forced pauses.

@@ -11,15 +11,18 @@ from .build import digest
 
 KEYS = ("found batches direct cost budget pause limit drain local pool reads writes "
         "watches replaced returned sleeping wakes").split()
+EXTRA = ["switch", "within", "pair"]
 QUEUED = ("cost", "budget", "pause", "limit", "drain")
 
 
 def parse(text):
-    return dict(zip(KEYS, map(int, text.split()), strict=True))
+    parts = text.split()
+    names = KEYS if len(parts) == len(KEYS) else KEYS + EXTRA
+    return dict(zip(names, map(int, parts), strict=True))
 
 
 def check(row, initial=1):
-    if set(row) != set(KEYS) or any(type(v) is not int or v < 0 for v in row.values()):
+    if set(row) not in (set(KEYS), set(KEYS + EXTRA)) or any(type(v) is not int or v < 0 for v in row.values()):
         raise ValueError("invalid counters")
     if row["watches"] != initial + row["replaced"] or row["returned"] != row["replaced"]:
         raise ValueError("watch turnover")
@@ -29,6 +32,11 @@ def check(row, initial=1):
         raise ValueError("batch counts")
     if row["cost"] + row["budget"] + row["batches"] > row["found"]:
         raise ValueError("ineligible first handoff")
+    if "switch" in row:
+        if not row["pair"] <= row["within"] <= row["switch"] <= min(row["cost"], row["direct"]):
+            raise ValueError("switch counts")
+        if row["switch"] == 0 and row["cost"]:
+            raise ValueError("missing switch")
     if row["pool"] != sum(row[k] for k in QUEUED) or row["local"] != row["direct"]:
         raise ValueError("dispatch counts")
     if row["found"] != row["pool"] + row["local"] or row["found"] != row["reads"] + row["writes"]:
