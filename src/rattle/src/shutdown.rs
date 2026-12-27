@@ -109,11 +109,15 @@ pub(super) fn lengthen_queue(listener: &TcpListener) {
 pub(super) fn unread(socket: &TcpStream, millis: u32) -> io::Result<bool> {
     let result = poll_read(socket.as_raw_fd(), millis);
     if result >= 0 { return Ok(result > 0); }
+    Err(os_error(result))
+}
+
+/// The error of a system call that has just failed.
+pub(super) fn os_error(result: isize) -> io::Error {
     #[cfg(feature = "contracts")]
-    let error = io::Error::from_raw_os_error(-(result as i32));
+    return io::Error::from_raw_os_error(-(result as i32));
     #[cfg(not(feature = "contracts"))]
-    let error = io::Error::last_os_error();
-    Err(error)
+    { let _ = result; io::Error::last_os_error() }
 }
 
 impl GracefulServer {

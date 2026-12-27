@@ -8,6 +8,8 @@ The [client API](src/connection.rs) takes a connected TCP stream and accepts a s
 
 [ClientConnection::download](../../examples/client#download-into-a-destination) writes decoded content into a borrowed `Write` destination. The call is synchronous. Check the final status before publishing the output. A failure can leave a prefix.
 
+Two [connection pools](../../spec/CLIENT-POOL.md) sit on top of the client. [`ClientPool`](src/client_pool.rs) blocks the calling thread and is cheapest for a few callers. [`AsyncClientPool`](src/async_pool.rs) returns a future, and one thread serves every request. Use it when many requests wait at the same time.
+
 Start with the [standalone handler](examples). The [http11 library](src/lib.rs) exposes `Server`, `ServerOptions`, `Request` and `Response`. Pass your address to `Server::bind` and your handler to `Server::serve`. If your application already accepts connections, call `serve_connection` on an accepted TCP stream.
 
 ## Limiting connections from one address

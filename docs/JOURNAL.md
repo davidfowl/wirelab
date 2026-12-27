@@ -6070,3 +6070,34 @@ to 1,932 KiB. Median worst-period steady GET p99 rose from 15.36 to
 20.27 ms. Eleven of twelve guarded starts missed quiet growth. Leave
 #257 open and keep the server unchanged. To explain the tail, record
 client scheduling and server progress for the same requests.
+
+## 515 · A request can wait without a thread
+
+Blood and Rattle now each have [a second client pool](../spec/CLIENT-POOL.md#how-does-a-request-wait-without-a-thread)
+in which one loop owns every connection (#321). With 1,000 requests
+waiting 100 ms each, Rattle went from 1,001 threads to two. Blood's
+runtime had been running only about 253 of them at a time. We kept the
+blocking pools, because one caller on Rattle's costs less than half.
+
+Blood cannot store a closure, so results arrive in a callback of the
+call that runs the loop. That also saves a hand-off, and makes it the
+cheapest client we have measured. The parser stays the same in both.
+The new code finds the end of a section and then calls the old one.
+
+One altered build got away at first. It kept the connection of a
+dropped request, and the exchange timeout closed it before the test
+gave up. The test now asks for a prompt close. A new Blood test found
+a waiting request reported as closed when its task was cancelled.
+
+## 516 · We measured the compiler, not the client
+
+We had published that our C# client pool was behind Go on CPU. The
+benchmark gave .NET 20,000 requests of warmup, and it was still
+recompiling hot code in the measured part. With 200,000 requests C#
+[takes less CPU than Go](../bench/clients/pool#why-did-net-look-slower-before)
+at 8 and 64 callers. The number for one connection moved much less.
+
+The clue was a cost that rose from one caller to eight, although the
+work per request stayed the same. Vary the warmup before explaining a
+number. We also tried an epoll loop of our own under the C# client. It
+gained little over .NET's sockets, so we did not build it (#271).
