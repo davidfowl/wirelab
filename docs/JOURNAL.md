@@ -5955,3 +5955,16 @@ The uninstrumented control still swung by hundreds of microseconds
 at p99. Keep the evidence local to this mutex. The mutable store
 would need a stable snapshot through replacement before using that
 shorter critical section. No release threshold changed (#297).
+
+## 508 · A faster lock can still lose a request benchmark
+
+The [mutable Blood experiment](../bench/blood/profile/copy/snapshot/)
+retained a version under the mutex and copied it after unlocking.
+The 64 KiB median p99 fell from 1.46 to 1.26 ms. Yet only three of
+six pairs used less CPU, five small-reply p99s rose, and the 1 MiB
+median p99 rose from 6.29 to 7.18 ms. Keep the simpler store (#297).
+
+Two readers finished the right 1 MiB version across each replacement
+and then got the new bytes on the same sockets. A deliberately stale
+store failed. A serialized server could still pass, so keep this as
+a check on application behavior. Concurrency needs its own evidence.

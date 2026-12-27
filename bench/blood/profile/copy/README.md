@@ -18,6 +18,8 @@ mutable store's ownership and ordering intact. Prepared responses are
 worth considering for immutable content when memory matters. The measurements
 give no reliable latency benefit. We [followed up](paired/) by switching modes
 within one running host and measuring entry to the mutex callback.
+We then [tested replacement in the mutable store](snapshot/). Its 64 KiB
+p99 improved in four of six pairs, but small replies lost in five.
 
 ## Four senders, 64 KiB per reply
 
