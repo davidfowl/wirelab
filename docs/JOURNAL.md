@@ -8557,3 +8557,18 @@ The wider run also caught two stale test dependencies. Supply the
 ordinary mode in the Rattle first-byte fixture and follow all eight
 Blood wrappers to their four shared encoders. The timeline and outbound
 checks passed separately. The native repository gate is still open.
+
+## 668 · When can the C handler see the next request?
+
+Stage two of [#333](https://github.com/davidfowl/wirelab/issues/333)
+adds the [buffered connection](../src/c/connection.h) and a C handler.
+The transport reports how many bytes it wrote. The connection holds
+the next request until the last write completes, even when the next
+head is already in its input buffer. A handler can borrow the body
+until the response ends. The [direct checks](../src/c/test_connection.c)
+cover short writes, the interim grant, absolute deadlines and storage.
+
+The serial adapter passed 297 server and 28 storage schedules from
+the unchanged kit in release, ASan, UBSan and TSan builds. The reader
+proofs passed again and 14 direct changes were detected. This adapter
+isolates connection behavior. It cannot measure progress under contention.
