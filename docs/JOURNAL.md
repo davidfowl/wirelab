@@ -7628,3 +7628,13 @@ No. With 256 clients at the default settings it used to leave 115 and
 in three rounds out of three, because a quiet connection no longer holds
 a thread (#270). The slowest first reply takes about a second in Blood
 and 2.8 in C#, where 128 places are the default.
+
+## 614 · Why did a drained listener wait two seconds?
+
+Eight clients saw EOF almost immediately. The native Rattle keeper
+retired the quiet sockets after about 100 ms, then waited for someone
+else to wake it. A client returning FIN could hide that wait. Now the
+keeper asks the monitor to recheck active workers once when the last
+seat empties during stop. [Two paired runs and a model](../tests/server/shutdown/quiet/)
+show why checking on every empty round would spin. A held handler
+still received its full grace period (#338).

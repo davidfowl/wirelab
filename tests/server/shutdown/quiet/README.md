@@ -63,3 +63,64 @@ Declaring success directly on an empty room violates the active-work
 invariant. This bounded model omits uploads, worker handoffs, time and
 thread joins. Native compilation checks the library's contracts. Neither
 check proves that the executable implements this scheduling rule.
+
+## What changed?
+
+[Raw observations](trials.jsonl), Linux x86-64, report time in ms since
+stop. The first pair ran stock then changed on CPU 0. The reverse pair
+ran changed then stock on CPU 4. Both used fresh loopback ports on a
+shared machine that denied network namespaces.
+
+| Grace | Quiet, stock | Quiet, changed | Handler held, stock | Handler held, changed |
+|---:|---:|---:|---:|---:|
+| 500 | 500.6 / 500.6 | 100.7 / 100.5 | 506.1 / 500.6 | 521.5 / 501.5 |
+| 1,000 | 1,000.5 / 1,022.2 | 101.2 / 100.6 | 1,001.1 / 1,000.6 | 1,067.1 / 1,005.4 |
+| 2,000 | 2,000.7 / 2,006.4 | 101.9 / 100.9 | 2,000.9 / 2,018.6 | 2,004.8 / 2,005.3 |
+
+Only the six stock open cases missed. Returning FIN put both builds
+under 8 ms. Every held handler reported cancellation at or after grace.
+Its process used 2.2–16.2 ms of CPU before and 3.0–29.2 ms after.
+One changed quiet trial used 68.6 ms, then 4.3 ms on the repeat.
+These are checks against spinning, too variable to estimate CPU savings.
+The earlier stock run sharing a CPU with compilation also missed all
+three open checks. It remains in the file as `shared`.
+
+The stock native verdict came from a cached build whose Rattle sources and
+build files matched `48a3ec3f`. At `42e386ec` we [replayed](../../../../evidence/rattle_probe.py)
+the [audited](../../../../evidence/check-rattle-plan.py) Bazel actions for
+the library through Typing and the unchanged handler through Verdict.
+The compiler and dependency outputs were cached, Rattle `3237c149`.
+Each row identifies the executable by SHA-256. An independent replay by
+`root` from a separate archive of `42e386ec`, using those same binaries,
+reproduced the three misses and all nine changed passes. Open reports
+went from 500.630 / 1,006.603 / 2,032.268 ms to 108.290 / 100.522 /
+100.753 ms. Changed held handlers reported at 500.622 / 1,001.346 /
+2,003.465 ms. The reviewer reproduced the model and its three controls.
+
+The cached Blood adapter passed all nine schedules. Its [coordinator](../../../../src/blood/shutdown.blood)
+waits for the serving task to finish. [C#](../../../../src/csharp/Server.cs)
+awaits the slot tasks and has no Rattle keeper. Its shutdown adapter
+does not support this outcomes protocol. We did not run this pair on C#.
+
+### Other checks and remaining gaps
+
+All 24 [shutdown schedules](../../../../conformance/shutdown.py) passed
+with same-process restart on the changed adapter. Both builds then passed
+134 [outcome schedules](../../../library/outcomes.py) each on one CPU per
+build. Earlier changed runs had a broken control pipe while running beside
+the shutdown suite and an EOF before the buffered upload reply in an
+isolated multi-CPU run. Four alternating runs of the upload and both reply
+stop cases passed on each build. Those passes do not explain the failures.
+A final run allowing CPUs 0–4 passed all 134 on stock and then on the
+changed build. The earlier misses remain unexplained.
+
+Lean rechecked [ListenerDrain](../../../../lean/ListenerDrain.lean) and
+[Shutdown](../../../../lean/Shutdown.lean). TLC rechecked Shutdown
+(45 states), WaitingRoom (406) and [Room](../../../../tla/check-room.py)
+(26,486 for safety, 14,005 for progress), including the four Room controls.
+The full repository gate remains separate.
+
+```sh
+python conformance/shutdown.py -- src/rattle/bazel-bin/handler_checks --shutdown
+python -m tests.library.outcomes --rattle src/rattle/bazel-bin/handler_checks
+```
