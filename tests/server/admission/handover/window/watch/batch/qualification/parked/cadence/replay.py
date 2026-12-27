@@ -18,7 +18,8 @@ def audit(row, point, builds):
     require(row["closed"] == list(range(waiting)), "wrong displacement")
     require(row["reused"] == slots, "missing survivor or newcomer")
     require(0 < row["client_ns"] <= row["elapsed_ns"], "client CPU")
-    require(min(*row["pss_kib"], row["peak_kib"]) > 0 and row["server_ns"] >= 0, "missing cost")
+    require(len(row["pss_kib"]) == 2 and min(*row["pss_kib"], row["peak_kib"]) > 0, "missing memory")
+    require(0 <= row["server_ns"] <= row["elapsed_ns"] and (not waiting or row["server_ns"] > 0), "server CPU")
     misses = [i for i, (start, _, end) in enumerate(row["stamps"]) if end - start >= WINDOW]
     try:
         sockets(row, slots, waiting)
@@ -26,6 +27,8 @@ def audit(row, point, builds):
         if str(error) != "admission deadline" or not misses:
             raise
         require(all(0 < begin < sent < end for begin, sent, end in row["stamps"]), "clock order")
+    last = max((end for _, _, end in row["stamps"]), default=0)
+    require(row["warm_ns"] + row["idle_ns"] + last < row["elapsed_ns"], "reply outside capture")
     return misses
 
 
@@ -44,6 +47,20 @@ def review(path):
     return bursts, checks, failures
 
 
+def repeat(file, builds):
+    """A driver abort leaves complete rows only. Never turn a prefix into a pass."""
+    rows = read(file)
+    expected = list(schedule())
+    require(len(rows) <= len(expected), "unexpected extra observation")
+    failures = []
+    for row, point in zip(rows, expected):
+        if missed := audit(row, point, builds):
+            failures.append(("deadline", point, missed))
+    if len(rows) < len(expected):
+        failures.append(("interrupted", expected[len(rows)]))
+    return failures
+
+
 def report(path):
     rows, checks, failures = review(path)
     for block in (0, 1):
@@ -56,6 +73,12 @@ def report(path):
     print(len(checks), "controls")
     for failure in failures:
         print("FAIL", *failure)
+    builds = {row["policy"]: row["sha256"] for row in rows}
+    for name in ("interrupted.jsonl", "repeat.jsonl"):
+        if (path / name).exists():
+            for failure in repeat(path / name, builds):
+                print("FAIL", name, *failure)
+                failures.append(failure)
     return int(bool(failures))
 
 

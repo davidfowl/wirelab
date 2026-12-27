@@ -34,6 +34,36 @@ class Cadence(unittest.TestCase):
             self.assertEqual(sum(len(r["closed"]) for r in group), 180)
             self.assertEqual(sum(r["reused"] for r in group), 1136)
 
+    def test_independent_interruption(self):
+        builds = {r["policy"]: r["sha256"] for r in replay.read(replay.HERE / "bursts.jsonl")}
+        self.assertEqual(replay.repeat(replay.HERE / "interrupted.jsonl", builds), [
+            ("deadline", (0, 8, 7, "wide"), [6]),
+            ("deadline", (0, 8, 8, "wide"), [6, 7]),
+            ("interrupted", (0, 16, 3, "cadence")),
+        ])
+
+    def test_second_repeat(self):
+        builds = {r["policy"]: r["sha256"] for r in replay.read(replay.HERE / "bursts.jsonl")}
+        self.assertEqual(replay.repeat(replay.HERE / "repeat.jsonl", builds), [
+            ("deadline", (0, 8, 7, "wide"), [6]),
+            ("deadline", (0, 8, 8, "wide"), [6, 7]),
+            ("deadline", (1, 8, 7, "wide"), [6]),
+            ("deadline", (1, 8, 8, "wide"), [6, 7]),
+        ])
+
+    def test_repeat_consistency(self):
+        rows = replay.read(replay.HERE / "bursts.jsonl")
+        builds = {r["policy"]: r["sha256"] for r in rows}
+        row = rows[8]
+        point = (0, 8, 8, "wide")
+        row["sha256"] = builds["cadence"]
+        with self.assertRaisesRegex(ValueError, "changed binary"):
+            replay.audit(row, point, builds)
+        row["sha256"] = builds["wide"]
+        row["stamps"][-1][2] = row["elapsed_ns"]
+        with self.assertRaisesRegex(ValueError, "capture"):
+            replay.audit(row, point, builds)
+
     def test_deadline_equality(self):
         rows = replay.read(replay.HERE / "bursts.jsonl")
         row = next(r for r in rows if r["policy"] == "cadence" and r["waiting"] == 8)
