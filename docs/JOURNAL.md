@@ -7776,3 +7776,66 @@ The reader can miss a deadline with data already waiting. Pausing
 it for 550 ms made three verifications late. With delays on the
 server instead, the eighth connection was still waiting for accept
 at one second. Neither control explains the untraced failures.
+
+## 622 · Can two programs agree while testing different code?
+
+The old fixture and Hello already passed the [same 48 pipelines](../conformance/#can-the-client-wait-for-100-continue).
+But each Blood and Rattle fixture had its own session loop. Now an
+ordinary echo and health request pass through the [library session](../src/#how-much-code-does-a-fixture-test-exercise).
+In disposable builds we changed just the shared decision to close at the
+second response. Both programs in both languages closed there. The fixture
+still returned 200 for health and Hello returned 404.
+
+Reviewer `allocation_review` replayed the [lifetime control](../tests/library/README.md#does-the-fixture-use-the-public-session)
+from a separate checkout of 6f09eef6 using the same native Rattle binaries.
+Substituting the ordinary fixture failed at the second response. We also
+caught the reverse substitution. The reviewer pointed out that a special
+reply could inherit an ordinary writer's remaining timeout. A socket
+trace of GET /health, /status/204 and /status/205 on one connection now
+shows fresh ten-second send timeouts for both special replies.
+
+The first native fixture theorem rejected seven groups of missing
+obligations when we added the library module. The [fixture proof](../src/rattle/fixture/proofs/Lib.antt)
+uses the same poll argument as the library under the new name. Both
+targets passed with cached dependencies. That does not prove every
+callback or make the blocking hosts equivalent to the public listeners.
+All six programs passed the original schedules. The unchanged C# control
+varied by over threefold in one [matched store run](../bench/history/#did-sharing-the-fixture-session-change-the-public-store).
+The performance question remains open (#323).
+
+## 623 · Did one waiting GET cost two connections?
+
+A Blood worker about to announce close and a watcher about to retire
+an idle connection can both see the same waiting client. [Pausing
+each in turn](../bench/blood/return_seat/) made both give up a seat
+even though both replies arrived on time.
+
+Counting departures caught a refill that made the table look full
+again. The first guard also stopped the watcher after one retirement
+per scan. With 65 waiting clients the slowest reply took 9.2 seconds.
+Fill each place before checking for another waiter and count the
+watcher's own refills separately. The combined trial took 144 and
+186 ms on the shared-session build and all 512 survivors answered.
+
+Four recent eight-client bursts went from 1219–1274 to 854–929 ms,
+at a higher median server CPU cost. Advance the candidate to review.
+Public integration and the full server checks remain open (#303).
+
+## 624 · What did it cost to release a worker's upload buffer?
+
+On the Rattle listener after §618, a paused upload can outlive
+its first worker's turn. [Moving its prefix into mapped storage](../bench/soak/rattle/worker_recovery/resident_entry/)
+at the pause worked in all four eligible probes. It cost five more
+reads in each than the earlier staged build. Keep the first rejected
+timer trace too. A small unmap came after the final wake.
+
+In two mixed runs the shipping listener used 93,204 and 99,292 KiB
+at final quiet. With shared staging, guarded reclamation and the
+new pause together that fell to 14,644 and 13,096 KiB. Both still
+missed the growth limit. One also exceeded peak. Every candidate reader in
+both last periods had already read in the first.
+
+Reviewer `root` reversed the order from f71d2ac2. In both orders
+the candidate completed fewer replies per active second and spent
+more server CPU per reply. Reject it. The builds predate §622.
+Recovery remains open (#257).

@@ -314,8 +314,8 @@ The outcomes match [the C# list](../csharp/Http11/README.md#counting-how-exchang
 
 [main.blood](main.blood) starts the listener on `127.0.0.1:18095` or dispatches a client command. Build with `blood build -o wire` in this directory and run `./wire serve`.
 
-- [fixture.blood](fixture.blood) runs the standalone origin. Follow `session` into the [shared reader](server.blood) for `fields` and `body_in`.
-- [request.blood](request.blood) parses request lines, fields and chunk sizes. [reply.blood](reply.blood) serializes responses.
+- [fixture.blood](fixture.blood) runs the standalone origin. Follow `session` into [serve_exchanges](application.blood). Its `FixtureHead` layer selects special wire responses or hands an ordinary echo or health request to the shared application path.
+- [request.blood](request.blood) parses request lines, fields and chunk sizes. [reply.blood](reply.blood) writes special fixture responses and supplies health metadata.
 - [request_once.blood](request_once.blood) sends a single request. [exchange.blood](exchange.blood) manages multiple outstanding requests. [head.blood](head.blood) reads response heads.
 - [transport.blood](transport.blood) handles socket readiness and deadlines. [handoff.blood](handoff.blood) transfers ownership after CONNECT or Upgrade.
 

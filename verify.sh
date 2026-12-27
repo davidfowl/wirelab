@@ -419,6 +419,8 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.head_timeline
   python -u -m tests.library.consumers
   python -u -m tests.library.separation
+  python -B -m tests.library.session_control blood standard --pair src/blood/wire examples/blood/hello
+  python -B -m tests.library.session_control rattle standard --pair "$RATTLE_EXE" "$RATTLE_EXAMPLE"
   python -u -m tests.library.isolation
   python -u -m tests.library.isolation_control
   python -u -m tests.library.teardown

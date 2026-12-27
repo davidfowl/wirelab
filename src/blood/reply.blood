@@ -33,23 +33,34 @@ priv fn reply_start(mut out: std.bytes.Bytes, code: u16, close: bool) needs { st
     if close { out.push_str("Connection: close\r\n") }
 }
 
+priv fn fixture_field(mut res: Response, name: str, value: str) {
+    let field = Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+    field.name.push_str(name)
+    field.value.push_str(value)
+    res.headers.push(move field)
+}
+
+priv fn health_fields(mut res: Response, code: u16, guarded: bool) {
+    fixture_field(mut res, "ETag", "\"ok,v1\"")
+    if code != 304 {
+        fixture_field(mut res, "Accept-Ranges", "bytes")
+        if code == 200 || !guarded { fixture_field(mut res, "Last-Modified", "Tue, 29 Feb 2000 12:34:56 GMT") }
+    }
+}
+
 priv fn reply(mut tx: std.bytes.Bytes, req: Incoming, fixture: Fixture, body: std.bytes.Bytes, error: u16) needs { std.sys.Clock } {
     let code: u16 = if error != 0 { error } else if fixture.routing != 0 { fixture.routing } else {
         match fixture.route { .Options => 204, .NoContent => 204, .Reset => 205, .Missing => 404, _ => 200 }
     }
     reply_start(mut tx, code, req.close || error != 0)
-    if (code == 200 || code == 206 || code == 304) && (fixture.route == .Health || fixture.route == .Head) {
-        tx.push_str("ETag: \"ok,v1\"\r\n")
+    if (code == 206 || code == 304) && (fixture.route == .Health || fixture.route == .Head) {
+        let res = Response {}
+        health_fields(mut res, code, fixture.ranges.guarded)
+        let _ = append_response_fields(mut tx, res)
     }
     if code == 416 {
         tx.push_str("Content-Range: bytes */3\r\nContent-Length: 0\r\n\r\n")
         return
-    }
-    if (code == 200 || code == 206) && (fixture.route == .Health || fixture.route == .Head) {
-        tx.push_str("Accept-Ranges: bytes\r\n")
-    }
-    if (code == 200 || (code == 206 && !fixture.ranges.guarded)) && (fixture.route == .Health || fixture.route == .Head) {
-        tx.push_str("Last-Modified: Tue, 29 Feb 2000 12:34:56 GMT\r\n")
     }
     if code == 206 { range_reply(mut tx, fixture.ranges); return }
     if code == 505 {
@@ -86,13 +97,6 @@ priv fn reply(mut tx: std.bytes.Bytes, req: Incoming, fixture: Fixture, body: st
     tx.push_str("Content-Length: ")
     if error != 0 { tx.push_str("0\r\n\r\n"); return }
     match fixture.route {
-        .Health => tx.push_str("3\r\n\r\nok\n"),
-        .Head => tx.push_str("3\r\n\r\n"),
-        .Echo => {
-            tx.push_u64(body.len())
-            tx.push_str("\r\n\r\n")
-            tx.push_bytes(body.view_of())
-        },
         .Authority => {
             tx.push_u64(req.host.len())
             tx.push_str("\r\n\r\n")

@@ -529,6 +529,36 @@ priv fn finish_write(until: u64, flush: () -> bool) needs { std.sys.Clock } fail
     if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
 }
 
+// An origin can finish an exchange while selecting a resource. Otherwise the
+// session owns Continue, the request body, handler dispatch and response writer.
+// A fixed deadline covers the whole exchange on a host that requests one.
+@derive(Copy)
+priv enum HeadResult {
+    Dispatch { status: u16, fixed: Option<u64> },
+    Replied,
+    End,
+}
+
+priv service SessionHead {
+    fn read(peer: std.os.Fd, mut policy: Buffered, mut rx: std.bytes.Bytes, mut req: Incoming,
+        mut tx: std.bytes.Bytes, until: u64, timeout_ms: u64) -> HeadResult fails { std.sys.IoError };
+}
+
+priv layer ApplicationHead: SessionHead needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    fn read(peer: std.os.Fd, mut policy: Buffered, mut rx: std.bytes.Bytes, mut req: Incoming,
+        mut _tx: std.bytes.Bytes, until: u64, _timeout_ms: u64) -> HeadResult fails { std.sys.IoError } {
+        let status = read_fields(mut policy, peer, mut rx, mut req, false, until, .None)?
+        .Dispatch { status, fixed: .None }
+    }
+}
+
+priv fn send_continue(peer: std.os.Fd, mut tx: std.bytes.Bytes, until: u64)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    tx.clear()
+    tx.push_str("HTTP/1.1 100 Continue\r\n\r\n")
+    transmit(peer, tx, until)?
+}
+
 priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
     peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore,
     control: Option<view Shutdown>, listener: Option<view Acceptor>,
@@ -537,7 +567,10 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let exchange = Exchange {}
-    match (try serve_exchanges(peer, options, app, budget, control, listener, index, mut visit, pair, flush, mut exchange)) {
+    let result = provide { ApplicationHead } {
+        try serve_exchanges(peer, options, app, budget, control, listener, index, mut visit, pair, flush, mut exchange)
+    }
+    match (move result) {
         // Only a stop returns while an exchange is still open.
         .Ok(_) => settle(app, mut exchange, .Cancelled),
         .Err(error) => {
@@ -557,7 +590,8 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     index: u64, mut visit: Visit,
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
-    flush: () -> bool, mut exchange: Exchange) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    flush: () -> bool, mut exchange: Exchange)
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, SessionHead } fails { std.sys.IoError } {
     // The start of a head that came earlier, if any.
     let rx = std.mem.replace<std.bytes.Bytes>(mut visit.head, std.bytes.Bytes.new())
     let tx = std.bytes.Bytes.new()
@@ -618,12 +652,16 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             head.clear()
             head.push_bytes(rx.view_of())
         }
-        let status = read_fields(mut policy, peer, mut rx, mut req, false, exchange.until, .None) catch {
+        let plan = SessionHead.read(peer, mut policy, mut rx, mut req, mut tx, exchange.until, options.body_timeout_ms) catch {
             std.sys.IoError { kind, path } => {
                 // Without a byte of the next request there is no exchange to fail.
                 exchange.active = rx.len() != 0 || req.request.method.len() != 0
                 fail std.sys.IoError { kind, path }
             }
+        }
+        let .Dispatch { status, fixed } = plan else {
+            if plan is .End || req.close { return }
+            continue
         }
         exchange.active = status != 1
         // Where this request's head ends in the bytes kept above.
@@ -682,15 +720,14 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         }
         if status == 0 {
             if continued && !again {
-                tx.clear()
-                tx.push_str("HTTP/1.1 100 Continue\r\n\r\n")
-                begin_phase(mut exchange, .ResponseTimeout, deadline(options.write_timeout_ms))
-                transmit(peer, tx, exchange.until)?
+                begin_phase(mut exchange, .ResponseTimeout, fixed ?? deadline(options.write_timeout_ms))
+                send_continue(peer, mut tx, exchange.until)?
                 finish_write(exchange.until, flush)?
             }
             let upload = waited ?? Upload {
                 cursor: InputCursor { chunked: req.chunked, left: req.length, remaining: req.max_body },
-                data: std.bytes.Bytes.new(), until: if again { visit.until } else { deadline(options.body_timeout_ms) },
+                data: std.bytes.Bytes.new(),
+                until: fixed ?? (if again { visit.until } else { deadline(options.body_timeout_ms) }),
             }
             if again { upload.until = visit.until }
             begin_phase(mut exchange, .BodyTimeout, upload.until)
@@ -718,7 +755,8 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 }
                 data = move upload.data
             } else if !pull {
-                status = body_earning(peer, mut rx, mut req, mut data, mut exchange.until, BODY_RATE_BYTES, false,
+                let rate = if fixed is .Some(_) { 0 } else { BODY_RATE_BYTES }
+                status = body_earning(peer, mut rx, mut req, mut data, mut exchange.until, rate, false,
                     |_bytes: [u8]| -> bool { false })?
             }
             if !pull && status == 0 && (req.chunked || req.length > 0) { require_time(exchange.until)? }
@@ -798,7 +836,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 if req.invitation == LEGACY_PEER { unframe_for_legacy(mut tx, mut tail) }
                 // The paired read and write must both stop at the first
                 // deadline, even after the faster direction finishes.
-                let write_until = hint_until ?? deadline(options.write_timeout_ms)
+                let write_until = fixed ?? (hint_until ?? deadline(options.write_timeout_ms))
                 if res.duplex_mode && body_until <= write_until {
                     begin_phase(mut exchange, .BodyTimeout, body_until)
                 } else { begin_phase(mut exchange, .ResponseTimeout, write_until) }
@@ -883,7 +921,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 tx.push_str("Content-Type: text/plain\r\nContent-Length: 18\r\n\r\n")
                 if !req.head_only { tx.push_str("HTTP/1.1 required\n") }
             } else { tx.push_str("Content-Length: 0\r\n\r\n") }
-            let until = hint_until ?? deadline(options.write_timeout_ms)
+            let until = fixed ?? (hint_until ?? deadline(options.write_timeout_ms))
             if listener is .Some(full) {
                 let sent: u64 = 0
                 if !deliver(peer, tx.view_of(), b"", b"", mut sent, until, full, index, tx.len(), options.max_buffered_body_bytes)? {

@@ -1,0 +1,1 @@
+exports_files(["proofs/Lib.antt"], visibility = ["//:__subpackages__"])
