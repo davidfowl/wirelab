@@ -30,7 +30,13 @@ int wl_receive(struct wl_channel *channel, uint8_t *data, size_t size);
 bool wl_send(struct wl_channel *channel, struct wl_bytes bytes);
 typedef bool (*wl_owner)(void *context, struct wl_channel *channel);
 
+struct wl_reply;
+typedef struct wl_reply (*wl_continue)(void *context, unsigned index);
+
 struct wl_reply {
+    /* A 103 takes Link fields and a continuation only. The index starts at 1. */
+    wl_continue next;
+    void *next_context;
     wl_owner owner;
     struct wl_stream stream;
     unsigned status;
@@ -49,6 +55,7 @@ typedef struct wl_reply (*wl_handler)(void *context, const struct wl_head *head,
 enum wl_admission { WL_ADMIT, WL_FORBID, WL_NOT_FOUND };
 
 struct wl_config {
+    unsigned max_interim; /* 1..16, including 100 Continue */
     wl_handler handle;
     void *context;
     size_t requests, body_limit;
@@ -58,12 +65,15 @@ struct wl_config {
     enum wl_admission (*admit)(void *, const struct wl_head *, bool eligible);
 };
 
-enum wl_io { WL_READ, WL_WRITE, WL_FLUSH, WL_FINISH, WL_DROP };
+enum wl_io { WL_READ, WL_WRITE, WL_FLUSH, WL_AGAIN, WL_FINISH, WL_DROP };
 enum wl_stage { WL_READING_HEAD, WL_GRANT, WL_READING_BODY, WL_REPLY_HEAD,
-                WL_REPLY_DATA, WL_SWITCHING, WL_CLOSING, WL_BROKEN };
+                WL_REPLY_DATA, WL_HINT, WL_HINT_FLUSH, WL_RESUME, WL_SWITCHING, WL_CLOSING, WL_BROKEN };
 
 struct wl_connection {
     struct wl_config config;
+    wl_continue next;
+    void *next_context;
+    unsigned interim, hints;
     struct wl_exchange exchange;
     wl_owner owner;
     struct wl_head head;
@@ -91,10 +101,12 @@ void wl_dispose(struct wl_connection *c);
 
 /* Use monotonic milliseconds. Preserve the unconsumed suffix across writes.
  * On WL_WRITE send at most output.len, then report the actual count once.
+ * WL_AGAIN requires another drive with fresh time before any I/O.
  * WL_FINISH requests staged output shutdown. WL_DROP ends the transport. */
 enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, uint64_t now);
 /* On WL_FLUSH, publish only after the transport confirms the entire head.
- * The channel is borrowed through the owner call. HTTP never resumes. */
+ * A hint resumes on the next drive. A switch lends the channel through
+ * the owner call and never resumes HTTP. */
 bool wl_publish(struct wl_connection *c, struct wl_cursor *input, struct wl_transport transport);
 bool wl_written(struct wl_connection *c, size_t sent, uint64_t now);
 #endif

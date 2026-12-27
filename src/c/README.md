@@ -485,3 +485,25 @@ reuse. Six more cover 505 text, exact budget fits, body storage, grants, earned
 body time and the write deadline. A build error or a different assertion
 is a failed check. These local controls do not establish coverage of all
 transport schedules or all altered builds in the other languages.
+
+### Sending Early Hints
+
+Return a 103 with one to 100 Link fields, a `next` callback and optional
+`next_context`. Keep that context alive until the callback returns or the
+connection is disposed. The one-based index counts proposed hints. A
+callback can propose another hint or return a final reply. Finish reading
+any upload before the first proposal. CONNECT and switching after a hint
+are excluded. A 204 uses an empty reason phrase, as in the shared observer.
+
+The listener stages the whole section before writing. A custom driver
+must handle `WL_FLUSH` by calling `wl_publish` with a flush operation.
+On `WL_AGAIN`, sample monotonic time and call `wl_drive` again before
+sending anything. Hints, continuations and final output share the original
+write deadline. HTTP/1.0 skips hint output but runs each continuation.
+Each proposal spends one of `max_interim` slots (1–16, default 16).
+A 100 spends one too. Invalid proposals and exhaustion give a closing
+500 at a clean boundary. A failed write or flush ends the exchange.
+
+The [direct test](test_connection.c) controls partial writes, a failed
+flush, deadline equality and the next request. See the
+[protocol rules](../../spec/EARLY-HINTS.md).

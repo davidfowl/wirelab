@@ -190,6 +190,64 @@ static void budget(void)
     }
 }
 
+static struct wl_reply finish_hint(void *context, unsigned index)
+{
+    assert(context == &calls && index == 1);
+    calls++;
+    return (struct wl_reply){.status = 200};
+}
+
+static struct wl_reply propose(void *context, const struct wl_head *head,
+                               const struct wl_body *body, struct wl_bytes content)
+{
+    (void)head;
+    (void)body;
+    (void)content;
+    static const struct wl_header link = {"Link", "</main.css>"};
+    return (struct wl_reply){.status = 103, .fields = &link, .count = 1,
+                             .next = finish_hint, .next_context = context};
+}
+
+static bool confirm(void *ok)
+{
+    return *(bool *)ok;
+}
+
+static void hints(void)
+{
+    struct wl_config cfg = wl_defaults(propose);
+    cfg.context = &calls;
+    cfg.write_ms = 100;
+    for (unsigned mode = 0; mode < 4; mode++) {
+        calls = 0;
+        assert(wl_open(&c, cfg, 0));
+        struct wl_cursor in = bytes(GET GET);
+        assert(wl_drive(&c, &in, false, 1) == WL_WRITE && c.stage == WL_HINT);
+        assert(wl_written(&c, 8, 2));
+        assert(wl_drive(&c, &in, false, 3) == WL_WRITE && !calls);
+        if (!mode) {
+            assert(!wl_written(&c, c.output.len, 101));
+        } else {
+            assert(wl_written(&c, c.output.len, 4));
+            assert(wl_drive(&c, &in, false, 5) == WL_FLUSH && !calls);
+            bool ok = mode > 1;
+            assert(wl_publish(&c, &in, (struct wl_transport){.context = &ok, .flush = confirm}) == ok);
+            if (ok) {
+                assert(wl_drive(&c, &in, false, 6) == WL_AGAIN && calls == 1);
+                assert(c.deadline == 101 && c.stage == WL_REPLY_HEAD);
+                assert(wl_drive(&c, &in, false, 100) == WL_WRITE);
+                if (mode == 3) {
+                    assert(wl_written(&c, c.output.len, 100));
+                    assert(c.stage == WL_READING_HEAD && !c.interim && !c.hints);
+                } else assert(wl_drive(&c, &in, false, 101) == WL_DROP);
+            }
+        }
+        if (mode < 2) assert(!calls && wl_drive(&c, &in, false, 102) == WL_DROP);
+        assert(in.pos == sizeof GET - 1);
+        wl_dispose(&c);
+    }
+}
+
 int main(void)
 {
     assert(!wl_http_date(-1));
@@ -197,6 +255,7 @@ int main(void)
     assert(!strcmp(wl_http_date(0), "Thu, 01 Jan 1970 00:00:00 GMT"));
     assert(!strcmp(wl_http_date(86400), "Fri, 02 Jan 1970 00:00:00 GMT"));
     assert(!strcmp(wl_http_date(86399), "Thu, 01 Jan 1970 23:59:59 GMT"));
+    hints();
     admission();
     budget();
     pipeline();

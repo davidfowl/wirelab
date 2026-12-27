@@ -13,12 +13,14 @@ static uint64_t until(uint64_t start, uint64_t ms)
 
 struct wl_config wl_defaults(wl_handler handler)
 {
-    return (struct wl_config){handler, NULL, 100, WL_BODY_LIMIT, 10000, 30000, 30000, {0}, NULL};
+    return (struct wl_config){16, handler, NULL, 100, WL_BODY_LIMIT, 10000, 30000, 30000, {0}, NULL};
 }
 
 static void reset(struct wl_connection *c, uint64_t now)
 {
     c->owner = NULL;
+    c->next = NULL;
+    c->interim = c->hints = 0;
     c->stage = WL_READING_HEAD;
     c->deadline = until(now, c->config.head_ms);
     c->size = 0;
@@ -27,7 +29,8 @@ static void reset(struct wl_connection *c, uint64_t now)
 
 bool wl_open(struct wl_connection *c, struct wl_config config, uint64_t now)
 {
-    if (!config.handle || !config.requests || config.body_limit > WL_BODY_LIMIT ||
+    if (!config.max_interim || config.max_interim > 16 ||
+        !config.handle || !config.requests || config.body_limit > WL_BODY_LIMIT ||
         !config.head_ms || !config.body_ms || !config.write_ms) return false;
     c->head = (struct wl_head){0};
     c->config = config;
@@ -103,7 +106,7 @@ static const char *reason(unsigned status)
     switch (status) {
     case 101: return "Switching Protocols";
     case 200: return "OK";
-    case 204: return "No Content";
+    case 204: return "";
     case 205: return "Reset Content";
     case 304: return "Not Modified";
     case 400: return "Bad Request";
@@ -229,8 +232,8 @@ static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
     c->chunked = chunked;
     c->pending = head ? (struct wl_bytes){0} : reply.content;
     c->exchange.closing = close;
+    if (!c->hints) c->deadline = until(now, c->config.write_ms);
     c->stage = WL_REPLY_HEAD;
-    c->deadline = until(now, c->config.write_ms);
     return true;
 }
 
@@ -252,6 +255,58 @@ static void begin_body(struct wl_connection *c, uint64_t now)
     wl_body_begin(&c->body, &c->head.plan);
 }
 
+/* Build a complete section before exposing any of it to the transport. */
+static bool hint(struct wl_connection *c, struct wl_reply r, uint64_t now)
+{
+    if (r.status != 103 || !r.next || !r.fields || !r.count || r.count > WL_FIELDS ||
+        r.close || r.content.len || r.stream.produce || r.stream.trailer.name ||
+        r.owner || r.outcome || c->head.target.form == WL_AUTHORITY ||
+        c->body.phase != WL_FINISHED || c->interim >= c->config.max_interim) return false;
+    static const char line[] = "HTTP/1.1 103 Early Hints\r\n";
+    char *dst = (char *)c->header;
+    memcpy(dst, line, sizeof line - 1);
+    size_t used = sizeof line - 1;
+    for (size_t i = 0; i < r.count; i++) {
+        struct wl_header f = r.fields[i];
+        if (!valid_header(f) || !f.value[strspn(f.value, " \t")] ||
+            !wl_matches((struct wl_cursor){(const uint8_t *)f.name, strlen(f.name), 0}, "link"))
+            return false;
+        int n = snprintf(dst + used, sizeof c->header - used, "Link: %s\r\n", f.value);
+        if (n < 0 || (size_t)n >= sizeof c->header - used) return false;
+        used += (size_t)n;
+    }
+    if (used > WL_SECTION - 2) return false;
+    memcpy(dst + used, "\r\n", 2);
+    if (!c->hints) c->deadline = until(now, c->config.write_ms);
+    c->interim++;
+    c->hints++;
+    c->next = r.next;
+    c->next_context = r.next_context;
+    c->output = (struct wl_bytes){c->header, used + 2};
+    c->stage = c->head.plan.request.legacy ? WL_RESUME : WL_HINT;
+    return true;
+}
+
+static enum wl_io respond(struct wl_connection *c, struct wl_reply reply, uint64_t now)
+{
+    if (reply.next || reply.status == 103) {
+        if (hint(c, reply, now)) return c->stage == WL_HINT ? WL_WRITE : WL_AGAIN;
+        if (reply.outcome) atomic_store(reply.outcome, WL_INTERRUPTED);
+        return refuse(c, 500, now);
+    }
+    if (c->hints && reply.owner) return refuse(c, 500, now);
+    if (reply.owner && (!c->exchange.eligible || stop_at(c) || c->body.phase != WL_FINISHED))
+        return refuse(c, 403, now);
+    if (!reply.owner && c->head.target.form == WL_AUTHORITY &&
+        reply.status >= 200 && reply.status < 300) return refuse(c, 500, now);
+    if (!stage(c, reply, now)) {
+        if (reply.outcome) atomic_store(reply.outcome, WL_INTERRUPTED);
+        return refuse(c, 500, now);
+    }
+    c->outcome = reply.outcome;
+    return WL_WRITE;
+}
+
 enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, uint64_t now)
 {
     uint64_t stop = stop_at(c);
@@ -261,7 +316,14 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
         c->stage = WL_BROKEN;
         return WL_DROP;
     }
-    if (c->stage == WL_SWITCHING) return WL_FLUSH;
+    if (c->stage == WL_SWITCHING || c->stage == WL_HINT_FLUSH) return WL_FLUSH;
+    if (c->stage == WL_RESUME) {
+        wl_continue next = c->next;
+        c->next = NULL;
+        struct wl_reply reply = next(c->next_context, c->hints);
+        /* The continuation may have consumed the entire write budget. */
+        return respond(c, reply, now) == WL_DROP ? WL_DROP : WL_AGAIN;
+    }
     if (c->stage == WL_READING_HEAD) {
         unsigned result = wl_head_read(&c->head, input);
         if (result == WL_MORE) {
@@ -298,6 +360,7 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
         if (c->head.options.invitation && (c->head.plan.length || c->head.plan.mode == WL_CHUNKS)) {
             static const uint8_t grant[] = "HTTP/1.1 100 Continue\r\n\r\n";
             c->output = (struct wl_bytes){grant, sizeof grant - 1};
+            c->interim++;
             c->stage = WL_GRANT;
             c->deadline = until(now, c->config.write_ms);
             return WL_WRITE;
@@ -327,16 +390,7 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
         reply = c->config.handle(c->config.context, &c->head, &c->body,
                                                  (struct wl_bytes){c->storage, c->size});
     }
-    if (reply.owner && (!c->exchange.eligible || stop_at(c) || c->body.phase != WL_FINISHED))
-        return refuse(c, 403, now);
-    if (!reply.owner && c->head.target.form == WL_AUTHORITY &&
-        reply.status >= 200 && reply.status < 300) return refuse(c, 500, now);
-    if (!stage(c, reply, now)) {
-        if (reply.outcome) atomic_store(reply.outcome, WL_INTERRUPTED);
-        return refuse(c, 500, now);
-    }
-    c->outcome = reply.outcome;
-    return WL_WRITE;
+    return respond(c, reply, now);
 }
 
 struct wl_writer {
@@ -397,7 +451,8 @@ static bool produce(struct wl_connection *c)
 
 bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
 {
-    if ((c->stage != WL_REPLY_HEAD && c->stage != WL_REPLY_DATA && c->stage != WL_GRANT) ||
+    if ((c->stage != WL_REPLY_HEAD && c->stage != WL_REPLY_DATA && c->stage != WL_GRANT &&
+         c->stage != WL_HINT) ||
         !sent || sent > c->output.len || now >= c->deadline) {
         c->stage = WL_BROKEN;
         return false;
@@ -405,7 +460,9 @@ bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
     c->output.data += sent;
     c->output.len -= sent;
     if (c->output.len) return true;
-    if (c->stage == WL_GRANT) {
+    if (c->stage == WL_HINT) {
+        c->stage = WL_HINT_FLUSH;
+    } else if (c->stage == WL_GRANT) {
         begin_body(c, now);
     } else if (c->owner) {
         c->exchange.written = true;
@@ -479,6 +536,12 @@ bool wl_send(struct wl_channel *ch, struct wl_bytes bytes)
 
 bool wl_publish(struct wl_connection *c, struct wl_cursor *input, struct wl_transport io)
 {
+    if (c->stage == WL_HINT_FLUSH) {
+        c->stage = WL_BROKEN;
+        if (!io.flush || !io.flush(io.context)) return false;
+        c->stage = WL_RESUME;
+        return true;
+    }
     if (c->stage != WL_SWITCHING || !c->owner) return false;
     c->stage = WL_BROKEN;
     if (!io.read || !io.send || !io.flush || !io.flush(io.context) || stop_at(c)) return false;

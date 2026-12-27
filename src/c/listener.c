@@ -105,6 +105,7 @@ static struct wl_listener *bind_tcp(struct wl_settings cfg, union wl_inet addr)
 {
     bool v6 = addr.sa.sa_family == AF_INET6;
     if (!cfg.slots || cfg.slots > 65535 || !cfg.workers || cfg.workers > 256 ||
+        !cfg.http.max_interim || cfg.http.max_interim > 16 ||
         !cfg.http.handle || !cfg.http.requests || cfg.http.body_limit > WL_BODY_LIMIT ||
         !cfg.http.head_ms || !cfg.http.body_ms || !cfg.http.write_ms)
         return NULL;
@@ -347,6 +348,7 @@ static unsigned pump(struct wl_listener *l, struct session *s, int fd)
         }
         enum wl_io io = wl_drive(c, &s->input, s->eof, now);
         if (wl_cancelled(l) || io == WL_DROP) return 0;
+        if (io == WL_AGAIN) continue;
         if (io == WL_FLUSH) {
             struct wl_transport io_ops = {&s->upload, channel_read, channel_send, channel_flush};
             if (!wl_publish(c, &s->input, io_ops)) return 0;
@@ -388,7 +390,7 @@ static bool park(struct wl_listener *l, struct seat *seat, unsigned interest)
 {
     if (interest != EPOLLOUT) return true;
     struct wl_connection *c = &seat->session->http;
-    size_t bytes = c->stage == WL_GRANT ? 0 : c->pending.len;
+    size_t bytes = (c->stage == WL_GRANT || c->stage == WL_HINT) ? 0 : c->pending.len;
     if (bytes > l->settings.body_budget) return false;
     while (l->waiting > l->settings.body_budget - bytes) {
         struct seat *oldest = NULL;
