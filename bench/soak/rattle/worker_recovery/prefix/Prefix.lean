@@ -54,6 +54,10 @@ theorem complete (n : Nat) :
   simp
   constructor <;> (repeat' split) <;> simp_all <;> omega
 
+-- Counterexample to the previous compact bound. A listener
+-- paused immediately after crossing 8 KiB still holds the prefix.
+example : state 8193 = .staged ∧ 31 * 8193 < prefixSize := by decide
+
 -- During a copy the new vector and the old prefix can coexist.
 -- Bound all active stages and both idle slots in addition to the
 -- ordinary charge. Assume each concurrent stage belongs to one

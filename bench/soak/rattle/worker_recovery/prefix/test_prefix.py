@@ -72,3 +72,37 @@ class Prefix(TestCase):
                 self.assertEqual((r["name"], r["hashes"]), ("Rattle", [pin]))
                 offset = 4 if r["first"] == "fixed" else 6
                 self.assertEqual(r["free"], proof[:4] + [proof[3]] + proof[offset:offset+2])
+
+    def test_turnover_miss(self):
+        rows = replay.room.verify(*replay.room.data(replay.HERE / "turnover"),
+                                  *self.pins.values(), eight=True)
+        self.assertEqual(len(rows), 20)
+        self.assertEqual(sum(r["served"] for r in rows), 6480)
+        self.assertEqual(sum(r["errors"] for r in rows), 0)
+        self.assertEqual([r["start"] for r in rows if r["cold_miss"]], [12])
+        self.assertFalse(any(r["over_plan"] or r["over64"] for r in rows))
+
+    def test_held(self):
+        rows = list(replay.compare.verify(replay.HERE / "held", self.pins, replay.ARMS))
+        self.assertEqual(len(rows), 16)
+        self.assertEqual(sum(r["served"] for r in rows), 5184)
+        self.assertEqual(sum(r["gets"] for r in rows), 2880)
+        self.assertEqual(sum(r["errors"] for r in rows), 0)
+        self.assertFalse(any(r["cold_miss"] or r["over_plan"] or r["over64"] for r in rows))
+
+    def test_original_64_worker_workloads(self):
+        from . import extra
+
+        trials = extra.verify()
+        self.assertEqual(len(trials), 18)
+        self.assertEqual(sum(r["errors"] for r in trials), 0)
+        for arm in extra.BUILDS:
+            rows = [r for r in trials if r["build"] == arm]
+            self.assertEqual(sum(bool(r["misses"]) for r in rows if r["work"] == "tiny"), 1)
+            self.assertEqual(sum(bool(r["misses"]) for r in rows if r["work"] == "partial"), 2)
+        self.assertFalse(any(r["misses"] or r["over"] for r in trials
+                             if r["work"] == "mixed" and r["build"] == "two"))
+        self.assertEqual([r["over"] for r in trials if r["work"] == "mixed"], [1, 0, 0, 0, 0, 1])
+        self.assertEqual([r["misses"] for r in trials if r["work"] == "mixed"], [2, 1, 0, 0, 1, 2])
+        self.assertEqual([sum(r[k] for r in trials) for k in ("served", "refused", "cut", "reset")],
+                         [76210, 732, 360, 6938])
