@@ -14,6 +14,7 @@ from ..room.replay import data
 HERE = Path(__file__).parent
 ARMS = ("ordinary", "fit")
 REFUND = ("fit", "refund")
+ACCEPTED = ("refund", "accepted")
 
 
 def record(folder, apps, arms=ARMS):
@@ -79,13 +80,15 @@ def summary(rows, arms=ARMS):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, nargs="?")
-    parser.add_argument("--refund", action="store_true", help="compare fit and fit with last refund")
+    arms_group = parser.add_mutually_exclusive_group()
+    arms_group.add_argument("--refund", action="store_true", help="compare fit and fit with last refund")
+    arms_group.add_argument("--accepted", action="store_true", help="compare refund and fixed-body growth")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--capture", nargs=2, type=Path, metavar=("FIRST", "SECOND"))
     group.add_argument("--hashes", nargs=2, metavar=("FIRST", "SECOND"))
     args = parser.parse_args()
-    arms = REFUND if args.refund else ARMS
-    archive = HERE / "refund" if args.refund else HERE
+    arms = ACCEPTED if args.accepted else REFUND if args.refund else ARMS
+    archive = HERE if arms == ARMS else HERE / arms[1]
     folder = args.folder or archive / "held"
     status = 0
     if args.capture:

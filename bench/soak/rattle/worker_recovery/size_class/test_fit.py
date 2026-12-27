@@ -5,7 +5,7 @@ import shutil
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from . import compare, capacity
+from . import compare, capacity, paused
 from ..room import replay as room
 from ..room.eight.refund.parked import capture as credit, replay
 
@@ -16,24 +16,41 @@ class Fit(TestCase):
         cls.pins = dict(zip(compare.ARMS, (compare.HERE / "sha256").read_text().split(), strict=True))
         cls.folder = compare.HERE / "held"
         cls.release = compare.HERE / "refund"
+        cls.accepted = compare.HERE / "accepted"
         cls.release_pins = dict(zip(compare.REFUND, (cls.release / "sha256").read_text().split(), strict=True))
         with (compare.HERE / "capacity.csv").open() as stream:
             next(stream)
             next(stream)
             cls.probes = [tuple(map(int, row)) for row in csv.reader(stream)]
 
+    def test_short_upload_fails_before_network(self):
+        with self.assertRaisesRegex(ValueError, "short payload"):
+            next(paused.trial(None, "fixed", credit.PATTERN, b""))
+
+    def test_paused_cost(self):
+        pins = paused.archive_pins()
+        for path, count, acked in [("paused.csv", 224, False), ("acked.csv", 32, True)]:
+            with self.subTest(path=path), (compare.HERE / path).open() as stream:
+                reader = csv.reader(stream)
+                self.assertEqual(tuple(next(reader)), paused.FIELDS)
+                rows = list(reader)
+                self.assertEqual(len(rows), count)
+                paused.verify(rows, pins, acked=acked)
+                rows[2][4] = str(credit.CAPACITY)
+                with self.assertRaisesRegex(ValueError, "lost credit"):
+                    paused.verify(rows, pins, acked=acked)
+
     def test_sizes(self):
         capacity.replay()
 
-    def test_refund_capacities(self):
-        self.assertEqual(self.pins["fit"], self.release_pins["fit"])
-        self.assertEqual(len(set([*self.pins.values(), self.release_pins["refund"]])), 3)
-        with (self.release / "capacity.csv").open() as stream:
-            self.assertEqual(next(stream).split(), ["#", "sha256",
-                             self.pins["ordinary"], self.release_pins["refund"]])
-            rows = csv.reader(stream)
-            self.assertEqual(tuple(next(rows)), capacity.HEADER)
-            capacity.verify(rows)
+    def test_additional_capacities(self):
+        pins = paused.archive_pins()
+        for arm in ("refund", "accepted"):
+            with self.subTest(arm=arm), (compare.HERE / arm / "capacity.csv").open() as stream:
+                self.assertEqual(next(stream).split(), ["#", "sha256", pins["ordinary"], pins[arm]])
+                rows = csv.reader(stream)
+                self.assertEqual(tuple(next(rows)), capacity.HEADER)
+                capacity.verify(rows)
 
     def test_ordinary_cannot_stand_in_for_fit(self):
         for chunks in (0, 1):
@@ -62,7 +79,7 @@ class Fit(TestCase):
 
     def test_parked(self):
         proof = replay.projected()
-        for arm, digest in (self.pins | self.release_pins).items():
+        for arm, digest in paused.archive_pins().items():
             rows = replay.records(compare.HERE / f"{arm}-credit.jsonl")
             self.assertEqual([(r["workers"], r["first"]) for r in rows],
                              [(4, "fixed"), (4, "chunks"), (1, "fixed"), (1, "chunks")])
@@ -108,6 +125,26 @@ class Fit(TestCase):
             self.assertEqual(sum(t["cold_miss"] for t in group), growth)
             self.assertEqual(sum(t["over_plan"] for t in group), 1)
             self.assertEqual(sum(t["over64"] for t in group), 0)
+
+    def test_held_accepted(self):
+        pins = paused.archive_pins()
+        pair = {arm: pins[arm] for arm in compare.ACCEPTED}
+        rows = list(compare.verify(self.accepted / "held", pair, compare.ACCEPTED))
+        self.assertEqual(len(rows), 16)
+        self.assertEqual(sum(r["gets"] for r in rows), 2880)
+        self.assertEqual(sum(r["served"] for r in rows), 5184)
+        self.assertEqual(sum(r["errors"] for r in rows), 0)
+
+    def test_accepted_turnover(self):
+        pins = paused.archive_pins()
+        trials = room.verify(*room.data(self.accepted / "turnover"), pins["refund"],
+                             pins["accepted"], eight=True)
+        self.assertEqual(len(trials), 20)
+        self.assertEqual(sum(t["served"] for t in trials), 6480)
+        missed = [(t["start"], t["build"], t["work"]) for t in trials if t["cold_miss"]]
+        self.assertEqual(missed, [(6, "bounded", "chunks_rotate"), (17, "bounded", "fixed_rotate")])
+        for metric in ("over_plan", "over64", "errors"):
+            self.assertEqual(sum(t[metric] for t in trials), 0)
 
     def test_swapped_binaries(self):
         swapped = dict(zip(compare.ARMS, reversed(self.pins.values())))

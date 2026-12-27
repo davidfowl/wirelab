@@ -3,6 +3,15 @@
 [Issue #257](https://github.com/davidfowl/wirelab/issues/257) ·
 [Previous collector](../last_growth/) · [Held traffic](../progress/)
 
+**Keep the shipping collector unchanged.** The ordinary build missed
+all eight held-upload growth checks. The fit collector cleared them
+but missed five of eight full-size starts under turnover. Adding
+cleanup or waiting for actual fixed bytes also left misses. The
+records below retain each comparison and its own control. This is
+native diagnostic evidence for #257. The ordinary shipping build,
+mixed-traffic checks and [long-term qualification](https://github.com/davidfowl/wirelab/issues/9)
+remain necessary.
+
 ## Expected behavior before measurement
 
 Keep the charge through the complete response, including when an
@@ -35,7 +44,7 @@ Use the pinned native compiler. Apply just the server timestamps from
 [trace.patch](../progress/trace.patch) to every build. The ordinary
 worker never runs the idle or guard patches. All include the
 [capacity route](probe.patch), used only in a separate socket test.
-The second and third libraries change the [collector](fit.patch). Compare
+All but the first library change the [collector](fit.patch). Compare
 each executable to its own verdict before and after use.
 
 ```sh
@@ -45,7 +54,7 @@ d=bench/soak/rattle/worker_recovery
 m=bench.soak.rattle.worker_recovery
 out=$(mktemp -d)
 ln -s "$(realpath ../.tools)" "$out/.tools"
-for arm in ordinary fit refund; do
+for arm in ordinary fit refund accepted; do
     mkdir "$out/$arm"
     git archive 561e1983 src/rattle | tar -xC "$out/$arm"
     git -C "$out/$arm" apply --include=src/rattle/src/lib.rs "$PWD/$d/progress/trace.patch"
@@ -53,8 +62,11 @@ for arm in ordinary fit refund; do
     if [ "$arm" != ordinary ]; then
         git -C "$out/$arm" apply "$PWD/$d/size_class/fit.patch"
     fi
-    if [ "$arm" = refund ]; then
+    if [ "$arm" = refund ] || [ "$arm" = accepted ]; then
         git -C "$out/$arm" apply "$PWD/$d/size_class/refund.patch"
+    fi
+    if [ "$arm" = accepted ]; then
+        git -C "$out/$arm" apply "$PWD/$d/size_class/fixed.patch"
     fi
     (cd "$out/$arm/src/rattle" && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build //:soak)
     cmp "$out/$arm/src/rattle/bazel-bin/soak"{,.verdict}
@@ -140,9 +152,9 @@ python -B -m unittest "$m.size_class.test_fit" "$m.progress.test_progress" "$m.p
 
 The [digests](sha256) identify diagnostic executables. On this host
 Bazel generated the graph at 561e1983. The [audit](../../../../../evidence/check-rattle-plan.py)
-passed. All three builds reused cached dependencies from 724a2c77 with
+passed. All four builds reused cached dependencies from 724a2c77 with
 matching source trees for chain, clock, declaration, framing, lines,
-outbound, reset and upgrade. All three reran native library and adapter
+outbound, reset and upgrade. All four reran native library and adapter
 actions through verdict and publication with Rattle 3237c149.
 Each binary matched its own verdict. This is a development rebuild.
 The compiler, cached outputs and extraction remain trusted.
@@ -341,3 +353,113 @@ resize may still keep smaller speculative slots. Substantial partial
 bodies retain the full reservation once armed. The example shows a
 65,537-byte prefix can hold all 1 MiB of a declared fixed body.
 Check the cost of these pauses as well as the final footprint.
+
+Reviewer Codex `root` checked the new lemma against direct offers
+of up to 8 × 8 KiB. A park may keep all the slots allocated before
+it. [Pause the client](paused.py) at 65,536 and 65,537 bytes to probe
+the modeled boundary on a 1 MiB declared request. Also pause during
+a 4 MiB fixed message, one 4 MiB chunk and multiple chunks of at most
+4 KiB. Use a fresh one-worker process for each case. Observe the
+charged balance twice about 10 ms apart on another connection at
+every stop. Check the checksum after sending the final byte and the
+restored balance on the same connection. Sample process RSS from
+smaps_rollup and virtual size separately. Probe times are client
+round trips including scheduling.
+
+In the first driver check a single copy of the 2,108,400-byte
+pattern left a declared 4 MiB message incomplete. The driver timed
+out waiting for a reply before supplying the rest. It now repeats
+the pattern and checks payload size before opening a socket.
+[Tests](test_fit.py) reject that driver error and a premature credit
+return. They cannot establish the exact number of bytes the server
+had decoded at a stop or which pages belonged to a vector.
+
+```sh
+accepted="$out/accepted/src/rattle/bazel-bin/soak"
+python tools/netns.py python -B -m "$m.size_class.capacity" --capture "$ordinary" "$accepted" >"$out/accepted.csv"
+python tools/netns.py python -B -m "$m.room.eight.refund.parked.capture" Rattle "$accepted" >"$out/accepted-credit.jsonl"
+python tools/netns.py python -B -m "$m.size_class.paused" --capture "$ordinary" "$fit" "$refund" "$accepted" >"$out/paused.csv"
+python tools/netns.py python -B -m "$m.room.measure" "$refund" "$out/turnover-accepted" --bounded "$accepted" --eight
+python tools/netns.py python -B -m "$m.size_class.compare" "$out/held-accepted" --accepted --capture "$refund" "$accepted"
+```
+
+At the 1 MiB case's 65,536 and 65,537 byte stops, [the first
+capture](paused.csv) saw **no change in virtual size** in any build.
+This does not settle which branch executed. The client may still
+have bytes in its send queue. Repeat this case with TCP_NODELAY and
+an empty Linux client output queue before sampling. This controls
+for outstanding TCP bytes but cannot establish application receipt.
+
+```sh
+python tools/netns.py python -B -m "$m.size_class.paused" --acked --capture "$ordinary" "$fit" "$refund" "$accepted" >"$out/acked.csv"
+python -B -m "$m.size_class.paused"
+python -B -m "$m.size_class.paused" --acked
+```
+
+In the 4 MiB fixed test, the fourth build already showed a larger
+virtual mapping by the 129,024-byte stop. Comparing the first two
+columns cannot identify a single allocation. Each is the virtual
+size of an entire process, in KiB, as is the RSS in the last
+columns.
+
+|Build|VM at 129,024 bytes|VM at 258,047 bytes|RSS at 129,024 bytes|RSS one byte short of 4 MiB|
+|---|---:|---:|---:|---:|
+|Ordinary|298,032|298,544|1,556|5,656|
+|Fit|298,032|302,640|1,552|5,652|
+|Refund|295,988|300,596|1,460|5,560|
+|Accepted|300,600|300,600|1,508|5,468|
+
+The [drained repeat](acked.csv) again observed unchanged RSS and
+virtual size at the 65,537th byte. The fourth executable showed
+1,316 KiB resident and 295,992 KiB virtual at both stops. The Lean
+example establishes a possible history. These samples do not
+identify that history on this executable.
+
+[Capacity checks](accepted/capacity.csv) gave the same final slots
+as fit at all 20 probes, including the 4 MiB capacity for a
+258,047-byte chunked message. Both [paused credit orders](accepted-credit.jsonl)
+passed on one and four workers.
+
+### Did the fixed change meet the plan?
+
+[Turnover](accepted/turnover/) exited 1. All 6,480 responses passed
+and no launch exceeded either peak ceiling. The earlier refund
+binary passed all ten starts in this comparison, including both
+rotating fixed visits that failed previously. The new binary missed
+on two rotating visits. Fixed grew from 3,120 to 3,460 KiB and
+chunked from 3,168 to 3,696 KiB. The chunked logic did not change.
+The two failures and the earlier 4 KiB excess remain failures.
+
+|Full-size starts|Median last quiet KiB|Median peak KiB|Median server µs/reply|Worst GET ms|Median driver CPU / wait ms|
+|---|---:|---:|---:|---:|---:|
+|Refund (baseline)|4,528|35,224|5,906|55.96|548 / 297|
+|Accepted (bounded)|3,470|36,140|4,979|96.67|503 / 262|
+
+These comparisons ran on one shared host, including concurrent
+compiler and low-duty-cycle listener checks. The capture and server
+were restricted to CPUs 2–4. No sustained traffic ran. Host policy
+denied network namespaces, so the tests used loopback with separate
+ephemeral ports. Reproduction commands show the isolated launcher
+for hosts that allow it.
+
+All [16 held starts](accepted/held/) passed. GET p99 rose in four
+pairs and fell in four. Server CPU per response rose in five pairs.
+In the four fixed pairs, median last quiet RSS fell from 29,828 to
+27,964 KiB but CPU per response rose from 3,468 to 3,831 µs and
+median worst GET p99 from 6.975 to 8.545 ms. Median delay before
+client write rose from 273 to 283 µs. Client entry to server dispatch
+fell from 554 to 483 µs. Across all three comparisons, 108 fresh
+worker launches counted 34,992 responses without a traffic error.
+A clean held-traffic run does not predict recovery on turnover.
+
+Reviewer Codex `root` also replayed the earlier d8de1637 refund
+archive and all 20 turnover starts independently and reran the
+updated Lean checks. The remaining release decision depends on the
+ordinary mixed and fixed workloads with no diagnostic routes or
+timestamps, no regression in client progress, and sustained CI.
+Keep every miss in scope.
+
+```sh
+python -B -m "$m.room.replay" "$t/accepted/turnover" --sha256 "$(head -1 "$t/accepted/sha256")" --bounded "$(tail -1 "$t/accepted/sha256")" --eight --lean
+python -B -m "$m.size_class.compare" --accepted
+```
