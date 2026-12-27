@@ -60,9 +60,10 @@ class Replay(unittest.TestCase):
         ]:
             with self.subTest(name=name):
                 summarize(rows(name), 3, servers)
-        for name in ("quiet", "reset"):
+        for name, pairs in [("quiet", 2), ("reset", 2), ("batch", 2),
+                            ("level", 2), ("level-repeat", 3)]:
             with self.subTest(name=name):
-                self.assertEqual(len(list(paired_changes(rows(name), 2))), 3)
+                self.assertEqual(len(list(paired_changes(rows(name), pairs))), 3)
 
     def test_order(self):
         from bench.scale.c17_pair import CASES, paired_changes, replay

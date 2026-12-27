@@ -539,3 +539,50 @@ half the nginx throughput at 64 KiB. Eight workers helped with large replies
 but spent more CPU on small ones. Keep the general default unchanged.
 These results cover a memory store and four active senders. Repeat with the
 intended handler and concurrency before choosing a pool size.
+
+### Should a single worker collect more ready sockets?
+
+The [nginx epoll loop](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/event/modules/ngx_epoll_module.c#L800-L843)
+requests a list of events and dispatches them in turn. The upstream
+[keepalive test](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/http_keepalive.t#L92-L97)
+checks reuse limits. It does not measure event dispatch. We read both
+sources and ran the WireLab workload. We did not run that upstream test.
+
+Two local prototypes started from [ed40abb2](https://github.com/davidfowl/wirelab/commit/ed40abb2).
+Both used one C worker. The paired runner started each binary through
+a wrapper that appended `1` after the slot count, equivalent to C17 x1.
+Four senders requested 3-byte replies. The native compiler build and
+compatibility checks shared the four CPUs. Compare only within each run.
+
+* [Batch](c17-batch.csv) collected up to 16 events per wait, keeping the
+  generation and ownership checks on every event.
+* [Level](c17-level.csv) collected one event, kept level-triggered
+  notifications enabled and skipped the epoll modification when the
+  socket was already waiting for reads and still needed reads.
+
+Replay now reports the median of the within-round changes alongside the
+separate build medians. For example, at 100 open connections the batch
+prototype won three rounds with a median paired gain of 20.6%. Its
+separate throughput median fell from 31,793 to 31,345 GET/s. A slow
+round moved the two summaries in different directions. At four connections
+it lost every round. At 1,000 it lost three. We kept one event per wait.
+
+Keeping read notifications enabled initially looked promising. The
+[six-round repeat](c17-level-repeat.csv) used the same two executables.
+Each cell shows rounds with higher throughput, median paired throughput
+change and median paired CPU time change per GET. Lower CPU time is better.
+
+| Level vs original | 4 open | 100 open | 1,000 open |
+| --- | ---: | ---: | ---: |
+| First run | 4/4, +19.4%, −18.7% | 1/4, −12.7%, +11.8% | 3/4, +23.4%, −20.7% |
+| Repeat | 2/6, −12.8%, +14.4% | 2/6, −18.9%, +8.3% | 2/6, −13.6%, +11.9% |
+
+The gains did not repeat. Keep the same one-shot registration for all
+worker counts. The changing load limits what we can infer about the
+cost of an individual system call. Neither experiment measured nginx.
+
+```sh
+python -m bench.scale.c17_pair --replay bench/scale/c17-batch.csv
+python -m bench.scale.c17_pair --replay bench/scale/c17-level.csv
+python -m bench.scale.c17_pair --pairs 3 --replay bench/scale/c17-level-repeat.csv
+```
