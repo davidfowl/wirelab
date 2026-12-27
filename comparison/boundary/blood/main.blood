@@ -83,16 +83,20 @@ impl wire.Handler for Store {
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args.len() == 0 || args.len() > 2 { return 2 }
+        if args.len() == 0 || args.len() > 3 { return 2 }
         let .Some(port) = wire.port_number(args[0]) else { return 2 }
         let items: Map<str, std.bytes.Bytes> = Map.new()
         let app = Store { items: std.sync.Mutex.new(move items) }
         defer { let _ = std.sync.Mutex.into_inner(move app.items) }
-        // The connection benchmark asks for more workers than the default.
+        // PORT WORKERS CONNECTIONS. The connection benchmark asks for many.
         let options = wire.ServerOptions { port: port }
-        if args.len() == 2 {
+        if args.len() > 1 {
             let .Some(workers) = wire.port_number(args[1]) else { return 2 }
             options.workers = workers
+        }
+        if args.len() > 2 {
+            let .Some(connections) = wire.port_number(args[2]) else { return 2 }
+            options.connections = connections
         }
         wire.listen(options, app)?
         0

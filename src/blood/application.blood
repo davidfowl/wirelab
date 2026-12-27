@@ -490,12 +490,12 @@ priv fn finish_write(until: u64, flush: () -> bool) needs { std.sys.Clock } fail
 priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
     peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore,
     slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>,
-    index: u64, mut idle: Option<std.sys.Poller>,
+    index: u64, mut visit: Visit,
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let exchange = Exchange {}
-    match (try serve_exchanges(peer, options, app, budget, slot, control, listener, index, mut idle, pair, flush, mut exchange)) {
+    match (try serve_exchanges(peer, options, app, budget, slot, control, listener, index, mut visit, pair, flush, mut exchange)) {
         // Only a stop returns while an exchange is still open.
         .Ok(_) => settle(app, mut exchange, .Cancelled),
         .Err(error) => {
@@ -512,7 +512,7 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
 priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore,
     slot: Option<view HeadWait>, control: Option<view Shutdown>, listener: Option<view Acceptor>,
-    index: u64, mut idle: Option<std.sys.Poller>,
+    index: u64, mut visit: Visit,
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool, mut exchange: Exchange) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
@@ -520,8 +520,9 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     let tx = std.bytes.Bytes.new()
     let selection = Handler.projection(app)
     let protocol = configured_protocol(options)
-    let began = std.sys.Clock.now()
-    for i in 0..options.max_requests {
+    let began = visit.began
+    let first = visit.used
+    for i in first..options.max_requests {
         if control is .Some(stop) && stop.is_stopping() { return }
         let req = Incoming {
             capture: .Message,
@@ -533,9 +534,12 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         // RFC 9112 §9.5 leaves the duration to us. Start one deadline for the
         // whole head so each byte cannot restart the clock (CVE-2018-12122,
         // lean/PhaseClock.lean).
-        begin_phase(mut exchange, .HeaderTimeout, deadline(options.header_timeout_ms))
-        if listener is .Some(full) && slot is .Some(own) {
-            if await_request(mut idle, peer, mut rx, exchange.until, full, own, index)? != .Request { return }
+        // A connection that waited without a worker brings its deadline.
+        let until = if i == first && visit.until != 0 { visit.until } else { deadline(options.header_timeout_ms) }
+        begin_phase(mut exchange, .HeaderTimeout, until)
+        if listener is .Some(full) {
+            visit.used = i
+            if await_request(peer, mut rx, until, full, mut visit, index, i != first)? != .Request { return }
         }
         // Resolve from the original plan on every exchange, including pipelined heads.
         let policy = Buffered { protocol, selection }

@@ -165,18 +165,18 @@ comparisons. We did not run the upstream servers in this experiment.
 
 ```mermaid
 flowchart LR
-    L[Listening socket] --> W1[Worker task 1]
-    L --> W2[Worker task 2]
-    L --> WN[Worker task N]
-    W1 --> P1[Poller for its connection]
-    W2 --> P2[Poller for its connection]
+    L[Listening socket] --> P[One poll set]
+    Q[Quiet connections] --> P
+    P --> W1[Worker with the watch]
     W1 --> H[Handler]
-    W2 -. checks listener when full .-> L
+    W1 -. busy requests .-> W2[Other workers]
+    W2 -. no next request .-> Q
+    D[Watchdog] -. passes the watch on .-> W2
 ```
 
-- **Threads.** `workers` scoped tasks (8 by default) share the listener. Each owns one connection at a time and holds a thread while it serves, so [the runtime's thread limit applies](../src/blood/README.md#how-many-workers-can-i-ask-for): 190 on four CPUs, and never more than 1,024. [shutdown.blood](../src/blood/shutdown.blood)
+- **Threads.** `workers` scoped tasks, 8 by default. Each holds a thread while it serves, so [the runtime's thread limit applies](../src/blood/README.md#how-many-workers-can-i-ask-for) to requests served at once: 189 on four CPUs, and never more than 1,024. A connection between requests [needs none](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), so 512 can stay open by default and up to 16,384. A slow request still holds a worker. [room.blood](../src/blood/room.blood)
 - **Parsing.** The compiler tracks which functions may touch the network or the clock. Tests replace the network with a scripted one, so parser tests need no socket. [head.blood](../src/blood/head.blood)
-- **Connection life.** Each worker waits on a poller for its own connection. When the listener is full and a client is queued, the next worker to finish a request [says so in its reply and leaves](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). An idle worker checks every 100 ms whether a client is queued, looks again 50 ms later, and [decides for its own connection](../src/blood/idle.blood). Before giving up its slot it [tries one more receive](../spec/CONNECTIONS.md#what-if-the-next-get-arrives-during-selection). This costs one syscall on that path. A successful read keeps the original deadline and may delay the waiting client. The [three-worker model](../tla/IdleSlots.tla) checks for excess retirements. A separate [one-worker model](../tests/server/admission/blood_recheck/Turns.tla) checks how the request quota limits repeated reuse.
+- **Connection life.** One worker at a time watches every connection, accepts clients and serves what it finds. When its handler blocks, a watchdog passes the watch on. When the listener is full and a client is queued, the next worker to finish a request [says so in its reply and leaves](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first). Otherwise the watch closes the connections that have waited longest, after a last look for unread bytes. A [model](../tla/Watch.tla) checks that no request is forgotten between two workers and that a stop is noticed while every handler blocks.
 - **Handlers** run on the worker. Streaming responses use callbacks.
 
 ## Native Rattle
@@ -220,8 +220,8 @@ The [live workload](../bench/live) checks the terminal chunk independently of th
 
 | | Production servers | Ours | Verdict |
 |---|---|---|---|
-| Threads | nginx runs an event loop per worker process. Kestrel is asynchronous. Go starts [a goroutine per connection](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3803). | C# is asynchronous. Rattle uses a thread per request in progress. Blood uses a thread per connection. | C#: same idea, far less tested. Rattle: **behind**. Quiet connections and slow requests are cheap, but slow readers and handlers that read an upload themselves each hold one of its threads. Blood: **further behind**, with at most [190 connections on four CPUs](../src/blood/README.md#how-many-workers-can-i-ask-for). |
-| Connections at once | [nginx and Apache have admission limits. Kestrel, Go and Node need deployment choices.](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default) | C# defaults to 128 slots and Blood to eight. Rattle defaults to 512 connections with eight requests at a time. | These are configuration limits. Sustained capacity needs a workload and a measured latency budget. |
+| Threads | nginx runs an event loop per worker process. Kestrel is asynchronous. Go starts [a goroutine per connection](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3803). | C# is asynchronous. Blood and Rattle use a thread per request in progress. | C#: same idea, far less tested. Rattle: **behind**. Quiet connections and slow requests are cheap, but slow readers and handlers that read an upload themselves each hold one of its threads. Blood: **further behind**, because a slow request holds a thread too ([#291](https://github.com/davidfowl/wirelab/issues/291)). |
+| Connections at once | [nginx and Apache have admission limits. Kestrel, Go and Node need deployment choices.](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default) | C# defaults to 128 slots. Blood and Rattle default to 512 connections with eight requests at a time. | These are configuration limits. Sustained capacity needs a workload and a measured latency budget. |
 | Head limits | Kestrel: [8 KiB line, 32 KiB head, 100 fields](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L23-L33). nginx: [four 8 KiB buffers](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3630-L3634). Go: [1 MiB](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1022). | 8 KiB line, 64 KiB head, 100 fields. | Different byte and field budgets. |
 | Line endings and ambiguous framing | Each has accepted a bare LF or a conflicting length at some point, and several CVEs came from that. | Rejected in all three, from one proved table. | **Stricter.** The cost is that a sloppy but harmless client is refused. |
 | Empty labels in a host name | nginx refuses [two dots in a row](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L2386-L2391) and a host that is only a dot, and accepts a leading dot. Go checks only the characters. | A leading dot or two dots in a row get 400, in `Host` and in an absolute-form target. One trailing dot is kept. | **Stricter than nginx by the leading dot, stricter than Go.** The nginx test inputs get nginx's answer from all three. |
@@ -276,9 +276,9 @@ What we can say about speed:
   - C# is **ahead of** Kestrel and **behind** Go, at about twice Go's CPU. It took about as much memory as Kestrel. Most of that CPU is [.NET handing work between threads](../bench/csharp/threadpool). A process whose handlers never block can turn on inline completions, which brought C# to 30 µs and about 54,500 requests per second in a separate run. Kestrel was not measured that way.
   - The clients ran on the same four CPUs, so they limit the fastest servers. CPU per request says more than requests per second. nginx answers from a configured `return`, and the others run a handler.
 - [Large replies and many connections](../bench/scale), measured on the same kind of machine:
-  - **64 KiB and 1 MiB replies:** Rattle and Blood are **the same as or slightly ahead of** nginx with four workers on throughput. Blood ties with Go at 1 MiB and is well **ahead** at 64 KiB, and so is Rattle.
-  - **1,000 open connections:** Rattle is **ahead of** nginx on throughput, CPU and memory, with 1.6 MB where four nginx workers need 9.5. That holds for clients that rest between whole requests. Clients that read slowly hold a worker, and there Rattle is **behind** ([#291](https://github.com/davidfowl/wirelab/issues/291)). C# is **behind** nginx and uses less memory than Kestrel. Blood is **behind** and cannot hold more than 190 on four CPUs.
-- In both of those comparisons Kestrel used .NET's server GC and our C# server used workstation GC. Ours now [uses server GC too](../bench/csharp/collector). That takes 12% to 17% less memory with four connections and about 13% more with 1,000 open, with no clear change in CPU. The tables above are from before the change.
+  - **64 KiB and 1 MiB replies:** Rattle is **ahead of** nginx with four workers on throughput. Blood is about 12% **behind** it at 64 KiB and ties at 1 MiB. Both are well **ahead of** Go at 64 KiB. At 1 MiB Go is slightly **ahead of** Rattle and 14% **ahead of** Blood.
+  - **1,000 open connections:** Rattle and Blood are **the same as** one nginx process on throughput and CPU, and **ahead of** nginx with four workers. They hold 2 MB, where nginx needs 4 and 9. That holds for clients that rest between whole requests. Clients that read slowly hold a worker, and there both are **behind** ([#291](https://github.com/davidfowl/wirelab/issues/291)). C# is **behind** nginx and uses less memory than Kestrel.
+- In both of those comparisons Kestrel used .NET's server GC and our C# server used workstation GC. Ours now [uses server GC too](../bench/csharp/collector). That takes 12% to 17% less memory with four connections and about 13% more with 1,000 open, with no clear change in CPU. The comparison of small GETs above is from before the change.
 - Each of those runs lasted seconds, on loopback. Sustained load beside nginx and Kestrel is not measured. [#9](https://github.com/davidfowl/wirelab/issues/9) has the rest.
 - [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: hyper 31, Rattle 31, Blood 34, C# 103, `HttpClient` 112, Go 113. The two .NET clients overlap.
   - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies Rattle is **behind** hyper.

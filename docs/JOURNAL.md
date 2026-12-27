@@ -2380,7 +2380,7 @@ First we built the server as it was and ran its checks. Then we [removed the lim
 
 ## 212 · Could we have found the double close without a busy machine?
 
-The Blood double close showed up in 7 of 968 trials, and only under load. We wrote the [rule as a model](../tla/IdleSlots.tla) afterwards. With the closing mark left out, TLC found two closes for one client in seconds. It found the same when the slot is freed after the count, an order we had not tried in code. The fixed rule passed all 44,349 states.
+The Blood double close showed up in 7 of 968 trials, and only under load. We wrote the [rule as a model](https://github.com/davidfowl/wirelab/blob/fc62fa15/tla/IdleSlots.tla) afterwards. With the closing mark left out, TLC found two closes for one client in seconds. It found the same when the slot is freed after the count, an order we had not tried in code. The fixed rule passed all 44,349 states.
 
 We now model a rule like this before running it under load. A rule that several workers apply separately gets a model with its altered versions. The model doesn't replace the socket test, since it has no clock and trusts that the code follows its steps.
 
@@ -2914,7 +2914,7 @@ Two different mistakes slipped past our first checks. [Lean](../lean/IdleSweep.l
 
 The [bound](../spec/CONNECTIONS.md) assumes stable candidates and scheduled polls. In a separate public listener run all 128 queued clients got replies within 107 ms. The ordinary busy-client check lost a reply twice, including a retry in isolation. The [instrumented whole-request workload](../tests/server/admission/idle_sweep/progress.json) lost two replies with just two readable peers skipped across the entire run. A full page cannot explain those misses. [#4](https://github.com/davidfowl/wirelab/issues/4) stays open.
 
-We reran TLC on [IdleBatch](../tla/IdleBatch.tla) and [IdleSlots](../tla/IdleSlots.tla). Both passed at the existing bounds, with 22,840 and 44,349 distinct states respectively. Neither model includes the new cursor. The coverage claim relies on the Lean result and the stated assumptions about how C# selects and probes a page.
+We reran TLC on [IdleBatch](../tla/IdleBatch.tla) and [IdleSlots](https://github.com/davidfowl/wirelab/blob/fc62fa15/tla/IdleSlots.tla). Both passed at the existing bounds, with 22,840 and 44,349 distinct states respectively. Neither model includes the new cursor. The coverage claim relies on the Lean result and the stated assumptions about how C# selects and probes a page.
 
 ## 283 · Was EOF visible before the send?
 
@@ -5762,3 +5762,25 @@ by itself. Keep the planned deadline in the replay.
 Both modes kept all 32 workers after the first burst. Memory rose in
 all four runs. The next question is where it levels off under repeated
 load and how much remains after the connections close.
+
+## 497 · A quiet connection needs no thread in Blood
+
+Eight silent clients filled a default Blood listener, and four CPUs
+could never hold more than 190 connections. Now 512 can stay open on 8
+workers ([#270](https://github.com/davidfowl/wirelab/issues/270)).
+Rattle's design does not carry over, because a Blood poll set has one
+owner. [The workers take turns at watching](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection).
+
+The first two versions had a thread that only watched. They were slower
+than a thread per connection, because each request crossed between
+threads twice. Counting futex calls showed why: 5.9 for each request. A
+worker that serves what it finds avoids most of that.
+
+The [model](../tla/Watch.tla) found a bug that every test had missed. If
+all other workers were blocked, the one that watched could leave a
+request in the queue until some client happened to send. A socket test
+then showed the same on the real server: 16 requests at once with one
+free worker timed out. Now a worker empties the queue before it watches.
+
+Large replies became slower, and a slow request still holds a worker.
+[The numbers](../bench/scale/README.md).
