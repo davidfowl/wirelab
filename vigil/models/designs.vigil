@@ -1,0 +1,182 @@
+-- Two world views of a server, as facts.
+--
+-- Thread per connection: a connection owns a thread from accept to close,
+-- whether or not it has anything to do.
+--
+-- Event loop: nobody owns a thread. Something watches every connection and
+-- queues an event when one has a request; a few loop threads take events
+-- from that queue one at a time. This is what epoll, kqueue and completion
+-- ports are for, and nothing below mentions any of them or a socket. The
+-- facts are only these: who holds a thread, when, and what one event costs.
+--
+-- The same clients run against both. Each design has a scenario it handles
+-- and one that breaks it.
+
+tick 1ms
+
+policy design  = 1               -- 1 thread per connection, 2 event loop
+policy threads = 3
+policy cores   = 4
+policy cpu     = 2ms             -- processor time for an ordinary request
+policy heavy   = 40ms            -- and for a heavy one
+
+pool thread = threads fifo
+pool core   = cores
+chan up[]                        -- client → server: "GET", "HEAVY", "eof"
+chan down[]                      -- server → client
+chan ready                       -- event loop: connections with a request, in order
+
+-- ── world view 1: a thread per connection ──
+
+proc Owned(id) daemon
+  wait a_thread
+    owner listener
+    holds nothing
+    on take thread
+    forever "a connection is not served until a thread is free for it"
+  mark accepted(id)
+  loop
+    wait request
+      owner thread
+      holds thread
+      on recv up[id] as what
+      forever "the thread stays with its connection while the client thinks"
+    if what == "eof"
+      break
+    if what == "HEAVY"
+      work heavy
+    else
+      work cpu
+    send down[id] <- what
+  give thread
+
+-- ── world view 2: an event loop ──
+
+-- Readiness: when a connection has a request, say so. Holds no thread.
+proc Watched(id) daemon
+  mark accepted(id)
+  loop
+    wait request
+      owner kernel
+      holds nothing
+      on recv up[id] as what
+      forever "an idle connection costs an entry in a table, not a thread"
+    if what == "eof"
+      break
+    send ready <- (id, what)
+
+proc Loop(n) daemon
+  wait start
+    owner loop
+    holds nothing
+    on take thread
+    forever "a loop thread exists for the life of the server"
+  loop
+    wait event
+      owner loop
+      holds thread
+      on recv ready as (id, what)
+      forever "a loop with no events sleeps"
+    if what == "HEAVY"
+      work heavy                 -- on the loop thread: everything behind it waits
+    else
+      work cpu
+    send down[id] <- what
+
+-- ── the same clients for both ──
+
+proc Client(id, start, requests, think, what)
+  sleep start
+  mark connect(id)
+  if design == 1
+    spawn Owned(id)
+  else
+    spawn Watched(id)
+  for seq in 1..requests
+    sleep think
+    mark sent(id, seq)
+    if what == "GET"
+      mark light_sent(id, seq)
+    send up[id] <- what
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as got
+        assert got == what "the reply is for this client's request"
+        mark answered(id, seq)
+        if what == "GET"
+          mark light_answered(id, seq)
+      within 2s
+        mark gave_up(id, seq)
+  send up[id] <- "eof"
+
+deadline admitted: from connect to accepted within 5ms
+deadline answered: from sent to answered within 10ms
+deadline light:    from light_sent to light_answered within 10ms   -- ordinary requests only
+finally cores_return: free(core) == cap(core)
+
+scenario "threads: three connections, three threads"
+  for i in 1..3
+    spawn Client(i, i * 1ms, 2, 20ms, "GET")
+  expect holds
+
+scenario "threads: a fourth connection waits for one that is only thinking"
+  for i in 1..4
+    spawn Client(i, i * 1ms, 2, 20ms, "GET")
+  expect violates admitted, answered, light
+
+scenario "loop: four thinking connections and one thread"
+  let design = 2
+  let threads = 1
+  spawn Loop(1)
+  for i in 1..4
+    spawn Client(i, i * 1ms, 2, 20ms, "GET")
+  expect holds
+
+scenario "loop: one heavy request holds up everyone behind it"
+  let design = 2
+  let threads = 1
+  spawn Loop(1)
+  spawn Client(1, 1ms, 1, 0ms, "HEAVY")
+  spawn Client(2, 2ms, 1, 0ms, "GET")
+  spawn Client(3, 3ms, 1, 0ms, "GET")
+  expect violates answered, light
+
+scenario "threads: the same heavy request delays nobody else"
+  spawn Client(1, 1ms, 1, 0ms, "HEAVY")
+  spawn Client(2, 2ms, 1, 0ms, "GET")
+  spawn Client(3, 3ms, 1, 0ms, "GET")
+  expect violates answered
+
+scenario "threads: 300 connections that mostly think, on 32 threads"
+  sample 5
+  let threads = 32
+  let cores = 8
+  for i in 1..300
+    spawn Client(i, i * 1ms, 3, 100ms, "GET")
+  expect violates admitted, answered, light
+
+scenario "loop: the same 300 connections on 8 threads"
+  sample 5
+  let design = 2
+  let threads = 8
+  let cores = 8
+  for n in 1..8
+    spawn Loop(n)
+  for i in 1..300
+    spawn Client(i, i * 1ms, 3, 100ms, "GET")
+  expect holds
+
+-- Three requests arrive each millisecond and each needs 2 ms of processor:
+-- six threads' worth. Two loop threads fall behind, and no table of idle
+-- connections helps with that.
+scenario "loop: 2 threads cannot supply the processor time"
+  sample 5
+  let design = 2
+  let threads = 2
+  let cores = 8
+  for n in 1..2
+    spawn Loop(n)
+  for i in 1..300
+    spawn Client(i, i * 1ms, 3, 100ms, "GET")
+  expect violates answered, light

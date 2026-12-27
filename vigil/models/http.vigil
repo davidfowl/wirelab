@@ -1,4 +1,4 @@
--- HTTP/1.1 as a Vigil module: one listener, its connections, and the wire.
+-- HTTP/1.1 as a Vigil module: one listener and its connections.
 --
 --   use "http.vigil"
 --
@@ -6,8 +6,9 @@
 -- which are this module's own checks. A file that uses it may restate any policy or chan to change
 -- the default, writes its own clients, and adds its own properties.
 --
--- Nothing in the Vigil tool knows HTTP. What a request looks like on the
--- wire and where a reply ends are stated here, in the `wire` block.
+-- This models events and the flow of requests and replies. It says nothing
+-- about bytes or sockets: a request is a message, and a connection is a pair
+-- of queues.
 
 tick 1ms
 
@@ -75,15 +76,6 @@ proc Conn(id) daemon
     if not (broken keep_worker and work == service_max)
       give worker
   give place
-
--- The same exchange on a real connection, for `vigil drive`. The marks are
--- the ones a client records; the bytes are HTTP's.
-wire
-  open    connect -> accepted
-  request sent -> answered
-  write   "GET / HTTP/1.1\r\nHost: vigil\r\n\r\n"
-  reply   head "\r\n\r\n" length "content-length:"
-  tally   9 3                    -- group replies by their status code
 
 always  workers_bounded: held(worker) <= cap(worker)
 deadline dispatched:     from ready to served within 1ms

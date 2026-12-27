@@ -328,7 +328,7 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
     let policy_from: Vec<str> = []
     let chan_from: Vec<str> = []
     let prop_names: Vec<str> = []
-    let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], wire: .None, procs: [], props: [], scenarios: [] }
+    let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], procs: [], props: [], scenarios: [] }
     let names = Names { globals: [], maps: [], pools: [], chans: [], procs: [], fixed: [] }
     // Declarations first, so a proc may come before the things it uses.
     for n in tree.top {
@@ -403,41 +403,6 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
             let name = p.ident()?
             prog.mutants.push(Mutant { name, about: p.string()? })
             p.end()?
-        } else if head == "wire" {
-            p.end()?
-            if prog.wire is .Some(_) { fail p.bad("wire is already declared") }
-            let w = Wire { open: "", opened: "", request: "", reply: "", write: "", ends: "", head: "", length: "", tally_at: 0, tally_len: 0 }
-            for c in n.kids {
-                let q = P.of(c)
-                let what = q.ident()?
-                if what == "open" {
-                    w.open = q.ident()?
-                    q.need("->")?
-                    w.opened = q.ident()?
-                } else if what == "request" {
-                    w.request = q.ident()?
-                    q.need("->")?
-                    w.reply = q.ident()?
-                } else if what == "write" {
-                    w.write = q.string()?
-                } else if what == "reply" {
-                    if q.eat("ends") {
-                        w.ends = q.string()?
-                    } else {
-                        q.need("head")?
-                        w.head = q.string()?
-                        if q.eat("length") { w.length = q.string()? }
-                    }
-                } else if what == "tally" {
-                    w.tally_at = int(cv_lit(q.expr()?)?)?.to_u64()
-                    w.tally_len = int(cv_lit(q.expr()?)?)?.to_u64()
-                } else {
-                    fail q.bad("a wire has open, request, write, reply and tally; found '$what'")
-                }
-                q.end()?
-            }
-            if w.open == "" || w.request == "" { fail p.bad("a wire needs `open A -> B` and `request C -> D`") }
-            prog.wire = .Some(w)
         } else if head == "proc" {
             let h = proc_head(n)?
             fresh(names.procs, h.name, "proc", p)?
@@ -491,13 +456,6 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
     }
     lint(prog)?
     prog
-}
-
-fn cv_lit(e: Expr) -> Val fails { Bad } {
-    match e {
-        .Lit(v) => v.clone(),
-        _ => fail Bad { msg: "a tally takes two numbers" },
-    }
 }
 
 // The static half of the five questions.

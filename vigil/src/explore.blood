@@ -479,3 +479,11 @@ priv fn sampled(m: Model, seed: u64, keep_events: bool, early: bool) -> Sampled 
     r.w = move w
     r
 }
+
+fn spread(m: Model, waits: Vec<i64>) -> str {
+    if waits.len() == 0 { return "none completed" }
+    let sorted = waits.clone()
+    sorted.sort()
+    "${sorted.len()} waits; median ${fmt(m, percentile(sorted, 50))}, p90 ${fmt(m, percentile(sorted, 90))}, p99 ${fmt(m, percentile(sorted, 99))}, longest ${fmt(m, percentile(sorted, 100))}"
+}
+

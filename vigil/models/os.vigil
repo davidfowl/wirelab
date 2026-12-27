@@ -1,17 +1,18 @@
--- Threads, cores and socket buffers.
+-- Threads, cores and backpressure.
 --
--- Two things an operating system decides for a server. There are fewer cores
--- than threads, so a thread with work to do waits in a run queue: `work D`
--- takes a core for D and gives it back. And a socket holds only so much, so
--- a writer whose peer has stopped reading blocks: a chan with a `cap` makes
--- `on send` wait for room.
+-- Two things a server does not decide for itself. There are fewer cores than
+-- threads, so a thread with work to do waits in a run queue: `work D` takes a
+-- core for D and gives it back. And a queue between a producer and a slower
+-- consumer fills up: a chan with a `cap` makes `on send` wait for room. That
+-- is all a full buffer means here; how any transport implements it is not
+-- modelled.
 
 tick 1ms
 
 policy cores   = 2
 policy threads = 5               -- worker threads
 policy cpu     = 4ms             -- processor time one request needs
-policy buffer  = 2               -- parts a socket holds before its writer blocks
+policy buffer  = 2               -- parts in flight to a client before the writer waits
 policy send_budget = 200ms       -- how long a thread waits for room
 
 pool core   = cores
@@ -81,7 +82,7 @@ scenario "one thread, and a reader that takes 30 ms a part"
   spawn Client(9, 1ms, 1, 0ms)
   expect violates started_soon, received_soon
 
-scenario "a socket buffer that holds the whole reply frees the thread"
+scenario "room for the whole reply frees the thread"
   let threads = 1
   let buffer = 6
   spawn Client(1, 0ms, 6, 30ms)

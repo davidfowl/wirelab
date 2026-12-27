@@ -1,6 +1,6 @@
 -- A workload: hundreds of keep-alive clients against one listener.
 --
--- The listener, its connections and the wire come from http.vigil. This file
+-- The listener and its connections come from http.vigil. This file
 -- adds the clients, what they are owed, and the scenarios.
 --
 -- Too large to explore exhaustively, so each scenario says `sample 20`:
@@ -10,7 +10,6 @@
 --
 --   bin/vigil simulate models/workload.vigil --seeds 200
 --   bin/vigil run      models/workload.vigil --scenario 3 --seed 7
---   bin/vigil drive    models/workload.vigil --seed 0 --port 8080
 
 tick 1ms
 

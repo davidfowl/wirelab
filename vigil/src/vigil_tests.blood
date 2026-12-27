@@ -2,7 +2,7 @@
 namespace vigil
 
 fn opts(command: str, files: Vec<str>) -> Options {
-    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, port: 0, save: "", max_states: 400000, unit: "ns" }
+    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, seeds: 100, max_states: 400000, unit: "ns" }
 }
 
 fn names_of(src: str, broken: Vec<str>) -> Vec<str> fails { Bad } {
@@ -30,8 +30,8 @@ chan c[]
 test "every scenario of every model meets its expectation" {
     provide { std.sys.Host } {
         let files: Vec<str> = [
-            "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/http.vigil", "models/ninth.vigil", "models/os.vigil",
-            "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil", "models/workload.vigil",
+            "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/http.vigil",
+            "models/ninth.vigil", "models/os.vigil", "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
             "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/diehard.vigil",
             "models/classics/fischer.vigil", "models/classics/peterson.vigil", "models/classics/queue.vigil",
         ]
@@ -40,8 +40,24 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 51
+        assert text.split("\nok  ").len() == 48
     }
+}
+
+fn all_ok(path: str, scenarios: u64) -> bool needs { std.sys.Fs } fails { Bad } {
+    let out = std.bytes.Bytes.new()
+    let ok = cmd_check(opts("check", [path.clone()]), mut out)?
+    let text = out.to_str() ?? ""
+    ok && !text.contains("UNEXPECTED") && text.split("\nok  ").len() == scenarios + 1
+}
+
+// The sampled models are large, so each has a test of its own.
+test "the workload model meets its expectations" {
+    provide { std.sys.Host } { assert all_ok("models/workload.vigil", 3)? }
+}
+
+test "the two-designs model meets its expectations" {
+    provide { std.sys.Host } { assert all_ok("models/designs.vigil", 8)? }
 }
 
 test "a wrong expectation fails the check" {
@@ -342,44 +358,9 @@ test "simulate repeats exactly and prints a replayable seed" {
     }
 }
 
-// ── plans for a driver ──
+// ── traces ──
 
-test "the plan is the client side of the simulated run" {
-    provide { std.sys.Host } {
-        let prog = load("models/workload.vigil")?
-        let m = Model.new(prog, 0, [], [])?
-        let sim = sampled(m, 0, false, false)?
-        let .Some(d) = prog.wire else { assert false; return }
-        let plans = plan(m, d, sim.w.marks)
-        assert plans.len() == 200
-        let asks: u64 = 0
-        for p in plans {
-            assert p.asks.len() >= 1 && p.asks.len() <= 5
-            for a in p.asks {
-                assert a.gap >= 0 && a.gap <= 40
-                asks = asks + 1
-            }
-        }
-        assert asks == 586
-        let sent: u64 = 0
-        for mk in sim.w.marks { if mk.name == "sent" { sent = sent + 1 } }
-        assert asks == sent
-    }
-}
-
-test "a plan is plain lines and names no protocol" {
-    provide { std.sys.Host } {
-        let out = std.bytes.Bytes.new()
-        assert cmd_plan(opts("plan", ["models/workload.vigil"]), mut out)?
-        let text = out.to_str()?
-        assert text.starts_with("vigil-plan 1\nmodel models/workload.vigil\nscenario 1 seed 0 tick_ns 1000000\nmarks connect accepted sent answered\nopen ")
-        assert !text.contains("Host")
-        assert text.split("\nopen ").len() == 201
-        assert text.split("\nask ").len() == 587
-    }
-}
-
-test "a trace from a plan is judged with its own scenario and compared with the model" {
+test "a trace that names its scenario is judged with that scenario and compared with the model" {
     provide { std.sys.Host } {
         let m = Model.new(load("models/workload.vigil")?, 0, [], [])?
         m.unit_ns = 1
@@ -407,7 +388,6 @@ test "a file that uses a module gets its declarations and not its scenarios" {
         let conn = false
         for p in user.procs { if p.name == "Conn" { conn = true } }
         assert conn
-        assert user.wire is .Some(_)
         // The user restated the chans with a delay; the module's own have none.
         let um = Model.new(user, 0, [], [])?
         let mm = Model.new(module, 0, [], [])?
@@ -424,39 +404,7 @@ test "a name can be declared once, except a module's policy restated by its user
     assert refusal("use \"x.vigil\"\n").contains("resolved when a file is loaded")
 }
 
-// ── the wire ──
-
-fn bytes_of(text: str) -> std.bytes.Bytes {
-    let b = std.bytes.Bytes.new()
-    b.push_str(text)
-    b
-}
-
-test "a reply framed by a head and a length is complete only when all of it has arrived" {
-    provide { std.sys.Host } {
-        let .Some(w) = load("models/http.vigil")?.wire else { assert false; return }
-        assert w.write == "GET / HTTP/1.1\r\nHost: vigil\r\n\r\n"
-        let head = "HTTP/1.1 200 OK\r\ncontent-LENGTH: 12\r\nX: y\r\n\r\n"
-        assert reply_end(bytes_of("HTTP/1.1 200 OK\r\nContent-Le"), w) == 0
-        assert reply_end(bytes_of("${head}Hello"), w) == 0
-        assert reply_end(bytes_of("${head}Hello World!"), w) == (head.len() + 12).to_i64()
-        assert reply_end(bytes_of("${head}Hello World!HTTP/1.1 200"), w) == (head.len() + 12).to_i64()
-        assert reply_end(bytes_of("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"), w) == 46
-        assert reply_end(bytes_of("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"), w) == -1
-        assert reply_end(bytes_of("HTTP/1.1 200 OK\r\nX-Content-Length: 5\r\n\r\n"), w) == -1
-        assert tally_of(bytes_of("HTTP/1.1 404 Not Found\r\n"), w) == "404"
-    }
-}
-
-test "a reply can instead end at a delimiter, for a protocol of lines" {
-    let prog = parse("test", "chan c[]\nproc A\n  mark a\n  mark b\n  mark c\n  mark d\nwire\n  open a -> b\n  request c -> d\n  write \"PING\\n\"\n  reply ends \"\\n\"\n")?
-    let .Some(w) = prog.wire else { assert false; return }
-    assert w.write == "PING\n"
-    assert reply_end(bytes_of("PON"), w) == 0
-    assert reply_end(bytes_of("PONG\nPONG\n"), w) == 5
-}
-
-// ── operating system concepts ──
+// ── threads and backpressure ──
 
 test "a writer blocks when a bounded chan is full and resumes when the reader makes room" {
     let src = "chan c[] cap 2\nproc Writer\n  for n in 1..4\n    wait room\n      owner me\n      holds nothing\n      on send c[1] <- n\n      within 1s\n        mark gave_up\n  mark wrote_all\nproc Reader\n  for n in 1..4\n    sleep 10ms\n    wait part\n      owner me\n      holds nothing\n      on recv c[1] as got\n        assert got == n \"in order\"\n      within 1s\n  mark read_all\ndeadline writer: from wrote_all to read_all within 20ms\nalways bounded: pending(c[1]) <= 2\nfinally done: count(wrote_all) == 1 and count(read_all) == 1 and count(gave_up) == 0\nscenario \"s\"\n  spawn Writer\n  spawn Reader\n"
@@ -477,4 +425,23 @@ test "work takes a core for its duration, so threads queue when cores are fewer"
     assert one.worst[0] == 12
     assert three.worst[0] == 4
     assert refusal("proc A\n  work 1ms\n").contains("`work` needs `pool core = N`")
+}
+
+// ── world views ──
+
+test "each design handles what breaks the other" {
+    provide { std.sys.Host } {
+        let prog = load("models/designs.vigil")?
+        let light = prop_at(prog, "light")
+        // One heavy request: behind it on a loop thread, beside it with a thread each.
+        let on_loop = explore(Model.new(prog, 3, [], [])?, 400000)?
+        let on_threads = explore(Model.new(prog, 4, [], [])?, 400000)?
+        assert on_loop.worst[light] > 10
+        assert on_threads.worst[light] == 2
+        // Idle connections: free on a loop, a thread each otherwise.
+        let fourth = explore(Model.new(prog, 1, [], [])?, 400000)?
+        let idle_loop = explore(Model.new(prog, 2, [], [])?, 400000)?
+        assert fourth.worst[prop_at(prog, "admitted")] == 41
+        assert idle_loop.worst[prop_at(prog, "admitted")] == 0
+    }
 }

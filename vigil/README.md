@@ -22,16 +22,15 @@ The same program runs three ways.
 | --- | --- | --- |
 | `check` | Every schedule of a small scenario | Finding the one order of events that breaks a rule |
 | `simulate` | Many seeded schedules of a large one | A workload: hundreds of clients, distributions of waits |
-| `drive` | The model's clients against a real server | Asking the same question of WireLab, Go, nginx or Kestrel |
+| `judge` | Marks recorded from a real run | Holding a real server to the same properties |
 
-Vigil is one program, about 3,300 lines of [Blood](src) plus tests, with no packages beyond Blood's standard library. It knows no protocol. HTTP is [a module written in Vigil](models/http.vigil) that other files `use`. Nothing in this folder reads a file outside it.
+Vigil is one program, about 3,000 lines of [Blood](src) plus tests, with no packages beyond Blood's standard library. It opens no sockets and knows no protocol. A model states facts: who holds what, which event wakes whom, what a step costs. HTTP is [a module written in Vigil](models/http.vigil) that other files `use`. Nothing in this folder reads a file outside it.
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood   # 37 tests
+blood test src/vigil_tests.blood   # 36 tests
 blood build -o bin/vigil
-bin/vigil check models/*.vigil models/classics/*.vigil    # 17 models, 50 scenarios, about 6 s
-./check-servers.sh                 # real servers; needs Go
+bin/vigil check models/*.vigil models/classics/*.vigil    # 18 models, 58 scenarios, about 9 s
 ```
 
 ## What does a whole program look like?
@@ -151,17 +150,73 @@ Two things came out of the tool that we did not put in. The first draft of the `
 - **`check` is exhaustive within the scenario.** It explores breadth first, so a counterexample is a shortest one. `run --seed N` follows one sampled schedule instead. A scenario that says `sample N` is too large to explore, and `check` runs `N` seeds of it.
 - **Exhaustive search does not scale with symmetric clients.** A hundred processes that can all run at the same instant have too many orders. `simulate` handles 400 processes; `check` is for a handful.
 
-## What does the runtime simulate of the operating system?
+## How do I test a design without building it?
 
-| Concept | In Vigil | What it stands for |
+Write down the facts of the design and run clients against them. [designs.vigil](models/designs.vigil) states two world views of a server.
+
+**A thread per connection.** A connection owns a thread from accept to close, whether or not it has anything to do.
+
+```
+proc Owned(id) daemon
+  wait a_thread
+    owner listener
+    holds nothing
+    on take thread
+    forever "a connection is not served until a thread is free for it"
+  loop
+    wait request
+      owner thread
+      holds thread                       -- the fact that matters
+      on recv up[id] as what
+      forever "the thread stays with its connection while the client thinks"
+    ...
+```
+
+**An event loop.** Nobody owns a thread. Something watches every connection and queues an event when one has a request. A few loop threads take events from that queue one at a time.
+
+```
+proc Watched(id) daemon                  -- readiness; holds no thread
+  loop
+    wait request
+      owner kernel
+      holds nothing
+      on recv up[id] as what
+      forever "an idle connection costs an entry in a table, not a thread"
+    send ready <- (id, what)
+
+proc Loop(n) daemon
+  ...
+    wait event
+      owner loop
+      holds thread
+      on recv ready as (id, what)
+      forever "a loop with no events sleeps"
+    work cpu                             -- on the loop thread: everything behind it waits
+    send down[id] <- what
+```
+
+This is what epoll, kqueue and completion ports are for. The model mentions none of them and no socket. The same clients run against both.
+
+| Scenario | A thread per connection | Event loop |
+| --- | --- | --- |
+| Four connections that mostly think, three threads against one | The fourth waits 41 ms for a thread nobody is using | Nobody waits |
+| One request that needs 40 ms of processor, then two ordinary ones | The ordinary ones take 2 ms | They take 42 ms, behind it on the loop thread |
+| 300 connections thinking 100 ms between requests | On 32 threads: median 796 ms to be accepted | On 8 threads: 2 ms a request |
+| The same, with too few threads for the processor time needed | | On 2 threads: 118 ms median. An idle connection is free; processor time is not. |
+
+Each design has a scenario it handles and one that breaks it, and each of those is an `expect` in the file.
+
+## What can a model state about the machine?
+
+| Fact | In Vigil | What it stands for |
 | --- | --- | --- |
 | Time | A virtual clock in ticks; `sleep`, `within`, `now` | Elapsed time, timers, deadlines |
 | Scheduling | Every order of processes that can run at one instant; `lag PROC ...` | A thread that is ready and has not been run yet |
 | Threads and cores | `pool core = N` and `work D` | A thread needs a processor for `D`. With fewer cores than threads it waits in a run queue. |
-| Socket buffers | `chan NAME[] cap N` and `on send` | A writer blocks when its peer has stopped reading |
-| The network | `chan ... delay LO..HI` | Delivery takes time, and order on one connection is kept |
-| Counted resources | `pool`, `take`, `give`, `fifo` | Connection slots, worker threads, descriptors, memory credit |
-| Queues with no deadline | a `wait ... forever` on a pool | The accept backlog |
+| Events | `chan`, `on recv`, `on when` | Something happened, and whoever waits for it may go on |
+| Backpressure | `chan NAME[] cap N` and `on send` | A producer waits when a consumer has fallen behind |
+| Delay | `chan ... delay LO..HI` | Delivery takes time, and order on one queue is kept |
+| Counted resources | `pool`, `take`, `give`, `fifo` | Connection slots, threads, descriptors, memory credit |
 | Reclaimed memory | a process that returns units after a delay | Pages freed by the program and still resident |
 
 [os.vigil](models/os.vigil) has five threads and a 4 ms request.
@@ -171,19 +226,15 @@ ok   five requests a millisecond apart, five threads, five cores
      received_soon: worst case 4ms of 7ms allowed
 ok   the same on two cores: threads queue for a processor
      received_soon: worst case 8ms of 7ms allowed
-   ✗ received_soon: sent(9) at 4ms → received(9) must take at most 7ms; it had not happened 8ms later
-    where the time went:
-           3ms  Conn(7, 1) was computing on a core
-           3ms  Conn(9, 1) was computing on a core
 ok   one thread, and a reader that takes 30 ms a part
      started_soon: worst case 119ms of 5ms allowed
-ok   a socket buffer that holds the whole reply frees the thread
+ok   room for the whole reply frees the thread
      started_soon: worst case 3ms of 5ms allowed
 ```
 
-In the third scenario a client reads one part every 30 ms from a socket that holds two. The thread writing to it blocks, and a second client waits 119 ms for that thread. With a buffer that holds all six parts the thread is free after 4 ms.
+In the third scenario a client takes one part every 30 ms from a queue that holds two. The thread producing them waits for room, and a second client waits 119 ms for that thread. With room for all six parts the thread is free after 4 ms.
 
-Not simulated: preemption and time slices (`work` runs to completion on its core), priorities, a crash or restart of a process, lost or reordered packets, clocks that disagree with each other, file systems and page faults.
+A model states these as facts and can state others. Nothing is simulated beneath them: no preemption or time slices (`work` runs to completion on its core), no priorities, no crash or restart of a process, no lost messages, no clocks that disagree, and no particular operating system's options.
 
 ## How do I simulate a workload?
 
@@ -214,7 +265,7 @@ The third scenario lets clients think for up to 250 ms against a 200 ms idle tim
 use "http.vigil"
 ```
 
-brings in everything that file declares: policies, pools, chans, procs, properties, mutants and its `wire`. Two things stay behind: the module's scenarios, and anything it marks `local`. Those are the module's own checks, and they run when you `check` the module itself.
+brings in everything that file declares: policies, pools, chans, procs, properties and mutants. Two things stay behind: the module's scenarios, and anything it marks `local`. Those are the module's own checks, and they run when you `check` the module itself.
 
 A file may restate a module's `policy` or `chan` to change the default. Nothing else can be declared twice.
 
@@ -237,68 +288,6 @@ proc Newcomer(id)
 
 The path is relative to the file that says `use`, and both files must count time in the same `tick`.
 
-## Can it drive a real server?
-
-Yes, for the client side, and the tool still knows no protocol. It can open a TCP connection, write bytes and read bytes. What the bytes are comes from the model. The HTTP module says:
-
-```
-wire
-  open    connect -> accepted
-  request sent -> answered
-  write   "GET / HTTP/1.1\r\nHost: vigil\r\n\r\n"
-  reply   head "\r\n\r\n" length "content-length:"
-  tally   9 3                    -- group replies by their status code
-```
-
-| Line | Meaning |
-| --- | --- |
-| `open A -> B` | A client records `A` when it opens a connection and `B` when it is open |
-| `request C -> D` | It records `C` when it asks and `D` when the whole reply has arrived |
-| `write` | The bytes of one request |
-| `reply head H length F` | A reply's head ends with `H`; the field `F` in it gives the length of what follows |
-| `reply ends D` | Or: a reply ends at the delimiter `D`, for a protocol of lines |
-| `tally AT LEN` | Count replies by the `LEN` bytes at offset `AT` |
-
-`drive` takes one seeded run of the model as the workload: which client connects when, how many requests it makes and how long it pauses before each. It does exactly that on real sockets against `127.0.0.1`, records the same marks with real timestamps, and checks them with the model's `deadline`, `fair` and `leads` properties.
-
-```
-$ bin/vigil drive models/workload.vigil --seed 0 --port 18181 --out go.trace
-200 clients, 32 places, 8 workers · seed 0 · against 127.0.0.1:18181
-     workload from the model: 200 connections, 586 requests over 2098ms
-     replies tallied "200": 586
-ok   127.0.0.1:18181: every property holds
-     admitted, at most 50ms
-       model: 200 waits; median 0ms, p90 0ms, p99 0ms, longest 0ms
-       trace: 200 waits; median 0.0ms, p90 0.1ms, p99 0.1ms, longest 0.1ms
-     answered, at most 100ms
-       model: 586 waits; median 5ms, p90 7ms, p99 26ms, longest 27ms
-       trace: 586 waits; median 0.2ms, p90 0.3ms, p99 0.4ms, longest 0.5ms
-```
-
-[check-servers.sh](check-servers.sh) builds [a Go server](fixtures/gosrv) and checks each verdict. With `WIRELAB_C_SERVER` set it drives WireLab's C17 server too.
-
-| Server | Scenario | Verdict on the real server |
-| --- | --- | --- |
-| Go `net/http` | 200 clients, seeds 0 to 2 | Every property holds. 586 replies in seed 0, all 200. |
-| WireLab C17 `example` | the same | Every property holds. |
-| Go with a 150 ms handler | the same, seed 0 | `answered` fails 586 times. |
-| Go with a 100 ms idle timeout | clients that think up to 250 ms | Requests meet a closed connection. `every_request_answered` fails, as the model's own scenario does. |
-| Go with its default idle timeout | the same | Every property holds. |
-
-The last two rows are one workload and one server with one policy changed. This is the report's closing question in a form that runs.
-
-`--out` saves the run as a trace, and `judge` gives the same verdict on it later. `plan` prints the workload as plain lines for a driver of your own.
-
-Limits today:
-
-- `drive` plays the clients only. The server's places, workers and timeouts are whatever the real server has; the model's values for them are not imposed.
-- A wire has one request and one way to frame a reply. It cannot yet say "write half a request and pause" or "wait for an interim reply", so the ninth-client and `100 Continue` scenarios do not reach a real server. The two-write clients in the workload send one write here.
-- A reply must carry its length or end at a delimiter. A chunked reply stops the run with a message.
-- `connect -> accepted` measures the TCP handshake, which the kernel completes before the server accepts. A full listener shows up in `answered`, not `admitted`.
-- `always`, `finally` and `assert` read the model's state and are not checked against a real server.
-- The driver is one thread that polls its sockets, so its timestamps carry up to about 0.1 ms of delay.
-- These are runs on one shared machine over loopback. They show the verdicts, not how fast the servers are.
-
 ## How do we know the simulator is right?
 
 These are the outputs to look at, from strongest to weakest.
@@ -306,18 +295,17 @@ These are the outputs to look at, from strongest to weakest.
 | Evidence | What it shows | Where |
 | --- | --- | --- |
 | A queue with a known answer | One worker, arrivals every 3 ms, 5 ms of service: client `k` must wait exactly `2k` ms. Each of 100 clients asserts its own number, under every seed. | [queue.vigil](models/classics/queue.vigil) |
-| Sampling against exhaustive search | For every scenario small enough to explore (46), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
+| Sampling against exhaustive search | For every scenario small enough to explore (51), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. | `judge` |
-| Real servers | The verdicts in the table above, including two that must fail. | `check-servers.sh` |
 | Broken simulators | Five deliberate breaks of the tool, each caught by the tests: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. | by hand; not automated |
 | Broken models | Two mutants of the workload model are caught in every scenario by sampling. | `mutants` |
 | A second implementation | Byte-identical output from the Blood build and the removed Python prototype on the seven report models, before and after the property checker was rewritten for speed. | by hand |
 
 The ninth-client agreement is not a prediction. The model's 41 rounds and 30 ms pause were read from the experiment's description, so the match shows the model computes that arithmetic correctly and that nothing else contributed much.
 
-What none of this shows: that a model matches a server's code. A model is only as faithful as its author made it, and a driven run is the only check on that today.
+What none of this shows: that a model matches a server's code. A model is only as faithful as its author made it. The check on that is `judge`, on marks recorded from the real thing, and today that covers the clock model only.
 
 ## What can a property say?
 
@@ -425,7 +413,7 @@ What the contract cannot say is in [WireLab's own account of it](../evidence/NAT
 | Statement | `requires` and `ensures` over arguments and result | Five answers on every wait; properties over marks and state |
 | Inputs covered | All of them | The ones a scenario lists or a seed draws |
 | Sizes covered | All | The ones a scenario states |
-| Checked against | The source that is compiled and shipped | A model someone wrote; a real server only from outside, through `drive` |
+| Checked against | The source that is compiled and shipped | A model someone wrote; a real server only through marks it recorded |
 | Time | A number passed in | Virtual clock, deadlines, scheduler lag, delivery delay |
 | Concurrency | None | Every interleaving of a small scenario, or sampled ones of a large one |
 | Who waits for whom | Not expressible | Found without being asked |
@@ -443,9 +431,9 @@ So they do not compete. A Rattle contract is the stronger statement about a deci
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The three workload scenarios are sampled, 20 seeds each, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 37 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
-- **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, `drive` and the classics came after and have no second implementation.
-- **Connected.** The clock deadlines to the recorded .NET trials through `judge`, and the workload's client side to Go and the C17 server through `drive`. The other models are not connected to any build. They restate results measured elsewhere in this repository and do not add evidence about C#, Blood, Rattle or C17.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 36 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, `work`, bounded chans and the classics came after and have no second implementation.
+- **Connected.** Only the clock deadlines, and only to the recorded .NET trials through `judge`. The other models are not connected to any build. They restate results measured elsewhere in this repository and do not add evidence about C#, Blood, Rattle or C17. An earlier revision of this branch drove Go's `net/http` and the C17 server over real sockets with the workload model's clients; that code was removed so that the language stays free of transports.
 
 Built and run here with Blood 0.0.19 and Clang 18.1.3 on Linux x64. The repository pins Clang 19.
 
@@ -469,9 +457,6 @@ var NAME = expr                            -- shared variable
 map NAME                                   -- shared table: NAME[k] = v, del NAME[k]
 mutant NAME "what is broken"
 use "other.vigil"                          -- a module; `local` in front of a declaration keeps it home
-wire                                       -- the client's side on a real connection, for `drive`
-  open MARK -> MARK      request MARK -> MARK      write "bytes"
-  reply head ".." [length "field:"] | reply ends ".."      tally AT LEN
 
 proc NAME(params) [daemon]                 -- a daemon may still be waiting when the run ends
   x = expr            if / else            loop / while expr / for i in a..b / break
@@ -502,7 +487,7 @@ scenario "title" [with MUTANT, ...]
 
 Values are integers, booleans, strings, `none` and tuples. `now` is the current time. Functions: `free`, `held`, `cap` and `mine` for pools; `size`, `has`, `oldest` and `newest` for maps; `count(mark)`, `seen(mark, args)`, `waiting(owner)`, `pending(chan)`, `min`, `max`. Comments start with `--`. A string may escape `\r`, `\n`, `\t`, `\"` and `\\`.
 
-Commands: `check`, `run`, `simulate`, `drive`, `plan`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--port P`, `--out TRACE`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
+Commands: `check`, `run`, `simulate`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
 
 | Source | Contents |
 | --- | --- |
@@ -511,14 +496,12 @@ Commands: `check`, `run`, `simulate`, `drive`, `plan`, `explain` (the five answe
 | [compile.blood](src/compile.blood) | Procs to instructions, and the static five-question check |
 | [model.blood](src/model.blood) | State, one process step, the scheduler, the seeded sampler |
 | [explore.blood](src/explore.blood) | Properties, exhaustive search, sampled runs, the report |
-| [plan.blood](src/plan.blood) | The client side of a seeded run |
-| [drive.blood](src/drive.blood) | That plan on real TCP connections, framed as the model's `wire` says |
 | [main.blood](src/main.blood) | Commands, and loading a file with the modules it uses |
 
 ## What would make it useful beyond this experiment?
 
-1. Give the wire more verbs: a partial write and a pause, a body, a wait for an interim reply. Then the ninth-client and `100 Continue` scenarios reach real servers.
-2. Drive C#, Blood, Rattle, Kestrel and nginx as well as Go and C17.
+1. Have servers and test harnesses write marks as they run, so `judge` holds C#, Blood, Rattle, C17, Kestrel, nginx and Go to the same properties.
+2. Add the facts still missing: a process that crashes and restarts, messages that are lost, clocks that disagree, preemption.
 3. Turn an exhaustive counterexample into a schedule that [the scripted transport](../spec/SIMULATION.md#how-does-the-test-control-the-server) can replay inside a real build, where the server's side of the order matters.
 4. Write one policy block per production server from the [pinned sources](../comparison/README.md#production-server-sources), and run the same scenarios under each.
 5. Store states compactly and skip orders that cannot differ, so the eight-place listener with real client counts is routine.
