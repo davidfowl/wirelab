@@ -22,12 +22,17 @@ def refills(events, inline):
     # with a later departure. Do not infer worker order from file order.
     chain = [e for e in events if e[0] in "DRAIGKPJ"]
     samples = defaultdict(list)
+    joined = {}
+    drain_clock = None
     held = stop = skips = 0
     for i, e in enumerate(chain):
         tag = e[0]
         if tag == "J":
+            require(key(e) not in joined, "duplicate owner")
+            joined[key(e)] = e[-1]
             held, stop = e[3]+1, e[4]
         elif tag == "P":
+            require(joined[key(e)] <= e[-1], "join after pop")
             held -= 1
         elif tag in ("I", "K"):
             require(inline and all(type(n) is int for n in e[1:]), "unexpected inline event")
@@ -38,7 +43,9 @@ def refills(events, inline):
                 a = chain[i-1]
                 require(filled == 1 and a[0] == "A" and a[3] >= 8 and
                         before <= a[4] <= a[2] <= now, "inline admission")
-                require(0 < nxt <= a[2]+10000*MS, "header deadline")
+                # These 55 fills have no competing timer transition.
+                require(before == drain_clock, "different clock sample")
+                require(now < nxt == min(prior, a[2]+10000*MS), "header deadline")
                 require([x[0] for x in chain[i+1:i+4]] == ["G", "K", "P"], "dispatch sequence")
             else:
                 _, at = e
@@ -49,6 +56,7 @@ def refills(events, inline):
                         "skip without fresh grant")
                 skips += 1
         elif tag == "D":
+            drain_clock = e[4]
             after = e[-1]
             end = next((n for n in range(i+1, len(chain)) if chain[n][0] in "DR"), len(chain))
             turn = chain[i+1:end]
