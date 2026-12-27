@@ -226,7 +226,7 @@ for test in tests.server.shutdown.handover.rattle.model.check "$m.active_return.
     "$m.idle_return.model.check" "$m.room.eight.refund.parked.model.check" "$p.model"; do
     python -B -m "$test"
 done
-python -B -m unittest "$p.test_gate" "$m.worker_pages.test_pages" "$m.resident_entry.test_entry" \
+python -B -m unittest "$p.test_gate" "$p.test_replay" "$m.worker_pages.test_pages" "$m.resident_entry.test_entry" \
     "$m.active_return.test_active" "$m.process_pages.test_pages" "$m.shared_idle.test_replay"
 python -B -m "$p.replay"
 ```
