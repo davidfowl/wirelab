@@ -13,9 +13,10 @@ from ..room.replay import data
 
 HERE = Path(__file__).parent
 ARMS = ("ordinary", "fit")
+REFUND = ("fit", "refund")
 
 
-def record(folder, apps):
+def record(folder, apps, arms=ARMS):
     pins = {arm: credit.pins("Rattle", app)[0] for arm, app in apps.items()}
     require(len(set(pins.values())) == 2, "same executable")
     require(run.WORKERS == 64 and listener.SLOTS == 8 and listener.WAVES == 3, "workload")
@@ -23,7 +24,7 @@ def record(folder, apps):
     listener.payloads(1)
     folder.mkdir()
     status = 0
-    for pair, arm, reverse in pairs.plan(ARMS):
+    for pair, arm, reverse in pairs.plan(arms):
         path = folder / f"{pair}-{arm}"
         print(path.name, flush=True)
         # Neither executable includes the experimental guarded worker.
@@ -32,9 +33,9 @@ def record(folder, apps):
     return status
 
 
-def verify(folder, pins):
-    require(set(pins) == set(ARMS) and len(set(pins.values())) == 2, "distinct builds")
-    for row in pairs.verify(folder, ARMS, pins):
+def verify(folder, pins, arms=ARMS):
+    require(set(pins) == set(arms) and len(set(pins.values())) == 2, "distinct builds")
+    for row in pairs.verify(folder, arms, pins):
         arm, work = row["arm"], row["work"]
         path = folder / f"{row['pair']}-{arm}"
         attempts, samples, waves = data(path)
@@ -54,9 +55,9 @@ def verify(folder, pins):
                    helper_cpu_ns=split["helper_cpu_ns"], helper_queued_ns=split["helper_queued_ns"])
 
 
-def summary(rows):
+def summary(rows, arms=ARMS):
     for work in ("fixed", "chunks"):
-        for arm in ARMS:
+        for arm in arms:
             group = [r for r in rows if r["work"] == work and r["arm"] == arm]
             print(work, arm)
             for key in ("served", "errors", "gets", "cold_miss", "over_plan", "over64"):
@@ -69,7 +70,7 @@ def summary(rows):
             print()
     for key in ("quiet", "growth", "peak", "cpu_us", "p99_ms"):
         paired = {(r["pair"], r["work"], r["arm"]): r[key] for r in rows}
-        deltas = [paired[n, work, "fit"] - paired[n, work, "ordinary"]
+        deltas = [paired[n, work, arms[1]] - paired[n, work, arms[0]]
                   for n in range(1, 5) for work in ("fixed", "chunks")]
         print(key, "lower", sum(x < 0 for x in deltas), "tied", deltas.count(0),
               "higher", sum(x > 0 for x in deltas))
@@ -77,22 +78,27 @@ def summary(rows):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, nargs="?", default=HERE / "held")
+    parser.add_argument("folder", type=Path, nargs="?")
+    parser.add_argument("--refund", action="store_true", help="compare fit and fit with last refund")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--capture", nargs=2, type=Path, metavar=("ORDINARY", "FIT"))
-    group.add_argument("--hashes", nargs=2, metavar=("ORDINARY", "FIT"))
+    group.add_argument("--capture", nargs=2, type=Path, metavar=("FIRST", "SECOND"))
+    group.add_argument("--hashes", nargs=2, metavar=("FIRST", "SECOND"))
     args = parser.parse_args()
+    arms = REFUND if args.refund else ARMS
+    archive = HERE / "refund" if args.refund else HERE
+    folder = args.folder or archive / "held"
     status = 0
     if args.capture:
-        apps = dict(zip(ARMS, args.capture, strict=True))
+        require(args.folder is not None, "supply a new capture directory")
+        apps = dict(zip(arms, args.capture, strict=True))
         hashes = [credit.pins("Rattle", app)[0] for app in apps.values()]
-        status = record(args.folder, apps)
-    elif args.folder.resolve() == (HERE / "held").resolve():
+        status = record(folder, apps, arms)
+    elif folder.resolve() == (archive / "held").resolve():
         require(args.hashes is None, "archive pins")
-        hashes = (HERE / "sha256").read_text().split()
+        hashes = (archive / "sha256").read_text().split()
     elif args.hashes:
         hashes = args.hashes
     else:
         parser.error("supply both binary hashes for a separate replay")
-    summary(list(verify(args.folder, dict(zip(ARMS, hashes, strict=True)))))
+    summary(list(verify(folder, dict(zip(arms, hashes, strict=True)), arms)), arms)
     raise SystemExit(status)

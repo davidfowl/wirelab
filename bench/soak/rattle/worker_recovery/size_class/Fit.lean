@@ -18,11 +18,17 @@ inductive History (L : Nat) : Nat → Nat → Nat → Prop where
   | read : History L n c k → x ≤ L - n → y ≤ x →
       History L (n+y) (step L n c x).1 (k + (step L n c x).2)
 
+  -- fixed.patch only. Actual input has exceeded a 64 KiB or larger
+  -- vector on a declared body above the small class.
+  | accepted : History L n c k → 258048 < L → 65536 ≤ c →
+      c < n+x → n+x ≤ L → History L (n+x) L (k+1)
+
 theorem bound (h : History L n c k) :
     n ≤ L ∧ n ≤ c ∧ L ≤ 4194304 ∧ k ≤ 1 ∧
     (k = 0 → c ≤ 258048) ∧ (k = 1 → c = L) := by
   induction h with
   | empty => omega
+  | accepted => omega
   | @read n c k x y _ offer took ih =>
     unfold step
     split
@@ -59,5 +65,39 @@ theorem finalRefund (total decoded prior : Nat) (enough : 4194304 ≤ total) :
   split <;> simp <;> omega
 
 example : armed 33554432 4194304 1 = none := by decide
+
+-- For a large fixed body and a direct offer at most 64 KiB, an
+-- overflowing offer after 64 KiB goes through fill_buf. On would-block
+-- it cannot reach the accept callback. Any remaining direct resize
+-- may retain smaller speculative slots but cannot reserve the charge.
+def parkedFixed (L n c offer : Nat) : Nat × Nat :=
+  if 65536 ≤ c ∧ c < n + offer then (c, 0) else step L n c offer
+
+theorem noReserveOnPark (valid : n ≤ c) (window : offer ≤ 65536) :
+    (parkedFixed L n c offer).2 = 0 := by
+  unfold parkedFixed step
+  split
+  · rfl
+  · split
+    · rfl
+    · split
+      · omega
+      · rfl
+
+-- A still incomplete 1 MiB upload can nevertheless keep all its
+-- slots as soon as the next byte overflows this capacity.
+example : History 1048576 65537 1048576 1 := by
+  have before : History 1048576 65536 65536 0 :=
+    History.read (History.empty (by decide)) (x := 65536) (y := 65536)
+      (by decide) (by decide)
+  exact History.accepted before (x := 1) (by decide) (by decide) (by decide) (by decide)
+
+-- During the overlapping schedule, one unfinished tiny grant excludes
+-- selection by any full upload. The final tiny refund is unarmed.
+theorem held (prior : Nat) (tinyOutstanding : prior + 2 * 4194304 ≤ 33554432) :
+    armed 33554432 4194304 4194304 ≠ some prior := by
+  unfold armed
+  simp
+  omega
 
 end Fit

@@ -32,10 +32,10 @@ Reject a production change if misses remain.
 ## Reproduce on Linux x86-64
 
 Use the pinned native compiler. Apply just the server timestamps from
-[trace.patch](../progress/trace.patch) to both builds. The ordinary
-worker never runs the idle or guard patches. Both include the
+[trace.patch](../progress/trace.patch) to every build. The ordinary
+worker never runs the idle or guard patches. All include the
 [capacity route](probe.patch), used only in a separate socket test.
-Only the second library changes the [collector](fit.patch). Compare
+The second and third libraries change the [collector](fit.patch). Compare
 each executable to its own verdict before and after use.
 
 ```sh
@@ -45,13 +45,16 @@ d=bench/soak/rattle/worker_recovery
 m=bench.soak.rattle.worker_recovery
 out=$(mktemp -d)
 ln -s "$(realpath ../.tools)" "$out/.tools"
-for arm in ordinary fit; do
+for arm in ordinary fit refund; do
     mkdir "$out/$arm"
     git archive 561e1983 src/rattle | tar -xC "$out/$arm"
     git -C "$out/$arm" apply --include=src/rattle/src/lib.rs "$PWD/$d/progress/trace.patch"
     git -C "$out/$arm" apply "$PWD/$d/size_class/probe.patch"
-    if [ "$arm" = fit ]; then
+    if [ "$arm" != ordinary ]; then
         git -C "$out/$arm" apply "$PWD/$d/size_class/fit.patch"
+    fi
+    if [ "$arm" = refund ]; then
+        git -C "$out/$arm" apply "$PWD/$d/size_class/refund.patch"
     fi
     (cd "$out/$arm/src/rattle" && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build //:soak)
     cmp "$out/$arm/src/rattle/bazel-bin/soak"{,.verdict}
@@ -120,6 +123,8 @@ found a one-byte capacity of one passed the initial check. It now
 requires the pinned eight-slot minimum. The separate checksum closes
 one gap but cannot detect corruption on the capacity request alone.
 A vector that grows twice and ends at the right size can still pass.
+CSV replay verifies the reported capacities and digests. Only a live
+run checks the returned body checksum and both credit probes.
 
 ### Replay and limits
 
@@ -135,9 +140,9 @@ python -B -m unittest "$m.size_class.test_fit" "$m.progress.test_progress" "$m.p
 
 The [digests](sha256) identify diagnostic executables. On this host
 Bazel generated the graph at 561e1983. The [audit](../../../../../evidence/check-rattle-plan.py)
-passed. Both builds reused cached dependencies from 724a2c77 with
+passed. All three builds reused cached dependencies from 724a2c77 with
 matching source trees for chain, clock, declaration, framing, lines,
-outbound, reset and upgrade. Both reran native library and adapter
+outbound, reset and upgrade. All three reran native library and adapter
 actions through verdict and publication with Rattle 3237c149.
 Each binary matched its own verdict. This is a development rebuild.
 The compiler, cached outputs and extraction remain trusted.
@@ -249,3 +254,90 @@ lean -DwarningAsError=true "$d/room/eight/refund/Refund.lean"
 python -B -m "$m.room.eight.model.check"
 python -B -m "$m.room.eight.refund.model.check"
 ```
+
+Use the third build with the exact same collector and an armed
+reservation only on full 4 MiB uploads. Compare it to the fit
+build to isolate the release policy. For the capacity probe use
+the ordinary comparator as before.
+
+```sh
+refund="$out/refund/src/rattle/bazel-bin/soak"
+python tools/netns.py python -B -m "$m.size_class.capacity" --capture "$ordinary" "$refund" >"$out/refund.csv"
+python tools/netns.py python -B -m "$m.room.eight.refund.parked.capture" Rattle "$refund" >"$out/refund-credit.jsonl"
+python tools/netns.py python -B -m "$m.room.measure" "$fit" "$out/turnover-refund" --bounded "$refund" --eight
+python tools/netns.py python -B -m "$m.size_class.compare" "$out/held-refund" --refund --capture "$fit" "$refund"
+```
+
+### What did the last refund buy?
+
+The [third executable](refund/sha256) gave identical capacity
+numbers at all [20 probes](refund/capacity.csv) and passed both
+[parked upload orders](refund-credit.jsonl). Each pairing below
+uses fit as its own control. These are separate launches from the
+first comparison.
+
+With [socket turnover](refund/turnover/) the driver exited 1. The
+guard cut median last quiet RSS by 87% but did not consistently
+control peaks or growth. Twenty starts counted 6,480 successful
+responses including the four tiny controls. No +64 MiB miss.
+
+|Full-size starts|10% growth misses|+36 MiB misses|Last quiet KiB|Peak KiB|Server µs/reply|Worst GET ms|Driver CPU / wait ms|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|Fit (baseline)|4/8|1/8|33,650|33,650|5,491|104.19|806 / 259|
+|Fit with refund (bounded)|2/8|1/8|4,352|37,348|5,958|86.73|609 / 261|
+
+Values other than counts and worst GET are medians. Both rotating
+fixed visits with the guard missed growth. Start 2 went from
+4,784 to 5,264 KiB, **10.033%**. The rounded replay prints 10.0%.
+The unrounded check correctly fails. Its sampled peak exceeded
+38,060 KiB by 4 KiB. Start 17 grew from 4,756 to 5,252 KiB.
+
+On the [held schedule](refund/held/) all 16 starts passed. The
+[client order](../room/eight/refund/interval/measure.py) holds at
+least one unfinished one-byte request with a 4 MiB charge during
+every full upload. Each full refund therefore still leaves credit
+in use. Only the final tiny request can restore the budget. It
+cannot arm the guard. [Lean](Fit.lean) checks the implication under
+that ordering. The six credit samples per wave are consistent with
+it. This build does not count release calls.
+
+The [5,184 checked responses](refund/held/) included 2,880 GETs
+inside six simultaneous pauses. No traffic errors. The worst
+period GET p99 rose in six of eight pairs, including the chunked
+median from 4.17 to 7.03 ms. Chunked median scheduling delay fell
+455 to 365 µs while client entry to server dispatch rose 477 to
+535 µs. Fixed median scheduling delay rose 291 to 397 µs and entry
+to dispatch rose 344 to 478 µs. The guard is expected to be
+inactive here. This variation makes a claim of causality unsafe.
+
+Reviewer Codex `root` independently replayed the earlier 20-start
+turnover series from f8e218be including the Lean assignment check
+and reviewed the refund guard against the lemma.
+
+```sh
+python -B -m "$m.room.replay" "$t/refund/turnover" --sha256 "$(head -1 "$t/refund/sha256")" --bounded "$(tail -1 "$t/refund/sha256")" --eight --lean
+python -B -m "$m.size_class.compare" --refund
+```
+
+### Fixed bodies after a park
+
+Before the fourth build, the rotating fixed-length schedule still
+missed 10% growth on both visits with the refund guard. Test a
+[fixed-only change](fixed.patch) on top of that guard. The aim is to
+avoid the small intermediate vectors without reserving a large block
+on an empty read. The [previous last-growth rule](../last_growth/)
+already waited for the final doubling. This time when known length
+exceeds 258,048 bytes but is at most 4 MiB, and existing capacity is
+at least 64 KiB, use the buffered read for an offer that would
+outgrow the vector. Reserve the declared charge only if the bytes
+actually received no longer fit. Keep direct reads while there is
+room. Leave chunked and smaller fixed behavior unchanged.
+
+The new cases in [Fit.lean](Fit.lean) show that on the eligible
+fixed path an offer of up to 64 KiB that reads no bytes cannot
+trigger the exact reservation. The proof assumes that `fill_buf`
+calls the acceptance closure only with received bytes. A direct
+resize may still keep smaller speculative slots. Substantial partial
+bodies retain the full reservation once armed. The example shows a
+65,537-byte prefix can hold all 1 MiB of a declared fixed body.
+Check the cost of these pauses as well as the final footprint.

@@ -15,6 +15,8 @@ class Fit(TestCase):
     def setUpClass(cls):
         cls.pins = dict(zip(compare.ARMS, (compare.HERE / "sha256").read_text().split(), strict=True))
         cls.folder = compare.HERE / "held"
+        cls.release = compare.HERE / "refund"
+        cls.release_pins = dict(zip(compare.REFUND, (cls.release / "sha256").read_text().split(), strict=True))
         with (compare.HERE / "capacity.csv").open() as stream:
             next(stream)
             next(stream)
@@ -22,6 +24,16 @@ class Fit(TestCase):
 
     def test_sizes(self):
         capacity.replay()
+
+    def test_refund_capacities(self):
+        self.assertEqual(self.pins["fit"], self.release_pins["fit"])
+        self.assertEqual(len(set([*self.pins.values(), self.release_pins["refund"]])), 3)
+        with (self.release / "capacity.csv").open() as stream:
+            self.assertEqual(next(stream).split(), ["#", "sha256",
+                             self.pins["ordinary"], self.release_pins["refund"]])
+            rows = csv.reader(stream)
+            self.assertEqual(tuple(next(rows)), capacity.HEADER)
+            capacity.verify(rows)
 
     def test_ordinary_cannot_stand_in_for_fit(self):
         for chunks in (0, 1):
@@ -50,13 +62,13 @@ class Fit(TestCase):
 
     def test_parked(self):
         proof = replay.projected()
-        for arm in compare.ARMS:
+        for arm, digest in (self.pins | self.release_pins).items():
             rows = replay.records(compare.HERE / f"{arm}-credit.jsonl")
             self.assertEqual([(r["workers"], r["first"]) for r in rows],
                              [(4, "fixed"), (4, "chunks"), (1, "fixed"), (1, "chunks")])
             for r in rows:
                 credit.check(r)
-                self.assertEqual((r["name"], r["hashes"]), ("Rattle", [self.pins[arm]]))
+                self.assertEqual((r["name"], r["hashes"]), ("Rattle", [digest]))
                 offset = 4 if r["first"] == "fixed" else 6
                 self.assertEqual(r["free"], proof[:4] + [proof[3]] + proof[offset:offset+2])
 
@@ -75,6 +87,26 @@ class Fit(TestCase):
             group = [t for t in trials if t["build"] == build]
             self.assertEqual(sum(t["cold_miss"] for t in group), growth)
             self.assertEqual(sum(t["over_plan"] for t in group), peak)
+            self.assertEqual(sum(t["over64"] for t in group), 0)
+
+    def test_held_refund(self):
+        rows = list(compare.verify(self.release / "held", self.release_pins, compare.REFUND))
+        self.assertEqual(len(rows), 16)
+        self.assertEqual(sum(r["gets"] for r in rows), 2880)
+        self.assertEqual(sum(r["served"] for r in rows), 5184)
+        for metric in ("cold_miss", "over_plan", "over64", "errors"):
+            self.assertEqual(sum(r[metric] for r in rows), 0)
+
+    def test_refund_turnover_uses_unrounded_threshold(self):
+        trials = room.verify(*room.data(self.release / "turnover"), *self.release_pins.values(), eight=True)
+        self.assertEqual(len(trials), 20)
+        self.assertEqual(sum(t["served"] for t in trials), 6480)
+        self.assertEqual((trials[2]["growth"], trials[2]["cold_miss"]), (10.0, 1))
+        self.assertEqual(trials[2]["peak"] - trials[2]["ceiling_kib"], 4)
+        for build, growth in (("baseline", 4), ("bounded", 2)):
+            group = [t for t in trials if t["build"] == build]
+            self.assertEqual(sum(t["cold_miss"] for t in group), growth)
+            self.assertEqual(sum(t["over_plan"] for t in group), 1)
             self.assertEqual(sum(t["over64"] for t in group), 0)
 
     def test_swapped_binaries(self):
