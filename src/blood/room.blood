@@ -51,8 +51,6 @@ priv linear struct Guest {
     astray: bool = false,
     // Our side is shut. Only the peer's end or the clock is left.
     closing: bool,
-    // Offset after the last LF in an unfinished request head (#291).
-    line_start: u32 = 0,
 }
 
 // What one visit to a worker learns and leaves behind.
@@ -66,8 +64,6 @@ priv linear struct Visit {
     head: std.bytes.Bytes = std.bytes.Bytes.new(),
     large: bool = false,
     astray: bool = false,
-    // Offset after the last LF in an unfinished request head (#291).
-    line_start: u32 = 0,
     // The poll set of a worker that stays, with this connection alone.
     nest: Option<std.sys.Poller> = .None,
     // Time spent waiting there, which is no work.

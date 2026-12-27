@@ -232,7 +232,7 @@ priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, o
         guest.called = 0
     }
     let visit = Visit { used: guest.used, began: guest.began, since: guest.since, until: guest.until,
-        large: guest.large, astray: guest.astray, line_start: guest.line_start,
+        large: guest.large, astray: guest.astray,
         upload: std.mem.replace<Option<Upload>>(mut guest.upload, .None),
         head: std.mem.replace<std.bytes.Bytes>(mut guest.head, std.bytes.Bytes.new()) }
     serve_application(guest.peer, options, app, budget, .Some(control), .Some(listener), guest.place, mut visit,
@@ -240,7 +240,6 @@ priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, o
             try parallel_chunk(guest.peer, mut rx, mut cursor, mut data, action, outgoing, output)
         }, { => true }) ?? ()
     leave_nest(mut visit)
-    guest.line_start = visit.line_start
     guest.large = visit.large
     guest.astray = visit.astray
     guest.used = visit.used
