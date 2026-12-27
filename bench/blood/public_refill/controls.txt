@@ -1,0 +1,22 @@
+blood 8 idle after a reply, new client in 51 ms
+blood 8 never sent a byte, new client in 94 ms
+blood 7 partial requests finished, EOF by 165.22 ms, new client in 161 ms
+blood 8 busy clients finished, longest pause 201.49 ms, new client in 16 ms
+blood 8 queued clients behind 8 idle, slowest 126 ms
+blood 400 waits and 160 connections, 0 more descriptors
+blood 8 idle after a reply, new client in 52 ms
+blood 8 never sent a byte, new client in 51 ms
+blood: caught retire after 10 ms: idle connection retired early within 82.05 ms
+blood: caught never close an idle connection: a new client waited 9.400496 s, client ns {'start': 139843897162012, 'connected': 139843897383130, 'port': 51310, 'sent': 139843897400796, 'received': 139853297657602}
+blood: caught do not look for a waiting client: 1 idle connections closed while nobody waited
+blood: caught close the shortest idle first: the connection idle for the shortest time was closed
+blood: caught close them all: closed 8 connections for one client
+blood 8 idle after a reply, new client in 55 ms
+blood 8 never sent a byte, new client in 69 ms
+blood: caught treat a partial request as idle: a new client waited 10.0 s
+blood 8 idle after a reply, new client in 54 ms
+blood 8 never sent a byte, new client in 70 ms
+blood 7 partial requests finished, EOF by 154.33 ms, new client in 154 ms
+blood 8 busy clients finished, longest pause 56.06 ms, new client in 10 ms
+blood 8 queued clients behind 8 idle, slowest 316 ms
+blood: caught never close the poller: 133 more descriptors after a full listener

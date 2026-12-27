@@ -7931,3 +7931,18 @@ These builds did not reproduce the unforced mismatch. Leave #235 and
 #10 open. A future failure needs the remaining lines and the write
 decision on the same stop. None of these observations identifies the
 cause of the separate held-handler overrun in §626.
+
+## 629 · Can the eighth waiter still get a reply in time?
+
+The [guarded Blood refill](../bench/blood/public_refill/) passed the
+six public server profiles, 26 pressure checks and 13 ordinary bursts.
+All 242 arrivals got a complete reply within 151 ms. A second build
+matched the public programs and repeated the capacity and reuse checks.
+
+Eight waiters behind eight owners need seven intervals between turns.
+With two deliberate 35 ms pauses per cycle, one can overlap the wait.
+Lean puts the earliest eighth accept 995 ms after first notice. All
+four runs missed one second before the server began that accept. In
+three the measured completion intervals alone were already enough to
+miss. Every admitted client could reuse its connection. Preserve both
+checks and keep the candidate outside shipping (#303).
