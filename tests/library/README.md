@@ -2,7 +2,7 @@
 
 For [C17 on Linux](../../src/c), run the [request-boundary exercise](../../spec/README.md#try-the-same-request-on-c17)
 or the [portable server suite](../../conformance/README.md#run-the-c17-server).
-The [C runner](../../src/c/listener_checks.py) registers a temporary port
+The [C runner](../../src/c/tests/listener_checks.py) registers a temporary port
 and supplies the appropriate adapter to the shared checks. The three-client
 pairing matrix below covers C#, Blood and Rattle.
 
@@ -207,7 +207,7 @@ Run `python -m tests.library.framing_edges` to send [lengths, chunk sizes and em
 
 Run `python -m tests.library.client_rules` to compare every byte the public clients send, and to give them folded fields, invalid lengths and odd reason phrases. `python evidence/check-client-rules.py` breaks one rule at a time in each library and requires the test to notice.
 
-Run `python -m tests.library.upload_trailers` to send [trailers after an upload](../../spec/UPLOAD-SOURCE.md#what-if-you-know-something-only-at-the-end). A peer checks every byte of 16 trailer sections and 11 refused announcements per client. Then each client sends trailers to a handler on each server. `python evidence/check-upload-trailers.py` removes nine checks, one at a time, from each client and requires the test to notice.
+Run `python -m tests.library.upload_trailers` to send [trailers after an upload](../../spec/UPLOAD-SOURCE.md#what-if-you-know-something-only-at-the-end). A peer checks every byte of 16 trailer sections and 11 refused announcements per client. Then each client sends trailers to a handler on each server. The peer also refuses an upload halfway and expects no last chunk. `python evidence/check-upload-trailers.py` removes ten checks, one at a time, from each client and requires the test to notice.
 
 Run `python -m tests.library.interim` to check that a caller sees [each interim reply as it arrives](../../examples/client/README.md#see-early-hints-as-they-arrive). The peer waits for the client to print a hint before it sends anything else. `python evidence/check-interim.py` removes five rules, one at a time, from each client and requires the test to notice.
 
@@ -726,7 +726,7 @@ with a second socket that reused its descriptor.
 | Failed write | The server read the GET and attempted a response. The write returned EPIPE. |
 | Failed idle read | A completed request followed by EIO must not start a second handler. |
 | Interrupted idle read | Retry with less time remaining. The second GET succeeds. |
-| Stalled upload | The same incomplete four-byte upload produces a body timeout at expiry or a transport failure if the host returns EAGAIN early. |
+| Stalled upload | An early EAGAIN is a transport failure for a handler reading the body. The buffered reader can release its worker and await the body deadline. |
 
 The tracer prints milliseconds relative to accept completion. The client
 can send before accept. It uses wall-clock timestamps and the requested
@@ -739,6 +739,7 @@ not directly see the post-read sample. [Proof and limitations](../../evidence/RE
 ```sh
 source env.sh
 python evidence/check-head-timeline.py
+python -B -m unittest tests.library.test_head_timeline
 (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
 python -m tests.library.head_timeline --json /tmp/http11-head-timeline.json
 ```
@@ -749,6 +750,69 @@ unread input, handler calls, replies and all ten outcome counters. Nine
 temporary builds change one rule each, for example retaining a stale
 interruption or renewing the deadline when the connection moves to another
 worker. Each must fail its own named tests.
+
+### Why did a successful GET lose its second timeout call?
+
+The [#348](https://github.com/davidfowl/wirelab/issues/348) prompt failed
+twice at `050fed0e`. The old observer failed again on the current native
+handler. All three traces ended with `write → Completed → EOF → FIN`.
+The observer expected another `armed` before EOF. That event records a
+successful `setsockopt(SO_RCVTIMEO)`. It only has to happen when the
+session needs to install a different wait or has lost track of the last one.
+
+Since [182cc1e8](https://github.com/davidfowl/wirelab/commit/182cc1e8),
+[the session](../../src/rattle/src/lib.rs#L1197-L1204) can carry the
+[receive timeout](../../src/rattle/src/lib.rs#L1512-L1521) through a
+completed bodyless GET. [Phase::input](../../src/rattle/src/phase.rs#L148-L179)
+compares that value with the next wait. Each new head gets its own 300 ms
+deadline in the prompt case. The 100 ms probe limits one blocking read.
+
+| Next event | What the observer requires |
+|---|---|
+| A new connection | Install a receive timeout before the first blocking read. |
+| A completed GET in the same session | The effective probe must be 100 ms. An earlier short wait needs replacement. Reinstalling 100 ms also passes. |
+| An interruption | The retry can keep or shorten the previous wait. Measure the injected delay from read entry to the next arm or retry read. |
+| A worker handoff | The next session must set the timer explicitly. A resumed wait may have less than 100 ms left. |
+| An incomplete buffered upload | Check its own body wait or [immediate handoff](../../src/rattle/src/room.rs#L517-L531). Only a read marked `INJECTED` that ends before its requested wait can witness the early timeout. |
+
+At `80fac573` the independent replay stopped twice after 14 cases.
+With no spare worker the buffered upload went straight to epoll. The
+new one-worker control makes this path repeatable. Require handoff in
+less than 150 ms, at least 300 ms from read entry to the timeout report,
+and at least 299 ms from the first handoff. A late handoff can make this
+last check inconclusive. The normal three-worker case still checks the
+socket wait whenever it occurs.
+
+At [b538667d](https://github.com/davidfowl/wirelab/commit/b538667d) all
+23 native schedules passed on Linux x86-64 with strace 6.13. Times below
+are ms after accept for the buffered handler. The early error and actual
+socket timeout both led to BodyTimeout. Only the read trace tells them apart.
+
+| Workers | Body timer installed | EAGAIN | First body handoff | BodyTimeout |
+|---:|---:|---:|---:|---:|
+| 3 | 0.49 | 100.79 | 100.87 | 301.16 |
+| 2 | 0.69 | 0.83 injected | 0.86 | 302.42 |
+| 1 | — | — | 1.15 | 301.85 |
+
+The [native build helper](../../evidence/rattle_probe.py) ran the library
+and handler actions with cached dependencies. All 143 Rattle command
+lines and action environments matched a fresh Bazel query. The handler
+matched its verdict, SHA-256
+`e72498a77031d4be390e4f1817de6cbe523f4faeb77f2058f31d257749c7b686`.
+The original report used a different binary. To reproduce the negative
+control, in a disposable copy of `phase.rs` replace
+`let wait = left.min(self.patience);` with
+`let wait = left.min(if self.armed == 0 { self.patience } else { self.patience / 2 });`.
+Rebuild and run the prompt in both modes. Both rejected the 50 ms arm
+after completion on native verdict
+`b4622b4fe03e922a28c5aaa420f948a4d1391be35406b98cbd5148ae02706089`.
+
+Reviewer `admission_gap_reviewer` repeated all 23 schedules, the
+[nine timer tests](test_head_timeline.py) and both negative controls
+from a separate source archive using the same binaries. The trace
+cannot expose the server's internal clock, distinguish waits rounded
+to the same microsecond, or explain the unrecorded EOF in #100.
+The earlier results below refer to their original revisions.
 
 All 18 native schedules passed at `a5a258c` with handler SHA-256
 `e5faba222e2c87736cd7e833f4e1202a9bd8e33655b1dd9d0b7f001c9c4d4341`.

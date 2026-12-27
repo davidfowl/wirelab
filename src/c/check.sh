@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+tests/build.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 (cd ../.. && lean -c "$work/frame.c" lean/Frame.lean)
@@ -13,7 +14,7 @@ leanc -O2 "$work/frame.c" -o "$work/frame"
     done
     lean EmitChunkStream.lean > "$work/chunk-report"
 )
-python3 compare.py "$work"
+python3 tests/compare.py "$work"
 # The Python runner stops each child with SIGKILL, so force TSan to fail
 # at the first report rather than relying on an eventual exit status.
 export TSAN_OPTIONS="${TSAN_OPTIONS:+$TSAN_OPTIONS:}halt_on_error=1"
@@ -25,24 +26,26 @@ run_local() {
     fi
 }
 run_local ../../evidence/check-c17.py --sockets
+. ./core/release.sh
 for mode in release address undefined thread; do
     echo "Checking $mode"
     if [ "$mode" = release ]; then
-        set -- -O2
+        set -- $release_cflags
+        ldflags=$release_ldflags
     else
+        ldflags=
         set -- -O1 -g -fno-omit-frame-pointer "-fsanitize=$mode" -fno-sanitize-recover=all
     fi
     set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread "$@"
-    for unit in reader syntax framing body target options exchange connection echo; do
-        "${CC:-cc}" "$@" -c "$unit.c" -o "$work/$unit.o"
+    core/archive.sh "$work/libwirelab.a" "$@"
+    set -- -Icore -Ihandlers "$@"
+    "${CC:-cc}" "$@" -c handlers/echo.c -o "$work/echo.o"
+    "${CC:-cc}" "$@" $ldflags app/example.c "$work/echo.o" "$work/libwirelab.a" -o "$work/example"
+    for source in fixtures/test_*.c tests/test_*.c; do
+        name=${source##*/test_}
+        "${CC:-cc}" "$@" $ldflags "$source" "$work/echo.o" "$work/libwirelab.a" -o "$work/${name%.c}-test"
     done
-    "${CC:-cc}" "$@" "$work"/*.o test_quiet.c -o "$work/quiet-test"
     "$work/quiet-test"
-    "${CC:-cc}" "$@" -c listener.c -o "$work/listener.obj"
-    "${CC:-cc}" "$@" "$work"/*.o "$work/listener.obj" example.c -o "$work/example"
-    for test in duplex hints scan frame body target head exchange connection socket listener shutdown upload handoff address; do
-        "${CC:-cc}" "$@" "$work"/*.o "$work/listener.obj" "test_$test.c" -o "$work/$test-test"
-    done
     "$work/scan-test"
     "$work/target-test"
     "$work/head-test"
@@ -71,7 +74,7 @@ for mode in release address undefined thread; do
     done
     run_local ../../conformance/request_body.py -- "$work/upload-test"
     run_local ../../conformance/run.py shutdown -- "$work/shutdown-test"
-    PYTHONPATH=../.. run_local duplex_checks.py "$work/duplex-test"
-    PYTHONPATH=../.. run_local hint_checks.py "$work/hints-test"
-    PYTHONPATH=../.. run_local listener_checks.py "$work/listener-test" "$mode"
+    PYTHONPATH=../.. run_local tests/duplex_checks.py "$work/duplex-test"
+    PYTHONPATH=../.. run_local tests/hint_checks.py "$work/hints-test"
+    PYTHONPATH=../.. run_local tests/listener_checks.py "$work/listener-test" "$mode"
 done

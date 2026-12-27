@@ -45,6 +45,8 @@ class Event:
     us: int
     name: str
     value: int = 0
+    entered: int | None = None
+    injected: bool = False
 
 
 def check(ok, message):
@@ -106,7 +108,7 @@ def connection(directory, port):
                 elapsed = re.search(r"<([\d.]+)>$", info)
                 check(elapsed, f"missing syscall duration {line}")
                 end = at + int(Decimal(elapsed[1]) * 1_000_000)
-                yield Event(end, info.split()[0])
+                yield Event(end, info.split()[0], entered=at, injected="(INJECTED)" in info)
             else:
                 yield Event(at, "read" if n else "EOF", n)
         elif op == "sendmsg":
@@ -195,9 +197,61 @@ def check_idle_control():
         raise AssertionError("accepted an ambiguous idle wait")
 
 
+def checked_probes(server, case):
+    """Validate receive timers before matching the HTTP events.
+
+    Keep the first arm for the timing checks below. Later probe arms and
+    optional early handoffs are consumed here. The raw trace stays intact.
+    """
+    cap = PROBE * 1000
+    installed = None
+    events = []
+    i = 0
+    while i < len(server):
+        event = server[i]
+        events.append(event)
+        i += 1
+        fresh = event.name in ("accepted", "Completed")
+        retry = case in RETRY and event.name == RETRY[case][0]
+        if not fresh and not retry:
+            continue
+
+        # #270. A handoff forgets Timers, even if the socket option itself
+        # survived. Keep the mandatory EAGAIN handoff in the event sequence.
+        previous = installed
+        moved = i < len(server) and server[i].name == "parted"
+        if moved:
+            if not fresh:
+                events.append(server[i])
+            i += 1
+            installed = None
+        if event.name == "EAGAIN":
+            check(moved, "expected handoff after probe")
+        check(i < len(server), "missing receive after probe")
+        next_call = server[i]
+        if next_call.name == "armed":
+            installed = next_call.value
+            if event.name == "accepted":
+                events.append(next_call)
+            i += 1
+        check(installed is not None, "missing first-byte probe setup")
+        if fresh:
+            # A new GET has its own budget. A shortened wait on the last
+            # request cannot stand in for a full probe on this one (#348).
+            check(installed == cap or moved and 0 < installed < cap, "wrong first-byte probe timeout")
+        else:
+            check(previous is not None and 0 < installed <= previous, "wrong repeated probe timeout")
+            # strace delays return after the kernel call. If the timeout is
+            # reused, measure to the retry read itself. A late first call
+            # cannot make a missing delay look like a successful injection.
+            check(event.injected, "missing injected error")
+            check(event.entered is not None and 0 <= event.entered <= event.us
+                  and next_call.us - event.entered >= RETRY[case][1] * 1000, "missing injected delay")
+    return events
+
+
 def verify(case, server, client, buffered=False):
     # Independent checks on the wire, the ten totals and this worker's calls.
-    names = [e.name for e in server]
     send = next(e for e in client if e.name == "sending")
     if case in ("late client", "early close"):
         verify_idle(server, EARLY if case == "early close" else BUDGET)
@@ -207,7 +261,8 @@ def verify(case, server, client, buffered=False):
         return
 
     check(all(a.us <= b.us for a, b in zip(server, server[1:])), "clock order changed")
-    success = ["read", "write", "Completed", "armed"]
+    server = checked_probes(server, case)
+    success = ["read", "write", "Completed"]
     expected = {
         "prompt": [*success, "EOF"],
         "after probe": [*success, "EOF"],
@@ -216,41 +271,45 @@ def verify(case, server, client, buffered=False):
         "read failure": [*success, "EIO"],
         "body deadline": ["read", "armed", "EAGAIN", "BodyTimeout"],
         "early host timeout": ["read", "armed", "EAGAIN", "TransportFailed"],
-        "interrupted": [*success, "EINTR", "armed", *success, "EOF"],
-        "probe elapsed": [*success, "EAGAIN", "parted", "armed", *success, "EOF"],
+        "interrupted": [*success, "EINTR", *success, "EOF"],
+        "probe elapsed": [*success, "EAGAIN", "parted", *success, "EOF"],
     }
     parts = buffered and case in BODY_CASES
-    if parts:
+    names = [e.name for e in server]
+    # With no worker to spare, a buffered upload can park immediately
+    # (#291). This cannot witness an injection on the second read.
+    direct = parts and case == "body deadline" and names[3:4] == ["parted"]
+    if direct:
+        expected[case] = ["read", "parted", "parted", "BodyTimeout"]
+    elif parts:
         # The server collects this body itself. After a short wait the
         # connection gives its worker back, and the deadline finds another (#291).
         expected[case] = ["read", "armed", "EAGAIN", "parted", "parted", "BodyTimeout"]
-    # Without another free worker, a worker does not wait for a first byte.
-    # The connection comes back when the byte does (#270). Both orders are
-    # right, and the machine's load decides which one we see.
-    early = [i for i in range(1, len(names) - 1)
-             if names[i] == "parted" and names[i-1] in ("accepted", "Completed") and names[i+1] == "armed"]
-    resumed = {id(server[i+1]) for i in early}
-    server = [e for i, e in enumerate(server) if i not in early]
-    names = [e.name for e in server]
     if case == "probe elapsed" and names.count("parted") == 2:
         # strace counts reads per thread. A second worker took over and got
         # its own second read injected, before the client's end.
         again = len(names) - 2 - names[::-1].index("parted")
-        check(names[again:] == ["EAGAIN", "parted", "armed", "EOF", "FIN"], f"{case} got {names}")
-        server = server[:again] + server[again + 3:]
+        check(names[again:] == ["EAGAIN", "parted", "EOF", "FIN"], f"{case} got {names}")
+        server = server[:again] + server[again + 2:]
         names = [e.name for e in server]
     check(names == ["accepted", "armed", *expected[case], "FIN"], f"{case} got {names}")
     request = PARTIAL if case in BODY_CASES else GET
     check(all(e.value == len(request) for e in server if e.name == "read"), "expected one fixture write per read")
-    # The first receive of each request may spend only the short probe, also
-    # after an interruption or when another worker continues the wait.
-    for before, after in zip(server, server[1:]):
-        if before.name in ("accepted", "Completed"):
-            check(after.value == PROBE * 1000 or id(after) in resumed and 0 < after.value < PROBE * 1000,
-                  "wrong first-byte probe timeout")
-        elif before.name in ("EINTR", "parted") and not parts:
-            check(0 < after.value <= PROBE * 1000, "wrong repeated probe timeout")
     limit = BUDGET * 1000
+    if direct:
+        read, first, report = server[2], server[3], server[5]
+        check(first.us - read.us < limit // 2, "worker did not park promptly")
+        # Use the later marker, as for idle retirement. The exact start
+        # of the body clock lies between read entry and the first park.
+        check(report.us - read.us >= limit, "body ended before its deadline")
+        check(report.us - first.us >= limit - 1000, "inconclusive body timer origin")
+        return
+    if case in BODY_CASES:
+        armed, error = server[3], server[4]
+        early = case == "early host timeout"
+        check(error.injected == early, "wrong body timeout source")
+        check(error.entered is not None and armed.us <= error.entered <= error.us and
+              (error.us - error.entered < armed.value) == early, "wrong body wait duration")
     if parts:
         armed, first, report = server[3], server[5], server[7]
         check(0 < armed.value <= PROBE * 1000, f"unexpected body wait {armed.value}")
@@ -272,20 +331,19 @@ def verify(case, server, client, buffered=False):
         else:
             check(observed.us - read.us >= armed.value and observed.us - start.us < limit,
                   "write outside the probe-to-deadline window")
-    elif case in RETRY:
-        check(server[7].us - server[5].us >= RETRY[case][1] * 1000, "missing injected delay")
     elif case == "write failure":
         check(server[3].us - server[0].us < limit, "write control did not answer promptly")
 
 
 def check_probe_controls(case, server, client):
-    done = [event.name for event in server].index("Completed")
-    again = next(i for i, event in enumerate(server) if event.name == "EINTR" or
-                 event.name == "parted" and i > done + 1) + 1
-    first = next(i for i, event in enumerate(server) if event.name == "armed")
-    for index, reason in ((first, "wrong first-byte probe timeout"), (again, "wrong repeated probe timeout")):
+    # Test the actual trace, including paths with no second setsockopt.
+    def wrong(index, reason):
         changed = server.copy()
-        changed[index] = Event(server[index].us, server[index].name, BUDGET * 1000)
+        arm = Event(server[index].us, "armed", BUDGET * 1000)
+        if server[index].name == "armed":
+            changed[index] = arm
+        else:
+            changed.insert(index, arm)
         try:
             verify(case, changed, client)
         except AssertionError as error:
@@ -294,8 +352,17 @@ def check_probe_controls(case, server, client):
         else:
             raise AssertionError(f"missed control: {reason}")
 
+    def after(name):
+        i = next(i for i, event in enumerate(server) if event.name == name) + 1
+        return i + int(server[i].name == "parted")
 
-def run(binary, mode, case):
+    wrong(after("accepted"), "wrong first-byte probe timeout")
+    wrong(after("Completed"), "wrong first-byte probe timeout")
+    if case in RETRY:
+        wrong(after(RETRY[case][0]), "wrong repeated probe timeout")
+
+
+def run(binary, mode, case, *, single_worker=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         command = ["strace", "-ff", "-ttt", "-T", "-xx", "-s", "16", "-o", str(root / "worker"),
@@ -309,7 +376,10 @@ def run(binary, mode, case):
         # A worker waits for the next request only while another is free. The
         # third covers the silent peer. An injected fault counts reads per
         # worker, so those cases keep two.
-        with outcomes.Server(command, 2 if case in INJECT else 3, **options) as host:
+        workers = 2 if case in INJECT else 3
+        if single_worker:
+            workers = 1  # Exercise the no-spare-worker path deliberately.
+        with outcomes.Server(command, workers, **options) as host:
             if case == "prompt":
                 with host.connect() as idle:
                     idle_port = idle.getsockname()[1]
@@ -321,12 +391,14 @@ def run(binary, mode, case):
             verify_idle(idle, BUDGET)
         server = list(connection(root, port))
         verify(case, server, client, mode.endswith("buffered"))
-        if case in RETRY:
+        if case == "prompt" or case in RETRY:
             check_probe_controls(case, server, client)
+        if single_worker:
+            check(not any(e.name == "EAGAIN" for e in server), "expected direct body handoff")
         origin = server[0].us
         timeline = sorted(server + client, key=lambda e: e.us)
-        print(mode, case, " ".join(f"{e.name}@{(e.us-origin)/1000:.2f}" for e in timeline), flush=True)
-        row = dict(mode=mode, case=case, port=port, events=[asdict(e) for e in timeline])
+        print(mode, case, f"workers={workers}", " ".join(f"{e.name}@{(e.us-origin)/1000:.2f}" for e in timeline), flush=True)
+        row = dict(mode=mode, case=case, workers=workers, port=port, events=[asdict(e) for e in timeline])
         if idle_port is not None:
             row.update(idle_port=idle_port, idle=[asdict(e) for e in idle])
         return row
@@ -345,6 +417,7 @@ def main():
     print("Native handler SHA-256", sha, flush=True)
     rows = [run(path, mode, case) for mode in ("--outcomes", "--outcomes-buffered")
             for case in ("prompt", "early close", "late client", "body deadline", *INJECT)]
+    rows.append(run(path, "--outcomes-buffered", "body deadline", single_worker=True))
     if args.json:
         args.json.write_text(json.dumps(dict(sha256=sha, runs=rows), indent=2) + "\n")
 

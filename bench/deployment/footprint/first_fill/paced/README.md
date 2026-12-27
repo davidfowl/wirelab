@@ -49,6 +49,11 @@ the JSON matched the paired CPU and memory changes, the nginx
 comparisons and the 557 and 279 wave counts. This checks the stored
 observations. It does not replicate the traffic on a second machine.
 
+[Three groups in each process](retained/) grew stock Native AOT
+to 39.36–41.52 MiB. The first group alone understated memory use.
+All 1,000 original sockets in the final group still served a checked
+GET after the quiet interval.
+
 ## What counts as late?
 
 The [Go driver](pace.patch) targets 1,000 GETs every 50 ms. Each

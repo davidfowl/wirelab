@@ -38,6 +38,18 @@ static class SourceChecks
         }
     }
 
+    // "ab", then a byte now and then until the 100 byte limit.
+    sealed class Slow() : Source("ab"u8.ToArray(), 8)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            if (await base.ReadAsync(buffer, token) is > 0 and var count) return count;
+            await Task.Delay(50, token);
+            buffer.Span[0] = (byte)'c';
+            return 1;
+        }
+    }
+
     sealed class Pending(bool fail) : Source([], 1)
     {
         internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -370,7 +382,7 @@ static class SourceChecks
         await socket.ConnectAsync("127.0.0.1", int.Parse(args[1]));
         await using var client = new ClientConnection(socket.GetStream(), $"127.0.0.1:{args[1]}");
         string[] names = args[2] == "" ? [] : args[2].Split(',');
-        var request = Trailing(new Source("ab"u8.ToArray(), 8), names, () => args[3] == "!" ? throw new IOException() :
+        var request = Trailing(args[3] == "?" ? new Slow() : new Source("ab"u8.ToArray(), 8), names, () => args[3] is "!" or "?" ? throw new IOException() :
             [.. args[3].Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('=', 2)).Select(f => new HttpField(f[0], f[1]))]);
         var sink = new Peer("");
         int status;

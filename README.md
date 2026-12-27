@@ -19,7 +19,7 @@ Choose one row and run it from the repository root. C# needs the [pinned .NET SD
 | [C# · .NET 11](src/csharp/Http11) | [Program.cs](examples/csharp/Program.cs) | `dotnet run --project examples/csharp -c Release` |
 | [Blood](src/blood) | [main.blood](examples/blood/main.blood) | `(cd examples/blood && blood build -o hello && ./hello)` |
 | [Rattle](src/rattle) | [hello.rs](src/rattle/examples/hello.rs) | `(cd src/rattle && bazel build :hello && bazel-bin/hello)` |
-| [C17 · Linux](src/c) | [echo.c](src/c/echo.c) · [example.c](src/c/example.c) | `src/c/build.sh bin/fixture && src/c/bin/example 8080` |
+| [C17 · Linux](src/c) | [echo.c](src/c/handlers/echo.c) · [example.c](src/c/app/example.c) | `src/c/build.sh app && src/c/bin/example 8080` |
 
 In another terminal, get `Hello World!` and then echo the bytes `hello`.
 
@@ -55,7 +55,7 @@ The [demo](docs/guide.md#run-the-three-server-demo) uses fixed routes so the sam
 | [C# · .NET 11](src/csharp) | [FixtureApplication.cs](src/csharp/FixtureApplication.cs) | [RequestOnce.cs](src/csharp/RequestOnce.cs) | [Wire.cs](src/csharp/Wire.cs) · [Response.cs](src/csharp/Response.cs) |
 | [Blood](src/blood) | [fixture.blood](src/blood/fixture.blood) | [request_once.blood](src/blood/request_once.blood) | [request.blood](src/blood/request.blood) · [head.blood](src/blood/head.blood) |
 | [Rattle](src/rattle) | [main.rs](src/rattle/src/main.rs) | [client.rs](src/rattle/src/client.rs) | [message.rs](src/rattle/src/message.rs) |
-| [C17 · Linux](src/c) | [test_listener.c](src/c/test_listener.c) | Server only | [framing.c](src/c/framing.c) · [body.c](src/c/body.c) |
+| [C17 · Linux](src/c) | [test_listener.c](src/c/fixtures/test_listener.c) | Server only | [framing.c](src/c/core/framing.c) · [body.c](src/c/core/body.c) |
 
 [Follow a request through the code](src) · [Run the three-server demo](docs/guide.md#run-the-three-server-demo) · [Run the C server](src/c/README.md#run-the-linux-listener) · [Browse comparison projects](comparison)
 

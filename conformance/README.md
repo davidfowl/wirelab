@@ -114,7 +114,7 @@ python tools/netns.py python conformance/suite.py conformance/c17.json --servers
 The initial C run covered 374 network schedules, 48 upload schedules
 and 3,486 handoffs. The client entries remain untested by design. Report
 them separately from server failures. The portable results do not cover
-the [public regression and socket checks](../src/c/listener_checks.py).
+the [public regression and socket checks](../src/c/tests/listener_checks.py).
 
 ### Graceful shutdown adapter
 

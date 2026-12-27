@@ -148,7 +148,7 @@ python -u evidence/cve_matrix.py --check
 python -u evidence/check-rfc9112.py
 python evidence/check-switch-screen.py
 python tools/generate.py
-git diff --exit-code -- src/c/policy.h
+git diff --exit-code -- src/c/core/policy.h
 src/c/prove.sh
 src/c/check.sh
 src/c/suite.sh

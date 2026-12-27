@@ -46,7 +46,7 @@ NAMES = [
     ("a space", "X Sum"), ("a space in an extension", "X-A B"), ("a line break", "X-A\r\nX-B"), ("a name twice", "X-A,x-a"),
     ("an empty name", "X-A,,X-B"), ("101 names", MANY + ",X-100"), ("a line over 8 KiB", ",".join(f"X-{i}{LONG}" for i in range(2))),
 ]
-
+EARLY = "a final reply during the upload"
 
 
 def names():
@@ -97,6 +97,17 @@ def check(listener, name, command, cases=CASES, announcements=NAMES):
             peer.sendall(NEXT)
             seen = report(client, label)
             assert seen == ["200", "204", "ok"], f"{label}: {seen}"
+    # The source has 98 more bytes, one every 50 ms. The refusal must end it long before that.
+    label = f"{name}, {EARLY}"
+    with start(command, port, "X-Sum", "?") as client, listener.accept()[0] as peer:
+        peer.settimeout(10)
+        assert until(peer, b"\r\nab\r\n").endswith(b"\r\nTrailer: X-Sum\r\n\r\n2\r\nab\r\n"), label
+        peer.sendall(REFUSED)
+        seen = until(peer, b"\0")
+        count = len(seen) // 6
+        assert count < 50 and seen == b"1\r\nc\r\n" * count, f"{label}: then wrote {seen[-100:]!r}"
+        seen = report(client, label)
+        assert seen == ["413", "0", "no"], f"{label}: {seen}"
     for kind, names in announcements:
         label = f"{name}, announcing {kind}"
         with start(command, port, names, []) as client, listener.accept()[0] as peer:
@@ -127,7 +138,7 @@ if __name__ == "__main__":
         listener.settimeout(10)
         for name, command in chosen.items():
             check(listener, name, command)
-            print(f"{name}: {len(CASES)} trailer sections and {len(NAMES)} refused announcements passed")
+            print(f"{name}: {len(CASES)} trailer sections, an early reply and {len(NAMES)} refused announcements passed")
     # Imported here so that the byte checks run without the server hosts.
     from tests.library.duplex import host
     for origin in ("csharp", "blood", "rattle"):

@@ -1,0 +1,50 @@
+--- a/src/csharp/SocketWatch.cs
++++ b/src/csharp/SocketWatch.cs
+@@ -470,9 +470,5 @@
+                 if (status == SocketError.WouldBlock)
+                 {
+-                    // Few replies get here, so the set learns of them late. It
+-                    // reports at once if there is room by now.
+-                    if (watched) return false;
+-                    watched = true;
+-                    if (Stream.watch.WatchWrites(Stream)) return false;
++                    if (WatchSpace()) return false;
+                     status = SocketError.NoBufferSpaceAvailable;
+                 }
+@@ -488,9 +484,35 @@
+         }
+
++        bool WatchSpace()
++        {
++            if (watched) return true;
++            watched = true;
++            return Stream.watch.WatchWrites(Stream);
++        }
++
+         internal ValueTask Write(ReadOnlyMemory<byte> from, ReadOnlyMemory<byte> then, CancellationToken token)
+         {
+             if (token.IsCancellationRequested) return ValueTask.FromCanceled(token);
++            Consume();
++            // RFC 9112 §9.3.2. Keep a completed single write off the writer.
++            // Only the unsent suffix may be passed on to the pending operation.
++            if (then.IsEmpty && !from.IsEmpty)
++            {
++                int sent = Stream.Socket.Send(from.Span, SocketFlags.None, out var status);
++                if (status == SocketError.Success)
++                {
++                    if (sent == from.Length) return default;
++                    from = from[sent..];
++                }
++                else if (status == SocketError.WouldBlock)
++                {
++                    if (!WatchSpace()) return ValueTask.FromException(Failed(SocketError.NoBufferSpaceAvailable));
++                    (source, rest) = (from, default);
++                    Begin(token);
++                    return new(this, Result.Version);
++                }
++                else return ValueTask.FromException(Failed(status));
++            }
+             (source, rest) = (from, then);
+-            Consume();
+             if (Try(out _, out var error))
+             {

@@ -88,7 +88,7 @@ static struct wl_reply pull(void *ctx, const struct wl_head *h, struct wl_upload
     int n;
     size_t used = 1;
     while ((n = wl_read(upload, bytes, sizeof bytes)) > 0) {
-        assert((size_t)n <= 4 - used && !memcmp(bytes, "done" + used, (size_t)n));
+        assert((size_t)n <= 4 - used && !memcmp(bytes, &"done"[used], (size_t)n));
         used += (size_t)n;
     }
     if (n < 0) {

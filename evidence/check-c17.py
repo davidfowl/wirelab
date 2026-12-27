@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 
 SOURCE = Path(__file__).resolve().parents[1] / "src/c"
+CORE = SOURCE / "core"
 READER = "reader syntax framing body target options exchange".split()
 CONNECTION = ["connection", "echo"]
 # (unit, original, replacement, observer, required assertion fragment)
@@ -133,16 +134,19 @@ def check(work, reader, sockets):
         units += ["listener"]
         sys.path.insert(0, str(SOURCE.parents[1]))
     flags = [os.environ.get("CC", "cc"), "-std=c17", "-Wall", "-Wextra", "-Wpedantic",
-             "-Werror", "-pthread", "-O2", "-I", str(SOURCE)]
+             "-Werror", "-pthread", "-O2", "-I", str(CORE), "-I", str(SOURCE / "handlers")]
     env = dict(os.environ, LC_ALL="C")
+    sources = {unit: CORE / (unit + ".c") for unit in units}
+    sources["echo"] = SOURCE / "handlers/echo.c"
     objects = {unit: work / (unit + ".o") for unit in units}
     for unit, obj in objects.items():
-        subprocess.run([*flags, "-c", SOURCE / (unit + ".c"), "-o", obj], check=True)
+        subprocess.run([*flags, "-c", sources[unit], "-o", obj], check=True)
 
     def link(test, changed=None):
         exe = work / ("changed" if changed else "observe")
         inputs = [work / "change.o" if name == changed else obj for name, obj in objects.items()]
-        subprocess.run([*flags, SOURCE / ("test_" + test + ".c"), *inputs, "-o", exe], check=True)
+        folder = SOURCE / ("fixtures" if test == "listener" else "tests")
+        subprocess.run([*flags, folder / f"test_{test}.c", *inputs, "-o", exe], check=True)
         return exe
 
     def run(test, changed=None):
@@ -150,7 +154,7 @@ def check(work, reader, sockets):
         return subprocess.run([exe], cwd=work, env=env, text=True, capture_output=True, timeout=10)
 
     def altered(unit, old, new, name):
-        original = (SOURCE / (unit + ".c")).read_text()
+        original = sources[unit].read_text()
         if original.count(old) != 1:
             raise ValueError(f"{name} expected one source site")
         path = work / "change.c"

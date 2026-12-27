@@ -12,7 +12,7 @@ benchmark starts a separate application built on each public library.
 | .NET 11 C# | [Hello](../examples/csharp/Program.cs) | [HttpServer](csharp/HttpServer.cs) → [Wire.Session](csharp/Server.cs) | [Program](csharp/Program.cs) → [FixtureApplication](csharp/FixtureApplication.cs) | [Handle](../comparison/boundary/csharp/Program.cs) |
 | Blood | [Hello](../examples/blood/main.blood) | [listen](blood/listener.blood) → [serve_exchanges](blood/application.blood) | [main](blood/main.blood) → [Fixture](blood/fixture.blood) | [Store](../comparison/boundary/blood/main.blood) |
 | Rattle | [Hello](rattle/examples/hello.rs) | [Server and ServerProtocol](rattle/src/lib.rs) → [worker pool](rattle/src/room.rs) | [main](rattle/src/main.rs) → [adapter](rattle/src/fixture_server.rs) → [response plan](rattle/src/fixture.rs) | [store](rattle/examples/store.rs) |
-| [C17 · Linux](c) | [Hello](c/example.c) → [echo handler](c/echo.c) | [wl_serve](c/listener.c) → [wl_drive](c/connection.c) | [test_listener.c](c/test_listener.c) | [`--scale`](../bench/scale/README.md#how-many-workers-help-with-four-senders) |
+| [C17 · Linux](c) | [Hello](c/app/example.c) → [echo handler](c/handlers/echo.c) | [wl_serve](c/core/listener.c) → [wl_drive](c/core/connection.c) | [test_listener.c](c/fixtures/test_listener.c) | [`--scale`](../bench/scale/README.md#how-many-workers-help-with-four-senders) |
 
 ### How much code does a fixture test exercise?
 
@@ -31,8 +31,8 @@ benchmark starts a separate application built on each public library.
   the same Request and returns the same Response type as Hello. Only
   `:wire` includes the command line, routes and fixture adapter.
 * **C17** links both programs against [libwirelab.a](c/build.sh). The
-  [example](c/example.c) serves GET and HEAD on `/` and POST on `/echo`.
-  The [fixture](c/test_listener.c) adds test routes and the scale store.
+  [example](c/app/example.c) serves GET and HEAD on `/` and POST on `/echo`.
+  The [fixture](c/fixtures/test_listener.c) adds test routes and the scale store.
   See [the C checks](c/README.md#run-the-linux-listener) for the shared
   Continue and reuse schedules.
 
@@ -74,7 +74,7 @@ behavior. Use the [public handler checks](../tests/library/), the
 
 ## Application libraries
 
-Start with a [consumer](../examples) and follow its callback into [C#](csharp/HttpServer.cs), [Blood](blood/application.blood), [Rattle](rattle/src/lib.rs) or [C17](c/listener.h). See the [findings index](../docs) for the decisions behind the code comments.
+Start with a [consumer](../examples) and follow its callback into [C#](csharp/HttpServer.cs), [Blood](blood/application.blood), [Rattle](rattle/src/lib.rs) or [C17](c/core/listener.h). See the [findings index](../docs) for the decisions behind the code comments.
 
 To [stream server input](../spec/REQUEST-END.md), use the [async C# handler](csharp/Http11#reading-a-request-as-it-arrives), [Blood read callback](blood#reading-a-request-as-it-arrives), [borrowed Rattle reader](rattle#reading-a-request-as-it-arrives) or [C17 pull handler](c/README.md#streaming). Complete the read or explicitly drain the remainder to keep the connection eligible for reuse.
 
@@ -90,11 +90,11 @@ Follow a `POST /echo` through the four servers. Each connection keeps its own re
 
 | Step | C# | Blood | Rattle | C17 |
 | --- | --- | --- | --- | --- |
-| Accept a TCP connection | [Listen](csharp/Server.cs) | [main](blood/main.blood) | [listen](rattle/src/fixture_server.rs) | [wl_serve](c/listener.c) |
-| Read the request line and fields | [Session](csharp/Server.cs) · [ReadLine](csharp/Wire.cs) | [start_line and field](blood/request.blood) | [read_head](rattle/src/message.rs) | [wl_head_read](c/framing.c) · [scanner](c/reader.c) |
-| Choose the body framing | [Policy.Select](csharp/Policy.g.cs) | [select](blood/policy.blood) | [select](rattle/src/policy.rs) | [framing tables](c/policy.h) |
-| Consume the body | [Pump](csharp/Server.cs) | [read_body](blood/server.blood) | [read_body](rattle/src/message.rs) | [wl_body_read](c/body.c) |
-| Write the response and decide whether to loop | [Session](csharp/Server.cs) · [FixtureApplication](csharp/FixtureApplication.cs) | [reply](blood/reply.blood) · [session](blood/fixture.blood) | [session](rattle/src/fixture_server.rs) | [wl_written](c/connection.c) · [exchange](c/exchange.c) |
+| Accept a TCP connection | [Listen](csharp/Server.cs) | [main](blood/main.blood) | [listen](rattle/src/fixture_server.rs) | [wl_serve](c/core/listener.c) |
+| Read the request line and fields | [Session](csharp/Server.cs) · [ReadLine](csharp/Wire.cs) | [start_line and field](blood/request.blood) | [read_head](rattle/src/message.rs) | [wl_head_read](c/core/framing.c) · [scanner](c/core/reader.c) |
+| Choose the body framing | [Policy.Select](csharp/Policy.g.cs) | [select](blood/policy.blood) | [select](rattle/src/policy.rs) | [framing tables](c/core/policy.h) |
+| Consume the body | [Pump](csharp/Server.cs) | [read_body](blood/server.blood) | [read_body](rattle/src/message.rs) | [wl_body_read](c/core/body.c) |
+| Write the response and decide whether to loop | [Session](csharp/Server.cs) · [FixtureApplication](csharp/FixtureApplication.cs) | [reply](blood/reply.blood) · [session](blood/fixture.blood) | [session](rattle/src/fixture_server.rs) | [wl_written](c/core/connection.c) · [exchange](c/core/exchange.c) |
 
 For the other end of the connection, start with the [C#](csharp/RequestOnce.cs), [Blood](blood/request_once.blood) or [Rattle](rattle/src/client.rs) client. The [wire tests](../tests) exercise both sides. [Verification tools](../verification) extract selected decisions for Lean. The [comparison projects](../comparison) run separately.
 

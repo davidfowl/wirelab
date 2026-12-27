@@ -8562,11 +8562,11 @@ checks passed separately. The native repository gate is still open.
 ## 668 · When can the C handler see the next request?
 
 Stage two of [#333](https://github.com/davidfowl/wirelab/issues/333)
-adds the [buffered connection](../src/c/connection.h) and a C handler.
+adds the [buffered connection](../src/c/core/connection.h) and a C handler.
 The transport reports how many bytes it wrote. The connection holds
 the next request until the last write completes, even when the next
 head is already in its input buffer. A handler can borrow the body
-until the response ends. The [direct checks](../src/c/test_connection.c)
+until the response ends. The [direct checks](../src/c/tests/test_connection.c)
 cover short writes, the interim grant, absolute deadlines and storage.
 
 The serial adapter passed 297 server and 28 storage schedules from
@@ -8577,7 +8577,7 @@ isolates connection behavior. It cannot measure progress under contention.
 ## 669 · Does a quiet C socket need a worker?
 
 Stage three of [#333](https://github.com/davidfowl/wirelab/issues/333)
-adds the [Linux listener](../src/c/listener.c). The acceptor and
+adds the [Linux listener](../src/c/core/listener.c). The acceptor and
 eight workers share a bounded set of slots. A one-shot epoll event
 identifies a slot and its generation. A partial read or a stalled
 write returns the worker to the pool. A synchronous handler still
@@ -8944,3 +8944,142 @@ that order. One control also saw three idle expirations instead of
 two. Its repeat passed. Keep the original failures, all four mixed
 growth misses and both mixed peak misses. The measurements use
 3d50286b and the staged collector. No shipping change. #257 stays open.
+
+## 694 · Can the C server build without a fixture or application?
+
+Yes. [The core](../src/c/core) builds a static library from a clean
+directory with no handler, routes or entry point. The [example](../src/c/app)
+and [fixtures](../src/c/fixtures) share an [echo handler](../src/c/handlers).
+The [build check](../src/c/tests/build.sh) copies only each target's
+dependencies and checks the linked executables. GCC 14 and Clang 19
+passed. The hardened release passed 3,908 portable server schedules.
+
+[Memory ownership](../src/c/README.md#memory-safety-and-release-builds)
+remains a caller obligation. The [socket runs](../src/c/README.md#current-evidence)
+passed in release and each sanitizer mode across repeats. Busy-client
+closes and shutdown timing misses remain unexplained. See [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 695 · What is left after the sockets go quiet?
+
+The first [paced run](../bench/deployment/footprint/first_fill/paced/)
+ended with about 15–17 MiB of stock Native AOT memory. Using the exact
+same binaries for [three groups of 1,000 connections](../bench/deployment/footprint/first_fill/paced/retained/)
+in each process pushed that to 39.36–41.52 MiB. Two quiet seconds
+changed little. Four-worker nginx stayed near 8.8 MiB.
+
+All eight diagnostic processes reached that quiet point without a
+Gen 2 collection. After two forced collections stock reported about
+3 MiB of managed memory with all 1,000 sockets still established.
+Every socket served another GET. Returning buffers and closing peers
+can leave the process holding pages. Size a trial from ordinary runs
+over repeated traffic. The diagnostic intervention supplies no bound
+on when the runtime will return memory on its own. #296 remains open.
+
+## 696 · How can a 61 ms pause exceed the C listener's 250 ms idle minimum?
+
+The client times from receipt of a reply. The server times from its
+write. In [two ASan observations](../src/c/README.md#when-did-the-idle-clock-start)
+the server had counted 270 and 264 idle ticks when it retired the
+connections. Both closes preceded the next attempted send. These are
+still failed busy-client checks. A client clock alone cannot attribute
+earlier misses.
+
+The [test build](../src/c/tests/idle_timing.py) joins the two clocks by
+peer port. The [direct check](../src/c/tests/test_quiet.c) exercises 249
+and 250 ms without sleeps. A queued byte kept the connection alive.
+The listener and shared test are unchanged. See [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 697 · Did the sample reach the application?
+
+A 200 response with the expected length can still carry the wrong
+body. The [opt-in monitor](../bench/rollout/canary/automatic/#try-a-sample-without-stopping-the-application)
+now probes the running example directly while watching nginx.
+A changed last byte switched the original client connection back
+to the local reply without restarting either process. A late body
+also stopped the sample.
+
+Across two loopback runs all 24,000 replies matched. Only 125 of
+12,000 requests in the enabled windows went upstream. Of the next
+12,000, nginx selected 132 and forwarded none. The direct probes
+are excluded from those counts. A run with zero candidate replies
+is inconclusive. A real trial still needs an approved route and
+window, an operator and checks from outside the proxy. #346 covers
+the local command only.
+
+## 698 · Can we inline the first wait and still verify it?
+
+Inlining the first C# wait saved about 104 allocated bytes per GET.
+The compiled caller no longer contained the call our checks looked for.
+The [new comparison](../bench/deployment/footprint/first_fill/checked/)
+matched the emitted code to the original read, including the branch
+for pipelined bytes and the shared exit through cancellation cleanup.
+It allowed the three existing Lean checks to run on the folded model.
+
+The compiler also reused the cancellation selector for a field name
+length. Lean checked that every read of that slot follows a store
+since the change of use, across 1,199 instructions. A missing store
+failed even when we recomputed the proposed proof data.
+
+This experiment trades a simple call check for a trusted comparison
+of two IL layouts. The timed Native AOT executable remains separate.
+The [four-sender CPU gate](../bench/deployment/footprint/first_fill/paced/)
+still failed by 1.43%. We kept the shipped code and #296 open.
+
+## 699 · Did the Native AOT compiler see the code we checked?
+
+The timed server was a native executable. The first replay of the
+proofs used a separately built DLL. We [rebuilt both servers](../bench/deployment/footprint/first_fill/checked/native/)
+in clean trees and kept the exact DLL named in each compiler response
+file. Both DLLs matched the proof inputs. Both executables matched
+the three measurement archives. The folded IL checks and Lean passed
+again. The compiler, linker and runtime remain trusted.
+
+The first loopback pass used a control route. We repeated the check
+on the measured GET with the actual stored bytes. Each build passed
+535 EOF cases, including waiting for previous replies before starting
+the next request. The paired CPU gate still failed. This changes the
+evidence for #296 and leaves the server unchanged.
+
+## 700 · Can a successful sample fail after we turn sampling off?
+
+Yes. nginx had already forwarded a GET when we switched sampling off.
+The [controlled origin](../bench/rollout/canary/automatic/test_late.py)
+finished with 503. nginx supplied the usual greeting and a 200.
+The first count saw no failure. The completed log recorded a fallback.
+
+The [final check](../bench/rollout/canary/automatic/#did-any-upstream-replies-finish-late)
+compares the original prefix with the drained log, counts the later
+replies and checks an optional independent total. It can withdraw a
+success. It cannot promote an inconclusive observation. The operator
+still has to establish that the route has drained.
+
+We kept both early misses, one traffic window and one 221 ms direct
+check against a 200 ms budget. The rebuilt examples and a separate
+same-host replay passed 24,000 loopback GETs together. All 12,000 after
+disarm stayed local. #347 covers this rehearsal. A live trial still
+needs a designated endpoint, operator and window.
+
+## 701 · What did hardening cost the C listener?
+
+The [paired trials](../bench/scale/README.md#what-do-the-c-release-protections-cost)
+did not resolve a consistent cost. At 1,000 open sockets the throughput
+change went from +6.3% to −15.8%. At 100 sockets even two copies of the
+same executable differed by 11.6%. The three runs checked 5,760,000
+measured GETs. Keep the release flags. The [test-only timing probe](../src/c/README.md#when-did-the-idle-clock-start)
+left the release binaries byte-identical. See [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 702 · Can a small reply skip the pending writer?
+
+The [.NET 11 experiment](../bench/csharp/scalar_write/) tried the socket
+before recording a single buffer. Both warmed writers already measured
+0 B/op. At 100 open connections, median server CPU rose from 30.75 to
+36.51 µs/GET. At 1,000 it fell from 36.46 to 31.26, but the improvement
+failed the repeat rule in both orders. Only four GETs were in flight.
+
+Keep the existing writer. Keep the new regression too. A full socket on
+the first send must preserve the whole buffer. A short send must preserve
+only its suffix. [Lean](../bench/csharp/scalar_write/Scalar.lean) shows
+how advancing one byte too little duplicates a byte. The loopback check
+caught that change in a real DLL. The next question for
+[#295](https://github.com/davidfowl/wirelab/issues/295) is how much
+reader and dispatch CPU remains when no client reconnects.

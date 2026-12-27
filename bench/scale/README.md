@@ -585,7 +585,7 @@ python -m bench.scale.run --go-origin "$GO_ORIGIN" --nginx "$NGINX" \
 python -m bench.scale.c17 pools.csv --trials 3 --worker-comparison
 ```
 
-The [worker check](../../src/c/listener_checks.py) counts Linux tasks
+The [worker check](../../src/c/tests/listener_checks.py) counts Linux tasks
 after a successful PUT, including the acceptor and, under TSan, its helper.
 Replay requires all five configurations on every workload in every round.
 
@@ -655,4 +655,51 @@ cost of an individual system call. Neither experiment measured nginx.
 python -m bench.scale.c17_pair --replay bench/scale/c17-batch.csv
 python -m bench.scale.c17_pair --replay bench/scale/c17-level.csv
 python -m bench.scale.c17_pair --pairs 3 --replay bench/scale/c17-level-repeat.csv
+```
+
+### What do the C release protections cost?
+
+**These trials cannot resolve a consistent cost.** Keep the
+[release protections](../../src/c/core/release.sh) enabled. The
+[timing probe](../../src/c/README.md#when-did-the-idle-clock-start)
+is a separate question. Adding it left the release binaries byte-identical.
+
+We compared the ordinary builds at [c1fe2e02](https://github.com/davidfowl/wirelab/commit/c1fe2e02)
+and [75ada16b](https://github.com/davidfowl/wirelab/commit/75ada16b).
+Their C core, echo handler and scale fixture sources match. GCC 14.2
+built both with `src/c/build.sh "$job/server"` in separate directories.
+The second requests libc
+fortification, stack protection, stack clash protection, PIE, full RELRO
+and a non-executable stack. This measures the combined flag change on
+one toolchain. Some protections may already be defaults.
+
+Four senders requested three-byte replies from one C worker. Each trial
+warmed up with 20,000 GETs and measured 40,000. The [runner](c17_pair.py)
+reversed launch order each round. Each cell below shows the median of
+eight within-round percentage changes in GET/s and server CPU per GET,
+respectively. Higher throughput and lower CPU are better.
+
+| Comparison | 4 open | 100 open | 1,000 open |
+| --- | ---: | ---: | ---: |
+| [Hardened vs earlier](c17-hardening.csv) | −20.3%, +17.4% | +9.2%, −7.3% | +6.3%, −3.8% |
+| [Repeat](c17-hardening-repeat.csv) | −0.4%, +1.8% | +2.5%, −2.4% | −15.8%, +23.7% |
+| [Two copies of the hardened binary](c17-hardening-identical.csv) | +6.7%, −1.2% | +11.6%, −3.1% | −6.6%, +8.5% |
+
+The 1,000-socket result changed sign. At 100 sockets even the identical
+copies differed by more than either comparison. The control illustrates
+run variation. It cannot bound that variation or establish zero overhead.
+
+The Linux host had a four-CPU quota. The compiler bootstrap and repository
+checks used CPUs 0 and 1. A separate .NET check shared the host during
+the first comparison. For each binary we used a distinct executable
+wrapper containing `exec taskset -c 3 /absolute/path/to/listener "$@" 1`.
+We ran `taskset -c 2 python -m bench.scale.c17_pair --pairs 4 BEFORE AFTER`
+with the wrapper paths. The last run used two copies checked with `cmp`.
+Replay the summaries for 5,760,000 measured requests
+with the following commands.
+
+```sh
+for run in hardening hardening-repeat hardening-identical; do
+    python -m bench.scale.c17_pair --pairs 4 --replay "bench/scale/c17-$run.csv"
+done
 ```
