@@ -6383,3 +6383,17 @@ Waiting for actual input before the large fixed allocation still missed
 both a rotating fixed run and a rotating chunked control. Keep
 [#257](https://github.com/davidfowl/wirelab/issues/257) open. The
 shipping collector has not changed.
+
+## 532 · Does a faster socket setup help the first queued client?
+
+In [720 fresh .NET 11 processes](../tests/server/shutdown/slot_start/front/watch/),
+portable sockets got from accept to session entry clearly sooner in
+17 of 24 matched groups. Only one group showed a clear improvement
+from first send to complete reply. Starting the Linux watch before
+offering the listener shortened that wait in four groups, but increased
+time from process launch to first reply in six.
+
+Only one of the 48 groups improved client wait, total startup time
+and last handler entry together. None did with a full queue. Build
+competition changed during the run. Keep the default listener and
+[#234](https://github.com/davidfowl/wirelab/issues/234) open.
