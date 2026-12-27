@@ -18,11 +18,12 @@ def schedule(reverse):
 
 def capture(folder, mode):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "assertions, CPUs 0,1")
-    if mode not in ("events", "backwards"):
+    if mode not in ("events", "backwards", "ordinary"):
         with patch.object(serial, "ARM", LEAD):
             return serial.capture(folder, mode)
     failed = False
-    for arm, phase in schedule(mode == "backwards"):
+    plan = schedule(mode == "backwards")
+    for arm, phase in (plan[:4] if mode == "ordinary" else plan):
         trial = observed if arm.endswith(("_trace", "_start")) else writers.trial
         row = trial(folder, arm, phase)
         print(json.dumps(row, separators=(",", ":")), flush=True)
