@@ -26,10 +26,22 @@ def rfc_checks(binary, addr):
     rfc9112.check("c")
 
 
+def scale_checks(binary, addr, tsan):
+    from bench.scale.run import store
+
+    for workers in (1, 4, 8):
+        args = [] if workers == 8 else [str(workers)]
+        with server([binary, "--scale", str(addr), "512", *args], addr) as proc:
+            store(addr, b"abc")
+            threads = list(Path(f"/proc/{proc.pid}/task").iterdir())
+            assert len(threads) == workers + 1 + tsan, (args, threads)
+
+
 def main(binary):
     if not __debug__:
         raise RuntimeError("socket observations require assertions")
     addr = port()
+    scale_checks(binary, addr, sys.argv[2:] == ["thread"])
     consumers.EXAMPLES["c"] = ([binary], addr)
     with server([binary, "--handoff", str(addr)], addr):
         handoff_checks.request_cases(addr)

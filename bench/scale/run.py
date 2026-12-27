@@ -30,7 +30,8 @@ PATH = "/stored-body"
 SPARE = 24
 # Replay only. The original active and idle archives used one thread per connection.
 OLD_BLOOD_MOST = 190 - SPARE
-# One nginx process uses one CPU. The other servers use as many as they need.
+# The C listener uses eight workers by default. Request smaller pools explicitly.
+C_POOLS = {"C17": None, "C17 x1": 1, "C17 x4": 4}
 NGINX = {"nginx": 1, "nginx x4": 4}
 # The .NET stores once more, compiled ahead of time.
 AOT = {"C# AOT": "comparison/boundary/csharp", "Kestrel AOT": "comparison/boundary/kestrel"}
@@ -70,8 +71,9 @@ def check_generation(rows):
 
 
 def command(engine, cmd, work, connections):
-    if engine == "C17":
-        return [*cmd, str(pool(connections)["connections"])]
+    if engine in C_POOLS:
+        base = [*cmd, str(pool(connections)["connections"])]
+        return [*base, str(C_POOLS[engine])] if C_POOLS[engine] else base
     if engine in ("Blood", "Rattle"):
         # Quiet connections need no worker (#270), so it keeps its default of 8.
         limits = pool(connections)
@@ -164,8 +166,8 @@ def main():
     parser.add_argument("--aot", action="store_true", help="also measure the .NET servers with Native AOT")
     args = parser.parse_args()
     if args.c17:
-        PORTS["C17"] = 18128
-    elif "C17" in (args.server or ()):
+        PORTS.update(dict.fromkeys(C_POOLS, 18128))
+    elif C_POOLS.keys() & set(args.server or ()):
         parser.error("--server C17 needs --c17 PATH")
     writer = None
     with tempfile.TemporaryDirectory() as build:
@@ -178,14 +180,14 @@ def main():
                 warmup = args.warmup or warmup
                 engines = [*NGINX, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle", *native]
                 if args.c17:
-                    engines.append("C17")
+                    engines.extend(name for name in C_POOLS if name == "C17" or name in (args.server or ()))
                 engines = [name for name in engines if name in (args.server or engines)]
                 random.Random(f"{trial} {case}").shuffle(engines)
                 for engine in engines:
                     # A new folder gives nginx an empty store and an unchanged config each time.
                     with tempfile.TemporaryDirectory() as folder:
                         work = Path(folder)
-                        if engine == "C17":
+                        if engine in C_POOLS:
                             base = [str(args.c17.resolve()), "--scale", str(PORTS[engine])]
                         elif engine in native:
                             base = [native[engine], str(PORTS[engine.removesuffix(" AOT")])]

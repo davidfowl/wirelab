@@ -183,9 +183,16 @@ static struct wl_reply handoff(void *ctx, const struct wl_head *h, const struct 
 
 int main(int argc, char **argv)
 {
-    if (argc < 2 || argc > 4) return 2;
+    if (argc < 2 || argc > 5) return 2;
     struct wl_settings settings = wl_settings(wl_echo);
     char *end;
+    if (argc == 5) {
+        if (strcmp(argv[1], "--scale")) return 2;
+        long workers = strtol(argv[4], &end, 10);
+        if (*end || workers < 1 || workers > 256) return 2;
+        settings.workers = (unsigned)workers;
+        argc--;
+    }
     if (argc == 4 && !strcmp(argv[1], "--targets") && !strcmp(argv[2], "--server-handoff")) {
         argv++;
         argc--;

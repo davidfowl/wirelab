@@ -12,6 +12,10 @@ class Scale(unittest.TestCase):
             cmd = ["listener", "--scale", "18128"]
             self.assertEqual(run.command("C17", cmd, None, connections), [*cmd, str(expected)])
 
+            for workers in (1, 4):
+                self.assertEqual(run.command(f"C17 x{workers}", cmd, None, connections),
+                                 [*cmd, str(expected), str(workers)])
+
     def test_processes(self):
         with patch.object(Path, "read_text", return_value="11 12\n"):
             self.assertEqual(run.processes(10), [10, 11, 12])

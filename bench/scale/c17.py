@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 from statistics import median
 
-from bench.scale.run import CASES
+from bench.scale.run import CASES, C_POOLS, NGINX
 
 SERVERS = ("C17", "nginx", "nginx x4", "C#", "Blood", "Rattle")
 METRICS = ("rps", "cpu_us_per_request", "p99_us", "end_kib")
@@ -39,9 +39,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
     parser.add_argument("--trials", type=int, required=True)
-    parser.add_argument("--without-rattle", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--without-rattle", action="store_true")
+    group.add_argument("--worker-comparison", action="store_true",
+                       help="require all three C pools and both nginx configurations")
     args = parser.parse_args()
     engines = SERVERS[:-1] if args.without_rattle else SERVERS
+    if args.worker_comparison:
+        engines = (*C_POOLS, *NGINX)
     with args.csv.open(newline="") as source:
         results = summarize(csv.DictReader(source), args.trials, engines)
     if args.without_rattle:
