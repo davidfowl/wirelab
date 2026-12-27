@@ -38,9 +38,9 @@ The language has no operating system under it and none in it: no socket, no thre
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood   # 37 tests
+blood test src/vigil_tests.blood   # 39 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 64 scenarios, about 8 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 72 scenarios, about 8 s
 ```
 
 ## What does a whole program look like?
@@ -212,6 +212,7 @@ proc Owned(id) daemon
 | [threads.vigil](std/threads.vigil) | A fixed number of threads, handed out in order |
 | [thread_per_connection.vigil](std/thread_per_connection.vigil) | A connection owns a thread from accept to close |
 | [event_loop.vigil](std/event_loop.vigil) | Nobody owns a thread; events queue for a few loops |
+| [crash.vigil](std/crash.vigil) | A process stops where it is; what it held is taken back, or is gone |
 | [http.vigil](std/http.vigil) | A listener with places, workers, an idle timeout and a head timeout |
 
 Each module carries its own scenarios, marked `local` along with the procs they need, so `check std/*.vigil` verifies the library itself.
@@ -271,7 +272,40 @@ ok   room for the whole reply frees the thread
 
 In the third scenario a client takes one part every 30 ms from a queue that holds two. The thread producing them waits for room, and a second client waits 119 ms for that thread. With room for all six parts the thread is free after 4 ms.
 
-Facts nobody has written yet: preemption and time slices, priorities, a process that crashes and restarts, lost messages, clocks that disagree, and any particular operating system's options. Each would be a module in `std`. A crash needs one thing the language lacks: a way to stop a process from outside.
+Facts nobody has written yet: preemption and time slices, priorities, lost messages, clocks that disagree, and any particular operating system's options. Each would be a module in `std`.
+
+## What must still be true after a crash?
+
+The language has one statement for this, `stop NAME(args)`, and one rule: nothing held vanishes. What the stopped process held passes to whoever stopped it. What a crash means is a fact, and [std/crash.vigil](std/crash.vigil) states two.
+
+```
+proc Crash(victim, id, at)               -- the system takes back what it held
+  sleep at
+  stop victim(id)
+  give all
+
+proc CrashStranded(victim, id, at)       -- what it held is gone for good
+  sleep at
+  stop victim(id)
+```
+
+The first is a process that dies under an operating system. The second is a thread that dies holding a lock, and the checker reports it as a `leak` and carries on to show what follows.
+
+[crash.vigil](models/crash.vigil) has a server with a thread per connection, one thread and one core. The handler dies before it computes, while it computes, or after it has replied, and all three are tried.
+
+```
+ok   a crash, reclaimed, and a client that asks once: it is told nothing, and gives up in time
+     settled_soon: worst case 20ms of 50ms allowed
+   ✗ every_request_answered (as expected): asked(1) at 0ms was never followed by answered(1)
+ok   a crash, reclaimed, and a client that asks again
+     settled_soon: worst case 24ms of 50ms allowed
+ok   a crash that strands the thread: asking again finds nobody to serve it
+   ✗ leak (as expected): CrashStranded("Owned", 1, 0) ended still holding thread
+   ✗ threads_return (as expected): finally threads_return is false at 40ms
+   ✗ every_request_answered (as expected): asked(1) at 0ms was never followed by answered(1)
+```
+
+A model restarts what crashed by spawning it again, and `alive(NAME, args)` says whether it is running.
 
 ## How do I simulate a workload?
 
@@ -315,7 +349,7 @@ These are the outputs to look at, from strongest to weakest.
 | Evidence | What it shows | Where |
 | --- | --- | --- |
 | A queue with a known answer | One worker, arrivals every 3 ms, 5 ms of service: client `k` must wait exactly `2k` ms. Each of 100 clients asserts its own number, under every seed. | [queue.vigil](models/classics/queue.vigil) |
-| Sampling against exhaustive search | For every scenario small enough to explore (52), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
+| Sampling against exhaustive search | For every scenario small enough to explore (60), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. | `judge` |
@@ -337,7 +371,7 @@ What none of this shows: that a model matches a server's code. A model is only a
 | `deadline NAME: from a to b within D` | And within `D`? Reports the worst case found. | Timeliness |
 | `fair NAME: from a to b overtaken at most N` | How many later arrivals were served first? | Fairness |
 | `finally NAME: expr` | Once everything is quiet, is this true? | Recovery |
-| `stuck`, `unfinished`, `leak`, `holds` | Built in. | Lifecycle, ownership |
+| `stuck`, `unfinished`, `leak`, `holds` | Built in. A `leak` is reported and the run goes on. | Lifecycle, ownership |
 
 `a` and `b` are marks. A deadline pairs each `a` with the first later `b` that has the same arguments. Because a mark belongs to the process that ran it, a deadline between two marks of one process is on one clock, and one between a server mark and a client mark visibly crosses two.
 
@@ -451,7 +485,7 @@ So they do not compete. A Rattle contract is the stronger statement about a deci
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 37 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 39 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** Only the clock deadlines, and only to the recorded .NET trials through `judge`. The other models are not connected to any build. They restate results measured elsewhere in this repository and do not add evidence about C#, Blood, Rattle or C17. An earlier revision of this branch drove Go's `net/http` and the C17 server over real sockets with the workload model's clients; that code was removed so that the language stays free of transports.
 
@@ -484,6 +518,7 @@ proc NAME(params) [daemon]                 -- a daemon may still be waiting when
   send CH[k] <- expr  give POOL [n]        mark NAME(args)
   assert expr "why"   choose x in {a, b}   choose x in a..b
   spawn NAME(args)    sleep D ["reason"]   yield              done
+  stop NAME(args)     give all             -- end a process from outside; return everything held
   do ROUTINE(args)                         -- a routine, expanded here
   wait NAME
     owner LABEL
@@ -506,7 +541,7 @@ scenario "title" [with MUTANT, ...]
   expect holds | expect violates NAME, ...
 ```
 
-Values are integers, booleans, strings, `none` and tuples. `now` is the current time. Functions: `free`, `held`, `cap` and `mine` for pools; `size`, `has`, `oldest` and `newest` for maps; `count(mark)`, `seen(mark, args)`, `waiting(owner)`, `pending(chan)`, `min`, `max`. Comments start with `--`. A string may escape `\r`, `\n`, `\t`, `\"` and `\\`.
+Values are integers, booleans, strings, `none` and tuples. `now` is the current time. Functions: `free`, `held`, `cap` and `mine` for pools; `size`, `has`, `oldest` and `newest` for maps; `count(mark)`, `seen(mark, args)`, `waiting(owner)`, `pending(chan)`, `alive(proc, args)`, `min`, `max`. Comments start with `--`. A string may escape `\r`, `\n`, `\t`, `\"` and `\\`.
 
 Commands: `check`, `run`, `simulate`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
 
@@ -522,7 +557,7 @@ Commands: `check`, `run`, `simulate`, `explain` (the five answers for every wait
 ## What would make it useful beyond this experiment?
 
 1. Have servers and test harnesses write marks as they run, so `judge` holds C#, Blood, Rattle, C17, Kestrel, nginx and Go to the same properties.
-2. Write the facts still missing as `std` modules, and add a way to stop a process from outside so that a crash can be one of them.
+2. Write the facts still missing as `std` modules: preemption, lost messages, clocks that disagree, a supervisor that restarts what crashed.
 3. Turn an exhaustive counterexample into a schedule that [the scripted transport](../spec/SIMULATION.md#how-does-the-test-control-the-server) can replay inside a real build, where the server's side of the order matters.
 4. Write one policy block per production server from the [pinned sources](../comparison/README.md#production-server-sources), and run the same scenarios under each.
 5. Store states compactly and skip orders that cannot differ, so the eight-place listener with real client counts is routine.

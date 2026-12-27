@@ -30,7 +30,7 @@ chan c[]
 test "every scenario of every model meets its expectation" {
     provide { std.sys.Host } {
         let files: Vec<str> = [
-            "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
+            "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
             "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil",
             "models/ninth.vigil", "models/os.vigil", "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
             "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/diehard.vigil",
@@ -41,7 +41,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 54
+        assert text.split("\nok  ").len() == 62
     }
 }
 
@@ -253,8 +253,8 @@ test "die hard is solved in six moves" {
 
 // ── the sampler ──
 
-const SMALL: [str; 18] = [
-    "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
+const SMALL: [str; 20] = [
+    "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
     "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil", "models/os.vigil",
     "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
     "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/fischer.vigil",
@@ -278,7 +278,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
                 }
             }
         }
-        assert runs == 52 * 40
+        assert runs == 60 * 40
     }
 }
 
@@ -455,5 +455,33 @@ test "each design handles what breaks the other" {
         let idle_loop = explore(Model.new(prog, 2, [], [])?, 400000)?
         assert fourth.worst[prop_at(prog, "admitted")] == 41
         assert idle_loop.worst[prop_at(prog, "admitted")] == 0
+    }
+}
+
+// ── crashes ──
+
+test "a stopped process ends where it is and what it held passes to whoever stopped it" {
+    let src = "pool lock = 1\nproc Holder(id)\n  wait get\n    owner self\n    holds nothing\n    on take lock\n    forever \"t\"\n  sleep 10ms\n  mark finished(id)\n  give lock\nproc Killer(tidy)\n  sleep 5ms\n  assert alive(Holder, 1) == 1 \"it runs until it is stopped\"\n  stop Holder(1)\n  assert alive(Holder, 1) == 0 \"and not after\"\n  assert mine(lock) == 1 \"what it held is now ours\"\n  if tidy\n    give all\nfinally back: free(lock) == 1\nfinally never_finished: count(finished) == 0\nscenario \"reclaimed\"\n  spawn Holder(1)\n  spawn Killer(true)\nscenario \"stranded\"\n  spawn Holder(1)\n  spawn Killer(false)\n"
+    let prog = parse("test", src)?
+    assert explore(Model.new(prog, 0, [], [])?, 400000)?.names().len() == 0
+    // Without `give all` the lock is gone, and the checker says so and goes on to say what follows.
+    assert explore(Model.new(prog, 1, [], [])?, 400000)?.names() == ["back", "leak"]
+}
+
+test "a crash at any moment is tried, and a sampled run agrees" {
+    provide { std.sys.Host } {
+        let prog = load("models/crash.vigil")?
+        let stranded = Model.new(prog, 3, [], [])?
+        let all = explore(stranded, 400000)?.names()
+        assert all == ["cores_return", "every_request_answered", "leak", "threads_return"]
+        let seen: Vec<str> = []
+        for seed in 0..60 {
+            for v in sampled(stranded, seed, false, false)?.bad {
+                assert all.contains(v.name)
+                if !seen.contains(v.name) { seen.push(v.name.clone()) }
+            }
+        }
+        seen.sort()
+        assert seen == all
     }
 }

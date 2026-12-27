@@ -62,6 +62,10 @@ pub enum Ins {
     Choose { slot: u64, range: bool, opts: Vec<Expr> },
     Wait(u64),
     Done,
+    // Stop every process of this kind whose arguments begin with these. What
+    // they held passes to the process that stopped them.
+    Stop { name: str, args: Vec<Expr> },
+    GiveAll,
 }
 
 pub struct Proc {

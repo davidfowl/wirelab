@@ -184,6 +184,16 @@ fn block(names: Names, mut proc: Proc, nodes: Vec<Node>, mut loops: Vec<u64>) ->
             let e = p.expr()?
             p.end()?
             proc.code.push(Ins.Send { chan, at: move at, e: move e })
+        } else if head == "give" && p.at("all") {
+            let _ = p.eat("all")
+            p.end()?
+            proc.code.push(Ins.GiveAll)
+        } else if head == "stop" {
+            // The name of a proc, or a variable that holds one.
+            let name = p.ident()?
+            let args = call_args(mut p)?
+            p.end()?
+            proc.code.push(Ins.Stop { name, args: move args })
         } else if head == "give" {
             let pool = index_in(names.pools, p.ident()?, "pool", n.line)?
             let count = if p.done() { Expr.Lit(Val.Int(1)) } else { p.expr()? }

@@ -235,6 +235,20 @@ fn call(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, f: str, args:
         if pid < 0 { fail Bad { msg: "mine() is for use inside a proc" } }
         return .Int(w.procs[pid.to_u64()].holds[pool_arg(m, f, args)?])
     }
+    if f == "alive" {
+        // How many processes of this kind, with these leading arguments, have not ended.
+        let name = name_arg(f, args)?
+        let want: Vec<Val> = []
+        for i in 1..args.len() { want.push(ev(m, w, pid, loc, x, args[i])?) }
+        let n: i64 = 0
+        for p in w.procs {
+            if p.status == 2 || m.prog.procs[p.kind].name != name || p.args.len() < want.len() { continue }
+            let same = true
+            for k in 0..want.len() { if p.args[k] != want[k] { same = false } }
+            if same { n = n + 1 }
+        }
+        return .Int(n)
+    }
     if f == "size" { return .Int(w.maps[map_arg(m, f, args)?].len().to_i64()) }
     if f == "has" {
         let k = ev(m, w, pid, loc, x, args[1])?
@@ -770,6 +784,40 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                 out.push(move w)
                 return
             },
+            .Stop { name, args } => {
+                let kind = proc_named(m, w, pid, name)?
+                let vals: Vec<Val> = []
+                for a in args { vals.push(pv(m, w, pid, a)?) }
+                for i in 0..w.procs.len() {
+                    if i == pid || w.procs[i].status == 2 || w.procs[i].kind != kind { continue }
+                    let same = w.procs[i].args.len() >= vals.len()
+                    for k in 0..vals.len() { if same && w.procs[i].args[k] != vals[k] { same = false } }
+                    if !same { continue }
+                    let victim = label(m, w.procs[i])
+                    let at = if w.procs[i].status == 1 { " in wait ${wait_of(m, w.procs[i]).name}" } else { "" }
+                    let had = held(m, w.procs[i].holds)
+                    // Nothing held vanishes: it passes to whoever stopped the process.
+                    for pool in 0..m.cap.len() {
+                        w.procs[pid].holds[pool] = w.procs[pid].holds[pool] + w.procs[i].holds[pool]
+                        w.procs[i].holds[pool] = 0
+                    }
+                    w.procs[i].status = 2
+                    w.procs[i].wake = -1
+                    w.procs[i].ready = -1
+                    w.procs[i].due = -1
+                    note(mut w, who, "stop $victim$at, which held $had")
+                }
+                w.procs[pid].pc = pc + 1
+            },
+            .GiveAll => {
+                let had = held(m, w.procs[pid].holds)
+                for pool in 0..m.cap.len() {
+                    w.free[pool] = w.free[pool] + w.procs[pid].holds[pool]
+                    w.procs[pid].holds[pool] = 0
+                }
+                if had != "nothing" { note(mut w, who, "give all: $had") }
+                w.procs[pid].pc = pc + 1
+            },
             .Done => {
                 w.procs[pid].status = 2
                 let left = held(m, w.procs[pid].holds)
@@ -779,6 +827,21 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
             },
         }
     }
+}
+
+// A proc by its name, or by a variable that holds its name.
+fn proc_named(m: Model, w: World, pid: u64, name: str) -> u64 fails { Bad } {
+    let wanted = name.clone()
+    let known = false
+    for p in m.prog.procs { if p.name == name { known = true } }
+    if !known {
+        match ev(m, w, pid.to_i64(), w.procs[pid].loc, [], Expr.Name(name.clone()))? {
+            .Str(s) => { wanted = s.clone() },
+            _ => fail Bad { msg: "$name is neither a proc nor a variable that names one" },
+        }
+    }
+    for i in 0..m.prog.procs.len() { if m.prog.procs[i].name == wanted { return i } }
+    fail Bad { msg: "no proc named $wanted" }
 }
 
 fn deliver(m: Model, mut w: World, who: str, name: str, v: Val, d: i64) {

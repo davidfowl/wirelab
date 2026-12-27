@@ -1,0 +1,77 @@
+-- What must still be true after a crash?
+--
+-- A server with a thread per connection, one thread and one core. A
+-- connection's handler crashes while it is computing a reply. The spec says
+-- what the client is owed then, and what the server must have back.
+--
+-- The designs, the processor and the two meanings of a crash come from std.
+
+tick 1ms
+
+use "../std/cpu.vigil"
+use "../std/thread_per_connection.vigil"
+use "../std/crash.vigil"
+
+policy threads  = 1
+policy cores    = 1
+policy cpu      = 4ms
+policy patience = 20ms           -- how long a client waits before it tries again
+policy retries  = 0
+
+routine handle(id, what)
+  do compute(cpu)
+  send down[id] <- what
+
+proc Client(id)
+  mark asked(id)
+  conn = id
+  for attempt in 0..retries
+    spawn Owned(conn)
+    send up[conn] <- "GET"
+    wait reply
+      owner client
+      holds nothing
+      on recv down[conn] as got
+        mark answered(id)
+        mark settled(id)
+        send up[conn] <- "eof"
+        done
+      within patience
+        mark timed_out(id, attempt)
+        send up[conn] <- "eof"
+    conn = conn + 100            -- a new connection for the next attempt
+  mark gave_up(id)
+  mark settled(id)
+
+-- When the handler dies: before it computes, while it does, or after it replied.
+proc Chaos(reclaimed)
+  choose at in {0ms, 2ms, 6ms}
+  if reclaimed
+    spawn Crash("Owned", 1, at)
+  else
+    spawn CrashStranded("Owned", 1, at)
+
+leads    every_request_answered: from asked to answered
+deadline settled_soon:           from asked to settled within 50ms
+finally  threads_return:         free(thread) == cap(thread)
+
+scenario "no crash"
+  spawn Client(1)
+  expect holds
+
+scenario "a crash, reclaimed, and a client that asks once: it is told nothing, and gives up in time"
+  spawn Client(1)
+  spawn Chaos(true)
+  expect violates every_request_answered
+
+scenario "a crash, reclaimed, and a client that asks again"
+  let retries = 1
+  spawn Client(1)
+  spawn Chaos(true)
+  expect holds
+
+scenario "a crash that strands the thread: asking again finds nobody to serve it"
+  let retries = 1
+  spawn Client(1)
+  spawn Chaos(false)
+  expect violates every_request_answered, leak, threads_return, cores_return

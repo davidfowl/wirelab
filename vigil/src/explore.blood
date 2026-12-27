@@ -243,6 +243,12 @@ fn wait_cycle(m: Model, w: World) -> Vec<u64> {
     []
 }
 
+// A leak is reported and the run goes on, so that what follows from it is checked too.
+fn fatal(viol: Vec<Viol>) -> bool {
+    for v in viol { if v.name != "leak" { return true } }
+    false
+}
+
 pub struct Found { name: str, text: str, id: u64, since: i64, w: World }
 
 pub struct Outcome {
@@ -309,7 +315,7 @@ pub fn explore(m: Model, max_states: u64) -> Outcome fails { Bad } {
                         r.evs.push(w2.ev.clone())
                         let bad = check_state(m, w2, 0, mut r.worst)?
                         record(mut r, bad, id2, w2)
-                        if w2.viol.len() > 0 { continue }     // a failed assertion or a broken hold ends the run
+                        if fatal(w2.viol) { continue }        // a failed assertion or a broken hold ends the run
                         if r.parent.len() >= max_states { r.capped = true; continue }
                         next.push(Item { w: move w2, id: id2 })
                     }
@@ -461,6 +467,7 @@ priv fn sampled(m: Model, seed: u64, keep_events: bool, early: bool) -> Sampled 
     let rng = Rng.seeded(seed)
     let r = Sampled { w: World.empty(), last: 0, bad: [], peak: [0 for c in m.cap], steps: 0, events: [] }
     let worst: Vec<i64> = [-1 for p in m.prog.props]
+    let leaks: Vec<Viol> = []
     let w = initial(m)?
     loop {
         let st = sample_one(m, move w, mut rng)?
@@ -473,9 +480,16 @@ priv fn sampled(m: Model, seed: u64, keep_events: bool, early: bool) -> Sampled 
             if m.cap[i] - w.free[i] > r.peak[i] { r.peak[i] = m.cap[i] - w.free[i] }
         }
         r.bad = if early && w.marks.len() <= 64 { check_state(m, w, 0, mut worst)? } else { check_always(m, w)? }
-        if r.bad.len() > 0 { break }
+        for v in w.viol { if v.name == "leak" { leaks.push(v.clone()) } }
+        if fatal(r.bad) { break }
+        let rest = false
+        for v in r.bad { if v.name != "leak" { rest = true } }
+        if rest { break }
     }
-    if r.last != 0 { r.bad = check_state(m, w, r.last, mut worst)? }
+    if r.last != 0 {
+        r.bad = check_state(m, w, r.last, mut worst)?
+        for v in leaks { r.bad.push(v.clone()) }
+    }
     r.w = move w
     r
 }
