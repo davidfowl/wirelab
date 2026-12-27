@@ -7262,3 +7262,20 @@ of a whole GET. Each original client received both replies. The waiter
 took 160.457 and 198.522 ms from the respective fresh idle marks.
 These controlled schedules leave the earlier loaded misses open.
 Only the test changed (#335).
+
+## 586 · Would smaller pages fix worker recovery?
+
+We [disabled transparent huge pages](../bench/soak/rattle/worker_recovery/process_pages/)
+only in the native Rattle listener. The guarded shared-stage
+experiment stayed below its peak plan. It still missed cold growth
+in **four of eight starts**, by 8 to 50 KiB. One set of paused uploads
+settled at 2,340, 2,592 and 2,488 KiB. Checking only the last reading
+would have missed the failure.
+
+In the reverse mixed run the listener gained 452 KiB with no new
+readers. Mappings with huge-page advice gained 468 KiB without
+reporting a single anonymous huge page. All 153,301 counted replies
+passed. The client polls left time for a 500 ms timeout in fixed-count
+periods, but the measurements cannot say which workers timed out.
+Keep the timer, listener and deployment settings unchanged. The
+[recovery issue](https://github.com/davidfowl/wirelab/issues/257) remains open.
