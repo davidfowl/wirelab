@@ -31,6 +31,18 @@ once. Removing that check lets A retire with no dispatch on that socket.
 The [model](model/) checks this ordering and the later transfer of
 a held peer to an available slot.
 
+## What if the keeper is late?
+
+The live expiry trial can pass even if a worker relies entirely on the
+keeper to close admission. [Pause the keeper](late.py) on the condition
+variable as soon as its monotonic clock shows zero time left. This
+releases the admission lock. Only then send the blank line. Wait for
+server EOF before signalling actual stop. With the ordinary head gate
+the client sees no reply and the process reports zero handler calls.
+Remove only the worker's deadline check and the same client receives
+a complete 200 with one call. The probe controls the interleaving in a
+disposable copy. It makes no assumption about when Linux runs a worker.
+
 ## Cost of the window
 
 [Eight blocks](samples.jsonl) reversed the schedule order on alternate
@@ -96,6 +108,7 @@ base=$(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch
 python -B -c 'import json,runpy; p=runpy.run_path("evidence/check-rattle-plan.py"); print(json.dumps(p["query"](p["PROJECT"])))' > "$work/graph"
 python -B -m "$m.transfer" "$work" --base "$base" --graph "$work/graph"
 python -B -m "$m.transfer" "$work"
+python -B -m "$m.late" --base "$base" --graph "$work/graph"
 ```
 
 Native checking covers the existing contracts that reach these targets.
