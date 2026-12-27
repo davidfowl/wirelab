@@ -11,6 +11,7 @@ struct wl_options {
     unsigned empty[WL_LISTS];
 };
 
+unsigned wl_codings(struct wl_cursor value, bool *unsupported);
 bool wl_option_field(struct wl_options *options, struct wl_cursor name,
                      struct wl_cursor value, bool legacy);
 

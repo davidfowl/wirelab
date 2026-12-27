@@ -100,6 +100,14 @@ static struct wl_reply streaming(void *ctx, const struct wl_head *h, const struc
     return r;
 }
 
+static struct wl_reply direct(void *ctx, const struct wl_head *h, const struct wl_body *body,
+                              struct wl_bytes content)
+{
+    if (same(&h->section, h->target.path, "/health"))
+        return (struct wl_reply){.status = 200, .content = {(const uint8_t *)"ok\n", 3}};
+    return wl_echo(ctx, h, body, content);
+}
+
 static bool admission(void *ctx, const struct wl_head *h, bool eligible)
 {
     (void)ctx;
@@ -135,7 +143,9 @@ int main(int argc, char **argv)
         settings.per_address = (unsigned)limit;
         argc--;
     } else if (argc == 3) {
-        if (!strcmp(argv[1], "--handoff")) {
+        if (!strcmp(argv[1], "--direct")) {
+            settings.http.handle = direct;
+        } else if (!strcmp(argv[1], "--handoff")) {
             settings.http.handle = handoff;
             settings.http.admit = admission;
         } else if (!strcmp(argv[1], "--stream")) {

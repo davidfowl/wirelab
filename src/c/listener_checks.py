@@ -4,6 +4,8 @@ import socket
 import sys
 
 from tests.interop import server
+from tests.framing import transfer_checks
+from tests.library import cve_public
 from tests.streaming import handoff_checks
 from tests.library import address_limit, slow_heads, slow_bodies, slow_replies
 from tests.library import consumers, framing_edges, idle_slots, quiet_connections
@@ -22,6 +24,9 @@ def main(binary):
     consumers.EXAMPLES["c"] = ([binary], addr)
     with server([binary, "--handoff", str(addr)], addr):
         handoff_checks.request_cases(addr)
+    with server([binary, "--direct", str(addr)], addr):
+        transfer_checks.listener(addr)
+    cve_public.check("c")
     address_limit.check("c")
     slow_heads.check("c")
     slow_bodies.check("c")

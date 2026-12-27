@@ -15,31 +15,6 @@ static bool length_value(struct wl_cursor c, size_t *value)
     return true;
 }
 
-static unsigned codings(struct wl_cursor c, bool *unsupported)
-{
-    unsigned state = 0;
-    for (;;) {
-        struct wl_cursor item = c;
-        uint8_t b;
-        while (wl_stored(&c, &b)) {
-            if (b == ',') {
-                item.n = c.pos - 1;
-                break;
-            }
-        }
-        bool more = item.n < c.n;
-        item = wl_trim(item);
-        if (item.pos == item.n) return 3;
-        bool chunked = wl_matches(item, "chunked");
-        while (wl_stored(&item, &b)) if (!wl_token(b)) return 3;
-        if (!chunked) *unsupported = true;
-        state = wl_coding_table[2 * state + chunked];
-        if (!more) break;
-    }
-    /* Lean Codings.State: finalChunk, plain, nonfinal, duplicate. */
-    return state == 2 ? 1 : state == 1 ? 2 : 3;
-}
-
 static unsigned field_line(struct wl_head *h)
 {
     const struct wl_section *s = &h->section;
@@ -59,7 +34,7 @@ static unsigned field_line(struct wl_head *h)
         h->length_kind = 1;
     } else if (wl_matches(name, "transfer-encoding")) {
         if (h->transfer || plan->request.legacy) return 400;
-        h->transfer = codings(value, &h->unsupported);
+        h->transfer = wl_codings(value, &h->unsupported);
         if (h->transfer == 3) return 400;
     } else if (!wl_option_field(&h->options, name, value, plan->request.legacy)) {
         return 400;

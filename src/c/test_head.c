@@ -28,6 +28,7 @@ int main(void)
     check(POST "Host: y\r\n", 400);
     check(START "Content-Length: 16777217\r\n", 413);
     check(POST "Transfer-Encoding: chunked,\r\n", 400);
+    check(POST "Transfer-Encoding: custom ; x = \"a,b;\\\"c\" , chunked\r\n\r\n", 501);
     check(POST "TE: chunked\r\n", 400);
     check(POST "Upgrade: a/\r\n", 400);
     check(POST "Connection: a b\r\n", 400);
