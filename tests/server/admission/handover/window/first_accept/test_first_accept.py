@@ -37,6 +37,15 @@ class First(unittest.TestCase):
         self.assertEqual(outcomes, {("lost", "before wake"): 4, ("lost", "unknown at wake"): 2,
                                     ("noticed", "before target"): 3, ("noticed", "before wake"): 3})
 
+    def test_cost_repeat(self):
+        for row, point, count in zip(rows("cost"), replay.schedule(cost_only=True), (399, 389), strict=True):
+            self.assertEqual((row["case"], row["slots"], row["name"]), point)
+            total, samples, _ = replay.audit(row)
+            self.assertEqual(len(total), count)
+            self.assertTrue(row["passed"])
+            self.assertLess(max(total), 10**9)
+            self.assertEqual(replay.returns(row), [])
+
     def test_ambiguous_worker(self):
         row = rows("first")[1]
         place = row["trace"]["waiter"]["port"]
