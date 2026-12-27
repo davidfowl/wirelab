@@ -309,7 +309,6 @@ impl GracefulServer {
         }
         let report = |outcome| self.server.protocol.report(outcome);
         loop {
-            let quiet = shared.room.is_empty();
             let left = {
                 let mut state = shared.state.lock().unwrap();
                 match &state.stopped {
@@ -317,7 +316,9 @@ impl GracefulServer {
                     None => None,
                     Some(budget) => {
                         let left = Duration::from_nanos(budget.remaining());
-                        if quiet && state.slots.iter().all(|slot| slot.is_none()) { break; }
+                        // Sample after stop has closed admission. An earlier snapshot
+                        // can miss a request admitted before stop acquired this lock.
+                        if shared.room.is_empty() && state.slots.iter().all(|slot| slot.is_none()) { break; }
                         if left.is_zero() {
                             state.expired = true;
                             state.interrupt();

@@ -155,16 +155,16 @@ test "message text shares body validation and HEAD suppression" {
         let res = Response { text: "hello" }
         let tx = std.bytes.Bytes.with_capacity(1024)
         let tail = std.bytes.Bytes.new()
-        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Buffered
+        assert encode_with(mut tx, mut tail, res, res.body.view_of(), false, false, false, false, "") is .Buffered
         assert std.bytes.eq(tx.view_range(tx.len() - 5, tx.len()), b"hello")
         let total = tx.len()
-        assert encode_response(mut tx, mut tail, res, true, false, false, false, "") is .Buffered
+        assert encode_with(mut tx, mut tail, res, res.body.view_of(), true, false, false, false, "") is .Buffered
         assert tx.len() + 5 == total
         res.status = 204
-        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Invalid
+        assert encode_with(mut tx, mut tail, res, res.body.view_of(), false, false, false, false, "") is .Invalid
         res.status = 200
         res.body.push_str("second")
-        assert encode_response(mut tx, mut tail, res, false, false, false, false, "") is .Invalid
+        assert encode_with(mut tx, mut tail, res, res.body.view_of(), false, false, false, false, "") is .Invalid
     }
 }
 
@@ -424,9 +424,9 @@ test "prepared response uses the same writer and keeps HEAD content off the wire
         assert std.bytes.eq(reply.body.view_of(), b"ready")
         let tx = std.bytes.Bytes.with_capacity(1024)
         let tail = std.bytes.Bytes.new()
-        assert encode_response(mut tx, mut tail, reply, req.head_only, false, false, false, "") is .Buffered
+        assert encode_with(mut tx, mut tail, reply, reply.body.view_of(), req.head_only, false, false, false, "") is .Buffered
         let size = tx.len()
-        assert encode_response(mut tx, mut tail, reply, false, false, false, false, "") is .Buffered
+        assert encode_with(mut tx, mut tail, reply, reply.body.view_of(), false, false, false, false, "") is .Buffered
         assert tx.len() == size + 5 && std.bytes.eq(tx.view_range(size, tx.len()), b"ready")
     }
 }

@@ -31,6 +31,10 @@ Each row covers one run. Read across it to compare throughput at the same load. 
 | [2026-12-27-warm-split-1](runs/2026-12-27-warm-split-1/trials.csv) | 1 | 200,192 | 32,768 | 3 | – | – | – | – | 9,036 | 20,041 | 21,437 |
 | [2026-12-27-short-split-1](runs/2026-12-27-short-split-1/trials.csv) | 1 | 2,048 | 32,768 | 3 | – | – | – | – | 8,153 | 20,815 | 20,388 |
 | [2026-12-27-short-split-4](runs/2026-12-27-short-split-4/trials.csv) | 4 | 2,048 | 32,768 | 3 | – | – | – | – | 16,699 | 32,595 | 28,215 |
+| [323-before-1](runs/323-before-1/trials.csv) | 1 | 200,192 | 32,768 | 3 | – | – | – | – | 24,172 | 26,409 | 25,934 |
+| [323-before-4](runs/323-before-4/trials.csv) | 4 | 200,192 | 32,768 | 3 | – | – | – | – | 49,639 | 45,378 | 31,019 |
+| [323-after-4](runs/323-after-4/trials.csv) | 4 | 200,192 | 32,768 | 3 | – | – | – | – | 19,699 | 54,102 | 48,696 |
+| [323-after-1](runs/323-after-1/trials.csv) | 1 | 200,192 | 32,768 | 3 | – | – | – | – | 24,005 | 24,378 | 25,958 |
 
 Values are median validated requests per second. Warmup and measured counts are totals across clients per server trial. Each latency column below is a median of trial percentiles.
 
@@ -361,3 +365,51 @@ Source [ec7d5dc](https://github.com/davidfowl/wirelab/commit/ec7d5dc2e94b7fa33fb
 | C# | 16,699 | 14,485–18,637 | 92.3 | 41.35 | 117.3 | 2,004.4 | 0/3 | 0/3 |
 
 The shared cgroup recorded 2 throttled periods across 161 quota periods and 164,397 µs of throttling during this run, including warmup and other processes.
+
+## 323-before-1
+
+Source [839dbb4](https://github.com/davidfowl/wirelab/commit/839dbb4708e4e7f44d906d0058ec052f6e4b21e1) · [Metadata](runs/323-before-1/manifest.json) · [Trials](runs/323-before-1/trials.csv) · 32,768 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 26,409 | 26,354–30,804 | 16.3 | 2.76 | 30.7 | 131.8 | 2/3 | 1/3 |
+| Rattle | 25,934 | 24,139–26,861 | 14.9 | 1.20 | 33.8 | 131.1 | 1/3 | 2/3 |
+| C# | 24,172 | 14,706–26,147 | 17.2 | 60.27 | 26.4 | 194.7 | 0/3 | 0/3 |
+
+The shared cgroup recorded 67 throttled periods across 934 quota periods and 3,524,324 µs of throttling during this run, including warmup and other processes.
+
+## 323-before-4
+
+Source [839dbb4](https://github.com/davidfowl/wirelab/commit/839dbb4708e4e7f44d906d0058ec052f6e4b21e1) · [Metadata](runs/323-before-4/manifest.json) · [Trials](runs/323-before-4/trials.csv) · 32,768 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| C# | 49,639 | 45,257–63,766 | 15.9 | 60.74 | 60.3 | 288.8 | 2/3 | 1/3 |
+| Blood | 45,378 | 28,179–58,113 | 14.5 | 2.76 | 56.4 | 360.9 | 1/3 | 2/3 |
+| Rattle | 31,019 | 24,850–48,473 | 20.4 | 1.51 | 59.7 | 450.6 | 0/3 | 0/3 |
+
+The shared cgroup recorded 231 throttled periods across 547 quota periods and 13,182,447 µs of throttling during this run, including warmup and other processes.
+
+## 323-after-4
+
+Source [5b24ae3](https://github.com/davidfowl/wirelab/commit/5b24ae3bbfd59adcd1111a527443cf6de9184432) · [Metadata](runs/323-after-4/manifest.json) · [Trials](runs/323-after-4/trials.csv) · 32,768 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Blood | 54,102 | 50,129–69,892 | 16.0 | 2.73 | 56.1 | 257.0 | 2/3 | 2/3 |
+| Rattle | 48,696 | 42,993–49,474 | 20.1 | 1.52 | 55.0 | 281.9 | 0/3 | 0/3 |
+| C# | 19,699 | 18,662–63,254 | 68.6 | 61.50 | 53.8 | 476.6 | 1/3 | 1/3 |
+
+The shared cgroup recorded 9 throttled periods across 542 quota periods and 132,836 µs of throttling during this run, including warmup and other processes.
+
+## 323-after-1
+
+Source [5b24ae3](https://github.com/davidfowl/wirelab/commit/5b24ae3bbfd59adcd1111a527443cf6de9184432) · [Metadata](runs/323-after-1/manifest.json) · [Trials](runs/323-after-1/trials.csv) · 32,768 measured GETs per trial
+
+| Server | Median req/s | Range | CPU µs/GET | Peak MiB | p50 µs | p99 µs | Throughput leads | p99 leads |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Rattle | 25,958 | 22,595–26,327 | 15.2 | 1.21 | 38.5 | 125.1 | 2/3 | 0/3 |
+| Blood | 24,378 | 23,512–26,715 | 18.1 | 2.73 | 39.6 | 121.7 | 1/3 | 3/3 |
+| C# | 24,005 | 22,746–24,747 | 19.5 | 60.02 | 37.1 | 185.6 | 0/3 | 0/3 |
+
+The shared cgroup recorded 0 throttled periods across 894 quota periods and 0 µs of throttling during this run, including warmup and other processes.

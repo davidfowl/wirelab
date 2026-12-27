@@ -1,13 +1,34 @@
 //! The conformance origin's application. Decide what to do from the head
 //! alone so an Expect request need not send content just to learn its status.
-use crate::{conditions, http_date, message::Head, method_table, ranges};
+use crate::{Request, Response, conditions, http_date, message::Head, method_table, ranges};
 
 const HEALTH: &[u8] = b"ok\n";
+
+pub enum Ordinary {
+    Echo,
+    Health,
+}
+
+impl Ordinary {
+    pub fn handle(self, request: Request) -> Option<Response> {
+        match self {
+            Self::Echo => Some(Response::new(200, request.body)),
+            Self::Health => {
+                let mut response = Response::new(200, HEALTH.to_vec());
+                for line in [conditions::VALIDATOR, "Accept-Ranges: bytes\r\n", http_date::HEADER] {
+                    let (name, value) = line.trim_end().split_once(": ")?;
+                    response.headers.push((name.to_owned(), value.as_bytes().to_vec()));
+                }
+                Some(response)
+            }
+        }
+    }
+}
 
 pub enum Plan<'a> {
     Handoff,
     Stream,
-    Echo,
+    Ordinary(Ordinary),
     Trailers { trace: bool },
     Empty { status: usize, allow: Option<&'static str>, fields: String },
     Fixed { status: &'static str, fields: String, data: &'a [u8] },
@@ -15,7 +36,7 @@ pub enum Plan<'a> {
 
 impl Plan<'_> {
     pub fn buffers_body(&self) -> bool {
-        matches!(self, Self::Echo | Self::Trailers { .. })
+        matches!(self, Self::Trailers { .. })
     }
 
     pub fn early_final(&self) -> bool {
@@ -66,7 +87,7 @@ pub fn prepare(head: &Head) -> Option<Plan<'_>> {
 
     Some(match (method, path) {
         ("POST", "/stream") => Plan::Stream,
-        ("POST", "/echo") => Plan::Echo,
+        ("POST", "/echo") => Plan::Ordinary(Ordinary::Echo),
         ("POST", "/trailers") => Plan::Trailers {
             trace: head.willing && head.nominates(b"te") && !head.nominates(b"x-trace"),
         },
@@ -99,15 +120,12 @@ fn health(head: &Head) -> Plan<'static> {
             status: 416, allow: None, fields: format!("Content-Range: bytes */{size}\r\n"),
         };
     }
+    if selected != 206 { return Plan::Ordinary(Ordinary::Health); }
     let mut fields = String::from(conditions::VALIDATOR);
     fields.push_str("Accept-Ranges: bytes\r\n");
-    if selected != 206 || !guarded { fields.push_str(http_date::HEADER); }
-    if selected == 206 {
-        fields.push_str(&format!("Content-Range: bytes {}-{}/{size}\r\n", span.start, span.end - 1));
-        Plan::Fixed { status: "206 Partial Content", fields, data: &HEALTH[span] }
-    } else {
-        Plan::Fixed { status: "200 OK", fields, data: HEALTH }
-    }
+    if !guarded { fields.push_str(http_date::HEADER); }
+    fields.push_str(&format!("Content-Range: bytes {}-{}/{size}\r\n", span.start, span.end - 1));
+    Plan::Fixed { status: "206 Partial Content", fields, data: &HEALTH[span] }
 }
 
 pub fn field_block(fields: &[(String, Vec<u8>)], trace_only: bool) -> Vec<u8> {
