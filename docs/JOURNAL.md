@@ -8272,3 +8272,46 @@ decision about 40 ms after connect. An empty poll first gave 51 to 54 ms.
 
 Keep #303 open. Specify whether confirmation belongs to the queue or to
 a particular arrival before changing the listener.
+
+## 650 · How much of Rattle’s quiet growth is near the worker stacks?
+
+[Return idle memory](../bench/soak/rattle/worker_recovery/guarded_residency/)
+while leaving another waiter counted. Keep all workers eligible and
+the shipping upload path. At equal work, final quiet RSS fell by
+over 90% in both orders. CPU and throughput changed direction.
+Guarded cleanup missed 6 of 10 starts and shipping missed 9 of 10.
+
+Checking only the last reading would have passed the first guarded
+equal start. The middle reading missed by 328 KiB with no new
+readers. Even removing every newly present page near the blocked
+worker frames would leave 184 KiB over. Mixed exceeded peak in
+both orders. Keep #257 open and the shipping loop unchanged.
+The earlier incomplete observation and traffic errors are retained.
+
+## 651 · Does the C# request loop benefit from full optimization on entry?
+
+The [Session experiment](../bench/csharp/session_tier/) changed one
+method flag. Both .NET 11 libraries had the same 906 IL bodies. The
+store compiled the request loop itself first at Instrumented Tier0
+or FullOpts as requested. All 32 warmed probes completed while a
+handler was blocked.
+
+We kept the launches that shared CPUs with other builds and repeated
+the comparison on two reserved CPUs. On the repeat, lifetime CPU
+per 64 KiB GET rose 18.50% in one pair and fell 17.48% in the other.
+Later CPU and sampled peak server PSS rose in all four pairs across
+both series. Neither series cleared any CPU gate. Keep the shipping
+default and #295 open. Which methods compile twice remains unknown.
+
+## 652 · Does a full Blood buffer have to grow while it waits?
+
+The [one-byte probe](../bench/blood/resume/full/) kept 4 and
+8 KiB blocks at their original sizes when a receive found no data.
+Both orders agreed. On EOF the original and probe listeners
+returned an empty 400 and closed.
+
+One new byte still doubled the block. The probe spent an extra
+144 heap bytes across the wait and resumption. With 17 new bytes
+it took two positive reads where the previous listener took one.
+Both served the same ordered replies. Keep the shipping listener
+and the earlier receive check unchanged. Leave #291 open.
