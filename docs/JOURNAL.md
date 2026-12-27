@@ -6458,3 +6458,21 @@ The other two were inconclusive. There were about 20 replacement
 connections for nginx and 200 for C# per 20,000 GETs. These short
 runs include compilation and cannot settle the warmed CPU target
 in [#295](https://github.com/davidfowl/wirelab/issues/295).
+
+## 537 · Eight workers, 512 places
+
+The public isolation checks set the Blood connection limit to eight so
+that one upload can hold each worker. The [refill trial](../tests/server/admission/handover/window/watch/batch/qualification/)
+also ran the example without that override. With one place free all 511
+original connections answered again in each of three trials. Set the
+limit to 513 and the same check passed. Filling 512 places then caught
+the change. No client needed to leave.
+
+All 374 portable server schedules passed. The trial also preserved 511
+partial heads while the one idle client made room. The ordinary
+eight-place checks and all twelve altered handover and idle checks
+gave their expected results. Running the old changes directly against
+the refill watcher exposed two stale control targets and a check that
+tried to apply the same wait policy twice. The disposable build now
+checks the original and generated watchers separately. Coordinate the
+live integration with #270 and #291 before closing [#303](https://github.com/davidfowl/wirelab/issues/303).
