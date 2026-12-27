@@ -209,6 +209,16 @@ runner then linked a temporary object with one more slot. Only
 holder before reporting that the extra client was served. Together with
 the direct checks, this brings the C count to 26 distinct changes.
 
+### C17 short stream
+
+The [short producer test](../src/c/test_connection.c) commits one byte
+of a promised three, then stops. Its successful send must advance to
+staged shutdown. Returning failure immediately bypasses the drain. The
+runner requires the assertion at `wl_written(&c, 6, 3)` to catch this
+change. This makes 21 direct and ten socket changes with four overlaps,
+or 27 distinct changes. The wire case alone passed three isolated repeats
+on the older branch despite an earlier reset.
+
 ## Not done
 
 - The other C# files, among them the client, the switch and the duplex code.

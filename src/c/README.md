@@ -93,6 +93,22 @@ The full `bash verify.sh compat` run passed at
 [e9cdc8f3](https://github.com/davidfowl/wirelab/commit/e9cdc8f3), before
 the hint and standalone consumer changes. That run used rustc for Rattle.
 
+The [duplex revision](https://github.com/davidfowl/wirelab/commit/bffa8690)
+passed the complete C run including 27 duplex checks per build. A separate
+compatibility run on [fdbe0247](https://github.com/davidfowl/wirelab/commit/fdbe0247)
+observed a reset in `stream.tail-short`. Three isolated repeats passed.
+The [direct check](test_connection.c) then showed a deterministic difference.
+When a producer stopped short after a successful send, the connection
+requested immediate disposal instead of staged shutdown. No packet trace
+establishes the exact cause of the reset.
+
+[9e25f8b9](https://github.com/davidfowl/wirelab/commit/9e25f8b9) reports
+an interrupted outcome and requests staged shutdown, with no terminal
+chunk or dispatch of the next request. The direct test passed in all
+four builds. Three repeats of all 11 stream schedules per build passed.
+A new [control](../../evidence/MUTATION.md#c17-short-stream) checks the
+shutdown decision independently of loopback timing.
+
 The shared native gate, outstanding altered builds, independent reproduction
 and a full scale comparison including native Rattle remain open.
 
@@ -591,7 +607,8 @@ At [9228eb59](https://github.com/davidfowl/wirelab/commit/9228eb59) the two
 hint controls brought the direct count to 20. The [extra-slot
 control](../../evidence/MUTATION.md#c17-listener-capacity) adds a tenth
 altered listener. Four changes run through both paths, giving 26 distinct
-changes. The shared list still has gaps.
+changes at that point. The short-stream control brings this to 27.
+The shared list still has gaps.
 
 ### Replying during an upload
 
