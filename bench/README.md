@@ -89,7 +89,7 @@ first require `./verify.sh native` to pass, then set
 Rattle-candidate alone cannot establish compiler provenance.
 
 [The driver](load.go) sends the next request only after fully reading the
-previous response. Each lane makes a fresh connection every 100 requests.
+previous response. Each lane makes a fresh connection every 1,000 requests.
 It checks HTTP version, status, response bytes, Date and the close decision
 on every request. Each participant must return exactly one IMF-fixdate
 with a matching weekday. Allow one second before the start of the request

@@ -288,7 +288,7 @@ The library and the protocol fixture share [worker startup and phase readers](sr
 | `write_timeout` | 30 s | One response across all writes, the streaming producer and flush |
 | `handoff_timeout` | 5 s | Switching head, flush and protocol callback together |
 | `drain_timeout` | 100 ms | How long to read late input after [output shutdown](../../spec/TEARDOWN.md) |
-| `max_requests` | 100 | Request count per connection |
+| `max_requests` | 1,000 | Request count per connection |
 | `max_body_bytes` | 16 MiB | Decoded request body per exchange |
 | `max_buffered_body_bytes` | 128 MiB | [Shared reservations](../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) for all requests on this Server, including full per-request charges for chunks. Replies that wait for a slow client may hold as much again |
 

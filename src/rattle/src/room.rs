@@ -332,7 +332,8 @@ impl Slot<'_> {
     /// close cannot. Ask with a whole request read and its reply not yet
     /// sent. Each connection gets an interval of service first. A listener
     /// with room or without a queue keeps them all (#264, #268). `silent`
-    /// tells whether this peer has yet to send its next request.
+    /// tells whether this peer has yet to send its next request, or has had
+    /// its share of requests.
     pub(super) fn hand_over(&self, silent: impl FnOnce() -> bool) -> bool {
         let room = self.room;
         if room.open.load(ORDER) < room.rules.connections as u64 { return false; }

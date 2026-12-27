@@ -36,7 +36,7 @@ pub(crate) mod shutdown;
 pub(crate) mod server_handoff;
 pub use server_handoff::{ServerHandoff, ServerTransport};
 pub use shutdown::{GracefulServer, ShutdownHandle, ShutdownResult};
-use phase::{Phase, MAX_REQUESTS};
+use phase::{Phase, FAIR_REQUESTS, MAX_REQUESTS};
 use request_body::Cursor;
 use room::{Intake, Room, Rules};
 pub(crate) mod policy;
@@ -1503,7 +1503,8 @@ impl ServerProtocol {
             }
             // Another client may be waiting for this slot. Say so here.
             let close = close || stopping || tunnel || idle.is_some_and(|(slot, ready)| {
-                slot.hand_over(|| reader.buffer().is_empty() && !ready(reader.get_ref(), 0))
+                slot.hand_over(|| index + 1 >= FAIR_REQUESTS
+                    || reader.buffer().is_empty() && !ready(reader.get_ref(), 0))
             });
             let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy,
                                                     self.options.upgrade_protocol.as_deref()) else {

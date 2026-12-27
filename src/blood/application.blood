@@ -826,7 +826,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 let output: view Response = if prepared is .Some(reply) { reply } else { res }
                 // Another client may be waiting for this slot. Say so here.
                 if !req.close && !res.duplex_mode && listener is .Some(full) {
-                    req.close = hand_over(full, index, began, peer, mut rx)
+                    req.close = hand_over(full, index, began, i + 1 >= FAIR_REQUESTS, peer, mut rx)
                 }
                 let encoded = encode_response(mut tx, mut tail, output, req.head_only, req.close, req.te, req.willing, configured_protocol(options), shared)
                 // RFC 9112 §6.1. An HTTP/1.0 client cannot read chunks. A

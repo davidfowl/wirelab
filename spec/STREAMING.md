@@ -94,7 +94,7 @@ run uses rustc. The harness owns its listeners and sends only loopback traffic.
 until the response delivers those nine bytes, even within a single
 unfinished chunk. It checks 100 Continue, short fixed and chunked input,
 EOF during trailers, a second pipelined request, and isolation from two
-stalled uploads. A mixed pipeline alternates buffered and live routes over fixed and chunked framing and checks one 100-request quota. [The deadline check](../tests/server/deadline_checks.py) adds partial input halfway through the header interval to test that the deadline stays fixed. A reset or EOF without another response byte is accepted
+stalled uploads. A mixed pipeline alternates buffered and live routes over fixed and chunked framing and checks one 1,000-request quota. [The deadline check](../tests/server/deadline_checks.py) adds partial input halfway through the header interval to test that the deadline stays fixed. A reset or EOF without another response byte is accepted
 after truncation. [The sink test](../src/rattle/compat_tests.rs) injects
 short writes and a broken sink. These observations sample schedules and
 do not establish end-to-end transport correctness.

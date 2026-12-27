@@ -75,7 +75,7 @@ priv fn handoff(peer: std.os.Fd, mut rx: std.bytes.Bytes, tunnel: bool) needs { 
 
 priv fn connection(peer: std.os.Fd, router: http.Router) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, http.App } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
-    for index in 0..100 {
+    for index in 0..1000 {
         let scanned: u64 = 0
         let deadline = std.sys.Clock.now() + 10_000_000_000u64
         loop {
@@ -101,7 +101,7 @@ priv fn connection(peer: std.os.Fd, router: http.Router) needs { std.sys.Net, st
                     let staged = std.bytes.Bytes.new()
                     if !live { staged.push_bytes(rx.view_range(0, end)) }
                     rx.consume(end)
-                    let close = !head.keep_alive || index == 99
+                    let close = !head.keep_alive || index == 999
                     let until = std.sys.Clock.now() + 30_000_000_000u64
                     let tx = std.bytes.Bytes.new()
                     if head.expect_continue && (head.chunked || head.content_length > 0) {

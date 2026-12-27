@@ -31,6 +31,9 @@ func validDate(values []string, before, after time.Time) bool {
 		stamp.Unix() >= before.Unix()-1 && stamp.Unix() <= after.Unix()
 }
 
+// The request limit of the servers (#350).
+const perConnection = 1000
+
 func batch(port string, route string, rounds int, ready chan<- bool, start <-chan struct{}, done chan<- []int64) {
 	request := []byte("GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")
 	want := []byte("ok\n")
@@ -44,32 +47,36 @@ func batch(port string, route string, rounds int, ready chan<- bool, start <-cha
 	samples := make([]int64, 0, rounds*100)
 	ready <- true
 	<-start
-	for i := 0; i < rounds; i++ {
+	var conn net.Conn
+	var reader *bufio.Reader
+	// A round is 100 requests. A connection carries as many as the servers allow.
+	for i, j := 0, 0; i < rounds*100; i++ {
 		before := time.Now()
-		conn, err := net.DialTimeout("tcp4", "127.0.0.1:"+port, 3*time.Second)
-		check(err)
-		reader := bufio.NewReader(conn)
-		for j := 1; j <= 100; j++ {
-			if j > 1 {
-				before = time.Now()
-			}
-			check(conn.SetDeadline(before.Add(5 * time.Second)))
-			_, err = conn.Write(request)
+		if j%perConnection == 0 {
+			var err error
+			conn, err = net.DialTimeout("tcp4", "127.0.0.1:"+port, 3*time.Second)
 			check(err)
-			r, err := http.ReadResponse(reader, nil)
-			check(err)
-			payload, err := io.ReadAll(io.LimitReader(r.Body, int64(len(want)+1)))
-			check(err)
-			if !validDate(r.Header.Values("Date"), before, time.Now()) {
-				panic(fmt.Sprintf("request %d invalid Date %q", j, r.Header.Values("Date")))
-			}
-			if r.Proto != "HTTP/1.1" || r.StatusCode != 200 || r.Close != (j == 100) || !bytes.Equal(payload, want) {
-				panic(fmt.Sprintf("request %d status %s close %v size %d", j, r.Status, r.Close, len(payload)))
-			}
-			check(r.Body.Close())
-			samples = append(samples, time.Since(before).Nanoseconds())
+			reader, j = bufio.NewReader(conn), 0
 		}
-		check(conn.Close())
+		j++
+		check(conn.SetDeadline(before.Add(5 * time.Second)))
+		_, err := conn.Write(request)
+		check(err)
+		r, err := http.ReadResponse(reader, nil)
+		check(err)
+		payload, err := io.ReadAll(io.LimitReader(r.Body, int64(len(want)+1)))
+		check(err)
+		if !validDate(r.Header.Values("Date"), before, time.Now()) {
+			panic(fmt.Sprintf("request %d invalid Date %q", j, r.Header.Values("Date")))
+		}
+		if r.Proto != "HTTP/1.1" || r.StatusCode != 200 || r.Close != (j == perConnection) || !bytes.Equal(payload, want) {
+			panic(fmt.Sprintf("request %d status %s close %v size %d", j, r.Status, r.Close, len(payload)))
+		}
+		check(r.Body.Close())
+		samples = append(samples, time.Since(before).Nanoseconds())
+		if j == perConnection || i == rounds*100-1 {
+			check(conn.Close())
+		}
 	}
 	done <- samples
 }

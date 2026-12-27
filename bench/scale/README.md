@@ -380,7 +380,7 @@ The wait accounts for about 1.6 of the 2.5 µs between them, and most of the dif
 - One machine with four CPUs, on loopback, with the client on the same CPUs. Ranges of the closest servers overlap, so treat differences under about 10% as ties.
 - nginx sends a file with `sendfile`. The others send bytes they hold in memory. One nginx process filled its one CPU at 1 MiB, which is why four workers are here too.
 - Open connections took turns and each rested for some milliseconds. None was slow, and none stayed silent for long.
-- Our servers close a connection after 100 requests and nginx after 1,000. The client opens a new one and the cost is included. With 1,000 open none reached the limit.
+- Our servers closed a connection after 100 requests in these runs and nginx after 1,000. They now [allow 1,000 too](../../spec/CONNECTIONS.md#how-many-requests-may-a-connection-carry). The client opens a new one and the cost is included. With 1,000 open none reached the limit.
 - C# got as many slots as connections, plus 24. Its default is 128. Blood and Rattle allow 512 connections on 8 workers by default, and 1,024 here with 1,000 open.
 - Kestrel runs the store's `Results.Bytes` handler. Another way of writing may cost less.
 - Each trial lasts about a second. [Sustained load](../soak) is measured separately.

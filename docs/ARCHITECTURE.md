@@ -36,8 +36,8 @@ stateDiagram-v2
     Body --> Rejected: bad framing, or 30 s plus 1 s per 64 KiB received pass
     Body --> Handler: body complete, or handler reads it
     Handler --> Writing
-    Writing --> Idle: keep-alive, fewer than 100 requests
-    Writing --> Closing: close requested, error, or request 100
+    Writing --> Idle: keep-alive, fewer than 1,000 requests
+    Writing --> Closing: close requested, error, or request 1,000
     Writing --> Closing: listener full and client waiting
     Handler --> Switched: Upgrade or CONNECT accepted
     Rejected --> Closing: error reply sent

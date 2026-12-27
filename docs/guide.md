@@ -299,9 +299,9 @@ checked addition and the load and return instructions in the release assembly.
 It proves the exact cutoff and that an admitted request can safely debit one
 unit. It connects the extracted methods to [Cycle.dispatch](../lean/Cycle.lean)
 for arbitrary lists of requests. A separate build changes admission to allow
-101 requests. Its own extracted bytes must fail the atLimit theorem.
+1,001 requests. Its own extracted bytes must fail the atLimit theorem.
 
-The 100-request limit is local policy. A quota may permit reuse even when
+The [1,000-request limit](../spec/CONNECTIONS.md#how-many-requests-may-a-connection-carry) is local policy. A quota may permit reuse even when
 other HTTP conditions forbid it. The proof assumes serialized calls and
 correct retrieval and storage of the per-connection counter. It does not
 cover middleware control flow, stream cancellation, socket close or the JIT.
@@ -412,7 +412,7 @@ writes and interruption, and [ChunkSafety](../lean/ChunkSafety.lean) states
 necessary success conditions. [Ingress](../lean/Ingress.lean) models accounting and
 drain errors. [Session](../lean/Connection.lean) models pending requests.
 
-The [cycle tests](../tests/framing/cycle.py) drive 100 requests on a single connection and
+The [cycle tests](../tests/framing/cycle.py) drive 1,000 requests on a single connection and
 check the final close. [Client fixtures](../tests/client/responses.py) reserve loopback port
 18093 and run three write schedules. Each uses eight final responses across
 three connections and separately checks four truncations per client.

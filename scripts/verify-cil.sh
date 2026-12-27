@@ -40,7 +40,7 @@ cp comparison/kestrel/*.cs comparison/kestrel/Wire.csproj "$tmp/comparison/kestr
 cp tools/cil.py "$tmp/"
 cp lean/{Quota.lean,Policy.olean,Cycle.olean} "$tmp/lean/"
 cd "$tmp"
-sed -i 's/used < 100u/used < 101u/' comparison/kestrel/Quota.cs
+sed -i 's/used < 1000u/used < 1001u/' comparison/kestrel/Quota.cs
 dotnet build comparison/kestrel -c Release
 python cil.py
 cd lean
@@ -52,7 +52,7 @@ if lean Quota.lean > negative.log 2>&1; then
 fi
 line=$(grep -n '^theorem atLimit ' Quota.lean | cut -d: -f1)
 grep -q "Quota.lean:$line:.*error: tactic 'rfl' failed" negative.log || { head -12 negative.log; exit 1; }
-echo "Negative control passed: Lean rejected the recompiled C# 101-request quota"
+echo "Negative control passed: Lean rejected the recompiled C# 1,001-request quota"
 
 # Deliberately forget an earlier chunked occurrence at the transition
 # from finalChunk on a second chunk. Require a failure in transition itself.

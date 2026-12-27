@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 from http.client import parse_headers
 from socket import create_connection, SHUT_WR
+from tests.framing.cycle import LIMIT
 from tests.interop import DLL, RATTLE, server
 
 HEAD = b"POST /stream HTTP/1.1\r\nHost: local.test\r\n"
@@ -97,13 +98,13 @@ def isolation(port):
     print(port,"completed an independent exchange during two stalled uploads")
 
 def mixed(port):
-    # All four combinations of delivery and framing. The hundredth reply
+    # All four combinations of delivery and framing. The last reply
     # must close even though the adjacent request used a different route.
     with create_connection(("127.0.0.1",port),timeout=10) as sock, sock.makefile("rb") as reader:
         bodies = []
         requests = []
-        for i in range(1,102):
-            body = bytes([i,0,255,13,10])+b"prefix"*(i%5)
+        for i in range(1,LIMIT+2):
+            body = bytes([i%256,0,255,13,10])+b"prefix"*(i%5)
             bodies.append(body)
             start = HEAD if i%2==0 else HEAD.replace(b"/stream",b"/echo")
             if i%4 < 2:
@@ -112,7 +113,7 @@ def mixed(port):
                 wire = b"Transfer-Encoding: chunked\r\n\r\n%x\r\n"%len(body)+body+b"\r\n0\r\nX-End: ok\r\n\r\n"
             requests.append(start+wire)
         sock.sendall(b"".join(requests))
-        for i,body in enumerate(bodies[:100],1):
+        for i,body in enumerate(bodies[:LIMIT],1):
             if i%2==0:
                 fields = response(reader,200)
                 receive(reader,body)
@@ -123,12 +124,12 @@ def mixed(port):
                 fields = parse_headers(reader)
                 assert fields.get_all("Content-Length")==[str(len(body))]
                 assert reader.read(len(body))==body
-            assert (fields.get("Connection","").lower()=="close") == (i==100), (port,i)
+            assert (fields.get("Connection","").lower()=="close") == (i==LIMIT), (port,i)
         try:
             assert reader.read(1)==b""
         except ConnectionResetError:
             pass
-    print(port,"preserved one ordered 100-request budget across mixed routes and framing")
+    print(port,f"preserved one ordered {LIMIT}-request budget across mixed routes and framing")
 
 if __name__=="__main__":
     for cmd,port in [(["dotnet",DLL],18090),(["comparison/blood-http/wire"],18091),([RATTLE],18092)]:

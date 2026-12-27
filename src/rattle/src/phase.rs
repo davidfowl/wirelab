@@ -9,7 +9,9 @@ pub const DEFAULT_WORKERS: usize = 8;
 pub const DEFAULT_CONNECTIONS: usize = 512;
 pub const DRAIN_MILLIS: u64 = 100;
 const DRAIN_BYTES: usize = 8192;
-pub const MAX_REQUESTS: usize = 100;
+pub const MAX_REQUESTS: usize = 1000;
+// From here on a connection makes room even with its next request here (#350).
+pub const FAIR_REQUESTS: usize = 100;
 pub const ACCEPT_BACKOFF_MS: u64 = 100;
 pub const HEADER_SECONDS: u64 = 10;
 pub const BODY_SECONDS: u64 = 30;
