@@ -8027,3 +8027,23 @@ beat both controls on PSS in either persistent workload. Retain the
 interrupted timing series and the failed Linux thread-name check on
 both builds. A separate managed count found six live watchers. #296
 remains open.
+
+## 635 · How much did delaying one worker save?
+
+The [post-handover Rattle comparison](../bench/soak/rattle/worker_recovery/worker_accept/)
+kept two workers eligible when quiet and tried one spare instead of
+two while busy. With four held requests, the third worker first
+polled after the second connection instead of the first. The narrower
+gate still admitted all 64 blocked handlers and passed 14 handover
+schedules.
+
+It passed both partial-upload runs that missed quiet growth with
+the previous gate. But mixed replies per second fell from 1,186 to
+1,036 and from 1,256 to 1,075 in reverse. The repeat still missed
+growth by 1,400 KiB. Anonymous huge pages rose 2,048 KiB while
+other RSS fell 232 KiB. That identifies a mapping class without
+identifying its owner.
+
+Across eight starts each, shipping missed seven quiet checks, the
+previous gate three and the narrower gate one. Keep the experiments
+outside shipping and leave #257 open.

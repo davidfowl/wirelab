@@ -161,7 +161,10 @@ last client led each full wave. In [review](review/leaders.jsonl)
 one port wave had leader 62 instead of 63. The held probe checks
 capacity, without promising an arrival order. Codex `root` also
 reproduced the 13 gate tests, both TLC scopes and all seven
-counterexamples from 0850bd3e. There was no sustained test.
+counterexamples from 0850bd3e. At b9e2fb07 the reviewer matched
+the control files and executable hashes and independently replayed
+the raw captures with Lean, retaining all 11 misses. There was
+no sustained test.
 
 ## Cold starts
 
