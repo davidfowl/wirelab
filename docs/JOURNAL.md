@@ -8175,3 +8175,20 @@ of 192. Median server CPU rose from 4.46 to 5.51 ms per burst on this
 host. Keep #303 open and leave the shipping listener alone. The next
 experiment needs to change how quickly the queue can advance after
 confirmed demand while preserving the single-waiter and reuse limits.
+
+## 644 · What did packing the line cursor cost?
+
+The [two Blood layouts](../bench/blood/resume/layout/) have the
+same buffer transfers. The smaller slot saved 4 KiB over 512
+connections. Both packed launches used less proportional memory
+after ordinary GETs than both wide launches in six of eight
+shared rounds and all eight apart.
+
+Median paired GET/s rose 11.8% shared but fell 33.5% apart.
+Paired p99 fell 13.6% shared and rose 71.6% apart. Keep the
+shipping listener. The timing reversal leaves #291 open.
+
+All 4,224 timed probes passed. A separate guard reported 1,077 ms
+starting before 160 slow connections opened. In twelve fresh
+runs the total stayed under 95 ms and the first verified GET
+under 57 ms. The original wait remains unexplained.
