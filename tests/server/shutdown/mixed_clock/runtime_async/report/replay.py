@@ -103,9 +103,11 @@ def traced(row):
     return result
 
 
-def trial(row, cpus, cpu, instrumented, phase, previous, ticks, hold="none"):
+def trial(row, cpus, cpu, instrumented, phase, previous, ticks, hold="none", *, server=None):
     jobs = JOBS if phase == "during" else set()
-    masks = dict(client=[cpus[cpu]], server=[cpus[1-cpu]])
+    if server is None:
+        server = 1 - cpu  # The original series always used disjoint CPUs.
+    masks = dict(client=[cpus[cpu]], server=[cpus[server]])
     masks.update(dict.fromkeys(jobs, [cpus[0]]))
     require(row["cpus"] == cpus and row["masks"] == masks and row["begin"] > previous and
             row.get("phase") == phase and row["traced"] is instrumented and row["sampled"] is True,
@@ -135,9 +137,11 @@ def trial(row, cpus, cpu, instrumented, phase, previous, ticks, hold="none"):
     return result, misses
 
 
-def episode(data):
+def episode(data, *, plan=None):
+    if plan is None:
+        plan = [(phase, cpu, 1 - cpu, traced) for phase, cpu, traced in PLAN]
     *rows, summary, final = data
-    require(len(rows) == len(PLAN) and summary["exits"] == dict.fromkeys(JOBS, 0)
+    require(len(rows) == len(plan) and summary["exits"] == dict.fromkeys(JOBS, 0)
             and summary["ticks"] > 0, "incomplete episode")
     hashes(summary["outputs"], JOBS)
     plain, diagnostic = final["hosts"]
@@ -147,9 +151,9 @@ def episode(data):
     cpus = rows[0]["cpus"]
     require(len(cpus) == 2 and 0 <= cpus[0] < cpus[1], "CPU pair")
     previous, ticks, misses = 0, dict.fromkeys(JOBS, 0), []
-    for i, (row, (phase, cpu, instrumented)) in enumerate(zip(rows, PLAN, strict=True), 1):
+    for i, (row, (phase, cpu, server, instrumented)) in enumerate(zip(rows, plan, strict=True), 1):
         require(row["binaries"] == plain and row["host"] == final["hosts"][instrumented], "host changed")
-        result, gaps = trial(row, cpus, cpu, instrumented, phase, previous, ticks)
+        result, gaps = trial(row, cpus, cpu, instrumented, phase, previous, ticks, server=server)
         previous = row["end"]
         if result != "passed":
             misses.append((i, result))
