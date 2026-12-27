@@ -108,7 +108,11 @@ The first version of this check ran before Blood had that rule and showed Blood 
 
 [check-rattle-hints.py](../evidence/check-rattle-hints.py) builds the library and host with rustc, runs the test, then changes one rule at a time. The test caught all six changes: sending hints to HTTP/1.0, not counting a hint dropped for HTTP/1.0, writing a Link value without checking it, accepting any field name, removing the count limit, and giving the final response a new write budget. These builds have no native verdict. The native build passes the same test unaltered.
 
-The [Rattle loop model](../tests/server/hints/rattle_model/) proves that counting remaining slots gives the same decisions as counting spent slots for any finite list of hints. For validated limits from 1 through 16, the preceding 100 and callbacks together fit the limit. The runner checks six decisions in the loop and four source fragments behind the assumptions. The native compiler and transport remain outside the proof.
+The [Rattle loop model](../tests/server/hints/rattle_model/) proves that counting remaining slots gives the same decisions as counting spent slots for any finite list of hints. For validated limits from 1 through 16, the preceding 100 and callbacks together fit the limit.
+
+An admitted upload with a body and `Expect: 100-continue` can resume on a different worker. The first worker sends the 100. Each later worker skips that write. The worker that reaches the hint loop still counts the grant. At a limit of one, a single 103 offer must be refused even after a resume. [Lean checks this accounting](../tests/server/hints/rattle_model/#does-a-paused-upload-spend-a-second-slot) for any finite number of resumes, assuming one initial visit, the same parsed head and a successful grant when required.
+
+Both modes of `verify.sh` check six decisions in the loop, the earlier grant guard and three limit and constructor fragments. This is a textual link to the model. The proof does not establish that the scheduler preserves the head or that the native compiler and transport implement those decisions.
 
 Rattle still lacks a virtual clock for this test. The budget case uses real waits of 400 ms against a 600 ms budget. A partial hint write is not injected. Only a failed flush is.
 

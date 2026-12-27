@@ -39,6 +39,7 @@ python -B -m bench.blood.profile.copy.snapshot.pressure --report bench/blood/pro
 lean -DwarningAsError=true bench/blood/profile/copy/snapshot/Snapshot.lean
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
+python -B -m tests.server.hints.rattle_model.run
 (cd lean && lean -o Chunks.olean Chunks.lean)
 ./evidence/check-pump.sh
 bash evidence/check-chunk-stream.sh
@@ -206,6 +207,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet build examples/client/csharp -c Release
   (cd examples/client/blood && blood check && blood lint && blood build -o client)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
+  python -u evidence/check-long-replies.py
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
   python -u -m tests.library.client_rules

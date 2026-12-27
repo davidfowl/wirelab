@@ -121,8 +121,16 @@ sealed partial class Wire
     {
         int remaining = options.MaxInterim;
         clientBodyLimit = options.MaxResponseBodyBytes;
-        await transport.WriteAsync(output.Written, token);
-        token.ThrowIfCancellationRequested();
+        // A short body leaves with its head in one write. It then runs beside
+        // the reader like any other body, so an early refusal is still seen.
+        bool joined = request.Upload == null && !request.ExpectContinue &&
+            !request.Body.IsEmpty && request.Body.Length <= output.Free;
+        if (joined) output.Append(request.Body.Span);
+        else
+        {
+            await transport.WriteAsync(output.Written, token);
+            token.ThrowIfCancellationRequested();
+        }
         responseFields = [];
         if (request.ExpectContinue)
         {
@@ -159,7 +167,7 @@ sealed partial class Wire
         if (request.Upload != null && !request.ExpectContinue) await transport.FlushAsync(token);
         var writer = request.Upload is { } source
             ? WriteSourceAsync(source, options.MaxRequestBodyBytes, request.ExpectContinue, exchange, upload.Token)
-            : WriteClientBodyAsync(request.Body, upload.Token);
+            : WriteClientBodyAsync(joined ? output.Written : request.Body, upload.Token);
         if (writer.IsCompleted)
         {
             await writer;
@@ -233,13 +241,54 @@ sealed partial class Wire
         }
     }
 
+    // The ordinary reader takes the last bytes of a long reply. It has room for
+    // more, so it can see a peer that sends past the end (RFC 9112 §9.2).
+    const int LastWindowBytes = Limits.ReadBufferBytes / 2;
+
+    // How much of a long fixed reply to read straight into its body. Zero
+    // leaves the next read to the ordinary buffer.
+    static int DirectWindow(int left, int room)
+    {
+        int window = Math.Min(left - LastWindowBytes, room);
+        return window < LastWindowBytes ? 0 : window;
+    }
+
+    async Task<HttpField[]> PumpFixedAsync(int size, BodyBuffer stage)
+    {
+        BeginPayload(Mode.Fixed, size);
+        stage.Begin(Math.Min(size, end - pos), size);
+        while (payloadEnd == null)
+        {
+            if (pos == end)
+            {
+                var room = stage.Window(size);
+                int window = DirectWindow(payloadLeft, room.Length);
+                if (window != 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int count = await transport.ReadAsync(room[..window], token);
+                    if (count == 0) throw new EndOfStreamException();
+                    if ((uint)count > (uint)window) throw new InvalidDataException("Read exceeds its window");
+                    stage.Received(count);
+                    payloadLeft -= count;
+                    continue;
+                }
+            }
+            int n = await PayloadAvailable();
+            stage.Append(input.AsSpan(pos, n), size);
+            AdvancePayload(n);
+        }
+        return payloadEnd;
+    }
+
     async Task<ClientResponse> CompleteClientReplyAsync(int status, Mode mode, int size)
     {
         // RFC 9110 §15.3.6. A streaming 205 cannot retract content after
         // the first write. Still parse the last chunk and trailers (§6.5).
         if (DownloadDestination != null && !MayPublish(status, 1)) clientBodyLimit = 0;
         using var stage = DownloadDestination == null ? new BodyBuffer() : null;
-        var trailers = await Pump(mode, size, stage, DownloadDestination);
+        var trailers = stage != null && mode == Mode.Fixed && size > Limits.ReadBufferBytes
+            ? await PumpFixedAsync(size, stage) : await Pump(mode, size, stage, DownloadDestination);
         token.ThrowIfCancellationRequested();
         if (!MayPublish(status, stage?.Length ?? downloaded)) throw new InvalidDataException("Content on 205");
         return new ClientResponse(status, responseFields!, stage?.Retain() ?? default,
