@@ -7408,3 +7408,17 @@ shipping listener unchanged. The ordinary listener missed a slow
 request deadline in two reverse blocks. One also had an incomplete
 read. Both blocks still fail replay and need an isolated repeat
 before attribution (#257).
+
+## 596 · Can the full Blood build repeat the eight-place result?
+
+The [candidate without an experiment selector](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/)
+passed all 26 earlier controls. It still missed the one-second
+deadline on three of eight first replies and on one in reverse order.
+All eight sends had completed within 1.12 ms in both bursts.
+
+On the same binary with fewer compilers active, the slowest reply
+took 808.337 ms. The host was shared throughout. We need watch
+wake and vacancy times beside client receipt before assigning the
+delay. Keep both loaded failures and the two failed 512-client
+setups. [Blood admission](https://github.com/davidfowl/wirelab/issues/303)
+remains open and the shipping watcher stays unchanged.
