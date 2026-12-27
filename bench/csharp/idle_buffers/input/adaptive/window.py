@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from ...build import build_probe
+from ..build import build_probe
 from .build import ADAPTIVE
 
 HERE = Path(__file__).parent

@@ -6397,3 +6397,31 @@ Only one of the 48 groups improved client wait, total startup time
 and last handler entry together. None did with a full queue. Build
 competition changed during the run. Keep the default listener and
 [#234](https://github.com/davidfowl/wirelab/issues/234) open.
+
+## 533 · Wait before renting
+
+A zero-byte read can wait for a socket while the connection holds no
+pooled buffers. The C# listener now gives back the receive window,
+partial-line scratch and completed response storage when that wait
+suspends. A cancelled idle wait needs no replacement unless it leads
+to a final read. [Lease checks and the Lean model](../bench/deployment/heap/sustained/)
+cover both paths. Readiness alone cannot decide EOF.
+
+Across 2,592,000 timed GETs, median memory at the final reply fell
+from about 99 to 78 MiB PSS. Total CPU per GET rose 2.7%, with a
+14.3% increase in the first group per process. Median group p99 rose
+from 36 and 44 ms in the two stock launches to 71 ms. Keep the
+[CPU](https://github.com/davidfowl/wirelab/issues/295) and
+[memory](https://github.com/davidfowl/wirelab/issues/296) targets open.
+
+## 534 · One receive per warm GET
+
+[Tracing the C# watcher](../bench/deployment/heap/sustained/receive/)
+counted two receives for each small GET. A disposable build read
+directly after the report and cut that to one in both mirrored trials.
+TLC caught a dropped report and a lease held while asleep.
+
+The one-call build cost 1.1% more CPU overall on the store. It beat the
+paired control mean with four senders and 64 KiB replies, but the same
+binary launched twice gave widely different times. Keep the current
+reader and repeat on a quieter machine before changing the library.

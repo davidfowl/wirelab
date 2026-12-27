@@ -7,10 +7,9 @@ import socket
 import time
 
 from bench.library import exchange
-from ..build import build_probe
 from ..capacity.run import child, send
 from ..run import TIMEOUT, answer
-from .build import CLEANUP, READ, WAIT
+from .build import CLEANUP, READ, WAIT, build_probe
 from .check import GET, BODY
 
 HERE = Path(__file__).resolve().parent

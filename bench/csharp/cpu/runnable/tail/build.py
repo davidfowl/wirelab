@@ -58,15 +58,14 @@ def build(work, *, receive=False):
 
 def extra_stamps():
     stamp = STAMP
-    read = "try { end = await transport.ReadAsync(ReadWindow, readToken); }"
+    # Include time spent waiting for readiness. Stop only after the next
+    # positive-size receive, so the interval still measures input arrival.
+    ready = "var ready = transport.ReadAsync(Memory<byte>.Empty, readToken);"
+    read = "end = await transport.ReadAsync(ReadWindow, readToken);"
     return [
         ("Wire.cs", "long atRead, atHandler;", "long atRead, atHandler, atStart, atResume;"),
-        ("Wire.cs", read, f"""try
-        {{
-            if (!active) atStart = {stamp};
-            end = await transport.ReadAsync(ReadWindow, readToken);
-            if (!active) atResume = {stamp};
-        }}"""),
+        ("Wire.cs", ready, f"atStart = {stamp};\n                {ready}"),
+        ("Wire.cs", read, f"{read}\n            if (!active) atResume = {stamp};"),
         ("Wire.cs", "long Write, long Read);", "long Write, long Read, long Waiting, long Arrival);"),
         ("Wire.cs", "long submit, long complete)", "long submit, long complete, long start, long resume)"),
         ("Wire.cs", "if (read <= 0 ||", "if (start <= 0 || start > resume || resume > read ||"),

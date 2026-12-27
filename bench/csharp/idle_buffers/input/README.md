@@ -2,7 +2,12 @@
 
 [Memory target #296](https://github.com/davidfowl/wirelab/issues/296) · [Writer comparison](../capacity/) · [Source](../../../../src/csharp/Wire.cs)
 
-**Yes, but keep the current reader.** With 1,000 open connections the
+**Historical input-only experiment.** The [current listener](../../../deployment/heap/sustained/)
+also releases completed response and partial-line storage. These older
+build scripts use Git revision `83a89442` to keep the pre-watcher reader
+in both arms. Fetch that revision before rebuilding.
+
+With 1,000 open connections the
 experiment used less memory than both launches of the unchanged server
 in all twelve steady comparisons and six bursts. The CPU measurements
 do not establish that the next request costs the same. Under the burst,

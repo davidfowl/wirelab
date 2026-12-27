@@ -4,12 +4,15 @@
 [Deployment comparison](../) · [Read lease model](../../csharp/idle_buffers/input/) ·
 [Replay](report.py)
 
+**Historical baseline.** The [current listener and CPU regression](sustained/)
+follow this experiment. The results below describe the earlier builds.
+
 **Two 8 KiB arrays after a small GET.** One belongs to the pending read.
 The other holds the previous response head. A zero-byte read lets the
 first go while the server waits. Returning both cut median quiet process
 memory from 55.8 to 38.2 MiB for 1,000 connections on the Linux watcher.
-The same change had the highest p99 under repeated traffic. Keep both
-changes experimental. Test the reader on its own first.
+The same change had the highest p99 under repeated traffic. Both
+changes were experimental at this revision.
 
 ## The Linux watcher
 
@@ -38,7 +41,7 @@ a memory saving. They cannot establish equal or better performance.
 
 The [experiment](build.py) reuses the [zero-byte read](../../csharp/idle_buffers/input/build.py)
 on listener-owned NetworkStream and [WatchedStream](../../../src/csharp/SocketWatch.cs)
-connections. The production library stays unchanged.
+connections. This experiment left the production library unchanged.
 
 1. [Wire.Fill](../../../src/csharp/Wire.cs) serves any unread suffix first.
    Only a listener slot waiting for the next head can take this path.
