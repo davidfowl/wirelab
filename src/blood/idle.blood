@@ -23,7 +23,7 @@ priv fn await_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, seen: u64, until: u
     let judged = seen
     // A pipelined successor can already have bytes, but none judged
     // for this head (RFC 9112 §9.3.2). Only a resumed prefix has a cursor.
-    let start = if seen == 0 { 0 } else { visit.line_start }
+    let start = if seen == 0 { 0 } else { visit.line_start.to_u64() }
     // Nothing has come in most cases right after a reply, so wait first.
     if served && rx.len() == 0 { let _ = stay(peer, until, listener, mut visit)? }
     while true {
@@ -44,7 +44,9 @@ priv fn await_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, seen: u64, until: u
         }
     }
     if rx.len() != 0 {
-        visit.line_start = start
+        // Each completed line passed read_fields' section budget. The
+        // unfinished tail can add bytes but cannot advance this offset.
+        visit.line_start = start.to_u32()
         visit.head.push_bytes(rx.view_of())
         // Only its deadline ends a request that has begun. It is never
         // closed to make room.
