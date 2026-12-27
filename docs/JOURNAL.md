@@ -8468,3 +8468,45 @@ both writer 2 outcomes and both remaining report orders. Keep the
 failed verdict in all four. All 3,908 standalone server schedules
 passed. The original first-line mismatch remains unexplained.
 Leave #235 and #10 open. No change to the listener or time limits.
+
+## 663 · Do uploads account for Rattle’s fixed recovery misses?
+
+[Separate the same eight uploads from twenty pairs of GETs](../bench/soak/rattle/worker_recovery/fixed_phases/).
+Seven of eight concurrent starts and four of eight separated starts
+missed quiet growth. Every reply and peak passed. With huge pages
+disabled for the listener, staging took less CPU through the eighth
+upload but more for the original concurrent work in both orders.
+
+The reverse guard’s middle quiet sample grew by 588 KiB. No new
+reader added pages in the measured worker bands then. Even crediting
+all fresh band pages leaves a 246 KiB miss. Check the other resident
+pages before changing allocation policy. Keep #257 open and retain
+the shipping listener and original thresholds.
+
+## 664 · Did compilation stop during the timed GETs?
+
+[Reading the counters again after warmup](../bench/csharp/jit_window/)
+found two flat intervals in 16. Including warmup hid both. In one,
+Linux still reported 255 ms on the .NET tiering thread across the
+wider scheduling samples. The process clock leaves at least 238 ms
+for that group or unassigned work. A flat reading cannot certify
+execution without JIT activity.
+
+Turning dynamic PGO off kept tiering on and changed the first
+native Session and Watch bodies. It won only the third window.
+After all 34,816 GETs per process the CPU reductions of 9.38%
+and 30.08% missed the paired rule. Keep the default and #295 open.
+
+## 665 · Can the next Blood worker overtake a slow return?
+
+[Holding one worker for 35 ms](../bench/blood/drain_events/) let
+the next worker start first in all four delayed FIFO traces.
+Keeping the seat check until the existing cutoff prevented all
+four overtakes. Without diagnostics, all 32 arrivals in the delayed
+comparison met the deadline and reused on the revised listener.
+
+One delayed trace still failed. The final held owner started
+before the preceding drain finished because the common deadline
+had passed. Newcomer one lost reuse and eight waited 1,336 ms.
+The revised listener also missed once without a hold or trace.
+Keep #303 open and leave the shipping watcher unchanged.
