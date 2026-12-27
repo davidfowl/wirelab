@@ -1,0 +1,24 @@
+{"id": "shutdown.empty.finish", "passed": true, "schedules": 1, "stop_ms": 31.9, "restart": true}
+{"id": "shutdown.held.finish", "passed": true, "schedules": 1, "stop_ms": 131.0, "restart": true}
+{"id": "shutdown.held.expire", "passed": true, "schedules": 1, "stop_ms": 1031.0, "restart": true}
+{"id": "shutdown.stream.finish", "passed": true, "schedules": 1, "stop_ms": 127.4, "restart": true}
+{"id": "shutdown.stream.expire", "passed": true, "schedules": 1, "stop_ms": 1017.7, "restart": true}
+{"id": "shutdown.continue.finish", "passed": true, "schedules": 1, "stop_ms": 132.0, "restart": true}
+{"id": "shutdown.continue.expire", "passed": true, "schedules": 1, "stop_ms": 1032.0, "restart": true}
+{"id": "shutdown.read.finish", "passed": true, "schedules": 1, "stop_ms": 128.1, "restart": true, "read_ms": 16.0}
+{"id": "shutdown.read.expire", "passed": true, "schedules": 1, "stop_ms": 1015.1, "restart": true, "read_ms": 1007.3}
+{"id": "shutdown.read.deadline", "passed": true, "schedules": 1, "stop_ms": 637.0, "restart": true, "read_ms": 1021.7}
+{"id": "shutdown.trailers.finish", "passed": true, "schedules": 1, "stop_ms": 121.1, "restart": true, "read_ms": 7.9}
+{"id": "shutdown.trailers.expire", "passed": true, "schedules": 1, "stop_ms": 1010.4, "restart": true, "read_ms": 1007.6}
+{"id": "shutdown.trailers.deadline", "passed": true, "schedules": 1, "stop_ms": 639.1, "restart": true, "read_ms": 1035.2}
+{"id": "shutdown.write.finish", "passed": true, "schedules": 1, "stop_ms": 184.0, "restart": true}
+{"id": "shutdown.write.expire", "passed": true, "schedules": 1, "stop_ms": 1010.6, "restart": true}
+{"id": "shutdown.full.finish", "passed": true, "schedules": 1, "stop_ms": 119.7, "restart": true}
+{"id": "shutdown.full.expire", "passed": true, "schedules": 1, "stop_ms": 1015.9, "restart": true}
+{"id": "shutdown.writers.finish", "passed": true, "schedules": 1, "stop_ms": 358.9, "restart": true, "bodyBytes": [16777216, 16777216, 16777216], "reader_eof_ms": [265.5, 197.5, 100.2]}
+{"id": "shutdown.writers.expire", "passed": true, "schedules": 1, "stop_ms": 1026.2, "restart": true, "bodyBytes": [3768320, 3801088, 3768320], "reader_eof_ms": [1030.2, 1038.1, 1050.8]}
+{"id": "shutdown.mixed.expire", "passed": true, "schedules": 1, "stop_ms": 1013.6, "restart": true, "bodyBytes": [3768320, 16777216, 16777216], "reader_eof_ms": [1018.5, 37.3, 101.8]}
+{"id": "shutdown.olderFixed.finish", "passed": true, "schedules": 1, "stop_ms": 1428.4, "restart": true, "old_failure_ms": 1212.0}
+{"id": "shutdown.olderFixed.expire", "passed": true, "schedules": 1, "stop_ms": 1804.8, "restart": true, "old_failure_ms": 1203.6}
+{"id": "shutdown.olderTrailers.finish", "passed": true, "schedules": 1, "stop_ms": 1405.1, "restart": true, "old_failure_ms": 1196.9}
+{"id": "shutdown.olderTrailers.expire", "passed": true, "schedules": 1, "stop_ms": 1803.4, "restart": true, "old_failure_ms": 1194.8}

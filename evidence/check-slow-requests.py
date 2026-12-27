@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tests.library import large_replies as large, outcomes, slow_bodies as bodies, slow_heads as slow, slow_replies as replies
+from tests.library import large_replies as large, outcomes, shared_replies, slow_bodies as bodies, slow_heads as slow, slow_replies as replies
 
 HEADS = {
     "keep the worker": (
@@ -87,6 +87,10 @@ BLOOD_REPLIES = {
         "    while excess != 0 {", "    while false {", replies.crowd),
     "never give the memory back": (
         "            take_back(full, size)\n", "", replies.many),
+    "keep nothing of a stored value": (
+        "if shared is .Some(value) { copy_shared(value, mut res.body) }", "", replies.stall),
+    "count nothing for a stored value": (
+        "size += shared_size(value)", "size += 0", replies.crowd),
 }
 BLOOD_STAYS = {
     "never put the connection back": (
@@ -123,6 +127,8 @@ BLOOD_REPORTS = {
         "if !guest.closing && table.ending { begin_close(listener, mut guest, options, now) }", outcomes.stopping_upload),
     "forget the uploads left after the grace period": (
         "    abandon(listener, options, app, control, budget)\n", "", lambda command: outcomes.stopping(command, True)),
+    "send stored content beside another body": (
+        "if shared is .Some(_) && mixes_content(res) { status = 500 }\n", "\n", lambda command: shared_replies.check(command[:1])),
     "end a reply at a stop": (
         "if !again && control is .Some(stop) && stop.is_stopping() { return }\n        let req", "if control is .Some(stop) && stop.is_stopping() { return }\n        let req", outcomes.stopping_reply),
 }

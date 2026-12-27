@@ -95,6 +95,10 @@ lean -DwarningAsError=true bench/deployment/heap/sustained/Ready.lean
 python -B -m unittest bench.deployment.heap.sustained.test_sustained
 python -B -m bench.deployment.heap.sustained.audit
 python -u tla/check-room.py
+python -B -m tests.server.shutdown.quiet.model
+python -B -m tests.server.shutdown.quiet.transfer.model
+lean -DwarningAsError=true tests/server/shutdown/quiet/transfer/Occupancy.lean
+python -B -m unittest tests.server.shutdown.quiet.transfer.test_driver
 python -u tla/check-idle-batch.py
 python -m unittest tests.server.idle_reuse.test_reuse
 python -m tests.server.idle_reuse.run --replay tests/server/idle_reuse/fixture
@@ -273,6 +277,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control
+  python -B -m tests.server.shutdown.quiet.run
   src/rattle/bazel-bin/handler_checks --server-write-budget
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
@@ -453,6 +458,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.slow_bodies
   python -u -m tests.library.slow_replies
   python -u -m tests.library.large_replies
+  python -u -m tests.library.shared_replies
   python -u evidence/check-slow-requests.py
   python -u -m bench.recovery --trials 1
   python -u -m tests.library.boundaries
