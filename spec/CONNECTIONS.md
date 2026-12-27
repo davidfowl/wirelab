@@ -309,7 +309,18 @@ A slow **body** works the same way when the server collects it for the handler. 
 
 Tests for [heads](../tests/library/slow_heads.py) and [bodies](../tests/library/slow_bodies.py) hold 160 unfinished requests on 8 workers and check that a new client is served. They cut requests at every position, send them byte by byte, repeat faults after a pause and check that capacity comes back. [Altered builds](../evidence/check-slow-requests.py) break fourteen of these rules in Rattle and fifteen in Blood, and each fails a test. For a stop, Rattle has a [unit test](../src/rattle/src/room.rs) and Blood the [outcome test](../tests/library/outcomes.py).
 
-**What still holds a worker?** A handler that reads its own upload, and a client that reads its reply slowly. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit.
+### What if the client reads slowly?
+
+In Rattle a finished reply that the client does not take also leaves its worker ([#291](https://github.com/davidfowl/wirelab/issues/291)). The connection waits with the rest of the reply until the kernel has room to send more. It uses the same waits as a slow body.
+
+- **One write deadline** covers the whole reply. Every wait spends it.
+- **Requests sent behind it wait too.** They stay in the read buffer, which moves with the connection.
+- **Waiting replies have a memory limit.** It equals the listener's body budget, 128 MiB by default. Past it the server ends the oldest waiting replies to make room. A single reply larger than the limit keeps its worker.
+- **A stop leaves it the grace period.** After that a worker cancels it.
+
+[Tests](../tests/library/slow_replies.py) stall 24 replies on 8 workers, read in small sips, disconnect halfway and go past the memory limit. Six more [altered builds](../evidence/check-slow-requests.py) each fail one. A [unit test](../src/rattle/src/room.rs) covers the deadline and both ends of a stop.
+
+**What still holds a worker?** A handler that reads its own upload or writes its own reply as a stream. In Blood also a client that reads any reply slowly. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit.
 
 ### Why did one waiter displace 30 peers?
 

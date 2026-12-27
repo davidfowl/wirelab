@@ -1,4 +1,4 @@
-"""Check that slow_heads and slow_bodies in tests/library reject altered Blood and Rattle listeners (#291).
+"""Check that slow_heads, slow_bodies and slow_replies in tests/library reject altered Blood and Rattle listeners (#291).
 
 Rattle is built with rustc, so these runs carry no native verdict."""
 from pathlib import Path
@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tests.library import outcomes, slow_bodies as bodies, slow_heads as slow
+from tests.library import outcomes, slow_bodies as bodies, slow_heads as slow, slow_replies as replies
 
 HEADS = {
     "keep the worker": (
@@ -44,6 +44,22 @@ BODIES = {
         "                        reservation.keep();\n", "", bodies.budget),
     "ask for the body again": (
         "if upload.is_none() && h.expect", "if h.expect", bodies.expected),
+}
+REPLIES = {
+    "keep the worker": (
+        "if slot.holds(total - reply.sent) {", "if false {", replies.stall),
+    "send a byte twice": (
+        "slot.part(&self.budget);\n                    return Ok(false);",
+        "reply.sent -= 1;\n                    slot.part(&self.budget);\n                    return Ok(false);", replies.sips),
+    "forget the request behind it": (
+        "if reader.buffer().is_empty() { Self::Bare(reader.into_inner()) } else { Self::Buffered(reader) }",
+        "Self::Bare(reader.into_inner())", replies.stall),
+    "wait for input instead of room": (
+        "Stage::Reply(_) => EPOLLOUT }", "Stage::Reply(_) => EPOLLIN }", replies.stall),
+    "make no room": (
+        "if held > most { self.room.shed(held - most); }", "", replies.crowd),
+    "never give the memory back": (
+        "self.room.unsent.fetch_sub(upload.unsent as u64, ORDER);", "", replies.many),
 }
 BLOOD = {
     "keep the worker": (
@@ -100,7 +116,8 @@ def rattle(work, change):
         shutil.copytree(ROOT / "src/rattle" / part, work / part)
     alter((work / "src").glob("*.rs"), change)
     subprocess.run([*RUSTC, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs", "-o", "libhttp11.rlib"], cwd=work, check=True)
-    subprocess.run([*RUSTC, "--extern", "http11=libhttp11.rlib", "examples/hello.rs", "-o", "hello"], cwd=work, check=True)
+    for name in ("hello", "store"):
+        subprocess.run([*RUSTC, "--extern", "http11=libhttp11.rlib", f"examples/{name}.rs", "-o", name], cwd=work, check=True)
     return work / "hello"
 
 
@@ -113,14 +130,17 @@ def blood(work, change, program="examples/blood"):
     return work / program / "hello"
 
 
-SUITES = {"blood": (blood, (slow, bodies), BLOOD | {f"body, {name}": change for name, change in BLOOD_BODIES.items()}), "rattle": (rattle, (slow, bodies), HEADS | {f"body, {name}": change for name, change in BODIES.items()})}
+SUITES = {"blood": (blood, (slow, bodies), BLOOD | {f"body, {name}": change for name, change in BLOOD_BODIES.items()}), "rattle": (rattle, (slow, bodies, replies), HEADS | {f"body, {name}": change for name, change in BODIES.items()}
+               | {f"reply, {name}": change for name, change in REPLIES.items()})}
 
 
 def complaint(name, change):
     build, suites, _ = SUITES[name]
     with tempfile.TemporaryDirectory() as folder:
         command, port = slow.EXAMPLES[name]
-        slow.EXAMPLES[name] = [str(build(Path(folder), change))], port
+        program = build(Path(folder), change)
+        slow.EXAMPLES[name] = [str(program)], port
+        store, replies.COMMAND = replies.COMMAND, [str(program.with_name("store"))]
         try:
             for tests in suites:
                 tests.check(name, only=change and change[2])
@@ -128,6 +148,7 @@ def complaint(name, change):
             return f"{type(error).__name__}: {error}"
         finally:
             slow.EXAMPLES[name] = command, port
+            replies.COMMAND = store
 
 
 for name in sys.argv[1:] or SUITES:

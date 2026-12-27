@@ -411,6 +411,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-quiet-connections.py
   python -u -m tests.library.slow_heads
   python -u -m tests.library.slow_bodies
+  python -u -m tests.library.slow_replies
   python -u evidence/check-slow-requests.py
   python -u -m bench.recovery --trials 1
   python -u -m tests.library.boundaries
