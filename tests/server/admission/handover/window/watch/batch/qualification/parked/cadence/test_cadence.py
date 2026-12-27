@@ -5,21 +5,24 @@ import unittest
 from .....boundary import function
 from ....build import patch, ROOT
 from . import replay
-from .build import candidate
+from .build import candidate, pins
 
 
 class Cadence(unittest.TestCase):
     def test_only_scheduling(self):
         base = patch((ROOT / "src/blood/room.blood").read_text(), wide=True)
         trial = candidate(base, measured=True)
-        self.assertEqual(sha256(trial.encode()).hexdigest(),
-                         "8ce326f6921d14e5a58659665eb93587a6a4c78204994853e9b2b8c16dae2277")
+        self.assertEqual(sha256(trial.encode()).hexdigest(), pins(base).measured)
         guarded = candidate(base)
-        self.assertEqual(sha256(guarded.encode()).hexdigest(),
-                         "cc6ee3db1273ca16dc13cdafd2ea88f51c42127ef88059f8eef6665dadc8212e")
+        self.assertEqual(sha256(guarded.encode()).hexdigest(), pins(base).guarded)
         self.assertEqual(function(trial, "make_room"), function(guarded, "make_room"))
         for name in ("give_up", "retirement_budget", "protected_wait", "longest", "accept_some"):
             self.assertEqual(function(base, name), function(trial, name))
+
+    def test_source_drift(self):
+        base = patch((ROOT / "src/blood/room.blood").read_text(), wide=True)
+        with self.assertRaisesRegex(ValueError, "trial source"):
+            candidate(base + " ")
 
     def test_observations(self):
         bursts, checks, failures = replay.review(replay.HERE)

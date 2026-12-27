@@ -7099,3 +7099,19 @@ benchmark did, on its third load. The model has no failing calls. The
 [new test](../tests/library/large_replies.py) counts descriptors.
 [#332](https://github.com/davidfowl/wirelab/issues/332) asks how much
 all of this saves someone who starts again (#297).
+
+## 576 · Can the next Blood worker take a waiting GET immediately?
+
+[Reserve a worker before offering a newly accepted connection](../tests/server/admission/handover/window/watch/batch/qualification/parked/cadence/dispatch/).
+A third client got its reply while two held back the end of their
+requests. All 60 bursts met the one-second limit and every surviving
+connection answered again. Direct dispatch lost all four latency
+comparisons at the default 512 places despite lower median server CPU.
+
+The 26 earlier controls passed, yet two split waiters took 1.15 and
+1.23 seconds and one crowded round reached 1.11 seconds at p99.
+Those checks measure progress under active traffic. The trials
+predate the large-reply change above. Both watcher versions matched
+Lean on 90 native samples. The live listener keeps its existing
+dispatch. [Issue #303](https://github.com/davidfowl/wirelab/issues/303)
+remains open.
