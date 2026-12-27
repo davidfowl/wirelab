@@ -61,6 +61,8 @@ CASES = {
 
 # Shared public rows, with the complete mismatch required on the changed server.
 SOCKET_CASES = {
+    "leading-line": ("one empty line before the request", "status 400, expected 200"),
+    "error-text": ("space inside Content-Length", "the error reply has a body of 3 bytes"),
     "method-status": ("a method of 9000 bytes", "status 414, expected 501"),
     "target-status": ("a long target after an empty line", "status 400, expected 414"),
     "version-limit-status": ("a request line of 8193 bytes", "status 400, expected 414"),
@@ -69,7 +71,16 @@ SOCKET_CASES = {
     "field-status": ("101 field lines", "status 400, expected 431"),
     "section-status": ("a head of 65537 bytes", "status 400, expected 431"),
 }
+# The reader uses the same status decisions in the head and in trailers.
+TRAILERS = {
+    "field-status": "101 trailer lines",
+    "section-status": "a trailer section of 65537 bytes",
+}
 SOCKET_ONLY = {
+    "leading-line": ("reader", "if (s->skipped) return WL_BAD;", "return WL_BAD;"),
+    "error-text": ("connection", "if (status == 505) reply.content",
+                   "if (status == 400) reply.content = (struct wl_bytes){required, 3};"
+                   " else if (status == 505) reply.content"),
     "version-limit-status": ("syntax", "if (!inside) return 414;", "if (!inside) return 400;"),
     "field-status": ("reader", "!s->trailers) return WL_TOO_MANY;",
                      "!s->trailers) return WL_BAD;"),
@@ -77,8 +88,9 @@ SOCKET_ONLY = {
 }
 
 
-def observe(exe, cases):
+def observe(exe, cases, trailers=False):
     from tests.interop import server
+    from tests.library import cve_public
     from tests.library.framing_edges import CASES as rows, check_case
 
     with socket.socket() as sock:
@@ -86,6 +98,10 @@ def observe(exe, cases):
         port = sock.getsockname()[1]
     with server([str(exe), str(port)], port):
         for name in cases:
+            if trailers:
+                [row] = [item for item in cve_public.CASES if item[1] == TRAILERS[name]]
+                cve_public.check_case(port, *row[2:])
+                continue
             label, _ = SOCKET_CASES[name]
             [row] = [item for item in rows if item[0] == label]
             check_case("c", port, label, *row[2:])
@@ -116,7 +132,9 @@ def check(work, reader, sockets):
     failures = []
     passed = set()
     if sockets:
-        observe(link("listener"), SOCKET_CASES)
+        original_exe = link("listener")
+        observe(original_exe, SOCKET_CASES)
+        observe(original_exe, TRAILERS, trailers=True)
     for name in SOCKET_CASES if sockets else CASES:
         if sockets:
             unit, old, new = SOCKET_ONLY[name] if name in SOCKET_ONLY else CASES[name][:3]
@@ -135,14 +153,19 @@ def check(work, reader, sockets):
         subprocess.run([*flags, "-c", path, "-o", work / "change.o"], check=True)
         if sockets:
             label, reason = SOCKET_CASES[name]
-            try:
-                observe(link("listener", unit), [name])
-            except AssertionError as error:
-                if str(error) != f"c, {label}: {reason}":
-                    raise
-                print(f"{name} detected by {label}", flush=True)
-            else:
-                failures.append(f"{name} missed by {label}")
+            exe = link("listener", unit)
+            checks = [(label, False, f"c, {label}: {reason}")]
+            if name in TRAILERS:
+                checks.append((TRAILERS[name], True, reason))
+            for case, trailer, mismatch in checks:
+                try:
+                    observe(exe, [name], trailers=trailer)
+                except AssertionError as error:
+                    if str(error) != mismatch:
+                        raise
+                    print(f"{name} detected by {case}", flush=True)
+                else:
+                    failures.append(f"{name} missed by {case}")
             continue
         result = run(test, unit)
         if result.returncode != -signal.SIGABRT or witness not in result.stderr:
