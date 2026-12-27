@@ -25,7 +25,7 @@ CLIENTS = {
 # Callers and the most connections they may share.
 LEVELS = [(1, 1), (8, 8), (64, 64), (64, 8)]
 WARM, COUNT = 20000, 60000
-FIELDS = "round callers most client requests seconds cpu_us rate p50_us p99_us p999_us worst_us opened origin_busy rss_kib threads load".split()
+FIELDS = "round callers most client requests seconds cpu_us rate p50_us p99_us p999_us worst_us opened origin_busy rss_kib load".split()
 
 
 def opened(origin):
@@ -46,8 +46,7 @@ def trial(command, callers, most, warm, count, origin, port):
             seconds = time.perf_counter() - began
             used, busy = cpu(client.pid) - before, cpu(origin.pid) - there
             status = Path(f"/proc/{client.pid}/status").read_text()
-            field = lambda name: int(status.split(name + ":")[1].split()[0])
-            peak, threads = field("VmHWM"), field("Threads")
+            peak = int(status.split("VmHWM:")[1].split()[0])
             client.stdin.write("\n")
             client.stdin.close()
             took = sorted(int(line) for line in client.stdout)
@@ -58,7 +57,7 @@ def trial(command, callers, most, warm, count, origin, port):
     late = lambda part: round(took[min(count - 1, int(count * part))] / 1000, 1)
     return dict(requests=count, seconds=round(seconds, 4), cpu_us=round(used / count * 1e6, 2), rate=round(count / seconds),
                 p50_us=late(0.5), p99_us=late(0.99), p999_us=late(0.999), worst_us=late(1), opened=opened(origin) - earlier,
-                origin_busy=round(busy / seconds, 3), rss_kib=peak, threads=threads, load=round(os.getloadavg()[0], 2))
+                origin_busy=round(busy / seconds, 3), rss_kib=peak, load=round(os.getloadavg()[0], 2))
 
 
 def main():
@@ -93,8 +92,8 @@ def main():
 
 def report(rows, names):
     for callers, most in LEVELS:
-        print(f"\n| {callers} callers, {most} connections | CPU per request, µs | Requests per second | p50, µs | p99, µs | p99.9, µs | Opened, most | Peak MiB | Threads | Origin cores used |")
-        print("|---" + "|---:" * 9 + "|")
+        print(f"\n| {callers} callers, {most} connections | CPU per request, µs | Requests per second | p50, µs | p99, µs | p99.9, µs | Opened, most | Peak MiB | Origin cores used |")
+        print("|---" + "|---:" * 8 + "|")
         for name in names:
             mine = [row for row in rows if (row["callers"], row["most"], row["client"]) == (callers, most, name)]
             middle = lambda key: statistics.median(row[key] for row in mine)
@@ -102,7 +101,7 @@ def report(rows, names):
                 values = [row[key] for row in mine]
                 return f"{middle(key):,.0f} ({min(values):,.0f} to {max(values):,.0f})"
             print(f"| {name} | {spread('cpu_us')} | {spread('rate')} | {middle('p50_us'):,.0f} | {spread('p99_us')} | {middle('p999_us'):,.0f} | "
-                  f"{max(row['opened'] for row in mine)} | {middle('rss_kib') / 1024:.1f} | {middle('threads'):.0f} | {middle('origin_busy'):.2f} |")
+                  f"{max(row['opened'] for row in mine)} | {middle('rss_kib') / 1024:.1f} | {middle('origin_busy'):.2f} |")
 
 
 if __name__ == "__main__":

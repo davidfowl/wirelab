@@ -5733,3 +5733,15 @@ worker at state seven. The first compiled tests checked recovery but
 never asked whether an idle thread still held its previous callback.
 The new one-worker check exposed that gap. Both modes now release the
 completed callback and restore the original worker context.
+
+## 495 · What happens when callers outnumber connections?
+
+Our thread-based pools lose their lead. [Six client pools](../bench/clients/pool/)
+sent small GETs to one origin. With a connection for each of 64 callers,
+Rattle used 12 µs of CPU per request and Blood 18, against 24 for Go.
+With the same callers on 8 connections Rattle rose to 45 and Blood to 36,
+while Go stayed at 23. A waiting request holds a thread in both. That is
+the likely cause and #320 is there to test it.
+
+C# was level with `HttpClient` at all four levels and behind Go whenever
+requests ran at the same time (#271).
