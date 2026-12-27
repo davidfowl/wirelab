@@ -1,0 +1,14 @@
+{"mode":"inherit","phase":"start","build":"narrow","client":1,"listener":1,"launcher":"0dfe1abc9339151409fa0dce7aaa51a609c457e2fc1547e7af21b42d2502b8c7"}
+Rattle soak SHA-256 752c4d98fd44fc47250c5bb337b4ae83011e4ef0f8bf611a1f09e8be83c164fc
+Rattle soak SHA-256 752c4d98fd44fc47250c5bb337b4ae83011e4ef0f8bf611a1f09e8be83c164fc
+Native Rattle routes, shared credit, connection reuse and graceful stop passed
+Rattle soak SHA-256 bf0ff50c1e1fb885e97f30106d6a84cbee17f628ce8cc45f8d352cb1eac48bb2
+Rattle soak SHA-256 bf0ff50c1e1fb885e97f30106d6a84cbee17f628ce8cc45f8d352cb1eac48bb2
+Native Rattle routes, shared credit, connection reuse and graceful stop passed
+Rattle soak SHA-256 798a007307857637ae16660ab00d32bad4e36dcfbf00512f64421497227e6dae
+Rattle soak SHA-256 798a007307857637ae16660ab00d32bad4e36dcfbf00512f64421497227e6dae
+Native Rattle routes, shared credit, connection reuse and graceful stop passed
+Rattle soak SHA-256 798a007307857637ae16660ab00d32bad4e36dcfbf00512f64421497227e6dae
+Rattle soak SHA-256 798a007307857637ae16660ab00d32bad4e36dcfbf00512f64421497227e6dae
+ValueError: steady connection replaced
+exit 1

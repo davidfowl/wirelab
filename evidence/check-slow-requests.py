@@ -1,4 +1,4 @@
-"""Check that slow_heads, slow_bodies, slow_replies and large_replies in tests/library reject altered Blood and Rattle listeners (#291, #297).
+"""Check that slow_heads, slow_bodies, slow_replies, large_replies and shared_replies in tests/library reject altered Blood and Rattle listeners (#291, #297).
 
 Rattle is built with rustc, so these runs carry no native verdict."""
 from pathlib import Path
@@ -128,9 +128,16 @@ BLOOD_REPORTS = {
     "forget the uploads left after the grace period": (
         "    abandon(listener, options, app, control, budget)\n", "", lambda command: outcomes.stopping(command, True)),
     "send stored content beside another body": (
-        "if shared is .Some(_) && mixes_content(res) { status = 500 }\n", "\n", lambda command: shared_replies.check(command[:1])),
+        "if shared is .Some(_) && mixes_content(res) { status = 500 }\n", "\n", lambda command: shared_replies.check("blood", command[:1])),
     "end a reply at a stop": (
         "if !again && control is .Some(stop) && stop.is_stopping() { return }\n        let req", "if control is .Some(stop) && stop.is_stopping() { return }\n        let req", outcomes.stopping_reply),
+}
+# These run the test program whose handler keeps its content.
+RATTLE_SHARED = {
+    "send stored content beside another body": (
+        "        if self.stream.is_some() && !self.body.is_empty() { return None; }\n", ""),
+    "trust the write timeout after a 103": (
+        "if hinted.is_some() || h.mode", "if h.mode"),
 }
 RUSTC = ["rustc", "--edition=2024", "-A", "warnings", "-O"]
 
@@ -144,14 +151,15 @@ def alter(files, change):
             found[0].write_text(found[0].read_text().replace(old, new))
 
 
-def rattle(work, change):
-    for part in ("src", "examples"):
+def rattle(work, change, *programs):
+    for part in ("src", "examples", "checks"):
         shutil.copytree(ROOT / "src/rattle" / part, work / part)
     alter((work / "src").glob("*.rs"), change)
     subprocess.run([*RUSTC, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs", "-o", "libhttp11.rlib"], cwd=work, check=True)
-    for name in ("hello", "store"):
-        subprocess.run([*RUSTC, "--extern", "http11=libhttp11.rlib", f"examples/{name}.rs", "-o", name], cwd=work, check=True)
-    return work / "hello"
+    programs = programs or ("examples/hello.rs", "examples/store.rs")
+    for program in programs:
+        subprocess.run([*RUSTC, "--extern", "http11=libhttp11.rlib", program, "-o", Path(program).stem], cwd=work, check=True)
+    return work / Path(programs[0]).stem
 
 
 STORE = "comparison/boundary/blood"
@@ -211,3 +219,15 @@ if "blood" in (sys.argv[1:] or SUITES):
                     print(f"blood: caught {title}: {type(error).__name__}: {error}", flush=True)
                 else:
                     assert not change, f"missed: blood, {title}"
+
+if "rattle" in (sys.argv[1:] or SUITES):
+    for title, change in ("as it is", None), *RATTLE_SHARED.items():
+        with tempfile.TemporaryDirectory() as folder:
+            command = [str(rattle(Path(folder), change, "checks/handler.rs")), "--shared"]
+            try:
+                shared_replies.check("rattle", command)
+            except (AssertionError, OSError) as error:
+                assert change, error
+                print(f"rattle: caught {title}: {type(error).__name__}: {error}", flush=True)
+            else:
+                assert not change, f"missed: rattle, {title}"

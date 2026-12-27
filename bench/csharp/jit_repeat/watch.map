@@ -1,0 +1,46 @@
+DLL A5579DFEC5C0B19B70E197B79D47351CD07A274BB1890BCB13ED8DC4849E7820
+SocketWatch.cs 64A19804092BE940155859FF940BD7E056B728D0F675C54C5B48F0B778FB640F
+SocketWatch.Watch 646 E5B08BE2C9E90329E03AA2E37CF4473260F2771AE072AD69212F54D5264BD90B
+000 189 holder = Myself();
+00d 190 var events = new byte[MaxEvents * Stride];
+01e 193 int found = epoll_wait(set, ref events[0], MaxEvents, -1);
+037 195 if (found <= 0) continue;
+03b 196 batch.Count = 0;
+04f 199 for (int i = 0; i < found; i++)
+057 201 var one = events.AsSpan(i * Stride, Stride);
+06c 202 uint what = MemoryMarshal.Read<uint>(one);
+07a 203 ulong who = MemoryMarshal.Read<ulong>(one[DataAt..]);
+092 204 var entry = table[(uint)who];
+0a2 205 if (entry.Stream is not { } stream || entry.Generation != who >> 32) continue;
+0c4 206 if ((what & Hangup) != 0) stream.PeerEnded = true;
+0ce 206 if ((what & Hangup) != 0) stream.PeerEnded = true;
+0d8 207 if ((what & (In | Hangup)) != 0 && stream.Reader.Report()) batch.Found[batch.Count++] = stream.Reader;
+0f0 207 if ((what & (In | Hangup)) != 0 && stream.Reader.Report()) batch.Found[batch.Count++] = stream.Reader;
+112 208 if ((what & (Out | Hangup)) != 0 && stream.Writer.Report()) batch.Found[batch.Count++] = stream.Writer;
+12a 208 if ((what & (Out | Hangup)) != 0 && stream.Writer.Report()) batch.Found[batch.Count++] = stream.Writer;
+14c 199 for (int i = 0; i < found; i++)
+152 199 for (int i = 0; i < found; i++)
+15a 210 }
+164 211 if (batch.Count == 0) continue;
+16f 212 Volatile.Write(ref batch.Next, 0);
+17b 213 long mine = turn + 1;
+185 214 Interlocked.Exchange(ref turn, mine);
+192 215 if (Volatile.Read(ref asleep) != 0 && Interlocked.Exchange(ref asleep, 0) != 0) call.Release();
+1ad 215 if (Volatile.Read(ref asleep) != 0 && Interlocked.Exchange(ref asleep, 0) != 0) call.Release();
+1b9 217 long start = Stopwatch.GetTimestamp();
+1bf 218 bool pool = start < Volatile.Read(ref pausedUntil) || Volatile.Read(ref away) >= Environment.ProcessorCount;
+1e7 219 bool share = cost > HandTicks;
+1f6 220 int served = 0;
+1f9 221 while (batch.Take() is { } side)
+205 223 if (pool || served != 0 && (share || Stopwatch.GetTimestamp() - start > BatchTicks))
+21f 225 pool = true;
+222 226 ThreadPool.UnsafeQueueUserWorkItem(side, preferLocal: false);
+22b 227 continue;
+22d 229 served++;
+233 230 side.Execute();
+23a 231 }
+23c 232 if (served != 0) cost += ((Stopwatch.GetTimestamp() - start) / served - cost) / 16;
+240 232 if (served != 0) cost += ((Stopwatch.GetTimestamp() - start) / served - cost) / 16;
+263 233 if (Interlocked.CompareExchange(ref turn, mine + 1, mine) == mine) continue;
+279 235 Interlocked.Decrement(ref away);
+285 236 return;

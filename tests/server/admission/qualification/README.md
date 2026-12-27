@@ -1,5 +1,7 @@
 # Does every incumbent finish, and what stays charged?
 
+[C# progress after announced reconnects](REUSE.md) · [#341](https://github.com/davidfowl/wirelab/issues/341)
+
 [#244](https://github.com/davidfowl/wirelab/issues/244) checks two parts of the
 [connection policy](../../../../spec/CONNECTIONS.md) on Linux. These are
 experimental acceptance criteria for the example and test hosts. They cannot

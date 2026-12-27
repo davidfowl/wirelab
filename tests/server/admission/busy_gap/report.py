@@ -55,7 +55,7 @@ def prove(records):
     return len(lines) - 1
 
 
-def trial(folder, settings, where, case):
+def trial(folder, settings, where, case, *, join=None):
     trace = json.loads((folder / "clients.json").read_text())
     split, logged = progress.CASES[case]
     expected = settings["other"] if where == "apart" else settings["client"]
@@ -80,10 +80,13 @@ def trial(folder, settings, where, case):
     if logged:
         rows = list(timeline.events(folder / "server.log"))
         try:
-            summary["pressure"] = validate.pressure(trace, rows)
-            summary.update(progress.queue_delay(trace["waiter"], rows))
-            if not failures:
-                progress.observe(trace, rows, failures)
+            if join is not None:
+                summary.update(join(trace, rows))
+            else:
+                summary["pressure"] = validate.pressure(trace, rows)
+                summary.update(progress.queue_delay(trace["waiter"], rows))
+                if not failures:
+                    progress.observe(trace, rows, failures)
         except (ValueError, AssertionError, KeyError, IndexError) as error:
             summary["inconclusive"] = repr(error)
     else:
@@ -96,6 +99,8 @@ def trial(folder, settings, where, case):
                     since_send_ns=start - client["sends"][-2], observation="unknown")
         if logged:
             try:
+                if client.get("reconnected"):
+                    raise ValueError("cannot attribute a replacement EOF to the original socket")
                 t = validate.failure(trace, rows, failure)
                 info.update(split_wait(t), observation=progress.order(t), worker=t)
             except (ValueError, AssertionError, KeyError, IndexError) as error:

@@ -1,0 +1,2 @@
+mixed 1 shipping ['period 1: a slow head outlived its deadline', 'period 1: a slow head outlived its deadline', 'period 1: a slow head outlived its deadline', 'peak RSS 86304 KiB, planned 67228', 'quiet RSS grew from 66232 to 86304 KiB'] over peak True
+ValueError: expected all workers polling
