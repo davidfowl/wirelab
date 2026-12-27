@@ -108,6 +108,9 @@ def audit(graph,project):
     require('src/message.rs' in inputs(library) and 'src/upgrade_table.rs' not in inputs(library),
             'Expected the native Upgrade reader')
     require('src/shutdown/linux.rs' not in inputs(library),'Compatibility listener included in library')
+    fixture = {'src/main.rs', 'src/fixture.rs', 'src/fixture_server.rs'}
+    require(fixture <= inputs(theorem), 'Missing fixture application or adapter in wire')
+    require(not fixture.intersection(inputs(library)), 'Fixture included in the public library')
     require('http11/contracts' in library['arguments'], 'Library compiled without contracts')
     for name, source in (('hello', 'examples/hello.rs'), ('store', 'examples/store.rs'),
                          ('activation', 'checks/activation.rs'), ('duplex_progress', 'checks/duplex_progress.rs'),

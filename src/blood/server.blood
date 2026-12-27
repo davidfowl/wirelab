@@ -179,7 +179,7 @@ priv fn read_fields<P: RequestPolicy>(mut policy: P, peer: std.os.Fd, mut rx: st
             buf.truncate(size-1)
             buf.push_byte(49)
         }
-        let err = start_line(policy, buf.view_of(), mut req)
+        let err = start_line(mut policy, buf.view_of(), mut req)
         if err != 0 { return err }
         RequestPolicy.select_path(mut policy, req.request)
         if legacy {
@@ -246,10 +246,6 @@ priv fn read_fields<P: RequestPolicy>(mut policy: P, peer: std.os.Fd, mut rx: st
     431
 }
 
-priv fn body_in(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut staged: std.bytes.Bytes, until: u64) -> u16 needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
-    body_to(peer, mut rx, mut req, mut staged, until, false, |_bytes: [u8]| -> bool { false })?
-}
-
 priv fn stage(mut body: std.bytes.Bytes, bytes: [u8]) {
     if body.len() + bytes.len > LARGE_BODY_BYTES && body.cap() < MAPPED_BODY_BYTES {
         body.reserve(MAPPED_BODY_BYTES - body.len())
@@ -257,15 +253,43 @@ priv fn stage(mut body: std.bytes.Bytes, bytes: [u8]) {
     body.push_bytes(bytes)
 }
 
-priv fn body_to(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut staged: std.bytes.Bytes, until: u64, streaming: bool, write: [u8] -> bool) -> u16 needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+// Public handlers stage the complete message. The client can instead
+// supply a streaming destination, checked against its exchange deadline.
+priv fn body_to(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming,
+    mut staged: std.bytes.Bytes, until: u64, streaming: bool, write: [u8] -> bool) -> u16
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let fixed = until
     body_earning(peer, mut rx, mut req, mut staged, mut fixed, 0, streaming, write)?
+}
+
+priv fn body_earning(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming,
+    mut staged: std.bytes.Bytes, mut until: u64, rate: u64, streaming: bool, write: [u8] -> bool) -> u16
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    read_body(peer, mut rx, mut req, mut until, rate) { bytes, deadline =>
+        if streaming {
+            require_time(deadline)?
+            if !write(bytes) { return false }
+            require_time(deadline)?
+        } else { stage(mut staged, bytes) }
+        true
+    }?
+}
+
+// A destination borrows one decoded slice until it returns. Refusal aborts
+// the exchange before the next receive. The caller owns publication policy.
+priv fn read_body_until(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, until: u64,
+    write: |[u8]| -> bool fails E) -> u16
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, E } {
+    let fixed = until
+    read_body(peer, mut rx, mut req, mut fixed, 0) { bytes, _deadline => write(bytes)? }?
 }
 
 // #101. With a rate, every `rate` bytes of content move `until` one second,
 // and the caller sees the moved deadline even when the read fails. Our
 // clients and the fixture pass zero and keep a fixed deadline.
-priv fn body_earning(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut staged: std.bytes.Bytes, mut until: u64, rate: u64, streaming: bool, write: [u8] -> bool) -> u16 needs { std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn read_body(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming,
+    mut until: u64, rate: u64, write: |[u8], u64| -> bool fails E) -> u16
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, E } {
     let received: u64 = 0
     let scratch = std.bytes.Bytes.new()
     let remaining: u64 = req.max_body
@@ -291,22 +315,7 @@ priv fn body_earning(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming
             if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return 400 }
             let available = if rx.len() > IO_BLOCK_BYTES { IO_BLOCK_BYTES } else { rx.len() }
             let take = if available < left { available } else { left }
-            if streaming {
-                // A destination may have consumed an earlier prefix. Its
-                // refusal aborts the exchange before the next receive.
-                if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
-                if !write(rx.view_range(0, take)) { return 400 }
-                if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
-            } else if req.capture == .Message { stage(mut staged, rx.view_range(0, take)) } else if req.route == .Download {
-                std.sys.Stdio.write_out(rx.view_range(0, take))?
-            } else if req.route == .Live {
-                scratch.clear()
-                scratch.push_hex(take, 0, .Lower)
-                scratch.push_str("\r\n")
-                scratch.push_bytes(rx.view_range(0, take))
-                scratch.push_str("\r\n")
-                transmit(peer, scratch, until)?
-            } else if req.route == .Echo || req.route == .Trace { staged.push_bytes(rx.view_range(0, take)) }
+            if !write(rx.view_range(0, take), until)? { return 400 }
             rx.consume(take)
             left -= take
             let gain = earned_time(received, take, rate)

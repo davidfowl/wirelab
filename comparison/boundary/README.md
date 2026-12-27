@@ -6,6 +6,32 @@
 
 [Can a second connection finish during a paused upload?](../../spec/CONNECTIONS.md) All seven servers also passed a separate two-client schedule. It is excluded from the counts below.
 
+## Which application does the benchmark time?
+
+All three stores receive a request from the public server library. Each
+first tries a stateless handler. Only a miss can enter the stored-item
+handler. This keeps `GET /control/links` independent of map contention,
+including when several clients arrive at once.
+
+| Language | Dispatch | State access |
+| --- | --- | --- |
+| [C#](csharp/Program.cs) | `Control` returns a response or null | `Stored` accesses a concurrent dictionary |
+| [Blood](blood/main.blood) | `control` fills the response and returns true on a match | `stored` converts the target to an ASCII key under the map lock |
+| [Rattle](../../src/rattle/examples/store.rs) | `control` returns an optional response | `stored` borrows the locked map |
+
+Before [#322](https://github.com/davidfowl/wirelab/issues/322), Blood
+and Rattle acquired their map mutex for every request. C# already
+bypassed the dictionary on control routes. The [history](../../bench/history/)
+keeps those trials separate. Blood also stopped converting the target
+to a storage key on this route. C# writes the three response bytes
+directly, while Blood and Rattle construct a body buffer. Compare the
+cost of serving equivalent responses through the public APIs. The
+measurements include handler choices and cannot isolate parser speed.
+
+Run `python -B comparison/boundary/run.py --libraries-only` after building
+the three stores. This checks the stateless replies, writes, replacements
+and later reads separately from timing.
+
 ## Current store policy
 
 **595 cases passed on seven servers** in the [#184](https://github.com/davidfowl/wirelab/issues/184)

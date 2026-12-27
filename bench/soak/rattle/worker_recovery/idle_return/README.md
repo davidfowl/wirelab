@@ -148,8 +148,8 @@ worker 1 times out    worker 2 times out    new request arrives
 
 In 59 states with an **atomic** guard requiring more than one free
 worker before taking one for cleanup, the stronger claim held for
-this single arrival. The guard exists only in the model. Loading a
-count and decrementing it later would not implement that atomic
+this single arrival. The [next experiment](../keep_one/) implements the guard.
+Loading a count and decrementing it later would not implement that atomic
 decision. The current unguarded native patch can have overlapping
 calls. The model says nothing about their duration or frequency.
 A next candidate must also account for a one-worker pool and for a

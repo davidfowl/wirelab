@@ -41,6 +41,10 @@ def scenario(work, start, build, emit):
     uploads, periods, seconds = prepare(work, start, build, PLAN_BY_WORK[work], emit)[0]
 
     class Interval(uploads):
+        def start_gets(self, group, wave, clients):
+            for i, peer in enumerate(clients):
+                group.create_task(self.echo(peer, wave, i, steady=True))
+
         async def wave(self, wave, peers, clients, probe):
             # The extra socket carries the next tiny body. Its Continue
             # belongs to this wave but its checksum belongs to the next.
@@ -68,8 +72,7 @@ def scenario(work, start, build, emit):
             async with asyncio.TaskGroup() as group:
                 for i, peer in enumerate(batch, 1):
                     group.create_task(complete(peer, i))
-                for i, peer in enumerate(clients):
-                    group.create_task(self.echo(peer, wave, i, steady=True))
+                self.start_gets(group, wave, clients)
             await credit(1, "batch_ns")
             batch_totals = await checkpoint(probe, build)
             marks.update({f"batch_{k}": v for k, v in batch_totals.items()})

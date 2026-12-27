@@ -23,11 +23,11 @@ SMALL = b"GET /bytes/3 HTTP/1.1\r\nHost: a\r\n\r\n"
 OK = {"status": 200, "length": 3}
 
 
-def plan():
+def plan(arms=ARMS):
     # Cross arm order with work order. Use a fresh process even for the control.
     for pair, (swap, reverse) in enumerate(((0, 0), (1, 1), (1, 0), (0, 1)), 1):
         for work in (("get", "fixed") if reverse else ("fixed", "get")):
-            for arm in ARMS[::-1] if swap else ARMS:
+            for arm in arms[::-1] if swap else arms:
                 yield pair, work, arm
 
 
@@ -91,10 +91,10 @@ def trial(binary, work):
     return dict(**row, drained=True)
 
 
-def verify(rows, pins=None):
+def verify(rows, pins=None, arms=ARMS):
     pins = {} if pins is None else pins.copy()
     previous = 0
-    for (pair, work, arm), row in zip(plan(), rows, strict=True):
+    for (pair, work, arm), row in zip(plan(arms), rows, strict=True):
         equal((row["pair"], row["work"], row["arm"]), (pair, work, arm), "schedule")
         digest = row["sha256"]
         require(len(digest) == 64 and bytes.fromhex(digest).hex() == digest, "digest")
@@ -130,17 +130,17 @@ def verify(rows, pins=None):
     require(len(set(pins.values())) == 2, "identical arms")
 
 
-def capture(binaries):
+def capture(binaries, arms=ARMS, *, output=None):
     pins = {k: credit.pins("Rattle", v)[0] for k, v in binaries.items()}
     require(len(set(pins.values())) == 2, "identical arms")
     rows = []
-    for pair, work, arm in plan():
+    for pair, work, arm in plan(arms):
         result = trial(binaries[arm], work)
         equal(credit.pins("Rattle", binaries[arm]), [pins[arm]], "changed binary")
         rows.append(dict(pair=pair, work=work, arm=arm, sha256=pins[arm], **result))
-    list(verify(rows, pins))
+    list(verify(rows, pins, arms))
     for row in rows:
-        print(json.dumps(row, separators=(",", ":")))
+        print(json.dumps(row, separators=(",", ":")), file=output)
 
 
 if __name__ == "__main__":

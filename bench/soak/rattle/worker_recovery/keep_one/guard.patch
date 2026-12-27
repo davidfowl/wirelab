@@ -1,0 +1,30 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -629,14 +629,22 @@
+                     let mut entry = event(0, 0);
+                     let timeout = if used { RETURN_AFTER_MS } else { u32::MAX };
+                     self.free.fetch_add(1, ORDER);
+-                    let count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, timeout);
+-                    self.free.fetch_sub(1, ORDER);
+-                    // No listener lock, active guest or promised worker here.
+-                    // Interrupted waits and stale events keep the pending bit.
++                    let mut count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, timeout);
+                     if count == 0 && used {
+                         used = false;
+-                        std::alloc::release_kept();
++                        // #257. Claim cleanup only while leaving another worker
++                        // counted as available. No lock or cleanup in the retry.
++                        let claim = self.free.fetch_update(ORDER, ORDER,
++                            |n| if n > 1 { Some(n - 1) } else { None });
++                        if claim.is_ok() {
++                            std::alloc::release_kept();
++                            continue;
++                        }
++                        // Still counted. Keep the last worker ready, including
++                        // a pool of one. Another guest can rearm this worker.
++                        count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, u32::MAX);
+                     }
++                    self.free.fetch_sub(1, ORDER);
+                     if count != 1 { continue; }
+                     let [_, _, _, _, a, b, c, d, e, f, g, h] = entry;
+                     let data = u64::from_le_bytes([a, b, c, d, e, f, g, h]);

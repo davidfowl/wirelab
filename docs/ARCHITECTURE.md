@@ -281,13 +281,15 @@ What we can say about speed:
   - **1,000 open connections:** Rattle and Blood are **the same as** one nginx process on throughput and CPU, and **ahead of** nginx with four workers. They hold 2 MB, where nginx needs 4 and 9. That holds for clients that rest between whole requests. Clients that read slowly hold a worker, and there both are **behind** ([#291](https://github.com/davidfowl/wirelab/issues/291)). C# is **behind** nginx and uses less memory than Kestrel.
 - In both of those comparisons Kestrel used .NET's server GC and our C# server used workstation GC. Ours now [uses server GC too](../bench/csharp/collector). That takes 12% to 17% less memory with four connections and about 13% more with 1,000 open, with no clear change in CPU. The comparison of small GETs above is from before the change.
 - Each of those runs lasted seconds, on loopback. Sustained load beside nginx and Kestrel is not measured. [#9](https://github.com/davidfowl/wirelab/issues/9) has the rest.
-- [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: hyper 31, Rattle 31, Blood 34, C# 103, `HttpClient` 112, Go 113. The two .NET clients overlap.
-  - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies Rattle is **behind** hyper.
-  - C# is **the same as** `HttpClient` on a small GET, **ahead** on 64 KiB and **behind** on a small POST. It does less work per call, so level is not good enough.
+- [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: Rattle 22, hyper 23, Blood 25, Go 81, C# 86, `HttpClient` 86. The last three overlap.
+  - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies both are **behind** hyper.
+  - C# is **the same as** `HttpClient` on small requests and **ahead** on 64 KiB. With inline completions it takes 28, close to hyper. A process may turn that on if its callbacks never block.
 - [Our client pools beside others](../bench/clients/pool), small GETs from up to 64 callers.
-  - With a connection for each of 64 callers, CPU µs per request: hyper 11, Rattle 12, Blood 19, Go 26, C# 43, `HttpClient` 48. Rattle and Blood are **ahead of** Go. hyper answers the most requests.
-  - With 64 callers on 8 connections Rattle (30) and Blood (34) are **behind** Go (25) and hyper (18) on CPU. They are **ahead of** Go on requests per second and p99.
-  - C# is **about the same as** `HttpClient`, and **behind** Go on CPU once requests run at the same time.
-  - Many client connections at once are not measured.
+  - Blood and Rattle each have [a pool whose waiting requests hold no thread](../spec/CLIENT-POOL.md#how-does-a-request-wait-without-a-thread), beside the blocking one. C# never held one.
+  - With a connection for each of 64 callers, CPU µs per request: Blood async 7, Rattle async 9, Rattle blocking 15, hyper 16, `HttpClient` 17, C# 19, Blood blocking 23, Go 30. All of ours are **ahead of** Go, and the two async pools **ahead of** hyper. Blood async calls back on its own loop, which [spares it a step the others take](../bench/clients/pool).
+  - With 64 callers on 8 connections: Blood async 9, Rattle async 13, hyper 20, `HttpClient` 24, C# 25, Go 28, Rattle blocking 30, Blood blocking 38. The two blocking pools are **behind** Go on CPU.
+  - With one caller Rattle async takes 53, **behind** blocking Rattle (22) and hyper (26). Blood async takes 24.
+  - C# is **about the same as** `HttpClient`. An earlier entry here had it behind Go, because .NET was [still compiling while we measured](../bench/clients/pool#why-did-net-look-slower-before).
+  - With 1,000 requests waiting 100 ms each, Rattle async needs 2 threads and 4 MiB, Blood async 3 and 4, hyper 3 and 25, Go 6 and 55, C# 16 and 159. Ours are **ahead of** hyper on CPU and memory, except C#. Blocking Rattle takes 1,001 threads, and blocking Blood ran only about 253 requests at a time.
 
 The honest summary: these servers are small, strict and unusually well checked for their size. Whether that makes them safer or faster than nginx or Kestrel in production is the question the [burn-down list](https://github.com/davidfowl/wirelab/issues/1) exists to answer.

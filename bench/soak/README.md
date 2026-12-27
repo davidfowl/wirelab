@@ -2,6 +2,10 @@
 
 # Does the server give everything back?
 
+See the [matched public-library check](held/) for a finite workload that
+keeps six uploads incomplete until twenty GETs finish. It runs without
+forced collections and records the client scheduling delay.
+
 ## Overnight CI
 
 [**Server readiness dashboard**](https://github.com/davidfowl/wirelab/tree/soak-history)

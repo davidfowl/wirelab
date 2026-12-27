@@ -131,7 +131,7 @@ dotnet run --project tests/library/csharp -c Release -- client
 
 ## Fixture isolation
 
-Build the [standalone programs](../../README.md#explore-the-protocol-fixtures) and the examples above. Run `python -m tests.library.separation` with the native Rattle example. This checks for known route, address and client markers in the consumer artifacts and requires positive matches in each standalone build. It also verifies that the handler still receives all eight paths, including `/handoff` with a complete Upgrade offer. A binary string scan cannot establish the absence of arbitrary code.
+Build the [standalone programs](../../README.md#explore-the-protocol-fixtures) and the examples above. Run `python -m tests.library.separation` with the native Rattle example. This checks for known route, address and client markers in the consumer artifacts and requires positive matches in each standalone build. It runs each fixture and app with the [same 48 pipelines](../../conformance/#can-the-client-wait-for-100-continue), then verifies that the handler still receives all eight paths, including `/handoff` with a complete Upgrade offer. A binary string scan cannot establish the absence of arbitrary code.
 
 ## Independent connections
 
@@ -173,7 +173,7 @@ Run `python -m tests.library.framing_edges` to send [lengths, chunk sizes and em
 
 Run `python -m tests.library.client_rules` to compare every byte the public clients send, and to give them folded fields, invalid lengths and odd reason phrases. `python evidence/check-client-rules.py` breaks one rule at a time in each library and requires the test to notice.
 
-Run `python -m tests.library.client_pool` for the [connection pool](../../spec/CLIENT-POOL.md): reuse, the maximum, waiting, stale connections and a request that must not be sent twice.
+Run `python -m tests.library.client_pool` for the [connection pool](../../spec/CLIENT-POOL.md): reuse, the maximum, waiting, stale connections, a request that must not be sent twice and 1,000 waiting requests on a few threads.
 
 Run `python -m tests.library.client_shared` for the rules that bind any sender or recipient: bare CR and LF, control bytes, numbers past every integer, trailers, versions, and fields from the caller that would break the head. `python -m tests.library.client_hold` keeps the client process alive and waits for the library to close a connection it will not use again, after a send and after a pipeline.
 

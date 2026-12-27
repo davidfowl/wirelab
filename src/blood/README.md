@@ -1,5 +1,14 @@
 # HTTP/1.1 in Blood
 
+For the [application, fixture and benchmark paths](../#which-server-am-i-looking-at),
+start with the handler in [Hello](../../examples/blood/main.blood).
+The [fixture](fixture.blood) supplies its own routes. The
+[decoder](server.blood) lends each decoded slice to its destination.
+A public handler can consume the message, the fixture can echo it,
+and the [download command](exchange.blood) can write it to stdout.
+These destinations share framing and trailer checks. Only the command
+needs standard output to download a body.
+
 The [client API](connection.blood) accepts an owned descriptor and accepts a single `ClientRequest` or a [bounded pipeline](../../examples/client#pipeline-a-batch). Use [upload](../../examples/client#stream-a-request-in-blood) to [stream the request](client_upload.blood) from a callback. It requires a Tasks provider to read responses during blocked uploads. See the [client application](../../examples/client#blood) for effects, cleanup and response ownership.
 
 [ClientConnection.download](../../examples/client#download-into-a-destination) borrows each decoded slice for a synchronous callback. Return false to stop. Check the final status before publishing the output. A failure can leave a prefix.

@@ -1,8 +1,8 @@
 ---------------------------- MODULE IdlePool ----------------------------
 EXTENDS Naturals, FiniteSets
-CONSTANT KeepOne
+CONSTANT KeepOne, AllowSkip
 Workers == 1..2
-Waiting == {"armed", "parked"}
+Waiting == {"armed", "parked", "deferred"}
 VARIABLES phase, free, job, stopping, delayed
 vars == <<phase, free, job, stopping, delayed>>
 
@@ -17,6 +17,13 @@ Timeout(w) ==
     /\ (~KeepOne \/ free > 1)
     /\ phase' = [phase EXCEPT ![w] = "trimming"] /\ free' = free - 1
     /\ UNCHANGED <<job, stopping, delayed>>
+
+\* A native worker denied cleanup stays counted but loses its timer.
+\* Only taking and completing another job can rearm this worker.
+Skip(w) ==
+    /\ KeepOne /\ AllowSkip /\ free = 1 /\ phase[w] = "armed"
+    /\ phase' = [phase EXCEPT ![w] = "deferred"]
+    /\ UNCHANGED <<free, job, stopping, delayed>>
 
 Returned(w) ==
     /\ phase[w] = "trimming"
@@ -48,7 +55,7 @@ Exit(w) ==
 
 Done == \A w \in Workers : phase[w] = "stopped"
 Next == Arrive \/ Stop \/ (Done /\ UNCHANGED vars)
-        \/ (\E w \in Workers : Timeout(w) \/ Returned(w) \/ Take(w) \/ Reply(w) \/ Exit(w))
+        \/ (\E w \in Workers : Timeout(w) \/ Skip(w) \/ Returned(w) \/ Take(w) \/ Reply(w) \/ Exit(w))
 
 \* Weak fairness for the environment and continuously enabled worker
 \* actions. Timeouts need not happen. Parked workers can take queued work.
@@ -62,4 +69,5 @@ Ownership == Cardinality({w \in Workers : phase[w] = "busy"}) =
              (IF job = "running" THEN 1 ELSE 0)
 Progress == <>(job = "served" /\ stopping /\ Done)
 AlwaysReady == ~delayed
+NoDeferral == \A w \in Workers : phase[w] # "deferred"
 =========================================================================

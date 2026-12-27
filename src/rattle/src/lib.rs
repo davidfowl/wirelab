@@ -4,6 +4,8 @@ mod endpoints;
 pub use endpoints::{BorrowedRequest, EndpointBody, Endpoints};
 use endpoints::{Capture, Matched};
 mod connection;
+mod async_pool;
+pub use async_pool::{AsyncClientPool, ClientExchange, ClientReply};
 mod client_pool;
 pub use client_pool::{ClientPool, ClientPoolError, ClientPoolOptions};
 mod duplex;

@@ -21,12 +21,12 @@ TLC = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("AddressLimit", "Switch", "Connect", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "SlotFailure", "Startup", "Activation", "Dispatch", "Shutdown", "ReadShutdown", "ReaderDeadlines", "ReadPublication", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
-    files += ["lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
+    files += [f"tla/{name}.{ext}" for name in ("AddressLimit", "Switch", "Connect", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "ContinuePipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "SlotFailure", "Startup", "Activation", "Dispatch", "Shutdown", "ReadShutdown", "ReaderDeadlines", "ReadPublication", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += ["tla/ContinuePipelineWait.cfg", "tla/ContinuePipeline.md", "lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
               ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_pressure.py", "switch_failure.py", "echo_relay.py", "tunnel.py", "forward.py", "close_policy.py", "CloseStatus.lean", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
-               "project.json", "cases.json", "run.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
+               "project.json", "cases.json", "run.py", "continue_pipeline.py", "test_continue_pipeline.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
     with zipfile.ZipFile(path, "x") as bundle:
         for name in sorted(files):
             bundle.writestr(zipfile.ZipInfo(name), (ROOT / name).read_bytes())
@@ -528,6 +528,7 @@ def model(work, jar):
     check_model(work, jar, "PipelineWrite", {"lateWrite": None}, omit="NoFlush")
     check_model(work, jar, "PipelineSwitch", {"extra": "Permission", "early": "Accepted", "retire": "Useful"})
     check_model(work, jar, "PipelineSwitch", {"extra": None}, omit="Permission")
+    check_continue_pipeline(work, jar)
     check_model(work, jar, "ClientPipeline", {"hint": "Owner", "suffix": "Drained",
                  "short": "Reported", "serial": "deadlock"})
     check_model(work, jar, "ClientPipeline", {"short": None}, omit="Reported")
@@ -625,6 +626,16 @@ def check_slot_failure(work, jar):
     check_model(work, jar, "SlotFailure", {"late": "AtReport", "twice": "OnReturn",
                                           "escape": "deadlock", "propagate": "deadlock"})
     check_model(work, jar, "SlotFailure", {"late": None}, omit="AtReport")
+
+
+def check_continue_pipeline(work, jar):
+    check_model(work, jar, "ContinuePipeline", {
+        "wait": "deadlock", "partial": "Granted", "duplicate": "Ordered",
+        "short": "Boundary", "substitute": "Ordered", "earlyEOF": "Ordered",
+    })
+    # Reading only the status line can still produce exactly the expected
+    # sequence of responses. Check the independent upload barrier as well.
+    check_model(work, jar, "ContinuePipeline", {"partial": None}, omit="Granted")
 
 
 def check_model(work, jar, name, faults, omit=None):
@@ -845,6 +856,13 @@ def check_model(work, jar, name, faults, omit=None):
             if name == "EchoRelay":
                 valid = (last.get("forwarded") == "2" and last.get("echoed") == "0"
                          and last.get("fin") == "FALSE" and last.get("closed") == "FALSE")
+            elif name == "ContinuePipeline":
+                from test_continue_pipeline import replay_wait
+                valid = (last.get("expect") == "TRUE" and last.get("stage") == '"grant"'
+                         and last.get("queued") == last.get("delivered") == last.get("consumed") == "1"
+                         and last.get("seen") == "0" and last.get("wire") == "<<>>")
+                if valid:
+                    replay_wait(last["encoding"].strip('"'), last["app"].strip('"'))
             elif name == "ClientPipeline":
                 valid = last.get("sent") == "1" and last.get("forwarded") == "1" and last.get("produced") == "0"
             elif name == "RequestEnd":

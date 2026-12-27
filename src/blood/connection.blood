@@ -151,7 +151,7 @@ priv struct ClientRead {
     closing: bool = false,
 }
 
-pub fn ClientConnection.send(mut client: ClientConnection, req: ClientRequest) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn ClientConnection.send(mut client: ClientConnection, req: ClientRequest) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     client_send(mut client, req, .None, |mut _data: std.bytes.Bytes, _n: u64| -> bool { false }, false, |_bytes: [u8]| -> bool { false })?
 }
 
@@ -164,17 +164,17 @@ pub struct ClientDownload {
 
 /// Writes borrow decoded bytes only for the call. Return false to abort.
 /// Publish the destination only after a successful receipt, including trailers.
-pub fn ClientConnection.download(mut client: ClientConnection, req: ClientRequest, write: [u8] -> bool) -> Option<ClientDownload> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn ClientConnection.download(mut client: ClientConnection, req: ClientRequest, write: [u8] -> bool) -> Option<ClientDownload> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     client_transfer(mut client, req, .None, |mut _data: std.bytes.Bytes, _n: u64| -> bool { false }, write)?
 }
 
 /// Append at most the requested number of bytes to the empty buffer.
 /// True with no bytes means EOF. False aborts the exchange.
-pub fn ClientConnection.upload(mut client: ClientConnection, req: ClientRequest, length: Option<u64>, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> Option<ClientDownload> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn ClientConnection.upload(mut client: ClientConnection, req: ClientRequest, length: Option<u64>, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> Option<ClientDownload> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     client_transfer(mut client, req, .Some(Stream { length }), read, write)?
 }
 
-priv fn client_transfer(mut client: ClientConnection, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> Option<ClientDownload> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn client_transfer(mut client: ClientConnection, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> Option<ClientDownload> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let count: u64 = 0
     let result = client_send(mut client, req, source, read, true, |data: [u8]| -> bool {
         if !write(data) { return false }
@@ -189,7 +189,7 @@ priv fn client_transfer(mut client: ClientConnection, req: ClientRequest, source
     })
 }
 
-priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     defer { client_retire(mut client) }
     let ms = client.options.exchange_timeout_ms
     let pause = client.options.continue_timeout_ms
@@ -233,7 +233,7 @@ priv fn client_reuse(closing: bool, buffered: u64) -> bool {
     !closing && buffered == 0
 }
 
-priv fn client_exchange(peer: std.os.Fd, req: ClientRequest, sent: u64, until: u64, mut state: ClientRead, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn client_exchange(peer: std.os.Fd, req: ClientRequest, sent: u64, until: u64, mut state: ClientRead, streaming: bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let head = req.method == "HEAD"
     if sent == req.body.len() {
         return client_reply(peer, head, false, until, mut state, streaming, write, .None)?
@@ -270,7 +270,7 @@ priv fn continue_action(status: u64, remaining: u64) -> ContinueAction {
     .Wait
 }
 
-priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut state: ClientRead, streaming: bool, write: [u8] -> bool, stop: Option<view std.sync.WaitFlag>) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut state: ClientRead, streaming: bool, write: [u8] -> bool, stop: Option<view std.sync.WaitFlag>) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let waiting = state.wait_until != 0
     loop {
         // RFC 9110 §10.1.1. Wait only between complete heads. A partial

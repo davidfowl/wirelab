@@ -6052,3 +6052,183 @@ atomic reservation kept a worker available for that arrival. The
 native policy has no such reservation. The next test must cover
 worker availability during reclamation, including the single-worker
 case (#257).
+
+## 514 · Reserving a worker has a cost
+
+[The native reservation experiment](../bench/soak/rattle/worker_recovery/keep_one/)
+turned the two-timeout TLC trace into a third-connection test. Our
+first marker fired on a guest visit. A worker can park that socket
+before reading it. We moved the marker to an advance in the session
+index after a successful response send. This distinction matters
+whenever a test claims progress.
+
+Lean proves that cleanup alone cannot consume the last counted
+worker. With one worker it also proves why this policy never cleans
+up. In 36 eight-worker starts all 11,664 replies passed. Against the
+ordinary server the guard lowered median final quiet RSS from 31,602
+to 1,932 KiB. Median worst-period steady GET p99 rose from 15.36 to
+20.27 ms. Eleven of twelve guarded starts missed quiet growth. Leave
+#257 open and keep the server unchanged. To explain the tail, record
+client scheduling and server progress for the same requests.
+
+## 515 · A request can wait without a thread
+
+Blood and Rattle now each have [a second client pool](../spec/CLIENT-POOL.md#how-does-a-request-wait-without-a-thread)
+in which one loop owns every connection (#321). With 1,000 requests
+waiting 100 ms each, Rattle went from 1,001 threads to two. Blood's
+runtime had been running only about 253 of them at a time. We kept the
+blocking pools, because one caller on Rattle's costs less than half.
+
+Blood cannot store a closure, so results arrive in a callback of the
+call that runs the loop. That also saves a hand-off, and makes it the
+cheapest client we have measured. The parser stays the same in both.
+The new code finds the end of a section and then calls the old one.
+
+One altered build got away at first. It kept the connection of a
+dropped request, and the exchange timeout closed it before the test
+gave up. The test now asks for a prompt close. A new Blood test found
+a waiting request reported as closed when its task was cancelled.
+
+## 516 · We measured the compiler, not the client
+
+We had published that our C# client pool was behind Go on CPU. The
+benchmark gave .NET 20,000 requests of warmup, and it was still
+recompiling hot code in the measured part. With 200,000 requests C#
+[takes less CPU than Go](../bench/clients/pool#why-did-net-look-slower-before)
+at 8 and 64 callers. The number for one connection moved much less.
+
+The clue was a cost that rose from one caller to eight, although the
+work per request stayed the same. Vary the warmup before explaining a
+number. We also tried an epoll loop of our own under the C# client. It
+gained little over .NET's sockets, so we did not build it (#271).
+
+## 517 · What did we time?
+
+The [two executables](../src/#which-server-am-i-looking-at) can both
+echo the same binary POST. Put `GET /health` behind it on the same
+connection. The fixture returns 200 and the example returns 404. In
+all three languages a deliberate substitution passed the echo and
+failed on that second response. Check the application boundary before
+drawing conclusions from a protocol test.
+
+Blood now keeps routing decisions on the fixture. Moving those fields
+out of the request changed the offsets in the compiled Upgrade checks.
+We updated and replayed the affected IR checks. Rattle separates the
+route plan from the socket adapter and excludes both from the library
+target. C# shares the session source. The other two still run separate
+fixture loops, so test the public listener directly for scheduling and
+connection reuse.
+
+That distinction mattered in the [store comparison](../bench/history/#does-every-get-exercise-the-same-application-work).
+We timed a GET that never looks up a key. Two handlers still locked a
+map before recognizing it. Moving that decision ahead of storage made
+the work more comparable. At four clients Blood's throughput, CPU and
+p99 improved in both passes. An unchanged Rattle build also varied by
+nearly a factor of two. Keep the old measurements and record the order,
+warmup and trial lengths alongside the new ones.
+
+## 518 · When may the client send the body?
+
+The two original echo pipelines sent everything in one write. A server
+could wait for content before replying 100 and still finish both. We
+added a client that withholds content until the blank line ending the
+interim response. A closing GET follows the upload on the same socket.
+
+The [TLA+ model](../tla/ContinuePipeline.md) exposed two different
+mistakes in controlled variants. A server waiting for content deadlocked
+after consuming the request head. A client sending content immediately
+after the status line could still see the expected responses in order.
+Removing just the grant rule let that client pass every remaining check.
+The waiting rule belongs to this particular client profile.
+
+All six programs at a7eba2d9 passed the [48 schedules](../conformance/#can-the-client-wait-for-100-continue).
+Reviewer `address_blood` repeated the 288 exchanges in another checkout
+with the same binaries. Swapping the expected application in either
+direction failed on the successor for every language. The model counts
+encoded bytes and assumes a fair, reliable channel. It cannot establish
+that the fixture and application use the same session implementation.
+That work remains in #323.
+
+## 519 · Change the client order, move the wait
+
+The [worker experiment](../bench/soak/rattle/worker_recovery/progress/)
+gave each small GET a marker shared by both sides. The driver creates
+twenty GET tasks beside six large uploads. Its old stopwatch starts
+when the task runs. With uploads first, one request waited 111 ms to
+start and then took 8 ms to finish.
+
+We made the six upload tasks yield once. On the ordinary diagnostic
+server the median timed GET rose from 1.98 to 36.65 ms. The median from
+scheduling through verification went from 33.01 to 37.01 ms. All 2,880
+GETs in the second series spent over half their timed interval between
+the server recording a successful send and the client reading the head.
+
+Lean shows how identical client observations can hide arbitrarily
+different times to dispatch. We need both clocks and a separate driver
+for steady traffic. The guard still missed the quiet growth limit in
+12 of 16 starts. Keep the original thresholds and leave #257 open.
+
+## 520 · What does “during six uploads” mean?
+
+In the [separate driver experiment](../bench/soak/rattle/worker_recovery/progress/#do-gets-run-under-the-same-load-in-separate-processes)
+2,840 of 2,880 GETs overlapped an upload. Zero started with all six
+checksums outstanding. Even queuing the signal behind the six writers
+only got us to 791.
+
+The third schedule saved each final payload byte until all 20 GETs
+in the wave were verified. All 2,880 finished inside the six pauses.
+Lean relates that client interval to server dispatch and send entry.
+It cannot tell us how many workers were processing uploads.
+
+Holding back a byte makes a repeatable progress test. Keep the free
+running traffic for performance comparisons. The guard cut median
+final quiet RSS from 36,082 to 2,338 KiB in this control and failed
+the original growth check in all eight starts. No server change.
+
+## 521 · What has passed on the way to release?
+
+The [dashboard](https://github.com/davidfowl/wirelab/tree/soak-history)
+now pairs each criterion with a result and the remaining work on a
+candidate. Blood and Rattle each served 320 connections on eight
+workers in the [socket test](../tests/library/quiet_connections.py).
+The default limit is 512. These numbers answer different questions.
+
+Replaying [the December 27 soak](https://github.com/davidfowl/wirelab/actions/runs/52050410983/attempts/1)
+showed 4,026,373 checked replies for C# and 2,593,956 for Blood. The
+[reporting check](../bench/soak/dashboard/test_record.py) caught a
+removed criterion and a dropped failure. Changing 374 schedules to
+375 passed. Reviewers still need to check the figures against the linked
+runs. No release decision changed.
+
+## 522 · The load generator has to prove its part too
+
+We ran the [same progress test](../bench/soak/held/) on three
+unmodified public libraries. The upload writer keeps one byte back on
+each of six connections. A separate process checks twenty small GETs
+before the writer releases those bytes. Lean checked the resulting
+19,440 interval containments and rejected a one-nanosecond early resume.
+
+All three served every GET in the required window. Native Rattle used
+the least median active server CPU per counted reply in both framings.
+Blood had the smallest final quiet footprint. The test includes large
+body checksums, startup effects and client pauses. It measures one
+schedule with spare capacity.
+
+We skipped forced collection for all three. Quiet RSS grew over 10% in
+16 of 18 starts. The C# thread count also exceeded the allowance in two
+chunked starts. Keep these local limits and distinguish startup growth
+from long-term retention in follow-up work.
+
+## 523 · A new baseline can hide a thread increase
+
+In the [C# repeat](../bench/soak/held/threads/) we counted the same
+threads immediately before and after each of 48 quiet observations.
+The net increase across eight processes was 40 pool workers and 13
+GC threads. Seven processes exceeded their original allowance and
+none returned within it by the end of the second batch.
+
+If we had reset the allowance to the fourth observation plus four,
+every repeat would have passed the thread check. We kept the original
+baseline. An increase during startup and a leak can both produce
+rising counts in this short window. The thread labels alone tell us
+neither the cause nor how long those threads will stay.

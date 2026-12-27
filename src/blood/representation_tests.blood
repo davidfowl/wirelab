@@ -67,7 +67,7 @@ test "message projection selects occurrences and keeps authority and trailers se
     if picked is .Some(app) {
         let policy = Buffered { protocol: "", selection: Handler.projection(app) }
         let msg = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-        assert start_line(policy, b"GET http://example.org/ HTTP/1.1", mut msg) == 0
+        assert start_line(mut policy, b"GET http://example.org/ HTTP/1.1", mut msg) == 0
         assert parse_field(mut policy, b"Host: alternate", mut msg, false) == 0
         assert parse_field(mut policy, b"x-TrAcE:", mut msg, false) == 0
         assert parse_field(mut policy, b"X-Other: ignored", mut msg, false) == 0
@@ -172,17 +172,18 @@ test "message projection borrows an identical path and keeps absolute form autho
     let .Some(app) = project(ProjectionTest {}, .Some("hOsT")) else { assert false; return }
     let policy = Buffered { protocol: "", selection: Handler.projection(app) }
     let origin = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-    assert start_line(policy, b"GET /route HTTP/1.1", mut origin) == 0
+    assert start_line(mut policy, b"GET /route HTTP/1.1", mut origin) == 0
     assert origin.request.path.len() == 0
     assert std.bytes.eq(projected_path(origin.request), b"/route")
     let query = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-    assert start_line(policy, b"GET /route?a=b HTTP/1.1", mut query) == 0
+    assert start_line(mut policy, b"GET /route?a=b HTTP/1.1", mut query) == 0
     assert std.bytes.eq(projected_path(query.request), b"/route")
     let full = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-    assert start_line(Buffered { protocol: "" }, b"GET /route HTTP/1.1", mut full) == 0
+    let buffered = Buffered { protocol: "" }
+    assert start_line(mut buffered, b"GET /route HTTP/1.1", mut full) == 0
     assert std.bytes.eq(full.request.path.view_of(), b"/route")
     let absolute = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-    assert start_line(policy, b"GET http://example.org?x HTTP/1.1", mut absolute) == 0
+    assert start_line(mut policy, b"GET http://example.org?x HTTP/1.1", mut absolute) == 0
     assert std.bytes.eq(projected_path(absolute.request), b"/")
     assert parse_field(mut policy, b"Host: alternate", mut absolute, false) == 0
     absolute.request.authority = std.mem.replace<std.bytes.Bytes>(mut absolute.host, std.bytes.Bytes.new())
@@ -268,8 +269,8 @@ test "message endpoint admission shares one match and rolls back both gates" {
     let b = Buffered { protocol: "", selection }
     let get = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
     let post = Incoming { capture: .Message, max_body: 4, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-    assert start_line(a, b"GET /a?q HTTP/1.1", mut get) == 0
-    assert start_line(b, b"POST /a HTTP/1.1", mut post) == 0
+    assert start_line(mut a, b"GET /a?q HTTP/1.1", mut get) == 0
+    assert start_line(mut b, b"POST /a HTTP/1.1", mut post) == 0
     RequestPolicy.select_path(mut a, get.request)
     RequestPolicy.select_path(mut b, post.request)
     assert a.selection is .Some(first) && first.name == "X-A" && first.matched is .Some(plan) && !plan.streaming
@@ -288,7 +289,7 @@ test "message endpoint admission shares one match and rolls back both gates" {
 
     let miss = Buffered { protocol: "", selection }
     let lower = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-    assert start_line(miss, b"get /a HTTP/1.1", mut lower) == 0
+    assert start_line(mut miss, b"get /a HTTP/1.1", mut lower) == 0
     RequestPolicy.select_path(mut miss, lower.request)
     assert admit_endpoint(miss.selection, mut lower) == 404
 }
@@ -309,7 +310,7 @@ test "single field policy counts initial lines before acquiring permits" {
         ], 1) else { assert false; return }
         let policy = Buffered { protocol: "", selection: Handler.projection(app) }
         let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-        assert start_line(policy, b"POST /?x=+%2B? HTTP/1.1", mut req) == 0
+        assert start_line(mut policy, b"POST /?x=+%2B? HTTP/1.1", mut req) == 0
         RequestPolicy.select_path(mut policy, req.request)
         assert parse_field(mut policy, b"X-Other: ignore", mut req, false) == 0
         assert parse_field(mut policy, b"X-A: tail", mut req, true) == 0
@@ -383,7 +384,7 @@ test "a single Host borrows the effective authority even on a streaming route" {
     ], 0) else { assert false; return }
     let policy = Buffered { protocol: "", selection: Handler.projection(app) }
     let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-    assert start_line(policy, b"POST http://example.org/ HTTP/1.1", mut req) == 0
+    assert start_line(mut policy, b"POST http://example.org/ HTTP/1.1", mut req) == 0
     RequestPolicy.select_path(mut policy, req.request)
     assert parse_field(mut policy, b"Host: other", mut req, false) == 0
     req.request.authority = std.mem.replace<std.bytes.Bytes>(mut req.host, std.bytes.Bytes.new())
@@ -416,7 +417,7 @@ test "prepared response uses the same writer and keeps HEAD content off the wire
         ], 0) else { assert false; return }
         let policy = Buffered { protocol: "", selection: Handler.projection(app) }
         let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-        assert start_line(policy, b"HEAD http://example.org? HTTP/1.1", mut req) == 0
+        assert start_line(mut policy, b"HEAD http://example.org? HTTP/1.1", mut req) == 0
         RequestPolicy.select_path(mut policy, req.request)
         assert projected_request(req.request, policy.selection).raw_query() is .Some(query) && query.len == 0
         let .Some(reply) = prepared_reply(policy.selection) else { assert false; return }

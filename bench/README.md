@@ -34,7 +34,9 @@ These experiments answer different questions. Use the [seven-server comparison](
 
 [Client proxy traffic](csharp/forward) compares .NET 11 allocations, CPU time, elapsed time and peak RSS against SocketsHttpHandler.
 
-Start with the [seven-server comparison with one and four clients](servers) and [how we measure CPU, memory and latency](LIBRARY.md). That comparison uses the application libraries. The experiments below use the standalone protocol fixtures.
+Start with the [seven-server comparison with one and four clients](servers) and [how we measure CPU, memory and latency](LIBRARY.md). The [three-store rerun](history/#does-every-get-exercise-the-same-application-work) checks how warmup affects the results. Both comparisons use the public libraries.
+
+The [protocol fixture benchmarks](#protocol-fixtures) time standalone programs. Blood and Rattle use separate session loops for those programs. See the [application map](../src/#which-server-am-i-looking-at) before comparing results.
 
 The [.NET 11 allocation study](csharp) separates request reading, handler execution and response writing. It includes the before and after socket measurements.
 
@@ -108,7 +110,7 @@ trial with 200 warmup and 200 measured requests per lane per workload.
 experiment on four shared CPU cores during Rattle bootstrap. The only
 server change was enabling TCP_NODELAY on accepted dialect sockets.
 Rebuild the before variant by omitting the set_nodelay line in
-[main.rs](../src/rattle/src/main.rs) in a disposable copy. Treat the other
+[fixture_server.rs](../src/rattle/src/fixture_server.rs) in a disposable copy. Treat the other
 servers as unchanged controls. Warmup is too short for stable JIT results.
 A closed-loop client reduces offered traffic as latency grows and therefore
 understates delays under overload.

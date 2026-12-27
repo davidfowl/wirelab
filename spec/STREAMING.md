@@ -88,7 +88,7 @@ run uses rustc. The harness owns its listeners and sends only loopback traffic.
 |---|---|---|
 | 18090 | [Kestrel](../comparison/kestrel/Program.cs) reads and flushes asynchronously | Framework parser, backpressure and cancellation trusted |
 | 18091 | [Blood](../comparison/blood-http/stream.blood) uses next_head and ChunkedDecoder, four accept workers | One connection loop with nonblocking [socket operations](../comparison/blood-http/transport.blood), 10 s per head and 30 s per body and reply. Each active exchange occupies a worker |
-| 18092 | [Dialect adapter](../src/rattle/src/main.rs) uses [a bounded pump](../src/rattle/src/message.rs) for both buffered and streaming operations | Eight blocking workers and per-operation timeouts. Native build pending |
+| 18092 | [Dialect adapter](../src/rattle/src/fixture_server.rs) uses [a bounded pump](../src/rattle/src/message.rs) for both buffered and streaming operations | Eight blocking workers and per-operation timeouts. Native build pending |
 
 [The socket suite](../tests/streaming/stream_checks.py) withholds all but nine octets
 until the response delivers those nine bytes, even within a single
