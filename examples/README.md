@@ -4,6 +4,8 @@ Try the [task board and live job monitor](apps) for concurrent edits, conditiona
 
 Use the [live connection examples](live) to hold event streams and long polls open while publishing a message, echoing an upload or switching to a raw echo channel.
 
+See the [C# blocking dependency example](blocking) for bounded admission, a 503 response when busy and a health check that stays responsive.
+
 To make requests, see the [client examples](client). Each can use any of the three servers below.
 
 Choose one example and run its command from the repository root. All three listen on loopback port 8080 by default. Pass another port as the first argument to the program.

@@ -12,6 +12,10 @@ over the same sockets. Increasing senders reduced server CPU per GET
 and raised client p99 in all six rounds. Varying only Go parallelism
 at four senders gave no consistent latency improvement.
 
+[Two blocking handlers](readiness/) delayed a separate read even after
+the socket had data. Compare asynchronous waits and a bounded worker
+example under the default pool and a two-worker limit.
+
 ## Follow the same process
 
 [Each server](age.jsonl) lived through three windows. A new client

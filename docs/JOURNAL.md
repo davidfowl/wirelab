@@ -5671,3 +5671,19 @@ The independent repeat checked the owner options in the loaded
 assembly. A deliberately detached library kept the console label
 but failed that check. Keep the current gate. [#234](https://github.com/davidfowl/wirelab/issues/234)
 still needs a repeatable improvement or a reviewed startup budget.
+
+## 491 · What if two callbacks block the pool?
+
+[One blocking callback](../bench/csharp/DISPATCH.md) left eight
+independent probes responsive with the default .NET pool. With two
+blocking callbacks, [four of eight probes](../bench/csharp/cpu/readiness/)
+missed 500 ms. In one longer trial the socket had bytes by 0.095 ms
+and the read resumed at 935.286 ms. The measurement separates a late
+read from a late client send. It cannot identify the scheduler event.
+
+The fixed two-worker model stalls without an external release. Both
+async waits and bounded dedicated threads let every measured probe
+finish before release. The [C# example](../examples/blocking/) tests
+whether HTTP itself can carry that release. Reserve capacity for the
+dependency and refuse excess work. Keep the server defaults and the
+[CPU comparison](https://github.com/davidfowl/wirelab/issues/295) open.
