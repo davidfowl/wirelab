@@ -1,5 +1,10 @@
 # How much time can we give a returning client?
 
+[The shared watcher](watch/) now owns idle connections. On that listener,
+the experimental 600 ms extension after a handover preserved ten of ten
+returns and met all twelve second-waiter deadlines. The earlier results
+below describe the previous worker-per-connection listener.
+
 A full Blood listener has eight occupied slots. One client finishes a
 request and gets a reply announcing closure. A ninth client takes the
 slot and begins a request. Seven peers are still idle. A tenth client
@@ -33,7 +38,7 @@ about 500 ms extra, even if no incumbent had sent a request.
 
 ## What changed?
 
-[The current listener](../../../../../src/blood/idle.blood) uses an idle
+[The original listener](../../../../../src/blood/idle.blood) uses an idle
 threshold of 100 ms. It raises that to one second while a handover
 timestamp is less than 100 ms old. [Earlier failures](../clock/)
 showed that the protection can expire before a client wakes.

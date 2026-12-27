@@ -225,6 +225,9 @@ priv fn return_slot(gate: PoolGate, move slot: PoolSlot) needs { std.sys.Net, st
 // A closed pool gives the connection back, still counted as open.
 priv fn pass_on(gate: PoolGate, move given: Option<ClientConnection>) -> Option<ClientConnection> needs { std.sys.Net, std.sys.Clock } {
     let kept = move given
+    // Notify after the lock is free, or the waiter wakes only to sleep again
+    // on the lock.
+    let turn: Option<std.sync.Shared<std.sync.WaitFlag>> = .None
     gate.state.with { mut s =>
         if s.closed {
             if kept is .Some(_) { return }
@@ -238,11 +241,17 @@ priv fn pass_on(gate: PoolGate, move given: Option<ClientConnection>) -> Option<
             let slot: PoolSlot = if move taken is .Some(client) { .Held { client: move client } } else { .Empty }
             // The old value is None. The checker wants every case consumed.
             drop_slot(std.mem.replace(mut s.waiting[i].slot, .Some(move slot)))
-            wake(s.waiting.view_linear()[i])
+            // Always None here. The checker wants every case consumed.
+            let none = std.mem.replace(mut turn, .Some(s.waiting.view_linear()[i].ready.share()))
+            if move none is .Some(other) { std.sync.Shared.release(move other) }
             return
         }
         if move taken is .Some(client) { s.idle.push_linear(IdleClient { client: move client, since: std.sys.Clock.now() }) }
         else { s.open -= 1 }
+    }
+    if move turn is .Some(flag) {
+        flag.with { ready => ready.notify_all() }
+        std.sync.Shared.release(move flag)
     }
     move kept
 }

@@ -162,7 +162,7 @@ def newest(command):
 
 
 def maximum(command):
-    with Bench(command, most=2) as bench:
+    with Bench(command, most=2, wait=60000) as bench:  # The wait is longer than TIMEOUT, so only a wakeup passes.
         bench.tell(*(f"send /{number}" for number in range(6)))
         both = [bench.accept(), bench.accept()]
         waiting = [connection.request() for connection in both]
