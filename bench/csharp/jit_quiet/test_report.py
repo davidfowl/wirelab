@@ -1,6 +1,6 @@
 import unittest
 
-from .report import ALL, COUNTERS, HERE, load, quiet, validate
+from .report import ALL, COUNTERS, HERE, check_single, load, quiet, validate
 
 
 class Replay(unittest.TestCase):
@@ -33,6 +33,16 @@ class Replay(unittest.TestCase):
             r["ids"]["Store.dll"] = "a" * 64
         with self.assertRaisesRegex(ValueError, "host identities"):
             validate(self.rows)
+
+    def test_single_tier(self):
+        single = load(HERE / "single.jsonl")
+        windows = check_single(self.rows, single)
+        self.assertEqual([quiet(w) for w in windows], [False, True, True, True])
+        with self.assertRaisesRegex(ValueError, "unexpected tier override"):
+            validate(single + self.rows[1:])
+        single[0].pop("DOTNET_TieredCompilation")
+        with self.assertRaisesRegex(ValueError, "missing tier override"):
+            check_single(self.rows, single)
 
     def test_observer_changed(self):
         self.rows[-1]["hook"] = "b" * 64

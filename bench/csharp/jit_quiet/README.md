@@ -44,7 +44,7 @@ two or four windows, including the observer, setup, warmups and any
 work during the pause. Process CPU includes runtime and GC. Never
 subtract compiler ticks or count a named tiering thread as all JIT CPU.
 
-[Quiet.lean](Quiet.lean) checks the 16 observed triples of counter
+[Quiet.lean](Quiet.lean) checks the 20 observed triples of counter
 deltas. For a monotone counter with up-to-date readings, the inner delta
 cannot exceed the enclosing delta. A quiet bracket therefore excludes
 reported counter progress within it. This assumption applies separately
@@ -65,6 +65,58 @@ which can miss whole-period shifts. Client p99 excludes redial time.
 The release gates, including the production comparison in #295, stay
 open. No new production reference or sustained run.
 
+## Single-tier control policy
+
+None of the original 16 brackets were quiet. Before changing any warmup
+or server, run the same sequence once with DOTNET_TieredCompilation=0
+in the stock child only. This tests whether a quiet observation is
+possible after the first use of this hook and workload. Include the same
+positive control. Keep this result outside both timing comparisons.
+Do not drop it or retry if all four brackets still show movement.
+
+## Outcome
+
+Every default-tier bracket reported an increase. Even between the
+second and third calls, with the one-second pause, process counts
+grew by 617–670. The .NET 11 JitInfo reference describes method
+compilations, with no guarantee of distinct methods. Its global totals
+include runtime and observer activity. The dedicated thread's count
+did not change in any measured bracket and its matched CPU was zero
+during the timed GETs. This does not exclude compilation triggered
+by the hook elsewhere. All five final controls added one method
+locally and globally and four IL bytes globally.
+
+| Process | Method deltas in order | Pause | Server CPU µs/GET | Cumulative µs/GET |
+|---|---|---:|---|---:|
+| Stock | 51, 167, 84, 197 | 670 | 91.57, 138.08, 74.23, 107.53 | 122.77 |
+| Early Watch | 27, 150, 161, 166 | 617 | 78.88, 79.96, 182.17, 66.39 | 106.80 |
+| Early Watch | 21, 212, 128, 112 | 646 | 65.11, 234.78, 149.12, 74.29 | 124.58 |
+| Stock | 37, 121, 50, 295 | 633 | 53.33, 74.45, 129.49, 126.81 | 133.60 |
+
+The final 4,096 measured GETs gave the only CPU win, down 38.26%
+and 41.42% against the two stock copies. In the preceding window
+both pairs lost. Both cumulative gates missed, including the full
+34,816 GETs per process. All six comparisons had enough separation
+between zero and the cheaper stock to clear the spread in principle.
+Client CPU ranged from 27.94 to 107.96 µs/GET and matched client
+wait from 52.54 to 241.92 µs/GET. Client p99 ranged from 1.65 to
+8.65 ms. Sampled PSS peaked at 48,919 KiB.
+
+The [single-tier control](single.jsonl) recorded 28 more methods
+in its first bracket and three quiet brackets after that. This
+demonstrates observer sensitivity. Disabling tiering changes the
+generated code and runtime behavior. The control cannot stand in
+for quiet execution with defaults. Keep the current Watch policy.
+The next narrower question is how many completions fall between
+the client's ready and result signals, excluding warmup and exit.
+
+The tests reject an altered host, missing control, abbreviated pause,
+missing client wait and a single-tier record substituted into the
+comparison. A uniform offset on every IL reading still passes.
+We trust the producer and ordering of the samples. Codex root
+independently reproduced the 30 tests and Lean decisions for the
+four default processes on 8f357332. No independent live timing.
+
 ## Reproduction
 
 Linux x64, .NET SDK 11.0.101, runtime async and server GC, Go 1.27.5,
@@ -77,7 +129,7 @@ python -B -m unittest "$m.test_report" bench.csharp.early_tier.test_report bench
 python -B -m "$m.report"
 ```
 
-For four new launches, build as in §655 in disposable directories.
+For the four launches and one separate control, build as in §655 in disposable directories.
 Use the archive checks first. The optional rebuilt mode pins against the
 local host, libraries and observer because build paths can affect the
 digests. It does not reuse the archive's held-handler result for new
@@ -94,6 +146,7 @@ python -B -m bench.scale.copy_path.build "$d/driver"
 dotnet build bench/csharp/jit_quiet/Hook.csproj -c Release --disable-build-servers --artifacts-path "$d/hook"
 observer="$d/hook/bin/Hook/release/Hook.dll"
 python tools/netns.py taskset -c 0,1 python -B -m "$m.capture" "$d/watch" "$d/driver/client" "$observer" > "$d/trials.jsonl"
+python tools/netns.py taskset -c 0,1 python -B -m "$m.capture" "$d/watch" "$d/driver/client" "$observer" --single > "$d/single.jsonl"
 python -B -m "$m.report" "$d/trials.jsonl" --rebuilt "$d/watch" "$observer"
 ```
 

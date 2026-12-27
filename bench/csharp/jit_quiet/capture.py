@@ -1,9 +1,9 @@
 """Keep the §655 host and client intact. Bracket entire driver calls."""
+import argparse
 import json
 import os
 from pathlib import Path
 import select
-import sys
 import tempfile
 from time import monotonic_ns, sleep
 
@@ -25,8 +25,10 @@ def sample(command, response, start, force=False):
                 il=il, ticks=ticks, local=local)
 
 
-def trial(root, arm, client, hook, folder):
+def trial(root, arm, client, hook, folder, *, single=False):
     env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook), WIRELAB_JIT_PIPES=str(folder))
+    if single:
+        env["DOTNET_TieredCompilation"] = "0"
     cmd = ["dotnet", str(root / arm / "Store.dll"), str(PORT), str(OPEN + SPARE)]
     for name in ("in", "out"):
         os.mkfifo(folder / name)
@@ -53,7 +55,7 @@ def trial(root, arm, client, hook, folder):
     return dict(arm=arm, startup_ns=startup, windows=readings, control=control)
 
 
-def capture(root, client, hook):
+def capture(root, client, hook, single=False):
     if not __debug__ or digest(client) != CLIENT:
         raise ValueError("use the pinned driver with assertions enabled")
     if any(k.lower().startswith(("dotnet_tier", "complus_tier", "dotnet_system_net_sockets",
@@ -62,9 +64,11 @@ def capture(root, client, hook):
     GROUPS["HTTP watch"] = "watch"
     GROUPS["JIT probe"] = "probe"
     builds, observer = pins(root), digest(hook)
-    for index, arm in enumerate(ORDER):
+    for index, arm in enumerate(ORDER[:1] if single else ORDER):
         with tempfile.TemporaryDirectory() as tmp:
-            row = trial(root, arm, client, hook, Path(tmp))
+            row = trial(root, arm, client, hook, Path(tmp), single=single)
+        if single:
+            row["DOTNET_TieredCompilation"] = "0"
         if pins(root) != builds or digest(client) != CLIENT or digest(hook) != observer:
             raise ValueError("binary changed")
         print(json.dumps(dict(index=index, ids=builds, client=CLIENT, hook=observer, **row),
@@ -72,4 +76,8 @@ def capture(root, client, hook):
 
 
 if __name__ == "__main__":
-    capture(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("root", "client", "hook"):
+        parser.add_argument(name, type=lambda value: Path(value).resolve())
+    parser.add_argument("--single", action="store_true")
+    capture(**vars(parser.parse_args()))
