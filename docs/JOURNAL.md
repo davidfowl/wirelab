@@ -7165,3 +7165,23 @@ admission, keep-alive, CPU and memory recovery across the three servers.
 The [report](https://github.com/davidfowl/wirelab/issues/334) points
 to evidence at 2391602a. The [release criteria](READINESS.md) remain
 the place to check current status.
+
+## 580 · What if the worker never waits?
+
+Blood can stay with a client after a 32 KiB reply. We raised the
+threshold by **one byte** in a disposable build. All 2,092 replies
+still passed. At exactly 32 KiB the worker saved 50 partial requests
+right after the reply, yet it never called the private poll. The
+[trace check](../tests/server/partial_heads/after_reply/) caught the
+change. The 5-byte and 64 KiB tests alone would have passed it.
+
+The Watch model still passed with local waiting disabled entirely.
+A worker can make progress by returning the connection to the shared
+set. We need separate evidence for an optimization the model lets the
+worker skip.
+
+In 512 plain launches all 22,016 probes on open connections took
+under 27 ms. In a follow-up five individual connection attempts took
+over a second. The first probe starts too late to see that delay.
+The smaller reads and rounded transfers from §578 sometimes helped
+and sometimes cost latency. We kept the existing listener (#291, #303).

@@ -131,7 +131,7 @@ sent each possible nonempty proper prefix of a small GET, waited
 20 ms, then sent the rest and a pipelined large GET. All 420 exchanges
 and the [large reply guards](../../../library/large_replies.py) passed.
 The delays exercise scheduling opportunities without proving which
-worker ran. We have no timing comparison on that revision.
+worker ran. The [next comparison](../after_reply/) measures it on that revision.
 
 ## Repeat
 
