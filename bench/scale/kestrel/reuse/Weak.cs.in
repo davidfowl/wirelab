@@ -1,0 +1,30 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using Http11;
+
+var seen = new ConcurrentQueue<(WeakReference<string> Target, WeakReference<string> Host)>();
+var listener = HttpServer.ListenAsync(new()
+{
+    Port = int.Parse(args[0]), MaxConnections = 256, HeaderTimeout = TimeSpan.FromSeconds(60)
+}, (request, _) =>
+{
+    if (request.Target.Length == 64 && request.Authority.Length == 64)
+        seen.Enqueue((new(request.Target), new(request.Authority)));
+    return ValueTask.FromResult(new Http11.HttpResponse(200, new byte[] {0, 1, 2}));
+});
+if (listener.IsCompleted) listener.GetAwaiter().GetResult();
+
+using var input = Console.OpenStandardInput();
+using var output = Console.OpenStandardOutput();
+Span<byte> sample = stackalloc byte[12];
+while (input.ReadByte() == '?')
+{
+    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
+    GC.WaitForPendingFinalizers();
+    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
+    BinaryPrimitives.WriteInt32LittleEndian(sample, seen.Count);
+    BinaryPrimitives.WriteInt32LittleEndian(sample[4..], seen.Count(t => t.Target.TryGetTarget(out _)));
+    BinaryPrimitives.WriteInt32LittleEndian(sample[8..], seen.Count(t => t.Host.TryGetTarget(out _)));
+    output.Write(sample);
+    output.Flush();
+}
