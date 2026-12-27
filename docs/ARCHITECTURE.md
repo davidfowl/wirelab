@@ -1,6 +1,6 @@
 # How each server is built
 
-Three servers implement the same HTTP/1.1 rules on three runtimes. This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
+A fourth server in [C17](#plain-c-on-linux) is in development. The three established servers implement the same HTTP/1.1 rules on three runtimes. This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
 
 **Keep this page current.** If a change alters a threading model, a parser limit or a step in the connection's life, update this page in the same change. [CONTRIBUTING.md](../CONTRIBUTING.md#merge-without-a-pull-request) lists it with the other shared files.
 
@@ -203,6 +203,30 @@ flowchart LR
 - **Handover.** A [supervisor-owned listener](../src/rattle/README.md#serving-a-socket-opened-by-a-supervisor) shares the epoll set with the connections. A lock orders nonblocking accept against stop. Response and upload I/O stay outside that lock. Like [Go and Kestrel](../spec/ACTIVATION.md#how-does-the-host-pass-a-socket), the host can supply an existing TCP socket. The Rattle adapter currently needs Linux x86-64 and a nonblocking handle. The queue survives a worker change. Already accepted connections stay with their generation.
 - **Handlers** run on the worker thread and block it. A handler can [send Early Hints](../src/rattle/README.md#sending-early-hints) before its final response. Each step after a hint also runs on that worker. A streaming handler can also [reply while the upload is still arriving](../src/rattle/README.md#replying-during-an-upload). The producer runs on the same worker, so its reads and writes take turns.
 - **Who owns a switch during shutdown?** [Go's Shutdown](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3466-L3474) leaves hijacked connections to their owners. Its [shutdown test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6023-L6053) waits for a stop signal inside a running handler. We used that ordering in [two Upgrade cases](../tests/library/README.md#how-did-each-exchange-end). Rattle keeps the worker responsible through the protocol callback. Once it observes stop it declines a new switch. This gives the host one place to observe completion but leaves fewer workers for HTTP while upgraded connections stay open. We read the Go sources and ran the Rattle cases.
+
+## Plain C on Linux
+
+| Decision | C# | Blood | Native Rattle | C17 |
+|---|---|---|---|---|
+| Default connection slots | 128 | 512 | 512 | 512 |
+| Waiting between requests | Asynchronous | Shared readiness | Shared epoll | Shared one-shot epoll |
+| Request head | 8 KiB line, 64 KiB section, 100 fields | Same | Same | Same |
+| Handler execution | Depends on handler | Worker | Worker | Worker, eight by default |
+
+The [C listener](../src/c/listener.c) assigns the listening socket and
+deadline scans to the calling thread. Workers share one epoll set for
+accepted sockets. A seat and turn identify each event across descriptor
+reuse. A worker saves the cursor before yielding a partial read or write.
+A slow peer keeps a slot and its buffers. A blocking callback also keeps
+one worker. Like [nginx](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default),
+the listener bounds concurrent connections. The default slot count alone
+says little about memory use. Each buffered request can retain up to 16 MiB
+of body storage until the connection closes.
+
+The [reader checks](../src/c/README.md) combine generated Lean decisions,
+CBMC and Frama-C Eva. Those results cover the stated reader inputs and
+assumptions. Socket schedules and TSan exercise the separate ownership
+rules in the listener. The C port has no client or TLS implementation.
 
 ## What keeps a live stream open?
 

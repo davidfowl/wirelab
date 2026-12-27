@@ -1,0 +1,71 @@
+#include "listener.h"
+#include "echo.h"
+#include <arpa/inet.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* The pressure profile seeds two immutable resources, then reads them
+ * concurrently. They remain valid through the last response write. */
+struct resource {
+    atomic_int state;
+    uint8_t bytes[1048576];
+    size_t size;
+};
+static struct resource large, small;
+
+static bool same(const struct wl_section *s, struct wl_span span, const char *word)
+{
+    return span.len == strlen(word) && !memcmp(s->bytes + span.start, word, span.len);
+}
+
+static struct wl_reply store(void *ctx, const struct wl_head *h, const struct wl_body *body,
+                             struct wl_bytes content)
+{
+    (void)ctx;
+    (void)body;
+    const struct wl_section *s = &h->section;
+    struct resource *r = same(s, h->target.path, "/large") ? &large :
+                         same(s, h->target.path, "/small") ? &small : NULL;
+    if (!r) return (struct wl_reply){.status = 404};
+    if (same(s, h->plan.request.method, "PUT")) {
+        int empty = 0;
+        if (content.len > sizeof r->bytes) return (struct wl_reply){.status = 413};
+        if (!atomic_compare_exchange_strong(&r->state, &empty, 1))
+            return (struct wl_reply){.status = 409};
+        if (content.len) memcpy(r->bytes, content.data, content.len);
+        r->size = content.len;
+        atomic_store(&r->state, 2);
+        return (struct wl_reply){.status = 201};
+    }
+    if (atomic_load(&r->state) != 2) return (struct wl_reply){.status = 404};
+    return (struct wl_reply){.status = 200, .content = {r->bytes, r->size}};
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 2 && argc != 3) return 2;
+    struct wl_settings settings = wl_settings(wl_echo);
+    if (argc == 3) {
+        if (!strcmp(argv[1], "--store")) {
+            settings.http.handle = store;
+            settings.workers = settings.slots = 8;
+        } else if (!strcmp(argv[1], "--single")) {
+            settings.http.handle = store;
+            settings.workers = 1;
+        } else if (!strcmp(argv[1], "--small")) {
+            settings.workers = 2;
+            settings.slots = 8;
+        } else return 2;
+    }
+    char *end;
+    long port = strtol(argv[argc-1], &end, 10);
+    if (*end || port < 1 || port > 65535) return 2;
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port),
+                               .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    struct wl_listener *l = wl_bind(settings, addr);
+    if (!l) return 1;
+    int result = wl_serve(l);
+    wl_destroy(l);
+    return result ? 1 : 0;
+}
