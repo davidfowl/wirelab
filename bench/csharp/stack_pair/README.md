@@ -122,6 +122,13 @@ loop. Inspecting the real writer separately confirms that the same
 array remains attached with both elements cleared after each write.
 These are managed object costs, excluding stack space and native work.
 
+Codex root recompiled the 547407da probe against the independent
+libraries and matched all four outcomes, including the rejected shift
+and suspended 6 MiB write. The separate build produced different DLL
+hashes. Neither the content fixture nor the Go driver can detect a
+256-byte displacement within identical repeated data. The reviewer
+also verified the suffix proof, without repeating timings.
+
 ## Reproduce
 
 Use .NET 11.0.101 on Linux x64 and Go 1.27.5. This machine denied
