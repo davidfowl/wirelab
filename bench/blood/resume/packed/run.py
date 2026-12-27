@@ -1,6 +1,9 @@
 """Measure plain builds separately from handoff traces on the previous workload."""
 from argparse import ArgumentParser
 from contextlib import contextmanager
+import gzip
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -13,6 +16,8 @@ from .build import BASE, PLAIN, TRACE
 
 HERE = Path(__file__).parent
 PINS = dict.fromkeys((*PLAIN, "cursor"), BASE)
+INDEPENDENT = "a2f4566a8fff5c4fa599b04691fff175ae0a35c87095c559ac504934903c3a2f"
+EVENTS = "824922ec40ecd28722eaed63e9d149cc98e2db81951c3a45ea37d4a8345b1a3f"
 
 
 def check(rows):
@@ -34,6 +39,12 @@ def check(rows):
             require(type(cap) is int and size <= cap <= max(64, 2*size), "capacity")
             if arm in ("copy", "recopy"):
                 require(copied == size, "copy control")
+                if arm == "copy":
+                    require(cap == max(64, size), "stock capacity")
+                else:
+                    # The recopy control still rounds in the compaction path.
+                    require(cap in (max(64, size), max(64, 1 << (size-1).bit_length())),
+                            "recopy capacity")
             else:
                 # The pipelined successor here inherits a small allocation.
                 require(copied == (size if i == 0 else 0), "handoff copy")
@@ -48,7 +59,15 @@ def check(rows):
 
 
 def report(root):
-    rows = replay.archive(root)
+    if root == HERE:
+        raw = gzip.decompress((root / "events.jsonl.gz").read_bytes())
+        require(hashlib.sha256(raw).hexdigest() == EVENTS, "bundled traces")
+        lines = raw.splitlines(keepends=True)
+        rows = [json.loads(line) for line in lines]
+        matched = b"".join(line for line, r in zip(lines, rows, strict=True) if r["variant"] == "packed")
+        require(hashlib.sha256(matched).hexdigest() == INDEPENDENT, "packed reproduction")
+    else:
+        rows = replay.archive(root)
     check(rows)
     for arm in TRACE:
         events = [e for r in rows if r["variant"] == arm for e in r["events"]]
@@ -64,6 +83,19 @@ def plain():
     with patch.dict(timing.BUILD, cursor="packed", cursorRepeat="packed"), \
             patch.object(previous, "PINS", PINS), patch.object(previous, "VARIANTS", PLAIN):
         yield
+
+
+def measurements(root):
+    data = previous.measurements(root)
+    lines = (root / "guards.log").read_text().splitlines()
+    for i in (1, 6):
+        require(re.fullmatch(r"half 160 unfinished heads, a new client served [0-9]+ ms after the first",
+                             lines[i]) and lines[i+1] == "splits 130 splits", "half and splits")
+        # Rounded times only. Exact deadlines are asserted in the live guards.
+        wait = re.fullmatch(r"trickle 32 clients, a prompt one waited at most ([0-9]+) ms", lines[i+2])
+        end = re.fullmatch(r"deadline ended within ([0-9]+[.][0-9]) s", lines[i+3])
+        require(wait and int(wait[1]) <= 1000 and end and 9.8 <= float(end[1]) <= 11.6, "guard result")
+    return data
 
 
 if __name__ == "__main__":
@@ -91,7 +123,7 @@ if __name__ == "__main__":
             if action == "guards":
                 previous.guards(root)
             elif action == "timing":
-                previous.summarize(previous.measurements(root))
+                previous.summarize(measurements(root))
             else:
                 os.sched_setaffinity(0, timing.PLACEMENT[action][0])
                 failed = [c for c in timing.cases() if timing.trial(root, action, *c, PINS)]
