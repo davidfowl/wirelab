@@ -8750,3 +8750,17 @@ The switch can stop new routing decisions. A request already forwarded
 can still finish after the next local request. The fixed greeting and
 loopback tests leave real traffic, sustained pressure and application
 behavior open in #9 and #10.
+
+## 681 · Can the two C# field savings clear the CPU rule together?
+
+[Combining direct lines and adjacent name reuse](../bench/csharp/fields/paired/)
+saved 1,568 allocated bytes per request for fifty repeated names.
+Complete exchange CPU fell 22.37% and 15.72% against the faster
+stock copy. Both reductions missed the spread between stock copies.
+In forward order with distinct names, both combined copies cost
+more CPU than both stock copies.
+
+All four split schedules matched stock allocation. A length-only
+comparison still mislabelled the fourth field after Host. Keep #295
+open and the listener unchanged. Look for work paid by every short
+exchange before revisiting repeated names.
