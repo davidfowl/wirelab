@@ -159,3 +159,14 @@ resumed and completed. The [wake probe](controls/wake.jsonl) observed
 handlers in two waves on reused connections. These are observed
 schedules. The [existing lost-wake controls](../worker_accept/)
 and the skip counterexample remain relevant.
+
+## Does the shipping result survive #297?
+
+The comparison above predates bd5c8d55. It cannot establish the
+behavior of the new listener. Hold [equal work](../equal_mix/)
+and its limits fixed for a separate comparison of the shipping
+9cecc429 and bd5c8d55 sources. The latter also remembers socket
+timeouts. The soak adapter does not call the store's shared
+response API. Expect a return inside the same 10% and peak limits
+without changing handler progress or the close boundary. Run
+both orders. Keep these starts separate from the candidate results.
