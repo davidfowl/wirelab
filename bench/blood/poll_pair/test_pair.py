@@ -126,3 +126,46 @@ class Pair(TestCase):
         self.assertIn((CANDIDATE, "reverse", CANDIDATE, 0, False), failed)
         self.assertIn(("repeat", "fence_lead", 0, True), failed)
         self.assertNotIn(("repeat", CANDIDATE, 15, False), failed)
+
+    def test_old_quick_pop(self):
+        for action in ("omit", "swap", "clock", "identity"):
+            row = sample("backwards", "fence_pop_all_trace")
+            first, second = tags(row, "L")
+            if action == "omit":
+                row["events"].remove(first)
+            elif action == "swap":
+                first[:], second[:] = second[:], first[:]
+            elif action == "clock":
+                tags(row, "G")[0][1] = 1
+            else:
+                tags(row, "G")[0][2:4] = [99, 0]
+            with self.assertRaisesRegex(ValueError, "control marker order|grant sample|leader publication"):
+                check(row)
+
+    def test_old_watch_one_marker(self):
+        row = sample(arm="fence_pop_trace")
+        tags(row, "L")[0][1:3] = tags(row, "B")[1][1:3]
+        with self.assertRaisesRegex(ValueError, "control marker order"):
+            check(row)
+
+    def test_delayed_events(self):
+        for tag, error in (("D", "grant order"), ("J", "join report")):
+            row = sample()
+            record = tags(row, tag)[0]
+            row["events"].remove(record)
+            if tag == "J":
+                row["events"].insert(row["events"].index(tags(row, "B")[2])+1, record)
+            else:
+                row["events"].append(record)
+            with self.assertRaisesRegex(ValueError, error):
+                check(row)
+
+    def test_turn_boundary(self):
+        row = sample()
+        tags(row, "J")[0][-1] = tags(row, "B")[2][3]+1
+        with self.assertRaisesRegex(ValueError, "join after turn"):
+            check(row)
+        row = sample()
+        tags(row, "B")[2][6] = 0
+        with self.assertRaisesRegex(ValueError, "join report"):
+            check(row)

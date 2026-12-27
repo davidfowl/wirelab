@@ -75,13 +75,17 @@ def timeline(row, covered):
         require(key(j) == key(p) and j[-1] <= p[-1] <= visits[key(j)], "held visit")
     records = {key(e): e for e in events if e[0] == "B" and key(e) in owners}
     for j in joins:
-        require(records[key(j)][3] <= j[-1] and events.index(records[key(j)]) < events.index(j), "early join")
+        report = records[key(j)]
+        start, end = events.index(report), events.index(j)
+        require(report[6] and start < end and report[3] <= j[-1]
+                and all(e[0] != "B" for e in events[start+1:end]), "join report")
+        require(all(e[3] >= j[-1] for e in records.values() if e[3] > report[3]), "join after turn")
     markers = [e for e in events if e[0] == "L"]
     for e in markers:
         require(len(e) == 5 and all(type(x) is int for x in e[1:]) and key(e) in owners, "marker shape")
         _, _, birth, start, end = e
         b = records[key(e)]
-        require(start >= birth+100*MS and b[3] <= start <= visits[key(e)] and end == start+100*MS
+        require(b[6] and start >= birth+100*MS and b[3] <= start <= visits[key(e)] and end == start+100*MS
                 and events.index(b) < events.index(e), "marker interval")
     require(markers and len(set(map(key, markers))) == len(markers), "missing or repeated marker")
     first = next(iter(groups.values()))
@@ -103,19 +107,33 @@ def timeline(row, covered):
             require(events.index(a) < events.index(m) < events.index(b) < events.index(j)
                     and m[3] <= j[-1] < m[4] and j[3] == 0, "first collection")
             require(pops and key(pops[0]) == key(b), "leader displaced")
-            grants = [e for e in events if e[0] == "G"]
-            require(grants and grants[0][2:4] == [a[1], m[4]], "leader publication")
-            # A cutoff pop has no grant. Only match explicit grants to drains.
-            predecessor = key(a)
-            explicit = [e for e in pops if e[4]]
-            require(pops[:len(explicit)] == explicit, "grant after escape")
-            for grant, pop in zip(grants, explicit, strict=True):
-                drain = one([e for e in events if e[0] == "D" and key(e) == predecessor])
-                require(drain[4] == grant[1] and drain[-1] <= pop[-1], "grant sample")
-                predecessor = key(pop)
-        else:
-            require(all(events.index(e) > events.index(b) for e in markers), "control marked early")
+    if not marked:
+        # A one-job watch hands off the overflow directly. The quick
+        # watch pops every ordinary report in reverse collection order.
+        expected = first[:1] if limit == 1 else first[::-1]
+        require(list(map(key, markers)) == list(map(key, expected)), "control marker order")
+        require(events.index(first[-1]) < events.index(markers[0]) and
+                [e[3] for e in markers] == sorted(e[3] for e in markers), "control marker timing")
+    verify_grants(events, markers[-1], pops, marked)
     return ids, limit, together, gap, len(joins), result
+
+
+def verify_grants(events, marker, pops, marked):
+    grants = [e for e in events if e[0] == "G"]
+    require(grants and grants[0][2:4] == [marker[1], marker[4]], "leader publication")
+    # A cutoff pop has no grant. Only match explicit grants to drains.
+    predecessor = key(marker)
+    explicit = [e for e in pops if e[4]]
+    require(pops[:len(explicit)] == explicit, "grant after escape")
+    for grant, pop in zip(grants, explicit, strict=True):
+        # With a pop marker either ordinary worker can win the first claim.
+        drains = [e for e in events if e[0] == "D" and e[4] == grant[1]]
+        require(len(drains) == 1 and drains[0][-1] <= pop[-1], "grant sample")
+        drain = drains[0]
+        require(events.index(drain) < events.index(grant) < events.index(pop), "grant order")
+        if marked:
+            require(key(drain) == predecessor, "grant predecessor")
+        predecessor = key(pop)
 
 
 def trial(row, case):
