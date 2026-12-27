@@ -8160,7 +8160,23 @@ when the fixture gained two libraries (#323). Both run again.
 Joining a small body to its head, to save one buffer in the call, cost
 CPU and saved none. We left it out.
 
-## 643 · What did packing the line cursor cost?
+## 643 · When can returning owners help the next client?
+
+In [eight-place Blood bursts](../bench/blood/announced_turn/), one
+announced departure could leave the queue slower than none. The
+experimental listener protected the remaining owners after that first
+move. Lean showed why three returns still leave too little time under
+the traced schedule. Four can fit if the listener notices eligibility
+soon enough. One ordinary run began its last connect outside the proof's
+50 ms premise. We kept its measured miss.
+
+Rechecking when protection expires brought late replies from 22 to 16
+of 192. Median server CPU rose from 4.46 to 5.51 ms per burst on this
+host. Keep #303 open and leave the shipping listener alone. The next
+experiment needs to change how quickly the queue can advance after
+confirmed demand while preserving the single-waiter and reuse limits.
+
+## 644 · What did packing the line cursor cost?
 
 The [two Blood layouts](../bench/blood/resume/layout/) have the
 same buffer transfers. The smaller slot saved 4 KiB over 512
