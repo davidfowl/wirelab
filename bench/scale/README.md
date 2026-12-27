@@ -389,6 +389,38 @@ Memory is what the process holds after the last request, with shared pages count
 
 [Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 200000` for a server that has run for a while, or `--server Rattle` to measure only some, or `--aot` to add the .NET servers with Native AOT
 
+### All servers at 63c49838, with C17
+
+The same run again, with the C17 listener beside the others for the first time ([trials](main-63c49838.csv), first second included). Medians of 5 rounds. The machine was faster than in the run before. Compare numbers only within this run.
+
+**We ran the warm rounds twice.** During the first set the whole machine slowed: nginx went from 43,248 to 58,780 small replies per second between rounds. We repeated all of that set and report the repeat. The first set stays in the file as `warm, slow machine`. The 1 MiB and first second rounds are from the first pass.
+
+Requests per second:
+
+| Warm | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 75,767 | 69,587 | 68,906 | 70,600 | 62,025 | 67,411 | 62,489 | 43,676 | 44,047 | 43,979 | 44,915 |
+| 64 KiB | 60,546 | 54,325 | 35,984 | 35,529 | 45,748 | 39,043 | 45,061 | 20,928 | 36,045 | 16,051 | 16,220 |
+| 1 MiB | 7,373 | 7,070 | 5,115 | 5,027 | 7,283 | 3,288 | 4,404 | 4,660 | 4,267 | 2,098 | 2,062 |
+| 100 open | 60,400 | 65,984 | 63,786 | 65,048 | 61,650 | 62,322 | 50,195 | 40,689 | 38,813 | 41,064 | 38,070 |
+| 1000 open | 65,809 | 61,475 | 60,106 | 62,705 | 58,977 | 51,269 | 48,319 | 38,547 | 35,389 | 34,756 | 34,745 |
+
+CPU µs per request:
+
+| Warm | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 13.8 | 11.2 | 11.8 | 11.6 | 26.9 | 12.2 | 15.1 | 36.6 | 21.8 | 41.4 | 40.4 |
+| 64 KiB | 18.9 | 21.5 | 21.3 | 21.4 | 31.5 | 17.5 | 21.1 | 88.2 | 26.0 | 127.0 | 123.8 |
+| 1 MiB | 191.7 | 208.7 | 264.0 | 262.1 | 182.7 | 299.2 | 338.1 | 374.4 | 233.0 | 1,218.0 | 1,225.3 |
+| 100 open | 13.4 | 11.4 | 12.8 | 12.8 | 28.2 | 13.1 | 19.6 | 40.1 | 25.3 | 42.8 | 47.1 |
+| 1000 open | 13.2 | 12.5 | 14.0 | 13.5 | 28.9 | 16.3 | 20.7 | 43.1 | 28.1 | 51.2 | 50.5 |
+
+- **1 MiB replies:** Rattle, C17 and Blood are level, 52% to 58% ahead of Go. They use 30% to 39% less CPU than one nginx process.
+- **64 KiB replies:** Rattle leads, then Blood. C17 is level with four nginx workers. C# is 8% to 9% behind one nginx process, and uses 22% more CPU. C17 uses 80% more.
+- **1,000 connections open:** all four are at least 15% ahead of nginx, with one process or four. Rattle, Blood and C# use less CPU than nginx. C17 uses 77% more.
+- **3 byte replies:** Rattle is 12% ahead of one nginx process and the others are within 10%. C17 needs 2.2 times nginx's CPU.
+- **Not explained:** in three rounds of the slow set, C# used 37 to 47 µs per request with 1,000 connections open, against 16 to 17 in the other two. The repeat stayed between 13 and 17. The run at bd5c8d55 had two such rounds, at 26 and 30.
+
 ## Measure the C17 port
 
 [Issue 333](https://github.com/davidfowl/wirelab/issues/333) adds C17 as
