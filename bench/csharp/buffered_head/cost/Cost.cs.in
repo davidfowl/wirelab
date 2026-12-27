@@ -1,0 +1,139 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime;
+using System.Runtime.InteropServices;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text;
+using Http11;
+
+// Loaded separately in each context. Only BCL values cross the boundary.
+static class Fixture
+{
+    public static (Action Run, IDisposable Owner) Create(string library, string shape, bool exchange, bool altered)
+    {
+        var bound = typeof(HttpServer).Assembly;
+        if (bound.Location != library || AssemblyLoadContext.GetLoadContext(bound) !=
+            AssemblyLoadContext.GetLoadContext(typeof(Fixture).Assembly))
+            throw new InvalidOperationException("assembly binding");
+        var input = ScanInput.Cases(false).Single(c => c.Name == shape);
+        if (exchange)
+        {
+            var stream = input.Create(false);
+            var options = new ServerOptions { MaxRequests = ScanInput.Batch };
+            RequestHandler handler = stream.Handle;
+            return (() => stream.Run(options, handler), stream);
+        }
+
+        var lines = new List<string> { $"GET {input.Target} HTTP/1.1", "Host: example.org" };
+        for (int i = 0; i < input.Fields; i++)
+            lines.Add($"{input.Key}: {new string('a', input.Width)}");
+        lines.Add("");
+        var content = Encoding.ASCII.GetBytes(string.Join("\r\n", lines) + "\r\n");
+        var expected = lines.Select(s => Encoding.ASCII.GetBytes(s)).ToArray();
+        if (altered) expected[1][0] ^= 1;
+        var transport = new MemoryStream(content, writable: false);
+        var type = bound.GetType("Wire", true)!;
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var wire = (IDisposable)Activator.CreateInstance(type, flags, null,
+            new object[] { transport, CancellationToken.None }, null)!;
+        var fill = type.GetMethod("Fill", flags)!.CreateDelegate<Func<ValueTask>>(wire);
+        var line = type.GetMethod("RequestLine", flags)!
+            .CreateDelegate<Func<bool, ValueTask<ReadOnlyMemory<byte>>>>(wire);
+
+        void Read()
+        {
+            for (int request = 0; request < ScanInput.Batch; request++)
+            {
+                transport.Position = 0;
+                var ready = fill();
+                if (!ready.IsCompletedSuccessfully) throw new InvalidOperationException("fill");
+                ready.GetAwaiter().GetResult();
+                if (transport.Position != content.Length) throw new InvalidDataException("short fill");
+                for (int i = 0; i < expected.Length; i++)
+                {
+                    var response = line(i == 0);
+                    if (!response.IsCompletedSuccessfully) throw new InvalidOperationException("line");
+                    if (!response.Result.Span.SequenceEqual(expected[i]))
+                        throw new InvalidDataException("line mismatch");
+                }
+            }
+        }
+        return (Read, wire);
+    }
+}
+
+static class Cost
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Stamp { public long Seconds, Nanoseconds; }
+    [DllImport("libc")]
+    static extern int clock_gettime(int clock, out Stamp result);
+
+    static long Clock(int id)
+    {
+        if (clock_gettime(id, out var t) != 0) throw new InvalidOperationException("CPU clock");
+        return t.Seconds * 1_000_000_000 + t.Nanoseconds;
+    }
+
+    static string Digest(string file) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
+
+    delegate (Action Run, IDisposable Owner) Create(string path, string shape, bool exchange, bool altered);
+
+    static (long Process, long Thread, long Wall, long Allocated, long Jit) Measure(Action run, int batches)
+    {
+        long jit = JitInfo.GetCompiledMethodCount();
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        long start = Stopwatch.GetTimestamp(), process = Clock(2), thread = Clock(3);
+        for (int i = 0; i < batches; i++) run();
+        long caller = Clock(3) - thread;
+        long all = Clock(2) - process;
+        return (all, caller, Stopwatch.GetTimestamp() - start,
+                GC.GetAllocatedBytesForCurrentThread() - bytes, JitInfo.GetCompiledMethodCount() - jit);
+    }
+
+    public static void Main(string[] args)
+    {
+        if (!GCSettings.IsServerGC || Stopwatch.Frequency != 1_000_000_000 ||
+            Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") != "0")
+            throw new InvalidOperationException("expected server GC, Linux ns clock and tiering off");
+        bool reverse = args[2] == "reverse", same = args[2] == "control";
+        if (!reverse && !same && args[2] != "forward") throw new ArgumentException("mode");
+        int[] order = reverse ? [2, 3, 0, 1] : [0, 1, 2, 3];
+        var slots = new (Create Make, string File, string Hash)[4];
+        foreach (int slot in order)
+        {
+            string path = Path.GetFullPath(args[same || slot == 0 || slot == 3 ? 0 : 1]);
+            var context = new AssemblyLoadContext($"slot-{slot}");
+            context.LoadFromAssemblyPath(path);
+            var host = context.LoadFromAssemblyPath(typeof(Cost).Assembly.Location);
+            slots[slot] = (host.GetType("Fixture", true)!.GetMethod("Create")!.CreateDelegate<Create>(),
+                           path, Digest(path));
+            var bad = slots[slot].Make(path, "links", false, true);
+            using (bad.Owner)
+            {
+                try { bad.Run(); throw new InvalidOperationException("missed mismatch"); }
+                catch (InvalidDataException e) when (e.Message == "line mismatch") { }
+            }
+        }
+        Console.WriteLine("mode,shape,exchange,round,position,slot,library,requests,process_ns,thread_ns,wall_ns,allocated,jit");
+        foreach (string shape in reverse ? new[] { "many", "wide", "links" } : new[] { "links", "wide", "many" })
+        foreach (bool exchange in new[] { reverse, !reverse })
+        {
+            int batches = exchange ? 32 : shape == "links" ? 512 : 128;
+            var jobs = slots.Select(s => s.Make(s.File, shape, exchange, false)).ToArray();
+            foreach (int slot in order) Measure(jobs[slot].Run, 8);
+            for (int round = 0; round < 4; round++)
+            for (int i = 0; i < 4; i++)
+            {
+                int slot = order[(round + i) % 4];
+                var m = Measure(jobs[slot].Run, batches);
+                Console.WriteLine($"{args[2]},{shape},{exchange},{round},{i},{slot},{slots[slot].Hash}," +
+                    $"{batches * ScanInput.Batch},{m.Process},{m.Thread},{m.Wall},{m.Allocated},{m.Jit}");
+            }
+            foreach (var job in jobs) job.Owner.Dispose();
+        }
+        foreach (var s in slots)
+            if (Digest(s.File) != s.Hash) throw new InvalidDataException("assembly changed");
+    }
+}
