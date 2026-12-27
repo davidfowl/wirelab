@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 internal static class Heap
 {
     // Only publish counts. A process dump may contain application data.
-    internal static void Read(string path)
+    internal static void Read(string path, bool methods = false)
     {
         using var target = DataTarget.LoadDump(path);
         var clr = target.ClrVersions.Single();
@@ -27,6 +27,11 @@ internal static class Heap
             ignoreMismatch: clr.Version == new Version(0, 0));
         var heap = runtime.Heap;
         if (!heap.CanWalkHeap) throw new InvalidOperationException();
+        if (methods)
+        {
+            Continuations.Read(runtime, target.DataReader);
+            return;
+        }
         HashSet<ulong> blocks = [], inputs = [], outputs = [], splits = [], pool = [], receives = [];
         int sockets = 0, disposed = 0, wires = 0;
         foreach (var item in heap.EnumerateObjects())
