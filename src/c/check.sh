@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+tests/build.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 (cd ../.. && lean -c "$work/frame.c" lean/Frame.lean)

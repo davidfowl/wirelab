@@ -3,8 +3,27 @@
 [Issue 333](https://github.com/davidfowl/wirelab/issues/333) tracks the four stages.
 The library runs on Linux with C17, libc, pthreads and epoll. It serves
 HTTP/1.1 through a C handler. TLS and a client are outside this port.
-[Build the library](#require-c-in-the-portable-suite) or
-[run the example](#run-the-linux-listener).
+
+## Build just what you need
+
+Run these commands from the repository root. Each target builds the
+[core server](core) with a C17 compiler and `ar`.
+
+| Command | Output in `src/c/bin/` | Sources in addition to the core |
+| --- | --- | --- |
+| `src/c/build.sh core` | `libwirelab.a` | None |
+| `src/c/build.sh app` | Library and `example` | [Loopback app](app/example.c) and [echo handler](handlers/echo.c) |
+| `src/c/build.sh fixtures` | Library, `listener`, `shutdown`, `upload` and `handoff` | [Suite adapters](fixtures) and the echo handler |
+
+For your own application, include [listener.h](core/listener.h), pass your
+handler to `wl_settings` and link with `-Isrc/c/core -pthread src/c/bin/libwirelab.a`
+after your source file. The library has no entry point or routes.
+
+[Run the example](#run-the-linux-listener) or [run the portable suite](#require-c-in-the-portable-suite).
+With no target, `src/c/build.sh` builds both sets of executables. The
+[build test](tests/build.sh) builds each target in a fresh directory with
+only the listed dependencies. The [socket checks](tests/listener_checks.py)
+verify that only the fixture serves `/health`.
 
 ## Progress on issue 333
 
