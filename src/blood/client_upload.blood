@@ -7,7 +7,50 @@ priv fn source_window(chunked: bool, left: u64, cap: u64) -> u64 {
     if left < cap { left } else { cap }
 }
 
-priv fn source_pump(peer: std.os.Fd, until: u64, limit: u64, expect: bool, length: Option<u64>, stop: std.sync.WaitFlag, read: (mut std.bytes.Bytes, u64) -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+// A name announced twice says nothing more, so it is taken for a mistake.
+priv fn announce_trailers(mut tx: std.bytes.Bytes, names: Vec<str>) -> bool {
+    if names.len() > MAX_FIELDS { return false }
+    let line = std.bytes.Bytes.new()
+    for i in 0..names.len() {
+        let owned = std.bytes.Bytes.new()
+        owned.push_str(names[i])
+        let name = owned.view_of()
+        if !send_token(name) || !trailer_name(name) { return false }
+        for j in 0..i { if same(name, names[j]) { return false } }
+        append_declared_name(mut line, name)
+        if !response_field_fits(b"Trailer".len, line.len()) { return false }
+    }
+    tx.push_str("Trailer: ")
+    tx.push_bytes(line.view_of())
+    tx.push_str("\r\n")
+    true
+}
+
+// Stage the last chunk and the whole trailer section. A bad field fails
+// before any of it is sent, so the server never sees a complete request.
+priv fn last_chunk(mut end: std.bytes.Bytes, names: Vec<str>, fields: Vec<Field>) -> bool {
+    end.push_str("0\r\n")
+    let start = end.len()
+    if fields.len() > MAX_FIELDS { return false }
+    for i in 0..fields.len() {
+        let name = fields[i].name.view_of()
+        let value = fields[i].value.view_of()
+        for j in 0..names.len() {
+            if same(name, names[j]) { break }
+        } else { return false }
+        if !response_field_fits(name.len, value.len) { return false }
+        for b in value { if b != 9 && (b < 32 || b > 126) { return false } }
+        end.push_bytes(name)
+        end.push_str(": ")
+        end.push_bytes(value)
+        end.push_str("\r\n")
+        if end.len() - start + 2 > MAX_SECTION_BYTES { return false }
+    }
+    end.push_str("\r\n")
+    true
+}
+
+priv fn source_pump(peer: std.os.Fd, until: u64, limit: u64, expect: bool, length: Option<u64>, stop: std.sync.WaitFlag, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let chunked = length is .None
     let left = length ?? limit
     let data = std.bytes.Bytes.new()
@@ -25,7 +68,12 @@ priv fn source_pump(peer: std.os.Fd, until: u64, limit: u64, expect: bool, lengt
             // RFC 9112 §§6.3, 7.1 and 8. Only EOF on a successful chunked
             // source can commit the last chunk. Short fixed data fails.
             if !chunked || (expect && left == limit) { return false }
-            let _ = transmit_prefix(peer, b"0\r\n\r\n", b"", until)?
+            let fields: Vec<Field> = []
+            let end = std.bytes.Bytes.new()
+            if names.len() != 0 && !finish(mut fields) { return false }
+            if stop.is_set() || std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { return false }
+            if !last_chunk(mut end, names, fields) { return false }
+            let _ = transmit_prefix(peer, end.view_of(), b"", until)?
             return true
         }
         if chunked {
@@ -41,7 +89,7 @@ priv fn source_pump(peer: std.os.Fd, until: u64, limit: u64, expect: bool, lengt
     }
 }
 
-priv fn source_exchange(peer: std.os.Fd, until: u64, limit: u64, expect: bool, length: Option<u64>, mut state: ClientRead, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn source_exchange(peer: std.os.Fd, until: u64, limit: u64, expect: bool, length: Option<u64>, mut state: ClientRead, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool) -> Option<Response> needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     // A source error must wake the response reader. Keep this token
     // alive through the writer join. A peer refusal stops just the writer.
     let stop = std.sync.WaitFlag.new()
@@ -49,14 +97,14 @@ priv fn source_exchange(peer: std.os.Fd, until: u64, limit: u64, expect: bool, l
         let cancel = std.tasks.scope_token()
         scope {
             let writer = fork {
-                let sent = source_pump(peer, until, limit, expect, length, stop, read) ?? false
+                let sent = source_pump(peer, until, limit, expect, length, stop, read, names, finish) ?? false
                 if !sent && !stop.is_set() {
                     std.sys.Net.shutdown_write(peer) ?? ()
                     cancel.cancel()
                 }
                 sent
             }
-            let incoming = try client_reply(peer, false, true, until, mut state, true, write, .Some(stop))
+            let incoming = try client_reply(peer, false, true, until, mut state, true, interim, write, .Some(stop))
             let reply = match incoming {
                 .Err(e) => {
                     stop.notify_all()

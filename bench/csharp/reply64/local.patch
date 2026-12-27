@@ -1,0 +1,39 @@
+--- a/src/csharp/SocketWatch.cs
++++ b/src/csharp/SocketWatch.cs
+@@ -448,3 +448,6 @@
+
+-        protected override bool Try(out int count, out Exception? error)
++        protected override bool Try(out int count, out Exception? error) =>
++            Send(source, rest, out count, out error);
++
++        bool Send(ReadOnlyMemory<byte> source, ReadOnlyMemory<byte> rest, out int count, out Exception? error)
+         {
+@@ -471,2 +474,4 @@
+                 {
++                    // Preserve the unsent suffix before publishing the wait.
++                    (this.source, this.rest) = (source, rest);
+                     // Few replies get here, so the set learns of them late. It
+@@ -476,2 +481,3 @@
+                     if (Stream.watch.WatchWrites(Stream)) return false;
++                    this.source = this.rest = default;
+                     status = SocketError.NoBufferSpaceAvailable;
+@@ -492,9 +498,5 @@
+             if (token.IsCancellationRequested) return ValueTask.FromCanceled(token);
+-            (source, rest) = (from, then);
+             Consume();
+-            if (Try(out _, out var error))
+-            {
+-                source = rest = default;
++            if (Send(from, then, out _, out var error))
+                 return error == null ? default : ValueTask.FromException(error);
+-            }
+             Begin(token);
+--- a/src/csharp/Application.cs
++++ b/src/csharp/Application.cs
+@@ -258,3 +258,5 @@
+         {
+-            await deadline.WriteAsync(both, output.Written[headStart..], data);
++            deadline.Check();
++            await both.WriteAsync(output.Written[headStart..], data, deadline.Token);
++            deadline.Check();
+             placement = BodyWrite.Omit;

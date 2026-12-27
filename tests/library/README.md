@@ -207,6 +207,10 @@ Run `python -m tests.library.framing_edges` to send [lengths, chunk sizes and em
 
 Run `python -m tests.library.client_rules` to compare every byte the public clients send, and to give them folded fields, invalid lengths and odd reason phrases. `python evidence/check-client-rules.py` breaks one rule at a time in each library and requires the test to notice.
 
+Run `python -m tests.library.upload_trailers` to send [trailers after an upload](../../spec/UPLOAD-SOURCE.md#what-if-you-know-something-only-at-the-end). A peer checks every byte of 16 trailer sections and 11 refused announcements per client. Then each client sends trailers to a handler on each server. `python evidence/check-upload-trailers.py` removes nine checks, one at a time, from each client and requires the test to notice.
+
+Run `python -m tests.library.interim` to check that a caller sees [each interim reply as it arrives](../../examples/client/README.md#see-early-hints-as-they-arrive). The peer waits for the client to print a hint before it sends anything else. `python evidence/check-interim.py` removes five rules, one at a time, from each client and requires the test to notice.
+
 Run `python -m tests.library.client_pool` for the [connection pool](../../spec/CLIENT-POOL.md): reuse, the maximum, waiting, stale connections, a request that must not be sent twice and 1,000 waiting requests on a few threads.
 
 Run `python -m tests.library.client_shared` for the rules that bind any sender or recipient: bare CR and LF, control bytes, numbers past every integer, trailers, versions, and fields from the caller that would break the head. `python -m tests.library.client_hold` keeps the client process alive and waits for the library to close a connection it will not use again, after a send and after a pipeline.

@@ -15,7 +15,7 @@ priv fn blocking(bytes: [u8]) -> Option<str> needs { std.sys.Net, std.sys.Poll, 
     defer { let _ = std.os.into_raw(move peer) }
     let state = ClientRead { remaining: 16 }
     state.rx.push_bytes(bytes)
-    match move (try client_reply(peer, false, false, NEVER, mut state, false, |_bytes: [u8]| -> bool { false }, .None)) {
+    match move (try client_reply(peer, false, false, NEVER, mut state, false, |_status: u16, _fields: Vec<Field>| -> bool { true }, |_bytes: [u8]| -> bool { false }, .None)) {
         .Ok(.Some(res)) => outcome(res.status.to_u64(), state.closing, res.body, res.trailers.len(), state.rx.len()),
         _ => .None,
     }

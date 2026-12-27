@@ -8867,3 +8867,65 @@ cut upload counts as complete.
 One control had gone stale. Blood moved the code that collects an upload,
 so the build meant to accept a cut one no longer did. It is repaired, and
 all nine faults are caught again (#79).
+
+## 689 · Can C# move less work around a 64 KiB reply?
+
+[Keeping slices local until a send blocked](../bench/csharp/reply64/)
+lost both forward pairs and won both reversed pairs. Neither order
+cleared stock spread or beat the pinned nginx sendfile process.
+Keeping ready reads on the watcher until its budget check also
+missed the CPU rule. Both listeners served eight probes while an
+unrelated handler was blocked.
+
+One window had flat compilation counters. A matched tiering thread
+still spent 1.31 seconds on CPU strictly inside it. The shared host
+gave no matched quiet comparison. Keep #295 open and both changes
+outside the shipping listener.
+
+## 690 · When does a 40 ms burst miss a 50 ms target?
+
+[Repeat the C# first-read comparison beside nginx](../bench/deployment/footprint/first_fill/paced/).
+A burst starting 20 ms late and finishing in 40 ms misses its target
+by 10 ms. Across 4,608,000 timed GETs, 279 of the 557 missed waves
+fit inside 50 ms once released. Lean and Python agreed on all 5,376
+wave decisions including separate allocation probes.
+
+The inline wait used less process memory than both stock launches
+in every round. At four senders its paired CPU rose 1.43%, missing
+the same gate as §685. The stock Native AOT store used less idle
+memory and CPU than four-worker nginx in all 24 pairings and ended
+above it on memory in every one. Keep #296 open. This experiment
+changed no shipping code or proof links.
+
+## 691 · What if the digest is wrong after the whole file was sent?
+
+A client streams a file and adds its digest as a trailer. The server
+already has every byte when the client finds a bad value. The client
+still holds the last chunk. If it never sends that chunk, the server
+sees an upload that was cut short and not a complete request.
+
+So [all three clients](../spec/UPLOAD-SOURCE.md#what-if-you-know-something-only-at-the-end)
+check the whole trailer section before any of it goes out ([#340](https://github.com/davidfowl/wirelab/issues/340)).
+A peer compared every byte of 16 sections from each client. All nine
+pairs of our clients and servers delivered trailers to a handler.
+Removing one of nine checks from any client fails the test.
+
+The [RFC table](../evidence/RFC9112.md) had two sender rules marked as
+not binding our clients because they could not send trailers. That
+stopped being true with this change, and both rows now cite the test.
+
+## 692 · When is a hint any use?
+
+A server sends `103 Early Hints` with the address of a stylesheet and
+then works on the page. Our clients read the hint, counted it and threw
+it away. The caller could have fetched the stylesheet in the meantime.
+
+[A caller can now see each interim reply as it arrives](../examples/client/README.md#see-early-hints-as-they-arrive)
+([#342](https://github.com/davidfowl/wirelab/issues/342)). The test peer
+sends one hint and nothing more until the client has printed it, so a
+client that saves them for the end fails.
+
+An altered client that ignored the caller's failure passed at first. It
+kept waiting and closed the connection when its time ran out, and the
+test only asked whether the connection was closed. It now requires the
+close at once. All 15 altered clients fail.
