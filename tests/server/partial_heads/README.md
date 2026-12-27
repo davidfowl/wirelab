@@ -7,6 +7,10 @@ the bytes copied at worker handoff from 145,832 to 69. Under load, the
 alternative sometimes left other clients waiting longer. None of the
 timing trials missed the one-second target.
 
+[Can we skip the backward line search?](cursor/) Three alternatives cut
+CPU for fragmented requests. Prompt GETs sometimes lost throughput.
+The comparison includes exact work counts and two native controls.
+
 ## Follow the first byte
 
 Blood's [receive](https://github.com/anomalyco/blood/blob/e7dca729/std/os/net.blood#L970-L980)
