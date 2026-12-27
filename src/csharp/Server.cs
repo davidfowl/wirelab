@@ -405,8 +405,9 @@ sealed partial class Wire
             if (chunkBudget < 0) throw new InvalidDataException();
             // A server refuses every chunk extension. RFC 9112 §7.1.1 says to
             // ignore those it does not know, and no client we know sends one.
-            // Kestrel refuses them by default since its smuggling fix
-            // (CVE-2025-55315), and we have no old clients to keep working (#74).
+            // Newer Kestrel source refuses them by default. Release 11.0.1 only
+            // refuses a stray CR or LF in them (CVE-2025-55315). We have no old
+            // clients to keep working (#74).
             // Our client still reads them in a response.
             if (servingRequest)
                 foreach (byte digit in line.Span)

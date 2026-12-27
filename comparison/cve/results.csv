@@ -1,0 +1,521 @@
+server,record,case,expected,got,ending,kind
+nginx,CVE-2022-35256,a complete chunked POST with CRLF everywhere,200 200,200 200,closed,same
+nginx,CVE-2022-35256,bare LF ends the request line,400,200 200,closed,accepted
+nginx,CVE-2022-35256,bare LF ends the Host line,400,200 200,closed,accepted
+nginx,CVE-2022-35256,bare LF ends the Transfer-Encoding line,400,200 200,closed,accepted
+nginx,CVE-2022-35256,bare LF is the empty line,400,200 200,closed,accepted
+nginx,CVE-2022-35256,bare LF hides a second field,400,200 200,closed,accepted
+nginx,CVE-2022-35256,CR CR LF ends a field line,400,200 200,closed,accepted
+nginx,CVE-2022-35256,NUL LF ends a field line,400,400,closed,same
+nginx,CVE-2022-35256,bare CR inside a field value,400,400,closed,same
+nginx,CVE-2022-35256,every line of a GET ends in bare LF,400,200,open,other
+nginx,CVE-2023-30589,CR then a letter where the empty line belongs,400,400,closed,same
+nginx,CVE-2023-30589,CR without LF ends the request line,400,400,closed,same
+nginx,CVE-2025-22871,bare LF after a chunk size,400,400,closed,same
+nginx,CVE-2025-22871,bare LF after a chunk extension,400,400,closed,same
+nginx,CVE-2025-22871,bare LF after the last chunk size,400,400,closed,same
+nginx,CVE-2025-22871,bare LF as the line after the last chunk,400,400,closed,same
+nginx,CVE-2025-22871,CR CR LF after a chunk size,400,400,closed,same
+nginx,CVE-2025-22871,CR then a letter after a chunk size,400,400,closed,same
+nginx,CVE-2025-22871,NUL LF after a chunk size,400,400,closed,same
+nginx,CVE-2025-22871,a chunk extension with a quoted comma,400,200 200,closed,accepted
+nginx,CVE-2025-43859,"chunk data that ends in CRLF, then its own CRLF",200 200,200 200,closed,same
+nginx,CVE-2025-43859,chunk data that ends in CRLF without its own CRLF,400,400,closed,same
+nginx,CVE-2025-43859,two letters after chunk data,400,400,closed,same
+nginx,CVE-2025-43859,bare LF after chunk data,400,400,closed,same
+nginx,CVE-2025-43859,CR then a letter after chunk data,400,400,closed,same
+nginx,CVE-2025-43859,LF CR after chunk data,400,400,closed,same
+nginx,CVE-2025-43859,nothing between chunk data and the next size,400,400,closed,same
+nginx,CVE-2025-43859,one wrong byte after chunk data and no more,400,400,closed,same
+nginx,CVE-2025-43859,CR and one wrong byte after chunk data and no more,400,400,closed,same
+nginx,CVE-2025-43859,a hidden request after chunk data,400,400,closed,same
+nginx,CVE-2022-32215,a folded field line,400,400,closed,same
+nginx,CVE-2022-32215,a field line folded with a tab,400,400,closed,same
+nginx,CVE-2022-32215,a folded Transfer-Encoding,400,400,closed,same
+nginx,CVE-2022-32215,chunked folded onto a second line,400,400,closed,same
+nginx,CVE-2022-32215,a fold that hides a length,400,400,closed,same
+nginx,CVE-2022-32215,a fold right after the request line,400,400,closed,same
+nginx,CVE-2022-32215,a folded trailer line,400,200 200,closed,accepted
+nginx,CVE-2023-46589,one trailer line,200 200,200 200,closed,same
+nginx,CVE-2023-46589,no reply before the empty line after a trailer,200 200,200 200,closed,same
+nginx,CVE-2023-46589,no reply before the empty line after the last chunk,200 200,200 200,closed,same
+nginx,CVE-2023-46589,the client stops before the empty line after a trailer,400,,closed,closed
+nginx,CVE-2023-46589,the client stops before the empty line after the last chunk,400,,closed,closed
+nginx,CVE-2023-46589,a trailer line of 8192 bytes,200 200,200 200,closed,same
+nginx,CVE-2023-46589,a trailer line of 8193 bytes,400,200 200,closed,accepted
+nginx,CVE-2023-46589,100 trailer lines,200 200,200 200,closed,same
+nginx,CVE-2023-46589,101 trailer lines,431,200 200,closed,accepted
+nginx,CVE-2023-46589,a trailer section of 65536 bytes,200 200,200 200,closed,same
+nginx,CVE-2023-46589,a trailer section of 65537 bytes,431,200 200,closed,accepted
+nginx,CVE-2023-46589,a request hidden in an oversized trailer,400,200 404 200,closed,other
+nginx,CVE-2023-46589,a trailer line with no colon,400,200 200,closed,accepted
+nginx,CVE-2023-46589,a length in the trailers,400,200 200,closed,accepted
+nginx,CVE-2023-46589,a Transfer-Encoding in the trailers,400,200 200,closed,accepted
+nginx,CVE-2022-32213,chunked in mixed case,200 200,200 200,closed,same
+nginx,CVE-2022-32213,empty list members around chunked,400,501,closed,refused
+nginx,CVE-2022-32213,chunked is not the last coding,400,501,closed,refused
+nginx,CVE-2022-32213,"chunked, identity",400,501,closed,refused
+nginx,CVE-2022-32213,a coding we cannot decode before chunked,501,501,closed,same
+nginx,CVE-2022-32213,identity before chunked,501,501,closed,same
+nginx,CVE-2022-32213,only a coding that is not chunked,400,501,closed,refused
+nginx,CVE-2022-32213,a name that starts with chunked,400,501,closed,refused
+nginx,CVE-2022-32213,a name that ends with chunked,400,501,closed,refused
+nginx,CVE-2022-32213,two names with a space and no comma,400,501,closed,refused
+nginx,CVE-2022-32213,chunked with a parameter,400,501,closed,refused
+nginx,CVE-2022-32213,a parameter with no value before chunked,400,501,closed,refused
+nginx,CVE-2022-32213,an open quote that swallows chunked,400,501,closed,refused
+nginx,CVE-2022-32213,a quoted comma in a parameter before chunked,501,501,closed,same
+nginx,CVE-2022-32213,an empty Transfer-Encoding,400,501,closed,refused
+nginx,CVE-2022-32213,only commas in Transfer-Encoding,400,501,closed,refused
+nginx,CVE-2022-32213,"a chain we cannot decode, with a length too",400,501,closed,refused
+nginx,CVE-2024-1135,chunked twice in one line,400,501,closed,refused
+nginx,CVE-2024-1135,chunked on two lines,400,400,closed,same
+nginx,CVE-2024-1135,chunked on two lines in different case,400,400,closed,same
+nginx,CVE-2024-1135,"chunked, then gzip on a second line",400,400,closed,same
+nginx,CVE-2024-1135,"gzip, then chunked on a second line",400,400,closed,same
+nginx,CVE-2024-1135,"chunked, gzip, chunked on three lines",400,400,closed,same
+nginx,CVE-2024-1135,"an empty line value, then chunked",400,400,closed,same
+nginx,CVE-2024-1135,a second Transfer-Encoding spelled in lower case,400,400,closed,same
+nginx,CVE-2024-1135,a length between two Transfer-Encoding lines,400,400,closed,same
+nginx,CVE-2022-22720,an unused body with a length,404 200,404 200,closed,same
+nginx,CVE-2022-22720,an unused chunked body with a trailer,404 200,404 200,closed,same
+nginx,CVE-2022-22720,an unused body with a wrong byte after chunk data,400,404,closed,refused
+nginx,CVE-2022-22720,an unused body with a broken trailer,400,404 200,closed,accepted
+nginx,CVE-2022-22720,an unused body with a bad chunk size,400,404,closed,refused
+nginx,CVE-2022-22720,an unused body with a request where a chunk size belongs,400,404,closed,refused
+nginx,CVE-2022-22720,an unused body cut short of its length,400,404,closed,refused
+nginx,CVE-2022-22720,an unused body cut inside a chunk,400,404,closed,refused
+nginx,CVE-2022-22720,an unused body cut before its last chunk,400,404,closed,refused
+nginx,CVE-2022-22720,an unused body cut inside its trailer,400,404,closed,refused
+nginx,CVE-2025-55315,chunk extension b';\rxx' is refused,400,400,closed,same
+nginx,CVE-2025-55315,chunk extension b';\nxx' is refused,400,400,closed,same
+nginx,CVE-2025-55315,chunk extension b'; ' is refused,400,200 200,closed,accepted
+nginx,CVE-2025-55315,chunk extension b';;;' is refused,400,200 200,closed,accepted
+nginx,CVE-2025-55315,chunk extension b' ;' is refused,400,200 200,closed,accepted
+nginx,CVE-2025-55315,"chunk extension b';a,' is refused",400,200 200,closed,accepted
+nginx,CVE-2025-55315,chunk extension b';a\n' is refused,400,400,closed,same
+nginx,CVE-2025-55315,chunk extension b';a\r' is refused,400,400,closed,same
+nginx,CVE-2025-55315,chunk extension b';hello world' is refused,400,200 200,closed,accepted
+nginx,CVE-2025-55315,well-formed chunk extension b';a=b;b=c' is refused too,400,200 200,closed,accepted
+nginx,CVE-2025-55315,well-formed chunk extension b'; a=b' is refused too,400,200 200,closed,accepted
+nginx,CVE-2025-55315,well-formed chunk extension b';novalue' is refused too,400,200 200,closed,accepted
+nginx,CVE-2025-55315,well-formed chunk extension b';a;b' is refused too,400,200 200,closed,accepted
+nginx,CVE-2025-55315,well-formed chunk extension b';novalue;a=b' is refused too,400,200 200,closed,accepted
+nginx,CVE-2025-55315,well-formed chunk extension b';a=b;novalue' is refused too,400,200 200,closed,accepted
+nginx,CVE-2025-55315,"well-formed chunk extension b';a=""""' is refused too",400,200 200,closed,accepted
+nginx,CVE-2025-55315,"well-formed chunk extension b';a=""hello world""' is refused too",400,200 200,closed,accepted
+nginx,CVE-2025-55315,"well-formed chunk extension b';a=""a\\""b""' is refused too",400,200 200,closed,accepted
+nginx,CVE-2025-55315,well-formed chunk extension b' ;a=b' is refused too,400,200 200,closed,accepted
+nginx,CVE-2025-55315,a lone LF ends an extension in a first write,400,400,closed,same
+nginx,CVE-2026-88092,chunked with a length and keep-alive,400,400,closed,same
+nginx,CVE-2026-88092,"a length, then chunked",400,400,closed,same
+nginx,CVE-2026-88092,a zero length with chunked,400,400,closed,same
+nginx,CVE-2023-30589,a wrong byte in a second write after CR at byte 20,400,400,closed,same
+nginx,CVE-2023-30589,the LF in a second write after CR at byte 20,200 200,200 200,closed,same
+nginx,CVE-2023-30589,a wrong byte in a second write after CR at byte 29,400,400,closed,same
+nginx,CVE-2023-30589,the LF in a second write after CR at byte 29,200 200,200 200,closed,same
+nginx,CVE-2023-30589,a wrong byte in a second write after CR at byte 57,400,400,closed,same
+nginx,CVE-2023-30589,the LF in a second write after CR at byte 57,200 200,200 200,closed,same
+nginx,CVE-2023-30589,a wrong byte in a second write after CR at byte 59,400,400,closed,same
+nginx,CVE-2023-30589,the LF in a second write after CR at byte 59,200 200,200 200,closed,same
+nginx,CVE-2023-30589,a wrong byte in a second write after CR at byte 62,400,400,closed,same
+nginx,CVE-2023-30589,the LF in a second write after CR at byte 62,200 200,200 200,closed,same
+nginx,CVE-2023-30589,the LF in a second write after CR at byte 65,200 200,200 200,closed,same
+nginx,CVE-2023-30589,a wrong byte in a second write after CR at byte 67,400,400,closed,same
+nginx,CVE-2023-30589,the LF in a second write after CR at byte 67,200 200,200 200,closed,same
+nginx,CVE-2023-30589,a wrong byte in a second write after CR at byte 70,400,400,closed,same
+nginx,CVE-2023-30589,the LF in a second write after CR at byte 70,200 200,200 200,closed,same
+nginx,CVE-2023-30589,a wrong byte in a second write after CR at byte 82,400,400,closed,same
+nginx,CVE-2023-30589,the LF in a second write after CR at byte 82,200 200,200 200,closed,same
+nginx,CVE-2023-30589,a wrong byte in a second write after CR at byte 84,400,400,closed,same
+nginx,CVE-2023-30589,the LF in a second write after CR at byte 84,200 200,200 200,closed,same
+Kestrel,CVE-2022-35256,a complete chunked POST with CRLF everywhere,200 200,200 200,closed,same
+Kestrel,CVE-2022-35256,bare LF ends the request line,400,200 200,closed,accepted
+Kestrel,CVE-2022-35256,bare LF ends the Host line,400,200 200,closed,accepted
+Kestrel,CVE-2022-35256,bare LF ends the Transfer-Encoding line,400,200 200,closed,accepted
+Kestrel,CVE-2022-35256,bare LF is the empty line,400,200 200,closed,accepted
+Kestrel,CVE-2022-35256,bare LF hides a second field,400,200 200,closed,accepted
+Kestrel,CVE-2022-35256,CR CR LF ends a field line,400,400,closed,same
+Kestrel,CVE-2022-35256,NUL LF ends a field line,400,400,closed,same
+Kestrel,CVE-2022-35256,bare CR inside a field value,400,400,closed,same
+Kestrel,CVE-2022-35256,every line of a GET ends in bare LF,400,200,open,other
+Kestrel,CVE-2023-30589,CR then a letter where the empty line belongs,400,400,closed,same
+Kestrel,CVE-2023-30589,CR without LF ends the request line,400,400,closed,same
+Kestrel,CVE-2025-22871,bare LF after a chunk size,400,400,closed,same
+Kestrel,CVE-2025-22871,bare LF after a chunk extension,400,400,closed,same
+Kestrel,CVE-2025-22871,bare LF after the last chunk size,400,400,closed,same
+Kestrel,CVE-2025-22871,bare LF as the line after the last chunk,400,200 200,closed,accepted
+Kestrel,CVE-2025-22871,CR CR LF after a chunk size,400,400,closed,same
+Kestrel,CVE-2025-22871,CR then a letter after a chunk size,400,400,closed,same
+Kestrel,CVE-2025-22871,NUL LF after a chunk size,400,400,closed,same
+Kestrel,CVE-2025-22871,a chunk extension with a quoted comma,400,200 200,closed,accepted
+Kestrel,CVE-2025-43859,"chunk data that ends in CRLF, then its own CRLF",200 200,200 200,closed,same
+Kestrel,CVE-2025-43859,chunk data that ends in CRLF without its own CRLF,400,400,closed,same
+Kestrel,CVE-2025-43859,two letters after chunk data,400,400,closed,same
+Kestrel,CVE-2025-43859,bare LF after chunk data,400,400,closed,same
+Kestrel,CVE-2025-43859,CR then a letter after chunk data,400,400,closed,same
+Kestrel,CVE-2025-43859,LF CR after chunk data,400,400,closed,same
+Kestrel,CVE-2025-43859,nothing between chunk data and the next size,400,400,closed,same
+Kestrel,CVE-2025-43859,one wrong byte after chunk data and no more,400,,open,waits
+Kestrel,CVE-2025-43859,CR and one wrong byte after chunk data and no more,400,400,closed,same
+Kestrel,CVE-2025-43859,a hidden request after chunk data,400,400,closed,same
+Kestrel,CVE-2022-32215,a folded field line,400,400,closed,same
+Kestrel,CVE-2022-32215,a field line folded with a tab,400,400,closed,same
+Kestrel,CVE-2022-32215,a folded Transfer-Encoding,400,400,closed,same
+Kestrel,CVE-2022-32215,chunked folded onto a second line,400,400,closed,same
+Kestrel,CVE-2022-32215,a fold that hides a length,400,400,closed,same
+Kestrel,CVE-2022-32215,a fold right after the request line,400,400,closed,same
+Kestrel,CVE-2022-32215,a folded trailer line,400,400,closed,same
+Kestrel,CVE-2023-46589,one trailer line,200 200,200 200,closed,same
+Kestrel,CVE-2023-46589,no reply before the empty line after a trailer,200 200,200 200,closed,same
+Kestrel,CVE-2023-46589,no reply before the empty line after the last chunk,200 200,200 200,closed,same
+Kestrel,CVE-2023-46589,the client stops before the empty line after a trailer,400,,closed,closed
+Kestrel,CVE-2023-46589,the client stops before the empty line after the last chunk,400,,closed,closed
+Kestrel,CVE-2023-46589,a trailer line of 8192 bytes,200 200,200 200,closed,same
+Kestrel,CVE-2023-46589,a trailer line of 8193 bytes,400,200 200,closed,accepted
+Kestrel,CVE-2023-46589,100 trailer lines,200 200,431,closed,refused
+Kestrel,CVE-2023-46589,101 trailer lines,431,431,closed,same
+Kestrel,CVE-2023-46589,a trailer section of 65536 bytes,200 200,431,closed,refused
+Kestrel,CVE-2023-46589,a trailer section of 65537 bytes,431,431,closed,same
+Kestrel,CVE-2023-46589,a request hidden in an oversized trailer,400,200 404 200,closed,other
+Kestrel,CVE-2023-46589,a trailer line with no colon,400,400,closed,same
+Kestrel,CVE-2023-46589,a length in the trailers,400,200 200,closed,accepted
+Kestrel,CVE-2023-46589,a Transfer-Encoding in the trailers,400,200 200,closed,accepted
+Kestrel,CVE-2022-32213,chunked in mixed case,200 200,200 200,closed,same
+Kestrel,CVE-2022-32213,empty list members around chunked,400,200 200,closed,accepted
+Kestrel,CVE-2022-32213,chunked is not the last coding,400,400,closed,same
+Kestrel,CVE-2022-32213,"chunked, identity",400,400,closed,same
+Kestrel,CVE-2022-32213,a coding we cannot decode before chunked,501,200 200,closed,accepted
+Kestrel,CVE-2022-32213,identity before chunked,501,200 200,closed,accepted
+Kestrel,CVE-2022-32213,only a coding that is not chunked,400,400,closed,same
+Kestrel,CVE-2022-32213,a name that starts with chunked,400,400,closed,same
+Kestrel,CVE-2022-32213,a name that ends with chunked,400,400,closed,same
+Kestrel,CVE-2022-32213,two names with a space and no comma,400,400,closed,same
+Kestrel,CVE-2022-32213,chunked with a parameter,400,400,closed,same
+Kestrel,CVE-2022-32213,a parameter with no value before chunked,400,200 200,closed,accepted
+Kestrel,CVE-2022-32213,an open quote that swallows chunked,400,200 200,closed,accepted
+Kestrel,CVE-2022-32213,a quoted comma in a parameter before chunked,501,200 200,closed,accepted
+Kestrel,CVE-2022-32213,an empty Transfer-Encoding,400,400,closed,same
+Kestrel,CVE-2022-32213,only commas in Transfer-Encoding,400,400,closed,same
+Kestrel,CVE-2022-32213,"a chain we cannot decode, with a length too",400,400,closed,same
+Kestrel,CVE-2024-1135,chunked twice in one line,400,200 200,closed,accepted
+Kestrel,CVE-2024-1135,chunked on two lines,400,200 200,closed,accepted
+Kestrel,CVE-2024-1135,chunked on two lines in different case,400,200 200,closed,accepted
+Kestrel,CVE-2024-1135,"chunked, then gzip on a second line",400,400,closed,same
+Kestrel,CVE-2024-1135,"gzip, then chunked on a second line",400,200 200,closed,accepted
+Kestrel,CVE-2024-1135,"chunked, gzip, chunked on three lines",400,200 200,closed,accepted
+Kestrel,CVE-2024-1135,"an empty line value, then chunked",400,200 200,closed,accepted
+Kestrel,CVE-2024-1135,a second Transfer-Encoding spelled in lower case,400,400,closed,same
+Kestrel,CVE-2024-1135,a length between two Transfer-Encoding lines,400,200,closed,other
+Kestrel,CVE-2022-22720,an unused body with a length,404 200,404 200,closed,same
+Kestrel,CVE-2022-22720,an unused chunked body with a trailer,404 200,404 200,closed,same
+Kestrel,CVE-2022-22720,an unused body with a wrong byte after chunk data,400,404,closed,refused
+Kestrel,CVE-2022-22720,an unused body with a broken trailer,400,404,closed,refused
+Kestrel,CVE-2022-22720,an unused body with a bad chunk size,400,404,closed,refused
+Kestrel,CVE-2022-22720,an unused body with a request where a chunk size belongs,400,404,closed,refused
+Kestrel,CVE-2022-22720,an unused body cut short of its length,400,,closed,closed
+Kestrel,CVE-2022-22720,an unused body cut inside a chunk,400,,closed,closed
+Kestrel,CVE-2022-22720,an unused body cut before its last chunk,400,,closed,closed
+Kestrel,CVE-2022-22720,an unused body cut inside its trailer,400,,closed,closed
+Kestrel,CVE-2025-55315,chunk extension b';\rxx' is refused,400,400,closed,same
+Kestrel,CVE-2025-55315,chunk extension b';\nxx' is refused,400,400,closed,same
+Kestrel,CVE-2025-55315,chunk extension b'; ' is refused,400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,chunk extension b';;;' is refused,400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,chunk extension b' ;' is refused,400,400,closed,same
+Kestrel,CVE-2025-55315,"chunk extension b';a,' is refused",400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,chunk extension b';a\n' is refused,400,400,closed,same
+Kestrel,CVE-2025-55315,chunk extension b';a\r' is refused,400,400,closed,same
+Kestrel,CVE-2025-55315,chunk extension b';hello world' is refused,400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,well-formed chunk extension b';a=b;b=c' is refused too,400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,well-formed chunk extension b'; a=b' is refused too,400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,well-formed chunk extension b';novalue' is refused too,400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,well-formed chunk extension b';a;b' is refused too,400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,well-formed chunk extension b';novalue;a=b' is refused too,400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,well-formed chunk extension b';a=b;novalue' is refused too,400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,"well-formed chunk extension b';a=""""' is refused too",400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,"well-formed chunk extension b';a=""hello world""' is refused too",400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,"well-formed chunk extension b';a=""a\\""b""' is refused too",400,200 200,closed,accepted
+Kestrel,CVE-2025-55315,well-formed chunk extension b' ;a=b' is refused too,400,400,closed,same
+Kestrel,CVE-2025-55315,a lone LF ends an extension in a first write,400,400,closed,same
+Kestrel,CVE-2026-88092,chunked with a length and keep-alive,400,200,closed,other
+Kestrel,CVE-2026-88092,"a length, then chunked",400,200,closed,other
+Kestrel,CVE-2026-88092,a zero length with chunked,400,200,closed,other
+Kestrel,CVE-2023-30589,a wrong byte in a second write after CR at byte 20,400,,open,waits
+Kestrel,CVE-2023-30589,the LF in a second write after CR at byte 20,200 200,200 200,closed,same
+Kestrel,CVE-2023-30589,a wrong byte in a second write after CR at byte 29,400,400,closed,same
+Kestrel,CVE-2023-30589,the LF in a second write after CR at byte 29,200 200,200 200,closed,same
+Kestrel,CVE-2023-30589,a wrong byte in a second write after CR at byte 57,400,400,closed,same
+Kestrel,CVE-2023-30589,the LF in a second write after CR at byte 57,200 200,200 200,closed,same
+Kestrel,CVE-2023-30589,a wrong byte in a second write after CR at byte 59,400,400,closed,same
+Kestrel,CVE-2023-30589,the LF in a second write after CR at byte 59,200 200,200 200,closed,same
+Kestrel,CVE-2023-30589,a wrong byte in a second write after CR at byte 62,400,400,closed,same
+Kestrel,CVE-2023-30589,the LF in a second write after CR at byte 62,200 200,200 200,closed,same
+Kestrel,CVE-2023-30589,the LF in a second write after CR at byte 65,200 200,200 200,closed,same
+Kestrel,CVE-2023-30589,a wrong byte in a second write after CR at byte 67,400,400,closed,same
+Kestrel,CVE-2023-30589,the LF in a second write after CR at byte 67,200 200,200 200,closed,same
+Kestrel,CVE-2023-30589,a wrong byte in a second write after CR at byte 70,400,400,closed,same
+Kestrel,CVE-2023-30589,the LF in a second write after CR at byte 70,200 200,200 200,closed,same
+Kestrel,CVE-2023-30589,a wrong byte in a second write after CR at byte 82,400,400,closed,same
+Kestrel,CVE-2023-30589,the LF in a second write after CR at byte 82,200 200,200 200,closed,same
+Kestrel,CVE-2023-30589,a wrong byte in a second write after CR at byte 84,400,400,closed,same
+Kestrel,CVE-2023-30589,the LF in a second write after CR at byte 84,200 200,200 200,closed,same
+Go,CVE-2022-35256,a complete chunked POST with CRLF everywhere,200 200,200 200,closed,same
+Go,CVE-2022-35256,bare LF ends the request line,400,200 200,closed,accepted
+Go,CVE-2022-35256,bare LF ends the Host line,400,200 200,closed,accepted
+Go,CVE-2022-35256,bare LF ends the Transfer-Encoding line,400,200 200,closed,accepted
+Go,CVE-2022-35256,bare LF is the empty line,400,200 200,closed,accepted
+Go,CVE-2022-35256,bare LF hides a second field,400,200 200,closed,accepted
+Go,CVE-2022-35256,CR CR LF ends a field line,400,400,closed,same
+Go,CVE-2022-35256,NUL LF ends a field line,400,400,closed,same
+Go,CVE-2022-35256,bare CR inside a field value,400,400,closed,same
+Go,CVE-2022-35256,every line of a GET ends in bare LF,400,200,open,other
+Go,CVE-2023-30589,CR then a letter where the empty line belongs,400,,open,waits
+Go,CVE-2023-30589,CR without LF ends the request line,400,400,closed,same
+Go,CVE-2025-22871,bare LF after a chunk size,400,400,closed,same
+Go,CVE-2025-22871,bare LF after a chunk extension,400,400,closed,same
+Go,CVE-2025-22871,bare LF after the last chunk size,400,400,closed,same
+Go,CVE-2025-22871,bare LF as the line after the last chunk,400,200 200,closed,accepted
+Go,CVE-2025-22871,CR CR LF after a chunk size,400,400,closed,same
+Go,CVE-2025-22871,CR then a letter after a chunk size,400,,open,waits
+Go,CVE-2025-22871,NUL LF after a chunk size,400,400,closed,same
+Go,CVE-2025-22871,a chunk extension with a quoted comma,400,200 200,closed,accepted
+Go,CVE-2025-43859,"chunk data that ends in CRLF, then its own CRLF",200 200,200 200,closed,same
+Go,CVE-2025-43859,chunk data that ends in CRLF without its own CRLF,400,400,closed,same
+Go,CVE-2025-43859,two letters after chunk data,400,400,closed,same
+Go,CVE-2025-43859,bare LF after chunk data,400,400,closed,same
+Go,CVE-2025-43859,CR then a letter after chunk data,400,400,closed,same
+Go,CVE-2025-43859,LF CR after chunk data,400,400,closed,same
+Go,CVE-2025-43859,nothing between chunk data and the next size,400,400,closed,same
+Go,CVE-2025-43859,one wrong byte after chunk data and no more,400,,open,waits
+Go,CVE-2025-43859,CR and one wrong byte after chunk data and no more,400,400,closed,same
+Go,CVE-2025-43859,a hidden request after chunk data,400,400,closed,same
+Go,CVE-2022-32215,a folded field line,400,200 200,closed,accepted
+Go,CVE-2022-32215,a field line folded with a tab,400,200 200,closed,accepted
+Go,CVE-2022-32215,a folded Transfer-Encoding,400,200 200,closed,accepted
+Go,CVE-2022-32215,chunked folded onto a second line,400,501,closed,refused
+Go,CVE-2022-32215,a fold that hides a length,400,200 405,closed,other
+Go,CVE-2022-32215,a fold right after the request line,400,400,closed,same
+Go,CVE-2022-32215,a folded trailer line,400,200 200,closed,accepted
+Go,CVE-2023-46589,one trailer line,200 200,200 200,closed,same
+Go,CVE-2023-46589,no reply before the empty line after a trailer,200 200,200 200,closed,same
+Go,CVE-2023-46589,no reply before the empty line after the last chunk,200 200,200 200,closed,same
+Go,CVE-2023-46589,the client stops before the empty line after a trailer,400,400,closed,same
+Go,CVE-2023-46589,the client stops before the empty line after the last chunk,400,400,closed,same
+Go,CVE-2023-46589,a trailer line of 8192 bytes,200 200,400,reset,refused
+Go,CVE-2023-46589,a trailer line of 8193 bytes,400,400,reset,same
+Go,CVE-2023-46589,100 trailer lines,200 200,200 200,closed,same
+Go,CVE-2023-46589,101 trailer lines,431,200 200,closed,accepted
+Go,CVE-2023-46589,a trailer section of 65536 bytes,200 200,400,reset,refused
+Go,CVE-2023-46589,a trailer section of 65537 bytes,431,400,reset,refused
+Go,CVE-2023-46589,a request hidden in an oversized trailer,400,400,reset,same
+Go,CVE-2023-46589,a trailer line with no colon,400,400,closed,same
+Go,CVE-2023-46589,a length in the trailers,400,200 200,closed,accepted
+Go,CVE-2023-46589,a Transfer-Encoding in the trailers,400,200 200,closed,accepted
+Go,CVE-2022-32213,chunked in mixed case,200 200,200 200,closed,same
+Go,CVE-2022-32213,empty list members around chunked,400,501,closed,refused
+Go,CVE-2022-32213,chunked is not the last coding,400,501,closed,refused
+Go,CVE-2022-32213,"chunked, identity",400,501,closed,refused
+Go,CVE-2022-32213,a coding we cannot decode before chunked,501,501,closed,same
+Go,CVE-2022-32213,identity before chunked,501,501,closed,same
+Go,CVE-2022-32213,only a coding that is not chunked,400,501,closed,refused
+Go,CVE-2022-32213,a name that starts with chunked,400,501,closed,refused
+Go,CVE-2022-32213,a name that ends with chunked,400,501,closed,refused
+Go,CVE-2022-32213,two names with a space and no comma,400,501,closed,refused
+Go,CVE-2022-32213,chunked with a parameter,400,501,closed,refused
+Go,CVE-2022-32213,a parameter with no value before chunked,400,501,closed,refused
+Go,CVE-2022-32213,an open quote that swallows chunked,400,501,closed,refused
+Go,CVE-2022-32213,a quoted comma in a parameter before chunked,501,501,closed,same
+Go,CVE-2022-32213,an empty Transfer-Encoding,400,501,closed,refused
+Go,CVE-2022-32213,only commas in Transfer-Encoding,400,501,closed,refused
+Go,CVE-2022-32213,"a chain we cannot decode, with a length too",400,501,closed,refused
+Go,CVE-2024-1135,chunked twice in one line,400,501,closed,refused
+Go,CVE-2024-1135,chunked on two lines,400,501,closed,refused
+Go,CVE-2024-1135,chunked on two lines in different case,400,501,closed,refused
+Go,CVE-2024-1135,"chunked, then gzip on a second line",400,501,closed,refused
+Go,CVE-2024-1135,"gzip, then chunked on a second line",400,501,closed,refused
+Go,CVE-2024-1135,"chunked, gzip, chunked on three lines",400,501,closed,refused
+Go,CVE-2024-1135,"an empty line value, then chunked",400,501,closed,refused
+Go,CVE-2024-1135,a second Transfer-Encoding spelled in lower case,400,501,closed,refused
+Go,CVE-2024-1135,a length between two Transfer-Encoding lines,400,501,closed,refused
+Go,CVE-2022-22720,an unused body with a length,404 200,404 200,closed,same
+Go,CVE-2022-22720,an unused chunked body with a trailer,404 200,404 200,closed,same
+Go,CVE-2022-22720,an unused body with a wrong byte after chunk data,400,404,closed,refused
+Go,CVE-2022-22720,an unused body with a broken trailer,400,404,closed,refused
+Go,CVE-2022-22720,an unused body with a bad chunk size,400,404,closed,refused
+Go,CVE-2022-22720,an unused body with a request where a chunk size belongs,400,404,closed,refused
+Go,CVE-2022-22720,an unused body cut short of its length,400,404,closed,refused
+Go,CVE-2022-22720,an unused body cut inside a chunk,400,404,closed,refused
+Go,CVE-2022-22720,an unused body cut before its last chunk,400,404,closed,refused
+Go,CVE-2022-22720,an unused body cut inside its trailer,400,404,closed,refused
+Go,CVE-2025-55315,chunk extension b';\rxx' is refused,400,400,closed,same
+Go,CVE-2025-55315,chunk extension b';\nxx' is refused,400,400,closed,same
+Go,CVE-2025-55315,chunk extension b'; ' is refused,400,200 200,closed,accepted
+Go,CVE-2025-55315,chunk extension b';;;' is refused,400,200 200,closed,accepted
+Go,CVE-2025-55315,chunk extension b' ;' is refused,400,400,closed,same
+Go,CVE-2025-55315,"chunk extension b';a,' is refused",400,200 200,closed,accepted
+Go,CVE-2025-55315,chunk extension b';a\n' is refused,400,400,closed,same
+Go,CVE-2025-55315,chunk extension b';a\r' is refused,400,400,closed,same
+Go,CVE-2025-55315,chunk extension b';hello world' is refused,400,200 200,closed,accepted
+Go,CVE-2025-55315,well-formed chunk extension b';a=b;b=c' is refused too,400,200 200,closed,accepted
+Go,CVE-2025-55315,well-formed chunk extension b'; a=b' is refused too,400,200 200,closed,accepted
+Go,CVE-2025-55315,well-formed chunk extension b';novalue' is refused too,400,200 200,closed,accepted
+Go,CVE-2025-55315,well-formed chunk extension b';a;b' is refused too,400,200 200,closed,accepted
+Go,CVE-2025-55315,well-formed chunk extension b';novalue;a=b' is refused too,400,200 200,closed,accepted
+Go,CVE-2025-55315,well-formed chunk extension b';a=b;novalue' is refused too,400,200 200,closed,accepted
+Go,CVE-2025-55315,"well-formed chunk extension b';a=""""' is refused too",400,200 200,closed,accepted
+Go,CVE-2025-55315,"well-formed chunk extension b';a=""hello world""' is refused too",400,200 200,closed,accepted
+Go,CVE-2025-55315,"well-formed chunk extension b';a=""a\\""b""' is refused too",400,200 200,closed,accepted
+Go,CVE-2025-55315,well-formed chunk extension b' ;a=b' is refused too,400,400,closed,same
+Go,CVE-2025-55315,a lone LF ends an extension in a first write,400,400,closed,same
+Go,CVE-2026-88092,chunked with a length and keep-alive,400,200 200,closed,accepted
+Go,CVE-2026-88092,"a length, then chunked",400,200 200,closed,accepted
+Go,CVE-2026-88092,a zero length with chunked,400,200 200,closed,accepted
+Go,CVE-2023-30589,a wrong byte in a second write after CR at byte 20,400,,open,waits
+Go,CVE-2023-30589,the LF in a second write after CR at byte 20,200 200,200 200,closed,same
+Go,CVE-2023-30589,a wrong byte in a second write after CR at byte 29,400,,open,waits
+Go,CVE-2023-30589,the LF in a second write after CR at byte 29,200 200,200 200,closed,same
+Go,CVE-2023-30589,a wrong byte in a second write after CR at byte 57,400,,open,waits
+Go,CVE-2023-30589,the LF in a second write after CR at byte 57,200 200,200 200,closed,same
+Go,CVE-2023-30589,a wrong byte in a second write after CR at byte 59,400,,open,waits
+Go,CVE-2023-30589,the LF in a second write after CR at byte 59,200 200,200 200,closed,same
+Go,CVE-2023-30589,a wrong byte in a second write after CR at byte 62,400,,open,waits
+Go,CVE-2023-30589,the LF in a second write after CR at byte 62,200 200,200 200,closed,same
+Go,CVE-2023-30589,the LF in a second write after CR at byte 65,200 200,200 200,closed,same
+Go,CVE-2023-30589,a wrong byte in a second write after CR at byte 67,400,400,closed,same
+Go,CVE-2023-30589,the LF in a second write after CR at byte 67,200 200,200 200,closed,same
+Go,CVE-2023-30589,a wrong byte in a second write after CR at byte 70,400,,open,waits
+Go,CVE-2023-30589,the LF in a second write after CR at byte 70,200 200,200 200,closed,same
+Go,CVE-2023-30589,a wrong byte in a second write after CR at byte 82,400,,open,waits
+Go,CVE-2023-30589,the LF in a second write after CR at byte 82,200 200,200 200,closed,same
+Go,CVE-2023-30589,a wrong byte in a second write after CR at byte 84,400,,open,waits
+Go,CVE-2023-30589,the LF in a second write after CR at byte 84,200 200,200 200,closed,same
+Node,CVE-2022-35256,a complete chunked POST with CRLF everywhere,200 200,200 200,closed,same
+Node,CVE-2022-35256,bare LF ends the request line,400,400,closed,same
+Node,CVE-2022-35256,bare LF ends the Host line,400,400,closed,same
+Node,CVE-2022-35256,bare LF ends the Transfer-Encoding line,400,400,closed,same
+Node,CVE-2022-35256,bare LF is the empty line,400,400,closed,same
+Node,CVE-2022-35256,bare LF hides a second field,400,400,closed,same
+Node,CVE-2022-35256,CR CR LF ends a field line,400,400,closed,same
+Node,CVE-2022-35256,NUL LF ends a field line,400,400,closed,same
+Node,CVE-2022-35256,bare CR inside a field value,400,400,closed,same
+Node,CVE-2022-35256,every line of a GET ends in bare LF,400,400,closed,same
+Node,CVE-2023-30589,CR then a letter where the empty line belongs,400,400,closed,same
+Node,CVE-2023-30589,CR without LF ends the request line,400,400,closed,same
+Node,CVE-2025-22871,bare LF after a chunk size,400,400,closed,same
+Node,CVE-2025-22871,bare LF after a chunk extension,400,400,closed,same
+Node,CVE-2025-22871,bare LF after the last chunk size,400,400,closed,same
+Node,CVE-2025-22871,bare LF as the line after the last chunk,400,400,closed,same
+Node,CVE-2025-22871,CR CR LF after a chunk size,400,400,closed,same
+Node,CVE-2025-22871,CR then a letter after a chunk size,400,400,closed,same
+Node,CVE-2025-22871,NUL LF after a chunk size,400,400,closed,same
+Node,CVE-2025-22871,a chunk extension with a quoted comma,400,200 200,closed,accepted
+Node,CVE-2025-43859,"chunk data that ends in CRLF, then its own CRLF",200 200,200 200,closed,same
+Node,CVE-2025-43859,chunk data that ends in CRLF without its own CRLF,400,400,closed,same
+Node,CVE-2025-43859,two letters after chunk data,400,400,closed,same
+Node,CVE-2025-43859,bare LF after chunk data,400,400,closed,same
+Node,CVE-2025-43859,CR then a letter after chunk data,400,400,closed,same
+Node,CVE-2025-43859,LF CR after chunk data,400,400,closed,same
+Node,CVE-2025-43859,nothing between chunk data and the next size,400,400,closed,same
+Node,CVE-2025-43859,one wrong byte after chunk data and no more,400,400,closed,same
+Node,CVE-2025-43859,CR and one wrong byte after chunk data and no more,400,400,closed,same
+Node,CVE-2025-43859,a hidden request after chunk data,400,400,closed,same
+Node,CVE-2022-32215,a folded field line,400,400,closed,same
+Node,CVE-2022-32215,a field line folded with a tab,400,400,closed,same
+Node,CVE-2022-32215,a folded Transfer-Encoding,400,400,closed,same
+Node,CVE-2022-32215,chunked folded onto a second line,400,400,closed,same
+Node,CVE-2022-32215,a fold that hides a length,400,400,closed,same
+Node,CVE-2022-32215,a fold right after the request line,400,400,closed,same
+Node,CVE-2022-32215,a folded trailer line,400,400,closed,same
+Node,CVE-2023-46589,one trailer line,200 200,200 200,closed,same
+Node,CVE-2023-46589,no reply before the empty line after a trailer,200 200,200 200,closed,same
+Node,CVE-2023-46589,no reply before the empty line after the last chunk,200 200,200 200,closed,same
+Node,CVE-2023-46589,the client stops before the empty line after a trailer,400,400,closed,same
+Node,CVE-2023-46589,the client stops before the empty line after the last chunk,400,400,closed,same
+Node,CVE-2023-46589,a trailer line of 8192 bytes,200 200,200 200,closed,same
+Node,CVE-2023-46589,a trailer line of 8193 bytes,400,200 200,closed,accepted
+Node,CVE-2023-46589,100 trailer lines,200 200,200 200,closed,same
+Node,CVE-2023-46589,101 trailer lines,431,200 200,closed,accepted
+Node,CVE-2023-46589,a trailer section of 65536 bytes,200 200,431,reset,refused
+Node,CVE-2023-46589,a trailer section of 65537 bytes,431,431,reset,same
+Node,CVE-2023-46589,a request hidden in an oversized trailer,400,200 404 200,closed,other
+Node,CVE-2023-46589,a trailer line with no colon,400,400,closed,same
+Node,CVE-2023-46589,a length in the trailers,400,400,closed,same
+Node,CVE-2023-46589,a Transfer-Encoding in the trailers,400,400,closed,same
+Node,CVE-2022-32213,chunked in mixed case,200 200,200 200,closed,same
+Node,CVE-2022-32213,empty list members around chunked,400,400,closed,same
+Node,CVE-2022-32213,chunked is not the last coding,400,400,closed,same
+Node,CVE-2022-32213,"chunked, identity",400,400,closed,same
+Node,CVE-2022-32213,a coding we cannot decode before chunked,501,200 200,closed,accepted
+Node,CVE-2022-32213,identity before chunked,501,200 200,closed,accepted
+Node,CVE-2022-32213,only a coding that is not chunked,400,400,closed,same
+Node,CVE-2022-32213,a name that starts with chunked,400,400,closed,same
+Node,CVE-2022-32213,a name that ends with chunked,400,400,closed,same
+Node,CVE-2022-32213,two names with a space and no comma,400,400,closed,same
+Node,CVE-2022-32213,chunked with a parameter,400,400,closed,same
+Node,CVE-2022-32213,a parameter with no value before chunked,400,200 200,closed,accepted
+Node,CVE-2022-32213,an open quote that swallows chunked,400,200 200,closed,accepted
+Node,CVE-2022-32213,a quoted comma in a parameter before chunked,501,200 200,closed,accepted
+Node,CVE-2022-32213,an empty Transfer-Encoding,400,400,closed,same
+Node,CVE-2022-32213,only commas in Transfer-Encoding,400,400,closed,same
+Node,CVE-2022-32213,"a chain we cannot decode, with a length too",400,400,closed,same
+Node,CVE-2024-1135,chunked twice in one line,400,400,closed,same
+Node,CVE-2024-1135,chunked on two lines,400,400,closed,same
+Node,CVE-2024-1135,chunked on two lines in different case,400,400,closed,same
+Node,CVE-2024-1135,"chunked, then gzip on a second line",400,400,closed,same
+Node,CVE-2024-1135,"gzip, then chunked on a second line",400,200 200,closed,accepted
+Node,CVE-2024-1135,"chunked, gzip, chunked on three lines",400,400,closed,same
+Node,CVE-2024-1135,"an empty line value, then chunked",400,400,closed,same
+Node,CVE-2024-1135,a second Transfer-Encoding spelled in lower case,400,400,closed,same
+Node,CVE-2024-1135,a length between two Transfer-Encoding lines,400,400,closed,same
+Node,CVE-2022-22720,an unused body with a length,404 200,404 200,closed,same
+Node,CVE-2022-22720,an unused chunked body with a trailer,404 200,404 200,closed,same
+Node,CVE-2022-22720,an unused body with a wrong byte after chunk data,400,404 400,closed,other
+Node,CVE-2022-22720,an unused body with a broken trailer,400,404 400,closed,other
+Node,CVE-2022-22720,an unused body with a bad chunk size,400,404,closed,refused
+Node,CVE-2022-22720,an unused body with a request where a chunk size belongs,400,404 400,closed,other
+Node,CVE-2022-22720,an unused body cut short of its length,400,404 400,closed,other
+Node,CVE-2022-22720,an unused body cut inside a chunk,400,404 400,closed,other
+Node,CVE-2022-22720,an unused body cut before its last chunk,400,404 400,closed,other
+Node,CVE-2022-22720,an unused body cut inside its trailer,400,404 400,closed,other
+Node,CVE-2025-55315,chunk extension b';\rxx' is refused,400,400,closed,same
+Node,CVE-2025-55315,chunk extension b';\nxx' is refused,400,400,closed,same
+Node,CVE-2025-55315,chunk extension b'; ' is refused,400,400,closed,same
+Node,CVE-2025-55315,chunk extension b';;;' is refused,400,400,closed,same
+Node,CVE-2025-55315,chunk extension b' ;' is refused,400,400,closed,same
+Node,CVE-2025-55315,"chunk extension b';a,' is refused",400,400,closed,same
+Node,CVE-2025-55315,chunk extension b';a\n' is refused,400,400,closed,same
+Node,CVE-2025-55315,chunk extension b';a\r' is refused,400,400,closed,same
+Node,CVE-2025-55315,chunk extension b';hello world' is refused,400,400,closed,same
+Node,CVE-2025-55315,well-formed chunk extension b';a=b;b=c' is refused too,400,200 200,closed,accepted
+Node,CVE-2025-55315,well-formed chunk extension b'; a=b' is refused too,400,400,closed,same
+Node,CVE-2025-55315,well-formed chunk extension b';novalue' is refused too,400,200 200,closed,accepted
+Node,CVE-2025-55315,well-formed chunk extension b';a;b' is refused too,400,200 200,closed,accepted
+Node,CVE-2025-55315,well-formed chunk extension b';novalue;a=b' is refused too,400,200 200,closed,accepted
+Node,CVE-2025-55315,well-formed chunk extension b';a=b;novalue' is refused too,400,200 200,closed,accepted
+Node,CVE-2025-55315,"well-formed chunk extension b';a=""""' is refused too",400,200 200,closed,accepted
+Node,CVE-2025-55315,"well-formed chunk extension b';a=""hello world""' is refused too",400,200 200,closed,accepted
+Node,CVE-2025-55315,"well-formed chunk extension b';a=""a\\""b""' is refused too",400,200 200,closed,accepted
+Node,CVE-2025-55315,well-formed chunk extension b' ;a=b' is refused too,400,400,closed,same
+Node,CVE-2025-55315,a lone LF ends an extension in a first write,400,400,closed,same
+Node,CVE-2026-88092,chunked with a length and keep-alive,400,400,closed,same
+Node,CVE-2026-88092,"a length, then chunked",400,400,closed,same
+Node,CVE-2026-88092,a zero length with chunked,400,400,closed,same
+Node,CVE-2023-30589,a wrong byte in a second write after CR at byte 20,400,400,closed,same
+Node,CVE-2023-30589,the LF in a second write after CR at byte 20,200 200,200 200,closed,same
+Node,CVE-2023-30589,a wrong byte in a second write after CR at byte 29,400,400,closed,same
+Node,CVE-2023-30589,the LF in a second write after CR at byte 29,200 200,200 200,closed,same
+Node,CVE-2023-30589,a wrong byte in a second write after CR at byte 57,400,400,closed,same
+Node,CVE-2023-30589,the LF in a second write after CR at byte 57,200 200,200 200,closed,same
+Node,CVE-2023-30589,a wrong byte in a second write after CR at byte 59,400,400,closed,same
+Node,CVE-2023-30589,the LF in a second write after CR at byte 59,200 200,200 200,closed,same
+Node,CVE-2023-30589,a wrong byte in a second write after CR at byte 62,400,400,closed,same
+Node,CVE-2023-30589,the LF in a second write after CR at byte 62,200 200,200 200,closed,same
+Node,CVE-2023-30589,the LF in a second write after CR at byte 65,200 200,200 200,closed,same
+Node,CVE-2023-30589,a wrong byte in a second write after CR at byte 67,400,400,closed,same
+Node,CVE-2023-30589,the LF in a second write after CR at byte 67,200 200,200 200,closed,same
+Node,CVE-2023-30589,a wrong byte in a second write after CR at byte 70,400,400,closed,same
+Node,CVE-2023-30589,the LF in a second write after CR at byte 70,200 200,200 200,closed,same
+Node,CVE-2023-30589,a wrong byte in a second write after CR at byte 82,400,400,closed,same
+Node,CVE-2023-30589,the LF in a second write after CR at byte 82,200 200,200 200,closed,same
+Node,CVE-2023-30589,a wrong byte in a second write after CR at byte 84,400,400,closed,same
+Node,CVE-2023-30589,the LF in a second write after CR at byte 84,200 200,200 200,closed,same

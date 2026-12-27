@@ -7350,3 +7350,118 @@ The library needed no change to its code. The conformance kit, the CVE
 tests and the socket tests [run unchanged](../tests/library/native.py)
 on the compiled programs. One check failed at first because it counts
 buffers through event tracing, which AOT leaves out by default (#295).
+
+## 592 · Can Blood keep returning clients and make room for new ones?
+
+[Combining the recent-handover wait with one refill per vacancy](../tests/server/admission/handover/window/first_accept/retire/refill/)
+kept 252 additional original connections across four bursts at 512
+places. Eight arrivals at eight places took at most 852 ms in both
+orders, down from more than 1,200 ms. The diagnostic watcher retired
+all 74 clients in measured idle order.
+
+One reverse return started with its waiter 239 ms late. The retry
+met the intended schedule. Keep that invalid setup and all six earlier
+policy failures. The disposable watcher passed 26 existing controls.
+[Qualification](https://github.com/davidfowl/wirelab/issues/303)
+and the shipping decision remain open.
+
+## 593 · When does the first client start waiting?
+
+The client already had a GET in the queue when the host decided to
+[start the C# listener](../tests/server/shutdown/slot_start/front/caller/).
+In the independent run with 128 clients and a separate reader,
+scheduling the call on the thread pool looked faster from inside the
+call. The median front reply dropped from 2.36 to 1.06 ms. From the
+host decision, it rose from 2.36 to 4.03 ms.
+
+None of the 24 full-queue comparisons improved both the front reply
+and the last handler. Keep the direct call. The scheduled caller
+preserved the backlog in the tested launch failures. The held-worker
+control caught all 18 skipped joins. The [startup budget](https://github.com/davidfowl/wirelab/issues/234)
+remains open.
+
+## 594 · Did saving a continuation shrink the heap?
+
+[Two pairs of .NET 11 GC graphs](../bench/deployment/heap/sustained/parked/live/)
+gave different answers. Both versions already used runtime async.
+Moving the wait into the session removed 1,000 continuations of 96
+bytes with 1,000 open peers in each pair. In one pair 12 more array
+objects outweighed that saving. Total live bytes fell by 88,454 in one
+pair and rose by 25,008 in the other.
+
+In a separate run the shared pool held all 11 of the 8 KiB arrays.
+After disconnect the server had zero Wire objects, yet the heap still
+contained 1,003 socket objects. Checking their disposal flags left one
+active socket, the listener. The process memory target in #296 stays open.
+
+## 595 · Did Rattle workers miss their chance to return memory?
+
+[Counting cleanup decisions](../bench/soak/rattle/worker_recovery/return_credit/)
+on a disposable listener found no denials. All 2,181 intervals in
+which a worker handled a guest also included a completed cleanup on
+that worker. We cannot tell which happened last or how many pages
+the allocator gave back.
+
+One extra attempt after another 500 ms idle still missed quiet growth
+in both mixed starts and exceeded the peak limit in one. Keep the
+shipping listener unchanged. The ordinary listener missed a slow
+request deadline in two reverse blocks. One also had an incomplete
+read. Both blocks still fail replay and need an isolated repeat
+before attribution (#257).
+
+## 596 · Can the full Blood build repeat the eight-place result?
+
+The [candidate without an experiment selector](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/)
+passed all 26 earlier controls. It still missed the one-second
+deadline on three of eight first replies and on one in reverse order.
+All eight sends had completed within 1.12 ms in both bursts.
+
+On the same binary with fewer compilers active, the slowest reply
+took 808.337 ms. The host was shared throughout. We need watch
+wake and vacancy times beside client receipt before assigning the
+delay. Keep both loaded failures and the two failed 512-client
+setups. [Blood admission](https://github.com/davidfowl/wirelab/issues/303)
+remains open and the shipping watcher stays unchanged.
+
+## 597 · Which .NET method is still waiting?
+
+[Follow the continuations](../bench/deployment/heap/sustained/parked/live/methods/)
+in the JIT store. With 1,000 peers, all 1,000 Fill objects now point
+directly to Session. The original wait included RequestLine. Excluding
+the fixed slots, the chain shrank from 920 to 824 bytes per peer.
+Session alone takes 448. The first attempt to find it by the exact
+base type name missed the derived runtime layouts.
+
+Two series of eight dumps agreed on the chains. In the first, five
+to seven arrays per dump had unknown owners and one socket count
+failed to reconcile. Both observations cleared on repeat after a
+concurrent build released memory. No causal explanation yet (#296).
+
+## 598 · Do our CVE tests find anything in the servers we compare with?
+
+No. We sent [the same 130 requests](../comparison/cve) to nginx, Kestrel,
+Go and Node. All four held up. They accept more than we do, mostly where
+the RFC lets them. Every difference had a public explanation, and we
+would have stopped at one that did not (#298).
+
+It corrected us instead. We had written that refusing every chunk
+extension is Kestrel's default. That is so in the newer source we read.
+The release we ran accepts them. Reading a source and running a release
+are two different checks.
+
+Our first table was also wrong. It counted two requests per server as
+accepted against our rule, when only the text of a 404 page differed.
+
+## 599 · Why can the same one-second check fail three ways?
+
+[Clocking Blood's eight-place queue](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/poll/)
+showed a client already late at accept, another late by worker entry
+and a third only late at receipt. Each kept its own clock through the
+verified response. All 128 replacement clients completed another GET.
+
+In a disposable watcher we requested a 35 ms pause on each positive
+first scan. Refreshing the clock afterward kept both uninstrumented
+bursts on time. Removing the refresh made both late. The refresh
+also gave the correct relative waits in the traced builds, yet both
+held traces still missed. Keep all eleven late replies and the earlier
+qualification failures. No shipping change (#303).
