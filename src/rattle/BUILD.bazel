@@ -18,7 +18,7 @@ rattle_library(
     name = "http11",
     proved = True,
     root = "src/lib.rs",
-    srcs = glob(["src/*.rs"], exclude = COMPAT + ["src/main.rs"]),
+    srcs = glob(["src/*.rs"], exclude = COMPAT + ["src/main.rs", "src/fixture.rs", "src/fixture_server.rs"]),
     crate_features = ["contracts"],
     deps = HTTP_DEPS + ["//declaration:declaration", "//outbound:outbound"],
 )

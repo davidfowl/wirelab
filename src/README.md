@@ -1,5 +1,52 @@
 # HTTP/1.1 implementations
 
+## Which server am I looking at?
+
+Start with the **application** column to build a service. It contains the
+handler and depends on the library. The protocol fixtures own special
+routes and command-line clients for repeatable wire tests. The store
+benchmark starts a separate application built on each public library.
+
+| Language | Public application | Library entry and session | Test fixture | Timed store |
+| --- | --- | --- | --- | --- |
+| .NET 11 C# | [Hello](../examples/csharp/Program.cs) | [HttpServer](csharp/HttpServer.cs) → [Wire.Session](csharp/Server.cs) | [Program](csharp/Program.cs) → [FixtureApplication](csharp/FixtureApplication.cs) | [Handle](../comparison/boundary/csharp/Program.cs) |
+| Blood | [Hello](../examples/blood/main.blood) | [listen](blood/listener.blood) → [serve_exchanges](blood/application.blood) | [main](blood/main.blood) → [Fixture](blood/fixture.blood) | [Store](../comparison/boundary/blood/main.blood) |
+| Rattle | [Hello](rattle/examples/hello.rs) | [Server and ServerProtocol](rattle/src/lib.rs) → [worker pool](rattle/src/room.rs) | [main](rattle/src/main.rs) → [adapter](rattle/src/fixture_server.rs) → [response plan](rattle/src/fixture.rs) | [store](rattle/examples/store.rs) |
+
+### How much code does a fixture test exercise?
+
+* **C#** compiles the same session source into two assemblies. The
+  [library project](csharp/Http11/Http11.csproj) excludes fixture code.
+  Both programs use a [ServerApplication](csharp/ServerApplication.cs)
+  to choose how to consume the request and produce a response.
+* **Blood** builds the [wire package](blood/package.blood) as a command
+  or imports it as a [dependency](../examples/blood/package.blood).
+  The fixture and library share [request parsing](blood/request.blood)
+  and [body decoding](blood/server.blood). The caller chooses the
+  destination for decoded bytes. They have separate session loops.
+* **Rattle** builds [two targets](rattle/BUILD.bazel). The fixture
+  application selects a response before a possible 100 Continue.
+  Its TCP adapter and the public library share [message readers](rattle/src/message.rs).
+  The public applications depend on `:http11`. They use its listener
+  and session loop, while `:wire` runs a separate blocking adapter.
+
+The [paired check](../tests/library/separation.py) sends the same
+fixed-length and chunked POSTs to both programs, each pipelined with
+`GET /health`. Both must echo the three bytes before the next reply.
+The fixture returns 200 and the example returns 404. Those status codes
+are application policy. Response order is required by RFC 9112 §9.3.2.
+
+```sh
+# After building the direct commands and native Hello applications
+python -B -m tests.library.separation
+python -B -m tests.library.consumers
+```
+
+A passing fixture exchange alone cannot establish public listener
+behavior. Use the [public handler checks](../tests/library/), the
+[portable conformance kit](../conformance/) and the
+[store benchmark](../bench/history/) for application claims.
+
 ## Application libraries
 
 Start with a [consumer](../examples) and follow its callback into [C#](csharp/HttpServer.cs), [Blood](blood/application.blood) or [Rattle](rattle/src/lib.rs). See the [findings index](../docs) for the decisions behind the code comments.
@@ -18,11 +65,11 @@ Follow a `POST /echo` through the three servers. Each connection keeps its own r
 
 | Step | C# | Blood | Rattle |
 | --- | --- | --- | --- |
-| Accept a TCP connection | [Listen](csharp/Server.cs) | [main](blood/main.blood) | [main](rattle/src/main.rs) |
+| Accept a TCP connection | [Listen](csharp/Server.cs) | [main](blood/main.blood) | [listen](rattle/src/fixture_server.rs) |
 | Read the request line and fields | [Session](csharp/Server.cs) · [ReadLine](csharp/Wire.cs) | [start_line and field](blood/request.blood) | [read_head](rattle/src/message.rs) |
 | Choose the body framing | [Policy.Select](csharp/Policy.g.cs) | [select](blood/policy.blood) | [select](rattle/src/policy.rs) |
-| Consume the body | [Pump](csharp/Server.cs) | [body_in](blood/server.blood) | [read_body](rattle/src/message.rs) |
-| Write the response and decide whether to loop | [Session](csharp/Server.cs) · [FixtureApplication](csharp/FixtureApplication.cs) | [reply](blood/reply.blood) · [session](blood/fixture.blood) | [session](rattle/src/main.rs) |
+| Consume the body | [Pump](csharp/Server.cs) | [read_body](blood/server.blood) | [read_body](rattle/src/message.rs) |
+| Write the response and decide whether to loop | [Session](csharp/Server.cs) · [FixtureApplication](csharp/FixtureApplication.cs) | [reply](blood/reply.blood) · [session](blood/fixture.blood) | [session](rattle/src/fixture_server.rs) |
 
 For the other end of the connection, start with the [C#](csharp/RequestOnce.cs), [Blood](blood/request_once.blood) or [Rattle](rattle/src/client.rs) client. The [wire tests](../tests) exercise both sides. [Verification tools](../verification) extract selected decisions for Lean. The [comparison projects](../comparison) run separately.
 

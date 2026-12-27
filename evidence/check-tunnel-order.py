@@ -81,8 +81,8 @@ def main():
         blood.mkdir()
         for f in (ROOT/'src/blood').glob('[!.]*.blood'):
             shutil.copy(f,blood)
-        marker='        req.tunnel_allowed = std.bytes.eq(raw, b"localhost:18095")\n'
-        replace(blood/'fixture.blood',marker,marker+'        if !req.tunnel_allowed { return 403 }\n')
+        marker='        fixture.tunnel_allowed = std.bytes.eq(raw, b"localhost:18095")\n'
+        replace(blood/'fixture.blood',marker,marker+'        if !fixture.tunnel_allowed { return 403 }\n')
         subprocess.run(['blood','build','-o','changed'],cwd=blood,check=True)
         observe([str(blood/'changed'),'serve'],18095,True)
 

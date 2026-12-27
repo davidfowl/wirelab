@@ -15,33 +15,41 @@ priv fn trailer(mut res: wire.Response, name: str, value: str) {
 }
 
 // Loopback comparison application. Keys are the ASCII targets from run.py.
-priv fn handle(mut items: Map<str, std.bytes.Bytes>, req: wire.Request, mut res: wire.Response) {
-    let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return } }
+// A control response uses only the request. Keep the map lock off the
+// benchmark path and out of all stateless handlers (#322).
+priv fn control(req: wire.Request, mut res: wire.Response) -> bool {
+    let target = req.target.view_of()
     let method = req.method.view_of()
-    if std.bytes.eq(method, b"GET") && key == "/control/tails/names" {
+    if std.bytes.eq(method, b"GET") && std.bytes.eq(target, b"/control/tails/names") {
         trailer(mut res, "X-Zone", "west")
         trailer(mut res, "X-Note", "red, blue")
         trailer(mut res, "x-zone", "east")
         res.body.push_str("abc")
-        return
+        return true
     }
-    if std.bytes.eq(method, b"GET") && (key == "/control/tails/body" || key == "/control/tails/empty") {
+    if std.bytes.eq(method, b"GET") && (std.bytes.eq(target, b"/control/tails/body") || std.bytes.eq(target, b"/control/tails/empty")) {
         header(mut res, "X-Note", "start")
         trailer(mut res, "X-Note", "end")
-        if key == "/control/tails/body" { res.body.push_str("abc") }
-        return
+        if std.bytes.eq(target, b"/control/tails/body") { res.body.push_str("abc") }
+        return true
     }
-    if key == "/control/links" && (std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD")) {
+    if std.bytes.eq(target, b"/control/links") && (std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD")) {
         header(mut res, "X-Label", "  red:blue  ")
         header(mut res, "Link", "</a>; rel=first; title=\"a,b\"")
         header(mut res, "Link", "</b>; rel=last; title=\"c:d\"")
         res.body.push_str("abc")
-        return
+        return true
     }
-    if std.bytes.eq(method, b"GET") && std.bytes.eq(req.target.view_of(), b"/control/reset") {
+    if std.bytes.eq(method, b"GET") && std.bytes.eq(target, b"/control/reset") {
         res.status = 205
-        return
+        return true
     }
+    false
+}
+
+priv fn stored(mut items: Map<str, std.bytes.Bytes>, req: wire.Request, mut res: wire.Response) {
+    let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return } }
+    let method = req.method.view_of()
     if std.bytes.eq(method, b"PUT") {
         res.status = if items.contains(key) { 204 } else { 201 }
         let data = std.bytes.Bytes.new()
@@ -76,7 +84,8 @@ struct Store {
 
 impl wire.Handler for Store {
     fn handle(app: Store, req: wire.Request, mut res: wire.Response) {
-        app.items.with { items => store.handle(mut items, req, mut res) }
+        if control(req, mut res) { return }
+        app.items.with { items => stored(mut items, req, mut res) }
     }
 }
 

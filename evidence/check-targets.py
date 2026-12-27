@@ -81,9 +81,9 @@ MORE = {
         ("accept an encoded NUL", targets, NUL,
          [("src/blood/target.blood", "            if d[i+1] == 48 && d[i+2] == 48 { return false }\n", "")]),
         ("read on before judging the target", early_refusal, LATE,
-         [("src/blood/server.blood", "        let err = start_line(policy, buf.view_of(), mut req)\n",
+         [("src/blood/server.blood", "        let err = start_line(mut policy, buf.view_of(), mut req)\n",
            "        let next = std.bytes.Bytes.new()\n        if bounded_line(peer, mut rx, mut next, until, MAX_LINE_BYTES, slot)? != 0 { return 400 }\n"
-           "        let err = start_line(policy, buf.view_of(), mut req)\n")]),
+           "        let err = start_line(mut policy, buf.view_of(), mut req)\n")]),
     ],
     "rattle": [
         ("accept an encoded NUL", targets, NUL,

@@ -1,8 +1,5 @@
 namespace wire
 
-@derive(Copy, std.Eq)
-priv enum Route { Trace, Options, Connect, Upgrade, Download, Echo, Live, Health, Head, Authority, NoContent, Missing, Reset }
-
 // The parser visits one direction per message. Reuse the ordered header
 // vector for client replies. Header-only consumers keep their own body path.
 @derive(Copy, std.Eq)
@@ -12,10 +9,7 @@ priv struct Incoming {
     capture: Capture = .None,
     request: Request = Request {},
     max_body: u64 = MAX_BODY_BYTES,
-    route: Route = .Missing,
     returned: ReturnedRange = ReturnedRange {},
-    resource: u64 = 0,
-    routing: u16 = 0,
     head_only: bool = false,
     close: bool = false,
     expect: bool = false,
@@ -36,12 +30,10 @@ priv struct Incoming {
     until_close: bool = false,
     seen_host: bool = false,
     connect: bool = false,
-    tunnel_allowed: bool = false,
     trailers: std.bytes.Bytes,
     ready: bool = false,
     te: bool = false,
     willing: bool = false,
-    local_trace: bool = false,
     host: std.bytes.Bytes,
 }
 
@@ -57,9 +49,9 @@ priv trait RequestPolicy {
     fn offer(policy: Self) -> view str;
     fn select_path(mut _policy: Self, _req: Request) {}
     fn keep(mut _policy: Self, _name: [u8], _value: [u8]) -> FieldCapture { .Full }
-    fn option(policy: Self, name: [u8], mut req: Incoming);
-    fn target(policy: Self, method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16;
-    fn header(mut policy: Self, name: [u8], value: [u8], mut req: Incoming);
+    fn option(mut _policy: Self, _name: [u8]) {}
+    fn target(mut policy: Self, method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16;
+    fn header(mut _policy: Self, _name: [u8], _value: [u8]) {}
 }
 
 // Single-value endpoints need one owned value while the line buffer is reused.
@@ -119,20 +111,17 @@ impl RequestPolicy for Buffered {
         }
         .Full
     }
-    fn option(_policy: Self, _name: [u8], mut _req: Incoming) {}
 
-    fn target(policy: Self, _method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16 {
+    fn target(mut policy: Self, _method: [u8], raw: [u8], path: [u8], mut req: Incoming) -> u16 {
         // A projected handler can borrow the entire target if it equals
         // the path. An absent absolute-form path still becomes "/".
         if policy.selection is .Some(_) && path.len == raw.len { return 0 }
         if path.len == 0 { req.request.path.push_byte(47) } else { req.request.path.push_bytes(path) }
         0
     }
-
-    fn header(mut _policy: Self, _name: [u8], _value: [u8], mut _req: Incoming) {}
 }
 
-priv fn start_line<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming) -> u16 {
+priv fn start_line<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming) -> u16 {
     let i: u64 = 0
     while i < d.len && token(d[i]) { i += 1 }
     if i == 0 || i + 1 >= d.len || d[i] != 32 { return 400 }
@@ -154,10 +143,10 @@ priv fn start_line<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming) -> u
     if std.bytes.eq(method, b"CONNECT") {
         if !valid_host(raw, true) { return 400 }
         req.connect = true
-        return RequestPolicy.target(policy, method, raw, raw, mut req)
+        return RequestPolicy.target(mut policy, method, raw, raw, mut req)
     }
     if std.bytes.eq(raw, b"*") && std.bytes.eq(method, b"OPTIONS") {
-        return RequestPolicy.target(policy, method, raw, raw, mut req)
+        return RequestPolicy.target(mut policy, method, raw, raw, mut req)
     }
     if raw.len == 0 { return 400 }
     let start: u64 = 0
@@ -174,7 +163,7 @@ priv fn start_line<P: RequestPolicy>(policy: P, d: [u8], mut req: Incoming) -> u
     let end = start
     while end < raw.len && raw[end] != 63 { end += 1 }
     let path = raw[start..end]
-    RequestPolicy.target(policy, method, raw, path, mut req)
+    RequestPolicy.target(mut policy, method, raw, path, mut req)
 }
 
 // RFC 9110 §5.1. Compare field names without regard to ASCII case.
@@ -244,7 +233,7 @@ priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming,
         req.trailers.push_str("\r\n")
         return 0
     }
-    RequestPolicy.header(mut policy, name, value, mut req)
+    RequestPolicy.header(mut policy, name, value)
     if length { return 0 }
     if same(name, "host") {
         if req.seen_host || !valid_host(value, false) { return 400 }
@@ -274,7 +263,7 @@ priv fn parse_field<P: RequestPolicy>(mut policy: P, d: [u8], mut req: Incoming,
             }
             for b in member { if !token(b) { return 400 } }
             if same(member, "te") { req.te = true }
-            RequestPolicy.option(policy, member, mut req)
+            RequestPolicy.option(mut policy, member)
             if same(member, "upgrade") { req.nominated = true }
             if same(member, "close") { req.close = true }
             if stop == hi { break }

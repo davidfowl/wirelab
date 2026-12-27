@@ -92,7 +92,7 @@ pub fn ClientPool.new<T: ClientOrigin + std.Shareable>(move origin: T, authority
 }
 
 /// One exchange on a connection of its own, with the whole reply in memory.
-pub fn ClientPool.send<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+pub fn ClientPool.send<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let slot = match move acquire_slot(pool.gate) {
         .Ok(taken) => move taken,
         .Err(refusal) => return move refusal,

@@ -171,7 +171,7 @@ instances before running the harness.
   The SocketsHttpHandler client requests exactly 1.1. [Blood](../comparison/blood-http/main.blood)
   uses the locked Blood http package over cleartext loopback. The package includes
   other protocols, but these endpoints do not enable them.
-- [Rattle](../src/rattle/src/main.rs) uses the .rs dialect for sockets and .rt libraries for [five decisions](../evidence/NATIVE.md).
+- [Rattle](../src/rattle/src/fixture_server.rs) uses the .rs dialect for sockets and .rt libraries for [five decisions](../evidence/NATIVE.md).
   [Message parsing](../src/rattle/src/message.rs) and [chunk extensions](../src/rattle/src/extensions.rs)
   operate on bytes. Eight workers accept connections. The streaming route
   forwards bounded blocks. Other routes buffer bodies. Some errors close without an HTTP error response.

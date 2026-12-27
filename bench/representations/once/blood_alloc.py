@@ -11,7 +11,7 @@ namespace wire
 
 priv fn ingest(mut policy: Buffered, count: u64) -> u64 {
     let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-    if start_line(policy, b"GET / HTTP/1.1", mut req) != 0 { return 0 }
+    if start_line(mut policy, b"GET / HTTP/1.1", mut req) != 0 { return 0 }
     if parse_field(mut policy, b"Host: example.org", mut req, false) != 0 { return 0 }
     for _i in 0..count {
         if parse_field(mut policy, b"X-Extra: abcdefghijklmnop", mut req, false) != 0 { return 0 }
