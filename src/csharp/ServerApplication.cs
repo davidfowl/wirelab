@@ -73,10 +73,14 @@ internal abstract class HandlerApplication(ServerOptions options) : ServerApplic
     public override bool CaptureHeaders => true;
 
     public override Task<bool> RespondAsync(Wire wire, RequestHead head, HttpField[]? headers,
-        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime)
+        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime) =>
+        RespondCore(wire, head, headers!, body, trailers, lifetime, default);
+
+    internal Task<bool> RespondCore(Wire wire, RequestHead head, HttpField[] headers,
+        BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime, ReadOnlyMemory<byte> input)
     {
-        Wire.OneAuthority(headers!, head);
-        return wire.DispatchAsync(this, head, headers!, body, trailers, lifetime);
+        Wire.OneAuthority(headers, head);
+        return wire.DispatchAsync(this, head, headers, body, trailers, lifetime, input);
     }
 }
 

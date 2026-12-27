@@ -948,7 +948,9 @@ sealed partial class Wire
                     token.ThrowIfCancellationRequested();
                     CheckBodyClock();
                 }
-                using var stage = buffer && hasPayload ? new BodyBuffer() : null;
+                bool borrow = mode == Mode.Fixed && length > 0 && length <= end - pos &&
+                    buffer && app is BorrowedApplication;
+                using var stage = buffer && hasPayload && !borrow ? new BodyBuffer() : null;
                 HttpField[] trailers;
                 try
                 {
@@ -960,6 +962,12 @@ sealed partial class Wire
                         BeginPayload(mode, Math.Max(0, length));
                         trailers = [];
                     }
+                    else if (borrow)
+                    {
+                        BeginPayload(mode, length);
+                        AdvancePayload(length);
+                        trailers = payloadEnd!;
+                    }
                     else trailers = await Pump(mode, Math.Max(0, length), stage);
                 }
                 catch (EndOfStreamException ex) when (!committed)
@@ -968,7 +976,7 @@ sealed partial class Wire
                     // and EOF after response commitment must stay silent.
                     throw new InvalidDataException("Incomplete request body", ex);
                 }
-                // The transport owns the buffer until Pump finishes. Local
+                // All reads have finished, including any inside Pump. Local
                 // policy (#19) checks cancellation before handler dispatch,
                 // while the original body deadline still owns the exchange.
                 token.ThrowIfCancellationRequested();
@@ -981,7 +989,12 @@ sealed partial class Wire
                 committed = true;
                 if (LastReply(close || allowed, hasPayload && handling == BodyHandling.Pull))
                     head = head with { Close = true };
-                if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;
+                // No refill between AdvancePayload and the final response write.
+                var response = borrow
+                    ? ((BorrowedApplication)app).RespondCore(this, head, headers!, null, trailers, timeout,
+                        input.AsMemory(pos - length, length))
+                    : app.RespondAsync(this, head, headers, stage, trailers, timeout);
+                if (!await response) return;
                 if (head.Close) return;
             }
             catch (Exception ex) when (ex is InvalidDataException or Rejection)

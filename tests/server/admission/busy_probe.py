@@ -3,7 +3,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from tests.server.admission.probe import HERE, ROOT, instrument
+from tests.server.admission.probe import DISPATCH, HERE, REPLIED, ROOT, instrument
 
 
 def build(work: Path, *, short_timer=False) -> Path:
@@ -79,14 +79,14 @@ var options = new ServerOptions"""),
         ("retiring.EndIdleRead();", '{ retiring.Trace.Log("read_cancel"); retiring.EndIdleRead(); }'),
         ("finally { waiting?.Resume(); }", 'finally { waiting?.Resume(); waiting?.Trace.Resumed(); }'),
     ])
-    reply = "if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;"
     instrument(lib / "Server.cs", [
         ("try { await Serve(accepted); }", """slot.Trace = new BusyTrace(index, accepted);
                 slot.Trace.Log("accept");
                 try { await Serve(accepted); }"""),
         ("idle.Release(slot);", 'idle.Release(slot);\n                        slot.Trace.Log("release");'),
         ("socket.Shutdown(SocketShutdown.Send);", 'socket.Shutdown(SocketShutdown.Send); slot.Trace.Log("close");'),
-        (reply, 'idleSlot?.Trace.Log("respond");\n                ' + reply + '\n                idleSlot?.Trace.Log("replied");'),
+        (DISPATCH, 'idleSlot?.Trace.Log("respond");\n                ' + DISPATCH),
+        (REPLIED, REPLIED + '\n                idleSlot?.Trace.Log("replied");'),
     ])
     subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q"],
                    cwd=app, check=True, timeout=300)

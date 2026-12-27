@@ -5,6 +5,8 @@ import subprocess
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+DISPATCH = "var response = borrow"
+REPLIED = "if (!await response) return;"
 
 
 def instrument(file, changes):
@@ -45,13 +47,13 @@ def build(work: Path) -> Path:
                     AdmissionTrace.Scanned();
                 }"""),
     ])
-    reply = "if (!await app.RespondAsync(this, head, headers, stage, trailers, timeout)) return;"
     instrument(library / "Server.cs", [
         ("try { await Serve(accepted); }", "slot.Trace.Accept(accepted);\n                try { await Serve(accepted); }"),
         ("idle.Release(slot);", """await slot.Trace.BeforeRelease();
                         idle.Release(slot);
                         await slot.Trace.Released();"""),
-        (reply, 'idleSlot?.Trace.Mark("respond");\n                ' + reply + '\n                idleSlot?.Trace.Mark("replied");'),
+        (DISPATCH, 'idleSlot?.Trace.Mark("respond");\n                ' + DISPATCH),
+        (REPLIED, REPLIED + '\n                idleSlot?.Trace.Mark("replied");'),
     ])
     subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q"],
                    cwd=app, check=True, timeout=300)

@@ -330,7 +330,7 @@ For a successful input operation the server waits until the transport releases t
 
 | Observation in C# | Where the server samples |
 |---|---|
-| Buffered request | After the body pump returns, before replacing its deadline and dispatching |
+| Buffered request | After the body pump returns or the complete fixed body advances in the input window, before replacing the deadline and dispatching |
 | Handler reading or draining | After decoded input becomes available, before copying, advancing or returning end-of-body |
 
 [ReadCompletion.lean](../lean/ReadCompletion.lean) interprets the two small instruction sequences extracted from the Release library. Its independent rule keeps the prefix of sampled results preceding the first cancellation. For arbitrary finite sequences under one sticky signal, the modeled checks produce exactly that prefix. Removing either check still permits every live read. The cancelled cases distinguish that weaker rule.

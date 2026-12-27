@@ -7,7 +7,9 @@ from ....idle_buffers.build import build_probe
 from ....idle_buffers.capacity.build import HERE, build_client
 from ..handoff import PRODUCER
 
-BEFORE = "// The transport owns the buffer until Pump finishes."
+BEFORE = """token.ThrowIfCancellationRequested();
+                CheckBodyClock();
+                if (handling != BodyHandling.Pull)"""
 OWNER = "// One instance owns the unread bytes"
 RETURN = """            success = true;
         }

@@ -40,6 +40,8 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
             await ProjectedLength(width);
         }
         await BorrowedWrite();
+        await FixedWrite(cancel: false);
+        await FixedWrite(cancel: true);
         await Admission();
         await Cancellation(streaming: false);
         await Cancellation(streaming: true);
@@ -228,10 +230,29 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
     readonly TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
     bool pause;
+    const int FixedSize = 8140;
+    int bodyOffset, reads;
+    ReadOnlyMemory<byte> firstBody;
+    bool heldInput;
+
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+    {
+        if (bodyOffset != 0 && reads++ == 0) firstBody = buffer.Slice(bodyOffset, FixedSize);
+        return base.ReadAsync(buffer, token);
+    }
 
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
     {
-        if (pause)
+        if (bodyOffset != 0 && bytes.Length == FixedSize)
+        {
+            bool sameSlice = bytes.Equals(firstBody);
+            firstBody = default;
+            writing.SetResult();
+            // The transport can still use its slice after cancellation.
+            await resume.Task;
+            heldInput = sameSlice && !bytes.Span.ContainsAnyExcept((byte)'z');
+        }
+        else if (pause)
         {
             writing.TrySetResult();
             await resume.Task.WaitAsync(token);
@@ -258,6 +279,37 @@ sealed class EndpointChecks(string input, int width = 8192) : TestConnection(Enc
         await active;
         if (budget.Available != 8192 || !Encoding.ASCII.GetString(peer.output.WrittenSpan).EndsWith("\r\n\r\n" + payload))
             throw new InvalidDataException("Borrowed bytes did not survive the write");
+    }
+
+    // The first 8 KiB read includes the whole body and "PO" of the next POST.
+    // The response head leaves too little space to combine the echo with it.
+    static async Task FixedWrite(bool cancel)
+    {
+        const string post = "POST / HTTP/1.1\r\nHost: a\r\n";
+        string head = post + $"Content-Length: {FixedSize}\r\n\r\n";
+        var budget = new RequestBodyBudget(FixedSize);
+        int calls = 0;
+        var plan = new EndpointPlan(new() { MaxBodyBytes = FixedSize, BodyBudget = budget, MaxRequests = 2 }, [
+            Endpoint.Borrowed("POST", "/", EndpointField.None, req => { calls++; return req.Echo(); })
+        ]);
+        using var peer = new EndpointChecks(head + new string('z', FixedSize) + post + One) { bodyOffset = head.Length };
+        using var stop = new CancellationTokenSource();
+        var active = plan.ServeConnectionAsync(peer, stop.Token);
+        await peer.writing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        if (cancel) stop.Cancel();
+        if (active.IsCompleted || peer.reads != 1 || calls != 1 || budget.Available != 0)
+            throw new InvalidDataException("Premature refill, dispatch or body refund");
+        peer.resume.SetResult();
+        try
+        {
+            await active.WaitAsync(TimeSpan.FromSeconds(5));
+            if (cancel) throw new InvalidDataException("Fixed echo suppressed cancellation");
+        }
+        catch (OperationCanceledException) when (cancel) { }
+        if (!peer.heldInput) throw new InvalidDataException("Fixed echo did not retain the exact input slice");
+        if (budget.Available != FixedSize || peer.reads != (cancel ? 1 : 2) || calls != peer.reads ||
+            (!cancel && !peer.output.WrittenSpan.EndsWith("\r\n\r\na"u8)))
+            throw new InvalidDataException("Fixed body refund or successor");
     }
 
     static async Task Admission()
