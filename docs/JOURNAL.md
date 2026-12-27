@@ -6644,3 +6644,21 @@ despite a lower standalone median. Builds shared the measurement host.
 All 1,080,000 timed replies passed, with similar end PSS across the
 three modes. No change to the live listener or the CPU target in
 [#297](https://github.com/davidfowl/wirelab/issues/297).
+
+## 548 · Does the waiting method matter after native compilation?
+
+The [Native AOT repeat](../bench/deployment/heap/sustained/parked/native/)
+ran stock twice and split once in every launch order. After one GET
+on each of 1,000 sockets the idle difference was about 0.14 MiB.
+After successive groups of 96,000 GETs, split used less process
+memory in all six rounds. The median paired reduction was 35.8%.
+A separate application allocated about 25% fewer bytes per GET
+for both 3-byte and 64 KiB replies.
+
+The CPU comparison stayed inside the 10% tie range. First group p99
+rose from about 11.2 to 12.9 ms. All 5,544,000 timed replies passed.
+The native probes caught the missing refill after an empty line.
+Lean checked the retry choice extracted from the compiler input.
+Native code generation remains trusted. Keep the split experimental
+until the moved proof connections and the latency cost are addressed
+on [#296](https://github.com/davidfowl/wirelab/issues/296).
