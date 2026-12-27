@@ -39,6 +39,22 @@ Both stock launches beat both Kestrel launches on throughput in
 The host here checks both values and omits the earlier Link fields.
 We kept the reader unchanged.
 
+## What does one selected field cost?
+
+[The shipping C# APIs](fields/) give an application a choice.
+On a 50-field GET, median managed allocation fell from 5,257 B
+with full capture to 574 B selecting one name and 483 B using a
+synchronous borrowed endpoint. Terminal Kestrel used 4,170 B with
+all fields accessible. On the short case Kestrel used only 179 B
+against 415 B even for the borrowed path. No CPU comparison cleared
+all five rounds. Keep the application lifetime and required fields
+in the comparison.
+
+The ordinary 50-field request gave every custom field the same
+value. A handler selecting the wrong neighbor still passed. The
+[additional probes](fields/#when-correct-bodies-hide-incorrect-selection)
+separate those values and check ordering on a reused connection.
+
 <a id="the-closest-current-comparison"></a>
 
 ## The stored GET comparison
