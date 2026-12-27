@@ -27,7 +27,7 @@ pub fn ClientConnection.pipeline(mut client: ClientConnection, requests: Vec<Cli
         if req.method != "GET" && req.method != "HEAD" && req.method != "OPTIONS" { return false }
         // RFC 9112 §9.6. Nothing may follow a request that says close.
         if req.close && i + 1 < requests.len() { return false }
-        if !client_head(mut batch, client.authority.view_of(), req, .None, client.options.max_request_body_bytes) { return false }
+        if !client_head(mut batch, client.authority.view_of(), req, .None, [], client.options.max_request_body_bytes) { return false }
     }
     client.ready = false
     client.used = true

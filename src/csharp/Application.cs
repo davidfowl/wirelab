@@ -425,6 +425,13 @@ sealed partial class Wire
 
     // RFC 9110 §§6.5.1, 6.6.2. Only the declaration folds duplicates.
     // Check omitted trailers against the same limits without encoding them.
+    // What we send in a trailer, in a response or after an upload.
+    static bool TrailerName(ReadOnlySpan<char> token) =>
+        token.Length > 2 && Ascii.EqualsIgnoreCase(token[..2], "x-"u8) && !token[2..].ContainsAnyExcept(TokenChars) ||
+        Ascii.EqualsIgnoreCase(token, "content-digest"u8) ||
+        Ascii.EqualsIgnoreCase(token, "repr-digest"u8) ||
+        Ascii.EqualsIgnoreCase(token, "server-timing"u8);
+
     void SerializeTrailers(List<HttpField> trailers, bool emit)
     {
         Span<int> hashes = stackalloc int[Limits.Fields];
@@ -442,12 +449,7 @@ sealed partial class Wire
             ReadOnlySpan<char> token = name;
             // Validate the actual name being appended, even on the second
             // pass over the application's mutable fields.
-            if (!(token.Length > 2 && Ascii.EqualsIgnoreCase(token[..2], "x-"u8) &&
-                  !token[2..].ContainsAnyExcept(TokenChars)) &&
-                !Ascii.EqualsIgnoreCase(token, "content-digest"u8) &&
-                !Ascii.EqualsIgnoreCase(token, "repr-digest"u8) &&
-                !Ascii.EqualsIgnoreCase(token, "server-timing"u8))
-                throw new InvalidDataException();
+            if (!TrailerName(token)) throw new InvalidDataException();
             if (DeclaredEarlier(trailers, hashes, index++, name)) continue;
             length += (length == 0 ? 0 : 2) + name.Length;
             if (!FieldFits("Trailer".Length, length)) throw new InvalidDataException();

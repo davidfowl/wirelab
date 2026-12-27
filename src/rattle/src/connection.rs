@@ -119,7 +119,13 @@ impl<'a> ClientRequest<'a> {
         if path != "*" && !target::origin(path) { return None; }
         if self.expect_continue && !content { return None; }
         let sized = upload.is_some() || content || matches!(method, "POST" | "PUT" | "PATCH");
-        if self.headers.len() > message::MAX_FIELDS - 1 - sized as usize - self.expect_continue as usize - self.close as usize { return None; }
+        // Without chunks there is no place for a trailer (RFC 9112 §7.1.2).
+        let announced = match upload.and_then(|source| source.trailers.as_ref()) {
+            Some(_) if length.is_some() => return None,
+            Some(trailers) => Some(trailers.announce()?),
+            None => None,
+        };
+        if self.headers.len() > message::MAX_FIELDS - 1 - announced.is_some() as usize - sized as usize - self.expect_continue as usize - self.close as usize { return None; }
         // RFC 9112 §§3.2.2, 3.2.4. Bind Host and absolute-form to one origin.
         // An empty path lets the last proxy restore server-wide OPTIONS *.
         let form = outbound::target_form(self.forward_authority.is_some(), path == "*", method == "OPTIONS");
@@ -162,6 +168,8 @@ impl<'a> ClientRequest<'a> {
                 None => Response::append_field(head, "Transfer-Encoding", b"chunked", 0)?,
             }
         }
+        // RFC 9110 §6.6.2. Tell the recipient which fields to expect.
+        if let Some(names) = announced { Response::append_field(head, "Trailer", names.as_bytes(), 0)?; }
         head.extend_from_slice(b"\r\n");
         if head.len() > message::SECTION { return None; }
         Some(())

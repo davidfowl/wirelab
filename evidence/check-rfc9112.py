@@ -29,7 +29,7 @@ SERVERS = {f"tests/library/{name}.py" for name in (
     "tests/server/upgrade/Loopback.cs", "tests/server/upgrade/blood/run.py", "tests/server/upgrade/rattle/run.py",
     "tests/server/duplex/blood/run.py"}
 KIT = {f"conformance/{name}.py" for name in "run source download pipeline forward tunnel handoff".split()}
-CLIENTS = {f"tests/library/{name}.py" for name in "client_rules client_shared client_hold client_close client_framing client_reuse clients".split()} | KIT
+CLIENTS = {f"tests/library/{name}.py" for name in "client_rules client_shared client_hold client_close client_framing client_reuse clients upload_trailers".split()} | KIT
 # How verify.sh runs a file whose module name it does not spell out.
 RUN_BY = {"tests/server/upgrade/Loopback.cs": "dotnet run --project tests/server/upgrade",
           **{path: "conformance/suite.py conformance/project.json --require client" for path in KIT},
@@ -54,8 +54,6 @@ SERVER_ONLY = {
     "contains one or more timestamps defined as HTTP-date": "the clients write no date",
     "additional whitespace in an HTTP-date": "the clients write no date",
     "A sender that generates a Date header field": "the clients write no date",
-    "A sender MUST NOT generate a trailer field unless": "the clients cannot send trailers",
-    "one or more trailer fields in a message SHOULD": "the clients cannot send trailers",
     "101 (Switching Protocols) response MUST send": "only a server writes a response",
     "Such protocol downgrades SHOULD NOT": "only a server writes a response",
     "The first line of a response message is the status-line": "only a server writes a response",

@@ -60,7 +60,7 @@ pub fn AsyncClientPool.new(address: std.sys.SocketAddr, authority: str, connect_
 /// Do not use a tag again before that. expect_continue is not supported here.
 pub fn AsyncClientPool.start(pool: view AsyncClientPool, tag: u64, req: ClientRequest) -> ClientStart needs { std.sys.Clock } {
     let bytes = std.bytes.Bytes.new()
-    if req.expect_continue || !client_head(mut bytes, pool.authority.view_of(), req, .None, pool.options.client.max_request_body_bytes) { return .Invalid }
+    if req.expect_continue || !client_head(mut bytes, pool.authority.view_of(), req, .None, [], pool.options.client.max_request_body_bytes) { return .Invalid }
     bytes.push_bytes(req.body.view_of())
     let job = AsyncJob { tag, bytes: move bytes, head_only: req.method == "HEAD", close: req.close, since: std.sys.Clock.now() }
     if tell(pool, .Start(move job)) { .Started } else { .Closed }

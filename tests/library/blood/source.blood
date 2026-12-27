@@ -57,3 +57,42 @@ priv fn source_probe(port: u16, length: Option<u64>, limit: u64, size: u64, widt
     defer { wire.ClientConnection.close(move client) ?? () }
     source_once(mut client, length, size, width, expect, false)?
 }
+
+// tests/library/upload_trailers.py. Fields are name=value, one to a line. "!" fails the callback.
+priv fn source_trailers(port: u16, names: str, text: str) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", wire.ClientOptions {})
+    defer { wire.ClientConnection.close(move client) ?? () }
+    let list: Vec<str> = if names == "" { [] } else { names.split(",") }
+    let given = std.bytes.Bytes.new()
+    given.push_str(text)
+    let ended = std.sync.Atomic.new(0u64)
+    let body = std.bytes.Bytes.new()
+    let result = try wire.ClientConnection.upload_with_trailers(mut client, wire.ClientRequest { method: "POST", target: "/echo" },
+        |mut data: std.bytes.Bytes, _window: u64| -> bool {
+            if ended.load(.Acquire) == 0 { data.push_str("ab") }
+            ended.store(ended.load(.Acquire) + 1, .Release)
+            true
+        }, list,
+        |mut fields: Vec<wire.Field>| -> bool {
+            assert ended.load(.Acquire) == 2 && fields.len() == 0
+            let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+            let named = false
+            for b in given.view_of() {
+                if b == 10 {
+                    fields.push(std.mem.replace<wire.Field>(mut field, wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }))
+                    named = false
+                } else if named { field.value.push_byte(b) } else if b == 61 { named = true } else { field.name.push_byte(b) }
+            }
+            !std.bytes.eq(given.view_of(), b"!")
+        },
+        |data: [u8]| -> bool { body.push_bytes(data); true })
+    let status: u16 = match move result { .Ok(.Some(reply)) => reply.status, _ => 0 }
+    let next: u16 = 0
+    if wire.ClientConnection.can_send(client) {
+        let get = wire.ClientRequest { method: "GET", target: "/next" }
+        if (try wire.ClientConnection.send(mut client, get)) is .Ok(.Some(reply)) { next = reply.status }
+    }
+    let seen = body.to_str_ascii() catch { std.Malformed { .. } => { fail unused() } }
+    std.sys.Stdio.write_out("$status $next $seen\n")?
+}

@@ -45,7 +45,8 @@ sealed partial class Wire
         if (request.ExpectContinue && !chunked && length == 0)
             throw new InvalidDataException("100-continue requires request content");
         bool sized = request.Upload != null || length != 0 || method is "POST" or "PUT" or "PATCH";
-        if (request.Headers.Count > Limits.Fields - (sized ? 2 : 1) - (request.ExpectContinue ? 1 : 0) - (request.Close ? 1 : 0))
+        announced = AnnounceTrailers(request.Upload);
+        if (request.Headers.Count > Limits.Fields - (sized ? 2 : 1) - (announced != null ? 1 : 0) - (request.ExpectContinue ? 1 : 0) - (request.Close ? 1 : 0))
             throw new InvalidDataException("Too many fields");
 
         // RFC 9112 §§3.2 and 6.3. Own Host and framing. Validate the entire
@@ -68,7 +69,12 @@ sealed partial class Wire
         }
         if (request.Close) output.Append("Connection: close\r\n"u8);
         if (request.ExpectContinue) output.Append("Expect: 100-continue\r\n"u8);
-        if (chunked) output.Append("Transfer-Encoding: chunked\r\n"u8);
+        if (chunked)
+        {
+            output.Append("Transfer-Encoding: chunked\r\n"u8);
+            // RFC 9110 §6.6.2. Tell the recipient which fields to expect.
+            if (announced != null) output.Field("Trailer", string.Join(", ", announced), 0);
+        }
         else if (sized)
         {
             output.Append("Content-Length: "u8);

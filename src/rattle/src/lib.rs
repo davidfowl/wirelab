@@ -12,7 +12,7 @@ pub(crate) mod duplex;
 pub(crate) mod request_body;
 pub use request_body::RequestBody;
 pub(crate) mod source;
-pub use source::ClientUpload;
+pub use source::{ClientTrailers, ClientUpload};
 pub(crate) mod client_handoff;
 pub use client_handoff::{ClientHandoff, HandoffWriter};
 pub use connection::{ClientConnection, ClientDownload, ClientOptions, ClientRequest, ClientTransport};

@@ -220,6 +220,7 @@ fn main() -> std::io::Result<()> {
         return outcomes::run(args.collect(), port == "--outcomes-buffered");
     }
     if port == "--upload-echo" { return source::echo(&args.next().unwrap()); }
+    if port == "--upload-trailers" { return source::trailers(args.collect()); }
     if port == "--source" { return source::observe(args.collect()); }
     if port == "--download" { return window::run(true); }
     if port == "--window" { return window::run(false); }

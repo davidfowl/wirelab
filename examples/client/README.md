@@ -154,6 +154,20 @@ ClientResponse result = await client.DownloadAsync(post, destination, cancellati
 
 Omit the length to send chunks through EOF. Use `new ClientUpload(source, 1024)` to send exactly the next 1,024 bytes with Content-Length. An early EOF fails that exchange. You can also use `SendAsync` to buffer the response. Use Expect only when you know the source has content. A final reply during the wait leaves the source untouched.
 
+To send a field you know only at the end, such as a digest, [announce it and supply it after the source ends](../../spec/UPLOAD-SOURCE.md#what-if-you-know-something-only-at-the-end).
+
+```csharp
+using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256); // Fed by your source as it is read.
+post = post with
+{
+    Upload = new ClientUpload(source)
+    {
+        Trailers = new(["Content-Digest"], _ => new([
+            new("Content-Digest", $"sha-256=:{Convert.ToBase64String(hash.GetHashAndReset())}:")]))
+    }
+};
+```
+
 **An unknown length means chunks, so use it only with a server that you know handles HTTP/1.1.** The client does not check. This holds for all three libraries. See [who knows](../../spec/UPLOAD-SOURCE.md#who-knows-that-the-server-speaks-http11).
 
 Set `ClientOptions.MaxRequestBodyBytes` to lower the 16 MiB limit. At that limit an unknown-length upload [reads one extra byte](../../spec/UPLOAD-SOURCE.md) to distinguish EOF from overflow. Wait for the call to complete before using the source again. Cancellation relies on cooperation from the source, destination and transport. An error can leave the source ahead of the bytes actually sent.
@@ -208,6 +222,19 @@ let .Some(reply) = wire.ClientConnection.upload(mut client, req, .None,
 
 Supply a destination `write` of type `[u8] -> bool`. The source gets an empty buffer and a positive window. Append at most that many bytes. Return true with an empty buffer at EOF or false on failure. Use `.Some(n)` for an exact prefix. A successful reply reports the decoded response length in `bytes_written`.
 
+To send a field you know only at the end, such as a digest, [announce it and supply it after the source ends](../../spec/UPLOAD-SOURCE.md#what-if-you-know-something-only-at-the-end). Fill the empty list and return true, or return false to fail the upload.
+
+```blood
+let .Some(reply) = wire.ClientConnection.upload_with_trailers(mut client, req, read, ["X-Checksum"],
+    |mut fields: Vec<wire.Field>| -> bool {
+        let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        field.name.push_str("X-Checksum")
+        field.value.push_str("abc")
+        fields.push(move field)
+        true
+    }, write)? else { return 1 }
+```
+
 ### Taking ownership in Blood
 
 For CONNECT, open a stream to your proxy. Set the destination authority, including the port, on the new client. The example closes an invalid local request immediately. You can also correct the request and retry with `original`.
@@ -257,12 +284,20 @@ Use a source implementing `Read + Send` and a separate `Write` destination. For 
 
 ```rust
 let req = ClientRequest::new("POST", "/echo");
-let body = http11::ClientUpload { source: &mut input, length: None };
+let body = http11::ClientUpload { source: &mut input, length: None, trailers: None };
 let reply = client.upload(&req, body, &mut output)?;
 println!("{} {}", reply.status, reply.bytes_written);
 ```
 
 Use `Some(n)` to send exactly the next `n` bytes. With `None` the [writer](../../src/rattle/src/source.rs) reads through EOF and sends chunks. The [binary echo test](../../src/rattle/checks/source.rs) checks the cursor and reuses the connection.
+
+To send a field you know only at the end, such as a digest, [announce it and supply it after the source ends](../../spec/UPLOAD-SOURCE.md#what-if-you-know-something-only-at-the-end).
+
+```rust
+let mut read = || Ok(vec![("X-Checksum".to_owned(), b"abc".to_vec())]);
+let trailers = http11::ClientTrailers { names: &["X-Checksum"], read: &mut read };
+let body = http11::ClientUpload { source: &mut input, length: None, trailers: Some(trailers) };
+```
 
 Both Blood and Rattle expose `ClientOptions.max_request_body_bytes` to lower the 16 MiB limit. An unknown length allows [one extra read of one byte](../../spec/UPLOAD-SOURCE.md) at the limit. Bound the wait inside both callbacks. A transport deadline cannot interrupt application code.
 

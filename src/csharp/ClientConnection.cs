@@ -21,7 +21,17 @@ public sealed record ClientOptions
 
 /// <summary>Borrow a readable stream for one exchange. With a length, send that
 /// exact prefix. Without a length, send chunks through EOF. The caller owns Source.</summary>
-public sealed record ClientUpload(Stream Source, int? Length = null);
+public sealed record ClientUpload(Stream Source, int? Length = null)
+{
+    /// <summary>Send trailer fields after a chunked upload. Not allowed with a Length.</summary>
+    public ClientTrailers? Trailers { get; init; }
+}
+
+/// <summary>Trailer fields for an upload, such as a digest of it. The client announces Names
+/// before the content and calls Read once, after the source has ended. Read may leave out a
+/// name and may repeat one, but any other field fails the upload. Each name is an X- field,
+/// Content-Digest, Repr-Digest or Server-Timing. A server may ignore trailers.</summary>
+public sealed record ClientTrailers(IReadOnlyList<string> Names, Func<CancellationToken, ValueTask<IReadOnlyList<HttpField>>> Read);
 
 public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<byte> Body = default)
 {
