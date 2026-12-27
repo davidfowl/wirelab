@@ -119,7 +119,8 @@ BLOOD_REPORTS = {
     "charge our delay to an upload": (
         "            if again { upload.until = visit.until }\n", "", outcomes.late_upload),
     "end an upload at a stop": (
-        "if !guest.closing && table.ending && guest.upload is .None {", "if !guest.closing && table.ending {", outcomes.stopping_upload),
+        "if !guest.closing && table.ending && guest.upload is .None { begin_close(listener, mut guest, options, now) }",
+        "if !guest.closing && table.ending { begin_close(listener, mut guest, options, now) }", outcomes.stopping_upload),
     "forget the uploads left after the grace period": (
         "    abandon(listener, options, app, control, budget)\n", "", lambda command: outcomes.stopping(command, True)),
     "end a reply at a stop": (
