@@ -46,7 +46,7 @@ class Replay(unittest.TestCase):
                 summarize([change, *rows[1:]], 3)
 
     def test_order(self):
-        from bench.scale.c17_pair import CASES, replay
+        from bench.scale.c17_pair import CASES, paired_changes, replay
 
         rows = [dict(case=case, trial=trial, server=label, body_bytes=3,
                      connections=run.CASES[case][1], requests=40000, rps=1,
@@ -57,3 +57,8 @@ class Replay(unittest.TestCase):
         for wrong in (rows[:-1], rows[:2][::-1] + rows[2:]):
             with self.assertRaisesRegex(ValueError, "launch order"):
                 replay(wrong, 1)
+        # Round two launches the changed binary first. Keep the direction
+        # after/before even when the slower round has a much larger baseline.
+        rows[1]["rps"] = 2
+        rows[6]["rps"], rows[7]["rps"] = 50, 100
+        self.assertEqual(next(paired_changes(rows, 1)), ("3 B", 1, 0.25, 0, 0))

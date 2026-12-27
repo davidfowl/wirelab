@@ -2,6 +2,7 @@
 import argparse
 import csv
 from pathlib import Path
+from statistics import median
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,19 @@ def replay(rows, pairs):
     return summarize(rows, pairs * 2, labels, CASES)
 
 
+def paired_changes(rows, pairs):
+    """Compare adjacent trials before summarizing across launch orders."""
+    replay(rows, pairs)
+    by_key = {(r["case"], int(r["trial"]), r["server"]): r for r in rows}
+    for case in CASES:
+        changes = []
+        for trial in range(1, pairs * 2 + 1):
+            before, after = (by_key[case, trial, label] for label in ("before", "after"))
+            changes.append(tuple(float(after[key]) / float(before[key]) - 1
+                                 for key in ("rps", "cpu_us_per_request", "p99_us")))
+        yield case, sum(rate > 0 for rate, _, _ in changes), *map(median, zip(*changes))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", nargs="?", type=Path)
@@ -32,10 +46,14 @@ def main():
         if args.before or args.after:
             parser.error("replay takes only a CSV")
         with args.replay.open(newline="") as stream:
-            results = replay(list(csv.DictReader(stream)), args.pairs)
+            rows = list(csv.DictReader(stream))
+        results = replay(rows, args.pairs)
         print("case | build | GET/s | CPU µs/GET | p99 µs | end PSS KiB")
         for case, label, rate, cpu, p99, pss in results:
             print(f"{case} | {label} | {rate:.1f} | {cpu:.3f} | {p99:.2f} | {pss:.1f}")
+        print("case | faster rounds | median paired GET/s change | CPU/GET change | p99 change")
+        for case, wins, rate, cpu, p99 in paired_changes(rows, args.pairs):
+            print(f"{case} | {wins}/{2 * args.pairs} | {rate:+.1%} | {cpu:+.1%} | {p99:+.1%}")
         return
     if not args.before or not args.after or args.pairs < 1 or args.before.samefile(args.after):
         parser.error("use two distinct binaries and at least one pair of rounds")
