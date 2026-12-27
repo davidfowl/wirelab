@@ -123,4 +123,130 @@ theorem progress (n cap block : Nat) (fits : n ≤ cap) (positive : 0 < block) :
   dsimp
   split <;> split <;> omega
 
+-- Blood std/bytes.blood, Bytes.reserve and next_grow_cap. For a nonempty
+-- buffer this is the first candidate, before any repeated doubling. Above
+-- half the u64 range the library requests exactly want. Assume n + ask
+-- fits u64, allocation succeeds, and cap denotes usable bytes.
+def candidate (cap want : Nat) :=
+  if want ≤ cap then cap else if cap > 9223372036854775807 then want else 2 * cap
+
+-- The first candidate suffices. Spare space prevents growth, and a full
+-- block needs at most one doubling, even if the receive then WouldBlock.
+theorem oneStep (n cap block : Nat) (nonempty : 0 < n) (fits : n ≤ cap) (positive : 0 < block) :
+    let want := n + request n cap block
+    let next := candidate cap want
+    want ≤ next ∧ (n < cap → next = cap) ∧ (n = cap → cap < next ∧ next ≤ 2 * cap) := by
+  have h := progress n cap block fits positive
+  have full : n = cap → request n cap block ≤ cap := by
+    intro eq
+    simp [request, eq]
+    split <;> omega
+  dsimp only [candidate]
+  split <;> try split
+  all_goals omega
+
+-- Conditional model: the new visible capacity must equal candidate at
+-- EVERY step. Bytes.grow's argument alone does not establish this.
+-- The first handoff may compact a short prefix inherited from an earlier
+-- request. Then only append to this same unfinished head. Zero new bytes
+-- models WouldBlock after reservation, not a successful read of zero bytes.
+inductive ExactGrowth (block : Nat) : Nat → Nat → Prop where
+  | start {n cap} : 0 < n → n ≤ cap → 64 ≤ cap → ExactGrowth block n (kept n cap)
+  | receive {n cap got} : ExactGrowth block n cap → got ≤ request n cap block →
+      ExactGrowth block (n + got) (candidate cap (n + request n cap block))
+
+theorem boundedReceive {n cap block got : Nat}
+    (nonempty : 0 < n) (fits : n ≤ cap) (floor : 64 ≤ cap)
+    (bounded : cap ≤ max 64 (2*n)) (positive : 0 < block) (received : got ≤ request n cap block) :
+    let next := candidate cap (n + request n cap block)
+    n + got ≤ next ∧ 64 ≤ next ∧ next ≤ max 64 (2*(n + got)) := by
+  have step := oneStep n cap block nonempty fits positive
+  dsimp only at step ⊢
+  omega
+
+-- Every finite prefix of attempts still takes the transfer branch.
+-- The argument starts over if parsing consumes bytes for a previous head.
+theorem noSecondCopyExactGrowth {n cap block : Nat} (positive : 0 < block) (r : ExactGrowth block n cap) :
+    0 < n ∧ n ≤ cap ∧ 64 ≤ cap ∧ (cap ≤ 64 ∨ cap ≤ 2*n) := by
+  induction r with
+  | start nonempty fits floor =>
+    unfold kept
+    split <;> omega
+  | receive _ received ih =>
+    obtain ⟨nonempty, fits, floor, bounded⟩ := ih
+    have step := boundedReceive nonempty fits floor (by omega) positive received
+    dsimp only at step
+    omega
+
+-- Model the byte-buffer path in compiler/llvm/buf/resize.blood. Within
+-- the existing backing class the target fits. Otherwise the grow uses
+-- at least twice the backing capacity. Assume the new visible length is
+-- that requested size. This is not a proof of the compiler or allocator.
+def visible (backing target : Nat) :=
+  if target ≤ backing then target else max target (2 * backing)
+
+-- The cached class for 65 bytes is 96 (std/rt/buf.blood). The first
+-- park copies, then even one byte of progress can trigger another copy.
+theorem class96SecondCopy :
+    let first := kept 65 8192
+    let ask := request 65 first 8192
+    let target := candidate first (65 + ask)
+    let actual := visible 96 target
+    first = 65 ∧ 1 ≤ ask ∧ target = 130 ∧ actual = 192 ∧
+    2 * (65 + 1) < actual ∧ kept (65 + 1) actual = 66 := by decide
+
+-- Pass this explicit capacity to Bytes.with_capacity before copying.
+def rounded (n : Nat) := 2 ^ ((max 64 n - 1).log2 + 1)
+
+theorem smallest (n k : Nat) (fits : max 64 n ≤ 2^k) : rounded n ≤ 2^k :=
+  Nat.pow_le_pow_right (by decide)
+    ((Nat.log2_lt (n := max 64 n - 1) (by omega)).mpr (by omega))
+
+theorem roundedBound (n : Nat) : max 64 n ≤ rounded n ∧ rounded n ≤ max 64 (2*n) := by
+  have upper := Nat.lt_log2_self (n := max 64 n - 1)
+  have lower := Nat.log2_self_le (n := max 64 n - 1) (by omega)
+  by_cases short : n ≤ 64
+  · have h := smallest n 6 (by omega)
+    unfold rounded at *
+    omega
+  · unfold rounded
+    rw [Nat.pow_succ] at upper ⊢
+    omega
+
+-- Successful attempts within Blood's live capacity limit (2^48).
+-- 'backing' is a model parameter, not an assertion about the runtime.
+inductive RoundedAttempts (backing : Nat → Nat) (block : Nat) : Nat → Nat → Prop where
+  | start {n} : 0 < n → RoundedAttempts backing block n (rounded n)
+  | receive {n cap got} : RoundedAttempts backing block n cap → cap < 2^48 →
+      got ≤ request n cap block → RoundedAttempts backing block (n + got)
+        (visible (backing cap) (candidate cap (n + request n cap block)))
+
+-- Only starts from an explicitly rounded compaction, not an arbitrary
+-- inherited buffer. If powers of two have exact backing, every attempt
+-- preserves alignment, so the conditional theorem applies at every park.
+theorem noSecondCopyRounded {backing : Nat → Nat} {n cap block : Nat}
+    (aligned : ∀ k : Nat, 64 ≤ 2^k → 2^k < 2^48 → backing (2^k) = 2^k)
+    (positive : 0 < block) (r : RoundedAttempts backing block n cap) :
+    (∃ k : Nat, cap = 2^k) ∧ (cap ≤ 64 ∨ cap ≤ 2*n) := by
+  suffices (∃ k : Nat, cap = 2^k) ∧ ExactGrowth block n cap from
+    ⟨this.1, (noSecondCopyExactGrowth positive this.2).2.2.2⟩
+  induction r with
+  | @start n nonempty =>
+    have h := roundedBound n
+    have eq : kept n (rounded n) = rounded n := if_pos (by omega)
+    exact ⟨⟨_, rfl⟩, eq ▸ ExactGrowth.start nonempty (cap := rounded n) (by omega) (by omega)⟩
+  | @receive n cap got _ live received ih =>
+    obtain ⟨⟨k, rfl⟩, prev⟩ := ih
+    have floor := (noSecondCopyExactGrowth positive prev).2.2.1
+    rw [aligned k floor live]
+    have step (want : Nat) : visible (2^k) (candidate (2^k) want) = candidate (2^k) want ∧
+        ∃ j : Nat, candidate (2^k) want = 2^j := by
+      unfold candidate
+      split
+      · exact ⟨if_pos (by omega), k, rfl⟩
+      · rw [if_neg (by omega)]
+        exact ⟨by simp [visible], k + 1, by rw [Nat.pow_succ, Nat.mul_comm]⟩
+    rw [(step _).1]
+    exact ⟨(step _).2, .receive prev received⟩
+
 end HeadHandoff
