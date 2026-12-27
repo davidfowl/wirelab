@@ -11,9 +11,13 @@ from .build import candidate
 class Cadence(unittest.TestCase):
     def test_only_scheduling(self):
         base = patch((ROOT / "src/blood/room.blood").read_text(), wide=True)
-        trial = candidate(base)
+        trial = candidate(base, measured=True)
         self.assertEqual(sha256(trial.encode()).hexdigest(),
                          "8ce326f6921d14e5a58659665eb93587a6a4c78204994853e9b2b8c16dae2277")
+        guarded = candidate(base)
+        self.assertEqual(sha256(guarded.encode()).hexdigest(),
+                         "cc6ee3db1273ca16dc13cdafd2ea88f51c42127ef88059f8eef6665dadc8212e")
+        self.assertEqual(function(trial, "make_room"), function(guarded, "make_room"))
         for name in ("give_up", "retirement_budget", "protected_wait", "longest", "accept_some"):
             self.assertEqual(function(base, name), function(trial, name))
 

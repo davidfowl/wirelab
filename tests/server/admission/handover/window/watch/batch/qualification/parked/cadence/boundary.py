@@ -10,7 +10,9 @@ from .build import candidate
 
 def compare():
     lib = ROOT / "src/blood"
-    rule = function(candidate(patch((lib / "room.blood").read_text(), wide=True)), "following_scan")
+    original = patch((lib / "room.blood").read_text(), wide=True)
+    rule = function(candidate(original), "following_scan")
+    fixed = function(candidate(original, measured=True), "following_scan")
     idle = (lib / "idle.blood").read_text()
     constants = [line for line in idle.splitlines()
                  if line.startswith(("priv const CROWD_INTERVAL_NS:", "priv const GRACE_NS:"))]
@@ -19,6 +21,10 @@ def compare():
     command = ["lean", "-DwarningAsError=true", "--run", Path(__file__).with_name("Scan.lean")]
     answers = subprocess.check_output([*command, *map(str, stamps)], text=True).splitlines()
     source = ["namespace wire", *constants, rule,
+              probe.change(fixed, "following_scan", "measured"),
+              rule.replace("following_scan", "short_poll").replace("CROWD_INTERVAL_NS", "SHORT_NS"),
+              rule.replace("following_scan", "equal_poll").replace("CROWD_INTERVAL_NS", "GRACE_NS"),
+              "priv const SHORT_NS: u64 = 10000000",
               probe.change(probe.change(rule, "following_scan", "late"), " - GRACE_NS", ""),
               probe.change(probe.change(rule, "following_scan", "early"), "(CROWD_INTERVAL_NS - GRACE_NS)", "0"),
               'test "next observation and both timing controls" {']
@@ -27,6 +33,9 @@ def compare():
         source += [f"    assert CROWD_INTERVAL_NS == {interval}",
                    f"    assert GRACE_NS == {grace}",
                    f"    assert following_scan({stamp}) == {expected}",
+                   f"    assert measured({stamp}) == {expected}",
+                   f"    assert short_poll({stamp}) == {stamp + 10_000_000}",
+                   f"    assert equal_poll({stamp}) == {stamp + grace}",
                    f"    assert early({stamp}) < {expected}",
                    f"    assert late({stamp}) > {expected}"]
     with TemporaryDirectory() as tmp:
