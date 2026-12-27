@@ -32,6 +32,9 @@ python -B -m bench.blood.profile.copy.check
 python -B -m unittest bench.blood.profile.copy.paired.test_paired
 python -B -m bench.blood.profile.copy.paired.check
 python -B -m bench.blood.profile.copy.snapshot.compare --report bench/blood/profile/copy/snapshot/trials.jsonl
+python -B -m unittest bench.blood.profile.copy.snapshot.test_direct
+python -B -m bench.blood.profile.copy.snapshot.compare --report bench/blood/profile/copy/snapshot/direct.jsonl
+lean -DwarningAsError=true bench/blood/profile/copy/snapshot/Snapshot.lean
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
 (cd lean && lean -o Chunks.olean Chunks.lean)
@@ -218,6 +221,7 @@ if [[ ${1:-native} == native ]]; then
   (cd bench/blood/profile/copy/blood && mkdir -p bin && blood check && blood lint && blood build -o bin/reply)
   python -B -m bench.blood.profile.copy.smoke --store comparison/boundary/blood/store --reply bench/blood/profile/copy/blood/bin/reply
   python -B -m bench.blood.profile.copy.snapshot.replacement --store comparison/boundary/blood/store
+  python -B -m bench.blood.profile.copy.snapshot.lifetime --store comparison/boundary/blood/store
   python -u comparison/boundary/run.py --libraries-only --histories --offers --replay-clients
   python -u tla/check-reset.py --replay
   python -u tla/check-trailer-relay.py --replay
