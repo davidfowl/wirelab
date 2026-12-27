@@ -45,6 +45,35 @@ example :
     mixed.length = old.length ∧ old.length = fresh.length ∧
       mixed ≠ old ∧ mixed ≠ fresh := by decide
 
+-- At a stop in the body, the accepted bytes have to be a prefix of
+-- the selected value. This concerns one exchange, prior to any reuse.
+theorem interrupted (h : History head selected current owed sent)
+    (inBody : head.length ≤ sent.length)
+    (short : sent.length < head.length + selected.length) :
+    sent = head ++ selected.take (sent.length - head.length) ∧ owed ≠ [] := by
+  have eq := retained h
+  constructor
+  · have part := congrArg (List.take sent.length) eq
+    rw [List.take_append_of_le_length (Nat.le_refl sent.length),
+      List.take_length, List.take_append_eq_append_take, List.take_of_length_le inBody] at part
+    exact part
+  · intro empty
+    have lengths := congrArg List.length eq
+    simp only [empty, List.append_nil, List.length_append] at lengths
+    omega
+
+-- At the TX sample, accepted body bytes partition into acknowledged
+-- and outstanding. Assume the former have reached the paused client by
+-- the later RX sample. Queue counters can count the same byte twice.
+theorem handoffBound (accepted acked tx consumed unread size : Nat)
+    (outstanding : accepted ≤ acked + tx)
+    (delivered : acked ≤ consumed + unread)
+    (gap : consumed + tx + unread < size) :
+    accepted < size := by omega
+
+#print axioms interrupted
+#print axioms handoffBound
+
 #print axioms retained
 #print axioms complete
 
