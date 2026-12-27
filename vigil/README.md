@@ -41,7 +41,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood   # 53 tests
+blood test src/vigil_tests.blood --release   # 53 tests
 blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 91 scenarios, about 8 s
 ```

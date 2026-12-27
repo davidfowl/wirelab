@@ -1,4 +1,6 @@
-// Run from this package's folder: `blood test src/vigil_tests.blood`.
+// Run from this package's folder: `blood test src/vigil_tests.blood --release`.
+// Unoptimised, the two tests over several hundred clients come close to the
+// 30 s at which a test is stopped.
 namespace vigil
 
 fn opts(command: str, files: Vec<str>) -> Options {
