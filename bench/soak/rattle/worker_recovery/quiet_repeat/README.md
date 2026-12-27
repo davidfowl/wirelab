@@ -97,7 +97,9 @@ Assume one writer, successful exact reservation with minimum eight
 slots and no overflow. The new target stays within max(8, charge)
 and max(8, 16 × accepted) at 4 MiB, or max(8, 33 × accepted) at the
 library's 16 MiB limit. Jumping straight to 524,192 at 16,385 would
-break the 16× bound. The whole direct read offer must fit, so even a
+break the 16× bound. In a disposable proof copy replacing the first
+`then 262144` with `then 524192` failed both the history induction and
+the 16,385-byte example. The whole direct offer must fit, so even a
 short read or park cannot force growth. The proof excludes direct
 crossings of all three boundaries for large grants. This arithmetic
 does not prove the allocator behavior or machine code.
@@ -130,8 +132,8 @@ with one and four workers, both completion orders and Lean replay.
 ## Did the binary actually enter shared storage earlier?
 
 The [prior](both.jsonl) and [new](early.jsonl) listeners each passed
-45 pairs covering 20,282,816 wire bytes and [both](both-credit.jsonl)
-[grant schedules](early-credit.jsonl) at each worker count. All six
+45 pairs covering 20,282,816 wire bytes and each grant schedule at one
+and four workers ([prior](both-credit.jsonl), [new](early-credit.jsonl)). All six
 traces fit one 512 KiB map and one remap to 4,608 KiB. The table gives
 cumulative TCP bytes read at each call. The chunked map can appear
 several pairs earlier because every chunked request is charged 4 MiB.
@@ -216,6 +218,24 @@ its middle reading with 38 readers throughout. Counting new readers
 alone cannot explain that increase. Keep the [older cold GET misses](../cold_get/)
 and [process-only huge-page controls](../process_pages/). The mixed
 improvement does not resolve #257.
+
+### What changed at constant reader coverage?
+
+The [ordinary cold GET](../cold_get/) prediction of 2,052 KiB
+additional `nh` virtual space per new reader fails in **all 28**
+comparisons to the first quiet reading in these two guarded builds.
+However, subtracting 4 KiB per new reader leaves a whole multiple of
+2,048 KiB every time. For the first partial candidate, virtual size
+rose 8,232 KiB at ten new readers. By the final reading, fifteen new
+readers corresponded to just 60 KiB of net growth. In reverse fixed,
+with 38 readers throughout, virtual size rose 4,096 KiB then fell
+8,192 KiB. Counts include probes. Mixed reads are not reconciled.
+
+This retrospective pattern fits page-rounded [local heaps](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/heap/src/local.rt#L82-L92)
+and changing [segment counts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/heap/src/size.rt#L7-L17).
+It cannot distinguish a segment leaving from any other whole-unit
+change. The archive test catches a 4 KiB shift but allows a 2,048 KiB
+shift under that check. It does not impose a new gate on fresh runs.
 
 ## Reproduce on Linux x86-64
 

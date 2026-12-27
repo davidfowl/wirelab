@@ -119,3 +119,23 @@ class Early(TestCase):
             next(r for r in order[1] if r["work"] == "partial")[key] = value
             with self.subTest(field=key), self.assertRaisesRegex(ValueError, "partial"):
                 check.trials(order, check.PINS, False)
+
+    def test_virtual_changes(self):
+        # This signature describes the recorded Linux samples only.
+        # Compare every later reading directly to the first quiet cut.
+        shifts = []
+        for name in ("first", "review"):
+            for cut in replay.cold.records(check.HERE / name / "quiet.jsonl"):
+                readers = sum(task[0] > 0 for task in cut["tasks"])
+                virtual = cut["groups"]["nh"]["Size"]
+                if not cut["period"]:
+                    initial, size = readers, virtual
+                    continue
+                delta, growth = readers - initial, virtual - size
+                self.assertNotEqual(growth, 2052 * delta)
+                shifts.append(growth - 4 * delta)
+        self.assertEqual(len(shifts), 28)
+        self.assertTrue(all(x % 2048 == 0 for x in shifts))
+        # One extra page breaks the signature. A whole unit would pass.
+        self.assertNotEqual((shifts[0] + 4) % 2048, 0)
+        self.assertEqual((shifts[0] + 2048) % 2048, 0)
