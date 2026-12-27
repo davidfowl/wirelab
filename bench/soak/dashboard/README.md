@@ -34,6 +34,11 @@ Only expected metadata and numeric samples enter the ledger.
 * `README.md` and the two SVGs show the latest result and up to 30 attempts
   ordered by start time. The recorder job summary links to the same data.
 
+The latest recovery table sums checked replies from the recorded
+`served` values for that attempt. A missing or unreviewed sample has
+no total. A failed run can still have successful replies. The verdict
+includes the other limits and shutdown.
+
 Check the timestamp against the [soak runs](https://github.com/davidfowl/wirelab/actions/workflows/nightly-soak.yml).
 The combined dashboard requires at least one recorded soak. A recorder
 failure leaves the previous dashboard in place. Retry before
@@ -99,7 +104,9 @@ growth verdict. Incomplete attempts or missing early readings show
 **Unavailable**. Rendering leaves the stored samples and verdicts intact.
 
 The [release table](gates.md) is maintained alongside the
-[checklist](../../../docs/READINESS.md). Update it when reviewers change
+[checklist](../../../docs/READINESS.md). For each criterion, link to a recorded
+run or revision, keep the scope and misses visible and name the work
+still needed on a release candidate. Update it when reviewers change
 a deployment decision. A passing job cannot change any release decision.
 CPU, allocations, descriptors, individual connection progress and native
 Rattle still need evidence under [#9](https://github.com/davidfowl/wirelab/issues/9).
