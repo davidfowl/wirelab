@@ -160,7 +160,10 @@ reply. The [timing probe](tests/idle_timing.py) builds a temporary copy of
 the listener. It records the idle timestamp, the time of the sweep that
 found the receive queue empty and a sample immediately after retirement.
 It joins the peer port to the client's next attempt on the same Linux
-monotonic clock. The release library has no tracing.
+monotonic clock. The release library has no tracing. Clean builds of
+`14b514d9` and `75ada16b` with GCC 14 produced byte-for-byte identical
+copies of the archive and each of the five release executables. This comparison
+isolates the timing probe. Both revisions already enabled hardening.
 
 Two ordinary ASan runs under CPU contention saw EOF. The last column
 is a lower bound because the server samples after it closes the socket.

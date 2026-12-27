@@ -258,7 +258,18 @@ Both wait in epoll under the earlier of the body and write deadlines.
 This lets a worker serve another socket while the upload is paused. A response
 producer supplies at most 8 KiB at a time. Between producer calls a slow
 socket waits in epoll. Under pressure the listener can retire the oldest
-idle peer after 250 ms.
+idle peer after 250 ms. It checks for a queued byte first. The
+[server starts that clock at its write](../src/c/README.md#when-did-the-idle-clock-start).
+Neither WireLab nor nginx can see when the client application reads a reply.
+
+nginx 1.31.12 [defaults the minimum to zero](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_core_module.c#L3990-L3995).
+A connection can [enter the reusable queue immediately](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L3549-L3564).
+When at most one slot in sixteen is free, nginx can
+[reclaim several connections](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c#L1405-L1444).
+Its [minimum keep-alive interval](https://nginx.org/en/docs/http/ngx_http_core_module.html#keepalive_min_timeout)
+is configurable. WireLab C gives an idle peer a longer minimum by default
+at the cost of making a new client wait when every slot is taken.
+
 A [103 continuation](../src/c/README.md#sending-early-hints) runs on
 a worker after a successful flush. The first hint starts the write clock
 for the whole chain through final output. HTTP/1.0 still runs the callback
