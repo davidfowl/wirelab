@@ -313,3 +313,24 @@ python -m bench.scale.c17_pair --replay bench/scale/c17-quiet.csv
 
 The recorded run used shared loopback. Replay checks the workload,
 the number of samples and the reversed order in even rounds.
+
+### Does clearing fewer bytes help?
+
+A [second alternating comparison](c17-reset.csv) used the same procedure
+with [e3684a36](https://github.com/davidfowl/wirelab/commit/e3684a36)
+as the baseline. At [7516801a](https://github.com/davidfowl/wirelab/commit/7516801a)
+the connection clears the portion of the request area that the scanner
+filled, plus its metadata. The rest started zeroed and stayed untouched.
+A cached session starts the next head without a second clear.
+Replay with `python -m bench.scale.c17_pair --replay bench/scale/c17-reset.csv`.
+
+| Open | End PSS KiB before → after | GET/s before → after | CPU µs/GET before → after | p99 µs before → after |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 2,542 → 2,727.5 | 30,817.5 → 22,738.5 | 25.63 → 30.94 | 1,420 → 3,248 |
+| 100 | 2,869.5 → 2,087 | 22,440 → 28,394 | 38.43 → 26.01 | 2,225 → 1,286 |
+| 1,000 | 1,527 → 1,589 | 17,556 → 24,651.5 | 37.46 → 31.31 | 2,904 → 2,307 |
+
+The 1,000-socket median stayed below 1.6 MiB. Median throughput rose
+with 100 and 1,000 sockets but fell with four. The same baseline varied
+between the two comparisons. Repeat under controlled load before
+attributing the changes in throughput or latency to the reset alone.
