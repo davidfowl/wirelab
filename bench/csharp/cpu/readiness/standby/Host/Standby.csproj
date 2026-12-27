@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../../../../src/csharp/Http11/Http11.csproj" />
+    <Compile Include="../../../../../../examples/blocking/BlockingApplication.cs" Link="BlockingApplication.cs" />
     <Compile Include="../../../../../../examples/blocking/BlockingWorkers.cs" Link="BlockingWorkers.cs" />
   </ItemGroup>
 </Project>

@@ -14,7 +14,7 @@ CPU time per request in µs, median of five runs, with the lowest and highest:
 | HttpClient | 112 (91 to 121) | 122 (104 to 130) | 126 (114 to 139) | 187 (179 to 194) | 12,845 | 54.5 |
 | Go net/http | 113 (102 to 117) | 120 (106 to 135) | 117 (109 to 127) | 218 (212 to 235) | 8,933 | 12.9 |
 
-**Read this first.** This is one connection with one request at a time on loopback. Our Blood and Rattle clients block a thread in the read. The others wait through an event loop, which costs extra here and pays off with many connections. We have not measured many connections.
+**Read this first.** This is one connection with one request at a time on loopback. Our Blood and Rattle clients block a thread in the read. The others wait through an event loop, which costs extra here and pays off with many connections. [Our pools beside theirs](pool) covers up to 64 callers.
 
 **Compare within this table only.** Go and hyper have not changed since the first run of this page, but both cost over half as much again on small requests here. The virtual machine was slower.
 

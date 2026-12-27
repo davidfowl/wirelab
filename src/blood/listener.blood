@@ -19,9 +19,12 @@ pub fn RequestBodyBudget.available(budget: view RequestBodyBudget) -> u64 { budg
 
 pub struct ServerOptions {
     pub port: u16 = 8080,
-    /// Connections served at once. Listening fails with EINVAL if the
-    /// runtime cannot give each one a thread.
+    /// Requests served at once. Listening fails with EINVAL if the runtime
+    /// cannot give each one a thread.
     pub workers: u16 = 8,
+    /// Connections open at once, at least one per worker. A quiet one needs
+    /// no thread.
+    pub connections: u16 = 512,
     /// Public listeners only. Per IPv4 address or IPv6 /64, including idle
     /// peers. Keep zero (off) behind a proxy sharing one transport address.
     pub max_connections_per_address: u16 = 0,
@@ -74,11 +77,11 @@ priv fn bind_listener(options: ServerOptions, capacity: u64) -> std.os.Fd needs 
 }
 
 // A paired upload and response can each block on their own carrier.
-// Charge for both before accepting clients, even for inherited listeners.
+// One more task guards the watch. Charge for all before accepting clients, even for inherited listeners.
 // This checks the pool ceiling. Other listeners share that same pool.
 priv fn listener_threads(options: ServerOptions) -> u64 {
     let workers = options.workers.to_u64()
-    if options.allow_duplex { workers * 2 } else { workers }
+    1 + (if options.allow_duplex { workers * 2 } else { workers })
 }
 
 // Every worker holds a runtime thread for as long as it serves. Beyond the
@@ -98,6 +101,7 @@ priv fn validate_server(options: ServerOptions, capacity: u64) fails { std.sys.I
 priv fn validate_limits(options: ServerOptions, capacity: u64) fails { std.sys.IoError } {
     if !valid_switch_options(options) ||
         options.workers == 0 || options.workers.to_u64() > MAX_WORKERS ||
+        options.connections < options.workers || options.connections.to_u64() > MAX_CONNECTIONS ||
         options.max_interim == 0 || options.max_interim > MAX_INTERIM ||
         options.max_requests == 0 || options.max_requests > MAX_REQUESTS ||
         options.max_body_bytes > MAX_BODY_BYTES || capacity < options.max_body_bytes {
@@ -155,8 +159,8 @@ pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(se
     defer { finish_output(peer, server.options.drain_timeout_ms) ?? () }
     let budget = server.shared ?? server.own
     // The host owns this connection's slot, so nothing here can give it up.
-    let idle: Option<std.sys.Poller> = .None
-    serve_application(peer, server.options, app, budget.free, .None, .None, .None, 0, mut idle,
+    let visit = Visit { used: 0, began: std.sys.Clock.now(), since: 0, until: 0 }
+    serve_application(peer, server.options, app, budget.free, .None, .None, .None, 0, mut visit,
         { rx, cursor, data, action, outgoing, output, commit =>
             // Hosted transports need no task service. Preserve their flush
             // callback and complete the write before waiting for input.

@@ -146,7 +146,7 @@ These are HTTP/1.1 defaults in the pinned source. A distribution, proxy or appli
 
 Two tests illustrate why a counter alone is insufficient. [Kestrel](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ConnectionLimitTests.cs#L24-L51) checks that closing a connection restores capacity. [Node](https://github.com/nodejs/node/blob/1083142e4894beb5806100513770aabcba93f52b/test/parallel/test-net-server-max-connections-close-makes-more-available.js#L27-L68) also exercises admission after close. Our [slot tests](../tests/library/idle_slots.py) check the new client's reply and continued use of other active connections.
 
-Our default per-listener budgets are 128 slots in [C#](../src/csharp/ServerOptions.cs) and eight in [Blood](../src/blood/listener.blood). [Rattle](../src/rattle/src/lib.rs) admits 512 connections and serves eight at a time. Each listener defaults to 128 MiB of buffered request-body reservations. Eight 16 MiB reservations exhaust that budget even if C# has 120 slots left. Streaming bypasses that reservation. Socket buffers, application allocations, response queues and worker stacks still need their own measurements. A full listener can also stay within its memory budget while [every slot waits for a partial request](https://github.com/davidfowl/wirelab/issues/77).
+Our default per-listener budget is 128 slots in [C#](../src/csharp/ServerOptions.cs). [Blood](../src/blood/listener.blood) and [Rattle](../src/rattle/src/lib.rs) admit 512 connections and serve eight at a time. Each listener defaults to 128 MiB of buffered request-body reservations. Eight 16 MiB reservations exhaust that budget even if C# has 120 slots left. Streaming bypasses that reservation. Socket buffers, application allocations, response queues and worker stacks still need their own measurements. A full listener can also stay within its memory budget while [every slot waits for a partial request](https://github.com/davidfowl/wirelab/issues/77).
 
 ### How should we compare servers with different compatibility requirements?
 
@@ -177,13 +177,11 @@ nginx starts before it is completely full. We wait until no slot is left, so a l
 | Clients idle after a reply | 10 s | about 0.1 s |
 | Clients that never sent a byte | 10 s | about 0.1 s |
 
-In Rattle a silent connection [needs no worker](#who-waits-for-a-quiet-connection), so this matters only at `max_connections`. The worker that accepts one client too many holds it. The thread that called `serve` closes the single connection that has waited longest, and the client takes its place. Only one client is held, so Rattle cannot close two for one. Each connection of a graceful listener needs a second descriptor so a stop can end a blocked read. A stop drops the held client unserved.
+In Blood and Rattle a silent connection [needs no worker](#who-waits-for-a-quiet-connection), so this matters only at `connections` and `max_connections`. In Rattle the worker that accepts one client too many holds it. The thread that called `serve` closes the single connection that has waited longest, and the client takes its place. Only one client is held, so Rattle cannot close two for one. Each connection of a graceful listener needs a second descriptor so a stop can end a blocked read. A stop drops the held client unserved.
 
 Before [#270](https://github.com/davidfowl/wirelab/issues/270) every Rattle connection held a thread, and one thread more than the limit looked for new clients.
 
-In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [each waiting worker](../src/blood/idle.blood) decides for its own connection. A connection that is already closing counts, so its neighbor does not close for the same client. The first version missed that and closed two for one client in 7 of 968 trials. The fixed one did so in 0 of 1,088.
-
-A [TLA+ model](../tla/IdleSlots.tla) of Blood's rule runs three workers and one waiting client through every order of their steps. No order closes two connections, and the client is always served unless every slot is busy. The model covers idle closes only, not the [last reply](#can-a-full-listener-warn-a-client-first) or the second look 50 ms later. Run `python tla/check-idle-slots.py`. It also checks three altered rules, and each closes two: forgetting the closing mark, skipping the last recheck, and freeing the slot after the count instead of before. The model has one connection per worker and no clock. It doesn't show that the compiled code follows these steps.
+In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [the worker with the watch](../src/blood/room.blood) does the same and looks again 50 ms later. It closes the longest waiting first, and checks each for unread bytes. Until December 2026 each Blood worker decided for its own connection, which took more care to avoid closing two for one client.
 
 ### Can a full listener warn a client first?
 
@@ -202,7 +200,7 @@ While replies keep making room, a silent peer keeps its slot for one second inst
 | | Who looks for a waiting client | Who gives a reply the first chance |
 |---|---|---|
 | C# | The reply polls the listener, at most once per millisecond | The [watcher](../src/csharp/IdleSlots.cs) looks every 100 ms |
-| Blood | The same | An [idle worker](../src/blood/idle.blood) that could close looks again 50 ms later |
+| Blood | The same | The [worker with the watch](../src/blood/room.blood) looks again 50 ms later |
 | Rattle | The same, or a [worker already holds the client](../src/rattle/src/room.rs) | The caller waits 50 ms before it closes an idle peer |
 
 Without those 50 ms, Blood still closed a connection silently in 24 of 80 short runs, and Rattle lost 3 requests in one series. With them, 80 runs of each server had no silent close.
@@ -222,9 +220,9 @@ A peer that has been silent for a second can still send as we close.
 
 ### What if the next GET arrives during selection?
 
-Consider a full Blood listener with one worker. A waiter queues a GET. The worker finds no input on its own socket, scans the idle timestamps and polls the listening socket. During that work the first client sends just the `G` of a 37-byte GET.
+This was Blood while each worker decided for its own connection. Now the worker with the watch closes, after a last look for unread bytes. Consider a full Blood listener with one worker. A waiter queues a GET. The worker finds no input on its own socket, scans the idle timestamps and polls the listening socket. During that work the first client sends just the `G` of a 37-byte GET.
 
-| Event | Before #191 | [Current worker](../src/blood/idle.blood) |
+| Event | Before #191 | After #191 |
 |---|---|---|
 | The worker selects itself for retirement | Closes immediately | Tries one nonblocking receive |
 | The socket has the `G` ready | Client saw a reset | Reads `G`, keeps the original deadline, then reads the other 36 bytes and returns 200 |
@@ -252,9 +250,11 @@ Our [native Rattle listener](../src/rattle/src/room.rs) uses one absolute deadli
 
 ### Who waits for a quiet connection?
 
-A client that keeps its connection open and says nothing should cost memory, not a thread. nginx, Kestrel and Go all work that way. Rattle gave each connection a thread until [#270](https://github.com/davidfowl/wirelab/issues/270), so eight silent clients filled its default listener.
+A client that keeps its connection open and says nothing should cost memory, not a thread. nginx, Kestrel and Go all work that way. Blood and Rattle gave each connection a thread until [#270](https://github.com/davidfowl/wirelab/issues/270), so eight silent clients filled a default listener.
 
-Now `workers` limits the requests served at once and `max_connections` the open connections, 8 and 512 by default.
+Now `workers` limits the requests served at once, 8 by default. `max_connections` in Rattle and `connections` in Blood limit the open connections, 512 by default.
+
+**In Rattle** the workers share one epoll set.
 
 1. A worker that finishes a reply waits up to 100 ms for the next request. If no other worker is free, it does not wait at all.
 2. If nothing comes, the connection goes to [one epoll set](../src/rattle/src/room.rs). Its request count, its deadline and its place under the address limit go with it.
@@ -270,7 +270,26 @@ Now `workers` limits the requests served at once and `max_connections` the open 
 
 A [TLA+ model](../tla/Room.tla) runs these steps in every order for three connections and two workers. Run `python tla/check-room.py`. It accepts the rules above and rejects four altered versions. It has no clock, and it does not show that the compiled code follows the steps. [Socket tests](../tests/library/quiet_connections.py) check the same rules on the real server: 320 connections on 8 workers, the request limit across workers, both sides of the deadline, and a full listener. [Six altered builds](../evidence/check-quiet-connections.py) each fail one of them.
 
+**In Blood** a poll set has one owner, so the workers cannot share it. They take turns at [the watch](../src/blood/room.blood).
+
+1. The worker with the watch waits for bytes on every connection, accepts clients and closes what is out of time.
+2. It serves the requests it finds, as an nginx worker does. Waking another thread costs more than a small request.
+3. A handler may block. After a millisecond a watchdog passes the watch to a free worker, as Go does for a thread that is stuck in a call. If no worker is free, the watchdog keeps the watch itself.
+4. When requests take over 50 µs on average, the worker passes the watch on before it serves, and shares the work.
+
+| Rule | What would break it |
+|---|---|
+| No request is lost | The kernel reports new bytes once. A report for a connection that is with a worker must be kept until the worker returns it. |
+| A worker empties the queue before it watches | Every other worker may be blocked. A request in the queue would then wait until some other client sends. |
+| A stop and a deadline need no free worker | Leaving the watch for the next free worker when all of them are blocked. |
+
+We found the second one with a [TLA+ model](../tla/Watch.tla) before any test did, and then wrote the test. The model has two connections and two workers, any handler may block for good, and it has no clock. Run `python tla/check-watch.py`. It rejects four altered versions. The [socket tests](../tests/library/quiet_connections.py) are the same as for Rattle, plus one for that rule, and Blood has five altered builds.
+
+We first gave the watch to a thread of its own. Each request then crossed between threads twice. With 100 open connections that cost 22 µs of CPU per request, where a thread per connection had cost 17. The design above costs [about 7](../bench/scale/README.md).
+
 ### What if the request itself is slow?
+
+This section is about Rattle. In Blood a slow request still occupies a worker until its deadline.
 
 A client can send half a request head and stop. Eight of those used to occupy all eight workers for ten seconds. Now the connection goes back to the epoll set **with the bytes so far** ([#291](https://github.com/davidfowl/wirelab/issues/291)). When the rest arrives a worker starts the head over from its first byte. The parser never knows it was interrupted, so a request means the same however it was cut up.
 
@@ -290,7 +309,7 @@ A slow **body** works the same way when the server collects it for the handler. 
 
 Tests for [heads](../tests/library/slow_heads.py) and [bodies](../tests/library/slow_bodies.py) hold 160 unfinished requests on 8 workers and check that a new client is served. They cut requests at every position, send them byte by byte, repeat faults after a pause and check that capacity comes back. [Altered builds](../evidence/check-slow-requests.py) break fourteen of these rules, and each fails a test. A [unit test](../src/rattle/src/room.rs) covers both ends of a stop.
 
-**What still holds a worker?** A handler that reads its own upload, and a client that reads its reply slowly. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit. Blood still uses a thread for quiet connections and slow requests too.
+**What still holds a worker?** A handler that reads its own upload, and a client that reads its reply slowly. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit. In Blood a slow request holds one too.
 
 ### Why did one waiter displace 30 peers?
 
@@ -1091,4 +1110,4 @@ The idle rule above only closes a connection that has sent nothing of its next r
 - **The time is already short.** nginx waits 60 s for a head and Apache 20 to 40 s. Cutting ours short would gain a waiting client a few seconds.
 - **It can hurt honest clients.** A client on a slow link that is halfway through its head looks the same as an attacker.
 
-What remains exposed: one address can still open every slot and stall on each. C# holds 16,384 connections, Blood and Rattle 1,024. The defense is a limit per client address, which nginx and Apache deployments use and we do not have yet ([#112](https://github.com/davidfowl/wirelab/issues/112)).
+What remains exposed: one address can still open every slot and stall on each. The defense is a [limit per client address](#can-one-address-take-all-the-slots).

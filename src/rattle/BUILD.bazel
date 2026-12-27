@@ -95,6 +95,15 @@ rattle_binary(
 
 rattle_binary(
     proofs = [],
+    name = "client_pool_bench",
+    proved = True,
+    root = "checks/client_pool_bench.rs",
+    srcs = ["checks/client_pool_bench.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
+
+rattle_binary(
+    proofs = [],
     name = "apps",
     proved = True,
     root = "examples/apps.rs",

@@ -12,9 +12,12 @@ from bench.library import memory, process_clock
 from comparison.boundary.run import receive
 from tests.interop import server
 from tests.library.consumers import EXAMPLES, HELLO, request, response
+from tests.library.idle_slots import FULL
 from tests.library.isolation import CAPACITY, FINAL, TIMEOUT, connect, finish
 
 WAITERS = 4
+# A full Rattle listener accepts one more client and holds it unserved.
+HELD = {"rattle": 1}
 QUIET_SECONDS = 0.1
 RECOVERY_SECONDS = 2
 LARGE = bytes(range(256)) * 32768
@@ -62,6 +65,9 @@ def compete(address, capacity, pid, close_promptly):
         owner, first = connect(stack, address)
         owner.sendall(request(b"GET", b"/"))
         response(first, 200, HELLO)
+        # A full listener may close an idle connection, but none that has begun
+        # a request.
+        owner.sendall(FINAL[:-1])
         pending = {}
         for i in range(WAITERS):
             peer, stream = connect(stack, address)
@@ -71,7 +77,7 @@ def compete(address, capacity, pid, close_promptly):
         assert not select.select(list(pending), [], [], QUIET_SECONDS)[0], "served above capacity"
         full = sockets(pid)
         start = time.monotonic()
-        owner.sendall(FINAL)
+        owner.sendall(FINAL[-1:])
         owner.shutdown(socket.SHUT_WR)
         finish(first)
         # In the control each peer returns FIN immediately after reading EOF.
@@ -121,7 +127,7 @@ def measure(name, trials):
         binary = Path(command[0])
         assert binary.read_bytes() == binary.with_suffix(".verdict").read_bytes()
     address = ("127.0.0.1", port)
-    with server(command + [str(port)], port) as proc:
+    with server(command + [str(port), *FULL.get(name, [])], port) as proc:
         pid = proc.pid
         cpu = process_clock(pid)
         probe(address)
@@ -138,7 +144,7 @@ def measure(name, trials):
                 while sockets(pid) != idle:
                     assert time.monotonic() < deadline, "socket count did not recover"
                     time.sleep(0.01)
-                assert full - idle == CAPACITY[name], (name, full, idle)
+                assert full - idle == CAPACITY[name] + HELD.get(name, 0), (name, full, idle)
                 assert proc.poll() is None
                 yield dict(server=name, trial=trial, capacity=CAPACITY[name], queued=WAITERS,
                            client_fin="prompt" if prompt else "held",

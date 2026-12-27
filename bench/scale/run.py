@@ -26,19 +26,20 @@ CASES = {
 }
 SENDERS = 4
 PATH = "/stored-body"
-# C# and Blood hold one slot per open connection. A few spare slots cover a connection that is still closing.
+# C# holds one slot per open connection. A few spare slots cover a connection that is still closing.
 SPARE = 24
-# Blood refuses more than 190 workers on four CPUs. See src/blood/README.md#how-many-workers-can-i-ask-for
+# What Blood could hold when it used a thread per connection. The recorded active
+# and idle series are from then.
 BLOOD_MOST = 190 - SPARE
 # One nginx process uses one CPU. The other servers use as many as they need.
 NGINX = {"nginx": 1, "nginx x4": 4}
 
 
 def command(engine, cmd, work, connections):
-    if engine == "Rattle":
+    if engine in ("Blood", "Rattle"):
         # Quiet connections need no worker (#270), so it keeps its default of 8.
         return [*cmd, "8", str(max(512, connections + SPARE))]
-    if engine in ("C#", "Blood"):
+    if engine == "C#":
         return [*cmd, str(connections + SPARE)]
     if engine in NGINX:
         # Its defaults stop at 512 connections and copy files through user space.
@@ -115,8 +116,6 @@ def main():
             for case in args.case or CASES:
                 size, connections, warmup, requests = CASES[case]
                 engines = [*NGINX, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle"]
-                if connections > BLOOD_MOST:
-                    engines.remove("Blood")
                 engines = [name for name in engines if name in (args.server or engines)]
                 random.Random(f"{trial} {case}").shuffle(engines)
                 for engine in engines:

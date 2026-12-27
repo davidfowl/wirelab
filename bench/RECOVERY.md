@@ -8,7 +8,7 @@ other slot go. All three public examples served it in every trial.
 
 Median elapsed milliseconds across four paired trials per server on shared
 Linux, using the native examples at `fe97133`. The clock starts when the
-last slot owner sends its closing GET. **Queue** ends after the fourth
+last slot owner completes its closing GET. **Queue** ends after the fourth
 waiting client reads EOF. **Probe** ends when the fifth connection has
 received its response and EOF, measured from the same start.
 
@@ -61,8 +61,8 @@ python tla/check-isolation.py
 python -m bench.recovery
 ```
 
-1. Start a binary echo with a small client receive window. Wait for the first response byte, then stop reading the 8 MiB response. Keep all but two slots in a separate partial upload after 100 Continue. One final client holds an idle keep-alive.
-2. Queue four distinguishable echo requests, each pipelined with a closing GET. Require no readable response for 100 ms. Free the idle slot. Check every body, successor and EOF in any admission order, then probe the same slot.
+1. Start a binary echo with a small client receive window. Wait for the first response byte, then stop reading the 8 MiB response. Keep all but two slots in a separate partial upload after 100 Continue. One final client gets a reply and sends all but the last byte of a closing GET. A full listener may close an idle connection to make room, but none that has begun a request.
+2. Queue four distinguishable echo requests, each pipelined with a closing GET. Require no readable response for 100 ms. Send the last byte, which frees the final slot. A full Rattle listener also holds one queued client, so it has one descriptor more. Check every body, successor and EOF in any admission order, then probe the same slot.
 3. Resume the slow reader and every upload. Verify their exact bytes and successors, probe a fresh connection and check socket counts.
 
 The test samples backpressure on loopback. It cannot tell exactly when a
