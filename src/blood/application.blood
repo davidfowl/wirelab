@@ -675,12 +675,11 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                     },
                 }
                 data = move upload.data
-                if status == 0 && (req.chunked || req.length > 0) { require_time(exchange.until)? }
             } else if !pull {
                 status = body_earning(peer, mut rx, mut req, mut data, mut exchange.until, BODY_RATE_BYTES, false,
                     |_bytes: [u8]| -> bool { false })?
-                if status == 0 && (req.chunked || req.length > 0) { require_time(exchange.until)? }
             }
+            if !pull && status == 0 && (req.chunked || req.length > 0) { require_time(exchange.until)? }
         }
         if status == 0 {
             if std.tasks.scope_cancelled() { return }
