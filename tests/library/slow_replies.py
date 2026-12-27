@@ -102,6 +102,19 @@ def sips(port):
     return f"{len(peers)} clients"
 
 
+def replaced(port):
+    """A reply that waits keeps the value it began with."""
+    after = LARGE[::-1]
+    peers = stalled(port, 2 * WORKERS)
+    with connect(port) as fresh:
+        for body in (after, LARGE, after):
+            exchange(fresh, b"PUT", b"/large", body, 204, b"")
+        exchange(fresh, b"GET", b"/large", 200, after)
+        finish(peers)
+        exchange(fresh, b"PUT", b"/large", LARGE, 204, b"")
+    return f"{len(peers)} replies through three replacements"
+
+
 def leave(port):
     """Clients that vanish while they are waited for."""
     for _ in range(3):
@@ -149,7 +162,7 @@ def many(port):
 
 def check(name, only=None):
     command, port = STORES[name]
-    tests = [one for one in (stall, sips, leave, many, crowd) if only in (None, one)]
+    tests = [one for one in (stall, sips, replaced, leave, many, crowd) if only in (None, one)]
     if tests:
         with server(command + [str(port)], port):
             with connect(port) as peer:

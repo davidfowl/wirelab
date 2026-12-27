@@ -102,11 +102,57 @@ The [C# listener](../src/csharp/Server.cs) registers cancellation while reading 
 
 The [Blood listener](../src/blood/shutdown.blood) checks the stop flag before reservation. Stop wakes tasks blocked on accept or an incomplete head. The coordinator starts the grace clock when it observes the request, closes the listener and acknowledges draining. Expiry cancels the worker scope. The [native Rattle listener](../src/rattle/src/shutdown.rs) uses the same lock for stop and admission. A stop closes [quiet connections](CONNECTIONS.md#who-waits-for-a-quiet-connection) at once and does not start a request that still waits for a worker. It duplicates socket handles so a different thread can interrupt I/O without taking ownership from the worker. A private listener is shut down for reading. A [supervisor-owned listener](ACTIVATION.md) gives up the child's descriptor and leaves the host's copy alone. In both, workers wait for an event outside the lock, and the last event sends them all home.
 
+[Optional Rattle preparation](ACTIVATION.md#preparing-an-inherited-rattle-listener)
+only closes the accept gate. The old generation must count sockets from
+successful accept through publication before deciding it can retire.
+Its separate deadline bounds head admission. Grace still starts at
+actual stop, and cancellation still occurs at grace expiry.
+
 **Do idle acceptors count against grace?** The Rattle monitor used to time all workers until the last one retired. A worker waiting in a 10 ms readiness poll could consume a 1 ms grace with no connections left. The opposite error was possible too. A late worker could leave before the monitor looked at the clock. The revised monitor checks occupied slots under the stop lock. Retiring a slot at or beyond the deadline records expiry under that same lock. No slot can be admitted once stop has won it. The enclosing scope still joins every worker before returning.
 
 [Lean](../lean/ListenerDrain.lean) checks an independent requirement over arbitrary finite retirement histories. Every peer present at stop must retire strictly before grace expires. Empty cleanup events leave the recorded expiry unchanged. The proof assumes closed admission, one retirement per occupied slot, serialized observations under the lock and a monotone clock. It does not prove thread termination or the lock implementation.
 
 The public result describes **connection slots**. A normal drain can include an ordinary request error. A timeout requests cancellation and waits for slots to exit. A synchronous callback can prevent exit. A handler ignoring cancellation can continue application work after its connection closes. A closed socket cannot undo side effects. The shorter [TCP teardown budget](TEARDOWN.md) runs after FIN and also observes the shared deadline.
+
+### Why can a drained listener still wait for grace?
+
+An idle peer sees EOF when the server sends FIN. The peer can leave its
+own write side open. After the short [TCP teardown budget](TEARDOWN.md),
+the server can release that connection without hearing from the peer.
+**After retiring the last quiet connection during stop, recheck active
+work before waiting again.** No client action or later timer should be
+necessary to report an already drained listener.
+
+The [Rattle keeper](../src/rattle/src/room.rs) can itself retire that last
+connection. It returns to the monitor once on the transition to zero
+occupied seats. The monitor still checks worker slots and the original
+deadline. Returning every time the seats are empty would spin while an
+admitted handler is waiting. The [paired test and model](../tests/server/shutdown/quiet/)
+distinguish these cases. This is a local progress rule, separate from
+whether a given retirement was on time.
+
+### Who owns an upload while it changes hands?
+
+A worker takes a waiting connection out of the room before registering
+it in its own slot. In the opposite direction the slot can be cleared
+before the connection is parked again. Both tables may be empty even
+when a request still has a byte to receive.
+
+**An admitted exchange keeps its place throughout both transfers.**
+After admission closes, the [native Rattle monitor](../src/rattle/src/shutdown.rs)
+checks the room's open count under the stop lock and requires every
+worker slot to be empty before concluding that work has ended. The
+[room](../src/rattle/src/room.rs) counts the connection from admission
+through final release. A handoff neither increments nor decrements it.
+This also covers the final release after a worker drops its slot.
+A worker polling without a connection contributes nothing. The grace
+period and the rules for cancellation at expiry are unchanged.
+
+[An exact schedule, a bounded model and a Lean proof](../tests/server/shutdown/quiet/transfer/)
+check complementary parts of this rule. The model includes an upload
+that must wait twice. Lean allows arbitrary interleavings of counted
+transfers. Both assume that the implementation maintains the charge.
+Neither establishes the clock at which every live connection retires.
 
 ## Evidence for the stop rule
 

@@ -2,6 +2,12 @@
 
 # What happens with large replies and many connections?
 
+[Five rounds with Hyper](hyper/) checked 1,791,000 responses across
+710 trials. At 1,000 active clients Hyper spent the least CPU per GET.
+At 10,000 quiet clients native Rattle held the least process memory.
+[Replay those measurements](hyper/#where-should-we-spend-the-next-cpu-budget)
+separately from the older series below.
+
 **How many clients are asking for a reply?** The tables below keep
 four GETs in flight. The [active-client comparison](active/) releases
 100 or 1,000 clients together on warmed sockets. It checked 890,000
@@ -34,19 +40,23 @@ from the live matrix with `python -m bench.scale.targets.report`.
 ## Replay the scale comparisons
 
 From the repository root, `python -m bench.scale.matrix` checks the
-tracked active, idle, recovery and request series. It reports all four
+original active, idle, recovery and request series. It reports all four
 even if one fails. The historical four-sender results below use
 different concurrency and clock boundaries and stay separate.
 
 For fresh measurements, follow the [build steps](active/#reproduce)
-through the native store build. Use a new output directory. Capture
-runs each series in sequence for five rounds. The multi-server series repeat
-four-worker nginx as a control. Capture ends with replay. The checked-in
-series were captured individually. Allow time for the quiet periods
-and 60-second recovery samples.
+through the native store build. Add the pinned [Hyper store](hyper/) and
+use a new output directory. Capture runs each series in sequence for
+five rounds, then replays the records. The multi-server series repeat
+four-worker nginx as a control. Allow time for the quiet periods and
+60-second recovery samples. Use `--legacy` to replay a directory
+captured before Hyper joined the schedule.
 
 ```sh
-python tools/netns.py python -m bench.scale.matrix --capture "$job/results" --go-origin "$job/go-origin" --nginx "$job/nginx-build/objs/nginx"
+cargo build --locked --release --manifest-path bench/scale/hyper/Cargo.toml --target-dir "$job/hyper"
+python tools/netns.py python -m bench.scale.matrix --capture "$job/results" \
+  --go-origin "$job/go-origin" --nginx "$job/nginx-build/objs/nginx" \
+  --hyper "$job/hyper/release/hyper-store"
 python -m bench.scale.matrix --replay "$job/results"
 ```
 
@@ -207,6 +217,85 @@ A Blood worker now [stays with its client](../../spec/CONNECTIONS.md#who-waits-f
 | Rattle | 16.6 | 24.7 | 326 | 14.9 | 13.7 |
 
 In a shorter run on a busy machine the first change gave about half of the gain at 64 KiB and more than half at 1 MiB. The rest came from the store, so an application with its own lock around large values may not see it. Rattle was built with rustc here, and the other servers did not run beside this version.
+
+### All servers at 6300dd02
+
+One run of every server on 27 December 2026 with [`run.py --aot`](run.py), on a quiet machine: medians of 5 rounds warm and 3 in the first second ([trials](main-6300dd02.csv)). The Rattle program was built at b71e003c, and its source is the same. Compare numbers only within this run.
+
+Requests per second:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 60,295 | 57,243 | 59,090 | 56,954 | 57,475 | 52,393 | 35,586 | 35,860 | 35,694 |
+| 64 KiB | 44,557 | 38,454 | 27,899 | 28,679 | 31,459 | 35,068 | 15,951 | 12,687 | 12,489 |
+| 1 MiB | 3,635 | 4,352 | 4,234 | 4,336 | 3,183 | 4,218 | 3,828 | 1,717 | 1,704 |
+| 100 open | 51,687 | 57,936 | 55,829 | 54,217 | 53,992 | 40,452 | 32,645 | 29,813 | 30,377 |
+| 1000 open | 56,346 | 50,429 | 49,422 | 52,948 | 44,575 | 38,385 | 30,640 | 27,410 | 25,749 |
+
+| First second | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 60,447 | 57,585 | 27,009 | 58,618 | 61,687 | 52,560 | 36,360 | 20,767 | 35,858 |
+| 64 KiB | 44,190 | 40,542 | 21,505 | 28,637 | 32,493 | 35,299 | 16,338 | 8,872 | 12,873 |
+| 1 MiB | 3,650 | 4,567 | 3,814 | 4,389 | 3,413 | 3,951 | 3,697 | 1,369 | 1,720 |
+| 100 open | 54,031 | 58,185 | 30,086 | 57,478 | 53,748 | 42,173 | 33,188 | 19,524 | 29,372 |
+| 1000 open | 55,657 | 49,553 | 36,809 | 52,324 | 44,701 | 38,784 | 31,072 | 17,842 | 26,106 |
+
+CPU µs per request:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 18.3 | 13.5 | 14.1 | 14.6 | 14.0 | 19.1 | 46.1 | 49.6 | 51.1 |
+| 64 KiB | 27.1 | 31.8 | 29.4 | 28.0 | 21.6 | 26.6 | 118.0 | 155.0 | 157.8 |
+| 1 MiB | 453.3 | 373.6 | 307.6 | 321.8 | 301.9 | 357.5 | 474.0 | 1,485.1 | 1,486.6 |
+| 100 open | 16.2 | 13.4 | 15.4 | 16.0 | 15.1 | 25.3 | 51.3 | 60.1 | 58.3 |
+| 1000 open | 15.4 | 14.8 | 18.1 | 16.2 | 18.5 | 26.7 | 55.2 | 65.3 | 70.2 |
+
+- **64 KiB replies:** Rattle and Blood serve more than nginx. C# serves about 10% fewer than one nginx process. nginx uses the least CPU, 21.6 µs against 27 to 32 for ours.
+- **1 MiB replies:** Rattle is behind Blood, C# and nginx with four workers here. In the run at 4cb5e4b4 it was level with C#.
+- **Memory with 1,000 open:** C# holds 74 MiB, and 35 with AOT. Go holds 40, Kestrel 97 and one nginx process 3.6.
+
+### Blood without a copy of stored content
+
+A Blood handler can now [return stored content](../../src/blood/README.md#sending-stored-content) that the server sends without a copy ([#297](https://github.com/davidfowl/wirelab/issues/297)). Medians of 13 rounds in random order on a quiet machine:
+
+| | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+|---|---:|---:|---:|---:|---:|
+| Blood before, requests per second | 58,235 | 42,022 | 4,779 | 58,533 | 49,751 |
+| **Blood after** | **59,151** | **44,869** | **6,164** | **57,828** | **49,512** |
+| Rattle | 61,240 | 41,980 | 4,284 | 54,124 | 55,611 |
+| Blood before, CPU µs per request | 13.2 | 28.8 | 353 | 13.1 | 14.5 |
+| **Blood after** | **13.0** | **26.5** | **233** | **12.9** | **14.6** |
+| Rattle | 18.2 | 28.3 | 367 | 16.0 | 14.8 |
+
+Rattle was built with rustc here, and the other servers did not run beside this version. A handler that builds its reply for each request gains nothing from this.
+
+### All servers at 1fa39ac0
+
+The same run again, after Blood stopped copying stored content ([trials](main-1fa39ac0.csv), first second included). The Rattle program was built at b71e003c. Its source has changed since only around shutdown. Compare numbers only within this run.
+
+Requests per second:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 65,584 | 60,840 | 61,166 | 61,939 | 61,755 | 55,490 | 37,272 | 38,134 | 36,493 |
+| 64 KiB | 46,853 | 48,229 | 30,876 | 31,244 | 34,960 | 38,756 | 18,370 | 14,477 | 13,964 |
+| 1 MiB | 4,570 | 6,264 | 4,851 | 4,977 | 3,475 | 4,305 | 4,375 | 1,940 | 1,970 |
+| 100 open | 55,449 | 59,762 | 59,066 | 58,112 | 56,001 | 44,028 | 34,441 | 33,152 | 31,859 |
+| 1000 open | 62,405 | 54,146 | 53,091 | 56,526 | 48,474 | 42,191 | 33,710 | 28,583 | 29,255 |
+
+CPU µs per request:
+
+| Warm | Rattle | Blood | C# | C# AOT | nginx | nginx x4 | Go | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 16.9 | 12.5 | 13.4 | 13.2 | 13.2 | 17.7 | 43.9 | 47.1 | 51.1 |
+| 64 KiB | 25.3 | 24.2 | 25.1 | 24.2 | 19.4 | 23.9 | 103.3 | 136.8 | 141.4 |
+| 1 MiB | 365.3 | 224.5 | 278.1 | 270.6 | 280.4 | 336.2 | 414.8 | 1,291.8 | 1,290.4 |
+| 100 open | 15.2 | 12.7 | 14.5 | 14.6 | 14.7 | 23.4 | 49.4 | 53.9 | 56.2 |
+| 1000 open | 13.9 | 13.6 | 15.5 | 14.9 | 16.7 | 24.5 | 49.5 | 61.2 | 62.2 |
+
+- **1 MiB replies:** Blood serves the most of all, 26% more than the next one, and uses 20% less CPU than one nginx process.
+- **64 KiB replies:** Blood and Rattle are level and ahead of nginx on throughput. C# is about 11% behind one nginx process. nginx uses the least CPU, 19.4 µs against 24 to 25 for ours.
+- **1,000 open:** all three use less CPU than nginx and serve more.
 
 ## Where are we behind?
 

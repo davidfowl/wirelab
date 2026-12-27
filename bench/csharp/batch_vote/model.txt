@@ -1,0 +1,39 @@
+none No error has been found 209986 states generated, 45625 distinct states found, 0 states left on queue.
+skip Temporal properties were violated 2810 states generated, 1138 distinct states found, 473 states left on queue.
+State 1: <Initial predicate>
+/\ holder = "none"
+/\ state = (a :> "waiting" @@ b :> "waiting" @@ c :> "waiting")
+/\ at = (a :> "await" @@ b :> "await" @@ c :> "await")
+/\ found = {}
+/\ sent = (a :> 0 @@ b :> 0 @@ c :> 0)
+/\ report = (a :> FALSE @@ b :> FALSE @@ c :> FALSE)
+/\ unread = (a :> FALSE @@ b :> FALSE @@ c :> FALSE)
+State 2: <Send line 17, col 12 to line 19, col 52 of module SocketWatch>
+/\ holder = "none"
+/\ state = (a :> "waiting" @@ b :> "waiting" @@ c :> "waiting")
+/\ at = (a :> "await" @@ b :> "await" @@ c :> "await")
+/\ found = {}
+/\ sent = (a :> 1 @@ b :> 0 @@ c :> 0)
+/\ report = (a :> TRUE @@ b :> FALSE @@ c :> FALSE)
+/\ unread = (a :> TRUE @@ b :> FALSE @@ c :> FALSE)
+State 3: <Collect line 22, col 12 to line 29, col 48 of module SocketWatch>
+/\ holder = "none"
+/\ state = (a :> "ready" @@ b :> "waiting" @@ c :> "waiting")
+/\ at = (a :> "found" @@ b :> "await" @@ c :> "await")
+/\ found = {a}
+/\ sent = (a :> 1 @@ b :> 0 @@ c :> 0)
+/\ report = (a :> FALSE @@ b :> FALSE @@ c :> FALSE)
+/\ unread = (a :> TRUE @@ b :> FALSE @@ c :> FALSE)
+State 4: <Queue line 57, col 13 to line 60, col 64 of module SocketWatch>
+/\ holder = "none"
+/\ state = (a :> "ready" @@ b :> "waiting" @@ c :> "waiting")
+/\ at = (a :> "await" @@ b :> "await" @@ c :> "await")
+/\ found = {}
+/\ sent = (a :> 1 @@ b :> 0 @@ c :> 0)
+/\ report = (a :> FALSE @@ b :> FALSE @@ c :> FALSE)
+/\ unread = (a :> TRUE @@ b :> FALSE @@ c :> FALSE)
+State 5: Stuttering
+forgetReport Invariant Remembered is violated 915 states generated, 386 distinct states found, 162 states left on queue.
+armBlind Invariant Remembered is violated 2914 states generated, 1073 distinct states found, 410 states left on queue.
+keepBatch Temporal properties were violated 5465 states generated, 1861 distinct states found, 632 states left on queue.
+noTakeOver Temporal properties were violated 4423 states generated, 1542 distinct states found, 506 states left on queue.

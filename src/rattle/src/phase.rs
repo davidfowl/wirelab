@@ -255,7 +255,7 @@ impl Drop for AddressLease {
     }
 }
 
-pub(super) fn start_workers<T>(
+pub(crate) fn start_workers<T>(
     children: usize,
     mut builder: impl FnMut() -> io::Result<std::thread::Builder>,
     run: impl Fn(usize) + Sync,

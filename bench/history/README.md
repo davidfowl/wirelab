@@ -6,6 +6,52 @@
 
 Each row in the comparison answers one question. How many **validated GETs** could these builds complete per second, with this number of clients and this warmup? Compare the rows within a run before comparing different commits. The fastest server changes across the saved trials.
 
+## Did sharing the fixture session change the public store?
+
+[#323](https://github.com/davidfowl/wirelab/issues/323) changed where
+ordinary echo and health requests run. The public stores still handle
+`GET /control/links` with their own applications. They never select a
+fixture route. This check measures the public path after the refactor.
+
+We ran [one](runs/323-before-1/trials.csv) then
+[four clients](runs/323-before-4/trials.csv) at
+[839dbb47](https://github.com/davidfowl/wirelab/tree/839dbb47),
+then [four](runs/323-after-4/trials.csv) and
+[one](runs/323-after-1/trials.csv) at
+[5b24ae3b](https://github.com/davidfowl/wirelab/tree/5b24ae3b).
+Each cell compares medians of three trials. Each server ran first,
+second and third once per load. We checked 200,192 warmup and 32,768
+measured responses per launch, 1,179,648 measured across 36 launches.
+Peak RSS is the median of process peaks. The p99 column is the median
+of the three trial percentiles.
+
+| Clients | Store | GET/s | Server CPU µs/GET | Peak RSS MiB | p99 µs |
+|---:|---|---:|---:|---:|---:|
+| 1 | C# | 24,172 → 24,005 | 17.21 → 19.46 | 60.27 → 60.02 | 195 → 186 |
+| 1 | Blood | 26,409 → 24,378 | 16.26 → 18.12 | 2.76 → 2.73 | 132 → 122 |
+| 1 | Rattle | 25,934 → 25,958 | 14.87 → 15.17 | 1.20 → 1.21 | 131 → 125 |
+| 4 | C# | 49,639 → 19,699 | 15.90 → 68.64 | 60.74 → 61.50 | 289 → 477 |
+| 4 | Blood | 45,378 → 54,102 | 14.49 → 15.97 | 2.76 → 2.73 | 361 → 257 |
+| 4 | Rattle | 31,019 → 48,696 | 20.36 → 20.10 | 1.51 → 1.52 | 451 → 282 |
+
+**The unchanged control moved.** The C# store and library had identical
+hashes in all four manifests. Within the second four-client run alone
+its throughput ranged from 18,662 to 63,254 GET/s and server CPU from
+15.66 to 77.07 µs/GET. The shared host had a four-CPU quota. Contention,
+runtime warmup and scheduling remain possible explanations. These rows
+cannot establish a speedup, a regression or performance equivalence.
+
+Repeat [the capture procedure](#add-a-run) at both revisions with
+`--trials 3 --warmup 3128 --rounds 512` for each of `--lanes 1` and
+`--lanes 4`. Use fresh IDs. The manifests retain artifact hashes,
+runtime versions and CPU quota counters. The original pairs can be
+checked from the repository root.
+
+```sh
+python -B -m bench.history.report --pair 323-before-1 323-before-4
+python -B -m bench.history.report --pair 323-after-1 323-after-4
+```
+
 ## Does every GET exercise the same application work?
 
 The three [store applications](../../comparison/boundary/#which-application-does-the-benchmark-time)

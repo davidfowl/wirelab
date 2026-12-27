@@ -13,7 +13,7 @@ use std::cell::Cell;
 use std::io::{self, BufRead, BufReader};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -162,6 +162,11 @@ pub(super) struct Room {
     free: AtomicU64,
     open: AtomicU64,
     holding: AtomicU64,
+    // Only an inherited listener with a preparation window needs to
+    // distinguish an empty room from an accept still being published.
+    preparable: bool,
+    preparing: AtomicBool,
+    accepting: AtomicU64,
     // Who is making room with a last reply, when that last happened, and
     // the last millisecond in which a reply looked for a waiting client.
     claim: AtomicU64,
@@ -337,7 +342,8 @@ impl Slot<'_> {
         if room.probed.swap(now / MILLI, ORDER) == now / MILLI { return false; }
         let held = room.claim.load(ORDER);
         if claim_live(held, now) { return false; }
-        let waiting = room.holding.load(ORDER) != 0 || poll_read(self.queue.as_raw_fd(), 0) > 0;
+        let waiting = room.holding.load(ORDER) != 0
+            || (!room.preparing.load(ORDER) && poll_read(self.queue.as_raw_fd(), 0) > 0);
         if !waiting || !silent() { return false; }
         if room.claim.compare_exchange(held, claim_word(now, self.index), ORDER, ORDER).is_err() { return false; }
         room.moved.store(now, ORDER);
@@ -649,7 +655,7 @@ impl Record {
 }
 
 impl Room {
-    pub(super) fn new(rules: Rules) -> io::Result<Self> {
+    pub(super) fn new(rules: Rules, preparable: bool) -> io::Result<Self> {
         let set = own(linux::epoll_create1(CLOEXEC))?;
         let bell = own(linux::eventfd2(1, CLOEXEC))?;
         let inside = Inside {
@@ -657,6 +663,7 @@ impl Room {
             rearm: NEVER, wake: NEVER, news: false, stopping: false, expired: 0, cancelled: 0,
         };
         Ok(Self {
+            preparable, preparing: AtomicBool::new(false), accepting: AtomicU64::new(0),
             set, bell, opened: Instant::now(), rules,
             free: AtomicU64::new(0), open: AtomicU64::new(0), holding: AtomicU64::new(0),
             claim: AtomicU64::new(0), moved: AtomicU64::new(0), probed: AtomicU64::new(NEVER), unsent: AtomicU64::new(0),
@@ -715,7 +722,17 @@ impl Room {
                     let [_, _, _, _, a, b, c, d, e, f, g, h] = entry;
                     let data = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
                     if data == BELL { return; }
-                    let found = if data == LISTENER { self.admit(listener, addresses, second, accept) } else { self.take(data) };
+                    let found = if data == LISTENER {
+                        // #276. Count before taking the accept lock. A successful
+                        // accept can still be between the syscall and open/held.
+                        if self.preparable { self.accepting.fetch_add(1, ORDER); }
+                        let guest = self.admit(listener, addresses, second, accept);
+                        if self.preparable {
+                            self.accepting.fetch_sub(1, ORDER);
+                            if self.preparing.load(ORDER) { self.notify(); }
+                        }
+                        guest
+                    } else { self.take(data) };
                     let Some(guest) = found else { continue; };
                     guest
                 }
@@ -839,12 +856,21 @@ impl Room {
         let mut inside = self.inside.lock().unwrap();
         let Some(held) = inside.held.take() else {
             self.open.fetch_sub(1, ORDER);
-            if inside.stopping || inside.deaf { self.tell(&mut inside); }
+            if inside.stopping || inside.deaf || self.preparing.load(ORDER) { self.tell(&mut inside); }
             return None;
         };
         self.holding.store(0, ORDER);
         self.expect(listener);
         Some(fresh(held.socket, held.second, held.lease, self.now()))
+    }
+
+    // Called under the accept lock. Neither method takes the room lock.
+    pub(super) fn close_queue(&self) { self.preparing.store(true, ORDER); }
+
+    // After the gate closes, check in transfer order. A held client is
+    // promoted before holding falls, or takes a departing worker's place.
+    pub(super) fn returned_queue(&self) -> bool {
+        self.accepting.load(ORDER) == 0 && self.holding.load(ORDER) == 0 && self.is_empty()
     }
 
     /// Close admission and every quiet connection. Requests in progress go on.
@@ -868,8 +894,10 @@ impl Room {
         self.tell(&mut inside);
     }
 
-    /// Whether no connection waits here.
-    pub(super) fn is_empty(&self) -> bool { self.inside.lock().unwrap().seated == 0 }
+    /// Count a connection through both transfers between a seat and a
+    /// worker (#339). Neither holds it visibly for the entire handoff.
+    /// The shutdown monitor calls this under the admission lock.
+    pub(super) fn is_empty(&self) -> bool { self.open.load(ORDER) == 0 }
 
     // End the oldest replies here until so many bytes are on their way out.
     fn shed(&self, mut excess: u64) {
@@ -922,9 +950,16 @@ impl Room {
         let mut inside = self.inside.lock().unwrap();
         if !inside.news {
             let now = self.now();
+            let had_guests = inside.seated != 0;
             let wake = self.tend(&mut inside, listener, now);
             // Report first. The next round waits.
             if inside.expired != 0 { return; }
+            // If we retired the last guest, nobody else need wake the
+            // monitor (#338). Recheck active slots once. Returning on
+            // every empty round would spin while a handler uses its grace.
+            if had_guests && inside.seated == 0 && (inside.stopping || self.preparing.load(ORDER)) {
+                return;
+            }
             inside.wake = wake;
             let pause = Duration::from_nanos(wake.saturating_sub(now));
             let pause = match left { Some(left) => pause.min(left), None => pause };

@@ -39,9 +39,7 @@ def builds(work,mode):
     change(blood/'ranges.blood',r'b"ok\n"',f'b"{TEXT}"')
     change(blood/'ranges.blood','"/3',f'"/{N}')
     change(blood/'reply.blood','bytes */3',f'bytes */{N}')
-    for route,old,new in [('Head','',''),('Health',r'ok\n',TEXT)]:
-        prefix=f'.{route} => tx.push_str("'
-        change(blood/'reply.blood',prefix+r'3\r\n\r\n'+old,prefix+str(N)+r'\r\n\r\n'+new)
+    change(blood/'fixture.blood',r'res.text = "ok\n"',f'res.text = "{TEXT}"')
     subprocess.run(['blood','build','-o','wire'],cwd=blood,check=True)
     yield [str(blood/'wire'),'serve'],18095,'Blood'
 
@@ -59,6 +57,8 @@ def builds(work,mode):
             shutil.copytree(work/'src',pkg/'src')
             shutil.copy(project/'BUILD.bazel',pkg)
             shutil.copytree(project/'examples',pkg/'examples')
+            shutil.copytree(project/'fixture',pkg/'fixture')
+            change(pkg/'BUILD.bazel','//fixture:proofs/Lib.antt',f'//{pkg.name}/fixture:proofs/Lib.antt')
             for crate in ('grant','lines','framing','chain','upgrade','reset','clock'):
                 shutil.copytree(project/crate,pkg/crate)
                 change(pkg/'BUILD.bazel',f'//{crate}:{crate}',f'//{pkg.name}/{crate}:{crate}')

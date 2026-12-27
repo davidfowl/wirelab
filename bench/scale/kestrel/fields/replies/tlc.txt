@@ -1,0 +1,5 @@
+none 504 states generated, 324 distinct states found, 0 states left on queue.
+alias Initial -> Pick -> Write
+alias 128 states generated, 123 distinct states found, 76 states left on queue.
+overwrite Initial -> Pick -> Pick -> Write
+overwrite 258 states generated, 250 distinct states found, 136 states left on queue.

@@ -33,6 +33,10 @@ Add optional response metadata to `Response.trailers` in order. The writer valid
 
 Buffered handlers build the full body in `Response.body`. The [writer](application.blood) appends the body and any negotiated trailers to the encoded head when they fit in the spare capacity. Otherwise it passes the head and the handler's body to `Net.send_vectored2`. A chunked head includes the first chunk size. The writer sends the staged final chunk and trailers only after all body bytes have been accepted. This keeps the reusable connection buffer from growing with the content.
 
+## Sending stored content
+
+A handler that keeps content for many clients can return it from `handle_shared` as a `std.sync.Shared<std.bytes.Bytes>`, with the status and headers in `res`. The server sends it without a copy and releases its reference afterwards. Return `.None` for any other reply. Content in both places gets a closing 500. If the client reads too slowly, the server takes one copy, and a later change in the handler's store cannot reach that reply. The [stateful example](../../comparison/boundary/blood/main.blood) does this for GET. [Tests](../../tests/library/shared_replies.py).
+
 One `write_timeout_ms` deadline covers short writes, the final chunk and the host flush for a response. A host callback must cooperate with cancellation. If the last write or flush returns at or after the deadline, the server closes without dispatching a buffered successor. Bytes already sent can still reach the peer. Run `tests/library/blood/checks --response-writes` after building the [test application](../../tests/library/blood/response_writes.blood) to exercise short writes across chunk boundaries, interrupted output and both deadline checks with a virtual clock.
 
 ## Address limits
@@ -310,8 +314,8 @@ The outcomes match [the C# list](../csharp/Http11/README.md#counting-how-exchang
 
 [main.blood](main.blood) starts the listener on `127.0.0.1:18095` or dispatches a client command. Build with `blood build -o wire` in this directory and run `./wire serve`.
 
-- [fixture.blood](fixture.blood) runs the standalone origin. Follow `session` into the [shared reader](server.blood) for `fields` and `body_in`.
-- [request.blood](request.blood) parses request lines, fields and chunk sizes. [reply.blood](reply.blood) serializes responses.
+- [fixture.blood](fixture.blood) runs the standalone origin. Follow `session` into [serve_exchanges](application.blood). Its `FixtureHead` layer selects special wire responses or hands an ordinary echo or health request to the shared application path.
+- [request.blood](request.blood) parses request lines, fields and chunk sizes. [reply.blood](reply.blood) writes special fixture responses and supplies health metadata.
 - [request_once.blood](request_once.blood) sends a single request. [exchange.blood](exchange.blood) manages multiple outstanding requests. [head.blood](head.blood) reads response heads.
 - [transport.blood](transport.blood) handles socket readiness and deadlines. [handoff.blood](handoff.blood) transfers ownership after CONNECT or Upgrade.
 

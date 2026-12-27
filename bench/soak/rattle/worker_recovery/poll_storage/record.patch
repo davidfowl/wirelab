@@ -1,0 +1,88 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -795,6 +795,8 @@
+ }
+
+ pub struct ServerOptions {
++    /// #257 experiment. Keep one event per worker after the first guest.
++    pub keep_event: bool,
+     /// Optional concurrent reports, one per request that started. No idle events.
+     pub observer: Option<Arc<dyn ExchangeObserver>>,
+     /// Requests served at once, each on its own thread. A connection keeps
+@@ -845,6 +847,7 @@
+     fn default() -> Self {
+         Self {
+             observer: None,
++            keep_event: false,
+             workers: phase::DEFAULT_WORKERS,
+             max_connections: phase::DEFAULT_CONNECTIONS,
+             max_connections_per_address: 0,
+@@ -999,6 +1002,7 @@
+     fn rules(&self) -> Rules {
+         let options = &self.protocol.options;
+         Rules {
++            keep_event: options.keep_event,
+             workers: options.workers,
+             connections: options.max_connections, header_timeout: options.header_timeout, body_timeout: options.body_timeout,
+             write_timeout: options.write_timeout, unsent: options.max_buffered_body_bytes,
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -54,6 +54,7 @@
+ /// The limits of one listener.
+ #[derive(Clone, Copy)]
+ pub(super) struct Rules {
++    pub(super) keep_event: bool,
+     pub(super) workers: usize,
+     pub(super) connections: usize,
+     pub(super) header_timeout: Duration,
+@@ -716,6 +717,7 @@
+         // worker has returned its unused pages, it sleeps indefinitely.
+         const RETURN_AFTER_MS: u32 = 500;
+         let mut used = false;
++        let mut saved: Option<Box<[u8; 12]>> = None;
+         let mut busy = false;
+         let mut next: Option<Guest> = None;
+         loop {
+@@ -731,10 +733,16 @@
+                             |g| !g.1 && !used && index >= g.0 + 2).unwrap();
+                         if gate.1 { return; }
+                     }
+-                    let mut entry = event(0, 0);
++                    // #257. Only a guest starts ownership. Neither socket
++                    // nor handler retains a reference to the event buffer.
++                    let mut local = event(0, 0);
++                    let entry = match saved.as_mut() {
++                        Some(record) => &mut **record,
++                        None => &mut local,
++                    };
+                     let timeout = if used { RETURN_AFTER_MS } else { u32::MAX };
+                     self.free.fetch_add(1, ORDER);
+-                    let mut count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, timeout);
++                    let mut count = linux::epoll_wait(self.set.as_raw_fd() as u32, entry, 1, timeout);
+                     if count == 0 && used {
+                         used = false;
+                         // #257. Claim cleanup only while leaving another worker
+@@ -747,11 +755,11 @@
+                         }
+                         // Still counted. Keep the last worker ready, including
+                         // a pool of one. Another guest can rearm this worker.
+-                        count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, u32::MAX);
++                        count = linux::epoll_wait(self.set.as_raw_fd() as u32, entry, 1, u32::MAX);
+                     }
+                     self.free.fetch_sub(1, ORDER);
+                     if count != 1 { continue; }
+-                    let [_, _, _, _, a, b, c, d, e, f, g, h] = entry;
++                    let [_, _, _, _, a, b, c, d, e, f, g, h] = *entry;
+                     let data = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
+                     if data == BELL { return; }
+                     {
+@@ -766,6 +774,9 @@
+                 }
+             };
+             used = true;
++            if self.rules.keep_event && saved.is_none() {
++                saved = Some(Box::new(event(0, 0)));
++            }
+             if guest.closing {
+                 let mut guest = guest;
+                 let left = guest.budget.as_ref().map_or(0, |it| it.remaining());

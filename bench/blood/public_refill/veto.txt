@@ -1,0 +1,8 @@
+ok: built example.main -> hello
+hello fcd983699474c451803a09a5982e2d04bbe0f3ac6646515a2d3a176f5323c35c
+blood 8 idle after a reply, new client in 51 ms
+blood 8 never sent a byte, new client in 101 ms
+blood 7 partial requests finished, EOF by 153.77 ms, new client in 151 ms
+blood 8 busy clients finished, longest pause 46.76 ms, new client in 5 ms
+blood 8 queued clients behind 8 idle, slowest 252 ms
+blood 400 waits and 160 connections, 0 more descriptors
