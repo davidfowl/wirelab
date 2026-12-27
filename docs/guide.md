@@ -140,7 +140,21 @@ and [Frama-C](https://www.frama-c.com/) with Eva on PATH. The workspace
 installer does not provide these tools. The [reader checks](../src/c/README.md)
 used GCC 14.2, CBMC 6.11.0 and Frama-C Manganese on x86-64.
 
-From the repository root, run `source env.sh` and `src/c/preflight.sh`
+On Debian 13 x86-64, the [local installer](../src/c/setup-proofs.py)
+can supply both proof tools without changing the system. It needs
+Python 3.11 or later, curl and dpkg-deb. It checks each download
+against a pinned SHA-256 before unpacking it. Use a new directory
+under an existing parent. Keep it in place for the OCaml search path.
+
+```sh
+source env.sh
+python3 src/c/setup-proofs.py "$root/.tools/c-proofs"  # once
+export PATH="$root/.tools/c-proofs/bin:$PATH"          # each shell
+src/c/preflight.sh
+src/c/prove.sh
+```
+
+If the tools are already available, run `source env.sh` and `src/c/preflight.sh`
 to check the tools separately. A successful probe only establishes that
 they start. The full suite regenerates the C tables, compares them with
 the checked-in copy and runs the proofs and tests.

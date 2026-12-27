@@ -27,22 +27,25 @@ CHANGES = {
     "keep the batch from the second thread": ("while (current.Take() is { } side) ThreadPool.UnsafeQueueUserWorkItem(side, preferLocal: false);", "",
         "requests found together"),
     "leave the watch with a blocked handler": ("if ((seen & 1) != 0 && Interlocked", "if (false && Interlocked", "many blocked handlers"),
-    "lose a thread to every blocked handler": (" || Volatile.Read(ref away) >= Environment.ProcessorCount", "", "many blocked handlers"),
+    "lose a thread to every blocked handler": (" || Volatile.Read(ref away) >= Environment.ProcessorCount", "",
+        "many blocked handlers"),
     "ignore a cancelled wait": ("static side => ((Side)side!).Cancel()", "static side => { }", "stop"),
 }
 
 
-def run(change):
+def run(change, source=WATCH):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         skip = shutil.ignore_patterns("bin", "obj")
         for part in ("src/csharp", "tests/library/csharp", "tests/server/simulation"):
             shutil.copytree(ROOT / part, root / part, ignore=skip)
+        for name in ("Directory.Build.props", "global.json"):
+            shutil.copy(ROOT / name, root)
         if change:
             old, new, _ = change
-            text = (root / WATCH).read_text()
+            text = (root / source).read_text()
             assert text.count(old) == 1, f"the original text moved: {old}"
-            (root / WATCH).write_text(text.replace(old, new))
+            (root / source).write_text(text.replace(old, new))
         build = subprocess.run(["dotnet", "build", "tests/library/csharp", "-c", "Release", "--disable-build-servers", "-p:TreatWarningsAsErrors=false"],
                                cwd=root, capture_output=True, text=True, timeout=300)
         assert build.returncode == 0, build.stdout[-2000:]
@@ -53,6 +56,13 @@ def run(change):
 
 error = run(None)
 assert error is None, error
+# A broken observer used to count as catching an unlimited worker pool.
+# Simulate missing names independently of the runtime's naming behavior.
+predicate = '== "HTTP watch") count++;'
+missing = run((predicate, predicate.replace("HTTP watch", "unrelated"), None),
+              "tests/library/csharp/WatchChecks.cs")
+assert missing and "too few visible watcher threads (0)" in missing, missing
+print("caught missing native names", flush=True)
 for title, change in CHANGES.items():
     if change[-1] is None:
         error = run(change)
@@ -65,4 +75,8 @@ for title, change in CHANGES.items():
         if error:
             break
     assert error and f"InvalidDataException: {change[-1]}: " in error, f"missed: {title}: {error}"
+    if title == "leave the watch with a blocked handler":
+        assert "OperationCanceledException" in error or "TimeoutException" in error, error
+    if title == "lose a thread to every blocked handler":
+        assert "too many watcher threads" in error, error
     print(f"caught {title}: {error.split(': ', 2)[2][:120]}", flush=True)

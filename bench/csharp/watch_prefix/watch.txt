@@ -1,0 +1,8 @@
+Blocked 12 handlers with 6 visible watcher threads
+Socket watch checks passed
+Blocked 6 handlers with 4 visible watcher threads
+Socket watch checks passed
+Blocked 3 handlers with 3 visible watcher threads
+Socket watch checks passed
+Blocked 12 handlers with 0 visible watcher threads
+Socket watch checks passed with portable sockets

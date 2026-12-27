@@ -1,0 +1,5 @@
+probe ce93113db454dccd8070234e8a36ca7ae2847547fe62d13cb49ac8568d03b6da
+half 160 unfinished heads, a new client served 45 ms after the first
+splits 130 splits
+trickle 32 clients, a prompt one waited at most 6 ms
+deadline ended within 11.0 s

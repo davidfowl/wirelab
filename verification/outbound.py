@@ -1,4 +1,5 @@
 """Extract .NET response decisions and match the corresponding Blood IR helpers."""
+from collections import Counter
 from pathlib import Path
 import re
 import subprocess
@@ -78,6 +79,7 @@ def blood(modules):
     }
     for body in bodies:
         compare("response_plan", body, values)
+    check_wrappers(modules)
     check_call(modules, "response_plan", symbol, "i8")
     return values
 
@@ -118,22 +120,40 @@ def field(modules):
     call = f"call fastcc i1 @blood$wire_wire.response_field_fits${symbol}("
     if any(m[0].count(call) != 1 for m in loops):
         raise ValueError("Expected one field limit check in append_response_fields")
-    for encoder in ("encode_response", "prepare_switch"):
+    for encoder in ("encode_with", "prepare_switch"):
         check_call(modules, "append_response_fields", fields, "i1", encoder)
     return values
 
 
-def check_call(modules, name, symbol, result, encoder="encode_response"):
-    # The live clock and the clocks of the response-write, late-read and
-    # body-rate schedules each specialize the encoder through reply_start.
-    # Require all four and check every IR copy.
+def specializations(modules, encoder, expected):
     pattern = rf"^define [^\n]*@blood\$wire_wire\.({encoder}_[a-f0-9]+)\$"
-    specializations = {fn for text in modules.values() for fn in re.findall(pattern, text, re.M)}
-    if len(specializations) != 4:
-        raise ValueError(f"Expected four {encoder} specializations, found {len(specializations)}")
+    names = {fn for text in modules.values() for fn in re.findall(pattern, text, re.M)}
+    if len(names) != expected:
+        raise ValueError(f"Expected {expected} {encoder} specializations, found {len(names)}")
+    for name in sorted(names):
+        symbol, copies = definitions(modules, name)
+        yield f"{name}${symbol}", copies
+
+
+def check_wrappers(modules):
+    # Shared replies (#297) moved the decisions into encode_with. Each of
+    # the four clocks has two encode_response wrappers for that function.
+    expected = Counter({name: 2 for name, _ in specializations(modules, "encode_with", 4)})
+    targets = Counter()
+    pattern = r"call fastcc i8 @blood\$wire_wire\.(encode_with_[a-f0-9]+\$[a-f0-9]+)\("
+    for name, copies in specializations(modules, "encode_response", 8):
+        calls = [re.findall(pattern, body[0]) for body in copies]
+        if len(calls[0]) != 1 or any(call != calls[0] for call in calls):
+            raise ValueError(f"Expected one consistent encode_with call in {name}")
+        targets.update(calls[0])
+    if targets != expected:
+        raise ValueError("Expected two response wrappers per encode_with specialization")
+
+
+def check_call(modules, name, symbol, result, encoder="encode_with"):
+    # Live clock and the response-write, late-read and body-rate schedules.
     call = f"call fastcc {result} @blood$wire_wire.{name}${symbol}("
-    for specialization in sorted(specializations):
-        _, callers = definitions(modules, specialization)
+    for specialization, callers in specializations(modules, encoder, 4):
         if any(m[0].count(call) != 1 for m in callers):
             raise ValueError(f"Expected one {name} call in {specialization}")
 
