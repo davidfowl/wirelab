@@ -343,7 +343,7 @@ CPU µs per request:
 
 ### Why Blood spends more on 64 KiB than Rattle
 
-After a large reply a worker of either server stays with its client for up to 5 ms ([why](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection)). System calls for each 64 KiB reply on four connections:
+After a large reply a worker of either server first waits for that client's next request itself. In Blood that lasts [up to 5 ms](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). System calls for each 64 KiB reply on four connections:
 
 | | Send | Wait | Read |
 |---|---|---|---|
