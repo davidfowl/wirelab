@@ -7550,3 +7550,16 @@ two ordered histories with identical observer times and opposite answers
 about the catch. The observer now reports its own times. All 24 ordinary
 schedules passed on each server. The original miss remains unexplained
 (#337, #10).
+
+## 606 · Could smaller readers keep Rattle within the cold limit?
+
+[Halving only the reader on a bare socket](../bench/soak/rattle/worker_recovery/guarded_visits/)
+left the buffered handoff alone. Both disposable builds checked the
+same 52 request pairs. For 13,882,612 wire bytes the smaller reader
+needed 1,448 positive reads instead of 835.
+
+On the first fixed upload start the smaller reader reached five new
+workers after the first quiet sample, down from eleven. Yet it needed
+a further 168 KiB saving to pass growth, up from 114 KiB. Neither
+start recorded any anonymous huge pages at rest. Keep the original
+limits and server unchanged (#257).
