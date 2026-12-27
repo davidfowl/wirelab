@@ -254,6 +254,21 @@ CPU µs per request:
 - **1 MiB replies:** Rattle is behind Blood, C# and nginx with four workers here. In the run at 4cb5e4b4 it was level with C#.
 - **Memory with 1,000 open:** C# holds 74 MiB, and 35 with AOT. Go holds 40, Kestrel 97 and one nginx process 3.6.
 
+### Blood without a copy of stored content
+
+A Blood handler can now [return stored content](../../src/blood/README.md#sending-stored-content) that the server sends without a copy ([#297](https://github.com/davidfowl/wirelab/issues/297)). Medians of 13 rounds in random order on a quiet machine:
+
+| | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+|---|---:|---:|---:|---:|---:|
+| Blood before, requests per second | 58,235 | 42,022 | 4,779 | 58,533 | 49,751 |
+| **Blood after** | **59,151** | **44,869** | **6,164** | **57,828** | **49,512** |
+| Rattle | 61,240 | 41,980 | 4,284 | 54,124 | 55,611 |
+| Blood before, CPU µs per request | 13.2 | 28.8 | 353 | 13.1 | 14.5 |
+| **Blood after** | **13.0** | **26.5** | **233** | **12.9** | **14.6** |
+| Rattle | 18.2 | 28.3 | 367 | 16.0 | 14.8 |
+
+Rattle was built with rustc here, and the other servers did not run beside this version. A handler that builds its reply for each request gains nothing from this.
+
 ## Where are we behind?
 
 - **Slow clients.** These connections rest for some milliseconds and then send whole requests. This benchmark does not show slow ones. They need no worker in Blood and Rattle, unless a handler streams ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit.

@@ -33,8 +33,8 @@ def instrument(root, sentinel=False):
     fn observed(app: Self, req: Request, selection: Option<HeaderSelection>, mut res: Response, _now: () -> u64) {
         Handler.handle_selected(app, req, selection, mut res)
     }""")
-    call = "Handler.handle_selected(app, req.request, chosen, mut res)"
-    replace(app, call, "Handler.observed(app, req.request, chosen, mut res) { std.sys.Clock.now() }")
+    call = "Handler.handle_shared(app, req.request, chosen, mut res)"
+    replace(app, call, "\n                Handler.observed(app, req.request, chosen, mut res) { std.sys.Clock.now() }\n                .None\n            ")
     main = root / HOST / "main.blood"
     fields = "".join(f"\n    {k}: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)," for k in FIELDS)
     replace(main, "struct Reply {", "struct Reply {" + fields)

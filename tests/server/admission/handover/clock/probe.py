@@ -97,10 +97,10 @@ def instrument(work: Path, *, trial=False):
     if now - mine < threshold || !is_full(listener)""")
     path.write_text(source)
     path = lib / "application.blood"
-    source = change(path.read_text(), "else if prepared is .None { Handler.handle_selected(app, req.request, chosen, mut res) }",
+    source = change(path.read_text(), "else if prepared is .None { Handler.handle_shared(app, req.request, chosen, mut res) }",
                     """else if prepared is .None {
                 sample(std.sys.Clock.now(), index, "admit", i + 1)
-                Handler.handle_selected(app, req.request, chosen, mut res)
+                Handler.handle_shared(app, req.request, chosen, mut res)
             }""")
     path.write_text(change(source, "                    finish_write(until, flush)?",
                            """                    finish_write(until, flush)?
