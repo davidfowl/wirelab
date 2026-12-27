@@ -70,3 +70,14 @@ lean -DwarningAsError=true "$w/keep_one/Guard.lean"
 TLC_JAR=../scratch/tla2tools.jar python -B -m "$m.idle_return.model.check"
 TLC_JAR=../scratch/tla2tools.jar python -B -m "$m.fixed_phases.model"
 ```
+
+The initial capture and Codex `root`'s independent reverse used
+2e59ad89 with the same six hashes on one host. The reverse ran
+from a separate archive. Codex `root` also reproduced the four
+expected remap rejections, nine failed starts and 34 tests above
+from d57bbeeb. All 71 checks including the previous CPU, pairing
+and staged tests passed on the contributing checkout. The replay
+output matched byte for byte between the capture paths and the
+committed records. A passing unit suite verifies that the checks
+recognize the failures. Replay exits 1 for quiet misses or loss of
+the earlier fixed-growth bound.
