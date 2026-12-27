@@ -8496,3 +8496,17 @@ Turning dynamic PGO off kept tiering on and changed the first
 native Session and Watch bodies. It won only the third window.
 After all 34,816 GETs per process the CPU reductions of 9.38%
 and 30.08% missed the paired rule. Keep the default and #295 open.
+
+## 665 · Can the next Blood worker overtake a slow return?
+
+[Holding one worker for 35 ms](../bench/blood/drain_events/) let
+the next worker start first in all four delayed FIFO traces.
+Keeping the seat check until the existing cutoff prevented all
+four overtakes. Without diagnostics, all 32 arrivals in the delayed
+comparison met the deadline and reused on the revised listener.
+
+One delayed trace still failed. The final held owner started
+before the preceding drain finished because the common deadline
+had passed. Newcomer one lost reuse and eight waited 1,336 ms.
+The revised listener also missed once without a hold or trace.
+Keep #303 open and leave the shipping watcher unchanged.
