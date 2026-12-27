@@ -63,10 +63,9 @@ class WatchTests(unittest.TestCase):
             replay.check_decisions([(triple, 1)])
 
     def baseline(self):
-        if not ORIGINAL.exists():
-            return (ROOT / "src/blood/room.blood").read_text()
-        # Only the disposable qualification build writes this file.
-        data = ORIGINAL.read_bytes()
+        # Check the same input in the normal and disposable builds.
+        source = ORIGINAL if ORIGINAL.exists() else ROOT / "src/blood/room.blood"
+        data = source.read_bytes()
         self.assertEqual(sha256(data).hexdigest(),
                          "832911d3ab5565894e20993b22c8f02f9cdca405159954c7ef39274c22aa971f")
         return data.decode()
@@ -86,8 +85,8 @@ class WatchTests(unittest.TestCase):
         live = (ROOT / "src/blood/room.blood").read_text()
         if ORIGINAL.exists():
             self.assertEqual(live, refill)
-            self.assertEqual(sha256(refill.encode()).hexdigest(),
-                             "0eaca9e9a981e6951744f4f8e7c07dcb90c50ab6d92db63c71dc97b90d1545a4")
+        self.assertEqual(sha256(refill.encode()).hexdigest(),
+                         "0eaca9e9a981e6951744f4f8e7c07dcb90c50ab6d92db63c71dc97b90d1545a4")
         poll = function(source, "give_up")
         self.assertEqual(sha256(poll.encode()).hexdigest(),
                          "862f10c7f0e25493d5ccf0e4e9dc82593d0f0fc520bab5c52cad00ae55319f65")
