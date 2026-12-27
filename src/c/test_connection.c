@@ -128,6 +128,32 @@ static void replies(void)
     wl_dispose(&c);
 }
 
+static enum wl_admission refuse_upload(void *ctx, const struct wl_head *head, bool eligible)
+{
+    assert(!eligible && head->options.invitation && head->plan.length == 3);
+    return *(const enum wl_admission *)ctx;
+}
+
+static void admission(void)
+{
+    enum wl_admission choices[] = {WL_FORBID, WL_NOT_FOUND};
+    const char *expected[] = {"HTTP/1.1 403 ", "HTTP/1.1 404 "};
+    for (size_t i = 0; i < 2; i++) {
+        start(2);
+        atomic_size_t left = 3;
+        c.available = &left;
+        c.config.admit = refuse_upload;
+        c.config.context = &choices[i];
+        struct wl_cursor in = bytes(POST "Expect: 100-continue\r\nContent-Length: 3\r\n\r\nabc" GET);
+        assert(wl_drive(&c, &in, false, 1) == WL_WRITE);
+        assert(c.stage == WL_REPLY_HEAD && !memcmp(c.output.data, expected[i], 13));
+        assert(!calls && left == 3 && !c.storage && in.n - in.pos == 3 + sizeof GET - 1);
+        partial(&in, 2);
+        assert(wl_drive(&c, &in, false, 3) == WL_FINISH);
+        wl_dispose(&c);
+    }
+}
+
 static void budget(void)
 {
     atomic_size_t left = 3;
@@ -164,6 +190,7 @@ static void budget(void)
 
 int main(void)
 {
+    admission();
     budget();
     pipeline();
     deadlines();
