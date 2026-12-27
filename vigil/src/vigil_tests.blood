@@ -44,7 +44,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 83
+        assert text.split("\nok  ").len() == 84
     }
 }
 
@@ -282,7 +282,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
                 }
             }
         }
-        assert runs == 81 * 40
+        assert runs == 82 * 40
     }
 }
 
@@ -729,5 +729,47 @@ test "framing holds at every cut, and each broken parser breaks several invarian
         assert explore(Model.new(prog, 0, ["drops_what_it_read_ahead"], [])?, 400000)?.names().len() == 5
         assert explore(Model.new(prog, 0, ["reuses_the_length"], [])?, 400000)?.names() == ["assert", "each_request_seen_whole"]
         assert explore(Model.new(prog, 0, ["one_byte_short"], [])?, 400000)?.names() == ["assert", "each_request_seen_whole"]
+    }
+}
+
+// ── a build held to a scenario ──
+
+fn shutdown_model() -> Model needs { std.sys.Fs } fails { Bad } {
+    let m = Model.new(load("models/shutdown.vigil")?, 1, [], [])?
+    m.unit_ns = 1000000
+    m.scale = 1
+    m
+}
+
+test "judge asks a recorded run the properties that read only marks, and lists the rest" {
+    provide { std.sys.Host } {
+        let m = shutdown_model()?
+        let good = "trace \"good\"\n  from scenario 2 seed 0\n  asked(1) 0\n  stop_began 200\n  answered(1) 600\n  stopped 1250\n"
+        let out = std.bytes.Bytes.new()
+        assert judge(m, good, mut out)?
+        assert out.to_str()?.contains("not judged, reads the model's own state: workers_return")
+        // The request in hand never got its reply.
+        let lost = "trace \"lost\"\n  from scenario 2 seed 0\n  expect violates work_in_hand_finishes\n  asked(1) 0\n  stop_began 200\n  told(1) 210\n  stopped 1250\n"
+        let two = std.bytes.Bytes.new()
+        assert judge(m, lost, mut two)?
+        // A client heard nothing, and without an expectation that fails the judgment.
+        let dark = "trace \"dark\"\n  from scenario 2 seed 0\n  asked(1) 0\n  stop_began 200\n  answered(1) 600\n  left_in_the_dark(2) 900\n  stopped 1250\n"
+        let three = std.bytes.Bytes.new()
+        assert !judge(m, dark, mut three)?
+        assert three.to_str()?.contains("nobody_left_in_the_dark")
+    }
+}
+
+test "five recorded stops of the C17 listener meet the shutdown scenario, and five controls miss its budget" {
+    provide { std.sys.Host } {
+        let traces = std.sys.Fs.read_text("traces/shutdown_c17.trace")?
+        let ns = shutdown_model()?
+        ns.unit_ns = 1
+        ns.scale = 1000000
+        let real = std.bytes.Bytes.new()
+        assert judge(ns, traces, mut real)?
+        let text = real.to_str()?
+        assert text.split("every property holds").len() == 6
+        assert text.split("violates gone_in_time (as recorded)").len() == 6
     }
 }

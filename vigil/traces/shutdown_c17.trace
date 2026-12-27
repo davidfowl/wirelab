@@ -1,0 +1,145 @@
+-- Marks of vigil/models/shutdown.vigil recorded from the C17 listener by
+-- tests/server/shutdown/vigil/run.py. Times are ns on CLOCK_MONOTONIC.
+-- Server marks: started, cut, stop_began, stopped. Client marks: asked,
+-- answered (a 200), told (any other reply, or the connection closed or refused).
+-- The control's handler ignores cancellation for 3,000 ms.
+
+trace "stop 1, wl_serve returned 1"
+  from scenario 2 seed 0
+  asked(1) 257443315821
+  started(1) 257446175237
+  asked(2) 257543335306
+  started(2) 257543930850
+  stop_began 257643444714
+  asked(3) 257843199019
+  told(3) 257843441126
+  answered(1) 258046858724
+  cut(2) 258643537439
+  told(2) 258643852427
+  stopped 258694081309
+
+trace "control, handler ignores cancellation 1, wl_serve returned 1"
+  from scenario 2 seed 0
+  expect violates gone_in_time
+  asked(1) 258796366544
+  started(1) 258796934846
+  asked(2) 258896350899
+  started(2) 258896961858
+  stop_began 258996583502
+  asked(3) 259196276034
+  told(3) 259196591271
+  answered(1) 259398322454
+  told(2) 261897915586
+  stopped 261898029623
+
+trace "stop 2, wl_serve returned 1"
+  from scenario 2 seed 0
+  asked(1) 262000642859
+  started(1) 262001364310
+  asked(2) 262100588020
+  started(2) 262101188757
+  stop_began 262200709311
+  asked(3) 262400614975
+  told(3) 262400913003
+  answered(1) 262602119861
+  cut(2) 263200732882
+  told(2) 263201082585
+  stopped 263251261151
+
+trace "control, handler ignores cancellation 2, wl_serve returned 1"
+  from scenario 2 seed 0
+  expect violates gone_in_time
+  asked(1) 263353480466
+  started(1) 263353977395
+  asked(2) 263453402361
+  started(2) 263454258742
+  stop_began 263553704052
+  asked(3) 263753374526
+  told(3) 263753569607
+  answered(1) 263955098411
+  told(2) 266454899132
+  stopped 266454907688
+
+trace "stop 3, wl_serve returned 1"
+  from scenario 2 seed 0
+  asked(1) 266556899372
+  started(1) 266557461171
+  asked(2) 266656909174
+  started(2) 266657425936
+  stop_began 266756919712
+  asked(3) 266956795174
+  told(3) 266957832620
+  answered(1) 267158350384
+  cut(2) 267756708636
+  told(2) 267757047565
+  stopped 267807257952
+
+trace "control, handler ignores cancellation 3, wl_serve returned 1"
+  from scenario 2 seed 0
+  expect violates gone_in_time
+  asked(1) 267909474670
+  started(1) 267909991128
+  asked(2) 268009388808
+  started(2) 268009925479
+  stop_began 268109472000
+  asked(3) 268309321691
+  told(3) 268309569550
+  answered(1) 268510775599
+  told(2) 271010255341
+  stopped 271010331437
+
+trace "stop 4, wl_serve returned 1"
+  from scenario 2 seed 0
+  asked(1) 271112557610
+  started(1) 271112967997
+  asked(2) 271212539514
+  started(2) 271213060264
+  stop_began 271312672675
+  asked(3) 271512447509
+  told(3) 271512695140
+  answered(1) 271714421142
+  cut(2) 272312293802
+  told(2) 272312588468
+  stopped 272362707600
+
+trace "control, handler ignores cancellation 4, wl_serve returned 1"
+  from scenario 2 seed 0
+  expect violates gone_in_time
+  asked(1) 272464821511
+  started(1) 272465262196
+  asked(2) 272564879492
+  started(2) 272565398251
+  stop_began 272665055979
+  asked(3) 272864845566
+  told(3) 272865073591
+  answered(1) 273066237636
+  told(2) 275566423672
+  stopped 275566462813
+
+trace "stop 5, wl_serve returned 1"
+  from scenario 2 seed 0
+  asked(1) 275668596881
+  started(1) 275669151517
+  asked(2) 275768455261
+  started(2) 275769159450
+  stop_began 275868576567
+  asked(3) 276068456555
+  told(3) 276068645128
+  answered(1) 276269805274
+  cut(2) 276868658394
+  told(2) 276868907641
+  stopped 276919282389
+
+trace "control, handler ignores cancellation 5, wl_serve returned 1"
+  from scenario 2 seed 0
+  expect violates gone_in_time
+  asked(1) 277021607824
+  started(1) 277022165150
+  asked(2) 277121529516
+  started(2) 277122113352
+  stop_began 277221792251
+  asked(3) 277421534478
+  told(3) 277421736195
+  answered(1) 277623178070
+  stopped 280122724628
+  told(2) 280122788917

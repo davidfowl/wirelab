@@ -429,6 +429,23 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         jm.scale = m.scale
         let worst: Vec<i64> = [-1 for pr in prog.props]
         let bad = check_marks(jm, marks, now, true, mut worst)?
+        // A property over marks alone can be asked of a recorded run. One that
+        // reads the model's own state (a pool, a variable) cannot, and is listed.
+        let unjudged: Vec<str> = []
+        for pr in prog.props {
+            if !(pr.kind == "always" || pr.kind == "finally") { continue }
+            if !marks_only(prog, pr.e) { unjudged.push(pr.name.clone()); continue }
+            let whens: Vec<i64> = if pr.kind == "finally" { [now] } else { [mk.t for mk in marks] }
+            for t in whens {
+                let w = World.empty()
+                w.now = t
+                for mk in marks { if mk.t <= t { w.marks.push(mk.clone()) } }
+                if !truth(ev(jm, w, -1, [], [], pr.e)?) {
+                    bad.push(Viol { name: pr.name.clone(), text: "${pr.kind} ${pr.name} is false at ${fmt(jm, t)}", since: -1 })
+                    break
+                }
+            }
+        }
         let names: Vec<str> = []
         for v in bad { if !names.contains(v.name) { names.push(v.name.clone()) } }
         names.sort()
@@ -462,8 +479,33 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         } else {
             for v in bad { out.push_str("       ${v.name}: ${v.text}\n") }
         }
+        if unjudged.len() > 0 { out.push_str("     not judged, reads the model's own state: ${std.text.join(unjudged, ", ")}\n") }
     }
     ok
+}
+
+// Does this expression read nothing but marks, policies and literals?
+fn marks_only(prog: Program, e: Expr) -> bool {
+    match e {
+        .Lit(_) => true,
+        .Now => false,
+        .Broken(_) => false,
+        .Name(n) => find_named(prog.policy, n) >= 0,
+        .Bin { op, a, b } => marks_only(prog, a) && marks_only(prog, b),
+        .Not(a) => marks_only(prog, a),
+        .Neg(a) => marks_only(prog, a),
+        .Tup(items) => { for i in items { if !marks_only(prog, i) { return false } }; true },
+        .Index { name, at } => false,
+        .Call { name, args } => {
+            if !(name == "count" || name == "seen" || name == "min" || name == "max") { return false }
+            // The first argument of count and seen is the mark's name.
+            let from: u64 = if name == "count" || name == "seen" { 1 } else { 0 }
+            for i in from..args.len() { if !marks_only(prog, args[i]) { return false } }
+            true
+        },
+        .If { cond, yes, no } => marks_only(prog, cond) && marks_only(prog, yes) && marks_only(prog, no),
+        .Each { name, over, upto, body, some } => false,
+    }
 }
 
 fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {

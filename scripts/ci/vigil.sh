@@ -9,3 +9,4 @@ blood test src/vigil_tests.blood --release
 blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil
 bin/vigil judge models/clocks.vigil traces/reader_clock.trace --unit ns
+bin/vigil judge models/shutdown.vigil traces/shutdown_c17.trace --unit ns

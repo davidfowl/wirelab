@@ -30,9 +30,11 @@ compiler bootstraps are part of this workflow.
    its tests. Every scenario is then run against the outcome it states:
    small ones under every schedule, and those marked `sample` under a
    fixed set of seeds. The clock deadlines are judged against
-   [27 recorded .NET trials](../tests/server/shutdown/reader_clock/README.md).
+   [27 recorded .NET trials](../tests/server/shutdown/reader_clock/README.md),
+   and the shutdown scenario against
+   [five recorded stops of the C17 listener](../tests/server/shutdown/vigil/README.md).
    A scenario that must fail and passes is a failure. These scenarios are
-   models. Apart from the clock trials they are not checked against any build.
+   models. Apart from those two they are not checked against any build.
 4. [Soak recorder tests](../bench/soak/dashboard/) run every time. They
    fail when the soak workload changed without
    [a review](../bench/soak/dashboard/record.py), before the recorder

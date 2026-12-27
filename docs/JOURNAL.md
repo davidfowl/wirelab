@@ -9138,3 +9138,25 @@ experiment. The rest restate designs and add no evidence about C#,
 Blood, Rattle or C17. Exhaustive search still cannot take five
 identical clients acting at one instant. [The README](../vigil/README.md#what-does-this-establish)
 lists what each check does and does not show.
+
+## 706 · Does the C17 listener stop the way the scenario says?
+
+The [shutdown scenario](../vigil/models/shutdown.vigil) was a model with
+round numbers. A [host](../tests/server/shutdown/vigil/README.md) for the
+C17 listener now records the scenario's marks through the public API,
+and `vigil judge` holds five recorded stops to it. In each, the request
+in hand got its 200, the one that could not finish was cut when the
+1,000 ms grace period ended and its client was told, and a client that
+came after stop was refused. Five controls whose handler ignores
+cancellation returned 2,900 ms after stop and fail `gone_in_time`.
+
+`wl_serve` returned 1,050 ms after stop every time. The model had said
+exactly the grace period. The allowance is now a named policy, set to
+the 1,000 ms of [SHUTDOWN.md](../spec/SHUTDOWN.md), and the client's
+patience is one too. The cause of the 50 ms was not looked for.
+
+`judge` used to apply deadlines only. It now also applies any `always`
+or `finally` that reads marks alone and names the properties it cannot
+ask of a recorded run. Here that is `workers_return`. This is one
+schedule on one machine, and C#, Blood and Rattle are still open. #351.
+
