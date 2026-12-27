@@ -6272,7 +6272,40 @@ AOT and a 1 MiB first generation the client peaks at 9.8 MiB, Go at 13
 A refactor for #321 had broken an altered-build check we did not rerun.
 After moving code, search the check scripts for the old text.
 
-## 526 · One thread waits and serves in C#
+## 526 · A grant follows the request across workers
+
+At 83a89442 the [Early Hints check](../tests/server/hints/rattle_model/)
+stopped before Lean ran. Another writer now had the same expiry test.
+Restricting both lookup and mutation to the reviewed loop preserved its
+digest and all 64 decision combinations. The earlier 100 guard had
+changed too. A worker can now resume another worker’s admitted upload.
+
+At a limit of one, an upload granted a 100 must get no second 100 and no 103.
+Dropping the first-visit guard still produces the expected refusal of
+the hint. Counting grants as well catches the duplicate. Forgetting the
+debit instead permits a callback. Lean checked all four combinations
+and proved the budget for any finite number of resumes, assuming one
+initial visit, stable parsed head and successful grant. Both verification
+modes run the [source projection](../spec/EARLY-HINTS.md) for #330.
+It leaves replay of the head and native execution outside the proof.
+
+## 527 · One arrival, one retirement?
+
+When clients left independently, the [Blood watcher trial](../tests/server/admission/handover/window/watch/batch/departures/)
+saved 586 existing connections. Each answered another GET. For 82 new
+clients per build, the ordinary watcher closed 640 sockets. Refilling
+a vacancy before choosing again cut that to 54. All 164 arrivals on these
+builds finished under 173 ms. On eight slots the same candidate
+protected all ten returns but raised the no-return wait to 652 ms.
+
+A retirement followed by a voluntary departure can leave a spare slot.
+Swap those events and the retirement is unnecessary. Lean checked the
+observed order in a separate instrumented build. TLC caught stale checks
+of both demand and occupancy. Earlier CPU comparisons reversed during
+reuse. Keep [#303](https://github.com/davidfowl/wirelab/issues/303)
+open until the listener change can be integrated and verified.
+
+## 528 · One thread waits and serves in C#
 
 The C# server cost three to four times nginx's CPU for a small reply. We
 knew why: .NET reads a socket event on one thread and continues the
