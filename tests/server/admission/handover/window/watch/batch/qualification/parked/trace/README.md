@@ -109,3 +109,14 @@ The host denied network namespaces. The recorded run used exclusive
 ephemeral loopback under the timing lock. Preserve the raw file on
 any failure. Do not credit either deliberate loss unless its measured
 order matches the intended control.
+
+Reviewer `root` replayed a separate archive at
+[7dc7722f](https://github.com/davidfowl/wirelab/tree/7dc7722f).
+All five original tests passed, **but adding an unanswered send to
+the end of a cost stream still passed**. Replay now checks the last
+event on every connection. The timed driver may stop after a wake.
+The fixed-count driver must account for each client's final reply.
+The reviewer reran [3fcd159f](https://github.com/davidfowl/wirelab/tree/3fcd159f).
+All seven tests passed and the extra send failed both schedules.
+This independent replay checks the saved evidence. It does not repeat
+a live failure.

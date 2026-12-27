@@ -6853,3 +6853,17 @@ Those separate failures rule out the change even with 53,316 checked
 replies and full credit after each period. Rattle keeps its current
 collector and [#257](https://github.com/davidfowl/wirelab/issues/257)
 stays open.
+
+## 561 · Did the client miss its turn or plan to come back too late?
+
+[Two Blood clients](../tests/server/admission/handover/window/watch/batch/qualification/parked/trace/)
+sent at about 950 ms. Both sends succeeded. Neither got a reply.
+One client woke at 350 ms and the test held it for another 600 ms.
+The other was due at 950 ms. The watch had already given up both
+connections by 701 ms. Lean agreed with both eligibility decisions.
+
+Review caught a gap in replay. Adding an unanswered send to the end
+of a stream went undetected. We now check how each stream ends.
+Fresh tests with 585 and 2,048 replies saw no forced retirement.
+They cannot explain the two losses in entry 558. [#303](https://github.com/davidfowl/wirelab/issues/303)
+remains open.
