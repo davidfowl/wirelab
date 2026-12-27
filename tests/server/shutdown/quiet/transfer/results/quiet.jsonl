@@ -1,0 +1,9 @@
+{"sha256": "6613561d65e224a779f9850791311733eac579fe7cea73c0bd637d03e4cd4e39", "mode": "open", "grace_ms": 500, "eof_ms": 0.219, "retired_ms": 104.228, "report_ms": 110.78, "cpu_ms": 3.261, "passed": true}
+{"sha256": "6613561d65e224a779f9850791311733eac579fe7cea73c0bd637d03e4cd4e39", "mode": "close", "grace_ms": 500, "eof_ms": 0.386, "retired_ms": 0.517, "report_ms": 6.538, "cpu_ms": 2.626, "passed": true}
+{"sha256": "6613561d65e224a779f9850791311733eac579fe7cea73c0bd637d03e4cd4e39", "mode": "hold", "grace_ms": 500, "eof_ms": 4.146, "retired_ms": 110.92, "report_ms": 516.187, "cpu_ms": 4.193, "cancel_ms": 508.801, "passed": true}
+{"sha256": "6613561d65e224a779f9850791311733eac579fe7cea73c0bd637d03e4cd4e39", "mode": "open", "grace_ms": 1000, "eof_ms": 0.241, "retired_ms": 108.934, "report_ms": 113.343, "cpu_ms": 2.989, "passed": true}
+{"sha256": "6613561d65e224a779f9850791311733eac579fe7cea73c0bd637d03e4cd4e39", "mode": "close", "grace_ms": 1000, "eof_ms": 4.076, "retired_ms": 12.08, "report_ms": 27.862, "cpu_ms": 3.715, "passed": true}
+{"sha256": "6613561d65e224a779f9850791311733eac579fe7cea73c0bd637d03e4cd4e39", "mode": "hold", "grace_ms": 1000, "eof_ms": 3.924, "retired_ms": 101.046, "report_ms": 1023.942, "cpu_ms": 4.01, "cancel_ms": 1016.1, "passed": true}
+{"sha256": "6613561d65e224a779f9850791311733eac579fe7cea73c0bd637d03e4cd4e39", "mode": "open", "grace_ms": 2000, "eof_ms": 12.015, "retired_ms": 113.77, "report_ms": 117.419, "cpu_ms": 3.533, "passed": true}
+{"sha256": "6613561d65e224a779f9850791311733eac579fe7cea73c0bd637d03e4cd4e39", "mode": "close", "grace_ms": 2000, "eof_ms": 6.758, "retired_ms": 13.334, "report_ms": 20.135, "cpu_ms": 5.036, "passed": true}
+{"sha256": "6613561d65e224a779f9850791311733eac579fe7cea73c0bd637d03e4cd4e39", "mode": "hold", "grace_ms": 2000, "eof_ms": 2.699, "retired_ms": 101.044, "report_ms": 2011.339, "cpu_ms": 3.86, "cancel_ms": 2007.456, "passed": true}

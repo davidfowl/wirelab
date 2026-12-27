@@ -1,0 +1,13 @@
+stock queued 200 404 EOF
+stock late 200 404 EOF
+stock split 200 404 EOF
+stock pipe 200 404 EOF
+first queued 200 404 EOF
+first late 200 404 EOF
+first split 200 404 EOF
+first pipe 200 404 EOF
+trace queued 200 404 EOF before positive waiting
+trace late 200 404 EOF before returned waiting waiting
+trace split 200 404 EOF before positive waiting
+trace pipe 200 404 EOF before positive
+trace bypass 200 404 EOF before waiting waiting

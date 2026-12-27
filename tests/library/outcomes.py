@@ -112,6 +112,10 @@ class Server:
     def stop(self, result, *outcomes):
         """Stop, then compare late outcomes in any order and the library's own totals."""
         self.tell("stop")
+        self.wait_stopped(result, *outcomes)
+
+    def wait_stopped(self, result, *outcomes):
+        """Validate a stop already sent. A second write races adapter exit (#339)."""
         late = []
         while (line := self.next()) not in ("stopped Drained", "stopped TimedOut"):
             late.append(line)
@@ -375,7 +379,7 @@ def stopping_upload(command):
         threading.Event().wait(0.3)
         peer.sendall(b"d")
         read_ok(peer)
-        server.stop("Drained", "Completed")
+        server.wait_stopped("Drained", "Completed")
     return 1
 
 
@@ -388,12 +392,11 @@ def stopping_reply(command):
             server.tell("stop")
             threading.Event().wait(0.3)
             if not expire:
+                read_head(peer)
                 with peer.makefile("rb") as reader:
-                    while reader.readline() != b"\r\n":
-                        pass
                     if reader.read() != b"x" * (8 << 20):
                         raise AssertionError("the reply is not whole")
-            server.stop(*(("TimedOut", "Cancelled") if expire else ("Drained", "Completed")))
+            server.wait_stopped(*(("TimedOut", "Cancelled") if expire else ("Drained", "Completed")))
     return 2
 
 

@@ -60,7 +60,35 @@ struct App {
     release: std.sync.Semaphore,
 }
 
+// /shared/CASE/SIZE, for tests/library/shared_replies.py.
+priv fn shared_reply(path: std.bytes.Bytes, mut res: wire.Response) -> std.sync.Shared<std.bytes.Bytes> {
+    let name = path.to_str_range(8, 12) ?? ""
+    let size = std.num.parse_u64(path.to_str_range(13, path.len()) ?? "") ?? 0
+    if name == "body" { res.body.push_str("abc") }
+    else if name == "text" { res.text = "abc" }
+    else if name == "flow" { res.stream = .Some(wire.Stream {}) }
+    else if name == "none" { res.status = 204 }
+    else if name == "tail" {
+        let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        field.name.push_str("X-End")
+        field.value.push_str("yes")
+        res.trailers.push(move field)
+    }
+    let content = std.bytes.Bytes.with_capacity(size)
+    for i in 0..size { content.push_byte((i % 251).to_u8()) }
+    std.sync.Shared.new(move content)
+}
+
 impl wire.Handler for App {
+    fn handle_shared(app: App, req: wire.Request, selection: Option<wire.HeaderSelection>, mut res: wire.Response)
+        -> Option<std.sync.Shared<std.bytes.Bytes>> {
+        if req.path.len() > 13 && std.bytes.eq(req.path.view_of()[0..8], b"/shared/") {
+            return .Some(shared_reply(req.path, mut res))
+        }
+        wire.Handler.handle_selected(app, req, selection, mut res)
+        .None
+    }
+
     fn produce(app: App, req: wire.Request, write: [u8] -> bool) -> bool {
         let path = req.path.view_of()
         // Test-only gate. A separate request must run while the producer

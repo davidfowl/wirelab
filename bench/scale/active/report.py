@@ -6,7 +6,7 @@ from pathlib import Path
 from statistics import median
 
 from bench.scale.run import check_generation, historical_limit
-from .run import CONTROL, ENGINES, SIZES, WAVES, plan, quantiles
+from .run import CONTROL, ENGINES, SIZES, WAVES, WITH_HYPER, plan, quantiles
 
 
 def latency_bound(row):
@@ -66,6 +66,14 @@ def check(row):
     latency_bound(row)
 
 
+def check_listeners(rows, engines):
+    check_generation(rows)
+    # Hyper was added after the switch to pooled Blood workers. A whole
+    # matrix of old worker-limit entries must not qualify as a new run.
+    if "Hyper" in engines and any(r["server"] == "Blood" and "pool" not in r for r in rows):
+        raise ValueError("missing Blood worker pool")
+
+
 def read(lines, rounds=5, engines=ENGINES, sizes=SIZES):
     rows = {}
     for expected, line in zip(plan(rounds, engines, sizes), lines, strict=True):
@@ -77,7 +85,7 @@ def read(lines, rounds=5, engines=ENGINES, sizes=SIZES):
         rows[key] = row
     if not rows:
         raise ValueError("empty matrix")
-    check_generation(rows.values())
+    check_listeners(rows.values(), engines)
     return rows
 
 
@@ -119,6 +127,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--with-hyper", action="store_true")
     args = parser.parse_args()
+    engines = WITH_HYPER if args.with_hyper else ENGINES
     with args.input.open() as stream:
-        raise SystemExit(report(read(stream, args.rounds), args.rounds))
+        raise SystemExit(report(read(stream, args.rounds, engines), args.rounds, engines))

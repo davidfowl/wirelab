@@ -868,8 +868,10 @@ impl Room {
         self.tell(&mut inside);
     }
 
-    /// Whether no connection waits here.
-    pub(super) fn is_empty(&self) -> bool { self.inside.lock().unwrap().seated == 0 }
+    /// Count a connection through both transfers between a seat and a
+    /// worker (#339). Neither holds it visibly for the entire handoff.
+    /// The shutdown monitor calls this under the admission lock.
+    pub(super) fn is_empty(&self) -> bool { self.open.load(ORDER) == 0 }
 
     // End the oldest replies here until so many bytes are on their way out.
     fn shed(&self, mut excess: u64) {
@@ -922,9 +924,14 @@ impl Room {
         let mut inside = self.inside.lock().unwrap();
         if !inside.news {
             let now = self.now();
+            let had_guests = inside.seated != 0;
             let wake = self.tend(&mut inside, listener, now);
             // Report first. The next round waits.
             if inside.expired != 0 { return; }
+            // If we retired the last guest, nobody else need wake the
+            // monitor (#338). Recheck active slots once. Returning on
+            // every empty round would spin while a handler uses its grace.
+            if inside.stopping && had_guests && inside.seated == 0 { return; }
             inside.wake = wake;
             let pause = Duration::from_nanos(wake.saturating_sub(now));
             let pause = match left { Some(left) => pause.min(left), None => pause };
