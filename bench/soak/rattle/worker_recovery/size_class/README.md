@@ -463,3 +463,8 @@ Keep every miss in scope.
 python -B -m "$m.room.replay" "$t/accepted/turnover" --sha256 "$(head -1 "$t/accepted/sha256")" --bounded "$(tail -1 "$t/accepted/sha256")" --eight --lean
 python -B -m "$m.size_class.compare" --accepted
 ```
+
+Reviewer Codex `root` independently replayed the fourth comparison
+from bf2f784a including the Lean assignment check on turnover and
+the drained TCP records. This checks the archived observations. A
+replication on new binaries and another host remains open.
