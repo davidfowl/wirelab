@@ -58,14 +58,21 @@ class BuildTests(unittest.TestCase):
     def test_historical_baseline(self):
         src = self.work / "src/rattle/src"
         src.mkdir(parents=True)
+        (src.parent / "BUILD.bazel").write_text("changed exclusions")
+        (src.parent / "future").mkdir()
+        (src.parent / "future/BUILD.bazel").write_text("newer target")
         (src / "future.rs").write_text("newer module")
         (src / "message.rs").write_text("newer field reader")
         build.configure(self.work, False, study="storage")
         self.assertFalse((src / "future.rs").exists())
         self.assertNotIn("fn scan_line(", (src / "message.rs").read_text())
         self.assertTrue((src / "shutdown/linux.rs").is_file())
-        self.assertEqual({str(p.relative_to(src)): p.read_bytes() for p in src.rglob("*.rs")},
-                         build.historical_sources())
+        self.assertFalse((src.parent / "future").exists())
+        baseline = build.historical_sources()
+        self.assertNotIn(b"changed exclusions", baseline["BUILD.bazel"])
+        self.assertEqual({str(p.relative_to(src.parent)): p.read_bytes()
+                          for p in src.parent.rglob("*") if p.is_file() and p.name != "hello.rs"},
+                         {name: data for name, data in baseline.items() if name != "examples/hello.rs"})
 
     def test_scratch_only(self):
         with patch.object(build, "ROOT", self.work), self.assertRaisesRegex(ValueError, "disposable"):

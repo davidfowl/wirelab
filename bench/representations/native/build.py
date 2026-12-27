@@ -22,7 +22,7 @@ from bench.representations.paths import build as paths
 STUDIES = Path(__file__).resolve().parents[1]
 ROOT = STUDIES.parents[1]
 REVISION = "e3589160e3c623fb9b7dd0a1c0a51f0aab2fd14b"
-TREE = "2c0851c81bbc78a507887684344bdd3794a7a2be"
+TREE = "773197b8713bf5eba47bf57925f62c1949968b77"
 CHANGES = {
     "storage": {"message.rs"},
     "classification": {"lib.rs", "message.rs"},
@@ -38,7 +38,7 @@ def historical_sources():
                                        env=dict(os.environ, GIT_NO_LAZY_FETCH="1"))
 
     try:
-        tree = git("rev-parse", "--verify", REVISION + ":src/rattle/src").decode().strip()
+        tree = git("rev-parse", "--verify", REVISION + ":src/rattle").decode().strip()
     except subprocess.CalledProcessError as error:
         raise RuntimeError(f"fetch the public Rattle baseline {REVISION} before building") from error
     if tree != TREE:
@@ -47,10 +47,10 @@ def historical_sources():
     for entry in git("ls-tree", "-rz", TREE).split(b"\0")[:-1]:
         record, name = entry.decode("ascii").split("\t")
         mode, kind, oid = record.split()
-        if (mode, kind) != ("100644", "blob") or not re.fullmatch(r"(?:\w+/)*\w+\.rs", name):
+        if (mode, kind) != ("100644", "blob") or not re.fullmatch(r"(?:[\w-]+/)*[.\w-]+", name) or name in (".", ".."):
             raise ValueError(f"unexpected Rattle entry: {name}")
         files[name] = git("cat-file", "blob", oid)
-    if "lib.rs" not in files:
+    if not {"src/lib.rs", "BUILD.bazel", "MODULE.bazel"} <= files.keys():
         raise ValueError("missing Rattle library")
     return files
 
@@ -59,7 +59,7 @@ def install_sources(work):
     # paths.build supplies a temporary sibling of the checkout. Compatibility
     # builds use an empty system temporary directory. Never edit a checkout.
     work = work.absolute()
-    src = work / "src/rattle/src"
+    src = work / "src/rattle"
     if (work.parent not in (ROOT.parent, Path(gettempdir())) or work == ROOT or
             not work.is_dir() or not work.name.startswith("tmp") or (work / ".git").exists() or
             (work / "current-source").exists() or src.resolve() != src):
@@ -73,7 +73,7 @@ def install_sources(work):
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("xb") as file:
             file.write(data)
-    return files
+    return {name.removeprefix("src/"): data for name, data in files.items() if name.startswith("src/")}
 
 
 def apply_patch(work, patch):

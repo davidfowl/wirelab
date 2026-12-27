@@ -15,8 +15,9 @@ Blood experiments cannot determine which Rattle trials can build.
 
 For the historical matrix, [build.py](build.py) reads the public Rattle
 library from [e358916](https://github.com/davidfowl/wirelab/commit/e3589160e3c623fb9b7dd0a1c0a51f0aab2fd14b).
-Its src/rattle/src tree is identical to the one in the dc6f22f
-measurement checkout. A shallow clone may need
+Its entire src/rattle tree is identical to both measurement checkouts,
+a19ba1d for timing and dc6f22f for capacity. Pinning the build rules with
+the library keeps later fixture exclusions out of the old target. A shallow clone may need
 `git fetch --no-tags origin e3589160e3c623fb9b7dd0a1c0a51f0aab2fd14b`.
 The builder checks that tree before staging it in a disposable directory.
 This keeps #291's worker changes and #315's contiguous reader out of
