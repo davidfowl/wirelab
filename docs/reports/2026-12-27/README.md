@@ -84,6 +84,8 @@ In native Rattle, we saw every byte of upload credit come back while the process
 
 In Blood, letting a worker stay briefly with a client after a large reply helped several workers send concurrently. Together with a change to the store’s lock, that gave us 35% more 64 KiB replies per second while spending 14% more CPU on each one.
 
+In [C17](../../../src/c), an idle connection used to hang on to the buffers for its last request. Now the socket keeps an 80-byte slot. Each worker can keep one spare set of buffers. With 1,000 open connections and four active senders, median process memory at the end of the run fell from 140 MiB to 1.5 MiB, measured as proportional set size. With just four connections, memory went up. Eight workers could keep more buffers than four sockets needed. [Compare the four alternating rounds.][c-slots]
+
 **Throughput, CPU efficiency and memory recovery can move in different directions.** Decide which resource you are trying to save before you call a change faster. [C# allocations][fields] · [Rattle recovery][recovery] · [Blood throughput][large]
 
 ## 6. Formal verification has a very specific sweet spot
@@ -108,6 +110,7 @@ There’s an equally important limit. A fair scheduler can delay a worker for te
 - **Blood** made us separate the lifetime of a connection from the lifetime of a worker. A slow client can give up its worker and still occupy the last available place.
 - **Native Rattle** made us follow memory beyond the last reply. We now watch the quiet periods between bursts as closely as the peak.
 - **C# on .NET 11** made us look at what the application retains and when the runtime schedules its next operation. Both can dominate the cost of a tiny response.
+- **[C17](../../../src/c)** let us change the worker count without changing the program. With four senders rotating among 1,000 connections, one worker served a median 61,170 three-byte replies per second against 31,177 for one nginx process. With four connections and 64 KiB replies, nginx served 39,561 against 19,113 for the same C worker. These short runs shared four CPUs with other work. [The workload changed the winner.][c-pools]
 
 These are lessons we would take into the next server, whatever language we used.
 
@@ -129,6 +132,8 @@ WireLab engineering report · 27 December 2026
 
 [Detailed experiments and measurements][detail] · [Research journal](../../JOURNAL.md) · [Current release criteria](../../READINESS.md#production-exit-criteria)
 
+[c-slots]: https://github.com/davidfowl/wirelab/blob/5cda2f44/bench/scale/README.md#what-does-a-quiet-c-socket-retain
+[c-pools]: https://github.com/davidfowl/wirelab/blob/5cda2f44/bench/scale/README.md#how-many-workers-help-with-four-senders
 [detail]: https://github.com/davidfowl/wirelab/blob/5dd2285d205e32dd1e9bd17636c1f04a07daf55d/docs/reports/2026-12-27/README.md
 [rfc]: https://www.rfc-editor.org/rfc/rfc9112#section-9.3
 [clocks]: https://github.com/davidfowl/wirelab/blob/9ed8a2bfc7c7b41ccf9ea2bd40a71598824bfb7d/tests/server/shutdown/reader_clock/trials.jsonl#L2-L3
