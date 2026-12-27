@@ -39,7 +39,5 @@ for sanitizer in address undefined thread; do
 done
 check Lean lean --version
 check leanc command -v leanc
-if ! command -v cbmc && ! command -v frama-c; then
-    echo "No CBMC or Frama-C on PATH. Record the selected proof tool before the reader trial." >&2
-fi
+check CBMC cbmc --version
 exit "$failed"

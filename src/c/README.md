@@ -1,7 +1,7 @@
 # Starting the C server
 
 [Issue 333](https://github.com/davidfowl/wirelab/issues/333) tracks the four stages.
-The C server is pending. This directory currently checks the build environment.
+The reader is in development. No listener or handler is available yet.
 
 ## Before reading an implementation
 
@@ -32,8 +32,7 @@ src/c/preflight.sh
 
 Set CC to a compiler executable if needed. Each sanitizer builds and runs
 separately. A failed compile, runtime startup or missing Lean tool returns
-a nonzero exit status. The proof tool lookup is advisory until the reader
-trial selects a tool. If LeakSanitizer reports tracing, repeat on an
+a nonzero exit status. The scanner proof also requires CBMC on PATH. If LeakSanitizer reports tracing, repeat on an
 untraced host and record both outcomes. Keep all checks enabled.
 
 ## What counts as passing
@@ -66,3 +65,58 @@ What the original checks missed and what caught it:
 Improvement and command that demonstrates it:
 Skipped checks and next step:
 ```
+
+## Reproduce the first reader checks
+
+Run these from the repository root after loading the environment. The trial
+used Lean 4.19.0, GCC 14.2 and CBMC 6.11.0 on Linux x86-64.
+
+```sh
+python3 tools/generate.py
+git diff --exit-code -- src/c/policy.h
+src/c/check.sh
+cbmc src/c/prove_scan.c --unsigned-overflow-check --slice-formula --arrays-uf-always
+```
+
+The scanner saves complete lines as offsets in a fixed 65,536-byte section.
+The checked cursor records consumption of the current fragment. One optional
+leading CRLF counts toward input consumption and is discarded before the
+request line. Trailer mode has no optional leading CRLF. The first empty
+line there ends the section.
+
+The first trial matched 256 deterministic [Frame](../../lean/Frame.lean)
+reports in each of four builds. Seed 333 covers GET and POST, simple paths,
+localhost or missing Host, truncation, binary bodies and pipelined suffixes.
+The comparison uses only the overlap with Frame. Its 8 KiB head and 1 MiB
+body caps differ from the server limits. The test driver consumes the fixed
+body from the framing plan. This does not check a connection implementation.
+The C tests separately cover all 100 version pairs, all octets before and
+after CR, split reads, framing field combinations and section limits.
+
+### What the proof establishes
+
+[The harness](prove_scan.c) checks one arbitrary step of the actual section
+scanner and one independent cursor read. The section starts with ordered
+offsets bounded by 65,536, at most 100 fields and at most one request line.
+The zero state meets those conditions. Each transition preserves them and
+any new span lies within the written prefix. The cursor starts at or before
+its end in an array of 65,536 bytes with a logical length no larger than
+the array. It advances exactly once on a successful read and stays put on
+exhaustion. The trial passed 213 properties. Using symbolic arrays avoids
+expanding a 64 KiB array into individual bytes for the solver.
+
+The argument assumes a live, readable input allocation, distinct writable
+scanner state, exclusive access, valid C boolean values, and a compiler
+preserving C17 semantics on the modeled target. It does not check compiler
+output, the caller's ownership, or the syntax and framing passes. The full
+reader proof remains open.
+
+### What changed during the port
+
+The shared Lean tables transferred directly. The server exception for
+HTTP/1.0 and the single leading CRLF required separate handling. A check of
+the version table alone would miss the exception. The existing
+[framing cases](../../tests/library/framing_edges.py) clarified both
+decisions, so the C tests check the caller as well. The older Frame model
+cannot establish authority selection, request admission, chunk handling,
+reuse or handover. Keep those obligations separate when recording results.
