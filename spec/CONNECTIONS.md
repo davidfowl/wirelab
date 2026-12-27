@@ -187,8 +187,8 @@ In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the liste
 
 **1,000 in C#, Blood and Rattle, like nginx.** The last reply says `Connection: close`. It was 100 until December 2026, a number we had never justified ([#350](https://github.com/davidfowl/wirelab/issues/350)).
 
-- **Why not fewer:** each new connection costs CPU here, and a round trip to a client behind a network. With 100, C# spent 9% to 16% more CPU per request.
-- **Why not more:** we measured no gain above 1,000. A limit means that every connection ends at some point. nginx raised its [default](https://nginx.org/en/docs/http/ngx_http_core_module.html#keepalive_requests) from 100 to 1,000 in 1.19.10. Go and Kestrel have no limit.
+- **Why not fewer:** each new connection costs CPU here, and a round trip to a client behind a network. Going from 100 to 1,000 [saved 4% to 16% of it](../bench/scale/README.md#what-did-the-higher-limit-change) per request.
+- **Why not more:** C# gained nothing clear above 1,000. A limit means that every connection ends at some point. nginx raised its [default](https://nginx.org/en/docs/http/ngx_http_core_module.html#keepalive_requests) from 100 to 1,000 in 1.19.10. Go and Kestrel have no limit.
 - **What stays at 100:** on a full listener with a client waiting, a connection that has had 100 requests [gives up its slot](#can-a-full-listener-warn-a-client-first) even if it has sent its next request early. So nobody waits longer than before. The [slot test](../tests/library/idle_slots.py) fills each listener with such clients.
 
 `MaxRequests` in C# and `max_requests` in Blood and Rattle set a lower limit.

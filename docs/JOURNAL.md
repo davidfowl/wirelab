@@ -9093,3 +9093,14 @@ handed over the same small share of the work in all of them. Our warmup
 of 200,000 GETs ends near the last large burst. Use 500,000. We did not
 reproduce the 37 to 47 µs of the slow run, so that link is likely, not
 shown. No server change. See [#295](https://github.com/davidfowl/wirelab/issues/295).
+
+## 704 · What did 100 requests per connection cost?
+
+4% to 16% of CPU per request, for a number nobody had justified. C#,
+Blood and Rattle now carry 1,000, like nginx. Pairs of builds that differ
+only in the limit show the saving in [all three](../bench/scale/README.md#what-did-the-higher-limit-change).
+On a full listener a client still gives up its slot after 100, so nobody
+waits longer than before. In the [run of all servers](../bench/scale/README.md#all-servers-at-e5ca4181-with-1000-requests-per-connection)
+Blood and C# used less CPU than one nginx process on small replies in
+every round, and Rattle did on 64 KiB. The machine slowed during that
+run. See [#350](https://github.com/davidfowl/wirelab/issues/350).

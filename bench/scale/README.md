@@ -438,6 +438,68 @@ Not always after 200,000 GETs. We put counters in a copy of the C# server and va
 
 Use `--warmup 500000` from now on. The builds with Native AOT have nothing to compile and never showed this.
 
+### All servers at e5ca4181, with 1,000 requests per connection
+
+C#, Blood and Rattle now close a connection after [1,000 requests](../../spec/CONNECTIONS.md#how-many-requests-may-a-connection-carry) instead of 100. C17 still closes after 100. Each server got 500,000 warmup GETs instead of 200,000. Medians of 5 rounds ([trials](main-e5ca4181.csv), first second included).
+
+**The machine slowed again.** On small replies nginx served about 74,000 per second in the first two rounds and 55,000 in the last two. We did not repeat the set. Trust a difference from nginx only where the range over the rounds, below, stays on one side of 1.
+
+Requests per second:
+
+| Warm | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 77,464 | 75,640 | 77,289 | 73,097 | 60,375 | 68,900 | 60,698 | 42,805 | 43,605 | 42,129 | 39,523 |
+| 64 KiB | 69,895 | 60,449 | 36,249 | 36,260 | 43,233 | 37,018 | 43,043 | 20,327 | 37,378 | 15,916 | 15,437 |
+| 1 MiB | 5,664 | 6,229 | 4,471 | 4,613 | 6,547 | 2,968 | 4,090 | 3,985 | 3,885 | 1,946 | 1,860 |
+| 100 open | 60,456 | 65,553 | 65,411 | 66,104 | 57,718 | 59,255 | 49,089 | 39,363 | 39,734 | 38,537 | 36,496 |
+| 1000 open | 61,777 | 59,608 | 56,060 | 58,960 | 58,966 | 53,825 | 44,177 | 36,844 | 35,161 | 33,666 | 29,848 |
+
+CPU µs per request:
+
+| Warm | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 14.0 | 10.8 | 9.8 | 10.3 | 27.0 | 11.7 | 15.9 | 37.2 | 22.1 | 41.7 | 45.9 |
+| 64 KiB | 16.7 | 19.2 | 19.3 | 19.3 | 31.7 | 18.5 | 22.1 | 92.3 | 24.8 | 126.7 | 130.4 |
+| 1 MiB | 242.3 | 236.1 | 303.6 | 285.3 | 194.2 | 328.0 | 376.9 | 421.9 | 255.1 | 1,289.1 | 1,362.2 |
+| 100 open | 13.8 | 11.9 | 12.1 | 11.8 | 29.5 | 13.8 | 20.2 | 41.2 | 24.7 | 46.0 | 48.7 |
+| 1000 open | 13.3 | 12.8 | 15.5 | 13.6 | 29.3 | 15.3 | 22.5 | 44.5 | 28.4 | 52.9 | 58.0 |
+
+Lowest and highest ratio to one nginx process in the same round:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---:|---:|---:|---:|---:|
+| 3 B, requests/s | 1.01 to 1.40 | 1.03 to 1.13 | 1.03 to 1.16 | 1.01 to 1.23 | 0.82 to 0.98 |
+| 64 KiB, requests/s | 1.76 to 2.18 | 1.54 to 1.85 | 0.90 to 1.00 | 0.95 to 1.11 | 1.08 to 1.30 |
+| 1 MiB, requests/s | 1.70 to 2.79 | 1.97 to 2.89 | 1.35 to 2.20 | 1.42 to 2.36 | 2.02 to 3.22 |
+| 100 open, requests/s | 1.00 to 1.11 | 1.03 to 1.30 | 0.96 to 1.31 | 0.93 to 1.28 | 0.90 to 1.07 |
+| 1000 open, requests/s | 1.14 to 1.49 | 0.89 to 1.55 | 0.86 to 1.27 | 0.96 to 1.57 | 0.99 to 1.49 |
+| 3 B, CPU | 0.97 to 1.25 | 0.86 to 0.96 | 0.82 to 0.93 | 0.78 to 0.92 | 2.05 to 2.40 |
+| 64 KiB, CPU | 0.77 to 0.97 | 0.95 to 1.09 | 1.02 to 1.26 | 0.96 to 1.06 | 1.56 to 1.84 |
+| 1 MiB, CPU | 0.51 to 0.81 | 0.51 to 0.77 | 0.64 to 1.03 | 0.58 to 0.95 | 0.41 to 0.66 |
+| 100 open, CPU | 0.92 to 1.02 | 0.75 to 0.89 | 0.74 to 1.02 | 0.75 to 1.03 | 1.95 to 2.29 |
+| 1000 open, CPU | 0.70 to 0.88 | 0.60 to 0.99 | 0.83 to 1.17 | 0.64 to 1.00 | 1.40 to 2.04 |
+
+- **Small replies:** Rattle, Blood and C# served more than one nginx process in every round. Blood and C# also used less CPU in every round: 4% to 14% less for Blood, 7% to 18% for C#. Rattle used 20% more at the median.
+- **64 KiB replies:** Rattle used less CPU than nginx in every round, for the first time. Blood is level. C# is level or up to 26% above. On throughput C# is level or up to 10% behind.
+- **1 MiB replies:** all four served more than nginx in every round. The three without a runtime are at least 40% ahead of Go at the median.
+- **1,000 connections open:** Rattle is ahead on both in every round. Blood is ahead on CPU in every round. C# is level with nginx.
+- **C17** needs about twice nginx's CPU on small replies.
+
+#### What did the higher limit change?
+
+We built each server twice, with only the limit different, and ran the pairs in mixed order. Medians, CPU µs per request:
+
+| | 100 | 1,000 | Change |
+|---|---:|---:|---:|
+| C#, 3 B | 11.5 | 9.9 | −14% |
+| C#, 64 KiB | 20.1 | 18.1 | −10% |
+| Blood, 3 B | 13.2 | 12.0 | −9% |
+| Blood, 64 KiB | 23.2 | 19.5 | −16% |
+| Rattle, 3 B | 15.9 | 15.3 | −4% |
+| Rattle, 64 KiB | 21.7 | 19.0 | −13% |
+
+C# had 5 rounds, in an [earlier session](https://github.com/davidfowl/wirelab/issues/350). Blood and Rattle had 6, with 50,000 warmup and 60,000 measured GETs on four connections ([trials](requests-per-connection.csv)). That Rattle pair was built with `rustc`, not the native compiler. On small replies the rounds of Blood's two builds overlap. Compare only within a pair.
+
 ## Measure the C17 port
 
 [Issue 333](https://github.com/davidfowl/wirelab/issues/333) adds C17 as
