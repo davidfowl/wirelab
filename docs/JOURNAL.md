@@ -7322,3 +7322,31 @@ The step was already known. An earlier experiment had measured it as
 half of a larger change and left both out, because the proofs did not
 accept the new layout. This half needed changes to two extractors and
 one Lean file. The other half stays an experiment.
+
+## 590 · Did the slower requests even run the changed code?
+
+A Blood worker counted 527,872 backward comparisons as one field grew
+a letter at a time. [Saving a position](../tests/server/partial_heads/cursor/)
+cut that to four. Skipping the search when the entire prefix fits in
+one line cut it to zero. Lean checked both length decisions. The latter
+also kept the original slot size.
+
+That version used less CPU for fragmented requests. With the server
+and client on separate CPUs, ordinary GET throughput fell 10.1% and
+6.5% in two batches. Separate diagnostics counted 240,000 whole GETs
+and zero visits to the changed branch. Splitting the first byte
+activated the counter. The timings alone cannot tell us why throughput
+fell. We kept the original listener and added the boundary tests (#291).
+
+## 591 · Why was C# slow in its first second?
+
+.NET was still compiling the server. With
+[Native AOT](../bench/scale/README.md#c-compiled-ahead-of-time) the
+first second goes from 29,230 small replies to 59,320, level with
+nginx, and a small server holds 12 MB instead of 45. Kestrel gains from
+AOT too, up to 34,538. Once warm, AOT is about 6% slower on small replies.
+
+The library needed no change to its code. The conformance kit, the CVE
+tests and the socket tests [run unchanged](../tests/library/native.py)
+on the compiled programs. One check failed at first because it counts
+buffers through event tracing, which AOT leaves out by default (#295).
