@@ -279,7 +279,7 @@ bool step=args is ["step",_];
 bool chunk=args is ["chunk",_];
 bool separators = args is ["RequestSeparators" or "ParseRequestLine", _];
 bool dispatch = args.Length == 2 && (IsAsyncSelector(args[0]) ||
-    args[0] is "PrepareSwitch" or "OpenTunnelToAsync" or "ReadFailed" or "DisposeAsync");
+    args[0] is "PrepareSwitch" or "OpenTunnelToAsync" or "ReadFailed" or "DisposeAsync" or "ProcessRequest");
 var asm=Assembly.LoadFile(Path.GetFullPath(separators || forward || upgradeFields || fixtureHeader || buffered || declaration || delivery || switching || ordinary || dispatch || step || chunk ? args[1] : args.Single()));
 var wire=asm.GetType("Wire",true)!;
 Dictionary<MemberInfo, string>? chunkCalls = null;
@@ -630,7 +630,7 @@ if (delivery) {
     }));
     return;
 }
-if (separators || ordinary || (dispatch && args[0]!="RequestLine") || step) {
+if (separators || ordinary || (dispatch && args[0] is not ("RequestLine" or "ProcessRequest")) || step) {
     var options=asm.GetType("Wire+Negotiation",true)!;
     int Flag(string name) {
         var field=options.GetField(name,BindingFlags.Public|BindingFlags.Instance)!;
@@ -668,6 +668,8 @@ if(!lookup.IsStatic || lookup.ReturnType!=typeof(int) || lookup.Module!=method.M
 Console.WriteLine(JsonSerializer.Serialize(new {
     bytes=Convert.ToHexString(bytes),rows,roots,
     locals=body.LocalVariables.Select(v => v.LocalType.FullName),
+    finalizers=body.ExceptionHandlingClauses.Where(c=>c.Flags==ExceptionHandlingClauseOptions.Finally)
+        .Select(c=>new {c.TryOffset,c.TryLength,c.HandlerOffset,c.HandlerLength}),
     catches=body.ExceptionHandlingClauses.Where(c=>c.Flags==ExceptionHandlingClauseOptions.Clause)
         .Select(c=>new {c.TryOffset,c.TryLength,c.HandlerOffset,c.HandlerLength,type=c.CatchType!.FullName}),
     filters=body.ExceptionHandlingClauses.Where(c=>c.Flags==ExceptionHandlingClauseOptions.Filter)

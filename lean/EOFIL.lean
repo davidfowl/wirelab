@@ -5,7 +5,7 @@ import ChunkStream
 namespace EOFIL
 open EOFBytes
 
--- Restricted decoding of the two filters in Session for the case
+-- Restricted decoding of the two filters in Session or ProcessRequest for the case
 -- of an EndOfStreamException raised by awaiting Pump. The metadata reader
 -- checks exception regions, member identities, local types and message text.
 -- Each ldloc.s below must read the very slot bound by its matching stloc.s.
@@ -20,7 +20,8 @@ def matchesOuter (bytes : List Nat) : Bool :=
   bytes == [117] ++ exception ++ [37,45,4,38,22,43,36,19,exceptionLocal,17,exceptionLocal,116] ++
     exception ++ [19,savedLocal,17,savedLocal,117] ++ invalid ++
     [45,12,17,savedLocal,117] ++ reject ++ [20,254,3,43,1,23,22,254,3,254,17,
-    38,23,19,selectorLocal,222,0,17,selectorLocal,23,46,2,222,skipHandler] ++
+    38,23] ++ LocalIL.stloc selectorLocal ++ [222,0] ++ LocalIL.ldloc selectorLocal ++
+    [23,46,2,222,skipHandler] ++
     LocalIL.ldloc committed ++ [45,skipWrite,2,17,savedLocal,117] ++ reject ++
     [19,rejectionLocal,17,rejectionLocal,45,7,32,144,1,0,0,43,7,17,rejectionLocal,111] ++ status ++
     [40] ++ write
@@ -29,7 +30,8 @@ def validOuter : Bool := matchesOuter outer
 
 -- Leave the store untouched but reload the exception slot for get_Status.
 -- This mutation must fail even if the compiler renumbers both slots.
-theorem wrongReload : matchesOuter (outer.set 88 savedLocal) = false := by rfl
+-- The operand precedes the two five-byte calls, regardless of selector width.
+theorem wrongReload : matchesOuter (outer.set (outer.length - 11) savedLocal) = false := by rfl
 #print axioms wrongReload
 
 def catches (sent : Bool) : Option Bool :=
