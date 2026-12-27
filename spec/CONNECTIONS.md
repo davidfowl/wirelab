@@ -276,14 +276,16 @@ A [TLA+ model](../tla/Room.tla) runs these steps in every order for three connec
 2. It serves the requests it finds, as an nginx worker does. Waking another thread costs more than a small request.
 3. A handler may block. After a millisecond a watchdog passes the watch to a free worker, as Go does for a thread that is stuck in a call. If no worker is free, the watchdog keeps the watch itself.
 4. When requests take over 50 µs on average, the worker passes the watch on before it serves, and shares the work.
+5. After a reply of 32 KiB or more a worker stays with that client for up to 5 ms, if at least two others are free. It takes the connection out of the shared poll set and waits on one of its own. The worker with the watch puts it back later. Large replies then go out several at once instead of in turn. After small replies this costs more than it saves, so there the worker leaves at once.
 
 | Rule | What would break it |
 |---|---|
 | No request is lost | The kernel reports new bytes once. A report for a connection that is with a worker must be kept until the worker returns it. |
 | A worker empties the queue before it watches | Every other worker may be blocked. A request in the queue would then wait until some other client sends. |
 | A stop and a deadline need no free worker | Leaving the watch for the next free worker when all of them are blocked. |
+| A connection that a worker kept is watched again | Putting it back without asking what has come meanwhile. |
 
-We found the second one with a [TLA+ model](../tla/Watch.tla) before any test did, and then wrote the test. The model has two connections and two workers, any handler may block for good, and it has no clock. Run `python tla/check-watch.py`. It rejects four altered versions. The [socket tests](../tests/library/quiet_connections.py) are the same as for Rattle, plus one for that rule, and Blood has five altered builds.
+We found the second one with a [TLA+ model](../tla/Watch.tla) before any test did, and then wrote the test. The model has two connections and two workers, any handler may block for good, and it has no clock. Run `python tla/check-watch.py`. It rejects six altered versions. The [socket tests](../tests/library/quiet_connections.py) are the same as for Rattle, plus one for that rule, and Blood has five altered builds. [Another test](../tests/library/large_replies.py) covers clients that take large replies, and three altered builds fail it.
 
 **In C#** the slots never held a thread while they waited. Their cost was the way back: .NET reads a socket event on one thread and continues the request on another. Since [#295](https://github.com/davidfowl/wirelab/issues/295) the listener has [its own watch](../src/csharp/SocketWatch.cs) on Linux, with the same idea as in Blood.
 
