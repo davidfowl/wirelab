@@ -97,8 +97,8 @@ require or predict another observer failure.
 
 Checks on 83fcb55e kept the incomplete pair and the seven misses
 among 16 complete starts. Replay exited 1 with identical output
-from raw paths and archived records. The 36 tests above plus the
-13 §678 tests passed. In 32a71a14 changing the staged miss count
+from raw paths and archived records. The 37 tests above plus the
+12 §678 tests passed. In 32a71a14 changing the staged miss count
 was rejected inside the strict two-arm check, hiding the original
 reason. Checking the single completed start first exposes the
 missing miss while preserving strict rejection of the incomplete
