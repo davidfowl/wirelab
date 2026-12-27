@@ -101,8 +101,8 @@ priv fn snapshot(app: Store, key: str) -> Option<std.sync.Shared<std.bytes.Bytes
 }
 
 
-priv fn stored(app: Store, req: wire.Request, mut res: wire.Response) {
-    let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return } }
+priv fn stored(app: Store, req: wire.Request, mut res: wire.Response) -> Option<std.sync.Shared<std.bytes.Bytes>> {
+    let key = req.target.to_str_ascii() catch { std.Malformed { .. } => { res.status = 400; return .None } }
     let method = req.method.view_of()
     if std.bytes.eq(method, b"PUT") {
         res.status = publish(app, key, req.body.view_of())
@@ -114,27 +114,32 @@ priv fn stored(app: Store, req: wire.Request, mut res: wire.Response) {
             }
         }
     } else if std.bytes.eq(method, b"GET") || std.bytes.eq(method, b"HEAD") {
-        let .Some(value) = move snapshot(app, key) else { res.status = 404; return }
-        defer std.sync.Shared.release(move value)
+        let .Some(value) = move snapshot(app, key) else { res.status = 404; return .None }
         // The comparison sends one literal wildcard for an existing key.
         for i in 0..req.headers.len() {
             let h = req.headers[i]
             if std.bytes.eq(h.name.view_of(), b"if-none-match") && std.bytes.eq(h.value.view_of(), b"*") {
                 res.status = 304
-                return
+                std.sync.Shared.release(move value)
+                return .None
             }
         }
-        value.with { data => res.body.push_bytes(data.view_of()) }
+        return .Some(move value)
     } else {
         res.status = 501
     }
+    .None
 }
 
 impl wire.Handler for Store {
-    fn handle(app: Store, req: wire.Request, mut res: wire.Response) {
-        if control(req, mut res) { return }
+    // A stored value goes out without a copy.
+    fn handle_shared(app: Store, req: wire.Request, _selection: Option<wire.HeaderSelection>, mut res: wire.Response)
+        -> Option<std.sync.Shared<std.bytes.Bytes>> {
+        if control(req, mut res) { return .None }
         stored(app, req, mut res)
     }
+
+    fn handle(_app: Store, _req: wire.Request, mut res: wire.Response) { res.status = 500 }
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
