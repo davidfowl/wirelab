@@ -1,5 +1,7 @@
 """Recheck the archive and retain CPU, allocation and timing as distinct outcomes."""
+import csv
 from fractions import Fraction as F
+from itertools import product
 import json
 from pathlib import Path
 import re
@@ -16,6 +18,17 @@ PAIRS = (("project", "full"), ("route", "project"), ("borrow", "route"),
          ("borrow", "full"), ("full", "kestrel"), ("borrow", "kestrel"))
 
 
+def inline(lines):
+    data = {}
+    keys = product((1, 64), (SHORT, WIDE), MODES[:-1], (1, 2))
+    for expected, row in zip(keys, csv.reader(lines), strict=True):
+        batch, kind, mode, run, count, total = row
+        require((int(batch), kind, mode, int(run)) == expected, "inline order")
+        require(int(count) == 1024 and int(total) > 0, "inline count")
+        data[expected] = F(int(total), int(count))
+    return data
+
+
 def controls(lines):
     expected = subprocess.check_output(["lean", "-DwarningAsError=true", "--run", HERE / "Fields.lean"],
                                        text=True, timeout=60).strip()
@@ -27,6 +40,11 @@ def controls(lines):
         counts = sum(mismatches[:64]), sum(mismatches[64:])
         wanted = {"first": (32, 0), "neighbor": (36, 10)}.get(name, (0, 0))
         require(counts == wanted, "wire disagreement")
+        if name in ("first", "neighbor"):
+            column = int(name == "neighbor")
+            wanted_codes = "".join("1255"[case[column]] for width in (3, 2)
+                                   for case in product(range(4), repeat=width))
+            require(codes == wanted_codes, "wrong altered body")
         print(mode, "differences for repeated and single lines", counts)
 
 
@@ -91,5 +109,7 @@ def report(table):
 
 if __name__ == "__main__":
     folder = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE
+    for key, value in inline((folder / "inline.csv").read_text().splitlines()).items():
+        print("inline", *key, float(value))
     controls((folder / "controls.txt").read_text().splitlines())
     report(replay(map(json.loads, (folder / "trials.jsonl").read_text().splitlines())))
