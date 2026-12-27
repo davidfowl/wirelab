@@ -6,16 +6,24 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
+struct wl_upload {
+    struct wl_listener *listener;
+    struct session *session;
+    int fd;
+};
+
 /* Only the owner accesses a session. The mutex publishes a complete session
  * and its turn before a worker can claim an event, including an immediate one. */
 struct session {
     struct wl_connection http;
+    struct wl_upload upload;
     uint8_t bytes[WL_BLOCK];
     struct wl_cursor input;
     uint64_t idle_since, drain_deadline;
@@ -24,8 +32,10 @@ struct session {
 
 struct seat {
     int fd;
+    in_addr_t address;
     bool owned;
-    uint64_t turn;
+    uint64_t turn, parked_at;
+    size_t parked;
     struct session *session;
 };
 
@@ -35,7 +45,12 @@ struct wl_listener {
     uint16_t port;
     pthread_mutex_t lock;
     atomic_bool stopping, failed;
+    atomic_uint_fast64_t stop_at;
+    bool expired;
     unsigned active;
+    atomic_size_t available;
+    size_t waiting;
+    uint64_t order;
     struct seat seats[];
 };
 
@@ -48,7 +63,7 @@ static uint64_t clock_ms(void)
 
 struct wl_settings wl_settings(wl_handler handler)
 {
-    return (struct wl_settings){wl_defaults(handler), 8, 512};
+    return (struct wl_settings){wl_defaults(handler), 8, 512, 0, 128u * 1024 * 1024, 5000, NULL};
 }
 
 static void notify(struct wl_listener *l)
@@ -59,14 +74,27 @@ static void notify(struct wl_listener *l)
 
 void wl_stop(struct wl_listener *l)
 {
-    atomic_store(&l->stopping, true);
+    pthread_mutex_lock(&l->lock);
+    if (!atomic_load(&l->stop_at)) {
+        uint64_t end = clock_ms() + l->settings.grace_ms;
+        atomic_store(&l->stop_at, end ? end : 1);
+        if (l->socket >= 0) shutdown(l->socket, SHUT_RDWR);
+    }
+    pthread_mutex_unlock(&l->lock);
     notify(l);
+}
+
+bool wl_cancelled(const struct wl_listener *l)
+{
+    uint64_t end = atomic_load(&l->stop_at);
+    return atomic_load(&l->stopping) || (end && clock_ms() >= end);
 }
 
 static void fail(struct wl_listener *l)
 {
     atomic_store(&l->failed, true);
-    wl_stop(l);
+    atomic_store(&l->stopping, true);
+    notify(l);
 }
 
 struct wl_listener *wl_bind(struct wl_settings cfg, struct sockaddr_in addr)
@@ -83,6 +111,8 @@ struct wl_listener *wl_bind(struct wl_settings cfg, struct sockaddr_in addr)
     }
     atomic_init(&l->stopping, false);
     atomic_init(&l->failed, false);
+    atomic_init(&l->stop_at, 0);
+    atomic_init(&l->available, cfg.body_budget);
     l->settings = cfg;
     for (unsigned i = 0; i < cfg.slots; i++) l->seats[i].fd = -1;
     l->events = epoll_create1(EPOLL_CLOEXEC);
@@ -122,10 +152,17 @@ static bool arm(struct wl_listener *l, unsigned i, int op, unsigned interest)
     return epoll_ctl(l->events, op, seat->fd, &event) == 0;
 }
 
+static void unpark(struct wl_listener *l, struct seat *seat)
+{
+    l->waiting -= seat->parked;
+    seat->parked = 0;
+}
+
 static void retire(struct wl_listener *l, struct seat *seat)
 {
     bool full = l->active == l->settings.slots;
     epoll_ctl(l->events, EPOLL_CTL_DEL, seat->fd, NULL);
+    unpark(l, seat);
     wl_dispose(&seat->session->http);
     close(seat->fd);
     free(seat->session);
@@ -133,7 +170,57 @@ static void retire(struct wl_listener *l, struct seat *seat)
     seat->fd = -1;
     seat->owned = false;
     l->active--;
-    if (full) notify(l);
+    uint64_t end = atomic_load(&l->stop_at);
+    if (end && clock_ms() >= end) l->expired = true;
+    if (full || (end && !l->active)) notify(l);
+}
+
+int wl_read(struct wl_upload *u, uint8_t *buffer, size_t capacity)
+{
+    struct session *s = u->session;
+    struct wl_connection *c = &s->http;
+    if (!capacity || !buffer || c->stage != WL_READING_BODY) return -1;
+    while (!wl_cancelled(u->listener) && clock_ms() < c->deadline) {
+        struct wl_cursor input = s->input;
+        if (input.n - input.pos > capacity) input.n = input.pos + capacity;
+        struct wl_span span;
+        enum wl_event event = wl_body_read(&c->body, &input, s->eof, &span);
+        s->input.pos = input.pos;
+        if (event == WL_ABORT) return -1;
+        if (event == WL_END) return 0;
+        if (event == WL_PAYLOAD) {
+            if (span.len > c->config.body_limit - c->size) {
+                c->body.phase = WL_FAILED;
+                c->body.error = 413;
+                return -1;
+            }
+            memcpy(buffer, input.data + span.start, span.len);
+            c->size += span.len;
+            c->deadline = c->body_start + c->config.body_ms + (c->size / 65536) * 1000;
+            return (int)span.len;
+        }
+        if (input.pos < s->input.n) continue;
+        ssize_t n = recv(u->fd, s->bytes, sizeof s->bytes, 0);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            if (errno != EAGAIN && errno != EWOULDBLOCK) break;
+            struct pollfd p = {u->fd, POLLIN, 0};
+            if (poll(&p, 1, 10) < 0 && errno != EINTR) break;
+            continue;
+        }
+        s->eof = !n;
+        s->input = (struct wl_cursor){s->bytes, (size_t)n, 0};
+    }
+    c->stage = WL_BROKEN;
+    return -1;
+}
+
+static struct wl_reply pull(void *arg, struct wl_connection *c, uint64_t *now)
+{
+    struct wl_upload *u = arg;
+    struct wl_reply r = u->listener->settings.pull(c->config.context, &c->head, u, &c->body);
+    *now = clock_ms();
+    return r;
 }
 
 static bool admit(struct wl_listener *l)
@@ -141,10 +228,24 @@ static bool admit(struct wl_listener *l)
     unsigned i = 0;
     while (i < l->settings.slots && l->seats[i].fd >= 0) i++;
     if (i == l->settings.slots) return false;
-    int fd = accept4(l->socket, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    struct sockaddr_in peer;
+    socklen_t length = sizeof peer;
+    int fd = accept4(l->socket, (void *)&peer, &length, SOCK_NONBLOCK | SOCK_CLOEXEC);
     if (fd < 0) {
         if (errno != EAGAIN && errno != EINTR && errno != ECONNABORTED) fail(l);
         return false;
+    }
+    if (l->settings.per_address) {
+        unsigned live = 0;
+        for (unsigned j = 0; j < l->settings.slots; j++)
+            if (l->seats[j].fd >= 0 && l->seats[j].address == peer.sin_addr.s_addr) live++;
+        if (live >= l->settings.per_address) {
+            static const char busy[] = "HTTP/1.1 503 Service Unavailable\r\n"
+                "Content-Length: 0\r\nConnection: close\r\n\r\n";
+            send(fd, busy, sizeof busy - 1, MSG_NOSIGNAL);
+            close(fd);
+            return true;
+        }
     }
     struct session *s = calloc(1, sizeof *s);
     uint64_t now = clock_ms();
@@ -153,10 +254,18 @@ static bool admit(struct wl_listener *l)
         close(fd);
         return false;
     }
+    s->http.available = &l->available;
+    s->http.stop_at = &l->stop_at;
+    s->upload = (struct wl_upload){l, s, fd};
+    if (l->settings.pull) {
+        s->http.pull = pull;
+        s->http.transport = &s->upload;
+    }
     s->input.data = s->bytes;
     s->idle = true;
     s->idle_since = now;
     struct seat *seat = &l->seats[i];
+    seat->address = peer.sin_addr.s_addr;
     seat->fd = fd;
     seat->session = s;
     l->active++;
@@ -172,13 +281,56 @@ static bool again(void)
     return errno == EAGAIN || errno == EWOULDBLOCK;
 }
 
+static bool channel_ready(struct wl_upload *u, short events)
+{
+    struct pollfd p = {u->fd, events, 0};
+    while (!wl_cancelled(u->listener) && clock_ms() < u->session->http.deadline) {
+        int n = poll(&p, 1, 10);
+        if (n > 0) return true;
+        if (n < 0 && errno != EINTR) return false;
+    }
+    return false;
+}
+
+static int channel_read(void *context, uint8_t *dst, size_t size)
+{
+    struct wl_upload *u = context;
+    while (channel_ready(u, POLLIN)) {
+        ssize_t n = recv(u->fd, dst, size, 0);
+        if (n >= 0) return (int)n;
+        if (!again() && errno != EINTR) break;
+    }
+    return -1;
+}
+
+static bool channel_send(void *context, struct wl_bytes data)
+{
+    struct wl_upload *u = context;
+    while (data.len && channel_ready(u, POLLOUT)) {
+        ssize_t n = send(u->fd, data.data, data.len, MSG_NOSIGNAL);
+        if (n < 0 && (again() || errno == EINTR)) continue;
+        if (n <= 0) return false;
+        data.data += n;
+        data.len -= (size_t)n;
+    }
+    return !data.len;
+}
+
+static bool channel_flush(void *context)
+{
+    /* TCP sends go straight to the kernel, without a user-space queue. */
+    struct wl_upload *u = context;
+    return !wl_cancelled(u->listener) && clock_ms() < u->session->http.deadline;
+}
+
 /* Positive interest yields ownership to epoll. Zero retires the session.
  * Limit one turn's I/O so even a continuously writable socket must yield. */
-static unsigned pump(struct session *s, int fd)
+static unsigned pump(struct wl_listener *l, struct session *s, int fd)
 {
     struct wl_connection *c = &s->http;
     for (unsigned step = 0; ; step++) {
         uint64_t now = clock_ms();
+        if (wl_cancelled(l)) return 0;
         if (s->drain_deadline) {
             if (now >= s->drain_deadline) return 0;
             if (step >= 64) return EPOLLIN;
@@ -187,7 +339,12 @@ static unsigned pump(struct session *s, int fd)
             return n < 0 && again() ? EPOLLIN : 0;
         }
         enum wl_io io = wl_drive(c, &s->input, s->eof, now);
-        if (io == WL_DROP) return 0;
+        if (wl_cancelled(l) || io == WL_DROP) return 0;
+        if (io == WL_FLUSH) {
+            struct wl_transport io_ops = {&s->upload, channel_read, channel_send, channel_flush};
+            if (!wl_publish(c, &s->input, io_ops)) return 0;
+            continue;
+        }
         if (io == WL_FINISH) {
             if (shutdown(fd, SHUT_WR) || s->eof) return 0;
             s->drain_deadline = now + 100;
@@ -217,6 +374,30 @@ static unsigned pump(struct session *s, int fd)
     }
 }
 
+/* Charge the whole borrowed allocation while its reply waits, even after
+ * a short send. The address of its first byte must remain valid. */
+static bool park(struct wl_listener *l, struct seat *seat, unsigned interest)
+{
+    if (interest != EPOLLOUT) return true;
+    struct wl_connection *c = &seat->session->http;
+    size_t bytes = c->stage == WL_GRANT ? 0 : c->pending.len;
+    if (bytes > l->settings.body_budget) return false;
+    while (l->waiting > l->settings.body_budget - bytes) {
+        struct seat *oldest = NULL;
+        for (unsigned i = 0; i < l->settings.slots; i++) {
+            struct seat *other = &l->seats[i];
+            if (other->parked && (!oldest || other->parked_at < oldest->parked_at))
+                oldest = other;
+        }
+        if (!oldest) return false;
+        retire(l, oldest);
+    }
+    seat->parked = bytes;
+    seat->parked_at = ++l->order;
+    l->waiting += bytes;
+    return true;
+}
+
 static void *worker(void *arg)
 {
     struct wl_listener *l = arg;
@@ -232,11 +413,13 @@ static void *worker(void *arg)
             pthread_mutex_unlock(&l->lock);
             continue;
         }
+        unpark(l, seat);
         seat->owned = true;
         pthread_mutex_unlock(&l->lock);
-        unsigned interest = pump(seat->session, seat->fd);
+        unsigned interest = pump(l, seat->session, seat->fd);
         pthread_mutex_lock(&l->lock);
-        if (!interest || !arm(l, i, EPOLL_CTL_MOD, interest)) retire(l, seat);
+        if (!interest || !park(l, seat, interest) || !arm(l, i, EPOLL_CTL_MOD, interest))
+            retire(l, seat);
         pthread_mutex_unlock(&l->lock);
     }
     return NULL;
@@ -256,7 +439,8 @@ static void sweep(struct wl_listener *l, bool pressure, uint64_t now)
         if (seat->fd < 0 || seat->owned) continue;
         struct session *s = seat->session;
         uint64_t deadline = s->drain_deadline ? s->drain_deadline : s->http.deadline;
-        if (now >= deadline) {
+        if (now >= deadline || (atomic_load(&l->stop_at) &&
+            (s->http.stage == WL_READING_HEAD || s->drain_deadline))) {
             retire(l, seat);
         } else if (pressure && s->idle && !s->drain_deadline && now >= s->idle_since + 250 &&
                    (!oldest || s->idle_since < oldest->session->idle_since)) {
@@ -281,7 +465,7 @@ int wl_serve(struct wl_listener *l)
         struct pollfd p[2] = {{pending ? -1 : l->socket, POLLIN, 0}, {l->wake, POLLIN, 0}};
         int n = poll(p, 2, 20);
         if (n < 0 && errno == EINTR) continue;
-        if (n < 0 || (p[0].revents & (POLLERR | POLLHUP | POLLNVAL))) {
+        if (n < 0) {
             fail(l);
             break;
         }
@@ -292,6 +476,26 @@ int wl_serve(struct wl_listener *l)
         }
         if (atomic_load(&l->stopping)) break;
         pthread_mutex_lock(&l->lock);
+        uint64_t end = atomic_load(&l->stop_at);
+        if (end) {
+            if (l->socket >= 0) {
+                close(l->socket);
+                l->socket = -1;
+            }
+            uint64_t now = clock_ms();
+            sweep(l, false, now);
+            if (!l->active || now >= end) {
+                if (l->active) l->expired = true;
+                atomic_store(&l->stopping, true);
+            }
+            pthread_mutex_unlock(&l->lock);
+            continue;
+        }
+        if (p[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            pthread_mutex_unlock(&l->lock);
+            fail(l);
+            break;
+        }
         if (pending) {
             struct pollfd listener = {l->socket, POLLIN, 0};
             pending = poll(&listener, 1, 0) == 1 && (listener.revents & POLLIN);
@@ -308,7 +512,15 @@ int wl_serve(struct wl_listener *l)
         pthread_mutex_unlock(&l->lock);
     }
     for (unsigned i = 0; i < count; i++) pthread_join(threads[i], NULL);
-    return atomic_load(&l->failed) ? -1 : 0;
+    pthread_mutex_lock(&l->lock);
+    if (l->socket >= 0) {
+        close(l->socket);
+        l->socket = -1;
+    }
+    for (unsigned i = 0; i < l->settings.slots; i++)
+        if (l->seats[i].fd >= 0) retire(l, &l->seats[i]);
+    pthread_mutex_unlock(&l->lock);
+    return atomic_load(&l->failed) ? -1 : l->expired;
 }
 
 void wl_destroy(struct wl_listener *l)

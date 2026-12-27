@@ -1,15 +1,19 @@
 #include "listener.h"
 #include "echo.h"
+#include "field.h"
 #include <arpa/inet.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <assert.h>
+#include <stdio.h>
 
 /* The pressure profile seeds two immutable resources, then reads them
  * concurrently. They remain valid through the last response write. */
 struct resource {
     atomic_int state;
-    uint8_t bytes[1048576];
+    uint8_t bytes[6 * 1048576];
     size_t size;
 };
 static struct resource large, small;
@@ -25,7 +29,8 @@ static struct wl_reply store(void *ctx, const struct wl_head *h, const struct wl
     (void)ctx;
     (void)body;
     const struct wl_section *s = &h->section;
-    struct resource *r = same(s, h->target.path, "/large") ? &large :
+    struct resource *r = (same(s, h->target.path, "/large") ||
+                          same(s, h->target.path, "/stored-body")) ? &large :
                          same(s, h->target.path, "/small") ? &small : NULL;
     if (!r) return (struct wl_reply){.status = 404};
     if (same(s, h->plan.request.method, "PUT")) {
@@ -42,14 +47,149 @@ static struct wl_reply store(void *ctx, const struct wl_head *h, const struct wl
     return (struct wl_reply){.status = 200, .content = {r->bytes, r->size}};
 }
 
+static atomic_bool released;
+
+static bool produce(void *ctx, struct wl_writer *w, size_t offset)
+{
+    const struct wl_head *h = ctx;
+    const struct wl_section *s = &h->section;
+    struct wl_span p = h->target.path;
+    if (same(s, p, "/stream/empty")) return wl_write(w, (struct wl_bytes){0});
+    if (!offset) return wl_write(w, (struct wl_bytes){(const uint8_t *)"a", 1});
+    if (offset == 3) return true;
+    if (!wl_write(w, (struct wl_bytes){0})) return false;
+    if (same(s, p, "/hold") || same(s, p, "/hold-fail")) {
+        for (unsigned i = 0; i < 5000; i++) {
+            if (atomic_exchange(&released, false))
+                return same(s, p, "/hold") &&
+                       wl_write(w, (struct wl_bytes){(const uint8_t *)"bc", 2});
+            nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+        }
+        return false;
+    }
+    if (same(s, p, "/stream/fail")) return false;
+    if (same(s, p, "/stream/short") || same(s, p, "/stream/tail-short")) return true;
+    if (same(s, p, "/stream/over")) {
+        assert(!wl_write(w, (struct wl_bytes){(const uint8_t *)"bc", 2}));
+        assert(!wl_write(w, (struct wl_bytes){(const uint8_t *)"b", 1}));
+        return true;
+    }
+    return wl_write(w, (struct wl_bytes){(const uint8_t *)"\r\n", 2});
+}
+
+static struct wl_reply streaming(void *ctx, const struct wl_head *h, const struct wl_body *body,
+                                 struct wl_bytes content)
+{
+    (void)ctx;
+    (void)body;
+    const struct wl_section *s = &h->section;
+    struct wl_span p = h->target.path;
+    struct wl_reply r = {.status = 200};
+    if (same(s, p, "/ok")) {
+        r.content = content;
+    } else if (same(s, p, "/release")) {
+        atomic_store(&released, true);
+        r.close = true;
+    } else {
+        r.stream = (struct wl_stream){.produce = produce, .context = (void *)h, .length = 3};
+        if (same(s, p, "/stream") || same(s, p, "/stream/fail") || same(s, p, "/stream/empty"))
+            r.stream.length = SIZE_MAX;
+        if (same(s, p, "/stream/over")) r.stream.length = 2;
+        if (same(s, p, "/stream/tail") || same(s, p, "/stream/tail-short"))
+            r.stream.trailer = (struct wl_header){"X-End", "yes"};
+        if (same(s, p, "/hold") || same(s, p, "/hold-fail")) r.close = true;
+    }
+    return r;
+}
+
+static struct wl_reply target(void *ctx, const struct wl_head *h, const struct wl_body *body,
+                              struct wl_bytes content)
+{
+    (void)ctx; (void)body; (void)content;
+    struct wl_span value = {0};
+    if (same(&h->section, h->target.path, "/authority")) value = h->target.authority;
+    if (same(&h->section, h->target.path, "/host")) {
+        struct wl_field f;
+        for (size_t i = 0; wl_request_field(h, i, &f); i++) {
+            if (wl_matches(wl_view(&h->section, f.name), "host")) {
+                assert(!value.len);
+                value = f.value;
+            }
+        }
+    }
+    return (struct wl_reply){.status = 200, .content = {h->section.bytes + value.start, value.len}};
+}
+
+static struct wl_reply direct(void *ctx, const struct wl_head *h, const struct wl_body *body,
+                              struct wl_bytes content)
+{
+    if (same(&h->section, h->target.path, "/health"))
+        return (struct wl_reply){.status = 200, .content = {(const uint8_t *)"ok\n", 3}};
+    return wl_echo(ctx, h, body, content);
+}
+
+static bool admission(void *ctx, const struct wl_head *h, bool eligible)
+{
+    (void)ctx;
+    return eligible && (h->target.form == WL_AUTHORITY ||
+                        same(&h->section, h->target.path, "/handoff"));
+}
+
+static bool relay(void *ctx, struct wl_channel *channel)
+{
+    (void)ctx;
+    uint8_t data[WL_BLOCK];
+    int n;
+    while ((n = wl_receive(channel, data, sizeof data)) > 0)
+        if (!wl_send(channel, (struct wl_bytes){data, (size_t)n})) return false;
+    return n == 0;
+}
+
+static struct wl_reply handoff(void *ctx, const struct wl_head *h, const struct wl_body *body,
+                               struct wl_bytes content)
+{
+    (void)ctx; (void)body; (void)content;
+    return (struct wl_reply){.status = h->target.form == WL_AUTHORITY ? 200 : 101, .owner = relay};
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 2 && argc != 3) return 2;
+    if (argc < 2 || argc > 4) return 2;
     struct wl_settings settings = wl_settings(wl_echo);
-    if (argc == 3) {
-        if (!strcmp(argv[1], "--store")) {
+    char *end;
+    if (argc == 4 && !strcmp(argv[1], "--scale")) {
+        long slots = strtol(argv[3], &end, 10);
+        if (*end || slots < 1 || slots > 65535) return 2;
+        settings.slots = (unsigned)slots;
+        settings.http.handle = store;
+        argc--;
+    } else if (argc == 4) return 2;
+    else if (argc == 3 && argv[1][0] != '-') {
+        long limit = strtol(argv[2], &end, 10);
+        if (*end || limit < 0 || limit > 65535) return 2;
+        settings.per_address = (unsigned)limit;
+        argc--;
+    } else if (argc == 3) {
+        if (!strcmp(argv[1], "--targets")) {
+            settings.http.handle = target;
+            settings.http.requests = 2;
+            settings.http.body_limit = 3;
+        } else if (!strcmp(argv[1], "--direct")) {
+            settings.http.handle = direct;
+        } else if (!strcmp(argv[1], "--handoff")) {
+            settings.http.handle = handoff;
+            settings.http.admit = admission;
+        } else if (!strcmp(argv[1], "--stream")) {
+            settings.http.handle = streaming;
+        } else if (!strcmp(argv[1], "--admission")) {
+            settings.http.handle = streaming;
+            settings.http.body_limit = 3;
+            settings.body_budget = 4;
+        } else if (!strcmp(argv[1], "--store")) {
             settings.http.handle = store;
             settings.workers = settings.slots = 8;
+        } else if (!strcmp(argv[1], "--replies")) {
+            settings.http.handle = store;
         } else if (!strcmp(argv[1], "--single")) {
             settings.http.handle = store;
             settings.workers = 1;
@@ -58,9 +198,12 @@ int main(int argc, char **argv)
             settings.slots = 8;
         } else return 2;
     }
-    char *end;
     long port = strtol(argv[argc-1], &end, 10);
     if (*end || port < 1 || port > 65535) return 2;
+    char authority[32];
+    snprintf(authority, sizeof authority, "localhost:%ld", port);
+    if (settings.http.handle == handoff)
+        settings.http.selection = (struct wl_selection){authority, "fixture/1"};
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port),
                                .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     struct wl_listener *l = wl_bind(settings, addr);

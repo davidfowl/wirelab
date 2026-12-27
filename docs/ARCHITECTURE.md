@@ -221,7 +221,19 @@ A slow peer keeps a slot and its buffers. A blocking callback also keeps
 one worker. Like [nginx](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default),
 the listener bounds concurrent connections. The default slot count alone
 says little about memory use. Each buffered request can retain up to 16 MiB
-of body storage until the final write or abort.
+of body storage through its final write. The listener reserves up to
+128 MiB across requests and separately allows 128 MiB for waiting reply
+payloads. An optional per-address limit counts each accepted IPv4 socket
+until teardown. Stop closes admission and gives all validated requests
+one shared grace period. A handler doing long-running work must check
+`wl_cancelled`. The library joins all workers before returning.
+A synchronous upload handler holds a worker through its reads. A response
+producer supplies at most 8 KiB at a time. Between producer calls a slow
+socket waits in epoll. Under pressure the listener can retire the oldest
+idle peer after 250 ms.
+The listener hands a selected Upgrade or local CONNECT to a synchronous
+owner only after the switching response reaches the socket. Buffered
+bytes go to the new owner first. Returning closes the connection.
 
 The [reader checks](../src/c/README.md) combine generated Lean decisions,
 CBMC and Frama-C Eva. Those results cover the stated reader inputs and

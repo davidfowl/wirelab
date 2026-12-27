@@ -234,15 +234,6 @@ decisions, so the C tests check the caller as well. The older Frame model
 cannot establish authority selection, request admission, chunk handling,
 reuse or handover. Keep those obligations separate when recording results.
 
-### Reader handoff
-
-Run `python3 evidence/check-c17.py`. The original must pass before nine
-altered builds are scored. Each change must fail at the intended assertion.
-A compiler error, a timeout or the wrong assertion is a failed check.
-The public transfer and authorization cases added two distinctions beyond
-the first Lean framing comparison. A quoted comma belongs to its transfer
-parameter. A semicolon can occur in SignedHeaders. Both now have C checks.
-
 ## Run the Linux listener
 
 From the repository root with env.sh loaded, run `src/c/build.sh` and
@@ -273,3 +264,118 @@ never exercised. The busy-client check exposed a timing problem with
 separate head and body writes. TCP_NODELAY and MSG_MORE now let the
 listener send them together. The Linux thread-count observation includes
 one helper in the GCC TSan build. All four modes still require eight workers.
+
+### Admission and waiting replies
+
+The listener charges the declared length or full chunk allowance against
+a shared 128 MiB default before granting Continue. A separate allowance
+of the same size covers borrowed payloads awaiting socket writability.
+Retire the oldest waiting replies first. A single payload too large to
+park closes on backpressure. Applications must bound their own allocations.
+Neither allowance includes fixed buffers, allocator overhead or kernel queues.
+
+The optional per_address setting counts live IPv4 sockets under the same
+lock that handles admission and retirement. Zero disables it. The example
+accepts PORT [LIMIT]. The listener currently binds only IPv4.
+
+The pressure profile passed before either shared byte allowance existed.
+The [slow upload](../../tests/library/slow_bodies.py) check then timed out
+waiting for the ninth chunked admission to fail. The [slow reply](../../tests/library/slow_replies.py)
+check completed all 100 replies when only a bounded subset should fit.
+[listener_checks.py](listener_checks.py) now runs both, plus slow heads
+and concurrent address admission, in every build mode.
+
+### Stop and write completion
+
+Call `wl_stop` from another thread. The first call shuts down the listening
+socket and starts one monotonic grace period (5 s by default). Admission
+is checked after head validation and before reservation. An accepted body
+keeps its own deadline. A response selected during grace advertises close.
+A committed response can finish without dispatching its successor.
+`wl_serve` returns 0 after draining, 1 after expiry and -1 on listener
+failure. Workers are joined in all cases. A handler that ignores
+`wl_cancelled` can delay joining indefinitely.
+
+An optional atomic outcome lives until WL_WRITTEN or WL_INTERRUPTED.
+It reports completion at the local socket, with no guarantee of delivery
+to the remote application. The [shutdown adapter](test_shutdown.c) checks
+the host result, each writer's outcome and a separate count of successor
+calls. The [shutdown specification](../../spec/SHUTDOWN.md) explains why
+observing only an EOF would miss a second dispatch.
+
+### Streaming
+
+Supply a producer in `wl_reply.stream` for a fixed length or use SIZE_MAX
+for an unknown length. Each call can offer one block up to WL_BLOCK with
+`wl_write`. The connection copies it before returning. It calls the producer
+again only after writing that block. Empty writes do nothing. Success
+without a block ends the stream. Failure or a length mismatch ends the
+connection without a success marker. An optional X- trailer is emitted
+only when the request nominates TE and offers trailers. HEAD skips production.
+
+Setting `wl_settings.pull` selects a synchronous request handler after
+validation and any Continue grant. Read into caller-owned storage with
+`wl_read`. Zero confirms completion including trailer processing. A partial
+return closes the connection. The handler's own allocations are outside
+the listener's buffered admission budget. Unlike ordinary buffered I/O,
+a synchronous handler waiting for a byte or a producer waiting on the
+application holds a worker. Both must finish, observe cancellation, or
+let their I/O deadline expire for shutdown to join them.
+
+The shared socket tests exposed another scheduling assumption. With TSan
+and a concurrent toolchain build a busy client took 133 ms between sends,
+despite a 30 ms pause after receiving the response. The previous 100 ms
+minimum retired it. C now waits 250 ms before pressure retirement. This
+increases admission latency when all slots have just become idle.
+
+### Upgrade and CONNECT
+
+Configure a single local authority or protocol in `wl_config.selection`.
+The optional admission callback can turn down a request before Continue.
+The handler accepts by supplying a channel owner and status 101 for
+Upgrade or 200 for CONNECT. A CONNECT here never dials another host.
+The owner borrows a synchronous channel on the worker. Reads consume
+the buffered suffix first. Socket operations spend the remaining write
+deadline and shutdown grace. Returning ends the session.
+
+A custom transport must handle WL_FLUSH by calling `wl_publish` with its
+actual flush operation and the unconsumed cursor. A partial head, failed
+flush or prior stop prevents publication. The in-memory adapter checks
+both the fetch position and the committed byte count. The shared socket
+checks split the last CRLF and send opaque bytes with the LF.
+
+### Require C in the portable suite
+
+`src/c/build.sh` writes the static library to `src/c/bin/libwirelab.a`.
+Compile the application with `-std=c17 -pthread -Isrc/c` and link the
+archive after its objects. The build links each adapter against that same
+archive. Run the unmodified suite from the repository root.
+
+```sh
+src/c/build.sh
+python3 tools/netns.py python3 conformance/suite.py conformance/c17.json --servers-only C17
+```
+
+The full project manifest requires client support from every entry.
+The separate [C manifest](../../conformance/c17.json) requires all six
+server profiles and the upload and handoff probes via --servers-only.
+Without that option a missing adapter can silently appear as untested.
+Client profiles stay outside this issue.
+
+The published regressions went beyond the initial framing checks.
+A transfer parameter containing a quoted comma needs tokenization before
+classification. [The coding-chain cases](../../tests/framing/transfer_checks.py)
+and [public records](../../tests/library/cve_public.py) now run in
+`src/c/check.sh`. Repeat the structural proof after changing that tokenizer.
+
+### Check the observers
+
+Run `python3 evidence/check-c17.py` from the repository root. The
+[altered builds](../../evidence/check-c17.py) compile in temporary
+directories and must fail at the intended assertion after the original
+passes. Nine changes cover section, field and line limits, suffix position,
+transfer parameters, authority form, switch eligibility, publication and
+reuse. Five more cover exact budget fits, body storage, grants, earned
+body time and the write deadline. A build error or a different assertion
+is a failed check. These local controls do not establish coverage of all
+transport schedules or all altered builds in the other languages.

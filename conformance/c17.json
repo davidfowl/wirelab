@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "candidates": [
+    {
+      "name": "C17",
+      "serverHandoff": ["src/c/bin/handoff"],
+      "requestBody": ["src/c/bin/upload"],
+      "adapters": [
+        {"profiles": ["server", "storage"], "command": ["src/c/bin/listener"]},
+        {"profiles": ["pressure"], "slots": 8, "command": ["src/c/bin/listener", "--store"]},
+        {"profiles": ["stream"], "command": ["src/c/bin/listener", "--stream"]},
+        {"profiles": ["admission"], "command": ["src/c/bin/listener", "--admission"]},
+        {"profiles": ["shutdown"], "command": ["src/c/bin/shutdown"]}
+      ]
+    }
+  ]
+}
