@@ -16,13 +16,14 @@ from .. import busy
 from ..watch.batch.qualification.parked.trace.capture import repeated, COUNT, cost
 
 
-def schedule(reverse=False):
+def schedule(reverse=False, cost_only=False):
     order = ["plain", "trace"]
     if reverse:
         order.reverse()
     for case, slots in (("split", 8), ("split", 9), ("cost", 8)):
         for name in order:
-            yield case, slots, name
+            if not cost_only or case == "cost":
+                yield case, slots, name
         order.reverse()
 
 
@@ -74,11 +75,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--reverse", action="store_true")
+    parser.add_argument("--cost-only", action="store_true")
     args = parser.parse_args()
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "pin to 0,1 with assertions enabled")
     require(idle_slots.FULL["blood"] == ["0", "8"], "expected eight places")
     failed = False
-    for case, slots, name in schedule(args.reverse):
+    for case, slots, name in schedule(args.reverse, args.cost_only):
         binary = args.directory.resolve() / name / "examples/blood/probe"
         row = sample(binary, case, slots, name)
         print(json.dumps(row, separators=(",", ":")), flush=True)
