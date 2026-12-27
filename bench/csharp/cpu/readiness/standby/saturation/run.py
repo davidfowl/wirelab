@@ -106,39 +106,44 @@ def batch(server, pool, owners, control, probes, turn, final):
                 sample=snapshot(server))
 
 
+def wave(server, port, mode, rounds):
+    def connect(stack):
+        sock = stack.enter_context(socket.create_connection(("127.0.0.1", int(port)), TIMEOUT))
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        return sock
+
+    with ExitStack() as fixed, ExitStack() as rotating, ThreadPoolExecutor(LANES) as pool:
+        owners = [connect(fixed) for _ in range(OWNERS)]
+        control = connect(fixed)
+        probes = [connect(rotating) for _ in range(LANES)]
+        for peer in [*owners, control, *probes]:
+            send(peer, request(b"health", False), False)
+            verify(peer, 200, b"ok", False)
+        command(server, "begin")
+        before = snapshot(server)
+        start = now()
+        batches = []
+        for turn in range(1, rounds + 1):
+            if turn > 1 and (turn - 1) % RENEW == 0:
+                rotating.close()
+                probes = [connect(rotating) for _ in range(LANES)]
+            batches.append(batch(server, pool, owners, control, probes, turn, turn == rounds))
+        elapsed = now() - start
+    return dict(mode=mode, warm=before, elapsed=elapsed, batches=batches)
+
+
 def trial(binary, mode, rounds):
     args = ["taskset", "-c", "2,3", "dotnet", binary, mode, str(OWNERS), "saturation", str(rounds)]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as server:
         try:
             port, = read(server)
 
-            def connect(stack):
-                sock = stack.enter_context(socket.create_connection(("127.0.0.1", int(port)), TIMEOUT))
-                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                return sock
-
-            with ExitStack() as fixed, ExitStack() as rotating, ThreadPoolExecutor(LANES) as pool:
-                owners = [connect(fixed) for _ in range(OWNERS)]
-                control = connect(fixed)
-                probes = [connect(rotating) for _ in range(LANES)]
-                for peer in [*owners, control, *probes]:
-                    send(peer, request(b"health", False), False)
-                    verify(peer, 200, b"ok", False)
-                command(server, "begin")
-                before = snapshot(server)
-                start = now()
-                batches = []
-                for turn in range(1, rounds + 1):
-                    if turn > 1 and (turn - 1) % RENEW == 0:
-                        rotating.close()
-                        probes = [connect(rotating) for _ in range(LANES)]
-                    batches.append(batch(server, pool, owners, control, probes, turn, turn == rounds))
-                elapsed = now() - start
+            result = wave(server, port, mode, rounds)
             command(server, "stop")
             expect(server, "done")
             if server.wait(timeout=TIMEOUT) or server.stdout.read():
                 raise ValueError("unclean shutdown")
-            return dict(mode=mode, warm=before, elapsed=elapsed, batches=batches)
+            return result
         finally:
             if server.poll() is None:
                 server.kill()
