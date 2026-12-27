@@ -8974,3 +8974,17 @@ Every socket served another GET. Returning buffers and closing peers
 can leave the process holding pages. Size a trial from ordinary runs
 over repeated traffic. The diagnostic intervention supplies no bound
 on when the runtime will return memory on its own. #296 remains open.
+
+## 696 · How can a 61 ms pause exceed the C listener's 250 ms idle minimum?
+
+The client times from receipt of a reply. The server times from its
+write. In [two ASan observations](../src/c/README.md#when-did-the-idle-clock-start)
+the server had counted 270 and 264 idle ticks when it retired the
+connections. Both closes preceded the next attempted send. These are
+still failed busy-client checks. A client clock alone cannot attribute
+earlier misses.
+
+The [test build](../src/c/tests/idle_timing.py) joins the two clocks by
+peer port. The [direct check](../src/c/tests/test_quiet.c) exercises 249
+and 250 ms without sleeps. A queued byte kept the connection alive.
+The listener and shared test are unchanged. See [#333](https://github.com/davidfowl/wirelab/issues/333).
