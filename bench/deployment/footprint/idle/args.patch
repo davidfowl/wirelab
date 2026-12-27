@@ -1,0 +1,12 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -132,3 +132,3 @@
+                 // connection, and nobody would hear of it before shutdown.
+-                try { await Serve(accepted); }
++                try { await Serve(accepted, index, slot); }
+                 catch (Exception ex)
+@@ -150,3 +150,3 @@
+
+-            async Task Serve(Socket accepted)
++            async Task Serve(Socket accepted, int index, IdleSlots.Slot slot)
+             {
