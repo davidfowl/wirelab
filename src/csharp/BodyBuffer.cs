@@ -64,9 +64,9 @@ internal sealed class BodyBuffer : IDisposable
     }
 
     // The caller reads at most this many bytes into Window, then calls Received.
-    public Memory<byte> Window(int fixedLength)
+    public Memory<byte> Window(int declared)
     {
-        if (used == tail.Length) Grow(fixedLength);
+        if (used == tail.Length) Grow(declared);
         return tail.AsMemory(used);
     }
 
