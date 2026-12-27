@@ -285,10 +285,11 @@ What we can say about speed:
   - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies both are **behind** hyper.
   - C# is **the same as** `HttpClient` on small requests and **ahead** on 64 KiB. With inline completions it takes 28, close to hyper. A process may turn that on if its callbacks never block.
 - [Our client pools beside others](../bench/clients/pool), small GETs from up to 64 callers.
-  - With a connection for each of 64 callers, CPU µs per request: Rattle async 9, hyper 15, Rattle blocking 15, `HttpClient` 16, C# 18, Blood 23, Go 30. All of ours are **ahead of** Go. Rattle async is also **ahead of** hyper.
-  - With 64 callers on 8 connections: Rattle async 14, hyper 21, `HttpClient` 23, C# 25, Go 28, Rattle blocking 31, Blood 38. Rattle async is **ahead of** both. Blocking Rattle and Blood are **behind** Go on CPU.
-  - With one caller Rattle async takes 52, **behind** blocking Rattle (22) and hyper (26).
+  - Blood and Rattle each have [a pool whose waiting requests hold no thread](../spec/CLIENT-POOL.md#how-does-a-request-wait-without-a-thread), beside the blocking one. C# never held one.
+  - With a connection for each of 64 callers, CPU µs per request: Blood async 7, Rattle async 9, Rattle blocking 15, hyper 16, `HttpClient` 17, C# 19, Blood blocking 23, Go 30. All of ours are **ahead of** Go, and the two async pools **ahead of** hyper. Blood async calls back on its own loop, which [spares it a step the others take](../bench/clients/pool).
+  - With 64 callers on 8 connections: Blood async 9, Rattle async 13, hyper 20, `HttpClient` 24, C# 25, Go 28, Rattle blocking 30, Blood blocking 38. The two blocking pools are **behind** Go on CPU.
+  - With one caller Rattle async takes 53, **behind** blocking Rattle (22) and hyper (26). Blood async takes 24.
   - C# is **about the same as** `HttpClient`. An earlier entry here had it behind Go, because .NET was [still compiling while we measured](../bench/clients/pool#why-did-net-look-slower-before).
-  - With 1,000 requests waiting 100 ms each, Rattle async needs 2 threads and 4 MiB, hyper 3 and 25, Go 6 and 54, C# 15 and 157. Rattle async is **ahead of** hyper. Blocking Rattle takes 1,001 threads. Blood ran only about 254 at a time and is **behind** all of them ([#321](https://github.com/davidfowl/wirelab/issues/321)).
+  - With 1,000 requests waiting 100 ms each, Rattle async needs 2 threads and 4 MiB, Blood async 3 and 4, hyper 3 and 25, Go 6 and 55, C# 16 and 159. Ours are **ahead of** hyper on CPU and memory, except C#. Blocking Rattle takes 1,001 threads, and blocking Blood ran only about 253 requests at a time.
 
 The honest summary: these servers are small, strict and unusually well checked for their size. Whether that makes them safer or faster than nginx or Kestrel in production is the question the [burn-down list](https://github.com/davidfowl/wirelab/issues/1) exists to answer.

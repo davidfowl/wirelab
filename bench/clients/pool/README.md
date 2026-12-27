@@ -2,7 +2,9 @@
 
 # How do our client pools do under load?
 
-Rattle's async pool uses the least CPU once 64 callers are busy, and answers the most requests per second there. Its cost is a single caller, where the blocking pool needs less than half the CPU. C# uses less CPU than Go at 8 and 64 callers and is about level with `HttpClient`.
+Blood's async pool uses the least CPU from 8 callers up, about half of hyper's with 64. Rattle's async pool is second with 64 callers, but one caller costs it twice as much as the blocking pool. C# uses less CPU than Go at 8 and 64 callers and is about level with `HttpClient`.
+
+**The Blood number is not quite like the others.** Its results arrive in a callback on the pool's own loop, and that callback starts the next request. Every other client hands the result to a separate caller. If you pass Blood's results on to other tasks, expect a cost closer to Rattle's async pool.
 
 **Correction.** An [earlier version](https://github.com/davidfowl/wirelab/blob/24ed1c68/bench/clients/pool/README.md) of this page said C# was behind Go on CPU. It gave .NET 20,000 requests of warmup. [.NET was still compiling its hot code](#why-did-net-look-slower-before) in the measured part. Both .NET clients now get 200,000.
 
@@ -10,34 +12,37 @@ CPU time per small GET in µs, median of seven runs, with the lowest and highest
 
 | Client | 1 caller, 1 connection | 8 callers, 8 connections | 64 callers, 64 connections | 64 callers, 8 connections |
 |---|---:|---:|---:|---:|
-| Rattle async | 52 (50 to 55) | 16 (15 to 18) | 9 (8 to 9) | 14 (12 to 14) |
-| hyper | 26 (24 to 27) | 18 (17 to 20) | 15 (14 to 16) | 21 (20 to 26) |
-| Rattle | 22 (22 to 24) | 15 (14 to 16) | 15 (14 to 17) | 31 (26 to 34) |
-| Blood | 28 (27 to 30) | 23 (23 to 24) | 23 (21 to 27) | 38 (34 to 42) |
-| C# | 89 (79 to 101) | 24 (22 to 26) | 18 (16 to 20) | 25 (23 to 28) |
-| HttpClient | 86 (80 to 99) | 23 (22 to 26) | 16 (15 to 17) | 23 (22 to 26) |
-| Go net/http | 87 (77 to 90) | 32 (30 to 32) | 30 (27 to 35) | 28 (24 to 31) |
+| Blood async | 24 (22 to 27) | 8 (7 to 12) | 7 (6 to 8) | 9 (7 to 10) |
+| Rattle async | 53 (48 to 55) | 17 (16 to 18) | 9 (8 to 10) | 13 (12 to 14) |
+| hyper | 26 (24 to 29) | 18 (17 to 19) | 16 (14 to 18) | 20 (19 to 23) |
+| Rattle | 22 (21 to 24) | 15 (14 to 17) | 15 (14 to 16) | 30 (27 to 35) |
+| Blood | 28 (27 to 32) | 23 (21 to 26) | 23 (19 to 24) | 38 (35 to 44) |
+| C# | 90 (77 to 99) | 25 (21 to 27) | 19 (16 to 20) | 25 (24 to 27) |
+| HttpClient | 84 (76 to 98) | 24 (21 to 27) | 17 (15 to 17) | 24 (23 to 28) |
+| Go net/http | 80 (75 to 99) | 30 (29 to 33) | 30 (26 to 34) | 28 (24 to 31) |
 
 Requests per second, and the 99th percentile of latency in µs. Latency includes the wait for a connection:
 
 | Client | 1 / 1 | 8 / 8 | 64 / 64 | 64 / 8 |
 |---|---:|---:|---:|---:|
-| Rattle async | 12,144, 344 | 69,193, 325 | 133,311, 964 | 88,905, 1,199 |
-| hyper | 20,861, 106 | 96,826, 258 | 124,777, 1,156 | 81,212, 1,559 |
-| Rattle | 22,732, 109 | 73,012, 332 | 92,539, 5,313 | 52,952, 2,640 |
-| Blood | 20,755, 116 | 80,235, 357 | 84,353, 2,932 | 50,825, 2,212 |
-| C# | 14,793, 322 | 64,284, 554 | 92,197, 2,864 | 59,618, 2,902 |
-| HttpClient | 15,645, 240 | 62,510, 656 | 98,452, 2,707 | 62,030, 2,767 |
-| Go net/http | 11,166, 280 | 41,185, 1,217 | 62,283, 4,250 | 47,211, 3,453 |
+| Blood async | 22,903, 93 | 114,632, 211 | 137,131, 1,134 | 107,915, 1,076 |
+| Rattle async | 12,382, 301 | 63,709, 372 | 125,837, 1,157 | 90,595, 1,378 |
+| hyper | 20,207, 104 | 98,256, 210 | 117,019, 1,281 | 87,085, 1,348 |
+| Rattle | 24,447, 83 | 71,597, 318 | 94,430, 5,186 | 53,379, 2,608 |
+| Blood | 21,519, 102 | 74,609, 344 | 84,650, 2,852 | 49,119, 2,489 |
+| C# | 14,004, 345 | 56,467, 702 | 89,670, 2,954 | 57,760, 2,634 |
+| HttpClient | 14,979, 268 | 60,410, 711 | 93,023, 3,355 | 58,734, 2,985 |
+| Go net/http | 12,187, 249 | 41,922, 1,164 | 60,421, 4,388 | 45,139, 3,302 |
 
 ## Where are we ahead, level or behind?
 
-- **Rattle async is ahead of hyper** on CPU in all seven rounds with 64 callers, and on requests per second in six. With 8 callers hyper answers more requests per second in every round. With one caller hyper is well ahead.
-- **Rattle async or blocking?** Blocking is much cheaper with one caller, about 1 µs cheaper with 8, and behind with 64. Blocking uses a thread for each request.
-- **C# is ahead of Go** on CPU, requests per second and p99 in all seven rounds at 8 and 64 callers. With one caller they are level on CPU.
-- **C# and `HttpClient` are about level.** `HttpClient` used less CPU in five or six of seven rounds with 64 callers. We do less per call, so level is not good enough.
-- **Blood is ahead of Go** on CPU when nobody waits, and has the better p99 in at least five of seven rounds at every level.
-- **When callers wait, Blood uses more CPU than Go** in every round, and blocking Rattle in five of seven.
+- **Blood async is ahead of hyper** on CPU in all seven rounds with 8 or 64 callers and in six with one. It answered more requests per second in at least six rounds at every level. p99 is about level.
+- **Rattle async is ahead of hyper** on CPU in all seven rounds with 64 callers, and on requests per second in at least six. With 8 callers hyper answers more requests per second in every round. With one caller hyper is well ahead.
+- **Rattle async or blocking?** Blocking is much cheaper with one caller, about 2 µs cheaper with 8, and behind with 64. Blocking uses a thread for each request.
+- **C# is ahead of Go** on CPU, requests per second and p99 in at least six of seven rounds at 8 and 64 callers. With one caller Go used less CPU in six rounds, and C# answered more requests per second in all.
+- **C# and `HttpClient` are about level**, but `HttpClient` used about 2 µs less in every round with 64 connections. We do less per call, so level is not good enough.
+- **Blocking Blood is ahead of Go** on CPU when nobody waits, and has the better p99 in at least six of seven rounds at every level.
+- **When callers wait, blocking Blood uses more CPU than Go** in every round, and blocking Rattle in six.
 - **Blocking Rattle's p99 is the highest with 64 connections**, although its median is the lowest. We have not looked into why. 64 threads share two cores there.
 
 ## What if the origin is slow?
@@ -46,19 +51,20 @@ Here the origin waits 100 ms before each reply, and 1,000 callers may open 1,000
 
 | Client | Threads | CPU per request, µs | Peak MiB | Requests per second | p99, ms |
 |---|---:|---:|---:|---:|---:|
-| Rattle async | 2 | 15 (12 to 16) | 3.8 | 9,769 | 110 |
-| hyper | 3 | 26 (24 to 28) | 25 | 9,781 | 105 |
-| Go net/http | 6 | 50 (48 to 54) | 54 | 9,630 | 117 |
-| C# | 15 | 28 (26 to 34) | 157 | 9,737 | 108 |
-| HttpClient | 17 | 27 (26 to 28) | 131 | 9,690 | 111 |
-| Rattle | 1,001 | 36 (35 to 44) | 69 | 9,550 | 110 |
-| Blood | 255 | 44 (42 to 49) | 35 | 2,470 | 104 |
+| Blood async | 3 | 12 (12 to 14) | 4.0 | 9,770 | 110 |
+| Rattle async | 2 | 15 (15 to 16) | 3.8 | 9,767 | 111 |
+| hyper | 3 | 26 (25 to 29) | 25 | 9,772 | 106 |
+| Rattle | 1,001 | 38 (36 to 46) | 69 | 9,568 | 116 |
+| Blood | 255 | 44 (42 to 48) | 34 | 2,469 | 104 |
+| C# | 16 | 28 (27 to 31) | 159 | 9,695 | 108 |
+| HttpClient | 17 | 25 (24 to 28) | 131 | 9,634 | 114 |
+| Go net/http | 6 | 50 (47 to 60) | 55 | 9,573 | 117 |
 
-Blocking Rattle keeps up because this machine can hold 1,000 threads. Blood's runtime ran about 254 callers at a time, so the others had not started. Its p99 leaves out the time they waited to start. [#321](https://github.com/davidfowl/wirelab/issues/321) is about giving Blood a pool that needs no thread for a waiting request. The .NET clients got more warmup than the rest, and peak memory includes it. All rows are in [slow.csv](slow.csv).
+Blocking Rattle keeps up because this machine can hold 1,000 threads. Blood's runtime ran about 254 blocking callers at a time, so the others had not started, and their wait is missing from the p99. Blood's async pool has neither problem ([#321](https://github.com/davidfowl/wirelab/issues/321)). The .NET clients got more warmup than the rest, and peak memory includes it. All rows are in [slow.csv](slow.csv).
 
 ## What does a waiting request cost?
 
-In the blocking Rattle pool and in Blood each waiting request [holds a thread](../../../spec/CLIENT-POOL.md#where-do-they-differ), and a free connection goes to the one that has waited longest. So a request sleeps twice, once for its turn and once for its reply.
+In the blocking Rattle and Blood pools each waiting request [holds a thread](../../../spec/CLIENT-POOL.md#where-do-they-differ), and a free connection goes to the one that has waited longest. So a request sleeps twice, once for its turn and once for its reply.
 
 The first version of both pools slept more than that. It woke the next request while it still held the pool's lock, so that request often woke only to sleep again on the lock. Now the lock is free first ([#320](https://github.com/davidfowl/wirelab/issues/320)). [switches.py](switches.py) compares the builds in a separate run, with 64 callers on 8 connections and seven rounds:
 
@@ -71,11 +77,11 @@ The first version of both pools slept more than that. It woke the next request w
 | Go net/http | 0.07 | 24.9 (23.5 to 25.4) | 49,436 | 2,726 |
 | hyper | 0.20 | 18.4 (17.3 to 19.1) | 84,637 | 1,079 |
 
-With 8 callers on 8 connections the builds before and after overlap. Go and hyper switch between requests without putting a thread to sleep. Rattle's async pool now does the same and still serves the first to wait first. It is not in this older run. All rows are in [switches.csv](switches.csv).
+With 8 callers on 8 connections the builds before and after overlap. Go and hyper switch between requests without putting a thread to sleep. Our async pools now do the same and still serve the first to wait first. They are not in this older run. All rows are in [switches.csv](switches.csv).
 
-**Connections:** every pool but one opened exactly as many connections as it was allowed. hyper has no maximum, so the benchmark lets only that many requests into it at once. With 64 it still opened 76 to 118 over a run. We did not check how many were open at the same time.
+**Connections:** every pool but one opened exactly as many connections as it was allowed. hyper has no maximum, so the benchmark lets only that many requests into it at once. With 64 it still opened 106 to 118 over a run, and a few extra at some of the 8-connection levels. We did not check how many were open at the same time.
 
-**Peak memory** with 64 callers and 64 connections was 5 MiB for Rattle async, 8 for hyper, 9 for Rattle, 12 for Blood, 14 for Go, 62 for `HttpClient` and 63 for C#. It includes the recorded latencies.
+**Peak memory** with 64 callers and 64 connections was 3 MiB for Blood async, 4 for Rattle async, 8 for hyper, 9 for Rattle, 12 for Blood, 14 for Go and 62 for both .NET clients. It includes the recorded latencies.
 
 ## Why did .NET look slower before?
 
@@ -102,7 +108,7 @@ Do not compare these numbers with the [one-connection page](../README.md). That 
 
 [run.py](run.py) starts each client on two cores and [the origin](../origin/main.go) on two others. The callers share a counter and send the next request as soon as the last one is answered. Each client checks the status and length of every reply and records how long each request took. CPU time is read from outside, after a warmup of 20,000 requests, or 200,000 for the .NET clients. The origin counts the connections it accepts, warmup included.
 
-27 December 2026, on a virtual machine with four cores and no other work, Linux 6.18. .NET SDK 11.0.101, Go 1.27.5, hyper 1.13.1 with hyper-util 0.1.22 and tokio 1.55.0, Blood 0.0.19, and the proved native build of Rattle. The library code is that of [edf507cb](https://github.com/davidfowl/wirelab/commit/edf507cb). The table of sleeps used [1a16aed4](https://github.com/davidfowl/wirelab/commit/1a16aed4), and its builds before the change are from [e3d5bd62](https://github.com/davidfowl/wirelab/commit/e3d5bd62). [results.csv](results.csv) has all 196 runs of 60,000 requests, and [slow.csv](slow.csv) 35 of 20,000. The order was shuffled in each round. The origin never used more than 1.27 of its two cores.
+27 December 2026, on a virtual machine with four cores and no other work, Linux 6.18. .NET SDK 11.0.101, Go 1.27.5, hyper 1.13.1 with hyper-util 0.1.22 and tokio 1.55.0, Blood 0.0.19, and the proved native build of Rattle. The library code is that of [60bcb10e](https://github.com/davidfowl/wirelab/commit/60bcb10e). The table of sleeps used [1a16aed4](https://github.com/davidfowl/wirelab/commit/1a16aed4), and its builds before the change are from [e3d5bd62](https://github.com/davidfowl/wirelab/commit/e3d5bd62). [results.csv](results.csv) has all 224 runs of 60,000 requests, and [slow.csv](slow.csv) 40 of 20,000. The order was shuffled in each round. The origin never used more than 1.28 of its two cores.
 
 ## Run it
 
@@ -120,4 +126,4 @@ python run.py --delay 100 --rounds 5 --csv slow.csv
 python switches.py --csv switches.csv NAME=COMMAND ...
 ```
 
-The first run takes about twelve minutes and the second about three. The second needs a limit of more than 1,024 open files.
+The first run takes about 14 minutes and the second about four. The second needs a limit of more than 1,024 open files.
