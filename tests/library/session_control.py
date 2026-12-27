@@ -39,6 +39,10 @@ def exchange(address, application, altered, framing, body):
 
 
 def check_pair(language, altered, wire, hello):
+    if language == "rattle":
+        for binary in (wire, hello):
+            if binary.read_bytes() != binary.with_suffix(".verdict").read_bytes():
+                raise ValueError(f"{binary} differs from its verdict")
     (_, port), (_, app_port) = FIXTURES[language], EXAMPLES[language]
     fixture = [str(wire), "serve"] if language == "blood" else [str(wire)]
     for app, command, number in (("fixture", fixture, port), ("hello", [str(hello), str(app_port)], app_port)):
@@ -90,9 +94,6 @@ def rattle(work, altered):
     subprocess.run(["bazel", "--output_user_root=" + os.environ["XDG_CACHE_HOME"] + "/bazel",
                     "--batch", "build", f"//{work.name}:wire", f"//{work.name}:hello"], cwd=project, check=True)
     pair = [project / "bazel-bin" / work.name / name for name in ("wire", "hello")]
-    for binary in pair:
-        if binary.read_bytes() != binary.with_suffix(".verdict").read_bytes():
-            raise ValueError(f"{binary} differs from its verdict")
     return pair
 
 

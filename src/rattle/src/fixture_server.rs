@@ -25,9 +25,6 @@ const WRITE_SECONDS: u64 = 10;
 fn serve(protocol: &ServerProtocol, socket: TcpStream) -> Option<()> {
     // Send small payloads without waiting for an ACK of the response head.
     socket.set_nodelay(true).ok()?;
-    socket
-        .set_write_timeout(Some(Duration::from_secs(WRITE_SECONDS)))
-        .ok()?;
     let mut reader = BufReader::new(socket);
     let outcome = protocol.serve_planned(&mut reader, prepare, Ordinary::handle);
     phase::finish_output(reader.get_mut(), Duration::from_millis(phase::DRAIN_MILLIS));
@@ -39,17 +36,19 @@ fn serve(protocol: &ServerProtocol, socket: TcpStream) -> Option<()> {
 // The session owns iteration and the single request budget across all routes.
 fn prepare(stream: &mut BufReader<TcpStream>, h: &message::Head, close: bool)
     -> Option<Dispatch<Ordinary>> {
-    let Some(plan) = fixture::prepare(h) else {
+    let plan = fixture::prepare(h);
+    if let Some(Plan::Ordinary(route)) = plan { return Some(Dispatch::Read(route)); }
+
+    // Output programs the socket with the time left on each ordinary
+    // write. A special reply must not inherit the preceding reply's clock.
+    stream.get_ref().set_write_timeout(Some(Duration::from_secs(WRITE_SECONDS))).ok()?;
+    let Some(plan) = plan else {
         date::reject(stream.get_mut(), "400 Bad Request")?;
         return Some(Dispatch::Finished);
     };
-    match plan {
-        Plan::Ordinary(route) => return Some(Dispatch::Read(route)),
-        Plan::Handoff => {
-            handoff::serve(stream, h, close)?;
-            return Some(Dispatch::Finished);
-        }
-        _ => {}
+    if matches!(plan, Plan::Handoff) {
+        handoff::serve(stream, h, close)?;
+        return Some(Dispatch::Finished);
     }
     if h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
         // RFC 9110 §10.1.1. The fixture can refuse a conditional upload
