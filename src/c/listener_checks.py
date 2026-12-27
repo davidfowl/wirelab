@@ -5,7 +5,7 @@ import sys
 
 from tests.interop import server
 from tests.framing import transfer_checks
-from tests.library import cve_public, early_refusal, targets
+from tests.library import cve_public, early_refusal, handlers, large_replies, targets
 from tests.streaming import handoff_checks
 from tests.library import address_limit, slow_heads, slow_bodies, slow_replies
 from tests.library import consumers, framing_edges, idle_slots, quiet_connections
@@ -28,6 +28,7 @@ def main(binary):
         transfer_checks.listener(addr)
     cve_public.check("c")
     targets.APPS["c"] = ([binary, "--targets"], addr)
+    handlers.check("c")
     targets.check("c")
     early_refusal.check("c")
     address_limit.check("c")
@@ -35,6 +36,7 @@ def main(binary):
     slow_bodies.check("c")
     slow_replies.STORES["c"] = ([binary, "--replies"], addr)
     slow_replies.check("c")
+    large_replies.check("c")
     framing_edges.check("c")
     consumers.check("c")
     quiet_connections.OTHERS[addr] = 2 if sys.argv[2:] == ["thread"] else 1  # TSan helper

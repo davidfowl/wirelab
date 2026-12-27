@@ -114,6 +114,7 @@ static const char *reason(unsigned status)
     case 414: return "URI Too Long";
     case 417: return "Expectation Failed";
     case 421: return "Misdirected Request";
+    case 426: return "Upgrade Required";
     case 431: return "Request Header Fields Too Large";
     case 500: return "Internal Server Error";
     case 501: return "Not Implemented";
@@ -159,6 +160,18 @@ static uint64_t stop_at(const struct wl_connection *c)
     return c->stop_at ? atomic_load(c->stop_at) : 0;
 }
 
+static bool protocol_name(const char *protocol)
+{
+    if (!protocol || !*protocol) return false;
+    bool slash = false;
+    for (size_t i = 0; protocol[i]; i++) {
+        if (i >= WL_LINE - 9) return false;
+        if (protocol[i] == '/' && !slash && i && protocol[i + 1]) slash = true;
+        else if (!wl_token((uint8_t)protocol[i])) return false;
+    }
+    return true;
+}
+
 static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
 {
     unsigned status = reply.status;
@@ -169,7 +182,8 @@ static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
     bool unknown = stream.produce && stream.length == SIZE_MAX;
     bool chunked = (unknown || tail) && !head && !c->head.plan.request.legacy;
     bool switching = reply.owner != NULL;
-    bool upgrade = switching && c->head.target.form != WL_AUTHORITY;
+    bool upgrade = status == 426 || (switching && c->head.target.form != WL_AUTHORITY);
+    if (upgrade && !protocol_name(c->config.selection.protocol)) return false;
     bool length = !switching && status != 204 && status != 304 && !unknown && !chunked;
     if (stream.produce && (reply.content.len || status == 204 || status == 205 || status == 304))
         return false;
@@ -183,21 +197,23 @@ static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
     if ((!switching && status < 200) || status > 599 || (reply.content.len && !reply.content.data) ||
         ((!length || status == 205) && reply.content.len) ||
         !wl_guard_table[(status == 204 ? 3 : 0) + length + chunked] ||
-        reply.count > WL_FIELDS - 1u - length - close - chunked - tail - 2u * upgrade || (reply.count && !reply.fields))
+        reply.count > WL_FIELDS - 1u - length - (close && !upgrade) - chunked - tail - 2u * upgrade || (reply.count && !reply.fields))
         return false;
     char stamp[30];
     if (!date(stamp)) return false;
     char *dst = (char *)c->header;
     int wrote = snprintf(dst, sizeof c->header, "HTTP/1.1 %u %s\r\nDate: %s\r\n%s",
-                         status, reason(status), stamp, close ? "Connection: close\r\n" : "");
+                         status, reason(status), stamp, close && !upgrade ? "Connection: close\r\n" : "");
     if (wrote < 0 || (size_t)wrote >= sizeof c->header) return false;
     size_t used = (size_t)wrote;
     if (upgrade) {
         wrote = snprintf(dst + used, sizeof c->header - used,
-                         "Connection: Upgrade\r\nUpgrade: %s\r\n", c->config.selection.protocol);
+                         "Connection: %sUpgrade\r\nUpgrade: %s\r\n",
+                         close ? "close, " : "", c->config.selection.protocol);
         if (wrote < 0 || (size_t)wrote >= sizeof c->header - used) return false;
         used += (size_t)wrote;
-    } else if (length) {
+    }
+    if (length) {
         wrote = snprintf(dst + used, sizeof c->header - used,
                          "Content-Length: %zu\r\n", stream.produce ? stream.length : reply.content.len);
         if (wrote < 0 || (size_t)wrote >= sizeof c->header - used) return false;

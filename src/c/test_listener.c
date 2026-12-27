@@ -105,7 +105,31 @@ static struct wl_reply streaming(void *ctx, const struct wl_head *h, const struc
 static struct wl_reply target(void *ctx, const struct wl_head *h, const struct wl_body *body,
                               struct wl_bytes content)
 {
-    (void)ctx; (void)body; (void)content;
+    (void)ctx; (void)body;
+    static const struct wl_header ok = {"X-Test", "yes"}, planned = {"X-Test", "planned"};
+    static const struct wl_header errors[] = {
+        {"Content-Length", "3"}, {"Transfer-Encoding", "chunked"}, {"X-Test", "a\nb"}
+    };
+    const struct wl_section *s = &h->section;
+    struct wl_span path = h->target.path;
+    if (same(s, path, "/ok"))
+        return (struct wl_reply){.status = 200, .content = content, .fields = &ok, .count = 1};
+    if (same(s, path, "/reset")) return (struct wl_reply){.status = 205};
+    const char *bad[] = {"/length", "/coding", "/newline"};
+    for (unsigned i = 0; i < 3; i++)
+        if (same(s, path, bad[i]))
+            return (struct wl_reply){.status = 200, .fields = errors + i, .count = 1};
+    const uint8_t *text = s->bytes + path.start;
+    bool empty = path.len == 10 && !memcmp(text, "/empty/", 7);
+    if (empty || (path.len == 4 && text[0] == '/')) {
+        unsigned code = 0;
+        for (size_t i = path.len - 3; i < path.len; i++) {
+            if (text[i] < '0' || text[i] > '9') return (struct wl_reply){.status = 200};
+            code = code * 10 + text[i] - '0';
+        }
+        return (struct wl_reply){.status = code, .fields = &planned, .count = 1,
+                                 .content = {(const uint8_t *)"abc", empty ? 0 : 3}};
+    }
     struct wl_span value = {0};
     if (same(&h->section, h->target.path, "/authority")) value = h->target.authority;
     if (same(&h->section, h->target.path, "/host")) {
