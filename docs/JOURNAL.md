@@ -6334,3 +6334,16 @@ One rule needed no code. We reset a handler's context after each request,
 as the thread pool does, and no test could see a difference without it. The
 async methods already keep it to themselves, so we removed the reset and
 kept the test.
+
+## 529 · One tick before a Blood watcher can choose
+
+At 599,999,999 ns an idle peer can still be protected by a handover.
+Skipping that peer can cost a younger client its connection. Waiting
+an extra tick at 600 ms also changes the decision. The [native check](../tests/server/admission/handover/window/watch/batch/departures/boundary.py)
+runs the generated refill watcher’s selection and budget functions on
+tables with ties, empty seats, closing peers and unfinished heads.
+Lean supplied 75 timing decisions and 201 budgets. Five altered
+functions diverged. A second checkout reproduced the result.
+
+These checks cover sampled tables. They leave the final readiness poll,
+live integration and the full server suite open for [#303](https://github.com/davidfowl/wirelab/issues/303).

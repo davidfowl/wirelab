@@ -113,6 +113,13 @@ equality in the veto missed the first eligible tick. Counting either
 the partial head or the closing peer raised a zero budget to one.
 Capping at 32 halved the 512-candidate budget.
 
+Reviewer `root` independently reproduced both native tests at
+`d8fbc52c` and matched the watcher hash. Two gaps the reviewer
+identified remain. A miscount only at 35 eligible peers would fall
+between the sampled budgets. The ranking check places the oldest peer
+at index four, so a wrong choice with the oldest farther down a longer
+table could also pass.
+
 ## Which order matters?
 
 One new client starts connecting (`S`). At capacity the watcher retires
