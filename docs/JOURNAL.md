@@ -7408,3 +7408,31 @@ shipping listener unchanged. The ordinary listener missed a slow
 request deadline in two reverse blocks. One also had an incomplete
 read. Both blocks still fail replay and need an isolated repeat
 before attribution (#257).
+
+## 596 · Can the full Blood build repeat the eight-place result?
+
+The [candidate without an experiment selector](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/)
+passed all 26 earlier controls. It still missed the one-second
+deadline on three of eight first replies and on one in reverse order.
+All eight sends had completed within 1.12 ms in both bursts.
+
+On the same binary with fewer compilers active, the slowest reply
+took 808.337 ms. The host was shared throughout. We need watch
+wake and vacancy times beside client receipt before assigning the
+delay. Keep both loaded failures and the two failed 512-client
+setups. [Blood admission](https://github.com/davidfowl/wirelab/issues/303)
+remains open and the shipping watcher stays unchanged.
+
+## 597 · Which .NET method is still waiting?
+
+[Follow the continuations](../bench/deployment/heap/sustained/parked/live/methods/)
+in the JIT store. With 1,000 peers, all 1,000 Fill objects now point
+directly to Session. The original wait included RequestLine. Excluding
+the fixed slots, the chain shrank from 920 to 824 bytes per peer.
+Session alone takes 448. The first attempt to find it by the exact
+base type name missed the derived runtime layouts.
+
+Two series of eight dumps agreed on the chains. In the first, five
+to seven arrays per dump had unknown owners and one socket count
+failed to reconcile. Both observations cleared on repeat after a
+concurrent build released memory. No causal explanation yet (#296).
