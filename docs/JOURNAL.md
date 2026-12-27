@@ -8353,3 +8353,17 @@ The live checker still depends on trace completeness and socket identity.
 Close [#341](https://github.com/davidfowl/wirelab/issues/341) for this
 workload. The earlier unexplained EOFs and sustained-load criteria stay
 visible. No server change.
+
+## 655 · Which C# loop compiled twice?
+
+[Native .NET 11 JIT records](../bench/csharp/jit_repeat/) show one
+Session compilation per process. Watch compiled again at two loop
+locations across the stock launches. The portable symbols place
+them at the locked event scan and the dispatch loop. Early
+optimization of Watch alone yielded one 1,026-byte entry. Both
+libraries passed the eight warmed probes with a blocked handler.
+
+Keep the default. The two identical stock launches used 349.22
+and 122.16 µs per GET over process lifetime. In all three comparisons
+even zero CPU would fail the existing spread rule. JIT cycle counters
+cannot attribute that process cost. Leave #295 open.
