@@ -23,6 +23,18 @@ server can shift work to an unmeasured proxy. Kestrel is a baseline and
 a dependency in the C# path. Blood uses its HTTP package. Those results
 cannot establish what a server written entirely from scratch would do.
 
+The [C17 port in progress](../src/c/README.md#progress-on-issue-333)
+gives us an early check on what transfers. The generated tables worked
+with a checked C cursor. The portable [pressure schedules](../conformance/README.md#output-pressure-adapter)
+passed even when the listener lacked a shared byte budget. Two additional
+observations changed the implementation. The ninth concurrent chunked
+upload now gets a refusal at admission. The slow-reader check finished
+21 of 100 stalled 6 MiB replies under a separate 128 MiB allowance.
+Both checks now run alongside conformance. The [reader evidence](../src/c/README.md#what-the-proof-establishes)
+has narrower scope than these socket observations. Comparative speed and
+the [paired experiment](https://github.com/davidfowl/wirelab/issues/332)
+remain open.
+
 **What would change my assessment**
 
 * Freeze a versioned threat model and contracts before examining a held-out
@@ -8510,3 +8522,123 @@ before the preceding drain finished because the common deadline
 had passed. Newcomer one lost reuse and eight waited 1,336 ms.
 The revised listener also missed once without a hold or trace.
 Keep #303 open and leave the shipping watcher unchanged.
+
+## 666 · Can a quick first reply hide a slow launch?
+
+In one start with 128 queued GETs the first client saw its reply in
+3.53 ms. The last handler entered at 197.69 ms. Across two runs the
+[paired startup screen](../tests/server/shutdown/slot_start/front/budget/)
+met its declared targets in all 32 combinations. Each run still had
+one measured start beyond 100 ms. Lean and Python agreed on the joint
+decisions. Review exposed missing checks for collapsed timestamps and
+undersized inputs. Both now have controls.
+
+Keep #234 open. Reported process peak memory decreased in three of
+192 processes, each switching from 128 requests to one. Keep both
+rejected archives. Compare the process and kernel readings at batch
+boundaries before deciding how to qualify the unchanged listener.
+
+## 667 · What does the C reader prove before it has a socket?
+
+The first stage of [#333](https://github.com/davidfowl/wirelab/issues/333)
+adds a [bounded C17 reader](../src/c/README.md) for Linux. A checked
+cursor reports the consumed prefix and leaves the next request in
+place. Lean supplies the framing and exchange decisions. The reader
+matched 256 frame reports and 48 chunk prefixes in release, ASan,
+UBSan and TSan builds. Nine direct altered builds were detected.
+
+CBMC checked three transition harnesses. Eva reported zero alarms
+under the [reader assumptions](../src/c/README.md#what-the-proof-establishes).
+The [local installer](../src/c/setup-proofs.py) reproduced those checks
+in a fresh directory. These results cover the reader. Connection
+handling and socket ownership come in later stages.
+
+The wider run also caught two stale test dependencies. Supply the
+ordinary mode in the Rattle first-byte fixture and follow all eight
+Blood wrappers to their four shared encoders. The timeline and outbound
+checks passed separately. The native repository gate is still open.
+
+## 668 · When can the C handler see the next request?
+
+Stage two of [#333](https://github.com/davidfowl/wirelab/issues/333)
+adds the [buffered connection](../src/c/connection.h) and a C handler.
+The transport reports how many bytes it wrote. The connection holds
+the next request until the last write completes, even when the next
+head is already in its input buffer. A handler can borrow the body
+until the response ends. The [direct checks](../src/c/test_connection.c)
+cover short writes, the interim grant, absolute deadlines and storage.
+
+The serial adapter passed 297 server and 28 storage schedules from
+the unchanged kit in release, ASan, UBSan and TSan builds. The reader
+proofs passed again and 14 direct changes were detected. This adapter
+isolates connection behavior. It cannot measure progress under contention.
+
+## 669 · Does a quiet C socket need a worker?
+
+Stage three of [#333](https://github.com/davidfowl/wirelab/issues/333)
+adds the [Linux listener](../src/c/listener.c). The acceptor and
+eight workers share a bounded set of slots. A one-shot epoll event
+identifies a slot and its generation. A partial read or a stalled
+write returns the worker to the pool. A synchronous handler still
+occupies a worker until it returns.
+
+With 16 incomplete requests, a probe completed on the eight workers.
+The serial and epoll adapters each passed 297 server and 28 storage
+schedules in release, ASan, UBSan and TSan builds. The pressure checks
+also passed with a single worker. An earlier release run saw EOF on
+busy follow-up 15. Three isolated repeats and a full rerun passed
+after separating the compiler and tests on different CPUs. Keep
+the 250 ms idle rule and the original test. The cause is unresolved.
+
+## 670 · What did the C socket checks add to conformance?
+
+Stage four of [#333](https://github.com/davidfowl/wirelab/issues/333)
+adds stop, address limits, protocol handoff and streaming to the
+[C library](../src/c/README.md). The portable suite passed 3,908
+server schedules. The shared pressure cases alone did not check
+aggregate memory. Concurrent uploads and stalled replies now exercise
+separate budgets. A direct completion check also distinguishes staged
+shutdown from immediate disposal after a short stream.
+
+The [nginx comparison](../bench/scale/README.md#how-many-workers-help-with-four-senders)
+favored one C worker with four active senders across 1,000 sockets.
+Single-process nginx led at 64 KiB. Retaining one small slot per quiet
+connection helped memory. Batching epoll events gave mixed results.
+
+Release remains open. The native Rattle build, full repository verdict,
+remaining applicable controls and independent reproduction are pending.
+See the [run history](../src/c/README.md#current-evidence) for the
+timing misses and scope of the release, ASan, UBSan and TSan runs.
+
+## 671 · Can the reported high-water mark move down?
+
+Yes. During 36 of 384 pauses the Linux value fell between two reads.
+In one process both Linux readings moved down at the next pause
+while the .NET peak went up. The runtime reads the same status file.
+The independent rollup measures current RSS and cannot recover a
+historical peak. Keep both rejected archives from §666.
+
+[Two new runs](../tests/server/shutdown/slot_start/front/budget/accounting/)
+passed the original strict .NET check without an exception. At depth
+128 the median front replies took 0.360 and 0.314 ms and the last
+handler entered at 3.879 and 3.842 ms. Even charging the largest
+constant clock offset allowed by the two pauses, all 32 timing
+combinations passed. Independent replay and the lifecycle controls
+support accepting this local startup cost for #234. Keep the registration
+gate. The server code and production release criteria are unchanged.
+
+## 672 · Does the rest of each worker stack explain quiet growth?
+
+[Check all 2,051 pages per worker](../bench/soak/rattle/worker_recovery/worker_spans/).
+Across 48 quiet cuts, the original bands accounted for all growth
+in the merged worker mapping. In one reverse run with huge pages
+disabled, RSS rose by 1,024 KiB. Only 136 KiB came from that
+mapping. Another 884 KiB came from separate anonymous mappings
+whose sizes were multiples of 2 MiB.
+
+The largest resident amount in a single separate 2 MiB mapping
+fell from 456–476 KiB per start to 60–64 KiB with staging. Three
+of eight staged starts still missed quiet recovery. Five of eight
+guarded starts missed. CPU costs changed direction, and a mapping
+size cannot identify its allocator. Keep #257 open. Isolate the
+first reservation before taking either change into the listener.
