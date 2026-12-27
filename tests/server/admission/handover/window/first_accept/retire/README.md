@@ -124,7 +124,7 @@ At 512/1 the candidate closed indices 0 through 62 and 64, leaving
 63. This also fails the original closed-set check. Client creation
 order cannot establish server idle order. The next comparison
 needs both the refill and the timing rule, recording actual idle
-stamps around the last displaced owner.
+stamps around the last displaced owner. The [combined trial](refill/) records those stamps.
 
 ## Check the assumptions
 

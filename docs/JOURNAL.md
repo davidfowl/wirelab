@@ -7350,3 +7350,17 @@ The library needed no change to its code. The conformance kit, the CVE
 tests and the socket tests [run unchanged](../tests/library/native.py)
 on the compiled programs. One check failed at first because it counts
 buffers through event tracing, which AOT leaves out by default (#295).
+
+## 592 · Can Blood keep returning clients and make room for new ones?
+
+[Combining the recent-handover wait with one refill per vacancy](../tests/server/admission/handover/window/first_accept/retire/refill/)
+kept 252 additional original connections across four bursts at 512
+places. Eight arrivals at eight places took at most 852 ms in both
+orders, down from more than 1,200 ms. The diagnostic watcher retired
+all 74 clients in measured idle order.
+
+One reverse return started with its waiter 239 ms late. The retry
+met the intended schedule. Keep that invalid setup and all six earlier
+policy failures. The disposable watcher passed 26 existing controls.
+[Qualification](https://github.com/davidfowl/wirelab/issues/303)
+and the shipping decision remain open.
