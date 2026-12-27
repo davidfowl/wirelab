@@ -26,3 +26,13 @@ CPU observed strictly inside the Go client's wall interval. Keep
 the outer process CPU as the decision clock. Report missing interior
 samples. Independent replay and further coverage would be needed
 before changing any shipping code.
+
+## Decision after the first control
+
+The [first build](controls.jsonl) added 128 bytes per request on
+field suspension, so do not time it. Try the same branch as
+ReadLineBytes, using TryBufferedLine and forwarding its stop offset
+to ReadMore on a miss. Keep the existing catch clauses around
+ReadMore. Never rescan a partially buffered line. Require the split
+controls to pass with no allocation increase over stock in all four
+modes before the paired comparison.

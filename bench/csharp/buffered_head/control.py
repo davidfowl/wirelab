@@ -14,8 +14,8 @@ from bench.scale.kestrel.dated.report import require
 from .build import ARM, digest, pins
 
 
-def controls(root):
-    for arm in ARM:
+def controls(root, arms=ARM):
+    for arm in arms:
         binary = root / arm / "check/AllocationProbe.dll"
         library = digest(root / arm / "Http11.dll")
         require(digest(binary.with_name("Http11.dll")) == library, "probe library")
@@ -46,4 +46,8 @@ def held(root):
 
 
 if __name__ == "__main__":
-    (held if "--held" in sys.argv[2:] else controls)(Path(sys.argv[1]).resolve())
+    root = Path(sys.argv[1]).resolve()
+    if "--held" in sys.argv[2:]:
+        held(root)
+    else:
+        controls(root, ("early",) if "--direct" in sys.argv[2:] else ARM)
