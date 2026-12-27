@@ -43,7 +43,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 cd vigil
 blood test src/vigil_tests.blood --release   # 55 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 94 scenarios, about 8 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 98 scenarios, about 8 s
 ```
 
 ## How do we use it in WireLab?
@@ -58,6 +58,7 @@ Alongside the others. [Lean](../lean) and [Rattle's contracts](../evidence/NATIV
 | How much body may a listener admit, and does the memory come back? | [CONNECTIONS.md](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) | [credit.vigil](models/credit.vigil) | No |
 | Who sends the next byte? | [ContinuePipeline.md](../tla/ContinuePipeline.md) | [continue.vigil](models/continue.vigil) | No |
 | Where does a request end, and whose reply is this? | [FRAMING.md](../spec/FRAMING.md), [PIPELINING.md](../spec/PIPELINING.md), [REQUEST-END.md](../spec/REQUEST-END.md) | [framing.vigil](models/framing.vigil), [reuse.vigil](models/reuse.vigil) | No |
+| Who holds a worker while a client is slow to take a large reply? | [CONNECTIONS.md](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) | [pieces.vigil](models/pieces.vigil) | No |
 | Is the last worker available again? | [WORKER-RECOVERY.md](../spec/WORKER-RECOVERY.md) | [crash.vigil](models/crash.vigil), [restart.vigil](models/restart.vigil) | No |
 | When can a client send again? | [CLIENT-EOF.md](../spec/CLIENT-EOF.md), [CLIENT-POOL.md](../spec/CLIENT-POOL.md) | [retry.vigil](models/retry.vigil) | No |
 

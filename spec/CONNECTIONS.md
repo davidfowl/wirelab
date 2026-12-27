@@ -363,6 +363,8 @@ A handler in Blood or Rattle can write a reply in a callback, but that callback 
 
 [Tests](../tests/library/pieces.py) stop reading 20 downloads of 24 MiB on 4 workers and check that a new client gets its reply within a second. Then they read the rest and compare every byte. [Altered builds](../evidence/check-slow-requests.py) break seven of these rules in Rattle and eight in Blood. See how to use it in [Blood](../src/blood/README.md#making-a-reply-in-pieces) and [Rattle](../src/rattle/README.md#making-a-reply-in-pieces).
 
+A [Vigil model](../vigil/models/pieces.vigil) states the rule. With one worker and two slow clients a newcomer waits 0 ms. If the handler writes the reply itself, the newcomer waits 1.5 s, until the slow client is done. The model must also fail when a handler is asked for every piece at once, or when each piece gets its own deadline. It is not checked against a build. The tests above are.
+
 **What still holds a worker?** A handler that reads its own upload, writes its reply in a callback or waits for events. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit. Uploads are next ([#356](https://github.com/davidfowl/wirelab/issues/356)).
 
 ### Why did one waiter displace 30 peers?
