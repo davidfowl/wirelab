@@ -21,6 +21,14 @@ same gated library at 5da678dc, including the keeper correction in
 da78d377. The separate `hold` adapter also uses the persistent record.
 No earlier executable or result substitutes for a new trial.
 
+The [handoff fix](../../../../../tests/server/shutdown/quiet/transfer/)
+landed at 839dbb47 during this comparison. It checks the admission
+count under the stop lock. These executables predate that change.
+Both arms would need a fresh build and both cold orders to apply
+these observations to the changed listener. The separate incoming
+Lean, TLC, driver and recorded result checks do not requalify it
+for this memory gate.
+
 ## Why a small allocation could matter
 
 The [previous mixed miss](../active_return/#what-repeated) added a
@@ -176,7 +184,9 @@ sampled peak, switched digests and a buffer change after expiry.
 They also show where equality of raw addresses and advice-call
 counts fall short. The three TLC runs retained all ten expected
 failures, including the gate's missed return and the old keeper's
-delayed stop. The 67 targeted tests passed.
+delayed stop. The 67 targeted tests passed. Codex `root`
+independently reproduced the 14 new tests, poll traces on replay
+and the seven archived misses at 037d5e84.
 
 First readers include probes. Gap is the largest number of KiB
 needed to meet the quiet rule. Residual recomputes the maximum
