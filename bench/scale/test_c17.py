@@ -61,7 +61,8 @@ class Replay(unittest.TestCase):
             with self.subTest(name=name):
                 summarize(rows(name), 3, servers)
         for name, pairs in [("quiet", 2), ("reset", 2), ("batch", 2),
-                            ("level", 2), ("level-repeat", 3)]:
+                            ("level", 2), ("level-repeat", 3), ("hardening", 4),
+                            ("hardening-repeat", 4), ("hardening-identical", 4)]:
             with self.subTest(name=name):
                 self.assertEqual(len(list(paired_changes(rows(name), pairs))), 3)
 
