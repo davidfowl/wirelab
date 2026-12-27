@@ -479,6 +479,60 @@ def pieces(command):
         bench.says("/2 200")
 
 
+def large(command):
+    """Sixteen megabytes each way, to a peer that reads and writes slowly, then a refusal in the middle of an upload."""
+    size = 16 << 20
+    with Bench(command) as bench:
+        # More than the kernel holds, so an upload cannot end before the peer reads.
+        bench.listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 16)
+        bench.tell("echo /1")
+        only = bench.accept()
+        while (end := only.data.find(b"\r\n\r\n")) < 0:
+            only.data += only.peer.recv(4096)
+        head, body = only.data[:end], bytearray(only.data[end + 4:])
+        assert f"content-length: {size}".encode() in head.lower(), head
+        time.sleep(0.1)  # Both socket buffers fill up.
+        while len(body) < size:
+            body += only.peer.recv(65536)
+        assert body == (bytes(range(251)) * (size // 251 + 1))[:size], "the content changed"
+        only.answer(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % size)
+        for start in range(0, size, 4 << 20):
+            only.answer(body[start:start + (4 << 20)])
+            time.sleep(0.02)
+        bench.says("/1 200")
+        only.data = b""
+        bench.tell("send /2")
+        only.expect("/2")
+        bench.says("/2 200")
+        bench.tell("echo /3")
+        while b"\r\n\r\n" not in only.data:
+            only.data += only.peer.recv(4096)
+        only.answer(b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n")
+        bench.says("/3 413")  # The reply counts, although the upload never ended.
+        while only.peer.recv(65536):  # What was on its way, and then the end.
+            pass
+        bench.one("/4")
+
+
+def extra(command):
+    """Bytes after a reply belong to no request, so its connection is not used again."""
+    with Bench(command) as bench:
+        bench.tell("send /1")
+        old = bench.accept()
+        old.expect("/1", OK + OK)
+        bench.says("/1 200")
+        old.ended()
+        bench.one("/2")
+
+
+def prompt(command):
+    """The pool notices the end of an idle connection by itself, not at the next request."""
+    with Bench(command) as bench:
+        old = bench.one("/1")
+        old.peer.shutdown(socket.SHUT_WR)
+        old.ended()
+
+
 def threads(command, count=1000):
     """Neither kind of waiting holds a thread: not for a reply, and not for a connection."""
     limit = 32  # C# has a thread pool of its own. A thread for each request would be a thousand.
@@ -593,7 +647,8 @@ THREADS = ("a thousand waiting requests without a thread each", threads)
 # This pool opens its own sockets and closes them on one thread, so no test can hold a close open.
 HELD = (closing, spare)
 OWN = {"async": [THREADS, ("a request the client refuses at once", refused_early), ("a dropped request gives its place back", dropped),
-                 ("a timer closes an idle connection", timer), ("a reply in small pieces", pieces)],
+                 ("a timer closes an idle connection", timer), ("a reply in small pieces", pieces),
+                 ("large content both ways", large), ("bytes after a reply", extra), ("the end of an idle connection", prompt)],
        "csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL, UNANSWERED, THREADS],
        "blood": [CANCEL], "rattle": [UNANSWERED], "rust": [UNANSWERED]}
 

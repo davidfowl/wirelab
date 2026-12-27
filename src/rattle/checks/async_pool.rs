@@ -5,6 +5,15 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
+// Send this content and expect it back.
+async fn echo(path: String, body: Vec<u8>, exchange: ClientExchange) {
+    match exchange.await {
+        Ok(reply) if reply.status == 200 && reply.body != body => println!("{path} changed"),
+        Ok(reply) => println!("{path} {}", reply.status),
+        Err(_) => println!("{path} failed"),
+    }
+}
+
 async fn report(path: String, exchange: ClientExchange) {
     match exchange.await {
         Ok(reply) => println!("{path} {}", reply.status),
@@ -38,6 +47,13 @@ pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
                 let mut request = ClientRequest::new("POST", path);
                 request.body = b"ok";
                 tasks.spawn(report(path.to_owned(), pool.send(&request)));
+            }
+            Some(("echo", path)) => {
+                let body: Vec<u8> = (0..16u32 << 20).map(|n| (n % 251) as u8).collect();
+                let mut request = ClientRequest::new("POST", path);
+                request.body = &body;
+                let exchange = pool.send(&request);
+                tasks.spawn(echo(path.to_owned(), body.clone(), exchange));
             }
             // The test decides when to give up, so nobody ever polls this one.
             Some(("drop", path)) => {

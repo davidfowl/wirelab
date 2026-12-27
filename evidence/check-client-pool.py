@@ -26,12 +26,15 @@ BUILDS = {
               ("src/rattle", [*RUSTC, "--extern", "http11=libhttp11.rlib", "checks/handler.rs", "-o", "adapter"])],
              ["src/rattle/adapter"]),
 }
+BUILDS["rust-async"] = (*BUILDS["rust"][:2], [*BUILDS["rust"][2], "--async"])
 MAXIMUM, FULL, IDLE = "the maximum holds and nobody is forgotten", "a full pool gives up in time", "a connection idle too long is not used"
 STALE, ONCE, RETIRED = "a connection that ended while idle", "no request is sent twice", "a retired connection makes room"
 NEWEST, CLOSE = "the last used connection goes first", "close while a request waits"
 FAIR, MUTE, REFUSED = "the first to wait goes first", "a peer that never answers", "a request the client refuses"
 CLOSING, SPARE = "a closing connection keeps its place", "a closing spare keeps its place"
 UNANSWERED = "an unanswered connection keeps its place while it closes"
+DROPPED, EXTRA, ENDED = "a dropped request gives its place back", "bytes after a reply", "the end of an idle connection"
+LARGE, REUSE = "large content both ways", "a connection is used again"
 TIMER, WRAPPED, CANCEL = "a timer closes an idle connection", "a stream that hides its socket", "a cancelled request gives its place back"
 # Only C# has "keep a connection that cannot send". The other two clients refuse such a
 # connection before a byte, so their pools replace it even with that check gone.
@@ -89,6 +92,25 @@ CHANGES = {
         ("free a place before a returned connection closes", UNANSWERED, "drop(state);\n            drop(held);\n            state = pool.state.lock().unwrap();",
          "pool.release(&mut state, 1);\n            drop(state);\n            drop(held);\n            return;"),
     ]),
+    "rust-async": ("src/rattle/src/async_pool.rs", [
+        ("open one too many", MAXIMUM, "self.open >= self.options.max_connections { return; }", "self.open > self.options.max_connections { return; }"),
+        ("wait without a limit", FULL, "due(after(job.since, self.options.max_wait), now)", "due(after(job.since, Duration::from_secs(60)), now)"),
+        ("send without waking the thread", REUSE, "if asleep { let _", "if false { let _"),
+        ("take the oldest first", NEWEST, "let reused = self.idle.pop();", "let reused = (!self.idle.is_empty()).then(|| self.idle.remove(0));"),
+        ("never expire", TIMER, "is_some_and(|(_, since)| due(after(*since, self.options.idle_timeout), now))", "is_some_and(|_| false)"),
+        ("keep an idle connection that ended", ENDED, "if events & (EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR) != 0\n                && !", "if false && !"),
+        ("send again after a failure", ONCE, "if let Some(work) = work { self.answer(work.job, Err(ClientPoolError::Failed(error))); }",
+         "if let Some(work) = work { if error.kind() == io::ErrorKind::TimedOut { self.answer(work.job, Err(ClientPoolError::Failed(error))); } else { self.waiting.push_front(work.job); } }"),
+        ("send again after a timeout", MUTE, "if let Some(work) = work { self.answer(work.job, Err(ClientPoolError::Failed(error))); }",
+         "if let Some(work) = work { if error.kind() != io::ErrorKind::TimedOut { self.answer(work.job, Err(ClientPoolError::Failed(error))); } else { self.waiting.push_front(work.job); } }"),
+        ("forget the waiting requests at close", CLOSE, "for job in std::mem::take(&mut self.waiting) { self.answer(job, Err(ClientPoolError::Closed)); }", ""),
+        ("serve the last waiter first", FAIR, "self.waiting.extend(jobs);", "for job in jobs { self.waiting.push_front(job); }"),
+        ("send a request that was dropped", DROPPED, "self.waiting.retain(|job| !job.ticket.gone.load(Ordering::Acquire));", ""),
+        ("keep the connection of a dropped request", DROPPED, "if lost { self.hang_up(index); }", ""),
+        ("keep a connection that must close", RETIRED, "client_reuse(head.close || work.stopped,", "client_reuse(false,"),
+        ("keep a connection with bytes left over", EXTRA, "work.reply.kept.len()) == 1", "0) == 1"),
+        ("give up on an upload that has to wait", LARGE, "Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,\n                Err(error) => work.write_error", "Err(error) => work.write_error"),
+    ]),
 }
 
 
@@ -102,7 +124,7 @@ def attempt(library, change=None):
         for part in [*ROOT.glob("Directory.*"), ROOT / "global.json"]:
             shutil.copy(part, work)
         (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
-        cases = client_pool.CASES + client_pool.OWN.get(library, [])
+        cases = client_pool.own_cases(library)
         if change:
             path, (_, name, old, new) = work / CHANGES[library][0], change
             text = path.read_text()
@@ -113,7 +135,7 @@ def attempt(library, change=None):
             done = subprocess.run(step, cwd=work / folder, text=True, capture_output=True, timeout=300)
             if done.returncode:
                 raise RuntimeError(f"{library} build: {done.stdout[-1500:]}{done.stderr[-1500:]}")
-        return client_pool.failures([*command[:-1], str(work / command[-1])], cases)
+        return client_pool.failures([str(work / part) if "/" in part else part for part in command], cases)
 
 
 def main():
