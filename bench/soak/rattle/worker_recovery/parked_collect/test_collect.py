@@ -59,6 +59,13 @@ class Traffic(TestCase):
         cls.samples = list(read(work, "samples.csv"))
         cls.pins = {r["build"]: r["sha256"] for r in cls.attempts}
 
+    def test_independent_capture(self):
+        folder = maps.HERE / "review"
+        for arm in maps.ARMS:
+            pin = maps.verify(folder / f"{arm}.jsonl", charged=(arm == "charged"))
+            self.assertEqual(pin, self.pins[arm])
+        check.grants(folder, self.pins)
+
     def test_driver_and_grant(self):
         self.assertEqual(len(check.trials(self.attempts, self.samples, self.pins)), 12)
         for field, value in (("driver_ns", 0), ("threads", 9), ("steady_min", 0),

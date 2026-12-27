@@ -147,7 +147,15 @@ visited 27 distinct states per order and caught all five
 intentional faults (early refund, second debit, second Continue,
 missing refund and duplicate refund). Codex root independently
 repeated the ordinary capture on 81d5d991 with the same executable,
-mapping offsets, remap counts, read counts and four grant rows.
+first whole-unit offsets, remap counts, read counts and four
+grant rows. Later remap offsets varied for 4 KiB chunks.
+The [independent candidate capture](review/) on the same binary
+also passed both offer and mapping projections and all four
+grant checks. Reads varied to 145, 149 and 633. Non-8 KiB
+offers rose from 178 to 194. The second fixed map moved from
+wire offset 1,053,269 to 1,056,341. Sizes and absence of remaps
+held. This was a repeat on the same executables, without a
+second build or an independent timing comparison.
 
 ## Does a smaller mapping recover between bursts?
 
