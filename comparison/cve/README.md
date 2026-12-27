@@ -13,7 +13,7 @@ The 130 requests come from [our own regression test](../../tests/library/cve_pub
 | Go | 53 | 30 | 34 | 0 | 11 | 2 |
 | Node | 103 | 17 | 2 | 0 | 0 | 8 |
 
-nginx 1.31.12, Kestrel 11.0.1, Go 1.27.5 and Node 22.24.0, 27 December 2026. Two runs gave the same 520 answers. Where a server accepts what we refuse, the next request on the connection was still answered correctly.
+nginx 1.31.12, Kestrel 11.0.1, Go 1.27.5 and Node 22.24.0, 27 December 2026. Three runs gave the same 520 answers. Where a server accepts what we refuse, the next request on the connection was still answered correctly.
 
 ## Why do they differ?
 
@@ -21,7 +21,7 @@ Every difference has a public explanation. Most are choices the RFC leaves open.
 
 | Input | Who differs | Why |
 |---|---|---|
-| A bare LF ends a line in the head | nginx, Kestrel and Go accept it | [RFC 9112 §2.2](https://www.rfc-editor.org/rfc/rfc9112#section-2.2) allows it |
+| A bare LF ends a line in the head or the trailers | nginx, Kestrel and Go accept it | [RFC 9112 §2.2](https://www.rfc-editor.org/rfc/rfc9112#section-2.2) allows it |
 | CR CR LF ends a line | nginx accepts it | Its [public parser](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_parse.c#L1085-L1096) skips the extra CR |
 | A folded field line | Go accepts it | [RFC 9112 §5.2](https://www.rfc-editor.org/rfc/rfc9112#section-5.2) allows it when the fold becomes a space |
 | Chunk extensions | nginx and Go skip them. Node accepts most well-formed ones. Kestrel accepts them but [refuses an unpaired CR or LF](https://github.com/dotnet/aspnetcore/blob/v11.0.1/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L358-L409), the fix for CVE-2025-55315 | [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1) says to ignore unknown ones. We refuse all |

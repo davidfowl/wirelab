@@ -7436,3 +7436,18 @@ Two series of eight dumps agreed on the chains. In the first, five
 to seven arrays per dump had unknown owners and one socket count
 failed to reconcile. Both observations cleared on repeat after a
 concurrent build released memory. No causal explanation yet (#296).
+
+## 598 · Do our CVE tests find anything in the servers we compare with?
+
+No. We sent [the same 130 requests](../comparison/cve) to nginx, Kestrel,
+Go and Node. All four held up. They accept more than we do, mostly where
+the RFC lets them. Every difference had a public explanation, and we
+would have stopped at one that did not (#298).
+
+It corrected us instead. We had written that refusing every chunk
+extension is Kestrel's default. That is so in the newer source we read.
+The release we ran accepts them. Reading a source and running a release
+are two different checks.
+
+Our first table was also wrong. It counted two requests per server as
+accepted against our rule, when only the text of a 404 page differed.
