@@ -30,7 +30,8 @@ PATH = "/stored-body"
 SPARE = 24
 # Replay only. The original active and idle archives used one thread per connection.
 OLD_BLOOD_MOST = 190 - SPARE
-# One nginx process uses one CPU. The other servers use as many as they need.
+# The C listener uses eight workers by default. Request smaller pools explicitly.
+C_POOLS = {"C17": None, "C17 x1": 1, "C17 x4": 4}
 NGINX = {"nginx": 1, "nginx x4": 4}
 # The .NET stores once more, compiled ahead of time.
 AOT = {"C# AOT": "comparison/boundary/csharp", "Kestrel AOT": "comparison/boundary/kestrel"}
@@ -70,6 +71,9 @@ def check_generation(rows):
 
 
 def command(engine, cmd, work, connections):
+    if engine in C_POOLS:
+        base = [*cmd, str(pool(connections)["connections"])]
+        return [*base, str(C_POOLS[engine])] if C_POOLS[engine] else base
     if engine in ("Blood", "Rattle"):
         # Quiet connections need no worker (#270), so it keeps its default of 8.
         limits = pool(connections)
@@ -100,7 +104,22 @@ def store(port, payload):
 
 def processes(pid):
     """The server and the nginx workers it started."""
-    return [pid, *map(int, Path(f"/proc/{pid}/task/{pid}/children").read_text().split())]
+    children = Path(f"/proc/{pid}/task/{pid}/children")
+    try:
+        return [pid, *map(int, children.read_text().split())]
+    except FileNotFoundError:
+        # Some Linux builds omit CONFIG_PROC_CHILDREN. Keep validating
+        # the process count, including nginx workers, via their parent.
+        Path(f"/proc/{pid}/status").stat()
+        result = [pid]
+        for status in Path("/proc").glob("[0-9]*/status"):
+            try:
+                lines = status.read_text(errors="replace").splitlines()
+            except (ProcessLookupError, FileNotFoundError):
+                continue
+            if any(line.split() == ["PPid:", str(pid)] for line in lines):
+                result.append(int(status.parent.name))
+        return result
 
 
 def measure(engine, cmd, load, size, connections, warmup, requests):
@@ -139,12 +158,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--go-origin", type=Path, required=True)
     parser.add_argument("--nginx", type=Path, required=True)
+    parser.add_argument("--c17", type=Path, help="include the C17 listener built by src/c/build.sh")
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--case", choices=CASES, action="append")
     parser.add_argument("--server", action="append", help="measure only these")
     parser.add_argument("--warmup", type=int, help="GETs before the measured ones, instead of the case's own number")
     parser.add_argument("--aot", action="store_true", help="also measure the .NET servers with Native AOT")
     args = parser.parse_args()
+    if args.c17:
+        PORTS.update(dict.fromkeys(C_POOLS, 18128))
+    elif C_POOLS.keys() & set(args.server or ()):
+        parser.error("--server C17 needs --c17 PATH")
     writer = None
     with tempfile.TemporaryDirectory() as build:
         load = str(Path(build) / "load")
@@ -155,15 +179,21 @@ def main():
                 size, connections, warmup, requests = CASES[case]
                 warmup = args.warmup or warmup
                 engines = [*NGINX, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle", *native]
+                if args.c17:
+                    engines.extend(name for name in C_POOLS if name == "C17" or name in (args.server or ()))
                 engines = [name for name in engines if name in (args.server or engines)]
                 random.Random(f"{trial} {case}").shuffle(engines)
                 for engine in engines:
                     # A new folder gives nginx an empty store and an unchanged config each time.
                     with tempfile.TemporaryDirectory() as folder:
                         work = Path(folder)
-                        found = [native[engine], str(PORTS[engine.removesuffix(" AOT")])] if engine in native else (
-                            programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else engine])
-                        cmd = command(engine, found, work, connections)
+                        if engine in C_POOLS:
+                            base = [str(args.c17.resolve()), "--scale", str(PORTS[engine])]
+                        elif engine in native:
+                            base = [native[engine], str(PORTS[engine.removesuffix(" AOT")])]
+                        else:
+                            base = programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else engine]
+                        cmd = command(engine, base, work, connections)
                         row = dict(case=case, trial=trial, server=engine, body_bytes=size, connections=connections,
                                    **measure(engine, cmd, load, size, connections, warmup, requests))
                     if writer is None:

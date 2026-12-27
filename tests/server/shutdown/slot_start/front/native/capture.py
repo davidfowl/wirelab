@@ -65,7 +65,7 @@ def sample(folder, point):
     return dict(point=point, reader=counters, client=client, **report)
 
 
-def capture(folder, smoke, *, schedule=order, measure=sample, timeout=60):
+def capture(folder, smoke, *, schedule=order, measure=sample, timeout=60, files=FILES):
     affinity = os.sched_getaffinity(0)
     if not set(run.SERVER + run.READERS["separate"]) <= affinity:
         raise ValueError("need CPUs 0 to 3")
@@ -74,7 +74,7 @@ def capture(folder, smoke, *, schedule=order, measure=sample, timeout=60):
 
     def identity():
         hashes = {}
-        for name in FILES:
+        for name in files:
             with (folder / name).open("rb") as stream:
                 hashes[name] = file_digest(stream, "sha256").hexdigest()
         return hashes

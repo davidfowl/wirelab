@@ -1,6 +1,6 @@
 # How each server is built
 
-Three servers implement the same HTTP/1.1 rules on three runtimes. This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
+A fourth server in [C17](#plain-c-on-linux) is in development. The three established servers implement the same HTTP/1.1 rules on three runtimes. This page shows how each one handles threads, parsing and the life of a connection, and how that compares with the production servers we study.
 
 **Keep this page current.** If a change alters a threading model, a parser limit or a step in the connection's life, update this page in the same change. [CONTRIBUTING.md](../CONTRIBUTING.md#merge-without-a-pull-request) lists it with the other shared files.
 
@@ -223,6 +223,86 @@ flowchart LR
 - **Handlers** run on the worker thread and block it. A handler can [send Early Hints](../src/rattle/README.md#sending-early-hints) before its final response. Each step after a hint also runs on that worker. A streaming handler can also [reply while the upload is still arriving](../src/rattle/README.md#replying-during-an-upload). The producer runs on the same worker, so its reads and writes take turns.
 - **Who owns a switch during shutdown?** [Go's Shutdown](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3466-L3474) leaves hijacked connections to their owners. Its [shutdown test](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/serve_test.go#L6023-L6053) waits for a stop signal inside a running handler. We used that ordering in [two Upgrade cases](../tests/library/README.md#how-did-each-exchange-end). Rattle keeps the worker responsible through the protocol callback. Once it observes stop it declines a new switch. This gives the host one place to observe completion but leaves fewer workers for HTTP while upgraded connections stay open. We read the Go sources and ran the Rattle cases.
 
+## Plain C on Linux
+
+| Decision | C# | Blood | Native Rattle | C17 |
+|---|---|---|---|---|
+| Default connection slots | 128 | 512 | 512 | 512 |
+| Waiting between requests | Asynchronous | Shared readiness | Shared epoll | Shared one-shot epoll |
+| Request head | 8 KiB line, 64 KiB section, 100 fields | Same | Same | Same |
+| Handler execution | Depends on handler | Worker | Worker | Worker, eight by default |
+
+The [C listener](../src/c/listener.c) assigns the listening socket and
+deadline scans to the calling thread. Workers share one epoll set for
+accepted sockets. A seat and turn identify each event across descriptor
+reuse. A worker saves the cursor before yielding a partial read or write.
+A slow peer keeps a slot and its buffers. A blocking callback also keeps
+one worker. Like [nginx](../spec/CONNECTIONS.md#what-do-production-servers-bound-by-default),
+the listener bounds concurrent connections. The default slot count alone
+says little about memory use. Each buffered request can retain up to 16 MiB
+of body storage through its final write. The listener reserves up to
+128 MiB across requests and separately allows 128 MiB for waiting reply
+payloads. An optional per-address limit counts each accepted socket
+until teardown, folding IPv4-mapped peers into IPv4 and grouping native
+IPv6 peers by /64. Stop closes admission and gives all validated requests
+one shared grace period. A handler doing long-running work must check
+`wl_cancelled`. The library joins all workers before returning.
+A synchronous upload handler holds a worker through its reads. It may
+[transfer the remaining upload](../src/c/README.md#replying-during-an-upload)
+to a callback. After transfer, reads and writes alternate on the connection.
+Both wait in epoll under the earlier of the body and write deadlines.
+This lets a worker serve another socket while the upload is paused. A response
+producer supplies at most 8 KiB at a time. Between producer calls a slow
+socket waits in epoll. Under pressure the listener can retire the oldest
+idle peer after 250 ms.
+A [103 continuation](../src/c/README.md#sending-early-hints) runs on
+a worker after a successful flush. The first hint starts the write clock
+for the whole chain through final output. HTTP/1.0 still runs the callback
+and charges the proposal against the limit, without writing a 103.
+The listener hands a selected Upgrade or local CONNECT to a synchronous
+owner only after the switching response reaches the socket. Buffered
+bytes go to the new owner first. Returning closes the connection.
+
+The [reader checks](../src/c/README.md) combine generated Lean decisions,
+CBMC and Frama-C Eva. Those results cover the stated reader inputs and
+assumptions. Socket schedules and TSan exercise the separate ownership
+rules in the listener. The C port has no client or TLS implementation.
+
+### How much memory does a C connection reserve?
+
+Since [e3684a36](https://github.com/davidfowl/wirelab/commit/e3684a36),
+a quiet C connection uses an 80-byte slot in the listener on Linux
+x86-64. The slot retains the descriptor, address key, event generation,
+start of the current head deadline and remaining request count. Its
+session pointer is null. The first readable event attaches a session.
+A partial message, pending output or buffered successor keeps that
+session attached. Between requests a worker can keep one spare session
+and returns any additional spare to the allocator.
+
+For 1,024 slots and eight workers, the slots take 80 KiB and the worker
+caches can hold another 1.62 MiB. In the worst case every socket is
+active and needs its own session too. Kernel sockets, allocation overhead
+and payloads are separate. The [ownership test](../src/c/test_quiet.c)
+checks the transfer between sockets and prints both structure sizes.
+The [C# heap study](../bench/deployment/heap/sustained/parked/live/)
+also found that quiet connections released their input buffers.
+
+At [2419650f](https://github.com/davidfowl/wirelab/commit/2419650f)
+with GCC 14.2 on Linux x86-64, each configured seat took 64 bytes.
+Accepting a socket allocated a further 211,880 bytes for its
+[session](../src/c/listener.c). That session kept its buffers while
+waiting for the next request. Of those bytes, 67,360 hold the request
+head, 70,432 hold body state including trailers and 65,537 hold the
+response head. These three amounts are part of the same
+[connection](../src/c/connection.h). The transport also keeps an 8 KiB
+input buffer. The separate payload budgets above exclude these costs.
+
+At 1,000 live sessions that works out to about 202 MiB of session
+storage before payloads. Pages can remain untouched. Compare that
+calculation with proportional set size (PSS) in the
+[scale measurements](../bench/scale/README.md#measure-the-c17-port),
+which counts resident pages and apportions shared pages across processes.
+
 ## What keeps a live stream open?
 
 The [same application](../examples/live) publishes one message at a time. A subscriber has its own event counter. Each connection consumes one slot, including while the subscriber waits. Eight event streams on an eight-slot listener leave no room for a publisher. Reserve headroom for polls and updates when choosing the slot budget.
@@ -254,8 +334,8 @@ The [live workload](../bench/live) checks the terminal chunk independently of th
 | A field that should appear once | nginx refuses a repeated `Content-Length`, `Authorization` and conditional fields. Go refuses a repeated `Content-Length`. | A repeated `Content-Length`, `Authorization` or `Proxy-Authorization` is refused. Repeated conditions are [handled as the RFC says](../spec/FRAMING.md#repeated-fields-we-still-accept). | Same on the fields that decide framing and identity. More permissive than nginx on conditions. |
 | Our clients: an unasked reply on a kept connection | Go [reads an idle connection all the time](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport.go#L2076-L2095) and nginx [peeks when it becomes readable](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_upstream_keepalive_module.c#L414). Both then close it. | [All three clients look at the socket](../spec/CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for) before each request after the first, and close if anything is there. | Same at the moment of sending. **Behind** in between, because an idle connection stays open until its next use. |
 | HTTP/1.0 clients | Go, nginx and Kestrel serve them, and nginx and Go can keep such a connection alive. | [Served](../spec/START-LINES.md#http10-clients) with one reply and a close, never chunked. | Same for one request at a time. **Behind** on HTTP/1.0 keep-alive, which we do not offer. |
-| Early Hints (103) | nginx [skips the 103 below HTTP/1.1](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L646-L648) and writes every field in the request's output list. Go [flushes each 1xx head](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1306-L1320) with the handler's whole field map and has no HTTP/1.0 check in those lines. | [All three](../spec/EARLY-HINTS.md) send only Link fields, check the whole hint first, flush it before the handler goes on, and allow at most 16 interim replies per request. None is sent to HTTP/1.0. | Same idea, **stricter** on fields and count. None of ours has been run behind a proxy that forwards 103. |
-| Replying during an upload | Go lets a handler [turn it on per request](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L516), and by default [first reads up to 256 KiB of the unread upload](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1522-L1536). | [All three](../spec/DUPLEX-RESPONSE.md) let a handler choose it per response. No last chunk goes out unless the whole upload was read. C#, the Blood listener and Rattle TCP can overlap one read with one write. | Same per-request choice as Go. Rattle spends one extra thread and one TCP descriptor during [parallel I/O](../tests/server/duplex_progress/). No comparative throughput claim. |
+| Early Hints (103) | nginx [skips the 103 below HTTP/1.1](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_header_filter_module.c#L646-L648) and writes every field in the request's output list. Go [flushes each 1xx head](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1306-L1320) with the handler's whole field map and has no HTTP/1.0 check in those lines. | [All four](../spec/EARLY-HINTS.md) send only Link fields, check the whole hint first, flush it before the handler goes on, and allow at most 16 interim replies per request. None is sent to HTTP/1.0. | Same idea, **stricter** on fields and count. None of ours has been run behind a proxy that forwards 103. |
+| Replying during an upload | Go lets a handler [turn it on per request](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L516), and by default [first reads up to 256 KiB of the unread upload](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L1522-L1536). | [All four](../spec/DUPLEX-RESPONSE.md) let a handler choose it per response. No last chunk goes out unless the whole upload was read. C#, the Blood listener and Rattle TCP can overlap one read with one write. C17 alternates bounded reads and writes through epoll. | Same per-request choice as Go. Rattle spends one extra thread and one TCP descriptor during [parallel I/O](../tests/server/duplex_progress/). No comparative throughput claim. |
 | Chunk extensions | Kestrel [refuses every one unless a switch is set](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L345-L362), in this newer source. With the switch it parses the grammar strictly. [Release 11.0.1](https://github.com/dotnet/aspnetcore/blob/v11.0.1/src/Servers/Kestrel/Core/src/Internal/Http/Http1ChunkedEncodingMessageBody.cs#L358-L409) accepts them and refuses only an unpaired CR or LF, its fix for CVE-2025-55315. Go and nginx skip them. | [All three servers reject request chunk extensions with 400](../spec/EXTENSIONS.md). Our clients still parse response chunk extensions. | **Same as the default in newer Kestrel source, stricter than Kestrel 11.0.1, Go and nginx.** All three servers gave that default answer on its 19 test inputs. We read the newer code without running it, and [ran 11.0.1](../comparison/cve). |
 | `https://` target on a cleartext listener | We make no claim about other servers here. | 421 and a close, as [RFC 9110 §7.4 asks](../spec/TARGETS.md#what-does-an-https-target-get). | **Strict by choice.** The cost: a gateway that forwards such targets gets 421. We have not run this behind a proxy. |
 | 426 from a handler | nginx, Kestrel and Go leave the required `Upgrade` field to the application. nginx writes its own `Connection`. | [The library writes `Upgrade` and its connection option](../spec/HANDOFF.md#what-does-a-426-say), or sends 500 when no protocol is configured. | **Stricter.** A 426 never leaves without the field. **Behind** in reach: one protocol, and no `Upgrade` on other replies. |
