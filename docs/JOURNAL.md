@@ -7577,3 +7577,18 @@ both controls in 14 of 15 comparisons. The CPU rule passed once in
 five short rounds, never for 50 fields and once for large replies.
 Keep the library unchanged. Reusing a response requires the handler
 to leave its bytes and metadata alone (#294, #5).
+
+## 608 · How much delay can the next Blood observation absorb?
+
+[At eight places](../tests/server/admission/handover/window/first_accept/retire/refill/qualification/wakeup/pair/) one scan can retire only one
+owner. Starting the next observation from the previous scan clock
+and keeping a separate floor after refill preserved both 100 ms
+intervals. The ordinary eight-arrival comparison reversed on repeat.
+All 26 controls and 374 server schedules passed on the disposable build.
+
+With two deliberate 35 ms pauses per refill the earlier observation
+reduced the wait in all three completed pairs. Client eight still
+waited over a second before acceptance in all four revised runs.
+The fourth comparison stopped on an announced close on the previous
+build. Keep that failure separate from late replies. No shipping
+change (#303).
