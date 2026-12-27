@@ -12,6 +12,7 @@ Run this self-checking example from the repository root with .NET 11.
 
 ```sh
 dotnet run -c Release --project examples/blocking
+dotnet run -c Release --project examples/blocking -- --on-demand
 ```
 
 The program starts an ordinary WireLab listener on a temporary loopback
@@ -30,6 +31,27 @@ One successful follow-up could miss a lost slot. The release route
 and the 15-second watchdog belong to this demonstration. After ten
 checked responses the listener drains. Concurrent responses may
 print in a different order.
+
+## When should the threads start?
+
+The default starts both threads when the application creates the pool.
+Use this if the dependency sees traffic immediately. The second command
+defers creation until a job reserves a slot. For example, a host with a
+large budget but little blocking work can use the following pattern.
+
+```csharp
+using var workers = new BlockingWorkers(capacity, startOnDemand: true);
+```
+
+At two simultaneous jobs the host needs two threads, even if several
+other endpoints are busy. The first submission at each new peak pays
+for thread startup. Workers stay alive until disposal, so the high
+water mark matters. See [the measured tradeoff](../../bench/csharp/cpu/readiness/standby/).
+
+The worker starts with a clean execution context and restores it after
+each call. Pass needed state explicitly. Jobs run synchronously and
+should use the supplied token. Avoid passing an async lambda as an
+`Action` because the worker would return the credit at its first await.
 
 ## Where the bound comes from
 
