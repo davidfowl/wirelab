@@ -7699,3 +7699,16 @@ originals in all 16 fragmented rounds. All 4,224 probes met one
 second. The worst probe on separate CPUs rose from 99 to 167 ms.
 Pairing launches by round reversed the pooled CPU result on shared
 CPUs. Keep the shipping listener and the existing deadlines (#291).
+
+## 617 · Who owns the bytes of a stored file?
+
+Blood copied a stored file into every reply. Now a handler can return a
+shared reference, and the server releases it after the send. [A 1 MiB reply
+costs a third less CPU](../bench/scale/README.md#blood-without-a-copy-of-stored-content)
+and 29% more of them fit in a second. At 64 KiB the gain is 7%.
+
+Holding that reference for a slow reader would have changed how waiting
+replies are kept. Taking one copy at that moment changes nothing there, and
+it is as costly as every reply was before. Sixteen waiting clients got the old
+file through three replacements. Three altered builds lose the copy, do
+not count it, or mix two contents. The checks catch each (#297).
