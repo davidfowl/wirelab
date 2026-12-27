@@ -1,0 +1,78 @@
+namespace checks
+
+// The pool without waiting threads, driven like pool_probe.
+
+priv struct AsyncCall { path: str, echo: bool }
+
+priv fn report(calls: std.sync.Mutex<Vec<AsyncCall>>, tag: u64, move result: wire.ClientPoolResult) needs { std.sys.Stdio } {
+    let call = calls.with { mut all => AsyncCall { path: all[tag].path.clone(), echo: all[tag].echo } }
+    let path = call.path
+    let line = match move result {
+        .Reply { response } => {
+            let status = response.status
+            if call.echo && status == 200 && !std.bytes.eq(response.body.view_of(), pattern().view_of()) { "$path changed\n" } else { "$path $status\n" }
+        },
+        .Full => "$path full\n",
+        .Closed => "$path refused\n",
+        .Cancelled => "$path cancelled\n",
+        _ => "$path failed\n",
+    }
+    std.sys.Stdio.write_out(line) ?? ()
+}
+
+priv fn pattern() -> std.bytes.Bytes {
+    let body = std.bytes.Bytes.new()
+    let n: u64 = 16777216
+    body.reserve(n)
+    for i in 0..n { body.push_byte((i % 251).to_u8()) }
+    body
+}
+
+// Nobody asked for the close at the end of the input.
+priv fn say_closed(asked: std.sync.Atomic<bool>) needs { std.sys.Stdio } {
+    if asked.load(.SeqCst) { std.sys.Stdio.write_out("closed\n") ?? () }
+}
+
+priv fn serve_async(pool: view wire.AsyncClientPool, calls: view std.sync.Mutex<Vec<AsyncCall>>, asked: std.sync.Atomic<bool>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    let _ = try pool.run(|tag: u64, move result: wire.ClientPoolResult| { report(calls, tag, move result) })
+    say_closed(asked)
+}
+
+priv fn async_pool_probe(port: u16, options: wire.ClientPoolOptions) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let pool = wire.AsyncClientPool.new(std.sys.SocketAddr.localhost(port), "127.0.0.1:$port", 2000, options)?
+    defer { pool.release() }
+    let calls = std.sync.Mutex.new<Vec<AsyncCall>>([])
+    defer { let _ = std.sync.Mutex.into_inner(move calls) }
+    let asked = std.sync.Atomic.new<bool>(false)
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    scope {
+        let serving = fork { serve_async(pool, calls, asked) }
+        while (input.next_line() ?? .None) is .Some(line) {
+            if line == "close" { asked.store(true, .SeqCst); pool.close(); continue }
+            let echo = line.starts_with("echo ")
+            let post = line.starts_with("post ")
+            let drop = line.starts_with("drop ")
+            if !echo && !post && !drop && !line.starts_with("send ") { continue }
+            let path = line.replace(if echo { "echo " } else if post { "post " } else if drop { "drop " } else { "send " }, "")
+            let tag = calls.with { mut all =>
+                all.push(AsyncCall { path: path.clone(), echo })
+                all.len() - 1
+            }
+            let req = wire.ClientRequest { method: if post || echo { "POST" } else { "GET" }, target: path.clone() }
+            if post { req.body.push_str("ok") }
+            if echo { req.body = pattern() }
+            match pool.start(tag, req) {
+                .Started => {},
+                .Closed => { std.sys.Stdio.write_out("$path refused\n") ?? () },
+                .Invalid => { std.sys.Stdio.write_out("$path failed\n") ?? () },
+            }
+            // The test decides when to give up.
+            if drop {
+                let _ = input.next_line() ?? .None
+                pool.cancel(tag)
+            }
+        }
+        pool.close()
+        std.tasks.Task.join_ok(move serving)
+    }
+}

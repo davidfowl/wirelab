@@ -682,10 +682,11 @@ def main():
     # "rust" is a rustc build of the Rattle checks. It carries no native verdict.
     rust = os.environ.get("RUST_CHECKS", "")
     commands = dict(STREAMING, rust=[rust])
-    # The Rattle pool that holds no thread for a request, in both builds.
-    commands |= {"rattle-async": [*STREAMING["rattle"], "--async"], "rust-async": [rust, "--async"]}
+    # The pools that hold no thread for a request.
+    commands |= {"rattle-async": [*STREAMING["rattle"], "--async"], "rust-async": [rust, "--async"],
+                 "blood-async": [*STREAMING["blood"], "--async"]}
     failed = False
-    for name in sys.argv[1:] or [*STREAMING, "rattle-async"]:
+    for name in sys.argv[1:] or [*STREAMING, "rattle-async", "blood-async"]:
         cases = own_cases(name)
         found = failures(commands[name], cases)
         failed |= bool(found)

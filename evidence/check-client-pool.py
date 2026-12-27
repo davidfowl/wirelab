@@ -26,7 +26,8 @@ BUILDS = {
               ("src/rattle", [*RUSTC, "--extern", "http11=libhttp11.rlib", "checks/handler.rs", "-o", "adapter"])],
              ["src/rattle/adapter"]),
 }
-BUILDS["rust-async"] = (*BUILDS["rust"][:2], [*BUILDS["rust"][2], "--async"])
+for name in ("rust", "blood"):
+    BUILDS[f"{name}-async"] = (*BUILDS[name][:2], [*BUILDS[name][2], "--async"])
 MAXIMUM, FULL, IDLE = "the maximum holds and nobody is forgotten", "a full pool gives up in time", "a connection idle too long is not used"
 STALE, ONCE, RETIRED = "a connection that ended while idle", "no request is sent twice", "a retired connection makes room"
 NEWEST, CLOSE = "the last used connection goes first", "close while a request waits"
@@ -35,6 +36,12 @@ CLOSING, SPARE = "a closing connection keeps its place", "a closing spare keeps 
 UNANSWERED = "an unanswered connection keeps its place while it closes"
 DROPPED, EXTRA, ENDED = "a dropped request gives its place back", "bytes after a reply", "the end of an idle connection"
 LARGE, REUSE = "large content both ways", "a connection is used again"
+HANG_UP = "    // Close first, so that the place is free only afterwards.\n    hang_up(mut engine, index)\n"
+RESEND = """    let job = std.mem.replace<AsyncJob>(mut engine.seats[index].job, AsyncJob { tag: 0, bytes: std.bytes.Bytes.new(), head_only: false, close: false, since: 0 })
+    let late = error is .Some(_)
+    hang_up(mut engine, index)
+    if LATE { engine.waiting.push_front(move job); return }
+"""
 TIMER, WRAPPED, CANCEL = "a timer closes an idle connection", "a stream that hides its socket", "a cancelled request gives its place back"
 # Only C# has "keep a connection that cannot send". The other two clients refuse such a
 # connection before a byte, so their pools replace it even with that check gone.
@@ -110,6 +117,25 @@ CHANGES = {
         ("keep a connection that must close", RETIRED, "client_reuse(head.close || work.stopped,", "client_reuse(false,"),
         ("keep a connection with bytes left over", EXTRA, "work.reply.kept.len()) == 1", "0) == 1"),
         ("give up on an upload that has to wait", LARGE, "Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,\n                Err(error) => work.write_error", "Err(error) => work.write_error"),
+        ("forget a connection whose turn ended", LARGE, "self.again.push(token);", ""),
+    ]),
+    "blood-async": ("src/blood/async_pool.blood", [
+        ("open one too many", MAXIMUM, "engine.open >= pool.options.max_connections", "engine.open > pool.options.max_connections"),
+        ("wait without a limit", FULL, "if now < since + pool.options.wait_timeout_ms * 1000000 { break }", "if now < since + 60000000000 { break }"),
+        ("send without waking the loop", REUSE, "    if asleep { wake_loop(pool) }\n    taken", "    taken"),
+        ("take the oldest first", NEWEST, "engine.idle.try_pop()", "engine.idle.try_remove(0)"),
+        ("never expire", TIMER, "while engine.idle.len() != 0 && now >=", "while false && now >="),
+        ("keep an idle connection that ended", ENDED, "if !readable || async_quiet(engine, index) { return }", "if true || async_quiet(engine, index) { return }"),
+        ("send again after a failure", ONCE, HANG_UP, RESEND.replace("LATE", "!late")),
+        ("send again after a timeout", MUTE, HANG_UP, RESEND.replace("LATE", "late")),
+        ("forget the waiting requests at close", CLOSE, "        async_abandon_waiting(mut engine, std.tasks.scope_cancelled(), done)\n", ""),
+        ("serve the last waiter first", FAIR, ".Start(job) => engine.waiting.push_back(move job)", ".Start(job) => engine.waiting.push_front(move job)"),
+        ("send a request that was dropped", DROPPED, "{ found = true } else { engine.waiting.push_back(move job) }", "{ found = true }\n        engine.waiting.push_back(move job)"),
+        ("keep the connection of a dropped request", DROPPED, "        hang_up(mut engine, index)\n        done(tag, .Cancelled)", "        done(tag, .Cancelled)"),
+        ("keep a connection that must close", RETIRED, "client_reuse(stopped || reply.msg.close,", "client_reuse(false,"),
+        ("keep a connection with bytes left over", EXTRA, "reply.msg.close, reply.kept.len())", "reply.msg.close, 0)"),
+        ("give up on an upload that has to wait", LARGE, "                if error.kind is .WouldBlock { break }\n", ""),
+        ("forget a connection whose turn ended", LARGE, "            engine.again.push(engine.seats.view_linear()[index].turn * 4294967296 + index)\n", ""),
     ]),
 }
 

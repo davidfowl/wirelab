@@ -21,7 +21,7 @@ from bench.clients.run import CORES, cpu, start
 
 NET = ["dotnet", str(HERE / "csharp/bin/Release/net11.0/Pool.dll")]
 CLIENTS = {
-    "C#": [*NET, "wirelab"], "HttpClient": [*NET, "httpclient"], "Blood": [str(HERE / "blood/client")],
+    "C#": [*NET, "wirelab"], "HttpClient": [*NET, "httpclient"], "Blood": [str(HERE / "blood/client")], "Blood async": [str(HERE / "blood/client")],
     "Rattle": [os.environ.get("RATTLE_POOL_BENCH", str(ROOT / "src/rattle/bazel-bin/client_pool_bench"))],
     "Rattle async": [os.environ.get("RATTLE_ASYNC_BENCH", str(ROOT / "src/rattle/bazel-bin/async_pool_bench"))],
     "Go net/http": [str(HERE / "go/client")], "hyper": [str(HERE / "hyper/target/release/hyper-pool")],
@@ -33,6 +33,7 @@ SLOW, SLOW_WARM, SLOW_COUNT = [(1000, 1000)], 5000, 20000
 # .NET compiles hot code again while it runs. With 20,000 requests of warmup that
 # work fell into the measured part and tripled the user CPU at eight callers (#271).
 MANAGED, MANAGED_WARM = ("C#", "HttpClient"), 200000
+EXTRA = {"Blood async": ["async"]}
 FIELDS = "round callers most client requests seconds cpu_us rate p50_us p99_us p999_us worst_us opened origin_busy rss_kib threads load".split()
 
 
@@ -42,9 +43,9 @@ def opened(origin):
     return int(origin.stdout.readline())
 
 
-def trial(command, callers, most, warm, count, origin, port, settle):
+def trial(name, callers, most, warm, count, origin, port, settle):
     earlier = opened(origin)
-    with start([*command, port, str(most), str(callers), str(warm), str(count)], CORES[:2]) as client:
+    with start([*CLIENTS[name], port, str(most), str(callers), str(warm), str(count), *EXTRA.get(name, [])], CORES[:2]) as client:
         try:
             assert client.stdout.readline() == "ready\n", "the warmup failed"
             before, there, began = cpu(client.pid), cpu(origin.pid), time.perf_counter()
@@ -92,7 +93,7 @@ def main():
                 order.shuffle(plan)
                 for (callers, most), name in plan:
                     first = int(MANAGED_WARM * options.scale) if name in MANAGED else warm
-                    result = trial(CLIENTS[name], callers, most, first, count, origin, port, 0.5 if options.delay else 0)
+                    result = trial(name, callers, most, first, count, origin, port, 0.5 if options.delay else 0)
                     rows.append(dict(round=number, callers=callers, most=most, client=name, **result))
         finally:
             origin.kill()
