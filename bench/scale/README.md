@@ -2,6 +2,11 @@
 
 # What happens with large replies and many connections?
 
+[C17 and nginx](#how-many-workers-help-with-four-senders) compares one,
+four and eight C workers with nginx. See the [C#, Blood and C17 trials](#compare-the-redesigned-c-listener)
+for the same store workload without native Rattle. Those trials used
+four senders even at 1,000 open connections.
+
 [Five rounds with Hyper](hyper/) checked 1,791,000 responses across
 710 trials. At 1,000 active clients Hyper spent the least CPU per GET.
 At 10,000 quiet clients native Rattle held the least process memory.
