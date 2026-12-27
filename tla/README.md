@@ -412,6 +412,8 @@ Run `python tla/offers.py` with the pinned jar. The [checker](offers.py) reads e
 
 [Watch](Watch.tla) checks how Blood's workers take turns at watching every connection. No request is forgotten between two workers, one free worker is enough to serve them all, and a stop is noticed while every handler blocks. Run `python tla/check-watch.py`. It also rejects dropping a report, forgetting reports too late, watching before the queue is empty, and leaving the watch for the next free worker. See [the rules](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection).
 
+[SocketWatch](SocketWatch.tla) does the same for the C# listener, where one thread waits and serves and a second one takes over. Run `python tla/check-socket-watch.py`. It also rejects dropping a report for a connection that is being served, waiting without looking for a report, leaving a batch with a blocked handler, and never taking the watch from one.
+
 [Room](Room.tla) checks that a quiet Rattle connection moves between the epoll set and one worker without losing a request or getting two owners. Run `python tla/check-room.py`. It also rejects a stale event without a turn number, closing a connection with unread bytes, reporting a connection before it is in its seat, and forgetting to look at the accept queue again. See [the rules](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection).
 
 [WaitingRoom](WaitingRoom.tla) follows four competing clients through a single available slot. The [same checker](check-isolation.py) compares one reply with full recovery and checks the deliberately stalled teardown. See the [native replay](../bench/RECOVERY.md).

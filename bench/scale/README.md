@@ -81,11 +81,46 @@ Medians of 10 rounds in random order, four requests in flight. [All 400 trials](
 
 Earlier runs are in [quiet.csv](quiet.csv) and [trials.csv](trials.csv).
 
+### C# after its own socket watch
+
+The tables above are from before [#295](https://github.com/davidfowl/wirelab/issues/295). The C# listener now [waits for its connections itself](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). We ran the build before and after in turn, with controls, for 10 rounds. [All 480 trials](csharp-watch.csv) passed. Medians:
+
+**After 200,000 warmup GETs**, when .NET has finished compiling:
+
+| | 3 B | 64 KiB | 1,000 open |
+|---|---:|---:|---:|
+| C# before, CPU µs per request | 28.8 | 39.5 | 31.7 |
+| **C# after** | **9.5** | **15.0** | **10.3** |
+| nginx, 1 process | 7.4 | 13.3 | 11.7 |
+| nginx, 4 workers | 10.9 | 16.3 | 16.5 |
+| Go | 28.4 | 66.9 | 33.7 |
+| Kestrel | 33.1 | 96.0 | 41.0 |
+| C# before, requests per second | 62,128 | 38,143 | 56,136 |
+| **C# after** | **82,278** | **46,822** | **80,286** |
+| nginx, 1 process | 113,336 | 47,568 | 66,229 |
+| nginx, 4 workers | 85,768 | 54,826 | 56,718 |
+| Go | 51,068 | 26,324 | 45,179 |
+| Kestrel | 55,414 | 20,536 | 39,872 |
+
+**With the short warmup** of the tables above, 20,000 GETs or fewer. About a second into its life a .NET process still runs unoptimized code and compiles the rest:
+
+| | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+|---|---:|---:|---:|---:|---:|
+| C# before, CPU µs per request | 42.9 | 57.2 | 302 | 39.5 | 41.5 |
+| **C# after** | **32.7** | **33.6** | **268** | **33.3** | **30.3** |
+| nginx, 4 workers | 11.4 | 17.3 | 321 | 16.2 | 16.9 |
+| C# before, requests per second | 43,315 | 29,272 | 4,845 | 48,015 | 44,810 |
+| **C# after** | **36,998** | **35,444** | **5,378** | **37,784** | **41,566** |
+| nginx, 4 workers | 80,688 | 51,702 | 4,990 | 58,447 | 53,762 |
+
+In that first second small replies became 7% to 21% **slower**, because one thread now does what several did. The machine was busier than for the tables above, so compare within a table only.
+
 ## Where are we behind?
 
 - **Slow clients.** These connections rest for some milliseconds and then send whole requests. A slow reader holds one of the 8 workers in Blood and Rattle, and in Blood a slow upload does too ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit, and this benchmark does not show it.
 - **Large replies in Blood.** At 1 MiB it became about 10% slower and uses about 15% more CPU than before the change. At 64 KiB it serves about 30% fewer requests than Rattle, for less CPU. One worker does much of the work, as in nginx.
-- **C#** holds 1,000 connections in less memory than Kestrel, but uses more than twice the CPU of nginx for small replies. [Most of it is thread hand-off](../csharp/threadpool).
+- **C# in its first second.** Small replies cost about three times the CPU of nginx with four workers until .NET has compiled the server. After that they cost less.
+- **C# with small replies.** One nginx process still answers about 38% more requests per second on four connections, for about a fifth less CPU.
 
 ## What this does not show
 
@@ -99,4 +134,4 @@ Earlier runs are in [quiet.csv](quiet.csv) and [trials.csv](trials.csv).
 
 Memory is what the process holds after the last request, with shared pages counted once. 1 MB is 1,024 KiB.
 
-[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--server Rattle` to measure only some
+[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 200000` for a server that has run for a while, or `--server Rattle` to measure only some

@@ -126,18 +126,16 @@ def configure(src, arm, measure):
         ]
     instrument(server, changes)
     # This GET combines its response head and body in one transport write.
-    write = "await deadline.WriteAsync(transport, output.Written[headStart..]);"
+    write = "else await deadline.WriteAsync(transport, output.Written[headStart..]);"
     marker = "if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);"
-    instrument(src / "Application.cs", [(marker + "\n        " + write,
-        marker + """
+    instrument(src / "Application.cs", [(marker, marker + """
         bool front = head.Authority == "head";
         if (front)
         {
             if (headStart != 0 || placement != BodyWrite.Combined || streaming != null)
                 throw new InvalidOperationException("expected combined write");
             Marks.Write = System.Diagnostics.Stopwatch.GetTimestamp();
-        }
-        """ + write + """
+        }"""), (write, write + """
         if (front) Marks.Written = System.Diagnostics.Stopwatch.GetTimestamp();""")])
 
 

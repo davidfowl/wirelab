@@ -86,6 +86,7 @@ python -u tla/check-pool.py
 python -u tla/check-effects.py
 python -u tla/check-isolation.py
 python -u tla/check-watch.py
+python -u tla/check-socket-watch.py
 python -u tla/check-room.py
 python -u tla/check-idle-batch.py
 python -m unittest tests.server.idle_reuse.test_reuse
@@ -315,6 +316,9 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-shutdown-action.py
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll pipeline
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll retirement
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll watch
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll watch portable
+  python -u evidence/check-csharp-watch.py
   python evidence/check-pipeline.py
   python evidence/check-pipeline-write.py
   python evidence/check-retirement.py
