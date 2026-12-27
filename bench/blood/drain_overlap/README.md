@@ -161,3 +161,11 @@ for mode in events first controls matrix gap paused backwards reverse back ordin
     flock ../scratch/wire/timing.lock taskset -c 0,1 python tools/netns.py python -B -m "$u.capture" "$bin" "$mode"
 done
 ```
+
+At dab1652f, independent review reproduced the 24 failures but could
+alter a grant clock or add a second error to the receipt failure
+without changing replay. Check the original failed row's digest and
+all 56 marked grants against the preceding owner's drain clock.
+The sample is earlier than drain completion. Require ordered join
+timestamps. These are checks on these captures. A different grant
+path or a new clock discrepancy requires separate review.

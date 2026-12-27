@@ -1,5 +1,7 @@
 """Connect the early handoff to native visits and unchanged client clocks."""
 from collections import defaultdict
+from hashlib import sha256
+import json
 from pathlib import Path
 from statistics import median
 import sys
@@ -34,6 +36,7 @@ def handoff(row):
     pops = {key(e): e[-1] for e in events if e[0] == "P"}
     require(len(joins) == sum(e[0] == "J" for e in events) and joins.keys() == pops.keys()
             and first not in joins, "duplicate or missing owner")
+    require(list(joins.values()) == sorted(joins.values()), "join order")
     for i, k in owners.items():
         if k in joins:
             require(row["epoch"]+row["returns"][i][1] <= joins[k] <= pops[k] <= visits[i], "join time")
@@ -44,6 +47,14 @@ def handoff(row):
                 begin <= start <= visits[0] and end == start+100*MS, "first marker")
         grant = next(e for e in events if e[0] == "G")
         require(grant[2:4] == [slot, end] and start <= min(joins.values()), "publication handoff")
+        # All eight marked traces use the same sample for expiry and
+        # dispatch. This is the watch clock, not drain completion.
+        predecessor = first
+        for g, p in zip((e for e in events if e[0] == "G"),
+                        (e for e in events if e[0] == "P"), strict=True):
+            drain = one([e for e in events if e[0] == "D" and key(e) == predecessor])
+            require(drain[4] == g[1] and drain[-1] <= p[-1], "grant sample")
+            predecessor = key(p)
         begin = start
     during = 0
     if paused:
@@ -81,6 +92,10 @@ def record_check(check, row, point):
         begin, sent, lo, hi, peek, end = row["stamps"][-1]
         require(begin <= sent <= peek <= end and begin <= lo <= peek < hi and
                 hi-peek == 88730 and previous.qualify.passed(row), "changed receipt failure")
+        canonical = json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
+        require(sha256(canonical).hexdigest() ==
+                "9d909ebc26f5d555a0a0bcc5f7f35562ae2d62289411e7108ea2b27894a71b27",
+                "different failed row")
         return {"delivery": "arrival 8 upper bound 88730 ns past peek"}
 
 

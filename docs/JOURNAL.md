@@ -8697,3 +8697,16 @@ Ten of 18 attempts passed under compiler load. All 16 surrounding
 controls passed. No loaded stop reproduced the original writer 2
 mismatch in #235. Keep #10 open. Capture writer 2's final check and
 report even when the process never finishes dumping its clocks.
+
+## 677 · Can a worker be overtaken before it has a claim?
+
+[Pause the first returning worker](../bench/blood/drain_overlap/)
+for 35 ms. In four traces a second worker started about 23 ms
+earlier. Marking the first place before handing off the watch
+put the second worker about 101 ms later. Keep one close claim.
+Two positive polls can still mean one waiter.
+
+Both ordinary marked repeats lost an announcement and a reuse
+even with at most 1.05 ms of launch lag. A separate clock audit
+failed on a successful delivery. Keep #303 open. Check reports
+collected in one poll before the first marker can be installed.

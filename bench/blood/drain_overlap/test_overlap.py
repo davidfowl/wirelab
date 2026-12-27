@@ -56,6 +56,19 @@ class Lead(TestCase):
         with self.assertRaisesRegex(ValueError, "publication handoff"):
             check(row)
 
+    def test_clock_before_drain(self):
+        row = sample()
+        next(e for e in row["events"] if e[0] == "G")[1] = 1
+        with self.assertRaisesRegex(ValueError, "grant sample"):
+            check(row)
+
+    def test_reversed_join_order(self):
+        row = sample()
+        first, second = [e for e in row["events"] if e[0] == "J"][:2]
+        first[-1] = second[-1] + 1
+        with self.assertRaisesRegex(ValueError, "join order"):
+            check(row)
+
     def test_short_stall(self):
         row = sample()
         pause = next(e for e in row["events"] if e[0] == "S")
@@ -88,6 +101,14 @@ class Lead(TestCase):
             row["stamps"][-1][3] += 1
             with self.assertRaisesRegex(ValueError, "changed receipt"):
                 record_check(previous.queue.check, row, point)
+
+    def test_existing_failure_cannot_mask_another(self):
+        with patch.dict(previous.queue.PINS, PINS):
+            for field, index in (("stamps", 3), ("returns", 0)):
+                row = list(rows(HERE/"back.jsonl"))[5]
+                row[field][0][index] = 0
+                with self.assertRaisesRegex(ValueError, "different failed row"):
+                    record_check(previous.queue.check, row, (LEAD, 70, 3))
 
     def test_preserved_misses(self):
         with redirect_stdout(StringIO()):
