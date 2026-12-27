@@ -94,6 +94,13 @@ Earlier runs are in [quiet.csv](quiet.csv) and [trials.csv](trials.csv).
 
 ### C# after its own socket watch
 
+[How much of the Kestrel gap comes from the app?](kestrel/) The
+archived Kestrel route computes an ETag over the full value for every
+stored GET. C# returns the stored bytes without that work. The source
+walkthrough and separate six-round comparison include a minimal
+Kestrel delegate and WireLab's portable transport. Keep the original
+numbers below as comparisons of the complete stores.
+
 The tables above are from before [#295](https://github.com/davidfowl/wirelab/issues/295). The C# listener now [waits for its connections itself](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). We ran the build before and after in turn, with controls, for 7 warm rounds and 5 short ones. [All 540 trials](csharp-watch.csv) passed. C# and Kestrel both used server GC. Medians:
 
 **After 200,000 warmup GETs** (20,000 at 1 MiB), when .NET has finished compiling:
