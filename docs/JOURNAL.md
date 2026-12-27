@@ -7628,3 +7628,16 @@ No. With 256 clients at the default settings it used to leave 115 and
 in three rounds out of three, because a quiet connection no longer holds
 a thread (#270). The slowest first reply takes about a second in Blood
 and 2.8 in C#, where 128 places are the default.
+
+## 612 · What does packing two segments on the stack save?
+
+[A disposable .NET 11 writer](../bench/csharp/stack_pair/) saved eight
+managed bytes per connection and 56 more after a separate body send.
+Two builds matched on short writes, suspended 6 MiB writes and a
+shifted-body control. Both first stopped in the allocation probe
+before we warmed the constructor invocation.
+
+At 64 KiB paired median server CPU fell 14% on a busy host. Comparing
+the two independent medians gave the opposite answer. In zero of six
+rounds did both candidates beat both controls. Keep the portable API
+and Linux writer unchanged (#296, #295).
