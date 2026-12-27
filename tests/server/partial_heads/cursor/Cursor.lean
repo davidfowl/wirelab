@@ -127,6 +127,38 @@ theorem everyPrefix (cuts : List Cut) (valid : validCuts cuts) (amount limit : N
     Nat.zero_add, forward, walk] at h ref ⊢
   exact ⟨h.1, h.2, by rw [h.1, ref.1]⟩
 
+-- The stateless alternative keeps the old search only when it can
+-- affect the length result. Byte classification still runs separately.
+def guarded (seen : List UInt8) (amount limit : Nat) : Bool × Nat :=
+  if seen.length + amount > limit then
+    let p := scan 0 seen.length seen.reverse
+    (exceeds seen.length p.1 amount limit, p.2)
+  else (false, 0)
+
+theorem guardSpec (seen : List UInt8) (amount limit : Nat) :
+    let p := guarded seen amount limit
+    let old := scan 0 seen.length seen.reverse
+    p.1 = exceeds seen.length (forward seen) amount limit ∧
+    p.1 = exceeds seen.length old.1 amount limit ∧
+    p.2 ≤ old.2 ∧ (seen.length + amount ≤ limit → p.2 = 0) := by
+  have ref := scanSpec seen.reverse 0 0
+  simp only [List.length_reverse, List.reverse_reverse, Nat.zero_add] at ref
+  simp only [guarded, exceeds, forward]
+  split
+  · simp [ref.1]
+    <;> omega
+  · simp
+    <;> omega
+
+-- The offset ends at a completed line. The section budget counts those
+-- lines, including their terminators. A pending tail need not fit in it.
+-- Assume read_fields has enforced that budget before parking.
+theorem compact (cuts : List Cut) (valid : validCuts cuts)
+    (held : forward (bytes cuts) ≤ 65536) :
+    (UInt32.ofNat (run 0 0 0 cuts).1).toNat = forward (bytes cuts) := by
+  rw [(everyPrefix cuts valid 0 0).1, UInt32.toNat_ofNat']
+  exact Nat.mod_eq_of_lt (by omega)
+
 -- If the update is skipped across CR | LF, one more byte wrongly trips
 -- a three-byte limit. This cut is excluded by the extension hypothesis.
 theorem missedUpdate :
