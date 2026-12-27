@@ -130,6 +130,27 @@ The runs above make faults blindly. This part removes one named rule at a time, 
 
 On 26 December 2026, on four CPUs shared with other work, they took 229 s, 142 s, 460 s and 196 s, about 17 minutes in all. They tested 95 different alterations, some of them in more than one checker, in 144 runs. The Blood and Rattle builds added since ([#138](https://github.com/davidfowl/wirelab/issues/138)) make that 125 alterations in 174 runs. The framing edge and CVE checkers were rerun in full and caught their 113. The other two did not change. Some altered builds in the CVE test make the server wait, and each such row runs into its 5 second limit.
 
+## C17 progress on [#333](https://github.com/davidfowl/wirelab/issues/333)
+
+At [cbc81449](https://github.com/davidfowl/wirelab/commit/cbc81449),
+two runs of `python3 evidence/check-c17.py` each detected all 18 changes.
+The [runner](check-c17.py) builds and runs each original observer before
+linking it with one changed object. A timeout, a compiler error or a
+different assertion fails the run. Use `--reader` for the 12 reader changes.
+
+| Observer | Changes detected |
+| --- | --- |
+| Section scanner | Shorter line, section or field limits, lost suffix, wrong 501 or 414, refusal of a one-letter name |
+| Request head and target | Refusal of a transfer parameter or authority form |
+| Exchange | Refusal of a tunnel, handoff or reuse at a valid transition |
+| Connection | Missing 505 text, refusal of an exact budget fit, excess capacity, missing grant, late body credit or early write timeout |
+
+The two status choices, one-letter field and 505 text correspond to rows
+in [the shared table](#altered-builds-in-three-languages). These observers
+check the C library directly. The unaltered listener also runs the shared
+socket cases. Passing those cases does not show which altered servers they
+would catch. Keep that comparison open and count only observed failures.
+
 ## Not done
 
 - The other C# files, among them the client, the switch and the duplex code.

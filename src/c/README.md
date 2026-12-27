@@ -24,6 +24,13 @@ covered 130 requests for 11 records and 699 coding chains. Those observations
 come from development runs as each feature was added. Rerun on the exact
 revision proposed for release.
 
+At [fdd916fa](https://github.com/davidfowl/wirelab/commit/fdd916fa),
+the IPv4 mapping and IPv6 /64 checks and a live IPv6 loopback quota
+test passed in release, ASan, UBSan and TSan. At
+[cbc81449](https://github.com/davidfowl/wirelab/commit/cbc81449),
+the updated scanner and connection tests passed in those four modes.
+Two runs caught all [18 local changes](../../evidence/MUTATION.md#c17-progress-on-333).
+
 Open work includes the shared native gate, full sanitizer reruns on the
 integrated code, remaining applicable altered builds, independent review
 and scale measurements. An ASan timing run saw a 331 ms client pause
@@ -404,9 +411,10 @@ and [public records](../../tests/library/cve_public.py) now run in
 Run `python3 evidence/check-c17.py` from the repository root. The
 [altered builds](../../evidence/check-c17.py) compile in temporary
 directories and must fail at the intended assertion after the original
-passes. Nine changes cover section, field and line limits, suffix position,
+passes. Twelve changes cover section, field and line limits, suffix
+position, method and target status, one-letter field names,
 transfer parameters, authority form, switch eligibility, publication and
-reuse. Five more cover exact budget fits, body storage, grants, earned
+reuse. Six more cover 505 text, exact budget fits, body storage, grants, earned
 body time and the write deadline. A build error or a different assertion
 is a failed check. These local controls do not establish coverage of all
 transport schedules or all altered builds in the other languages.
