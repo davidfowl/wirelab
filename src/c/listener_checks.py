@@ -7,7 +7,7 @@ from tests.interop import server
 from tests.framing import transfer_checks
 from tests.library import cve_public, early_refusal, handlers, large_replies, targets
 from tests.streaming import handoff_checks
-from tests.library import address_limit, slow_heads, slow_bodies, slow_replies
+from tests.library import address_limit, deadlines, slow_heads, slow_bodies, slow_replies
 from tests.library import consumers, framing_edges, idle_slots, quiet_connections
 
 
@@ -32,6 +32,7 @@ def main(binary):
     targets.check("c")
     early_refusal.check("c")
     address_limit.check("c")
+    deadlines.check("c")
     slow_heads.check("c")
     slow_bodies.check("c")
     slow_replies.STORES["c"] = ([binary, "--replies"], addr)
