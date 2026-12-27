@@ -275,13 +275,13 @@ test "message endpoint admission shares one match and rolls back both gates" {
     assert a.selection is .Some(first) && first.name == "X-A" && first.matched is .Some(plan) && !plan.streaming
     assert b.selection is .Some(second) && second.name == "X-B" && second.matched is .Some(stream) && stream.streaming
     get.length = 2
-    assert admit_endpoint(a.selection, mut get) == 413
+    assert admit_endpoint(a.selection, mut get, false) == 413
     get.length = 1
-    assert admit_endpoint(a.selection, mut get) == 0 && get.max_body == 1
-    assert admit_endpoint(a.selection, mut get) == 503
-    assert admit_endpoint(b.selection, mut post) == 503
+    assert admit_endpoint(a.selection, mut get, false) == 0 && get.max_body == 1
+    assert admit_endpoint(a.selection, mut get, false) == 503
+    assert admit_endpoint(b.selection, mut post, false) == 503
     release_endpoint(a.selection)
-    assert admit_endpoint(b.selection, mut post) == 0 && post.max_body == 4
+    assert admit_endpoint(b.selection, mut post, false) == 0 && post.max_body == 4
     release_endpoint(b.selection)
     assert app.table.slots.gate.available_permits() == 1
     for i in 0..2 { assert app.table.plans[i].slots.gate.available_permits() == 1 }
@@ -290,7 +290,7 @@ test "message endpoint admission shares one match and rolls back both gates" {
     let lower = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
     assert start_line(miss, b"get /a HTTP/1.1", mut lower) == 0
     RequestPolicy.select_path(mut miss, lower.request)
-    assert admit_endpoint(miss.selection, mut lower) == 404
+    assert admit_endpoint(miss.selection, mut lower, false) == 404
 }
 
 test "copied selection and value views stay within the small Copy limit" {
@@ -317,14 +317,14 @@ test "single field policy counts initial lines before acquiring permits" {
         let absent = projected_request(req.request, missing)
         assert absent.selected.single() is .Absent
         assert absent.raw_query() is .Some(query) && std.bytes.eq(query, b"x=+%2B?")
-        if mode == .Required { assert admit_endpoint(missing, mut req) == 400 }
+        if mode == .Required { assert admit_endpoint(missing, mut req, false) == 400 }
         else {
-            assert admit_endpoint(missing, mut req) == 0
+            assert admit_endpoint(missing, mut req, false) == 0
             release_endpoint(missing)
         }
         assert parse_field(mut policy, b"x-a:", mut req, false) == 0
         let selected = selected_headers(policy)
-        assert admit_endpoint(selected, mut req) == 0
+        assert admit_endpoint(selected, mut req, false) == 0
         release_endpoint(selected)
         let values = projected_request(req.request, selected).selected
         assert values.single() is .Value(value) && value.len == 0
@@ -332,7 +332,7 @@ test "single field policy counts initial lines before acquiring permits" {
         assert parse_field(mut policy, b"X-A: more", mut req, false) == 0
         assert parse_field(mut policy, b"X-A: third", mut req, false) == 0
         let repeated = selected_headers(policy)
-        assert admit_endpoint(repeated, mut req) == 400
+        assert admit_endpoint(repeated, mut req, false) == 400
         assert projected_request(req.request, repeated).selected.single() is .Repeated
         assert req.request.headers.len() == 0 && req.request.trailers.len() == 1
         assert policy.single.count == 2 && policy.single.value.len() == 0
@@ -360,7 +360,7 @@ test "a single field survives line reuse and resets between pipelined requests" 
             let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
             assert (read_fields(mut policy, peer, mut rx, mut req, false, 0, .None) ?? 500) == 0
             let chosen = selected_headers(policy)
-            assert admit_endpoint(chosen, mut req) == 0
+            assert admit_endpoint(chosen, mut req, false) == 0
             let values = projected_request(req.request, chosen).selected
             assert values.name is .Some(name) && name == "X-A"
             if i == 1 {
@@ -389,7 +389,7 @@ test "a single Host borrows the effective authority even on a streaming route" {
     req.request.authority = std.mem.replace<std.bytes.Bytes>(mut req.host, std.bytes.Bytes.new())
     one_authority(mut req.request)
     let selected = selected_headers(policy)
-    assert admit_endpoint(selected, mut req) == 0
+    assert admit_endpoint(selected, mut req, false) == 0
     let values = projected_request(req.request, selected).selected
     assert values.name is .Some(name) && name == "hOsT"
     assert values.len() == 1 && std.bytes.eq(values.value(0), b"example.org")

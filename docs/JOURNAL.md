@@ -5871,3 +5871,18 @@ needed to be woken from a slow head.
 One altered build passed every test: a scan that misses the end of a head
 when it arrives in pieces. It does no harm, because a parse follows at
 each end of a line and finds the end too. We dropped that build.
+
+## 503 · A slow upload needs no thread in Blood
+
+Bodies now wait like heads ([#291](https://github.com/davidfowl/wirelab/issues/291)).
+The connection keeps its head, the content so far and what it reserved.
+Every body test passed on the first run, and yet the change was not ready.
+An 8 MiB upload cost three to five times the CPU, because it gave up its
+worker whenever the sender fell behind for a moment. Now content that has
+arrived earns a short wait, as in Rattle, and the cost is back to what it
+was.
+
+A late report from the head change had hidden from the tests. The worker
+that queued it then slept on the connections, and nobody else was free. It
+failed once in a full run and never alone. The new test does not wait for
+that luck: it measures how long after the close the report comes.

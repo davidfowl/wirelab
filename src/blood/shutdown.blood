@@ -87,6 +87,35 @@ priv fn run_room<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, opti
         room_workers(listener, options, app, control, budget, 0, options.workers.to_u64())
         std.tasks.Task.join_ok(move guard)
     }
+    abandon(listener, options, app, control, budget)
+}
+
+// After the grace period nobody serves any more. Uploads that still wait give
+// back what they reserved and report their end.
+priv fn abandon<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    if take_up(listener) is .Some(watch) {
+        let state = move watch
+        while pop_due(mut state) is .Some(guest) { end_upload(listener, options, app, control, budget, move guest) }
+        drop_watch(move state)
+    }
+    for place in 0..listener.connections {
+        let left = listener.room.table.with { table => stand(mut table, place) }
+        if move left is .Some(guest) { end_upload(listener, options, app, control, budget, move guest) }
+    }
+    while true {
+        let left = take_job(listener)
+        match move left {
+            .Serve(guest) => end_upload(listener, options, app, control, budget, move guest),
+            .Report(outcome) => Handler.ended(app, outcome),
+            .Again => return,
+            .Stop => return,
+        }
+    }
+}
+
+priv fn end_upload<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, move guest: Guest) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    if guest.upload is .Some(_) { visit_guest(listener, options, app, control, budget, move guest) }
+    else { drop_guest(move guest) }
 }
 
 priv fn room_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, index: u64, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, PeerAddress } {
@@ -196,7 +225,15 @@ priv fn without_watch(listener: Acceptor) -> Step needs { std.sys.Net } {
 
 // Serve one connection until it is quiet or finished.
 priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, move guest: Guest) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    // Our delay is not the client's.
+    if guest.called != 0 {
+        let late = std.sys.Clock.now() - guest.called
+        guest.until += late
+        if guest.upload is .Some(upload) { upload.until += late }
+        guest.called = 0
+    }
     let visit = Visit { used: guest.used, began: guest.began, since: guest.since, until: guest.until,
+        upload: std.mem.replace<Option<Upload>>(mut guest.upload, .None),
         head: std.mem.replace<std.bytes.Bytes>(mut guest.head, std.bytes.Bytes.new()) }
     serve_application(guest.peer, options, app, budget, .Some(control), .Some(listener), guest.place, mut visit,
         { rx, cursor, data, action, outgoing, output, _commit =>
@@ -206,6 +243,7 @@ priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, o
     guest.since = visit.since
     guest.until = visit.until
     guest.head = move visit.head
+    guest.upload = move visit.upload
     // RFC 9112 §9.6. The table discards late input until the peer ends.
     if !visit.parked { begin_close(listener, mut guest, options, std.sys.Clock.now()) }
     put_back(listener, options, move guest)

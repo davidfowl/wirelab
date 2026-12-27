@@ -519,12 +519,16 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     // The start of a head that came earlier, if any.
     let rx = std.mem.replace<std.bytes.Bytes>(mut visit.head, std.bytes.Bytes.new())
     let tx = std.bytes.Bytes.new()
+    let head = std.bytes.Bytes.new()
     let selection = Handler.projection(app)
     let protocol = configured_protocol(options)
     let began = visit.began
     let first = visit.used
     for i in first..options.max_requests {
-        if control is .Some(stop) && stop.is_stopping() { return }
+        // An upload that was admitted before a stop keeps its grace period.
+        let waited = std.mem.replace<Option<Upload>>(mut visit.upload, .None)
+        let again = waited is .Some(_)
+        if !again && control is .Some(stop) && stop.is_stopping() { return }
         let req = Incoming {
             capture: .Message,
             max_body: options.max_body_bytes,
@@ -538,7 +542,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         // A connection that waited without a worker brings its deadline.
         let until = if i == first && visit.until != 0 { visit.until } else { deadline(options.header_timeout_ms) }
         begin_phase(mut exchange, .HeaderTimeout, until)
-        if listener is .Some(full) {
+        if listener is .Some(full) && !again {
             visit.used = i
             let judged = if i == first { rx.len() } else { 0 }
             let next = await_head(peer, mut rx, judged, until, full, mut visit, index, i != first, Buffered { protocol, selection }) catch {
@@ -551,6 +555,11 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         }
         // Resolve from the original plan on every exchange, including pipelined heads.
         let policy = Buffered { protocol, selection }
+        if listener is .Some(_) {
+            // Usually a body is here with its head. If not, both must wait.
+            head.clear()
+            head.push_bytes(rx.view_of())
+        }
         let status = read_fields(mut policy, peer, mut rx, mut req, false, exchange.until, .None) catch {
             std.sys.IoError { kind, path } => {
                 // Without a byte of the next request there is no exchange to fail.
@@ -561,7 +570,8 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         exchange.active = status != 1
         // The last stop observation before reservation and 100 Continue
         // admits this exchange, including a later body and handler.
-        if control is .Some(stop) && stop.is_stopping() { return }
+        let parted = false
+        if !again && control is .Some(stop) && stop.is_stopping() { return }
         if status == 1 { return }
         if status == 0 && req.connect && options.tunnel_authority is .None { status = 501 }
         if status == 0 && req.length > options.max_body_bytes { status = 413 }
@@ -578,32 +588,58 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         }
         // Use the very same match for capture, body limits and dispatch.
         let chosen = selected_headers(policy)
-        if status == 0 { status = admit_endpoint(chosen, mut req) }
+        if status == 0 { status = admit_endpoint(chosen, mut req, again) }
         let admitted = status == 0
-        defer { if admitted { release_endpoint(chosen) } }
+        defer { if admitted && !parted { release_endpoint(chosen) } }
         let pull = if chosen is .Some(key) && key.matched is .Some(plan) {
             plan.streaming
         } else { status == 0 && Handler.stream_request(app, req.request) }
         let charge = if pull { 0 } else if req.chunked { req.max_body } else { req.length }
-        let held = status == 0 && charge != 0 && budget.try_acquire(charge)
-        defer { if held { budget.release(charge) } }
+        let held = status == 0 && charge != 0 && (again || budget.try_acquire(charge))
+        defer { if held && !parted { budget.release(charge) } }
         if status == 0 && charge != 0 && !held { status = 503 }
         let data = std.bytes.Bytes.new()
         let continued = req.expect && (req.chunked || req.length > 0)
         let hint_until: Option<u64> = .None
         if status == 0 {
-            if continued {
+            if continued && !again {
                 tx.clear()
                 tx.push_str("HTTP/1.1 100 Continue\r\n\r\n")
                 begin_phase(mut exchange, .ResponseTimeout, deadline(options.write_timeout_ms))
                 transmit(peer, tx, exchange.until)?
                 finish_write(exchange.until, flush)?
             }
-            begin_phase(mut exchange, .BodyTimeout, deadline(options.body_timeout_ms))
+            let upload = waited ?? Upload {
+                cursor: InputCursor { chunked: req.chunked, left: req.length, remaining: req.max_body },
+                data: std.bytes.Bytes.new(), until: deadline(options.body_timeout_ms),
+            }
+            begin_phase(mut exchange, .BodyTimeout, upload.until)
             // RFC 9112 §9.3 requires reading the whole request or closing. Even an
             // application that ignores the body must never inherit a partial read
             // as the next request (CVE-2022-22720, evidence/DRAIN.md).
-            if !pull {
+            if !pull && listener is .Some(full) {
+                let taken = head.len() - rx.len()
+                let result = try collect_body(peer, mut rx, mut req, mut upload, full, index)
+                exchange.until = upload.until
+                match (result?) {
+                    .Some(code) => { status = code },
+                    .None => {
+                        // Wait without a worker.
+                        head.truncate(taken)
+                        visit.head = std.mem.replace<std.bytes.Bytes>(mut head, std.bytes.Bytes.new())
+                        visit.head.push_bytes(rx.view_of())
+                        visit.until = upload.until
+                        visit.since = NEVER
+                        visit.parked = true
+                        visit.upload = .Some(move upload)
+                        exchange.active = false
+                        parted = true
+                        return
+                    },
+                }
+                data = move upload.data
+                if status == 0 && (req.chunked || req.length > 0) { require_time(exchange.until)? }
+            } else if !pull {
                 status = body_earning(peer, mut rx, mut req, mut data, mut exchange.until, BODY_RATE_BYTES, false,
                     |_bytes: [u8]| -> bool { false })?
                 if status == 0 && (req.chunked || req.length > 0) { require_time(exchange.until)? }

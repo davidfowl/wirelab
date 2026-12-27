@@ -39,6 +39,11 @@ priv linear struct Guest {
     used: u64,
     // A request head that has begun, from its first byte.
     head: std.bytes.Bytes = std.bytes.Bytes.new(),
+    // The body that follows it, if the listener collects one. The rest of
+    // what was read is then in head too.
+    upload: Option<Upload> = .None,
+    // When a request that has begun joined the queue for a worker.
+    called: u64 = 0,
     // Our side is shut. Only the peer's end or the clock is left.
     closing: bool,
 }
@@ -50,6 +55,7 @@ priv struct Visit {
     since: u64,
     until: u64,
     parked: bool = false,
+    upload: Option<Upload> = .None,
     head: std.bytes.Bytes = std.bytes.Bytes.new(),
 }
 
@@ -217,8 +223,11 @@ priv fn put_back(listener: Acceptor, options: ServerOptions, move guest: Guest) 
     let (again, call) = listener.room.table.with { table =>
         let news = table.news[place]
         table.news[place] = false
-        if !guest.closing && table.ending { begin_close(listener, mut guest, options, now) }
-        if news && !guest.closing { (Option<Guest>.Some(move guest), false) }
+        if !guest.closing && table.ending && guest.upload is .None { begin_close(listener, mut guest, options, now) }
+        if news && !guest.closing {
+            guest.called = now
+            (Option<Guest>.Some(move guest), false)
+        }
         else {
             let early = guest.until < table.next
             let full = table.vacant.len() == 0
@@ -349,7 +358,8 @@ priv fn keep_for_workers(listener: Acceptor, options: ServerOptions, control: Sh
 
 priv fn close_watch(listener: Acceptor, move watch: Watch) needs { std.sys.Net, std.sys.Poll } {
     let Watch { poll, due, .. } = move watch
-    due.drain_with { move guest => drop_guest(move guest) }
+    // An upload must give back its reservation, see abandon.
+    due.drain_with { move guest => listener.room.table.with { table => sit(mut table, move guest) } }
     std.sys.Poll.close(mut poll) ?? ()
     release_wake(listener.room.bell.with { w => std.mem.replace(mut w, .None) })
     hand_back(listener)
@@ -463,6 +473,7 @@ priv fn call(listener: Acceptor, mut table: Table, place: u64) -> Option<Guest> 
         table.news[place] = true
         return .None
     }
+    if guest.head.len() != 0 { guest.called = std.sys.Clock.now() }
     if !guest.closing { return .Some(move guest) }
     // No second report comes for bytes that are left behind.
     if sweep(listener, mut table, move guest) {
@@ -477,12 +488,17 @@ priv fn look_at_clock(listener: Acceptor, options: ServerOptions, mut table: Tab
     let busy = false
     for i in 0..table.seats.len() {
         let due = if table.seats[i] is .Some(guest) {
-            if guest.until <= now { true } else if guest.closing { table.news[i] } else { table.ending }
+            if guest.until <= now { true } else if guest.closing { table.news[i] } else { table.ending && guest.upload is .None }
         } else { false }
         if !due {
             if table.seats[i] is .Some(guest) && guest.until < table.next { table.next = guest.until }
         } else if stand(mut table, i) is .Some(guest) {
             if guest.closing && guest.until <= now { vacate(listener, mut table, move guest) }
+            else if guest.upload is .Some(_) {
+                // Only a worker can give back what an upload has reserved.
+                busy = true
+                send_job(listener, .Serve(move guest))
+            }
             else {
                 if !guest.closing {
                     // A report joins the queue, and maybe no other worker is free.

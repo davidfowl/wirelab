@@ -361,6 +361,22 @@ def stopping_upgrade(command):
     return 2
 
 
+def stopping_upload(command):
+    """An upload that waited for its client when the stop came may still finish (#291)."""
+    with Server(command) as server, server.connect(POST % b"/ok" + FIXED + EXPECT + b"\r\nab") as peer:
+        read_head(peer, 100)
+        threading.Event().wait(0.3)
+        server.tell("stop")
+        threading.Event().wait(0.3)
+        # It waits again, now with the stop under way.
+        peer.sendall(b"c")
+        threading.Event().wait(0.3)
+        peer.sendall(b"d")
+        read_ok(peer)
+        server.stop("Drained", "Completed")
+    return 1
+
+
 def check_mode(command, *, rattle=False, buffered=False):
     ordinary, deadlines = ORDINARY, DEADLINES
     if rattle:
@@ -385,7 +401,7 @@ def check_mode(command, *, rattle=False, buffered=False):
         jobs.append(lambda: stopping_upgrade(command))
     if not rattle or buffered:
         # Only a buffered upload holds the reservation needed for overload.
-        jobs.append(lambda: overload(command))
+        jobs += [lambda: overload(command), lambda: stopping_upload(command)]
     jobs += [lambda n=name, c=cases: group(command, c, **{n: True}) for name, cases in deadlines.items()]
     with ThreadPoolExecutor(len(jobs)) as pool:
         futures = [pool.submit(job) for job in jobs]

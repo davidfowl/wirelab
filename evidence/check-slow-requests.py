@@ -2,6 +2,7 @@
 
 Rattle is built with rustc, so these runs carry no native verdict."""
 from pathlib import Path
+import queue
 import shutil
 import subprocess
 import sys
@@ -9,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tests.library import slow_bodies as bodies, slow_heads as slow
+from tests.library import outcomes, slow_bodies as bodies, slow_heads as slow
 
 HEADS = {
     "keep the worker": (
@@ -49,13 +50,39 @@ BLOOD = {
         "            .None => break,\n        }\n    }\n    if rx.len() != 0 {",
         "            .None => { if rx.len() == 0 || !(poll_before(peer, false, until)?) { break } },\n        }\n    }\n    if rx.len() != 0 {", slow.half),
     "forget the bytes so far": (
-        "visit.head.push_bytes(rx.view_of())", "visit.head.push_bytes(rx.view_range(0, rx.len()-1))", slow.splits),
+        "visit.head.push_bytes(rx.view_of())\n        // Only its deadline ends a request that has begun. It is never\n", "visit.head.push_bytes(rx.view_range(0, rx.len()-1))\n        // Only its deadline ends a request that has begun. It is never\n", slow.splits),
     "renew the deadline": (
         "    visit.until = until\n", "    visit.until = if rx.len() != 0 { deadline(10000) } else { until }\n", slow.deadline),
     "wait for the end of the line before refusing": (
         "else if action != 1 { return false }", "else if action == 3 { return false }", slow.refusals),
     "let a line grow for ever": (
         "    if bytes.len - start > MAX_LINE_BYTES { return false }\n", "", slow.refusals),
+}
+BLOOD_BODIES = {
+    "keep the worker": (
+        "if !linger(peer, mut upload, listener)? { return .None }", "let _ = poll_before(peer, false, upload.until)?", bodies.half),
+    "forget part of a chunk line": (
+        "visit.head.push_bytes(rx.view_of())\n                        visit.until = upload.until",
+        "if rx.len() != 0 { visit.head.push_bytes(rx.view_range(0, rx.len()-1)) }\n                        visit.until = upload.until", bodies.splits),
+    "read the last chunk twice": (
+        "        upload.cursor.complete = true\n        judged = 0", "        judged = 0", bodies.splits),
+    "lose the content so far": (
+        "                        visit.upload = .Some(move upload)", "                        upload.data.clear()\n                        visit.upload = .Some(move upload)", bodies.half),
+    "take capacity again": (
+        "(again || budget.try_acquire(charge))", "budget.try_acquire(charge)", bodies.budget),
+    "return capacity early": (
+        "defer { if held && !parted {", "defer { if held {", bodies.budget),
+    "ask for the body again": (
+        "if continued && !again {", "if continued {", bodies.expected),
+}
+# These run the test program that reports how each exchange ends.
+BLOOD_REPORTS = {
+    "report late": (
+        "if guest.head.len() != 0 { busy = true }", "", outcomes.prompt_report),
+    "end an upload at a stop": (
+        "if !guest.closing && table.ending && guest.upload is .None {", "if !guest.closing && table.ending {", outcomes.stopping_upload),
+    "forget the uploads left after the grace period": (
+        "    abandon(listener, options, app, control, budget)\n", "", lambda command: outcomes.stopping(command, True)),
 }
 RUSTC = ["rustc", "--edition=2024", "-A", "warnings", "-O"]
 
@@ -77,16 +104,16 @@ def rattle(work, change):
     return work / "hello"
 
 
-def blood(work, change):
-    for part in ("src/blood", "examples/blood"):
+def blood(work, change, program="examples/blood"):
+    for part in ("src/blood", program):
         shutil.copytree(ROOT / part, work / part, ignore=shutil.ignore_patterns(".blood"))
-    (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "examples/blood"] }\n')
+    (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "%s"] }\n' % program)
     alter((work / "src/blood").glob("*.blood"), change)
-    subprocess.run(["blood", "build", "-o", "hello"], cwd=work / "examples/blood", check=True, stdout=subprocess.DEVNULL)
-    return work / "examples/blood/hello"
+    subprocess.run(["blood", "build", "-o", "hello"], cwd=work / program, check=True, stdout=subprocess.DEVNULL)
+    return work / program / "hello"
 
 
-SUITES = {"blood": (blood, (slow,), BLOOD), "rattle": (rattle, (slow, bodies), HEADS | {f"body, {name}": change for name, change in BODIES.items()})}
+SUITES = {"blood": (blood, (slow, bodies), BLOOD | {f"body, {name}": change for name, change in BLOOD_BODIES.items()}), "rattle": (rattle, (slow, bodies), HEADS | {f"body, {name}": change for name, change in BODIES.items()})}
 
 
 def complaint(name, change):
@@ -110,3 +137,16 @@ for name in sys.argv[1:] or SUITES:
         error = complaint(name, change)
         assert error, f"missed: {name}, {title}"
         print(f"{name}: caught {title}: {error}", flush=True)
+
+if "blood" in (sys.argv[1:] or SUITES):
+    for title, change in ("as it is", None), *BLOOD_REPORTS.items():
+        with tempfile.TemporaryDirectory() as folder:
+            command = [str(blood(Path(folder), change, "tests/library/blood")), "--outcomes"]
+            for run in (change[2],) if change else [one for _, _, one in BLOOD_REPORTS.values()]:
+                try:
+                    run(command)
+                except (AssertionError, OSError, queue.Empty) as error:
+                    assert change, error
+                    print(f"blood: caught {title}: {type(error).__name__}: {error}", flush=True)
+                else:
+                    assert not change, f"missed: blood, {title}"

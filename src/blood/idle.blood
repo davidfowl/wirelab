@@ -24,7 +24,7 @@ priv fn await_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, seen: u64, until: u
     while true {
         if rx.len() != judged {
             if whole_head(rx.view_of(), judged) { return .Request }
-            if !lengthens(rx.view_of(), judged) && decided(peer, rx, policy) { return .Request }
+            if !lengthens(rx.view_of(), judged) && decided(peer, rx, policy, false) { return .Request }
             judged = rx.len()
         }
         forget_news(listener.room, place)
@@ -75,12 +75,138 @@ priv fn lengthens(bytes: [u8], from: u64) -> bool {
     true
 }
 
+// A body that the listener collects, while it waits for more. The head
+// waits in front of it and is read again. The body budget and the endpoint's
+// share stay taken (#291).
+priv struct Upload {
+    cursor: InputCursor,
+    data: std.bytes.Bytes,
+    until: u64,
+    // Content that had arrived when it last earned a wait, and what is left
+    // of that wait.
+    paid: u64 = 0,
+    patience: u64 = UPLOAD_GLANCE_NS,
+}
+
+// Handing an upload over costs more than a short wait, so a fast one keeps
+// its worker. A trickle earns nothing after its first glance.
+priv const UPLOAD_GLANCE_NS: u64 = 1000000
+priv const UPLOAD_WAIT_NS: u64 = 100000000
+
+// Take what has arrived of a body. None means that more must come first.
+// The rules are those of body_earning, one step at a time, so that a line
+// or a trailer section is only read once all of it is there.
+priv fn collect_body(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut upload: Upload, listener: Acceptor, place: u64) -> Option<u16> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let judged: u64 = 0
+    loop {
+        if upload.cursor.left == 0 && !req.chunked { return .Some(0) }
+        if rx.len() != 0 {
+            let status = if upload.cursor.left != 0 { take_content(mut rx, mut upload)? }
+                else { take_framing(peer, mut rx, mut req, mut upload, mut judged)? }
+            match status {
+                .Some(CONTINUE_BODY) => continue,
+                .Some(done) => return .Some(done),
+                .None => {},
+            }
+        }
+        require_time(upload.until)?
+        forget_news(listener.room, place)
+        match (arrived(peer, mut rx)?) {
+            .Some(.End) => return .Some(400),
+            .Some(_) => {},
+            .None => { if !linger(peer, mut upload, listener)? { return .None } },
+        }
+    }
+}
+
+// Wait as long as the content so far has earned, but only a moment if no
+// other worker is free. True means that there is more to read.
+priv fn linger(peer: std.os.Fd, mut upload: Upload, listener: Acceptor) -> bool needs { std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let received = upload.cursor.received
+    if received - upload.paid >= BODY_RATE_BYTES {
+        upload.paid = received
+        upload.patience = UPLOAD_WAIT_NS
+    }
+    if upload.patience == 0 { return false }
+    let began = std.sys.Clock.now()
+    let span = if listener.room.free.load(.SeqCst) > 0 || upload.patience < UPLOAD_GLANCE_NS { upload.patience } else { UPLOAD_GLANCE_NS }
+    let more = poll_before(peer, false, if began + span < upload.until { began + span } else { upload.until })?
+    let took = std.sys.Clock.now() - began
+    upload.patience = if more && took < upload.patience { upload.patience - took } else { 0 }
+    more
+}
+
+priv const CONTINUE_BODY: u16 = 1
+
+priv fn take_content(mut rx: std.bytes.Bytes, mut upload: Upload) -> Option<u16> needs { std.sys.Clock } fails { std.sys.IoError } {
+    let take = if rx.len() < upload.cursor.left { rx.len() } else { upload.cursor.left }
+    stage(mut upload.data, rx.view_range(0, take))
+    rx.consume(take)
+    upload.cursor.left -= take
+    let gain = earned_time(upload.cursor.received, take, upload.cursor.rate)
+    if gain != 0 {
+        // Bytes that arrive at or after the deadline earn nothing.
+        require_time(upload.until)?
+        upload.until += gain
+    }
+    upload.cursor.received += take
+    .Some(CONTINUE_BODY)
+}
+
+priv fn take_framing(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut upload: Upload, mut judged: u64) -> Option<u16> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    // RFC 9112 §7.1. The CRLF after the data is not part of it.
+    if upload.cursor.after_data {
+        let ended = held_line(peer, mut rx, mut upload.cursor.scratch, 0)?
+        if ended is .None { return .None }
+        if ended != .Some(0) { return .Some(400) }
+        upload.cursor.after_data = false
+    }
+    if !upload.cursor.complete {
+        let ended = held_line(peer, mut rx, mut upload.cursor.scratch, MAX_LINE_BYTES)?
+        if ended is .None { return .None }
+        if ended != .Some(0) { return .Some(400) }
+        let .Some(size) = charge_chunk(upload.cursor.scratch, mut upload.cursor.overhead) else { return .Some(400) }
+        if !plain_size(upload.cursor.scratch.view_of()) { return .Some(400) }
+        if size != 0 {
+            if size > upload.cursor.remaining { return .Some(413) }
+            upload.cursor.remaining -= size
+            upload.cursor.left = size
+            upload.cursor.after_data = true
+            return .Some(CONTINUE_BODY)
+        }
+        // Only the trailer section is left.
+        upload.cursor.complete = true
+        judged = 0
+    }
+    if rx.len() == judged { return .None }
+    let bytes = rx.view_of()
+    let whole = (bytes.len >= 2 && bytes[0] == 13 && bytes[1] == 10) || whole_head(bytes, judged)
+    if !whole && (lengthens(bytes, judged) || !decided(peer, rx, Buffered { protocol: "" }, true)) {
+        judged = rx.len()
+        return .None
+    }
+    .Some(fields(Buffered { protocol: "" }, peer, mut rx, mut req, true, NEVER, .Some(.Held))?)
+}
+
+// Take one line if all of it is here. A line that cannot become valid is
+// refused at once.
+priv fn held_line(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut scratch: std.bytes.Bytes, cap: u64) -> Option<u16> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    if rx.len() == 0 { return .None }
+    match (try bounded_line(peer, mut rx, mut scratch, NEVER, cap, .Some(.Held))) {
+        .Ok(status) => .Some(status),
+        .Err(error) => {
+            if error.kind is .WouldBlock { return .None }
+            fail error
+        },
+    }
+}
+
 // Try a copy. False means that the parser needs more bytes.
-priv fn decided(peer: std.os.Fd, rx: std.bytes.Bytes, policy: Buffered) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+priv fn decided(peer: std.os.Fd, rx: std.bytes.Bytes, policy: Buffered, trailer: bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let copy = std.bytes.Bytes.new()
     copy.push_bytes(rx.view_of())
     let req = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
-    match (try fields(policy, peer, mut copy, mut req, false, NEVER, .Some(.Held))) {
+    match (try fields(policy, peer, mut copy, mut req, trailer, NEVER, .Some(.Held))) {
         .Ok(_) => true,
         .Err(error) => !(error.kind is .WouldBlock),
     }
