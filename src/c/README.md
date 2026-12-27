@@ -134,7 +134,22 @@ the directory split. At `33cb8683` the observer measured 241 ms from reply
 to send and 430 ms between sends. At `c1fe2e02` it measured 200 ms and
 303 ms respectively. Neither run reported an ASan error. Three isolated
 repeats on the first checkout passed with maximum pauses of 34, 69 and
-36 ms. They did not reproduce the same timing.
+36 ms. A further repeat on `c1fe2e02` sharing CPUs with the compiler
+saw EOF with 366 ms between sends. Three repeats on a separate CPU
+passed with maximum pauses of 33, 178 and 83 ms. The different timings
+leave the cause open.
+
+The [hardened release](https://github.com/davidfowl/wirelab/commit/ff3c7244)
+passed all 3,908 portable server schedules. GCC 14 and Clang 19 each
+built all three targets independently and passed the ELF checks. Release,
+ASan and UBSan completed their socket runs on dedicated CPUs.
+
+In the first TSan run, writer 3 delivered 9,977,774 of 16,777,216 bytes
+during `shutdown.mixed.expire`. The observer resumed 972.6 ms into
+the 1,000 ms grace period. A repeat passed that case but the observer
+resumed 10.6 ms late in `shutdown.olderTrailers.expire`, making that
+measurement inconclusive. A third run passed all 24 shutdown schedules
+with unchanged deadlines. No TSan race report accompanied either miss.
 
 ### Earlier runs and what changed
 
