@@ -6760,3 +6760,14 @@ That test needed three tries itself. .NET does not clear a new large
 array, so old bytes in one prove nothing. And one array served every step,
 so the last step wiped what an earlier one had left. The test now looks at
 each array as it comes back.
+
+## 555 · What can we say about security?
+
+Less than we hoped. [One matrix](../evidence/SECURITY-MATRIX.md) now has our
+three servers beside nginx, Kestrel, Go and Node, from results we already
+had (#298). We parse more strictly and have shorter default deadlines.
+We are behind on slow streams, TLS and real traffic.
+
+The most important row is empty. We never ran our tests for published CVEs
+on the other servers, so passing them all is no lead. The row where we look
+best uses a kit we wrote ourselves, and the page says so.

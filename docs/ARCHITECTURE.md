@@ -251,7 +251,7 @@ We read the cited code at the pinned commits. We did not run those projects' tes
 
 ## Are ours more secure or faster?
 
-**Not shown, and we should not say so yet.**
+**Not shown, and we should not say so yet.** [The security matrix](../evidence/SECURITY-MATRIX.md) puts all seven servers beside each other on the same questions, with a source for each cell. We are **ahead** on strict parsing and default deadlines, the **same** as nginx when full, and **behind** on slow streams, TLS and real traffic. Our CVE tests have not run on the other servers.
 
 What we can say about security:
 
