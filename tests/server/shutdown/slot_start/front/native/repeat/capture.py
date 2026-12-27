@@ -23,18 +23,18 @@ def cycle(proc, queued):
     return events, counters
 
 
-def sample(folder, point):
+def sample(folder, point, *, queues=(1, 128), read=cycle, args=()):
     _, reader, mode = point
     os.sched_setaffinity(0, run.READERS[reader])
-    command = ["taskset", "-c", "0,1", folder / mode / "Cold"]
+    command = ["taskset", "-c", "0,1", folder / mode / "Cold", *args]
     client = []
     start = monotonic_ns()
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
         try:
-            for queued in (1, 128):
-                warmups = [cycle(proc, queued) for _ in range(WARMUPS)]
+            for queued in queues:
+                warmups = [read(proc, queued) for _ in range(WARMUPS)]
                 before = process_time_ns()
-                measured = [cycle(proc, queued) for _ in range(CYCLES)]
+                measured = [read(proc, queued) for _ in range(CYCLES)]
                 client.append((queued, process_time_ns() - before, warmups + measured))
             report = json.loads(proc.stdout.readline())
             if proc.wait(timeout=10) or proc.stdout.read():

@@ -8510,3 +8510,38 @@ before the preceding drain finished because the common deadline
 had passed. Newcomer one lost reuse and eight waited 1,336 ms.
 The revised listener also missed once without a hold or trace.
 Keep #303 open and leave the shipping watcher unchanged.
+
+## 666 · Can a quick first reply hide a slow launch?
+
+In one start with 128 queued GETs the first client saw its reply in
+3.53 ms. The last handler entered at 197.69 ms. Across two runs the
+[paired startup screen](../tests/server/shutdown/slot_start/front/budget/)
+met its declared targets in all 32 combinations. Each run still had
+one measured start beyond 100 ms. Lean and Python agreed on the joint
+decisions. Review exposed missing checks for collapsed timestamps and
+undersized inputs. Both now have controls.
+
+Keep #234 open. Reported process peak memory decreased in three of
+192 processes, each switching from 128 requests to one. Keep both
+rejected archives. Compare the process and kernel readings at batch
+boundaries before deciding how to qualify the unchanged listener.
+
+## 667 · What does the C reader prove before it has a socket?
+
+The first stage of [#333](https://github.com/davidfowl/wirelab/issues/333)
+adds a [bounded C17 reader](../src/c/README.md) for Linux. A checked
+cursor reports the consumed prefix and leaves the next request in
+place. Lean supplies the framing and exchange decisions. The reader
+matched 256 frame reports and 48 chunk prefixes in release, ASan,
+UBSan and TSan builds. Nine direct altered builds were detected.
+
+CBMC checked three transition harnesses. Eva reported zero alarms
+under the [reader assumptions](../src/c/README.md#what-the-proof-establishes).
+The [local installer](../src/c/setup-proofs.py) reproduced those checks
+in a fresh directory. These results cover the reader. Connection
+handling and socket ownership come in later stages.
+
+The wider run also caught two stale test dependencies. Supply the
+ordinary mode in the Rattle first-byte fixture and follow all eight
+Blood wrappers to their four shared encoders. The timeline and outbound
+checks passed separately. The native repository gate is still open.

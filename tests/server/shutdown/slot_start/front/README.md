@@ -1,5 +1,9 @@
 # Where did the first queued reply spend its time?
 
+[Can the first reply and last handler both be prompt?](budget/) ·
+Both .NET 11 runs met the proposed startup targets in all 16 combinations.
+Three processes reported falling peak memory. Both runs remain rejected.
+
 [Does it help to start on a pool thread?](caller/) · Timing from the
 listener call can hide the time the host spent waiting to invoke it.
 None of 24 full-queue comparisons improved both the first reply and
