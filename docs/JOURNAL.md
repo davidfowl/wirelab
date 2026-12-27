@@ -7130,3 +7130,58 @@ borrowing the request used 483. On the short request even that handler
 used 415 bytes against 179 for terminal Kestrel. No comparison met the
 CPU rule in all five rounds. We kept the listener defaults and left
 [#295](https://github.com/davidfowl/wirelab/issues/295) open.
+
+## 578 · What does it mean to double a buffer?
+
+We thought a Blood worker would only need to copy an unfinished head
+once. After that, it would read into spare space or at most double the
+buffer, always small enough to transfer. Then we stopped after 65 bytes
+and got **31 copies**.
+
+The buffer said 65. Its allocation class held 96. Growing it produced
+192 bytes and the worker copied again to stay within twice the 66
+bytes received. [Lean and the native traces](../tests/server/partial_heads/size)
+now separate the requested capacity, the allocator class and the
+capacity the worker actually sees. Checking only the last receive of
+each visit missed this distinction.
+
+Rounding the first copy to a power of two brought 100 copies down to
+eight across eight splits. Lean proves why under an explicit assumption
+about backing storage. Rounding also kept more space at 200 of 495
+handoffs. In a separate comparison we saved most of the allocated
+bytes simply by asking for less space on reads. Other clients sometimes
+waited longer. Keep the existing listener while we measure that cost
+on the newer worker schedule (#291).
+
+## 579 · Which clock did we measure?
+
+[What we’ve learned about HTTP/1.1](reports/2026-12-27/) follows
+two late observations through the server and client. In one, the
+client had already seen the socket close before the 400 ms delay
+began. In the other, the timer itself ran late. The same distinction
+between an event and its measurement matters when we compare
+admission, keep-alive, CPU and memory recovery across the three servers.
+
+The [report](https://github.com/davidfowl/wirelab/issues/334) points
+to evidence at 2391602a. The [release criteria](READINESS.md) remain
+the place to check current status.
+
+## 580 · What if the worker never waits?
+
+Blood can stay with a client after a 32 KiB reply. We raised the
+threshold by **one byte** in a disposable build. All 2,092 replies
+still passed. At exactly 32 KiB the worker saved 50 partial requests
+right after the reply, yet it never called the private poll. The
+[trace check](../tests/server/partial_heads/after_reply/) caught the
+change. The 5-byte and 64 KiB tests alone would have passed it.
+
+The Watch model still passed with local waiting disabled entirely.
+A worker can make progress by returning the connection to the shared
+set. We need separate evidence for an optimization the model lets the
+worker skip.
+
+In 512 plain launches all 22,016 probes on open connections took
+under 27 ms. In a follow-up five individual connection attempts took
+over a second. The first probe starts too late to see that delay.
+The smaller reads and rounded transfers from §578 sometimes helped
+and sometimes cost latency. We kept the existing listener (#291, #303).
