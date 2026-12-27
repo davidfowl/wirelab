@@ -28,7 +28,8 @@ static struct wl_reply store(void *ctx, const struct wl_head *h, const struct wl
     (void)ctx;
     (void)body;
     const struct wl_section *s = &h->section;
-    struct resource *r = same(s, h->target.path, "/large") ? &large :
+    struct resource *r = (same(s, h->target.path, "/large") ||
+                          same(s, h->target.path, "/stored-body")) ? &large :
                          same(s, h->target.path, "/small") ? &small : NULL;
     if (!r) return (struct wl_reply){.status = 404};
     if (same(s, h->plan.request.method, "PUT")) {
@@ -134,10 +135,17 @@ static struct wl_reply handoff(void *ctx, const struct wl_head *h, const struct 
 
 int main(int argc, char **argv)
 {
-    if (argc != 2 && argc != 3) return 2;
+    if (argc < 2 || argc > 4) return 2;
     struct wl_settings settings = wl_settings(wl_echo);
     char *end;
-    if (argc == 3 && argv[1][0] != '-') {
+    if (argc == 4 && !strcmp(argv[1], "--scale")) {
+        long slots = strtol(argv[3], &end, 10);
+        if (*end || slots < 1 || slots > 65535) return 2;
+        settings.slots = (unsigned)slots;
+        settings.http.handle = store;
+        argc--;
+    } else if (argc == 4) return 2;
+    else if (argc == 3 && argv[1][0] != '-') {
         long limit = strtol(argv[2], &end, 10);
         if (*end || limit < 0 || limit > 65535) return 2;
         settings.per_address = (unsigned)limit;

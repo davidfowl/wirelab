@@ -61,6 +61,8 @@ def check_generation(rows):
 
 
 def command(engine, cmd, work, connections):
+    if engine == "C17":
+        return [*cmd, str(pool(connections)["connections"])]
     if engine in ("Blood", "Rattle"):
         # Quiet connections need no worker (#270), so it keeps its default of 8.
         limits = pool(connections)
@@ -130,11 +132,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--go-origin", type=Path, required=True)
     parser.add_argument("--nginx", type=Path, required=True)
+    parser.add_argument("--c17", type=Path, help="include the C17 listener built by src/c/build.sh")
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--case", choices=CASES, action="append")
     parser.add_argument("--server", action="append", help="measure only these")
     parser.add_argument("--warmup", type=int, help="GETs before the measured ones, instead of the case's own number")
     args = parser.parse_args()
+    if args.c17:
+        PORTS["C17"] = 18128
+    elif "C17" in (args.server or ()):
+        parser.error("--server C17 needs --c17 PATH")
     writer = None
     with tempfile.TemporaryDirectory() as build:
         load = str(Path(build) / "load")
@@ -144,13 +151,19 @@ def main():
                 size, connections, warmup, requests = CASES[case]
                 warmup = args.warmup or warmup
                 engines = [*NGINX, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle"]
+                if args.c17:
+                    engines.append("C17")
                 engines = [name for name in engines if name in (args.server or engines)]
                 random.Random(f"{trial} {case}").shuffle(engines)
                 for engine in engines:
                     # A new folder gives nginx an empty store and an unchanged config each time.
                     with tempfile.TemporaryDirectory() as folder:
                         work = Path(folder)
-                        cmd = command(engine, programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else engine], work, connections)
+                        if engine == "C17":
+                            base = [str(args.c17.resolve()), "--scale", str(PORTS[engine])]
+                        else:
+                            base = programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else engine]
+                        cmd = command(engine, base, work, connections)
                         row = dict(case=case, trial=trial, server=engine, body_bytes=size, connections=connections,
                                    **measure(engine, cmd, load, size, connections, warmup, requests))
                     if writer is None:

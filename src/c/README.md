@@ -343,3 +343,27 @@ actual flush operation and the unconsumed cursor. A partial head, failed
 flush or prior stop prevents publication. The in-memory adapter checks
 both the fetch position and the committed byte count. The shared socket
 checks split the last CRLF and send opaque bytes with the LF.
+
+### Require C in the portable suite
+
+`src/c/build.sh` writes the static library to `src/c/bin/libwirelab.a`.
+Compile the application with `-std=c17 -pthread -Isrc/c` and link the
+archive after its objects. The build links each adapter against that same
+archive. Run the unmodified suite from the repository root.
+
+```sh
+src/c/build.sh
+python3 tools/netns.py python3 conformance/suite.py conformance/c17.json --servers-only C17
+```
+
+The full project manifest requires client support from every entry.
+The separate [C manifest](../../conformance/c17.json) requires all six
+server profiles and the upload and handoff probes via --servers-only.
+Without that option a missing adapter can silently appear as untested.
+Client profiles stay outside this issue.
+
+The published regressions went beyond the initial framing checks.
+A transfer parameter containing a quoted comma needs tokenization before
+classification. [The coding-chain cases](../../tests/framing/transfer_checks.py)
+and [public records](../../tests/library/cve_public.py) now run in
+`src/c/check.sh`. Repeat the structural proof after changing that tokenizer.
