@@ -47,13 +47,17 @@ def process(row, point):
         for key in ("reply", "last"):
             stats[key + "_p95"] = sorted(t[key] for t in measured)[23]
         stats["over"] = sum(bool(t["excess"]) for t in measured)
-        yield queued, totals | stats, tuple(t["start"] for t in batch["measured"])
+        stats["pairs"] = [(t["reply"], t["last"]) for t in measured]
+        yield queued, totals | stats, [(t["start"], t["joined"]) for t in batch["warmups"] + batch["measured"]]
 
 
 def checked(rows, smoke=False):
     seen = set()
     pins = None
-    for row, point in zip(rows, order(smoke), strict=True):
+    schedule, rows = list(order(smoke)), list(rows)
+    if len(rows) != len(schedule):
+        raise ValueError("process count")
+    for row, point in zip(rows, schedule, strict=True):
         if pins is None:
             pins = row["hashes"]
             if (set(pins) != set(FILES) or len(set(pins.values())) != len(FILES)
@@ -62,9 +66,9 @@ def checked(rows, smoke=False):
         if row["hashes"] != pins:
             raise ValueError("build changed")
         for queued, values, stamps in process(row, point):
-            if stamps in seen:
+            if seen.intersection(stamps):
                 raise ValueError("duplicate listener series")
-            seen.add(stamps)
+            seen.update(stamps)
             yield (queued, point[1], point[2], values)
 
 
@@ -73,11 +77,19 @@ def triples(rows):
         group = rows[start:start + 3]
         x, = [m for _, _, mode, m in group if mode == "aot"]
         a, b = [m for _, _, mode, m in group if mode == "jit"]
-        yield {key: (x[key], a[key], b[key]) for key in x}
+        yield {key: (x[key], a[key], b[key]) for key in x if key != "pairs"} | {"pairs": x["pairs"]}
 
 
 def decision(values):
     return {"later": "lower", "earlier": "higher", "unclear": "unclear"}[direction(*values)]
+
+
+def together(group):
+    """Count native cycles that beat both control medians on both clocks."""
+    _, ra, rb = group["reply"]
+    _, la, lb = group["last"]
+    return sum(decision((r, ra, rb)) == decision((l, la, lb)) == "lower"
+               for r, l in group["pairs"])
 
 
 def report(rows, smoke=False):
@@ -88,7 +100,7 @@ def report(rows, smoke=False):
             subset = [r for r in data if r[:2] == (count, reader)]
             comparisons = list(triples(subset))
             for key in subset[0][3]:
-                if key in ("over", "excess"):
+                if key in ("over", "excess", "pairs"):
                     continue
                 if key in ("cpu", "client"):
                     unit, divisor = "ms/launch", CYCLES * 10**6
@@ -105,6 +117,7 @@ def report(rows, smoke=False):
                       votes["lower"], votes["higher"], votes["unclear"])
             print(count, reader, "joint", sum(all(decision(c[k]) == "lower" for k in ("reply", "last"))
                                               for c in comparisons), "of", len(comparisons))
+            print(count, reader, "cycles beating both", *(together(c) for c in comparisons))
     print("reader accounting over bracket", sum(r[3]["over"] for r in data))
 
 
