@@ -240,9 +240,21 @@ type Producer = Box<dyn FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send>;
 // segment producer. Static text borrows both its payload and media type.
 enum Content {
     Stream(Option<usize>, Producer),
+    Pieces(Pieces),
     Duplex(DuplexProducer),
     StaticText(&'static str),
     Shared(Arc<Vec<u8>>),
+}
+
+// Content that the handler makes one piece at a time (#291). It owns all it
+// needs, so between two pieces the reply can wait without a worker.
+struct Pieces {
+    next: Box<dyn FnMut(&mut Vec<u8>) -> io::Result<bool> + Send>,
+    // What the declared length still allows.
+    left: Option<usize>,
+    // The last chunk and any trailers, held back until the last piece.
+    end: Option<Vec<u8>>,
+    done: bool,
 }
 
 // The socket timeouts in nanoseconds, so that setting the same one again is
@@ -306,9 +318,19 @@ struct Reply {
     envelope: Envelope,
     sent: usize,
     close: bool,
+    // The handler could not go on with its content.
+    failed: bool,
 }
 
 impl Reply {
+    // Whether there is more to send once these parts are gone.
+    fn turn(&mut self) -> io::Result<bool> {
+        self.sent = 0;
+        let more = self.response.turn(&mut self.envelope);
+        self.failed = more.is_err();
+        more
+    }
+
     fn parts(&self) -> [&[u8]; 3] {
         if self.envelope.send_body { [&self.envelope.head, self.response.payload(), &self.envelope.end] }
         else { [&self.envelope.head, &[], &[]] }
@@ -322,9 +344,13 @@ impl Output<'_> {
     // without this worker. A client that keeps reading keeps it.
     // `armed` is the write timeout the transport has now, or 0.
     fn deliver(&mut self, reply: &mut Reply, slot: &room::Slot<'_>, resumed: bool, armed: &mut u64) -> io::Result<bool> {
-        let total = reply.size();
+        let mut total = reply.size();
         let mut patience = if resumed { 0 } else { phase::PROMPT_NANOS };
-        while reply.sent < total {
+        loop {
+            if reply.sent == total {
+                if !reply.turn()? { break; }
+                total = reply.size();
+            }
             let left = self.budget.wait()?;
             let brief = patience == 0 || slot.alone();
             let wait = left.min(Duration::from_nanos(if brief { 1_000_000 } else { patience }));
@@ -545,7 +571,39 @@ pub struct Response {
 }
 
 impl Response {
-    fn send(self, mut output: Output<'_>, envelope: Envelope) -> Result<(), ExchangeOutcome> {
+    // Replace the parts that the client has by the next piece and its framing.
+    // Returns false if there is none. The first call adds to the head.
+    fn turn(&mut self, envelope: &mut Envelope) -> io::Result<bool> {
+        let Some(Content::Pieces(pieces)) = &mut self.stream else { return Ok(false); };
+        if pieces.done || !envelope.send_body { return Ok(false); }
+        // RFC 9112 §7.1. Only the end of the whole reply may hold the zero chunk.
+        if pieces.end.is_some() {
+            envelope.head.clear();
+            envelope.end.clear();
+            self.body.clear();
+        } else {
+            pieces.end = Some(std::mem::take(&mut envelope.end));
+        }
+        let more = (pieces.next)(&mut self.body)?;
+        let size = self.body.len();
+        // An empty piece with more to come would keep a worker busy for nothing.
+        if more && size == 0 { return Err(io::ErrorKind::InvalidData.into()); }
+        if let Some(left) = &mut pieces.left {
+            if outbound::stream_fits(*left, size) != 1 { return Err(io::ErrorKind::InvalidInput.into()); }
+            *left -= size;
+            if !more && *left != 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
+        }
+        pieces.done = !more;
+        let end = pieces.end.as_deref().unwrap_or(&[]);
+        if !end.is_empty() && size != 0 {
+            write!(envelope.head, "{size:x}\r\n")?;
+            envelope.end.extend_from_slice(b"\r\n");
+        }
+        if !more { envelope.end.extend_from_slice(end); }
+        Ok(true)
+    }
+
+    fn send(mut self, mut output: Output<'_>, mut envelope: Envelope) -> Result<(), ExchangeOutcome> {
         if !envelope.send_body {
             output.write_all(&envelope.head).map_err(|_| output.failure())?;
         } else if let Some(Content::Stream(length, produce)) = self.stream {
@@ -557,7 +615,10 @@ impl Response {
             writer.complete(produced, &envelope.end)?;
             output = writer.output;
         } else {
-            output.write_parts(&envelope.head, self.payload(), &envelope.end).map_err(|_| output.failure())?;
+            loop {
+                output.write_parts(&envelope.head, self.payload(), &envelope.end).map_err(|_| output.failure())?;
+                if !self.turn(&mut envelope).map_err(|_| ExchangeOutcome::ApplicationFailed)? { break; }
+            }
         }
         // RFC 9112 §9.3. Finish this response before a new read can
         // block. A late or failed flush ends the session even on close.
@@ -573,6 +634,25 @@ impl Response {
                   produce: impl FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send + 'static) -> Self {
         let mut response = Self::new(status, Vec::new());
         response.stream = Some(Content::Stream(length, Box::new(produce)));
+        response
+    }
+
+    /// Content made one piece at a time, for a client that may read slowly.
+    /// The server calls `next` with an empty buffer once the client has taken
+    /// the piece before. Add the next piece and return true, or add the last
+    /// one and return false. While the client is slow the reply waits without
+    /// a worker, unlike one from `stream`. Any worker may make the next call.
+    ///
+    /// Give the exact length, or None for chunked output. A piece needs content
+    /// unless it is the last. An error, an empty piece before the last or
+    /// content that does not add up to the length ends the connection, or gives
+    /// a 500 if it was the first piece. All pieces share one `write_timeout`.
+    /// Do not wait for events in `next`. It would hold a worker, as `stream` does.
+    /// Leave the public body empty. HEAD never calls `next`.
+    pub fn pieces(status: usize, length: Option<usize>,
+                  next: impl FnMut(&mut Vec<u8>) -> io::Result<bool> + Send + 'static) -> Self {
+        let mut response = Self::new(status, Vec::new());
+        response.stream = Some(Content::Pieces(Pieces { next: Box::new(next), left: length, end: None, done: false }));
         response
     }
 
@@ -705,6 +785,7 @@ impl Response {
         if self.stream.is_some() && !self.body.is_empty() { return None; }
         let length = match &self.stream {
             Some(Content::Stream(length, _)) => *length,
+            Some(Content::Pieces(pieces)) => pieces.left,
             Some(Content::Duplex(_)) => None,
             _ => Some(self.payload().len()),
         };
@@ -1349,7 +1430,7 @@ impl ServerProtocol {
                             return None;
                         }
                         Err(_) => {
-                            exchange.outcome = output.failure();
+                            exchange.outcome = if reply.failed { ExchangeOutcome::ApplicationFailed } else { output.failure() };
                             return None;
                         }
                     }
@@ -1506,8 +1587,11 @@ impl ServerProtocol {
                 slot.hand_over(|| index + 1 >= FAIR_REQUESTS
                     || reader.buffer().is_empty() && !ready(reader.get_ref(), 0))
             });
-            let Some(envelope) = response.envelope(close, head_only, nominated, h.willing, h.legacy,
-                                                    self.options.upgrade_protocol.as_deref()) else {
+            let mut envelope = response.envelope(close, head_only, nominated, h.willing, h.legacy,
+                                                 self.options.upgrade_protocol.as_deref());
+            // Nothing has been sent yet, so a failure can still be a 500.
+            if envelope.as_mut().is_some_and(|it| response.turn(it).is_err()) { envelope = None; }
+            let Some(envelope) = envelope else {
                 return self.output(reader.get_mut(), hinted).refuse("500 Internal Server Error");
             };
             // Reading content, a 100 and a 103 all set timeouts of their own.
@@ -1515,7 +1599,7 @@ impl ServerProtocol {
             let mut output = self.output(reader.get_mut(), hinted);
             // A producer writes as it goes and keeps its worker.
             if let (Some((slot, _)), false) = (idle, matches!(response.stream, Some(Content::Stream(..)))) {
-                let mut reply = Reply { response, envelope, sent: 0, close };
+                let mut reply = Reply { response, envelope, sent: 0, close, failed: false };
                 match output.deliver(&mut reply, slot, false, &mut armed.write) {
                     Ok(true) => timers = armed,
                     Ok(false) => {
@@ -1524,7 +1608,7 @@ impl ServerProtocol {
                         return None;
                     }
                     Err(_) => {
-                        exchange.outcome = output.failure();
+                        exchange.outcome = if reply.failed { ExchangeOutcome::ApplicationFailed } else { output.failure() };
                         return None;
                     }
                 }

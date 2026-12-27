@@ -80,6 +80,26 @@ impl Probe {
                     }
                 })
             }
+            "/pieces/fail" | "/pieces/first" | "/pieces/empty" | "/pieces/endless" => {
+                let last = match request.path() { "/pieces/fail" => 1, "/pieces/first" => 0, _ => usize::MAX };
+                let empty = request.path() == "/pieces/empty";
+                let mut made = 0;
+                Response::pieces(200, None, move |piece| {
+                    if made == last { return Err(io::ErrorKind::Other.into()); }
+                    made += 1;
+                    if empty && made > 1 { return Ok(true); }
+                    piece.resize(65536, b'x');
+                    Ok(true)
+                })
+            }
+            "/pieces/large" => {
+                let mut left = 128;
+                Response::pieces(200, None, move |piece| {
+                    left -= 1;
+                    piece.resize(65536, b'x');
+                    Ok(left > 0)
+                })
+            }
             "/stream/late" | "/stream/late-fail" => {
                 let fail = request.path() == "/stream/late-fail";
                 Response::stream(200, None, move |_| delayed(late, fail))

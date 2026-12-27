@@ -36,7 +36,7 @@ def challenge(root):
             raise ValueError("cannot apply " + label)
         path.write_text(source.replace(old, new))
         result = run(host)
-        if (result.returncode != 101 or "26 response write schedules passed" not in result.stdout
+        if (result.returncode != 101 or "32 response write schedules passed" not in result.stdout
                 or "assertion_failed in checks:checks.wire_Handler_for_SegmentApp" not in result.stderr
                 or f"response_writes.blood:{line}\n" not in result.stderr):
             raise RuntimeError(f"unexpected outcome for {label}: {result.stdout}{result.stderr}")

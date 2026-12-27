@@ -9160,7 +9160,18 @@ or `finally` that reads marks alone and names the properties it cannot
 ask of a recorded run. Here that is `workers_return`. This is one
 schedule on one machine, and C#, Blood and Rattle are still open. #351.
 
-## 707 · Do Blood and C# stop the way the scenario says?
+## 707 · Can a slow download leave its worker?
+
+Yes, in Blood and Rattle, if the handler makes the content one piece at a
+time. A callback that writes a whole reply is stuck in its own loop, so
+the server cannot take the worker away. The new handler gives the next
+piece [when asked](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes).
+Twenty clients that stopped reading 24 MiB downloads kept four workers
+free, and a new client waited 1 ms. Uploads that a handler reads itself
+still hold a worker ([#356](https://github.com/davidfowl/wirelab/issues/356)).
+See [#291](https://github.com/davidfowl/wirelab/issues/291).
+
+## 708 · Do Blood and C# stop the way the scenario says?
 
 [Entry 706](#706--does-the-c17-listener-stop-the-way-the-scenario-says)
 held the C17 listener to the shutdown scenario. The
@@ -9180,4 +9191,3 @@ A C# host that lent the library its own listening socket left the late
 client unanswered until the host closed it. The recorded runs let the
 library open the listener. A Blood handler has no clock, so a watcher
 stamps its marks up to 200 microseconds late. Rattle is not run yet.
-

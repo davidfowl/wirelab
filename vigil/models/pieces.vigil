@@ -1,0 +1,113 @@
+-- Who holds the worker while a client is slow to take a large reply?
+--
+-- A handler makes its reply one piece at a time. The listener asks for the
+-- next piece once the client has room for it, and the reply waits for that
+-- room without a worker (spec/CONNECTIONS.md, #291). One deadline covers all
+-- the pieces. Memory holds one piece for each reply, however long it is.
+--
+-- The model gives the worker back after every piece. Blood and Rattle keep it
+-- while the client takes pieces at once, which costs less and holds it longer.
+-- Making a piece takes no time here, and a full socket is a queue with a cap.
+
+tick 1ms
+
+policy workers      = 1          -- 8 by default. The scenarios need one per slow client.
+policy write_budget = 10s        -- the default of both servers
+policy pieces       = 4
+policy window       = 1          -- pieces the client's socket has room for
+policy patience     = 5s         -- how long a client waits for a piece
+policy callback     = 0          -- 1: the handler writes the reply itself and keeps its worker
+
+pool worker = workers
+chan down[] cap window
+map made                       -- pieces asked for so far
+map taken                      -- pieces the client's socket has accepted
+
+mutant asks_ahead   "every piece is made before the client has taken the first"
+mutant renews       "each piece gets a deadline of its own"
+
+proc Reply(id) daemon
+  taken[id] = 0
+  wait a_worker
+    owner listener
+    holds nothing
+    on take worker
+    forever "a request waits its turn for a worker"
+  mark started(id)
+  began = now
+  for n in 1..pieces
+    made[id] = if broken asks_ahead then pieces else n
+    if broken renews
+      began = now
+    if callback == 1
+      wait room_held
+        owner worker
+        holds worker
+        on send down[id] <- n
+          taken[id] = n
+        within write_budget since began
+          mark ended(id)
+          give worker
+          done
+    else
+      give worker
+      wait room
+        owner listener
+        holds nothing
+        on send down[id] <- n
+          taken[id] = n
+        within write_budget since began
+          mark ended(id)
+          done
+      wait next_turn
+        owner listener
+        holds nothing
+        on take worker
+        forever "a request waits its turn for a worker"
+  give worker
+  mark ended(id)
+  mark whole(id)
+
+proc Reader(id, start, pause)
+  sleep start
+  mark asked(id)
+  spawn Reply(id)
+  for n in 1..pieces
+    sleep pause                  -- a slow client takes its time
+    wait piece
+      owner client
+      holds nothing
+      on recv down[id] as got
+        assert got == n "the pieces arrive once each and in order"
+      within patience
+        mark cut(id)
+        done
+  mark received(id)
+
+deadline newcomer_served: from asked(9) to received within 10ms
+deadline ended_in_time:   from started to ended within write_budget
+always   one_piece_each:  forall id in made: made[id] - taken[id] <= 1
+finally  workers_return:  free(worker) == cap(worker)
+
+scenario "a client that takes a second for each piece, and a newcomer"
+  spawn Reader(1, 0ms, 1s)
+  spawn Reader(9, 1500ms, 0ms)
+  expect holds
+
+scenario "two slow clients and one worker"
+  spawn Reader(1, 0ms, 1s)
+  spawn Reader(2, 300ms, 700ms)
+  spawn Reader(9, 1500ms, 0ms)
+  expect holds
+
+scenario "a client too slow for the deadline is cut, and nobody else waits"
+  horizon 40s
+  spawn Reader(1, 0ms, 6s)
+  spawn Reader(9, 7s, 0ms)
+  expect holds
+
+scenario "the handler writes the reply itself: the newcomer waits for the slow client"
+  let callback = 1
+  spawn Reader(1, 0ms, 1s)
+  spawn Reader(9, 1500ms, 0ms)
+  expect violates newcomer_served

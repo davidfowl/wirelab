@@ -79,7 +79,41 @@ priv fn shared_reply(path: std.bytes.Bytes, mut res: wire.Response) -> std.sync.
     std.sync.Shared.new(move content)
 }
 
+priv const PIECE: u64 = 65536
+
+// /pieces/CASE/SIZE, for tests/library/pieces.py.
+priv fn in_pieces(path: std.bytes.Bytes, mut res: wire.Response) {
+    let name = path.to_str_range(8, 12) ?? ""
+    let size = std.num.parse_u64(path.to_str_range(13, path.len()) ?? "") ?? 0
+    let open = name == "open" || name == "tail" || name == "fail" || name == "none"
+    let pieces = wire.Pieces { length: if open { .None } else { .Some(size) } }
+    pieces.state.push_byte(1)
+    res.pieces = .Some(move pieces)
+    if name == "body" { res.body.push_str("abc") }
+    if name == "flow" { res.stream = .Some(wire.Stream {}) }
+    if name == "tail" {
+        let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        field.name.push_str("X-End")
+        field.value.push_str("yes")
+        res.trailers.push(move field)
+    }
+}
+
 impl wire.Handler for App {
+    fn next_piece(_app: App, req: wire.Request, made: u64, mut state: std.bytes.Bytes, mut piece: std.bytes.Bytes) -> wire.Piece {
+        let name = req.path.to_str_range(8, 12) ?? ""
+        let size = std.num.parse_u64(req.path.to_str_range(13, req.path.len()) ?? "") ?? 0
+        if name == "none" && made != 0 { return .More }
+        // One byte for every call so far, so a lost state shows.
+        if state.len() != made / PIECE + 1 { return .Failed }
+        state.push_byte(1)
+        if name == "head" || (name == "fail" && made != 0) { return .Failed }
+        let end = if name == "less" { size - 1 } else if name == "more" { size + 1 } else { size }
+        let next = if made + PIECE < end { made + PIECE } else { end }
+        for i in made..next { piece.push_byte((i % 251).to_u8()) }
+        if next < end { .More } else { .Last }
+    }
+
     fn handle_shared(app: App, req: wire.Request, selection: Option<wire.HeaderSelection>, mut res: wire.Response)
         -> Option<std.sync.Shared<std.bytes.Bytes>> {
         if req.path.len() > 13 && std.bytes.eq(req.path.view_of()[0..8], b"/shared/") {
@@ -112,6 +146,7 @@ impl wire.Handler for App {
 
     fn handle(app: App, req: wire.Request, mut res: wire.Response) {
         let path = req.path.view_of()
+        if path.len > 13 && std.bytes.eq(path[0..8], b"/pieces/") { in_pieces(req.path, mut res); return }
         if std.bytes.eq(path, b"/release") {
             app.release.release(1)
         } else if (std.bytes.eq(path, b"/hold") || std.bytes.eq(path, b"/hold-fail")) && req.body.len() == 3 {
@@ -364,9 +399,13 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             if args.len() == 4 { options.body_timeout_ms = std.num.parse_u64(args[3]) ?? 0 }
             return shutdown_probe(options, std.num.parse_u64(args[2]) ?? 0)
         }
-        let .Some(port) = wire.port_number(args[0]) else { return 2 }
+        // Replies wait only while they fit into the memory for bodies.
+        let roomy = args.len() == 2 && args[0] == "--pieces"
+        let .Some(port) = wire.port_number(if roomy { args[1] } else { args[0] }) else { return 2 }
         let app = App { release: std.sync.Semaphore.new(0) }
-        wire.listen(wire.ServerOptions { port, max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4 }, app)?
+        let options = wire.ServerOptions { port, max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4 }
+        if roomy { options.workers = 4; options.max_buffered_body_bytes = 134217728 }
+        wire.listen(options, app)?
         0
     }
 }

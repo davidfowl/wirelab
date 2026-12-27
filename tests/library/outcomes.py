@@ -7,6 +7,7 @@ with python -m tests.library.outcomes "Native Rattle" or --rattle PATH."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
+import itertools
 from collections import Counter
 import queue
 import socket
@@ -172,6 +173,7 @@ def read_ok(s):
 # Name, input, what the peer does next, expected reports.
 # Numeric steps wait for that status before proceeding.
 ZERO_READ = POST % b"/pull/zero" + FIXED + b"\r\nabcd"
+EMPTY_PIECE = "empty piece", GET % b"/pieces/empty", "200 eof", ["ApplicationFailed"]
 ORDINARY = [
     ("idle EOF", b"", "eof", []),
     ("pipeline", GET % b"/ok" * 2 + b"GET / HTTP/1.1\r\n\r\n", "eof", ["Completed", "Completed", "Rejected"]),
@@ -194,6 +196,10 @@ ORDINARY = [
     ("producer fails", GET % b"/stream/fail", "eof", ["ApplicationFailed"]),
     ("producer stops short", GET % b"/stream/short", "eof", ["ApplicationFailed"]),
     ("producer overruns", GET % b"/stream/over", "eof", ["ApplicationFailed"]),
+    ("reply in pieces", GET % b"/pieces/large" + GET % b"/ok", "200 eof", ["Completed", "Completed"]),
+    ("first piece fails", GET % b"/pieces/first", "500 eof", ["ApplicationFailed"]),
+    ("second piece fails", GET % b"/pieces/fail", "200 eof", ["ApplicationFailed"]),
+    EMPTY_PIECE,
     ("upgrade", UP % b"/up/ok", "eof", ["Completed"]),
     ("upgrade reads to EOF", UP % b"/up/read" + b"ab", "eof", ["Completed"]),
     ("upgrade fails", UP % b"/up/fail", "eof", ["ApplicationFailed"]),
@@ -203,6 +209,7 @@ ORDINARY = [
     ("reset in body", POST % b"/ok" + FIXED + EXPECT + b"\r\n", "100 reset", ["TransportFailed"]),
     ("reset in pull", POST % b"/pull" + FIXED + EXPECT + b"\r\n", "100 entered reset", ["TransportFailed"]),
     ("reset in response", GET % b"/stream/endless", "200 reset", ["TransportFailed"]),
+    ("reset between pieces", GET % b"/pieces/endless", "200 reset", ["TransportFailed"]),
     ("reset, producer claims success", GET % b"/stream/ignore", "200 reset", ["TransportFailed"]),
     ("reset in upgrade", UP % b"/up/read", "101 reset", ["TransportFailed"]),
     ("reset, upgrade claims success", UP % b"/up/ignore", "101 reset", ["TransportFailed"]),
@@ -255,6 +262,8 @@ DEADLINES = {
     "write": [
         ("peer stops reading", GET % b"/stream/endless", "stall", ["ResponseTimeout"]),
         ("large reply unread", GET % b"/large", "stall", ["ResponseTimeout"]),
+        ("pieces unread", GET % b"/pieces/endless", "stall", ["ResponseTimeout"]),
+        ("pieces without end", GET % b"/pieces/endless", "hold", ["ResponseTimeout"]),
         ("producer ends late", GET % b"/stream/late", "hold", ["ResponseTimeout"]),
         ("producer fails late", GET % b"/stream/late-fail", "hold", ["ResponseTimeout"]),
     ],
@@ -385,19 +394,21 @@ def stopping_upload(command):
 
 def stopping_reply(command):
     """A reply that waits for its reader keeps the grace period, and then is cancelled (#291)."""
-    for expire in (False, True):
+    for expire, path in itertools.product((False, True), (b"/large", b"/pieces/large")):
         # Only a reply that fits in the memory limit leaves its worker.
-        with Server(command, grace=SHORT if expire else 5000, memory=MEMORY) as server, server.connect(GET % b"/large") as peer:
+        with Server(command, grace=SHORT if expire else 5000, memory=MEMORY) as server, server.connect(GET % path) as peer:
             threading.Event().wait(0.3)
             server.tell("stop")
             threading.Event().wait(0.3)
             if not expire:
                 read_head(peer)
+                piece = b"10000\r\n%s\r\n" % (b"x" * 65536)
+                whole = piece * 128 + b"0\r\n\r\n" if path == b"/pieces/large" else b"x" * (8 << 20)
                 with peer.makefile("rb") as reader:
-                    if reader.read() != b"x" * (8 << 20):
+                    if reader.read() != whole:
                         raise AssertionError("the reply is not whole")
             server.wait_stopped(*(("TimedOut", "Cancelled") if expire else ("Drained", "Completed")))
-    return 2
+    return 4
 
 
 def unread_reply(command):

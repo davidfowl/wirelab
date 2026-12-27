@@ -30,10 +30,10 @@ var options = new ServerOptions"""),
     # periodic watcher. Distinguish their polls in the private log.
     if handover:
         instrument(lib / "IdleSlots.cs", [
-            ("if (!HasWaiter() || slot.Peer?.Available > 0 || !TryClaim(now)) return false;",
+            ("if (!HasWaiter() || !served && slot.Peer?.Available > 0 || !TryClaim(now)) return false;",
              """if (!HasWaiter()) return false;
             Console.Error.WriteLine($"busy {System.Diagnostics.Stopwatch.GetTimestamp()} -1 0 handover 0 0");
-            if (slot.Peer?.Available > 0 || !TryClaim(now)) return false;"""),
+            if (!served && slot.Peer?.Available > 0 || !TryClaim(now)) return false;"""),
         ])
     instrument(lib / "IdleSlots.cs", [
         (clock, clock + """
