@@ -1,4 +1,5 @@
 """Check C pool sizing and both Linux process accounting paths."""
+import csv
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -44,6 +45,24 @@ class Replay(unittest.TestCase):
         for change in (rows[1], dict(rows[0], requests=1), dict(rows[0], p99_us="nan")):
             with self.assertRaises(ValueError):
                 summarize([change, *rows[1:]], 3)
+
+    def test_archives(self):
+        from bench.scale.c17 import SERVERS, summarize
+        from bench.scale.c17_pair import paired_changes
+
+        def rows(name):
+            with Path(__file__).with_name(f"c17-{name}.csv").open(newline="") as stream:
+                return list(csv.DictReader(stream))
+
+        for name, servers in [
+            ("partial", SERVERS[:-1]), ("reuse", SERVERS[:-1]),
+            ("date", ("C17", *run.NGINX)), ("pools", (*run.C_POOLS, *run.NGINX)),
+        ]:
+            with self.subTest(name=name):
+                summarize(rows(name), 3, servers)
+        for name in ("quiet", "reset"):
+            with self.subTest(name=name):
+                self.assertEqual(len(list(paired_changes(rows(name), 2))), 3)
 
     def test_order(self):
         from bench.scale.c17_pair import CASES, paired_changes, replay

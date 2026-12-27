@@ -19,6 +19,7 @@ test -x "$root/.tools/rattle/rattle/build/cargo/release/antt" || {
   exit 1
 }
 src/c/preflight.sh
+python -m unittest bench.scale.test_c17
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
 python -m bench.history.report
 # The recorder refuses a soak workload that nobody reviewed. It reads the commit, not uncommitted edits.
