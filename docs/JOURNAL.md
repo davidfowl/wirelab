@@ -7045,7 +7045,23 @@ one, because it stops every request (#296).
 We left out two series. The load client had let go of its connections
 before we read the memory, and our first fix let Go collect them.
 
-## 573 · Why did Blood serve fewer large replies than Rattle for the same CPU?
+## 573 · What should a worker do with one byte?
+
+[Three versions of the Blood example](../tests/server/partial_heads/)
+saved exactly the same prefixes in 993 suspensions. Handing the
+receive buffer straight to the listener left a single byte holding
+16 KiB. Reading into spare space and moving only a reasonably sized
+buffer cut the logical handoff copies from 145,832 bytes to 69
+across the same 331 suspensions per build.
+
+The runtime copy counter read zero on every build. Checking the
+actual handoff mattered. So did checking a second client. With the
+server and client on separate CPUs, the median worst probe went
+from about 2.5 ms to 5.1 ms with the bounded version. All 4,224
+probes passed across both placements. We kept the current listener
+and [#291](https://github.com/davidfowl/wirelab/issues/291) open.
+
+## 574 · Why did Blood serve fewer large replies than Rattle for the same CPU?
 
 Both spent about 23 µs on a 64 KiB reply, but Rattle kept 1.19
 processors busy and Blood 0.80. A Rattle worker waits for its client's
