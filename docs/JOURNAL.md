@@ -8841,3 +8841,18 @@ after a later request has already been served locally.
 The first termination test left the switch on. The command now handles
 ordinary termination. Abrupt monitor death and a same-size wrong
 response remain outside the guarantee. This was loopback traffic.
+
+## 687 · What happens if the rollout monitor dies?
+
+[A separate helper now expires the sample](../bench/rollout/canary/automatic/#what-if-the-monitor-itself-dies).
+Before this change nginx still forwarded a GET on the same connection
+250 ms after the monitor died. After killing or pausing the monitor
+with the helper in place, all 387 selected GETs sent after disarming
+stayed local across C#, Blood and native Rattle.
+
+TLC found an ordering mistake in a deliberately changed model.
+A delayed monitor could create the switch after cleanup had checked
+for it. The same trace failed against reversed Python operations.
+Withdrawing the source of the hard link first prevents that late
+publication. This assumes the helper gets to run and one owner
+controls the directory. The experiment used loopback only.
