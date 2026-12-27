@@ -5,6 +5,9 @@ An operator can enable a 1% random sample for one WireLab server, then
 stop sending it traffic without reloading nginx. The edge listens on
 loopback only. No real user traffic was sent.
 
+[Automatic rollback](automatic/) watches upstream results and stops
+sampling on the first observed failure.
+
 ## Try the switch
 
 Start any [example server](../../../examples/) on 127.0.0.1 port 8080.

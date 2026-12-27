@@ -8826,3 +8826,44 @@ The two builds passed the same reuse and handover checks. Only the
 original kept the three proof links for the first wait, EOF handling
 and head reads. Keep the current server and #296 open. Separate
 client and server cores before interpreting the timing.
+
+## 686 · Who turns off a failing canary when every client gets 200?
+
+[Watch the upstream result](../bench/rollout/canary/automatic/).
+After stopping each of the three example servers, nginx returned
+the local greeting and recorded a 502. The monitor removed the sample
+flag. All 60 selected requests among the next 6,000 stayed local.
+An independent rerun observed three fallbacks in one trial and an
+8.28 ms interval in another with a 5 ms poll. A controlled 503
+showed that an earlier forwarded request can finish
+after a later request has already been served locally.
+
+The first termination test left the switch on. The command now handles
+ordinary termination. Abrupt monitor death and a same-size wrong
+response remain outside the guarantee. This was loopback traffic.
+
+## 687 · What happens if the rollout monitor dies?
+
+[A separate helper now expires the sample](../bench/rollout/canary/automatic/#what-if-the-monitor-itself-dies).
+Before this change nginx still forwarded a GET on the same connection
+250 ms after the monitor died. After killing or pausing the monitor
+with the helper in place, all 387 selected GETs sent after disarming
+stayed local across C#, Blood and native Rattle.
+
+TLC found an ordering mistake in a deliberately changed model.
+A delayed monitor could create the switch after cleanup had checked
+for it. The same trace failed against reversed Python operations.
+Withdrawing the source of the hard link first prevents that late
+publication. This assumes the helper gets to run and one owner
+controls the directory. The experiment used loopback only.
+
+## 688 · Does Rattle agree with the proxies too?
+
+Yes. [Behind nginx, HAProxy, Apache and Go](../comparison/proxies/) native
+Rattle gives the same answer as C# and Blood to every ordinary request
+and to all 37 with a hidden one. Refused uploads keep their 413, and no
+cut upload counts as complete.
+
+One control had gone stale. Blood moved the code that collects an upload,
+so the build meant to accept a cut one no longer did. It is repaired, and
+all nine faults are caught again (#79).
