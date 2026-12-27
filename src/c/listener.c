@@ -256,8 +256,8 @@ static bool admit(struct wl_listener *l)
     }
     s->http.available = &l->available;
     s->http.stop_at = &l->stop_at;
+    s->upload = (struct wl_upload){l, s, fd};
     if (l->settings.pull) {
-        s->upload = (struct wl_upload){l, s, fd};
         s->http.pull = pull;
         s->http.transport = &s->upload;
     }
@@ -281,6 +281,48 @@ static bool again(void)
     return errno == EAGAIN || errno == EWOULDBLOCK;
 }
 
+static bool channel_ready(struct wl_upload *u, short events)
+{
+    struct pollfd p = {u->fd, events, 0};
+    while (!wl_cancelled(u->listener) && clock_ms() < u->session->http.deadline) {
+        int n = poll(&p, 1, 10);
+        if (n > 0) return true;
+        if (n < 0 && errno != EINTR) return false;
+    }
+    return false;
+}
+
+static int channel_read(void *context, uint8_t *dst, size_t size)
+{
+    struct wl_upload *u = context;
+    while (channel_ready(u, POLLIN)) {
+        ssize_t n = recv(u->fd, dst, size, 0);
+        if (n >= 0) return (int)n;
+        if (!again() && errno != EINTR) break;
+    }
+    return -1;
+}
+
+static bool channel_send(void *context, struct wl_bytes data)
+{
+    struct wl_upload *u = context;
+    while (data.len && channel_ready(u, POLLOUT)) {
+        ssize_t n = send(u->fd, data.data, data.len, MSG_NOSIGNAL);
+        if (n < 0 && (again() || errno == EINTR)) continue;
+        if (n <= 0) return false;
+        data.data += n;
+        data.len -= (size_t)n;
+    }
+    return !data.len;
+}
+
+static bool channel_flush(void *context)
+{
+    /* TCP sends go straight to the kernel, without a user-space queue. */
+    struct wl_upload *u = context;
+    return !wl_cancelled(u->listener) && clock_ms() < u->session->http.deadline;
+}
+
 /* Positive interest yields ownership to epoll. Zero retires the session.
  * Limit one turn's I/O so even a continuously writable socket must yield. */
 static unsigned pump(struct wl_listener *l, struct session *s, int fd)
@@ -298,6 +340,11 @@ static unsigned pump(struct wl_listener *l, struct session *s, int fd)
         }
         enum wl_io io = wl_drive(c, &s->input, s->eof, now);
         if (wl_cancelled(l) || io == WL_DROP) return 0;
+        if (io == WL_FLUSH) {
+            struct wl_transport io_ops = {&s->upload, channel_read, channel_send, channel_flush};
+            if (!wl_publish(c, &s->input, io_ops)) return 0;
+            continue;
+        }
         if (io == WL_FINISH) {
             if (shutdown(fd, SHUT_WR) || s->eof) return 0;
             s->drain_deadline = now + 100;

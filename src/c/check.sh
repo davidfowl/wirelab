@@ -35,7 +35,7 @@ for mode in release address undefined thread; do
     for unit in reader syntax framing body target options exchange connection echo listener; do
         "${CC:-cc}" "$@" -c "$unit.c" -o "$work/$unit.o"
     done
-    for test in scan frame body target head exchange connection socket listener shutdown upload; do
+    for test in scan frame body target head exchange connection socket listener shutdown upload handoff; do
         "${CC:-cc}" "$@" "$work"/*.o "test_$test.c" -o "$work/$test-test"
     done
     "$work/scan-test"
@@ -49,6 +49,7 @@ for mode in release address undefined thread; do
     "$work/frame-test" < "$work/cases" > "$work/actual"
     diff -u "$work/expected" "$work/actual"
     echo "Matched $(wc -l < "$work/actual") Lean reports"
+    python3 ../../conformance/server_handoff.py -- "$work/handoff-test"
     for profile in server storage; do
         run_local ../../conformance/run.py "$profile" -- "$work/socket-test"
         run_local ../../conformance/run.py "$profile" -- "$work/listener-test"

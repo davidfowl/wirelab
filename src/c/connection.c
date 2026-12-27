@@ -13,11 +13,12 @@ static uint64_t until(uint64_t start, uint64_t ms)
 
 struct wl_config wl_defaults(wl_handler handler)
 {
-    return (struct wl_config){handler, NULL, 100, WL_BODY_LIMIT, 10000, 30000, 30000};
+    return (struct wl_config){handler, NULL, 100, WL_BODY_LIMIT, 10000, 30000, 30000, {0}, NULL};
 }
 
 static void reset(struct wl_connection *c, uint64_t now)
 {
+    c->owner = NULL;
     c->head = (struct wl_head){0};
     c->stage = WL_READING_HEAD;
     c->deadline = until(now, c->config.head_ms);
@@ -100,6 +101,7 @@ static bool is_head(const struct wl_head *h)
 static const char *reason(unsigned status)
 {
     switch (status) {
+    case 101: return "Switching Protocols";
     case 200: return "OK";
     case 204: return "No Content";
     case 205: return "Reset Content";
@@ -166,7 +168,9 @@ static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
                 c->head.options.te && c->head.options.trailers;
     bool unknown = stream.produce && stream.length == SIZE_MAX;
     bool chunked = (unknown || tail) && !head && !c->head.plan.request.legacy;
-    bool length = status != 204 && status != 304 && !unknown && !chunked;
+    bool switching = reply.owner != NULL;
+    bool upgrade = switching && c->head.target.form != WL_AUTHORITY;
+    bool length = !switching && status != 204 && status != 304 && !unknown && !chunked;
     if (stream.produce && (reply.content.len || status == 204 || status == 205 || status == 304))
         return false;
     if (tail && (!valid_header(stream.trailer) ||
@@ -174,10 +178,12 @@ static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
           stream.trailer.name[1] == '-'))) return false;
     bool close = stop_at(c) || reply.close || c->head.options.close || c->exchange.remaining <= 1 ||
                  c->exchange.closing || c->exchange.peer_closed;
-    if (status < 200 || status > 599 || (reply.content.len && !reply.content.data) ||
+    if (switching && (close || !c->exchange.eligible || stream.produce || reply.outcome ||
+                      status != (upgrade ? 101u : 200u))) return false;
+    if ((!switching && status < 200) || status > 599 || (reply.content.len && !reply.content.data) ||
         ((!length || status == 205) && reply.content.len) ||
         !wl_guard_table[(status == 204 ? 3 : 0) + length + chunked] ||
-        reply.count > WL_FIELDS - 1u - length - close - chunked - tail || (reply.count && !reply.fields))
+        reply.count > WL_FIELDS - 1u - length - close - chunked - tail - 2u * upgrade || (reply.count && !reply.fields))
         return false;
     char stamp[30];
     if (!date(stamp)) return false;
@@ -186,7 +192,12 @@ static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
                          status, reason(status), stamp, close ? "Connection: close\r\n" : "");
     if (wrote < 0 || (size_t)wrote >= sizeof c->header) return false;
     size_t used = (size_t)wrote;
-    if (length) {
+    if (upgrade) {
+        wrote = snprintf(dst + used, sizeof c->header - used,
+                         "Connection: Upgrade\r\nUpgrade: %s\r\n", c->config.selection.protocol);
+        if (wrote < 0 || (size_t)wrote >= sizeof c->header - used) return false;
+        used += (size_t)wrote;
+    } else if (length) {
         wrote = snprintf(dst + used, sizeof c->header - used,
                          "Content-Length: %zu\r\n", stream.produce ? stream.length : reply.content.len);
         if (wrote < 0 || (size_t)wrote >= sizeof c->header - used) return false;
@@ -209,6 +220,8 @@ static bool stage(struct wl_connection *c, struct wl_reply reply, uint64_t now)
     memcpy(dst + used, "\r\n", 3);
     c->output = (struct wl_bytes){c->header, used + 2};
     if (!tail) stream.trailer = (struct wl_header){0};
+    c->owner = reply.owner;
+    c->exchange.accepted = switching;
     c->stream = head ? (struct wl_stream){0} : stream;
     c->produced = 0;
     c->chunked = chunked;
@@ -246,6 +259,7 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
         c->stage = WL_BROKEN;
         return WL_DROP;
     }
+    if (c->stage == WL_SWITCHING) return WL_FLUSH;
     if (c->stage == WL_READING_HEAD) {
         unsigned result = wl_head_read(&c->head, input);
         if (result == WL_MORE) {
@@ -255,7 +269,16 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
             return WL_FINISH;
         }
         if (result != WL_COMPLETE) return refuse(c, result, now);
-        if (c->head.target.form == WL_AUTHORITY) return refuse(c, 501, now);
+        struct wl_selection selection = c->config.selection;
+        c->exchange.eligible = wl_can_switch(&c->head, &c->exchange, selection);
+        if (c->head.target.form == WL_AUTHORITY) {
+            if (!selection.authority) return refuse(c, 501, now);
+            struct wl_span a = c->head.target.authority;
+            if (a.len != strlen(selection.authority) ||
+                memcmp(c->head.section.bytes + a.start, selection.authority, a.len))
+                return refuse(c, 403, now);
+            if (!c->exchange.eligible) return refuse(c, 400, now);
+        }
         if (c->head.plan.length > c->config.body_limit) return refuse(c, 413, now);
         if (c->head.target.https) return refuse(c, 421, now);
         /* This load orders a validated head against shutdown. */
@@ -263,6 +286,9 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
             c->stage = WL_CLOSING;
             return WL_FINISH;
         }
+        if (c->config.admit &&
+            !c->config.admit(c->config.context, &c->head, c->exchange.eligible))
+            return refuse(c, 403, now);
         if (!c->pull && !reserve(c)) return refuse(c, 503, now);
         if (c->head.options.invitation && (c->head.plan.length || c->head.plan.mode == WL_CHUNKS)) {
             static const uint8_t grant[] = "HTTP/1.1 100 Continue\r\n\r\n";
@@ -296,6 +322,10 @@ enum wl_io wl_drive(struct wl_connection *c, struct wl_cursor *input, bool eof, 
         reply = c->config.handle(c->config.context, &c->head, &c->body,
                                                  (struct wl_bytes){c->storage, c->size});
     }
+    if (reply.owner && (!c->exchange.eligible || stop_at(c) || c->body.phase != WL_FINISHED))
+        return refuse(c, 403, now);
+    if (!reply.owner && c->head.target.form == WL_AUTHORITY &&
+        reply.status >= 200 && reply.status < 300) return refuse(c, 500, now);
     if (!stage(c, reply, now)) {
         if (reply.outcome) atomic_store(reply.outcome, WL_INTERRUPTED);
         return refuse(c, 500, now);
@@ -372,6 +402,9 @@ bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
     if (c->output.len) return true;
     if (c->stage == WL_GRANT) {
         begin_body(c, now);
+    } else if (c->owner) {
+        c->exchange.written = true;
+        c->stage = WL_SWITCHING;
     } else if (c->stage == WL_REPLY_HEAD && c->pending.len) {
         c->stage = WL_REPLY_DATA;
         c->output = c->pending;
@@ -397,5 +430,50 @@ bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
             reset(c, now);
         }
     }
+    return true;
+}
+
+struct wl_channel {
+    struct wl_cursor *input;
+    struct wl_transport io;
+    bool failed;
+};
+
+int wl_receive(struct wl_channel *ch, uint8_t *data, size_t size)
+{
+    if (ch->failed || !data || !size) return -1;
+    if (size > WL_BLOCK) size = WL_BLOCK;
+    size_t used = 0;
+    while (used < size && ch->input->pos < ch->input->n) {
+        if (!wl_take(ch->input, data + used)) return -1;
+        used++;
+    }
+    if (used) return (int)used;
+    int n = ch->io.read(ch->io.context, data, size);
+    if (n < 0 || (size_t)n > size) {
+        ch->failed = true;
+        return -1;
+    }
+    return n;
+}
+
+bool wl_send(struct wl_channel *ch, struct wl_bytes bytes)
+{
+    if (!ch->failed && (!bytes.len || bytes.data) && ch->io.send(ch->io.context, bytes) &&
+        ch->io.flush(ch->io.context)) return true;
+    ch->failed = true;
+    return false;
+}
+
+bool wl_publish(struct wl_connection *c, struct wl_cursor *input, struct wl_transport io)
+{
+    if (c->stage != WL_SWITCHING || !c->owner) return false;
+    c->stage = WL_BROKEN;
+    if (!io.read || !io.send || !io.flush || !io.flush(io.context) || stop_at(c)) return false;
+    c->exchange.flushed = true;
+    if (wl_after_reply(&c->head, &c->body, &c->exchange) != WL_HANDOVER) return false;
+    struct wl_channel channel = {.input = input, .io = io};
+    if (!c->owner(c->config.context, &channel) || channel.failed) return false;
+    c->stage = WL_CLOSING;
     return true;
 }

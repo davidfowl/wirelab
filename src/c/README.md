@@ -327,3 +327,19 @@ and a concurrent toolchain build a busy client took 133 ms between sends,
 despite a 30 ms pause after receiving the response. The previous 100 ms
 minimum retired it. C now waits 250 ms before pressure retirement. This
 increases admission latency when all slots have just become idle.
+
+### Upgrade and CONNECT
+
+Configure a single local authority or protocol in `wl_config.selection`.
+The optional admission callback can turn down a request before Continue.
+The handler accepts by supplying a channel owner and status 101 for
+Upgrade or 200 for CONNECT. A CONNECT here never dials another host.
+The owner borrows a synchronous channel on the worker. Reads consume
+the buffered suffix first. Socket operations spend the remaining write
+deadline and shutdown grace. Returning ends the session.
+
+A custom transport must handle WL_FLUSH by calling `wl_publish` with its
+actual flush operation and the unconsumed cursor. A partial head, failed
+flush or prior stop prevents publication. The in-memory adapter checks
+both the fetch position and the committed byte count. The shared socket
+checks split the last CRLF and send opaque bytes with the LF.

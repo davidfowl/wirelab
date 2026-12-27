@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 #include <assert.h>
+#include <stdio.h>
 
 /* The pressure profile seeds two immutable resources, then reads them
  * concurrently. They remain valid through the last response write. */
@@ -99,6 +100,30 @@ static struct wl_reply streaming(void *ctx, const struct wl_head *h, const struc
     return r;
 }
 
+static bool admission(void *ctx, const struct wl_head *h, bool eligible)
+{
+    (void)ctx;
+    return eligible && (h->target.form == WL_AUTHORITY ||
+                        same(&h->section, h->target.path, "/handoff"));
+}
+
+static bool relay(void *ctx, struct wl_channel *channel)
+{
+    (void)ctx;
+    uint8_t data[WL_BLOCK];
+    int n;
+    while ((n = wl_receive(channel, data, sizeof data)) > 0)
+        if (!wl_send(channel, (struct wl_bytes){data, (size_t)n})) return false;
+    return n == 0;
+}
+
+static struct wl_reply handoff(void *ctx, const struct wl_head *h, const struct wl_body *body,
+                               struct wl_bytes content)
+{
+    (void)ctx; (void)body; (void)content;
+    return (struct wl_reply){.status = h->target.form == WL_AUTHORITY ? 200 : 101, .owner = relay};
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2 && argc != 3) return 2;
@@ -110,7 +135,10 @@ int main(int argc, char **argv)
         settings.per_address = (unsigned)limit;
         argc--;
     } else if (argc == 3) {
-        if (!strcmp(argv[1], "--stream")) {
+        if (!strcmp(argv[1], "--handoff")) {
+            settings.http.handle = handoff;
+            settings.http.admit = admission;
+        } else if (!strcmp(argv[1], "--stream")) {
             settings.http.handle = streaming;
         } else if (!strcmp(argv[1], "--admission")) {
             settings.http.handle = streaming;
@@ -131,6 +159,10 @@ int main(int argc, char **argv)
     }
     long port = strtol(argv[argc-1], &end, 10);
     if (*end || port < 1 || port > 65535) return 2;
+    char authority[32];
+    snprintf(authority, sizeof authority, "localhost:%ld", port);
+    if (settings.http.handle == handoff)
+        settings.http.selection = (struct wl_selection){authority, "fixture/1"};
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port),
                                .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     struct wl_listener *l = wl_bind(settings, addr);
