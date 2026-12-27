@@ -10,7 +10,9 @@ BUDGET = """
 priv fn retirement_budget(table: view Table, now: u64, quiet: u64) -> u64 {
     let eligible: u64 = 0
     for i in 0..table.seats.len() {
-        if table.seats[i] is .Some(guest) && !guest.closing && now >= guest.since + quiet {
+        // Use the same predicate as longest with its initial cutoff. A
+        // partially read head is parked too, but never idle (#291).
+        if table.seats[i] is .Some(guest) && !guest.closing && guest.since < NEVER && now >= guest.since + quiet {
             eligible += 1
         }
     }

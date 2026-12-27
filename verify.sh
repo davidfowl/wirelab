@@ -89,6 +89,8 @@ python -B -m tests.server.admission.handover.window.gap.identity.model.check
 python -B -m unittest tests.server.admission.handover.window.floor.test_floor
 python -B -m unittest tests.server.admission.handover.window.watch.test_watch
 python -B -m unittest tests.server.admission.handover.window.watch.batch.test_batch
+python -B -m unittest tests.server.admission.handover.window.watch.batch.traffic.test_traffic
+bash tests/server/admission/handover/window/watch/batch/traffic/model/check.sh "${TLC_JAR:-../scratch/tla2tools.jar}"
 lean tests/server/admission/recheck/Recheck.lean
 python -m unittest tests.server.admission.recheck.test_replay
 python -u -m tests.server.admission.recheck.model
