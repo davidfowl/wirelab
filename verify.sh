@@ -211,6 +211,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet build examples/client/csharp -c Release
   (cd examples/client/blood && blood check && blood lint && blood build -o client)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll waiting-client
   python -u evidence/check-long-replies.py
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
