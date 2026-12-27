@@ -160,11 +160,26 @@ Every server was slower here than in the tables above, so compare within a table
 
 In its first second C# still serves about half as many small replies as nginx: 29,346 against 57,431. Rattle and Blood start at full speed. Compare numbers only within one run. This one has no build from before the changes.
 
+### Blood after it stays with a client
+
+A Blood worker now [stays with its client](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) for up to 5 ms after a large reply, and the store copies a value outside its lock ([#297](https://github.com/davidfowl/wirelab/issues/297)). Medians of 15 rounds in random order on a quiet machine:
+
+| | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+|---|---:|---:|---:|---:|---:|
+| Blood before, requests per second | 62,427 | 35,062 | 4,098 | 64,078 | 55,595 |
+| **Blood after** | **64,140** | **47,341** | **5,147** | **63,357** | **55,075** |
+| Rattle | 66,646 | 48,213 | 4,795 | 57,435 | 61,174 |
+| Blood before, CPU µs per request | 12.2 | 22.8 | 403 | 11.8 | 13.0 |
+| **Blood after** | **12.0** | **25.9** | **316** | **12.0** | **13.2** |
+| Rattle | 16.6 | 24.7 | 326 | 14.9 | 13.7 |
+
+In a shorter run on a busy machine the first change gave about half of the gain at 64 KiB and more than half at 1 MiB. The rest came from the store, so an application with its own lock around large values may not see it. Rattle was built with rustc here, and the other servers did not run beside this version.
+
 ## Where are we behind?
 
 - **Slow clients.** These connections rest for some milliseconds and then send whole requests. This benchmark does not show slow ones. They need no worker in Blood and Rattle, unless a handler streams ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit.
 - **Small replies in Blood.** Since slow requests and slow readers stopped holding a worker, a reply up to 64 KiB costs 4% to 8% more CPU, about half a microsecond on a small one. Throughput fell by 4% or less, and 1 MiB replies did not change. Rattle did not change beyond the noise. [Ten rounds](slow-clients.csv) beside the build before, which ran twice in each round (`again`). Those two copies differed by up to 3%. The tables above are older than that change.
-- **Large replies in Blood.** At 1 MiB it became about 10% slower and uses about 15% more CPU than before the change. At 64 KiB it serves about 30% fewer requests than Rattle, for less CPU. One worker does much of the work, as in nginx.
+- **CPU for 64 KiB replies in Blood.** Several workers now send at once. That serves 35% more requests and costs 14% more CPU for each.
 - **C# in its first second.** Small replies cost about three times the CPU of nginx with four workers until .NET has compiled the server. After that they cost less.
 - **C# memory.** With 1,000 open it holds 85 MB, less than Kestrel and more than twice Go ([#296](https://github.com/davidfowl/wirelab/issues/296)).
 

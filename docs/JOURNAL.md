@@ -7060,3 +7060,42 @@ server and client on separate CPUs, the median worst probe went
 from about 2.5 ms to 5.1 ms with the bounded version. All 4,224
 probes passed across both placements. We kept the current listener
 and [#291](https://github.com/davidfowl/wirelab/issues/291) open.
+
+## 574 · Fewer workers at first, more to wake later
+
+[Limit entry to Rattle's shared wait](../bench/soak/rattle/worker_recovery/activation/)
+until another worker takes an event. All 64 handlers could still
+meet at a barrier. TLC also showed why two places for idle workers
+can leave three in the wait. Someone already waiting can stay
+there when a busy worker returns.
+
+The experiment ended with fewer resident pages in five of six
+pairs. Yet three starts on each build missed cold recovery.
+One repeat added 344 KiB to 3,448 KiB and passed by less than
+one page. Fresh connections cost less CPU in both orders, but
+one-byte uploads cost more. We kept the ordinary listener and
+the 10% limit. [Issue #257](https://github.com/davidfowl/wirelab/issues/257)
+remains open.
+
+## 575 · Why did Blood serve fewer large replies than Rattle for the same CPU?
+
+Both spent about 23 µs on a 64 KiB reply, but Rattle kept 1.19
+processors busy and Blood 0.80. A Rattle worker waits for its client's
+next request. A Blood worker went straight back to the shared poll set,
+where one worker then served nearly everyone in turn.
+
+A Blood worker now [stays for up to 5 ms](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection)
+after a large reply while two others are free. The store copies a value
+outside its lock. [In 15 quiet rounds](../bench/scale/README.md#blood-after-it-stays-with-a-client)
+that gave 35% more requests at 64 KiB and 26% more at 1 MiB. Small
+replies did not change. Each 64 KiB reply costs 14% more CPU.
+
+**What the earlier work saved, and what it missed.** The TLA+ model of
+the watch needed two new steps and one variable, and then checked every
+order of the new hand-over in under three minutes. The socket tests for
+quiet and slow clients ran unchanged. Neither found the first bug: a
+failed call left the connection closed and its poll set open. The
+benchmark did, on its third load. The model has no failing calls. The
+[new test](../tests/library/large_replies.py) counts descriptors.
+[#332](https://github.com/davidfowl/wirelab/issues/332) asks how much
+all of this saves someone who starts again (#297).
