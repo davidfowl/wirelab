@@ -7295,3 +7295,17 @@ eight arrivals, and at 512 places it closed 64 connections for one
 arrival. Keep the six burst failures, the invalid client schedule
 and the existing server. [Blood admission](https://github.com/davidfowl/wirelab/issues/303)
 remains open.
+
+## 588 · Does keeping one header make the store faster?
+
+The C# comparison store only needs one initial field. Giving it that
+field [preserved the tested replies](../bench/scale/store_projection/).
+Giving it the wrong field still passed every ordinary GET. Following a
+conditional GET or HEAD with another request exposed six wrong statuses.
+
+With 50 fields, median server CPU fell from 150 to 111 µs per GET.
+Two launches of the unchanged store in a single round differed by
+93 µs. Only one of five rounds separated the two designs. The 64 KiB
+nginx comparison with the full store cleared the CPU threshold in
+all five rounds. Keep the store unchanged and the broader
+[scale comparison](https://github.com/davidfowl/wirelab/issues/294) open.
