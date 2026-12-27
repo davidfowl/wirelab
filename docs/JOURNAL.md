@@ -7980,3 +7980,18 @@ arrays. Codex session_review reproduced both ownership results.
 The 3 MiB collected heap leaves much of the process footprint unexplained.
 Keep the two interrupted runs separate. Measure pending accepts next
 and preserve rollback before publication. No shipping change (#296).
+
+## 632 · Can compiling two transport loops sooner save CPU?
+
+Kestrel asks for full optimization on two long-lived socket loops.
+[Trying that hint in the .NET 11 store](../bench/csharp/early_tier/)
+changed the initial tier on the watch and send loops. All 903 method
+bodies matched in IL. Both builds served eight independent probes
+while a synchronous callback was blocked.
+
+First-window CPU was 54% and 22% lower in the two pairs. Including
+startup and warmup through both windows, the differences shrank to
+4% and 11%. Later CPU changed direction between pairs. The tiered
+JIT thread was still active, and client scheduling varied sharply.
+None of the three comparisons cleared the existing repeatability
+rule. Leave the runtime default and #295 open.
