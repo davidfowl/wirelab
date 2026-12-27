@@ -514,3 +514,11 @@ configured protocol and 84 refusals without one, plus handler field
 ownership and the 100-field limit. The streaming adapter drains its
 upload before producing content. The empty upload on the duplex route
 does not establish concurrent read and write support.
+
+The [controlled loopback host](test_hints.c) passed the unchanged
+[Early Hints observer](../../tests/library/early_hints.py) and
+[failure schedules](../../tests/server/hints/run.py) in all four builds.
+The observer waits for each 103 before it releases the callback. The host
+counts completed output boundaries and injects one failed hint flush.
+It uses the connection driver directly. The 426 cases above exercise
+the epoll listener with a 103 before the final reply.
