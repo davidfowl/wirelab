@@ -33,16 +33,13 @@ for mode in release address undefined thread; do
         set -- -O1 -g -fno-omit-frame-pointer "-fsanitize=$mode" -fno-sanitize-recover=all
     fi
     set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread "$@"
-    for unit in reader syntax framing body target options exchange connection echo; do
-        "${CC:-cc}" "$@" -c "$unit.c" -o "$work/$unit.o"
+    ./archive.sh "$work/libwirelab.a" "$@"
+    "${CC:-cc}" "$@" -c echo.c -o "$work/echo.o"
+    "${CC:-cc}" "$@" example.c "$work/echo.o" "$work/libwirelab.a" -o "$work/example"
+    for test in quiet duplex hints scan frame body target head exchange connection socket listener shutdown upload handoff address; do
+        "${CC:-cc}" "$@" "test_$test.c" "$work/echo.o" "$work/libwirelab.a" -o "$work/$test-test"
     done
-    "${CC:-cc}" "$@" "$work"/*.o test_quiet.c -o "$work/quiet-test"
     "$work/quiet-test"
-    "${CC:-cc}" "$@" -c listener.c -o "$work/listener.obj"
-    "${CC:-cc}" "$@" "$work"/*.o "$work/listener.obj" example.c -o "$work/example"
-    for test in duplex hints scan frame body target head exchange connection socket listener shutdown upload handoff address; do
-        "${CC:-cc}" "$@" "$work"/*.o "$work/listener.obj" "test_$test.c" -o "$work/$test-test"
-    done
     "$work/scan-test"
     "$work/target-test"
     "$work/head-test"

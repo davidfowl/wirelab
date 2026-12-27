@@ -422,7 +422,7 @@ reuse or handover. Keep those obligations separate when recording results.
 
 ## Run the Linux listener
 
-From the repository root with env.sh loaded, run `src/c/build.sh` and
+From the repository root with env.sh loaded, run `src/c/build.sh app` and
 `src/c/bin/example 18094`. The [standalone loopback example](example.c)
 links the [echo handler](echo.c) and `bin/libwirelab.a`. The separate
 `bin/listener` test adapter includes the benchmark and fixture routes.
@@ -598,7 +598,7 @@ the demo made that distinction. All four modes passed 113 requests from
 
 ### Require C in the portable suite
 
-`src/c/build.sh` writes the static library to `src/c/bin/libwirelab.a`.
+`src/c/build.sh core` writes the static library to `src/c/bin/libwirelab.a`.
 Compile the application with `-std=c17 -pthread -Isrc/c` and link the
 archive after its objects. The build links each adapter against that same
 archive. Run the unmodified suite from the repository root.

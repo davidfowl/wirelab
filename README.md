@@ -19,7 +19,7 @@ Choose one row and run it from the repository root. C# needs the [pinned .NET SD
 | [C# · .NET 11](src/csharp/Http11) | [Program.cs](examples/csharp/Program.cs) | `dotnet run --project examples/csharp -c Release` |
 | [Blood](src/blood) | [main.blood](examples/blood/main.blood) | `(cd examples/blood && blood build -o hello && ./hello)` |
 | [Rattle](src/rattle) | [hello.rs](src/rattle/examples/hello.rs) | `(cd src/rattle && bazel build :hello && bazel-bin/hello)` |
-| [C17 · Linux](src/c) | [echo.c](src/c/echo.c) · [example.c](src/c/example.c) | `src/c/build.sh bin/fixture && src/c/bin/example 8080` |
+| [C17 · Linux](src/c) | [echo.c](src/c/echo.c) · [example.c](src/c/example.c) | `src/c/build.sh app && src/c/bin/example 8080` |
 
 In another terminal, get `Hello World!` and then echo the bytes `hello`.
 

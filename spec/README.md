@@ -75,7 +75,7 @@ On Linux, run the unchanged [boundary test](../tests/library/boundaries.py)
 against the [standalone C handler](../src/c/echo.c) on a temporary port.
 
 ```sh
-src/c/build.sh bin/fixture
+src/c/build.sh app
 python3 - <<'PY'
 from tests.library import boundaries
 from tests.library.outcomes import free_port

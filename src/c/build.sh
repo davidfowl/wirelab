@@ -1,17 +1,24 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-out=${1:-../../../scratch/c-listener}
+out=
+case ${1:-all} in
+    core|app|fixtures|all) target=${1:-all} ;;
+    *) target=all; out=$1 ;; # Legacy benchmark output path
+esac
 mkdir -p bin
 set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread -O2
-objects=
-for unit in reader syntax framing body target options exchange connection listener; do
-    "${CC:-cc}" "$@" -c "$unit.c" -o "bin/$unit.o"
-    objects="$objects bin/$unit.o"
-done
-ar rcs bin/libwirelab.a $objects
-"${CC:-cc}" "$@" example.c echo.c bin/libwirelab.a -o bin/example
+./archive.sh bin/libwirelab.a "$@"
+if [ "$target" = core ]; then exit 0; fi
+if [ "$target" != fixtures ]; then
+    "${CC:-cc}" "$@" example.c echo.c bin/libwirelab.a -o bin/example
+fi
+if [ "$target" = app ]; then exit 0; fi
 for test in listener shutdown upload handoff; do
     "${CC:-cc}" "$@" "test_$test.c" echo.c bin/libwirelab.a -o "bin/$test"
 done
-cp bin/listener "$out"
+if [ -n "$out" ]; then
+    cp bin/listener "$out"
+elif [ "$target" = all ] && [ -d ../../../scratch ]; then
+    cp bin/listener ../../../scratch/c-listener
+fi

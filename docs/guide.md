@@ -58,7 +58,7 @@ On Linux, build the [C library and example](../src/c) with a C17 compiler,
 libc with pthreads, and `ar`. From the repository root, run
 
 ```sh
-src/c/build.sh bin/fixture
+src/c/build.sh app
 src/c/bin/example 8080
 ```
 
@@ -109,8 +109,8 @@ Choose a build below and run it from the repository root. In a second terminal, 
 ### C17 · port 18096
 
 ```sh
-src/c/build.sh bin/fixture
-src/c/bin/fixture --direct 18096
+src/c/build.sh fixtures
+src/c/bin/listener --direct 18096
 ```
 
 Use the [portable C17 suite](../conformance/README.md#run-the-c17-server)
