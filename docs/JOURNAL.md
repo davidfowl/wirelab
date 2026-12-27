@@ -8381,3 +8381,17 @@ quiet repeat, that order preserved 32 announced closes and 32
 second GETs, yet two arrivals still missed one second. The model
 rejected the reversed lookup order and still permits an overlap
 at timeout. Leave #303 open and the shipping watcher unchanged.
+
+## 657 · Does earlier allocation help fixed Rattle uploads?
+
+The [fixed reservation experiment](../bench/soak/rattle/worker_recovery/fixed_stage/)
+kept the §650 guarded workers and requested 256 KiB after 16 KiB
+of accepted content on large fixed requests. Traced read widths
+matched. Both orders reduced the worst fixed quiet excess,
+from 812 to 75 KiB and 422 to 122 KiB. Both still missed the 10%
+limit and used more server CPU per fixed reply.
+
+Both mixed peaks came under budget, but quiet memory still grew
+alongside anonymous huge pages. With 74,060 checked replies and no
+traffic errors the staged build missed six starts out of ten, the
+guard five. Keep the shipping code and #257 open.
