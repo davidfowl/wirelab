@@ -5983,3 +5983,18 @@ Lean rejected the rule that lets PUT replace outstanding bytes. A native
 test caught an ignored write failure and checked release after the error.
 The model assumes a stable reference. The tests sample its lifetime
 and leave cancellation during partial output open.
+
+## 510 · Readers can pin different versions of one key
+
+Six slow readers all asked for the same URL. With one shared version,
+[direct writes](../bench/blood/profile/copy/snapshot/PRESSURE.md)
+saved about 6 MiB against staging. Interleaving six PUTs left a different
+version behind each reader. Median savings dropped below 1 MiB in both
+runs. Budget for the number of live versions, even with one key.
+
+Pausing a client by itself says little about server progress. Sampling
+both TCP queues showed incomplete handoff on all 432 large replies.
+A separate native cancellation test stopped during an 8 MiB GET, checked
+the exact prefix through EOF and observed the extra reference released.
+The second pipelined GET never ran. Testing replacement and cancellation
+together remains open (#297).

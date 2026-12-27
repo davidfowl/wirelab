@@ -6,6 +6,10 @@ KiB compared with staging the same selection. At 64 KiB it saved
 432–460 KiB. Direct writes used less memory in all 16 large-reply pairs.
 We kept this [prototype](direct.patch) separate from the live listener.
 
+With [six paused readers](PRESSURE.md), the median saving dropped below
+1 MiB when each reader held a different version. The follow-up also
+checks cancellation during a partial write.
+
 ## Why keep the current API?
 
 The choice of control changes the answer. For 64 KiB the direct build
