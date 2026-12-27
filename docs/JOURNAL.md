@@ -7061,7 +7061,23 @@ from about 2.5 ms to 5.1 ms with the bounded version. All 4,224
 probes passed across both placements. We kept the current listener
 and [#291](https://github.com/davidfowl/wirelab/issues/291) open.
 
-## 574 · Why did Blood serve fewer large replies than Rattle for the same CPU?
+## 574 · Fewer workers at first, more to wake later
+
+[Limit entry to Rattle's shared wait](../bench/soak/rattle/worker_recovery/activation/)
+until another worker takes an event. All 64 handlers could still
+meet at a barrier. TLC also showed why two places for idle workers
+can leave three in the wait. Someone already waiting can stay
+there when a busy worker returns.
+
+The experiment ended with fewer resident pages in five of six
+pairs. Yet three starts on each build missed cold recovery.
+One repeat added 344 KiB to 3,448 KiB and passed by less than
+one page. Fresh connections cost less CPU in both orders, but
+one-byte uploads cost more. We kept the ordinary listener and
+the 10% limit. [Issue #257](https://github.com/davidfowl/wirelab/issues/257)
+remains open.
+
+## 575 · Why did Blood serve fewer large replies than Rattle for the same CPU?
 
 Both spent about 23 µs on a 64 KiB reply, but Rattle kept 1.19
 processors busy and Blood 0.80. A Rattle worker waits for its client's
