@@ -8009,3 +8009,21 @@ order. All 54 arrivals across both orders met one second. The refill
 kept eight more connections than shipping but spent more server CPU in
 these short runs. Keep the standalone regression and the earlier four
 delayed admission misses. No listener change. Leave #303 open.
+
+## 634 · Can four pending accepts feed 1,024 slots?
+
+[Yes, if the permit returns before the handler runs](../bench/deployment/footprint/accepts/).
+Holding it through the handler stopped a 16-way barrier at four, in
+TLC and on loopback. Both ordinary builds reached all 16 handlers,
+refilled the slots and left the queued client to the next generation.
+
+With four peers, capping pending accepts saved about 397 kB on the
+collected JIT heap. With 1,000 peers only 24 slots were still waiting.
+Replacing 20 accepts with semaphore waiters saved 6,080 shallow bytes
+in those queues. Total managed savings changed sign across orders.
+
+Keep the existing listener. Across 54 launches the limited copy never
+beat both controls on PSS in either persistent workload. Retain the
+interrupted timing series and the failed Linux thread-name check on
+both builds. A separate managed count found six live watchers. #296
+remains open.

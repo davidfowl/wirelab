@@ -33,6 +33,21 @@ class Check(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "binary"):
             report.counts(self.rows)
 
+    def test_complete(self):
+        report.trials(report.read(report.HERE / "timing.jsonl"))
+
+    def test_extra_connection_at_barrier(self):
+        rows = report.read(report.HERE / "timing.jsonl")
+        rows[0]["initial"]["established"] += 1
+        with self.assertRaisesRegex(ValueError, "socket"):
+            report.trials(rows)
+
+    def test_swapped_candidate(self):
+        rows = report.read(report.HERE / "timing.jsonl")
+        rows[1]["build"] = rows[0]["build"]
+        with self.assertRaisesRegex(ValueError, "binary|candidate"):
+            report.trials(rows)
+
     def test_interrupted(self):
         rows = report.read(report.HERE / "interrupted.jsonl")
         report.trials(rows, interrupted=True)
