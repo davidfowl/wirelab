@@ -7607,3 +7607,24 @@ the direction changed across rounds. Keep the server unchanged (#296).
 One regression check survives the experiment. Hold the first client's
 write half open after FIN. Dropping the await on cleanup let a second
 GET finish on the only slot during the first client's drain.
+
+## 610 · Can a handler run after a badly ended line?
+
+Not in C#, down to .NET IL. [Lean follows every path](../evidence/HEAD-PATHS.md)
+from the bytes on the wire to the three handler calls. Each one has read
+a whole head, with CRLF after every line. That is the rule behind two
+published Node.js CVEs. The parts were proved before. What was missing
+was the loop for a line in several reads, and that nothing goes around
+the reader.
+
+One altered build copies bytes unchecked after a CR. It serves a request
+with a bare CR when the bytes come in three reads. A reader test caught
+that already, but no proof did. Now one does (#298).
+
+## 611 · Does Blood still leave clients without a reply?
+
+No. With 256 clients at the default settings it used to leave 115 and
+116 of them waiting for the whole run. [Now it answers all of them](../tests/server/admission/handover/comparison#what-changes-at-the-defaults)
+in three rounds out of three, because a quiet connection no longer holds
+a thread (#270). The slowest first reply takes about a second in Blood
+and 2.8 in C#, where 128 places are the default.
