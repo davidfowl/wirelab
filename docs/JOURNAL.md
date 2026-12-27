@@ -8562,11 +8562,11 @@ checks passed separately. The native repository gate is still open.
 ## 668 · When can the C handler see the next request?
 
 Stage two of [#333](https://github.com/davidfowl/wirelab/issues/333)
-adds the [buffered connection](../src/c/connection.h) and a C handler.
+adds the [buffered connection](../src/c/core/connection.h) and a C handler.
 The transport reports how many bytes it wrote. The connection holds
 the next request until the last write completes, even when the next
 head is already in its input buffer. A handler can borrow the body
-until the response ends. The [direct checks](../src/c/test_connection.c)
+until the response ends. The [direct checks](../src/c/tests/test_connection.c)
 cover short writes, the interim grant, absolute deadlines and storage.
 
 The serial adapter passed 297 server and 28 storage schedules from
@@ -8577,7 +8577,7 @@ isolates connection behavior. It cannot measure progress under contention.
 ## 669 · Does a quiet C socket need a worker?
 
 Stage three of [#333](https://github.com/davidfowl/wirelab/issues/333)
-adds the [Linux listener](../src/c/listener.c). The acceptor and
+adds the [Linux listener](../src/c/core/listener.c). The acceptor and
 eight workers share a bounded set of slots. A one-shot epoll event
 identifies a slot and its generation. A partial read or a stalled
 write returns the worker to the pool. A synchronous handler still
@@ -8944,3 +8944,17 @@ that order. One control also saw three idle expirations instead of
 two. Its repeat passed. Keep the original failures, all four mixed
 growth misses and both mixed peak misses. The measurements use
 3d50286b and the staged collector. No shipping change. #257 stays open.
+
+## 694 · Can the C server build without a fixture or application?
+
+Yes. [The core](../src/c/core) builds a static library from a clean
+directory with no handler, routes or entry point. The [example](../src/c/app)
+and [fixtures](../src/c/fixtures) share an [echo handler](../src/c/handlers).
+The [build check](../src/c/tests/build.sh) copies only each target's
+dependencies and checks the linked executables. GCC 14 and Clang 19
+passed. The hardened release passed 3,908 portable server schedules.
+
+[Memory ownership](../src/c/README.md#memory-safety-and-release-builds)
+remains a caller obligation. The [socket runs](../src/c/README.md#current-evidence)
+passed in release and each sanitizer mode across repeats. Busy-client
+closes and shutdown timing misses remain unexplained. See [#333](https://github.com/davidfowl/wirelab/issues/333).
