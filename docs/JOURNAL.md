@@ -5804,3 +5804,18 @@ The three processes completed 222,540 exchanges. Of the 196,608 probes,
 261 missed the original deadline, including 100 that had yet to send.
 Lean replayed the schedule and deadline accounting. These short runs
 leave steady-state memory and the cause of the remaining latency open.
+
+## 499 · Why did a waiting request sleep three times?
+
+It was woken too early. When callers outnumbered connections, the
+[Rattle and Blood pools](../bench/clients/pool/#what-does-a-waiting-request-cost)
+notified the next request while they still held the lock. It woke, found
+the lock taken and slept again. Counting context switches showed 2.8
+sleeps per request in Rattle and 2.4 in Blood, where taking turns needs
+two.
+
+Both now free the lock first. Rattle fell from 49 to 30 µs of CPU per
+request and Blood from 39 to 32. Both pass Go on throughput and p99, but
+not on CPU, because a waiting request still holds a thread. An altered
+pool that forgets the wakeup now fails. The old test would have passed
+it, because its wait was short enough to end by itself (#320).
