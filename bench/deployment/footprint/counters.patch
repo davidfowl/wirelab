@@ -1,0 +1,29 @@
+--- a/comparison/boundary/csharp/Program.cs
++++ b/comparison/boundary/csharp/Program.cs
+@@ -7,7 +7,25 @@
+ var options = new ServerOptions { Port = int.Parse(args[0]) };
+ // The connection benchmark asks for more slots than the default.
+ if (args.Length > 1) options = new ServerOptions { Port = int.Parse(args[0]), MaxConnections = int.Parse(args[1]) };
+-await HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(Handle(request)));
++var listening = HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(Handle(request)));
++
++// The diagnostic runs only in disposable copies. Keep HTTP unchanged.
++// Do not start the collector or write counters until the parent asks.
++while (Console.ReadLine() is { } command)
++{
++    if (command == "collect")
++    {
++        GC.Collect(2, GCCollectionMode.Aggressive, true, true);
++        GC.WaitForPendingFinalizers();
++        GC.Collect(2, GCCollectionMode.Aggressive, true, true);
++    }
++    else if (command != "sample") throw new InvalidDataException();
++    long allocated = GC.GetTotalAllocatedBytes(true);
++    long used = GC.GetTotalMemory(false);
++    var last = GC.GetGCMemoryInfo();
++    Console.WriteLine($"{allocated} {used} {last.TotalCommittedBytes} {GC.CollectionCount(0)} {GC.CollectionCount(1)} {GC.CollectionCount(2)} {Environment.ProcessorCount} {System.Runtime.GCSettings.IsServerGC}");
++}
++await listening;
+
+ // Stateless control routes must do the same work without touching storage in
+ // every implementation. The benchmark times GET /control/links (#322).

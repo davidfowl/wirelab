@@ -7963,3 +7963,35 @@ growth checks and no peaks. Shipping missed 15 and four respectively.
 
 Keep the read repair for further tests. The native builds include
 §622 and predate §626. The changes stay outside shipping (#257).
+
+## 631 · How much does an empty connection slot cost?
+
+[Holding four clients constant](../bench/deployment/footprint/) exposed
+a second variable in our earlier C# memory comparison. We raised the
+connection limit as we added clients. In two orders the collected JIT
+heap grew 1.40 MiB just raising capacity from 28 to 1,024. Filling 996
+more slots at that capacity added 1.30 and 1.32 MiB.
+
+At 1,000 clients the unmodified JIT dumps each contained 2,000 Wire
+objects. In separate runs after collection we found 1,000. None held
+nonempty buffers. A control skipping the idle return retained 2,000
+arrays. Codex session_review reproduced both ownership results.
+
+The 3 MiB collected heap leaves much of the process footprint unexplained.
+Keep the two interrupted runs separate. Measure pending accepts next
+and preserve rollback before publication. No shipping change (#296).
+
+## 632 · Can compiling two transport loops sooner save CPU?
+
+Kestrel asks for full optimization on two long-lived socket loops.
+[Trying that hint in the .NET 11 store](../bench/csharp/early_tier/)
+changed the initial tier on the watch and send loops. All 903 method
+bodies matched in IL. Both builds served eight independent probes
+while a synchronous callback was blocked.
+
+First-window CPU was 54% and 22% lower in the two pairs. Including
+startup and warmup through both windows, the differences shrank to
+4% and 11%. Later CPU changed direction between pairs. The tiered
+JIT thread was still active, and client scheduling varied sharply.
+None of the three comparisons cleared the existing repeatability
+rule. Leave the runtime default and #295 open.
