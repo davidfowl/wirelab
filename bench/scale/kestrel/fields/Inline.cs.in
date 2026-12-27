@@ -1,0 +1,101 @@
+using Http11;
+using System.Runtime;
+using System.Text;
+
+// Keep the request and reply shapes constant. Cache the read-only response
+// on every path, outside the measured interval.
+sealed class Probe(byte[] bytes) : TestConnection(bytes)
+{
+    static readonly HttpResponse Reply = new(200, "abc"u8.ToArray());
+
+    static void Main()
+    {
+        if (!GCSettings.IsServerGC) throw new InvalidOperationException("Server GC required");
+        foreach (var count in new[] { 1, 64 })
+            foreach (var shape in new[] { "short", "wide" })
+                foreach (var api in new[] { "full", "project", "route", "borrow" })
+                    Measure(count, shape, api);
+    }
+
+    static void Measure(int count, string shape, string api)
+    {
+        bool wide = shape == "wide";
+        var request = new StringBuilder();
+        for (int i = 0; i < count; i++)
+        {
+            request.Append("GET /stored-body HTTP/1.1\r\nHost: example.org\r\n");
+            if (wide)
+                for (int k = 0; k < 49; k++)
+                    request.Append($"X-Field-{k:00}: value\r\n");
+            request.Append("\r\n");
+        }
+        using var peer = new Probe(Encoding.ASCII.GetBytes(request.ToString()));
+        var options = new ServerOptions { MaxRequests = count };
+        const string key = "x-field-24";
+        var select = HeaderProjection.Select(key);
+        int calls = 0;
+        var saved = new IReadOnlyList<HttpField>[count];
+        RequestHandler full = (req, _) =>
+        {
+            saved[calls++] = req.Headers;
+            return new(Reply);
+        };
+        ProjectedRequestHandler project = (req, _) =>
+        {
+            saved[calls++] = req.SelectedHeaders;
+            return new(Reply);
+        };
+        BorrowedRequestHandler borrow = req =>
+        {
+            calls++;
+            if (req.SelectedHeaders.Length != (wide ? 1 : 0) ||
+                (wide && req.SelectedHeaders[0] != new HttpField(key, "value")))
+                throw new InvalidDataException("borrowed field");
+            return Reply;
+        };
+        var plan = new EndpointPlan(options, [api == "borrow" ?
+            Endpoint.Borrowed("GET", "/stored-body", EndpointField.Many(key), borrow) :
+            Endpoint.Buffered("GET", "/stored-body", select, project)]);
+        void Serve(int requests)
+        {
+            for (int i = 0; i < requests; i += count)
+            {
+                calls = 0;
+                peer.Reset();
+                Task task = api switch {
+                    "full" => HttpServer.ServeConnectionAsync(peer, options, full),
+                    "project" => HttpServer.ServeProjectedConnectionAsync(peer, options, select, project),
+                    _ => plan.ServeConnectionAsync(peer)
+                };
+                if (!task.IsCompleted) throw new InvalidOperationException("expected inline completion");
+                task.GetAwaiter().GetResult();
+                if (calls != count) throw new InvalidDataException("callback count");
+                var replies = peer.output.WrittenSpan;
+                for (int k = 0; k < count; ++k)
+                {
+                    if (api != "borrow")
+                    {
+                        int expected = api == "full" ? (wide ? 50 : 1) : (wide ? 1 : 0);
+                        if (saved[k].Count != expected ||
+                            (wide && saved[k][api == "full" ? 25 : 0] != new HttpField(key, "value")))
+                            throw new InvalidDataException("retained field");
+                    }
+                    int end = replies.IndexOf("\r\n\r\n"u8);
+                    if (end < 0 || !replies.StartsWith("HTTP/1.1 200 "u8) ||
+                        !replies[(end + 4)..].StartsWith("abc"u8))
+                        throw new InvalidDataException("reply");
+                    replies = replies[(end + 7)..];
+                }
+                if (!replies.IsEmpty) throw new InvalidDataException("extra bytes");
+            }
+        }
+        Serve(128);
+        for (int round = 1; round <= 2; ++round)
+        {
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            Serve(1024);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+            Console.WriteLine($"{count},{shape},{api},{round},1024,{allocated}");
+        }
+    }
+}
