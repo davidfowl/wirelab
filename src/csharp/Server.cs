@@ -166,9 +166,10 @@ sealed partial class Wire
                     idle.Take(slot, accepted);
                     // An inherited listener may be nonblocking. NetworkStream
                     // requires a blocking socket. Change only the accepted peer.
-                    if (!socket.Blocking) socket.Blocking = true;
                     socket.NoDelay = true;
-                    using var stream = new NetworkStream(socket, ownsSocket: false);
+                    Stream? watched = SocketWatch.TryOpen(socket);
+                    if (watched == null && !socket.Blocking) socket.Blocking = true;
+                    using var stream = watched ?? new NetworkStream(socket, ownsSocket: false);
                     await RunAsync(stream, settings, createApplication, abort, draining, slot);
                     // RFC 9112 section 9.6. Never parse late bytes as another request.
                     socket.Shutdown(SocketShutdown.Send);
@@ -184,7 +185,7 @@ sealed partial class Wire
                         // Time is the only bound. Stopping after a byte count resets a
                         // client that is still sending, which can destroy the reply.
                         do closing.Token.ThrowIfCancellationRequested();
-                        while (await socket.ReceiveAsync(window, SocketFlags.None, closing.Token) != 0);
+                        while (await stream.ReadAsync(window, closing.Token) != 0);
                     }
                     finally { ArrayPool<byte>.Shared.Return(discard, clearArray: true); }
                 }

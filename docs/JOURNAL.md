@@ -6232,3 +6232,119 @@ every repeat would have passed the thread check. We kept the original
 baseline. An increase during startup and a leak can both produce
 rising counts in this short window. The thread labels alone tell us
 neither the cause nor how long those threads will stay.
+
+## 524 · The smallest C# startup footprint still grew under load
+
+The [deployment comparison](../bench/deployment/) took the same .NET 11
+store through four publishing options. Native AOT used 6.25 MiB before
+the first HTTP request, below four-worker nginx at 8.19 MiB. With 1,000
+warmed connections after 20 waves it used 36.17 MiB beside nginx at
+8.78 MiB. Changing how the application ships leaves most of the cost
+of serving those connections unexplained.
+
+We included Blood despite an older benchmark's worker limit. All three
+public libraries served the same workload. Repeating the identical C#
+build kept the final memory reading within 3% in every pair. Its p99
+latency varied by more than a factor of five in one pair. This is why
+we can report a repeatable memory saving while leaving CPU and latency
+claims open.
+
+## 525 · Count the system calls first
+
+Our C# client sent a POST in two calls and read 64 KiB in ten. A
+profile had only said "sockets". [Counting calls](../bench/clients#which-system-calls-does-a-request-need)
+beside hyper and `HttpClient` showed both in a minute. Now one call
+sends the POST and four or five read the reply (#271). Rattle and Blood
+have the same work waiting (#328).
+
+Reading straight into the body would hide bytes sent past the end. The
+last 4 KiB therefore go through the ordinary buffer. Seven altered
+builds test this. The first version of the test missed a reply cut in
+the middle, because it only ever dropped the last byte.
+
+One run said the new POST cost 19% more. Nine more rounds said the same
+as before. We publish both.
+
+We had also written that .NET cannot go below Go's memory. With Native
+AOT and a 1 MiB first generation the client peaks at 9.8 MiB, Go at 13
+([#299](../bench/clients/memory#how-small-can-it-get)).
+
+A refactor for #321 had broken an altered-build check we did not rerun.
+After moving code, search the check scripts for the old text.
+
+## 526 · A grant follows the request across workers
+
+At 83a89442 the [Early Hints check](../tests/server/hints/rattle_model/)
+stopped before Lean ran. Another writer now had the same expiry test.
+Restricting both lookup and mutation to the reviewed loop preserved its
+digest and all 64 decision combinations. The earlier 100 guard had
+changed too. A worker can now resume another worker’s admitted upload.
+
+At a limit of one, an upload granted a 100 must get no second 100 and no 103.
+Dropping the first-visit guard still produces the expected refusal of
+the hint. Counting grants as well catches the duplicate. Forgetting the
+debit instead permits a callback. Lean checked all four combinations
+and proved the budget for any finite number of resumes, assuming one
+initial visit, stable parsed head and successful grant. Both verification
+modes run the [source projection](../spec/EARLY-HINTS.md) for #330.
+It leaves replay of the head and native execution outside the proof.
+
+## 527 · One arrival, one retirement?
+
+When clients left independently, the [Blood watcher trial](../tests/server/admission/handover/window/watch/batch/departures/)
+saved 586 existing connections. Each answered another GET. For 82 new
+clients per build, the ordinary watcher closed 640 sockets. Refilling
+a vacancy before choosing again cut that to 54. All 164 arrivals on these
+builds finished under 173 ms. On eight slots the same candidate
+protected all ten returns but raised the no-return wait to 652 ms.
+
+A retirement followed by a voluntary departure can leave a spare slot.
+Swap those events and the retirement is unnecessary. Lean checked the
+observed order in a separate instrumented build. TLC caught stale checks
+of both demand and occupancy. Earlier CPU comparisons reversed during
+reuse. Keep [#303](https://github.com/davidfowl/wirelab/issues/303)
+open until the listener change can be integrated and verified.
+
+## 528 · One thread waits and serves in C#
+
+The C# server cost three to four times nginx's CPU for a small reply. We
+knew why: .NET reads a socket event on one thread and continues the
+request on another. A loop of 40 lines that waits and answers on the same
+thread cost 6 µs per request where our server cost 36, so the runtime was
+not the limit.
+
+The listener now has [its own epoll loop](../src/csharp/SocketWatch.cs) on
+Linux, built like the watch in Blood
+([#295](https://github.com/davidfowl/wirelab/issues/295)). Once .NET has
+compiled the server, a small reply costs 13.0 µs instead of 37.7. One nginx
+process took 12.7 in the same run.
+
+**What went wrong on the way.** The first version was barely faster. A
+second thread takes over when the first is stuck for a millisecond, and
+the pool then serves everything for a while. Compiling a method, or losing
+the processor, also takes a millisecond. The server spent most of its time
+in that fallback. Now the second thread asks the kernel whether the first
+one is asleep.
+
+**What got worse.** In the first second of a process, small replies are up
+to 6% slower, while .NET is still compiling the server. We measured this
+and left it. Memory did not change.
+
+One rule needed no code. We reset a handler's context after each request,
+as the thread pool does, and no test could see a difference without it. The
+async methods already keep it to themselves, so we removed the reset and
+kept the test.
+
+## 529 · The other 8 KiB
+
+A pending read explained only half the buffers. After a small GET,
+[heap inspection](../bench/deployment/heap/) found one 8 KiB input and
+one 8 KiB response array on each of 1,000 C# connections. After disconnect
+the remaining 140 arrays were all in the pool.
+
+On the new Linux watcher a suspended zero-byte read let us return the
+input and cut median quiet PSS from 55.8 to 48.2 MiB. Releasing the
+completed response too brought it to 38.2 MiB. That version had the
+highest active p99 across four rounds, 64.6 ms against 49.5 and 40.7 ms
+for two runs of stock. Keep the library unchanged. Repeat the reader
+alone under sustained load before deciding [#296](https://github.com/davidfowl/wirelab/issues/296).

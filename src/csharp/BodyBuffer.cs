@@ -49,6 +49,34 @@ internal sealed class BodyBuffer : IDisposable
         }
     }
 
+    // Our client reads a long fixed reply straight into this storage. Begin
+    // with a private array if half of the length is here already. Otherwise
+    // rent a block, so that a promised length alone claims at most this much.
+    const int FirstWindowBytes = 32 * 1024;
+    public void Begin(int received, int declared)
+    {
+        if (CanMaterialize(received, declared)) Materialize(declared);
+        else
+        {
+            tail = ArrayPool<byte>.Shared.Rent(FirstWindowBytes);
+            pooled = true;
+        }
+    }
+
+    // The caller reads at most this many bytes into Window, then calls Received.
+    public Memory<byte> Window(int declared)
+    {
+        if (used == tail.Length) Grow(declared);
+        return tail.AsMemory(used);
+    }
+
+    public void Received(int bytes)
+    {
+        if (bytes > Limits.BodyBytes - count || bytes > tail.Length - used) throw new InvalidDataException();
+        used += bytes;
+        count += bytes;
+    }
+
     // For a large fixed upload at least half must already be staged.
     // This decision runs at block boundaries. See lean/BodyStorage.lean.
     static bool CanMaterialize(int received, int declared) =>

@@ -19,6 +19,12 @@ if (args is ["--duplex", var duplexPort, var duplexMode])
     return;
 }
 
+if (args is ["watch", .. var watchArgs])
+{
+    await WatchChecks.Check(watchArgs is ["portable"]);
+    return;
+}
+
 if (args is ["retirement"])
 {
     await RetirementChecks.Check();
@@ -296,6 +302,7 @@ if (args is ["client"])
     await DownloadChecks.Check();
     await HandoffProbe.Check();
     await ClientUploadChecks.Check();
+    await LongReplyChecks.Check();
     await SourceChecks.Check();
     return;
 }
