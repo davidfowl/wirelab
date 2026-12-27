@@ -233,8 +233,10 @@ static class WatchChecks
         int count = 0;
         foreach (string thread in Directory.GetDirectories("/proc/self/task"))
         {
-            try { if (File.ReadAllText($"{thread}/comm").StartsWith("HTTP watch")) count++; }
-            catch (IOException) { }
+            // A retired worker can disappear between enumeration and read.
+            // A failed read of a live worker must not lower the count.
+            try { if (File.ReadAllText($"{thread}/comm").TrimEnd('\n') == "HTTP watch") count++; }
+            catch (IOException) when (!Directory.Exists(thread)) { }
         }
         return count;
     }
@@ -256,8 +258,12 @@ static class WatchChecks
             await Task.Delay(100);
         }
         int threads = OperatingSystem.IsLinux() ? WatchThreads() : 0;
-        if (portable ? threads != 0 : OperatingSystem.IsLinux() && (threads < 3 || threads > most))
-            throw new InvalidDataException($"{threads} threads");
+        // #295. Missing thread names cannot count as catching a removed cap.
+        if (threads > (portable ? 0 : most))
+            throw new InvalidDataException($"too many watcher threads ({threads})");
+        if (!portable && OperatingSystem.IsLinux() && threads < 3)
+            throw new InvalidDataException($"too few visible watcher threads ({threads})");
+        Console.WriteLine($"Blocked {count} handlers with {threads} visible watcher threads");
         Release.Release(count);
         foreach (var client in held)
         {
