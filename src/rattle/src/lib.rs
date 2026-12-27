@@ -13,6 +13,7 @@ pub(crate) mod request_body;
 pub use request_body::RequestBody;
 pub(crate) mod source;
 pub use source::{ClientTrailers, ClientUpload};
+use source::trailer_name;
 pub(crate) mod client_handoff;
 pub use client_handoff::{ClientHandoff, HandoffWriter};
 pub use connection::{ClientConnection, ClientDownload, ClientOptions, ClientRequest, ClientTransport, Interim};
@@ -784,15 +785,6 @@ impl Response {
         if chunked && !self.payload().is_empty() { write!(head, "{:x}\r\n", self.payload().len()).ok()?; }
         Some(Envelope { head, send_body: plan == 3, end })
     }
-}
-
-// This profile admits extension metadata and three defined trailer fields.
-// The application owns the meaning of any extension it puts here.
-fn trailer_name(name: &str) -> bool {
-    (name.len() > 2 && name.as_bytes()[..2].eq_ignore_ascii_case(b"x-"))
-        || name.eq_ignore_ascii_case("content-digest")
-        || name.eq_ignore_ascii_case("repr-digest")
-        || name.eq_ignore_ascii_case("server-timing")
 }
 
 const MAX_WORKERS: usize = 1024;

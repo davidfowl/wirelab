@@ -1,9 +1,18 @@
 //! Borrow an exact prefix or stream through EOF, with bounded read-ahead.
-use crate::{message, trailer_name, Fields, Response};
+use crate::{message, Fields, Response};
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+// This profile admits extension metadata and three defined trailer fields.
+// The application owns the meaning of any extension it puts here.
+pub(crate) fn trailer_name(name: &str) -> bool {
+    (name.len() > 2 && name.as_bytes()[..2].eq_ignore_ascii_case(b"x-"))
+        || name.eq_ignore_ascii_case("content-digest")
+        || name.eq_ignore_ascii_case("repr-digest")
+        || name.eq_ignore_ascii_case("server-timing")
+}
 
 /// The caller owns the source. A known length leaves any suffix unread.
 /// With no length the client may read one byte past the configured cap.
