@@ -243,7 +243,36 @@ the other engines, the load generator verifies each complete response.
 On kernels without the per-task children file the runner uses PPid from
 each process status file and still requires the expected process count.
 
-A single three-byte smoke run completed with C17, C#, Blood and pinned
-nginx on the development host. Other builds shared the four-CPU quota.
-That run verified the runner and byte checks only. Comparative measurements
-including native Rattle are pending. Keep these trials separate from #332.
+### Preliminary C17 comparison
+
+[Three rounds](c17-partial.csv) at [2419650f](https://github.com/davidfowl/wirelab/commit/2419650f)
+checked 2,130,000 measured GETs across five workloads on Linux x86-64.
+Four senders kept four requests in flight even with 1,000 sockets open.
+The Rattle bootstrap and verification shared the four-CPU quota. Native
+Rattle was unavailable. These medians describe that run. They cannot
+establish a language ranking or a result for #332.
+
+| Server | 3 B GET/s | 64 KiB GET/s | 1 MiB GET/s | 100 open GET/s | 1,000 open GET/s | 1,000 open end PSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| C17 | 38,258 | 30,880 | 3,860 | 40,137 | 32,461 | 143,318 |
+| nginx | 28,015 | 47,799 | 1,774 | 21,430 | 28,179 | 3,305 |
+| nginx ×4 | 51,852 | 41,701 | 1,787 | 23,372 | 30,087 | 8,897 |
+| C# | 19,571 | 13,374 | 2,948 | 25,408 | 18,819 | 41,511 |
+| Blood | 48,825 | 24,365 | 4,134 | 32,726 | 33,209 | 2,384 |
+
+At 64 KiB C used 35.94 µs of server CPU per GET and one-process nginx
+used 17.51. At 1 MiB the order reversed, with 207.56 and 385.95 µs.
+The clearest cost to investigate is [session storage](../../docs/ARCHITECTURE.md#how-much-memory-does-a-c-connection-reserve).
+With 1,000 connections the three C end PSS readings ranged from 143,314
+to 143,318 KiB while throughput varied from 24,540 to 36,709 GET/s.
+
+Use the command above with `--trials 3` and omit `--server Rattle` to
+repeat this subset. The run used shared loopback because this host denied
+network namespaces. Replay throughput, CPU, p99 latency and PSS with
+
+```sh
+python -m bench.scale.c17 bench/scale/c17-partial.csv --trials 3 --without-rattle
+```
+
+Without the last flag replay requires native Rattle in every round.
+Repeat the full comparison on a quiet host before drawing conclusions.
