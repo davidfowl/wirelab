@@ -7932,7 +7932,123 @@ These builds did not reproduce the unforced mismatch. Leave #235 and
 decision on the same stop. None of these observations identifies the
 cause of the separate held-handler overrun in §626.
 
-## 629 · A remembered timeout that was wrong after a hint
+## 629 · Can the eighth waiter still get a reply in time?
+
+The [guarded Blood refill](../bench/blood/public_refill/) passed the
+six public server profiles, 26 pressure checks and 13 ordinary bursts.
+All 242 arrivals got a complete reply within 151 ms. A second build
+matched the public programs and repeated the capacity and reuse checks.
+
+Eight waiters behind eight owners need seven intervals between turns.
+With two deliberate 35 ms pauses per cycle, one can overlap the wait.
+Lean puts the earliest eighth accept 995 ms after first notice. All
+four runs missed one second before the server began that accept. In
+three the measured completion intervals alone were already enough to
+miss. Every admitted client could reuse its connection. Preserve both
+checks and keep the candidate outside shipping (#303).
+
+## 630 · Did the worker need five more reads?
+
+[Resizing at the buffered append](../bench/soak/rattle/worker_recovery/worker_pages/)
+saved five reads at each of four eligible pauses compared with the
+first promotion in §624. All four still mapped one 512 KiB unit. Two
+matched shipping read counts and two needed one more read.
+
+In one mixed run all 57 second-period readers had already served.
+Anonymous huge pages rose 10,240 KiB while other RSS fell 140 KiB.
+A fresh listener with huge pages disabled still missed quiet growth
+by 234 KiB. Reviewer `root` reversed the order and all eight candidate
+starts passed. Across both orders the candidate missed four of 16
+growth checks and no peaks. Shipping missed 15 and four respectively.
+
+Keep the read repair for further tests. The native builds include
+§622 and predate §626. The changes stay outside shipping (#257).
+
+## 631 · How much does an empty connection slot cost?
+
+[Holding four clients constant](../bench/deployment/footprint/) exposed
+a second variable in our earlier C# memory comparison. We raised the
+connection limit as we added clients. In two orders the collected JIT
+heap grew 1.40 MiB just raising capacity from 28 to 1,024. Filling 996
+more slots at that capacity added 1.30 and 1.32 MiB.
+
+At 1,000 clients the unmodified JIT dumps each contained 2,000 Wire
+objects. In separate runs after collection we found 1,000. None held
+nonempty buffers. A control skipping the idle return retained 2,000
+arrays. Codex session_review reproduced both ownership results.
+
+The 3 MiB collected heap leaves much of the process footprint unexplained.
+Keep the two interrupted runs separate. Measure pending accepts next
+and preserve rollback before publication. No shipping change (#296).
+
+## 632 · Can compiling two transport loops sooner save CPU?
+
+Kestrel asks for full optimization on two long-lived socket loops.
+[Trying that hint in the .NET 11 store](../bench/csharp/early_tier/)
+changed the initial tier on the watch and send loops. All 903 method
+bodies matched in IL. Both builds served eight independent probes
+while a synchronous callback was blocked.
+
+First-window CPU was 54% and 22% lower in the two pairs. Including
+startup and warmup through both windows, the differences shrank to
+4% and 11%. Later CPU changed direction between pairs. The tiered
+JIT thread was still active, and client scheduling varied sharply.
+None of the three comparisons cleared the existing repeatability
+rule. Leave the runtime default and #295 open.
+
+## 633 · How many idle connections should one queued GET cost?
+
+A batch limit controls how many owners a watcher can retire. It cannot
+tell the watcher when demand has run out. [With 24 idle peers](../bench/blood/one_waiter/),
+shipping Blood closed three for a single arrival. Refilling between
+retirements closed two when the last queue check was missing. Keeping
+the check closed just one. At eight slots all three looked identical.
+
+A reviewer rebuilt all three and reproduced the counts in reverse
+order. All 54 arrivals across both orders met one second. The refill
+kept eight more connections than shipping but spent more server CPU in
+these short runs. Keep the standalone regression and the earlier four
+delayed admission misses. No listener change. Leave #303 open.
+
+## 634 · Can four pending accepts feed 1,024 slots?
+
+[Yes, if the permit returns before the handler runs](../bench/deployment/footprint/accepts/).
+Holding it through the handler stopped a 16-way barrier at four, in
+TLC and on loopback. Both ordinary builds reached all 16 handlers,
+refilled the slots and left the queued client to the next generation.
+
+With four peers, capping pending accepts saved about 397 kB on the
+collected JIT heap. With 1,000 peers only 24 slots were still waiting.
+Replacing 20 accepts with semaphore waiters saved 6,080 shallow bytes
+in those queues. Total managed savings changed sign across orders.
+
+Keep the existing listener. Across 54 launches the limited copy never
+beat both controls on PSS in either persistent workload. Retain the
+interrupted timing series and the failed Linux thread-name check on
+both builds. A separate managed count found six live watchers. #296
+remains open.
+
+## 635 · How much did delaying one worker save?
+
+The [post-handover Rattle comparison](../bench/soak/rattle/worker_recovery/worker_accept/)
+kept two workers eligible when quiet and tried one spare instead of
+two while busy. With four held requests, the third worker first
+polled after the second connection instead of the first. The narrower
+gate still admitted all 64 blocked handlers and passed 14 handover
+schedules.
+
+It passed both partial-upload runs that missed quiet growth with
+the previous gate. But mixed replies per second fell from 1,186 to
+1,036 and from 1,256 to 1,075 in reverse. The repeat still missed
+growth by 1,400 KiB. Anonymous huge pages rose 2,048 KiB while
+other RSS fell 232 KiB. That identifies a mapping class without
+identifying its owner.
+
+Across eight starts each, shipping missed seven quiet checks, the
+previous gate three and the narrower gate one. Keep the experiments
+outside shipping and leave #257 open.
+
+## 636 · A remembered timeout that was wrong after a hint
 
 [Rattle now sends stored content without a copy](../bench/scale/README.md#rattle-without-a-copy-of-stored-content).
 1 MiB replies are 48% faster for 37% less CPU, and 64 KiB replies 13%
