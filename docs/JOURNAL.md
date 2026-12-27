@@ -7393,3 +7393,18 @@ In a separate run the shared pool held all 11 of the 8 KiB arrays.
 After disconnect the server had zero Wire objects, yet the heap still
 contained 1,003 socket objects. Checking their disposal flags left one
 active socket, the listener. The process memory target in #296 stays open.
+
+## 595 · Did Rattle workers miss their chance to return memory?
+
+[Counting cleanup decisions](../bench/soak/rattle/worker_recovery/return_credit/)
+on a disposable listener found no denials. All 2,181 intervals in
+which a worker handled a guest also included a completed cleanup on
+that worker. We cannot tell which happened last or how many pages
+the allocator gave back.
+
+One extra attempt after another 500 ms idle still missed quiet growth
+in both mixed starts and exceeded the peak limit in one. Keep the
+shipping listener unchanged. The ordinary listener missed a slow
+request deadline in two reverse blocks. One also had an incomplete
+read. Both blocks still fail replay and need an isolated repeat
+before attribution (#257).
