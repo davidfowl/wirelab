@@ -1,5 +1,6 @@
 #include "listener.h"
 #include "echo.h"
+#include "field.h"
 #include <arpa/inet.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -101,6 +102,24 @@ static struct wl_reply streaming(void *ctx, const struct wl_head *h, const struc
     return r;
 }
 
+static struct wl_reply target(void *ctx, const struct wl_head *h, const struct wl_body *body,
+                              struct wl_bytes content)
+{
+    (void)ctx; (void)body; (void)content;
+    struct wl_span value = {0};
+    if (same(&h->section, h->target.path, "/authority")) value = h->target.authority;
+    if (same(&h->section, h->target.path, "/host")) {
+        struct wl_field f;
+        for (size_t i = 0; wl_request_field(h, i, &f); i++) {
+            if (wl_matches(wl_view(&h->section, f.name), "host")) {
+                assert(!value.len);
+                value = f.value;
+            }
+        }
+    }
+    return (struct wl_reply){.status = 200, .content = {h->section.bytes + value.start, value.len}};
+}
+
 static struct wl_reply direct(void *ctx, const struct wl_head *h, const struct wl_body *body,
                               struct wl_bytes content)
 {
@@ -151,7 +170,11 @@ int main(int argc, char **argv)
         settings.per_address = (unsigned)limit;
         argc--;
     } else if (argc == 3) {
-        if (!strcmp(argv[1], "--direct")) {
+        if (!strcmp(argv[1], "--targets")) {
+            settings.http.handle = target;
+            settings.http.requests = 2;
+            settings.http.body_limit = 3;
+        } else if (!strcmp(argv[1], "--direct")) {
             settings.http.handle = direct;
         } else if (!strcmp(argv[1], "--handoff")) {
             settings.http.handle = handoff;
