@@ -38,8 +38,8 @@ companion modules from its script directory.
 
 ### Current evidence
 
-[86a6d807](https://github.com/davidfowl/wirelab/commit/86a6d807), with
-main through [83ef9cd4](https://github.com/davidfowl/wirelab/commit/83ef9cd4),
+[45d18822](https://github.com/davidfowl/wirelab/commit/45d18822), with
+main through [2164d601](https://github.com/davidfowl/wirelab/commit/2164d601),
 passed the complete C run on Linux x86-64. This includes the staged
 short-stream shutdown, standalone consumer, Early Hints, alternating
 duplex and stored-reply replacement changes.
@@ -49,11 +49,18 @@ duplex and stored-reply replacement changes.
 | `src/c/preflight.sh` and `src/c/prove.sh` | Three CBMC harnesses passed. Eva reported zero alarms under the stated reader assumptions. |
 | `src/c/check.sh` | Release, ASan, UBSan and TSan passed. Each included 27 duplex observations, 16 replies through three replacements, and 130 requests for 11 public records. |
 | `src/c/suite.sh` | 374 server schedules, 48 request body and 3,486 handoff schedules passed. |
-| `python3 evidence/check-c17.py` and the socket controls in `check.sh` | 21 direct and ten socket changes with four overlaps. All 27 distinct changes were detected. |
+| `python3 evidence/check-c17.py` and the socket controls in `check.sh` | 21 direct and 13 socket changes with four overlaps. All [30 distinct changes](../../evidence/MUTATION.md#c17-quoted-commas-and-target-decisions) were detected. |
+| `python -m unittest bench.scale.test_c17` | Five tests passed, including replay of nine archives. The [two event loop experiments](../../bench/scale/README.md#should-a-single-worker-collect-more-ready-sockets) did not justify a listener change. |
 
-[6467306b](https://github.com/davidfowl/wirelab/commit/6467306b) then
-passed the direct and socket controls with [three additional changes](../../evidence/MUTATION.md#c17-quoted-commas-and-target-decisions),
-bringing the distinct total to 30.
+The [reader](https://github.com/davidfowl/wirelab/commit/ef13c7aa),
+[connection](https://github.com/davidfowl/wirelab/commit/c0314bc1)
+and [listener](https://github.com/davidfowl/wirelab/commit/fcb48dd9)
+checkpoints passed their respective proof, sanitizer and altered-build
+checks on the same main revision. Each also passed 93 runner tests.
+The reader checkout passed 72 tests in the changed Python modules and
+replayed the mixed-clock pressure and Rattle handover observations.
+The handover replay reads saved observations. A live run still needs
+the native compiler.
 
 The complete native repository gate, remaining altered builds, independent
 reproduction and measurements including native Rattle are still open.
