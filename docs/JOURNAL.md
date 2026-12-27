@@ -6232,3 +6232,42 @@ every repeat would have passed the thread check. We kept the original
 baseline. An increase during startup and a leak can both produce
 rising counts in this short window. The thread labels alone tell us
 neither the cause nor how long those threads will stay.
+
+## 524 · The smallest C# startup footprint still grew under load
+
+The [deployment comparison](../bench/deployment/) took the same .NET 11
+store through four publishing options. Native AOT used 6.25 MiB before
+the first HTTP request, below four-worker nginx at 8.19 MiB. With 1,000
+warmed connections after 20 waves it used 36.17 MiB beside nginx at
+8.78 MiB. Changing how the application ships leaves most of the cost
+of serving those connections unexplained.
+
+We included Blood despite an older benchmark's worker limit. All three
+public libraries served the same workload. Repeating the identical C#
+build kept the final memory reading within 3% in every pair. Its p99
+latency varied by more than a factor of five in one pair. This is why
+we can report a repeatable memory saving while leaving CPU and latency
+claims open.
+
+## 525 · Count the system calls first
+
+Our C# client sent a POST in two calls and read 64 KiB in ten. A
+profile had only said "sockets". [Counting calls](../bench/clients#which-system-calls-does-a-request-need)
+beside hyper and `HttpClient` showed both in a minute. Now one call
+sends the POST and four or five read the reply (#271). Rattle and Blood
+have the same work waiting (#328).
+
+Reading straight into the body would hide bytes sent past the end. The
+last 4 KiB therefore go through the ordinary buffer. Seven altered
+builds test this. The first version of the test missed a reply cut in
+the middle, because it only ever dropped the last byte.
+
+One run said the new POST cost 19% more. Nine more rounds said the same
+as before. We publish both.
+
+We had also written that .NET cannot go below Go's memory. With Native
+AOT and a 1 MiB first generation the client peaks at 9.8 MiB, Go at 13
+([#299](../bench/clients/memory#how-small-can-it-get)).
+
+A refactor for #321 had broken an altered-build check we did not rerun.
+After moving code, search the check scripts for the old text.

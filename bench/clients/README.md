@@ -32,6 +32,37 @@ Most of it is handing each reply from one thread to another. With `DOTNET_SYSTEM
 
 That setting is only safe if [no callback ever blocks its thread](../csharp/threadpool). It applies to the whole process, so the application has to choose it, not our library.
 
+## Which system calls does a request need?
+
+Counting them showed two wastes in all or some of our clients. The C# client no longer has them ([#271](https://github.com/davidfowl/wirelab/issues/271)). Rattle and Blood still do ([#328](https://github.com/davidfowl/wirelab/issues/328)).
+
+| Client | Sends for a small POST | Reads for a 64 KiB reply |
+|---|---:|---:|
+| hyper | 1 | 1 |
+| Go net/http | 1 | 9 |
+| HttpClient | 1 | 11 |
+| **C#, now** | 1 | 4 to 5 |
+| C#, before | 2 | 10 |
+| Blood | 1 | 11 |
+| Rattle | 2 | 9 |
+
+- **A short body now leaves with its head.**
+- **A long reply with a length is read straight into its body.** The last 4 KiB still go through the ordinary buffer, which has room to spare. So the client sees bytes sent past the end before it uses the connection again. A length alone claims at most 32 KiB until half of the body is here.
+
+CPU per request in µs, median of paired rounds. "Copy" is the old build again, to show the noise:
+
+| | Before | Copy | Now | Now is lower in | HttpClient |
+|---|---:|---:|---:|---:|---:|
+| post, inline completions | 26.6 | 26.0 | **23.2** | 5 of 5 | 25.8 |
+| large, inline completions | 48.0 | 51.0 | 45.5 | 4 of 5 | 64.5 |
+| large, default | 134 | 142 | 126.5 | 4 of 5 | 172 |
+| post, default, first run | 74.4 | 75.6 | 88.4 | 1 of 5 | 78.0 |
+| post, default, repeated | 75 | 76 | 75 | 5 of 9 | |
+
+Only the POST with inline completions gains more than the noise. By default waking a thread costs far more than a send, and the two runs disagree. **The tables above are from before this change.** [calls.py](calls.py) counts the calls, [calls.csv](calls.csv) has every round, and [altered builds](../../evidence/check-long-replies.py) test the rules.
+
+Where the rest goes with inline completions, from `perf`: of 28 µs for a POST the kernel takes 20 and our library 3. Of 52 µs for 64 KiB the kernel takes 36, the garbage collector 7 for the array the caller keeps, and our library 7.
+
 ## Did runtime async help the client?
 
 Yes, a little. [The library now uses it](../csharp/runtime_async). An [earlier run](https://github.com/davidfowl/wirelab/blob/24ed1c68/bench/clients/README.md#did-runtime-async-help-the-client) compared both builds in shuffled rounds with the shorter warmup. The new one used less CPU in 15 of 20 pairs, and in 17 of 20 with inline completions. The gain was smaller than the spread between rounds. We have not repeated it with the longer warmup.
