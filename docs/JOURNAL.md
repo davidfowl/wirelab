@@ -6004,3 +6004,19 @@ two to one, leaving just the test's observation reference. A store that
 acknowledged PUT without installing the new value passed the standalone
 cancellation test and failed this one. The order of events determines
 which mistakes a passing test can rule out (#297).
+
+## 511 · A smaller read can leave the same allocation
+
+The [Rattle read experiment](../bench/soak/rattle/worker_recovery/spare/)
+used spare vector space before asking for more. It improved GET p99
+in both first runs and lost both repeats. All eight uninstrumented
+starts exceeded the 10% quiet memory growth limit. Keep the original
+collector (#257).
+
+Across 126 fixed uploads in separate diagnostic builds, every 4 MiB
+body ended with 7.5 MiB of capacity. Lean gives a conditional explanation.
+Once three full direct reads bring the vector to 120 KiB, each subsequent
+growth doubles capacity. A 4 MiB body must cross the 3,840 KiB boundary
+even if later reads are short. Changing when a read grows the vector
+cannot change that last step. The counters record final capacity,
+while the starting sequence remains a model assumption.
