@@ -6413,3 +6413,15 @@ from about 99 to 78 MiB PSS. Total CPU per GET rose 2.7%, with a
 from 36 and 44 ms in the two stock launches to 71 ms. Keep the
 [CPU](https://github.com/davidfowl/wirelab/issues/295) and
 [memory](https://github.com/davidfowl/wirelab/issues/296) targets open.
+
+## 534 · One receive per warm GET
+
+[Tracing the C# watcher](../bench/deployment/heap/sustained/receive/)
+counted two receives for each small GET. A disposable build read
+directly after the report and cut that to one in both mirrored trials.
+TLC caught a dropped report and a lease held while asleep.
+
+The one-call build cost 1.1% more CPU overall on the store. It beat the
+paired control mean with four senders and 64 KiB replies, but the same
+binary launched twice gave widely different times. Keep the current
+reader and repeat on a quieter machine before changing the library.

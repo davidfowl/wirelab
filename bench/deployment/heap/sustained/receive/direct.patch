@@ -1,0 +1,118 @@
+--- a/src/csharp/Wire.cs
++++ b/src/csharp/Wire.cs
+@@ -27,7 +27,7 @@
+     bool lineOverflow;
+     // Rent only when issuing a positive-size read. A cancelled idle wait
+     // needs no lease unless the retiring reader finds bytes queued (#157).
+-    Memory<byte> ReadWindow
++    internal Memory<byte> ReadWindow
+     {
+         get
+         {
+@@ -38,7 +38,7 @@
+
+     public void Dispose() => ReleaseBuffers();
+
+-    void ReleaseBuffers()
++    internal void ReleaseBuffers()
+     {
+         if (input.Length != 0)
+         {
+@@ -73,16 +73,23 @@
+         var readToken = waiting?.Wait(token) ?? token;
+         try
+         {
+-            // RFC 9112 §9.3, #296. No pipelined suffix remains and the last
+-            // response write has finished. An empty read signals readiness,
+-            // never EOF. Keep the leases if the next request is already here.
+-            if (waiting is not null && transport is NetworkStream or WatchedStream)
++            // #296. For the next request on a warm Linux connection, let
++            // the watcher rent only when trying the receive. No second probe.
++            if (waiting is not null && input.Length != 0 && transport is WatchedStream watched)
++                end = await watched.Reader.Read(default, readToken, this);
++            else
+             {
+-                var ready = transport.ReadAsync(Memory<byte>.Empty, readToken);
+-                if (!ready.IsCompleted) ReleaseBuffers();
+-                await ready;
++                // RFC 9112 §9.3, #296. No pipelined suffix remains and the last
++                // response write has finished. An empty read signals readiness,
++                // never EOF. Keep the leases if the next request is already here.
++                if (waiting is not null && transport is NetworkStream or WatchedStream)
++                {
++                    var ready = transport.ReadAsync(Memory<byte>.Empty, readToken);
++                    if (!ready.IsCompleted) ReleaseBuffers();
++                    await ready;
++                }
++                end = await transport.ReadAsync(ReadWindow, readToken);
+             }
+-            end = await transport.ReadAsync(ReadWindow, readToken);
+         }
+         catch (OperationCanceledException) when (waiting is not null &&
+             readToken.IsCancellationRequested && !token.IsCancellationRequested)
+--- a/src/csharp/SocketWatch.cs
++++ b/src/csharp/SocketWatch.cs
+@@ -379,33 +379,51 @@
+     internal sealed class ReadSide(WatchedStream stream) : SocketWatch.Side(stream), IValueTaskSource<int>
+     {
+         Memory<byte> destination;
++        // Only the listener can give us ownership of an idle receive window.
++        Wire? idle;
+         // The last read filled its window, so more can be there without a new report.
+         bool more;
+
+         protected override bool Try(out int count, out Exception? error)
+         {
+-            count = Stream.Socket.Receive(destination.Span, SocketFlags.None, out var status);
++            Memory<byte> window;
++            try { window = idle == null ? destination : idle.ReadWindow; }
++            catch (OutOfMemoryException ex)
++            {
++                count = 0;
++                error = ex;
++                return true;
++            }
++            count = Stream.Socket.Receive(window.Span, SocketFlags.None, out var status);
+             error = null;
+             if (status == SocketError.WouldBlock)
+             {
++                // A stale report can lead here after the operation suspended.
++                idle?.ReleaseBuffers();
+                 more = false;
+                 return false;
+             }
+             if (status != SocketError.Success) error = Failed(status);
+             // Like nginx, take a short read to mean that the kernel has no more.
+-            more = count == destination.Length;
++            more = count == window.Length;
+             return true;
+         }
+
+-        internal ValueTask<int> Read(Memory<byte> into, CancellationToken token)
++        internal ValueTask<int> Read(Memory<byte> into, CancellationToken token, Wire? owner = null)
+         {
+             if (token.IsCancellationRequested) return ValueTask.FromCanceled<int>(token);
+             destination = into;
+-            if ((Consume() | more | Stream.PeerEnded) && Try(out int count, out var error))
++            idle = owner;
++            if (Consume() | more | Stream.PeerEnded)
+             {
+-                destination = default;
+-                return error == null ? new(count) : ValueTask.FromException<int>(error);
++                if (Try(out int count, out var error))
++                {
++                    destination = default;
++                    idle = null;
++                    return error == null ? new(count) : ValueTask.FromException<int>(error);
++                }
+             }
++            else owner?.ReleaseBuffers();
+             Begin(token);
+             return new(this, Result.Version);
+         }
+@@ -414,4 +432,5 @@
+         {
+             destination = default;
++            idle = null;
+             return Finish(version);
+         }
