@@ -1,0 +1,125 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -159,4 +159,6 @@
+     opened: Instant,
+     rules: Rules,
++    again: bool,
++    counts: Vec<PassCount>,
+     // Workers waiting for an event, connections admitted, clients held.
+     free: AtomicU64,
+@@ -649,6 +651,42 @@
+ }
+
++struct PassCount {
++    guests: AtomicU64,
++    claimed: AtomicU64,
++    returned: AtomicU64,
++    skipped: AtomicU64,
++    second_claimed: AtomicU64,
++    second_returned: AtomicU64,
++    second_skipped: AtomicU64,
++}
++
+ impl Room {
++    pub(super) fn returns(&self, workers: usize) -> String {
++        let mut text = if self.again { "two".to_string() } else { "one".to_string() };
++        for c in &self.counts[..workers] {
++            // Read consequences before causes. Only one worker writes each row.
++            let t = c.second_skipped.load(ORDER);
++            let d = c.second_returned.load(ORDER);
++            let b = c.second_claimed.load(ORDER);
++            let s = c.skipped.load(ORDER);
++            let r = c.returned.load(ORDER);
++            let a = c.claimed.load(ORDER);
++            let g = c.guests.load(ORDER);
++            text.push_str(&format!(" {g} {a} {r} {s} {b} {d} {t}"));
++        }
++        text
++    }
++
+     pub(super) fn new(rules: Rules) -> io::Result<Self> {
++        let again = std::env::args().nth(4).is_some_and(|s| s == "two");
++        let mut counts = Vec::new();
++        for _ in 0..64 {
++            counts.push(PassCount {
++                guests: AtomicU64::new(0), claimed: AtomicU64::new(0),
++                returned: AtomicU64::new(0), skipped: AtomicU64::new(0),
++                second_claimed: AtomicU64::new(0), second_returned: AtomicU64::new(0),
++                second_skipped: AtomicU64::new(0),
++            });
++        }
+         let set = own(linux::epoll_create1(CLOEXEC))?;
+         let bell = own(linux::eventfd2(1, CLOEXEC))?;
+@@ -658,5 +696,5 @@
+         };
+         Ok(Self {
+-            set, bell, opened: Instant::now(), rules,
++            set, bell, opened: Instant::now(), rules, again, counts,
+             free: AtomicU64::new(0), open: AtomicU64::new(0), holding: AtomicU64::new(0),
+             claim: AtomicU64::new(0), moved: AtomicU64::new(0), probed: AtomicU64::new(NEVER), unsent: AtomicU64::new(0),
+@@ -706,4 +744,6 @@
+         // worker has returned its unused pages, it sleeps indefinitely.
+         const RETURN_AFTER_MS: u32 = 500;
++        let c = &self.counts[index];
++        let mut follow = false;
+         let mut used = false;
+         let mut next: Option<Guest> = None;
+@@ -723,7 +763,16 @@
+                             |n| if n > 1 { Some(n - 1) } else { None });
+                         if claim.is_ok() {
++                            if follow { c.second_claimed.fetch_add(1, ORDER); }
++                            else { c.claimed.fetch_add(1, ORDER); }
+                             std::alloc::release_kept();
++                            if follow { c.second_returned.fetch_add(1, ORDER); }
++                            else { c.returned.fetch_add(1, ORDER); }
++                            used = self.again && !follow;
++                            follow = used;
+                             continue;
+                         }
++                        if follow { c.second_skipped.fetch_add(1, ORDER); }
++                        else { c.skipped.fetch_add(1, ORDER); }
++                        follow = false;
+                         // Still counted. Keep the last worker ready, including
+                         // a pool of one. Another guest can rearm this worker.
+@@ -740,4 +789,6 @@
+                 }
+             };
++            c.guests.fetch_add(1, ORDER);
++            follow = false;
+             used = true;
+             if guest.closing {
+--- a/src/rattle/src/shutdown.rs
++++ b/src/rattle/src/shutdown.rs
+@@ -158,4 +158,8 @@
+
+ impl ShutdownHandle {
++    pub fn returns(&self, workers: usize) -> String {
++        self.shared.room.returns(workers)
++    }
++
+     /// Close admission once. Repeated calls cannot renew the grace period.
+     pub fn stop(&self) -> io::Result<()> {
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -46,5 +46,8 @@
+     let workers = args.next().and_then(|s| s.parse().ok()).ok_or(io::ErrorKind::InvalidInput)?;
+     let capacity = args.next().and_then(|s| s.parse().ok()).ok_or(io::ErrorKind::InvalidInput)?;
+-    if args.next().is_some() { return Err(io::ErrorKind::InvalidInput.into()); }
++    if let Some(mode) = args.next() {
++        if mode != "one" && mode != "two" { return Err(io::ErrorKind::InvalidInput.into()); }
++    }
++    if workers > 64 || args.next().is_some() { return Err(io::ErrorKind::InvalidInput.into()); }
+
+     let budget = RequestBodyBudget::new(capacity);
+@@ -58,5 +61,10 @@
+     let control = server.shutdown_handle();
+     std::thread::scope(|scope| {
+-        let serving = scope.spawn(|| server.serve(|request| handle(request, &budget)));
++        let serving = scope.spawn(|| server.serve(|request| {
++            if request.target == "/settle?returns" {
++                return Response::text(200, &control.returns(workers));
++            }
++            handle(request, &budget)
++        }));
+         let read = io::copy(&mut io::stdin(), &mut io::sink());
+         control.stop()?;

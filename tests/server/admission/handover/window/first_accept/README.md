@@ -123,7 +123,9 @@ reports overlapped the first two seconds of the ordinary retry.
 This repeat cannot clear the other three failures. The next server
 experiment should record the departure clock and the last queued
 write around the same reuse attempt. A faster first dispatch alone
-does not address observed early replacement.
+does not address observed early replacement. A [follow-up](retire/)
+brackets the final poll and turnover against the target and actual
+send, then checks the effect of a later idle deadline.
 
 ## Check the bounds
 

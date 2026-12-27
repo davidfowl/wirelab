@@ -132,7 +132,31 @@ curl --http1.1 --data-binary 'hello world' "http://127.0.0.1:$PORT/echo"
 
 ## Run the checks
 
-From the repository root in the provisioned workspace, run the native suite.
+Both verification modes run the [C17 host check](../src/c/preflight.sh)
+before the longer suites. On Linux install a C17 compiler with pthreads,
+epoll headers and the address, undefined behaviour and thread sanitizer
+runtimes. Put [CBMC](https://github.com/diffblue/cbmc/releases/tag/cbmc-6.11.0)
+and [Frama-C](https://www.frama-c.com/) with Eva on PATH. The workspace
+installer does not provide these tools. The [reader checks](../src/c/README.md)
+used GCC 14.2, CBMC 6.11.0 and Frama-C Manganese on x86-64.
+
+From the repository root, run `source env.sh` and `src/c/preflight.sh`
+to check the tools separately. A successful probe only establishes that
+they start. The full suite regenerates the C tables, compares them with
+the checked-in copy and runs the proofs and tests.
+
+On a fresh workspace, populate the comparison package cache before the
+long proof run. From the repository root with `env.sh` loaded, run
+
+```sh
+(cd comparison/blood-http && blood pkg fetch && blood check)
+```
+
+The fetch verifies the four dependencies in [the lockfile](../comparison/blood-http/package.lock).
+A missing cache can surface as a failure to verify the HTTP package path
+even after the policy checks pass.
+
+Run the native suite in the provisioned workspace.
 
 ```sh
 ./verify.sh native

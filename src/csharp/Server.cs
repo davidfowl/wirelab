@@ -613,9 +613,6 @@ sealed partial class Wire
 
     async ValueTask<ReadOnlyMemory<byte>> RequestLine(bool first)
     {
-        // Only EOF before the first byte of a new request is an idle close.
-        // Fill leaves buffered bytes untouched, including a pipelined successor.
-        if (first) await Fill();
         try
         {
             return await LineBytes();
@@ -758,11 +755,20 @@ sealed partial class Wire
                 using var pendingHead = draining.UnsafeRegister(
                     static state => ((CancellationTokenSource)state!).Cancel(), timeout);
                 timeout.CancelAfter(options.HeaderTimeout);
+                // EOF here is an idle close. Any later EOF cuts a request short,
+                // except after the one empty line below. Fill leaves buffered bytes
+                // untouched, including a pipelined successor. Wait here and not in
+                // RequestLine, so a parked connection holds one caller less (#296).
+                await Fill();
                 var line = await RequestLine(true);
                 // RFC 9112 §2.2. Ignore one empty line before a request line. Some clients
                 // send a CRLF after a body. Exactly one, so the skip is bounded
                 // (CVE-2003-0132). See spec/FRAMING.md.
-                if (line.IsEmpty) line = await RequestLine(true);
+                if (line.IsEmpty)
+                {
+                    await Fill();
+                    line = await RequestLine(true);
+                }
                 var (method, target, versionError) = ParseRequestLine(line.Span);
                 if (versionError == 505)
                 {

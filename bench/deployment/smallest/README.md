@@ -6,6 +6,8 @@
 
 The smallest we reached with 1,000 connections is 21 MiB, with the workstation collector and a small first generation. We keep server GC. Native AOT is a choice of the application, and the library and its defaults did not change.
 
+**Later the same day** one change took the server GC build with 1,000 connections [from 38 to 34 MiB](../../csharp/continuations). The tables below are from before it.
+
 ## Results
 
 Medians of five rounds, 27 December 2026. PSS while the connections are still open, right after the last checked reply. Four GETs were in flight in every case.

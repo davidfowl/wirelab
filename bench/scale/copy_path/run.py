@@ -65,9 +65,10 @@ def line(proc):
     return proc.stdout.readline().strip()
 
 
-def run(client, port, pid, trace):
-    count = 200 if trace else COUNT
-    args = [client, str(port), PATH, *map(str, (SIZE, OPEN, SENDERS, WARM, count))]
+def run(client, port, pid, trace, *, workload=CASES["64 KiB"]):
+    size, connections, warm, measured = workload
+    count = 200 if trace else measured
+    args = [client, str(port), PATH, *map(str, (size, connections, SENDERS, warm, count))]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
         try:
             if line(child) != "ready":
