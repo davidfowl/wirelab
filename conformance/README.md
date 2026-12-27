@@ -50,6 +50,45 @@ python conformance/run.py storage ./my-server
 
 Skip a profile when your server has no such feature, and say why. [Known gaps](https://github.com/davidfowl/wirelab/tree/main/comparison/kit#what-the-kit-asks-that-these-servers-cannot-give) lists what the kit asks that production servers cannot give.
 
+### Can the client wait for 100 Continue?
+
+Run this additional [echo and reuse check](continue_pipeline.py) with an
+adapter that takes a loopback port as its last argument. Select the
+expected application before testing. These 48 schedules are separate
+from the eleven profiles.
+
+```sh
+python conformance/continue_pipeline.py hello -- ./my-server
+python conformance/continue_pipeline.py fixture -- ./my-health-server
+```
+
+Both applications accept a nonempty `POST /echo` and return 200 with
+the exact three bytes `a\x00b`. The next request on the same connection
+is `GET /health` with `Connection: close`. With `hello`, expect 404 and
+`Not found`. With `fixture`, expect 200 and `ok\n`. Both final responses
+use Content-Length. Expect the close indication on the second response
+and then EOF. These are application choices.
+
+| Client action | Fixed | Chunked |
+|---|---:|---:|
+| Send both requests in one write | 1 | 1 |
+| Split the upload at each encoded body boundary, including both ends | 4 | 19 |
+| Send only the head, wait for a complete 100, then split as above | 4 | 19 |
+
+The client queues the GET with the end of the upload. Write boundaries
+do not guarantee particular TCP reads. The adapter always accepts this
+echo and sends exactly one interim response when asked. This narrow
+profile excludes early final refusals, 103 hints and clients that stop
+waiting. See [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1)
+and [RFC 9112 §9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2).
+
+The [two-party model](../tla/ContinuePipeline.md) explains why a correct
+response sequence alone cannot establish when a client sent its body.
+`python conformance/test_runner.py` checks the observer with missing,
+partial and duplicate grants. The `--tlc` run also replays the waiting
+cycle against a scripted reader. A timeout on a real connection cannot
+by itself identify the cause.
+
 ### Run just the public servers
 
 After building the [public adapters](../tests/library), select the server candidates by name. The same command accepts names from a different manifest.

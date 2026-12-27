@@ -16,6 +16,8 @@ These experiments answer different questions. Use the [seven-server comparison](
 
 ## Application and socket measurements
 
+[Deployment at 1,000 active connections](deployment) compares four .NET 11 publishing options with Blood, native Rattle and four-worker nginx on the same store workload.
+
 [Live connections](live) checks event delivery, polling, duplex echo, backpressure and graceful stop. A separate reading client exposes the 30-second write deadline.
 
 [Memory per connection](connection_ceiling) fills every protocol limit on many connections at once and compares C# with Blood.

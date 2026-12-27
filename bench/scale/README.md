@@ -81,12 +81,55 @@ Medians of 10 rounds in random order, four requests in flight. [All 400 trials](
 
 Earlier runs are in [quiet.csv](quiet.csv) and [trials.csv](trials.csv).
 
+### C# after its own socket watch
+
+The tables above are from before [#295](https://github.com/davidfowl/wirelab/issues/295). The C# listener now [waits for its connections itself](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). We ran the build before and after in turn, with controls, for 7 warm rounds and 5 short ones. [All 540 trials](csharp-watch.csv) passed. C# and Kestrel both used server GC. Medians:
+
+**After 200,000 warmup GETs** (20,000 at 1 MiB), when .NET has finished compiling:
+
+| | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+|---|---:|---:|---:|---:|---:|
+| C# before, CPU µs per request | 37.7 | 55.1 | 296 | 38.6 | 47.5 |
+| **C# after** | **13.0** | **23.0** | **268** | **13.8** | **15.3** |
+| nginx, 1 process | 12.7 | 19.0 | 305 | 14.2 | 16.1 |
+| nginx, 4 workers | 17.0 | 23.6 | 344 | 21.4 | 23.1 |
+| Go | 41.2 | 96.9 | 403 | 44.7 | 47.2 |
+| Kestrel | 45.2 | 136.7 | 1266 | 50.4 | 58.5 |
+| C# before, requests per second | 45,314 | 26,767 | 4,357 | 43,170 | 40,609 |
+| **C# after** | **60,771** | **33,264** | **4,946** | **60,788** | **55,547** |
+| nginx, 1 process | 64,582 | 35,353 | 3,163 | 57,994 | 50,384 |
+| nginx, 4 workers | 58,043 | 39,783 | 4,348 | 47,108 | 44,194 |
+| Go | 39,700 | 19,304 | 4,396 | 37,526 | 35,472 |
+| Kestrel | 39,135 | 14,021 | 1,993 | 35,167 | 30,580 |
+
+**With the short warmup** of the tables above, 20,000 GETs or fewer. About a second into its life a .NET process still runs unoptimized code and compiles the rest:
+
+| | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
+|---|---:|---:|---:|---:|---:|
+| C# before, CPU µs per request | 54.7 | 74.0 | 371 | 57.5 | 53.2 |
+| **C# after** | **55.5** | **63.8** | **355** | **57.2** | **58.4** |
+| nginx, 1 process | 13.4 | 19.1 | 281 | 14.2 | 16.1 |
+| nginx, 4 workers | 16.9 | 23.4 | 355 | 21.8 | 21.2 |
+| Go | 41.3 | 98.9 | 397 | 45.9 | 47.1 |
+| Kestrel | 95.0 | 247.8 | 1724 | 98.3 | 108.2 |
+| C# before, requests per second | 34,462 | 22,750 | 4,038 | 32,401 | 34,420 |
+| **C# after** | **32,482** | **25,718** | **4,340** | **31,462** | **32,285** |
+| nginx, 1 process | 61,797 | 35,225 | 3,431 | 56,444 | 49,549 |
+| nginx, 4 workers | 55,917 | 38,248 | 4,235 | 45,973 | 44,889 |
+| Go | 39,172 | 18,852 | 4,286 | 36,821 | 35,488 |
+| Kestrel | 22,690 | 9,545 | 1,592 | 21,600 | 20,586 |
+
+In that first second small replies are up to 6% **slower** than before the change, and larger ones 7% to 13% faster. Memory did not improve. With 1,000 open after the long warmup C# held 130 MB, the old build 135, Kestrel 97 and one nginx process 4 ([#296](https://github.com/davidfowl/wirelab/issues/296)).
+
+Every server was slower here than in the tables above, so compare within a table only.
+
 ## Where are we behind?
 
 - **Slow clients.** These connections rest for some milliseconds and then send whole requests. This benchmark does not show slow ones. They need no worker in Blood and Rattle, unless a handler streams ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit.
 - **Small replies in Blood.** Since slow readers stopped holding a worker, a small reply on one of four connections costs about 5% more CPU. At 1,000 connections there is no difference. These tables are older than that change.
 - **Large replies in Blood.** At 1 MiB it became about 10% slower and uses about 15% more CPU than before the change. At 64 KiB it serves about 30% fewer requests than Rattle, for less CPU. One worker does much of the work, as in nginx.
-- **C#** holds 1,000 connections in less memory than Kestrel, but uses more than twice the CPU of nginx for small replies. [Most of it is thread hand-off](../csharp/threadpool).
+- **C# in its first second.** Small replies cost about three times the CPU of nginx with four workers until .NET has compiled the server. After that they cost less.
+- **C# memory.** With 1,000 open it holds more than any other server here ([#296](https://github.com/davidfowl/wirelab/issues/296)).
 
 ## What this does not show
 
@@ -100,4 +143,4 @@ Earlier runs are in [quiet.csv](quiet.csv) and [trials.csv](trials.csv).
 
 Memory is what the process holds after the last request, with shared pages counted once. 1 MB is 1,024 KiB.
 
-[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--server Rattle` to measure only some
+[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 200000` for a server that has run for a while, or `--server Rattle` to measure only some

@@ -39,6 +39,7 @@ python -B -m bench.blood.profile.copy.snapshot.pressure --report bench/blood/pro
 lean -DwarningAsError=true bench/blood/profile/copy/snapshot/Snapshot.lean
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
+python -B -m tests.server.hints.rattle_model.run
 (cd lean && lean -o Chunks.olean Chunks.lean)
 ./evidence/check-pump.sh
 bash evidence/check-chunk-stream.sh
@@ -86,6 +87,7 @@ python -u tla/check-pool.py
 python -u tla/check-effects.py
 python -u tla/check-isolation.py
 python -u tla/check-watch.py
+python -u tla/check-socket-watch.py
 python -u tla/check-room.py
 python -u tla/check-idle-batch.py
 python -m unittest tests.server.idle_reuse.test_reuse
@@ -103,6 +105,8 @@ python -B -m unittest tests.server.admission.handover.window.watch.test_watch
 python -B -m unittest tests.server.admission.handover.window.watch.batch.test_batch
 python -B -m unittest tests.server.admission.handover.window.watch.batch.traffic.test_traffic
 python -B -m unittest tests.server.admission.handover.window.watch.batch.traffic.phases.test_phases
+python -B -m unittest tests.server.admission.handover.window.watch.batch.departures.test_departures
+TLC_JAR="${TLC_JAR:-../scratch/tla2tools.jar}" python -B -m tests.server.admission.handover.window.watch.batch.departures.model
 bash tests/server/admission/handover/window/watch/batch/traffic/model/check.sh "${TLC_JAR:-../scratch/tla2tools.jar}"
 lean tests/server/admission/recheck/Recheck.lean
 python -m unittest tests.server.admission.recheck.test_replay
@@ -204,6 +208,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet build examples/client/csharp -c Release
   (cd examples/client/blood && blood check && blood lint && blood build -o client)
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll client
+  python -u evidence/check-long-replies.py
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
   python -u -m tests.library.client_rules
@@ -315,6 +320,9 @@ if [[ ${1:-native} == native ]]; then
   python evidence/check-shutdown-action.py
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll pipeline
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll retirement
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll watch
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll watch portable
+  python -u evidence/check-csharp-watch.py
   python evidence/check-pipeline.py
   python evidence/check-pipeline-write.py
   python evidence/check-retirement.py

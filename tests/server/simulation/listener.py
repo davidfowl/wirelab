@@ -28,7 +28,11 @@ def prepare(work):
     call = "listener.AcceptAsync(accepting)"
     if original.count(call) != 1:
         raise ValueError("expected one listener accept")
-    server.write_text(original.replace(call, "listener.AcceptAsync(index, accepting)"))
+    # The kernel cannot watch a scripted socket, so use the portable path.
+    watch = "SocketWatch.TryOpen(socket)"
+    if original.count(watch) != 1:
+        raise ValueError("expected one socket watch")
+    server.write_text(original.replace(call, "listener.AcceptAsync(index, accepting)").replace(watch, "null"))
     app = sources / "Http11"
     for name in ("ManualClock", "ScriptedStream", "ScheduleContext"):
         shutil.copy(ROOT / "tests/library/csharp" / f"{name}.cs", app)
@@ -87,7 +91,7 @@ CONTROLS = (
      "too many retirements on the second page"),
     ("IdleSlots.cs", "if (since == Slot.Retiring) return;", "",
      "repeated selection during reads: 30 retired, expected 16"),
-    ("Wire.cs", "transport is NetworkStream { DataAvailable: true }", "token.IsCancellationRequested",
+    ("Wire.cs", "transport is NetworkStream { DataAvailable: true } or WatchedStream { DataAvailable: true }", "token.IsCancellationRequested",
      "lost queued bytes after idle cancellation"),
     ("Wire.cs", "transport.ReadAsync(ReadWindow, token)", "transport.ReadAsync(ReadWindow, readToken)",
      "lost queued bytes after idle cancellation"),

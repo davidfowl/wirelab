@@ -131,7 +131,7 @@ dotnet run --project tests/library/csharp -c Release -- client
 
 ## Fixture isolation
 
-Build the [standalone programs](../../README.md#explore-the-protocol-fixtures) and the examples above. Run `python -m tests.library.separation` with the native Rattle example. This checks for known route, address and client markers in the consumer artifacts and requires positive matches in each standalone build. It runs each fixture and app with the [same two pipelines](../../src/#how-much-code-does-a-fixture-test-exercise), then verifies that the handler still receives all eight paths, including `/handoff` with a complete Upgrade offer. A binary string scan cannot establish the absence of arbitrary code.
+Build the [standalone programs](../../README.md#explore-the-protocol-fixtures) and the examples above. Run `python -m tests.library.separation` with the native Rattle example. This checks for known route, address and client markers in the consumer artifacts and requires positive matches in each standalone build. It runs each fixture and app with the [same 48 pipelines](../../conformance/#can-the-client-wait-for-100-continue), then verifies that the handler still receives all eight paths, including `/handoff` with a complete Upgrade offer. A binary string scan cannot establish the absence of arbitrary code.
 
 ## Independent connections
 

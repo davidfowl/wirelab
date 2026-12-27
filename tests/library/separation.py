@@ -4,6 +4,7 @@ from pathlib import Path
 import socket
 import sys
 
+from conformance import continue_pipeline
 from tests.direct_checks import CS, BLOOD
 from tests.interop import server
 from tests.library.consumers import EXAMPLES, HELLO, request, response
@@ -38,25 +39,6 @@ def markers(path):
     return found
 
 
-def check_pipeline(port, *, fixture):
-    # RFC 9112 §9.3.2 orders the responses. Only the fixture owns /health.
-    # Run the same byte sequences against the application and the fixture.
-    payload = b"a\x00b"
-    successor = request(b"GET", b"/health", b"Connection: close\r\n")
-    for framing, body in (
-        (b"Content-Length: 3\r\n", payload),
-        (b"Transfer-Encoding: chunked\r\n", b"1\r\na\r\n2\r\n\x00b\r\n0\r\n\r\n"),
-    ):
-        with socket.create_connection(("127.0.0.1", port), timeout=6) as peer, peer.makefile("rb") as reader:
-            peer.sendall(request(b"POST", b"/echo", framing) + body + successor)
-            first = response(reader, 200, payload)
-            assert first.get("Connection", "").lower() != "close"
-            status, data = (200, b"ok\n") if fixture else (404, b"Not found")
-            last = response(reader, status, data)
-            assert last["Connection"].lower() == "close"
-            assert reader.read(1) == b""
-
-
 def check(language):
     command, port = EXAMPLES[language]
     binary = Path(command[1]).with_name("Http11.dll") if language == "csharp" else Path(command[0])
@@ -71,9 +53,9 @@ def check(language):
     upgrade = b"Connection: Upgrade\r\nUpgrade: fixture/1\r\n"
     upload = b"Content-Length: 3\r\n"
     with server(direct, fixture_port):
-        check_pipeline(fixture_port, fixture=True)
+        direct_count = continue_pipeline.check(("127.0.0.1", fixture_port), "fixture")
     with server(command + [str(port)], port):
-        check_pipeline(port, fixture=False)
+        app_count = continue_pipeline.check(("127.0.0.1", port), "hello")
         with socket.create_connection(("127.0.0.1", port), timeout=6) as peer, peer.makefile("rb") as reader:
             for route in GET + POST:
                 if route in GET:
@@ -85,7 +67,8 @@ def check(language):
             peer.sendall(request(b"GET", b"/", b"Connection: close\r\n"))
             assert response(reader, 200, HELLO)["Connection"].lower() == "close"
             assert reader.read(1) == b""
-    print(language, "fixed and chunked fixture/application pipelines passed, fixture markers absent,", len(GET + POST), "handler 404s and intact successor")
+    print(language, direct_count, "fixture and", app_count, "application pipelines passed with and without Expect,",
+          "fixture markers absent,", len(GET + POST), "handler 404s and intact successor")
 
 
 if __name__ == "__main__":

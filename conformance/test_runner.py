@@ -9,6 +9,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from test_continue_pipeline import ContinuePipelineTests
 import framing
 import handoff
 import close_policy

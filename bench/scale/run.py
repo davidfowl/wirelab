@@ -107,6 +107,7 @@ def main():
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--case", choices=CASES, action="append")
     parser.add_argument("--server", action="append", help="measure only these")
+    parser.add_argument("--warmup", type=int, help="GETs before the measured ones, instead of the case's own number")
     args = parser.parse_args()
     writer = None
     with tempfile.TemporaryDirectory() as build:
@@ -115,6 +116,7 @@ def main():
         for trial in range(1, args.trials + 1):
             for case in args.case or CASES:
                 size, connections, warmup, requests = CASES[case]
+                warmup = args.warmup or warmup
                 engines = [*NGINX, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle"]
                 engines = [name for name in engines if name in (args.server or engines)]
                 random.Random(f"{trial} {case}").shuffle(engines)

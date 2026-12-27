@@ -6127,7 +6127,215 @@ p99 improved in both passes. An unchanged Rattle build also varied by
 nearly a factor of two. Keep the old measurements and record the order,
 warmup and trial lengths alongside the new ones.
 
-## 518 · A slow upload needs no thread in Blood
+## 518 · When may the client send the body?
+
+The two original echo pipelines sent everything in one write. A server
+could wait for content before replying 100 and still finish both. We
+added a client that withholds content until the blank line ending the
+interim response. A closing GET follows the upload on the same socket.
+
+The [TLA+ model](../tla/ContinuePipeline.md) exposed two different
+mistakes in controlled variants. A server waiting for content deadlocked
+after consuming the request head. A client sending content immediately
+after the status line could still see the expected responses in order.
+Removing just the grant rule let that client pass every remaining check.
+The waiting rule belongs to this particular client profile.
+
+All six programs at a7eba2d9 passed the [48 schedules](../conformance/#can-the-client-wait-for-100-continue).
+Reviewer `address_blood` repeated the 288 exchanges in another checkout
+with the same binaries. Swapping the expected application in either
+direction failed on the successor for every language. The model counts
+encoded bytes and assumes a fair, reliable channel. It cannot establish
+that the fixture and application use the same session implementation.
+That work remains in #323.
+
+## 519 · Change the client order, move the wait
+
+The [worker experiment](../bench/soak/rattle/worker_recovery/progress/)
+gave each small GET a marker shared by both sides. The driver creates
+twenty GET tasks beside six large uploads. Its old stopwatch starts
+when the task runs. With uploads first, one request waited 111 ms to
+start and then took 8 ms to finish.
+
+We made the six upload tasks yield once. On the ordinary diagnostic
+server the median timed GET rose from 1.98 to 36.65 ms. The median from
+scheduling through verification went from 33.01 to 37.01 ms. All 2,880
+GETs in the second series spent over half their timed interval between
+the server recording a successful send and the client reading the head.
+
+Lean shows how identical client observations can hide arbitrarily
+different times to dispatch. We need both clocks and a separate driver
+for steady traffic. The guard still missed the quiet growth limit in
+12 of 16 starts. Keep the original thresholds and leave #257 open.
+
+## 520 · What does “during six uploads” mean?
+
+In the [separate driver experiment](../bench/soak/rattle/worker_recovery/progress/#do-gets-run-under-the-same-load-in-separate-processes)
+2,840 of 2,880 GETs overlapped an upload. Zero started with all six
+checksums outstanding. Even queuing the signal behind the six writers
+only got us to 791.
+
+The third schedule saved each final payload byte until all 20 GETs
+in the wave were verified. All 2,880 finished inside the six pauses.
+Lean relates that client interval to server dispatch and send entry.
+It cannot tell us how many workers were processing uploads.
+
+Holding back a byte makes a repeatable progress test. Keep the free
+running traffic for performance comparisons. The guard cut median
+final quiet RSS from 36,082 to 2,338 KiB in this control and failed
+the original growth check in all eight starts. No server change.
+
+## 521 · What has passed on the way to release?
+
+The [dashboard](https://github.com/davidfowl/wirelab/tree/soak-history)
+now pairs each criterion with a result and the remaining work on a
+candidate. Blood and Rattle each served 320 connections on eight
+workers in the [socket test](../tests/library/quiet_connections.py).
+The default limit is 512. These numbers answer different questions.
+
+Replaying [the December 27 soak](https://github.com/davidfowl/wirelab/actions/runs/52050410983/attempts/1)
+showed 4,026,373 checked replies for C# and 2,593,956 for Blood. The
+[reporting check](../bench/soak/dashboard/test_record.py) caught a
+removed criterion and a dropped failure. Changing 374 schedules to
+375 passed. Reviewers still need to check the figures against the linked
+runs. No release decision changed.
+
+## 522 · The load generator has to prove its part too
+
+We ran the [same progress test](../bench/soak/held/) on three
+unmodified public libraries. The upload writer keeps one byte back on
+each of six connections. A separate process checks twenty small GETs
+before the writer releases those bytes. Lean checked the resulting
+19,440 interval containments and rejected a one-nanosecond early resume.
+
+All three served every GET in the required window. Native Rattle used
+the least median active server CPU per counted reply in both framings.
+Blood had the smallest final quiet footprint. The test includes large
+body checksums, startup effects and client pauses. It measures one
+schedule with spare capacity.
+
+We skipped forced collection for all three. Quiet RSS grew over 10% in
+16 of 18 starts. The C# thread count also exceeded the allowance in two
+chunked starts. Keep these local limits and distinguish startup growth
+from long-term retention in follow-up work.
+
+## 523 · A new baseline can hide a thread increase
+
+In the [C# repeat](../bench/soak/held/threads/) we counted the same
+threads immediately before and after each of 48 quiet observations.
+The net increase across eight processes was 40 pool workers and 13
+GC threads. Seven processes exceeded their original allowance and
+none returned within it by the end of the second batch.
+
+If we had reset the allowance to the fourth observation plus four,
+every repeat would have passed the thread check. We kept the original
+baseline. An increase during startup and a leak can both produce
+rising counts in this short window. The thread labels alone tell us
+neither the cause nor how long those threads will stay.
+
+## 524 · The smallest C# startup footprint still grew under load
+
+The [deployment comparison](../bench/deployment/) took the same .NET 11
+store through four publishing options. Native AOT used 6.25 MiB before
+the first HTTP request, below four-worker nginx at 8.19 MiB. With 1,000
+warmed connections after 20 waves it used 36.17 MiB beside nginx at
+8.78 MiB. Changing how the application ships leaves most of the cost
+of serving those connections unexplained.
+
+We included Blood despite an older benchmark's worker limit. All three
+public libraries served the same workload. Repeating the identical C#
+build kept the final memory reading within 3% in every pair. Its p99
+latency varied by more than a factor of five in one pair. This is why
+we can report a repeatable memory saving while leaving CPU and latency
+claims open.
+
+## 525 · Count the system calls first
+
+Our C# client sent a POST in two calls and read 64 KiB in ten. A
+profile had only said "sockets". [Counting calls](../bench/clients#which-system-calls-does-a-request-need)
+beside hyper and `HttpClient` showed both in a minute. Now one call
+sends the POST and four or five read the reply (#271). Rattle and Blood
+have the same work waiting (#328).
+
+Reading straight into the body would hide bytes sent past the end. The
+last 4 KiB therefore go through the ordinary buffer. Seven altered
+builds test this. The first version of the test missed a reply cut in
+the middle, because it only ever dropped the last byte.
+
+One run said the new POST cost 19% more. Nine more rounds said the same
+as before. We publish both.
+
+We had also written that .NET cannot go below Go's memory. With Native
+AOT and a 1 MiB first generation the client peaks at 9.8 MiB, Go at 13
+([#299](../bench/clients/memory#how-small-can-it-get)).
+
+A refactor for #321 had broken an altered-build check we did not rerun.
+After moving code, search the check scripts for the old text.
+
+## 526 · A grant follows the request across workers
+
+At 83a89442 the [Early Hints check](../tests/server/hints/rattle_model/)
+stopped before Lean ran. Another writer now had the same expiry test.
+Restricting both lookup and mutation to the reviewed loop preserved its
+digest and all 64 decision combinations. The earlier 100 guard had
+changed too. A worker can now resume another worker’s admitted upload.
+
+At a limit of one, an upload granted a 100 must get no second 100 and no 103.
+Dropping the first-visit guard still produces the expected refusal of
+the hint. Counting grants as well catches the duplicate. Forgetting the
+debit instead permits a callback. Lean checked all four combinations
+and proved the budget for any finite number of resumes, assuming one
+initial visit, stable parsed head and successful grant. Both verification
+modes run the [source projection](../spec/EARLY-HINTS.md) for #330.
+It leaves replay of the head and native execution outside the proof.
+
+## 527 · One arrival, one retirement?
+
+When clients left independently, the [Blood watcher trial](../tests/server/admission/handover/window/watch/batch/departures/)
+saved 586 existing connections. Each answered another GET. For 82 new
+clients per build, the ordinary watcher closed 640 sockets. Refilling
+a vacancy before choosing again cut that to 54. All 164 arrivals on these
+builds finished under 173 ms. On eight slots the same candidate
+protected all ten returns but raised the no-return wait to 652 ms.
+
+A retirement followed by a voluntary departure can leave a spare slot.
+Swap those events and the retirement is unnecessary. Lean checked the
+observed order in a separate instrumented build. TLC caught stale checks
+of both demand and occupancy. Earlier CPU comparisons reversed during
+reuse. Keep [#303](https://github.com/davidfowl/wirelab/issues/303)
+open until the listener change can be integrated and verified.
+
+## 528 · One thread waits and serves in C#
+
+The C# server cost three to four times nginx's CPU for a small reply. We
+knew why: .NET reads a socket event on one thread and continues the
+request on another. A loop of 40 lines that waits and answers on the same
+thread cost 6 µs per request where our server cost 36, so the runtime was
+not the limit.
+
+The listener now has [its own epoll loop](../src/csharp/SocketWatch.cs) on
+Linux, built like the watch in Blood
+([#295](https://github.com/davidfowl/wirelab/issues/295)). Once .NET has
+compiled the server, a small reply costs 13.0 µs instead of 37.7. One nginx
+process took 12.7 in the same run.
+
+**What went wrong on the way.** The first version was barely faster. A
+second thread takes over when the first is stuck for a millisecond, and
+the pool then serves everything for a while. Compiling a method, or losing
+the processor, also takes a millisecond. The server spent most of its time
+in that fallback. Now the second thread asks the kernel whether the first
+one is asleep.
+
+**What got worse.** In the first second of a process, small replies are up
+to 6% slower, while .NET is still compiling the server. We measured this
+and left it. Memory did not change.
+
+One rule needed no code. We reset a handler's context after each request,
+as the thread pool does, and no test could see a difference without it. The
+async methods already keep it to themselves, so we removed the reset and
+kept the test.
+
+## 529 · A slow upload needs no thread in Blood
 
 Bodies now wait like heads ([#291](https://github.com/davidfowl/wirelab/issues/291)).
 The connection keeps its head, the content so far and what it reserved.
@@ -6142,7 +6350,7 @@ that queued it then slept on the connections, and nobody else was free. It
 failed once in a full run and never alone. The new test does not wait for
 that luck: it measures how long after the close the report comes.
 
-## 519 · A slow reader needs no thread either
+## 530 · A slow reader needs no thread either
 
 A reply that the client does not take now waits with its connection in
 [Blood and Rattle](../spec/CONNECTIONS.md#what-if-the-client-reads-slowly)
