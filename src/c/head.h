@@ -13,6 +13,9 @@ struct wl_head {
     bool unsupported;
 };
 
+/* Enumerate a completed head's semantic fields, indexed from zero.
+ * Raw line offsets retain the received wire for parser diagnostics. */
+bool wl_request_field(const struct wl_head *head, size_t index, struct wl_field *field);
 /* Zero initialize per request. Resume only on WL_MORE. Returns WL_COMPLETE
  * at the body boundary, or an HTTP error status requiring closure. Apply
  * endpoint policy, configured body limit and HTTPS refusal before a grant. */

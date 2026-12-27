@@ -18,6 +18,8 @@ static void check(const char *method, const char *target, const char *host,
     if (expected) return;
     assert(t.authority.len == strlen(selected));
     assert(!memcmp(h.section.bytes + t.authority.start, selected, t.authority.len));
+    if (t.form == WL_ABSOLUTE)
+        assert(h.plan.host.start == t.authority.start && h.plan.host.len == t.authority.len);
     assert(t.path.len == strlen(path));
     assert(!memcmp(h.section.bytes + t.path.start, path, t.path.len));
     assert(t.https == (strncmp(target, "https:", 6) == 0));

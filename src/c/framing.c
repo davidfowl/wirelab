@@ -62,8 +62,22 @@ unsigned wl_head_read(struct wl_head *h, struct wl_cursor *input)
         if (status) return status;
     }
     if (!plan->request.legacy && !plan->host.len) return 400;
+    /* RFC 9112 section 3.2.2. Validate the received field, then expose
+     * the target's authority through both semantic accessors. HTTP/1.0
+     * without a Host field still has no field. */
+    if (plan->host.len && h->target.form == WL_ABSOLUTE)
+        plan->host = h->target.authority;
     plan->mode = wl_mode_table[h->transfer * 3 + h->length_kind];
     unsigned status = wl_capability_table[2 * plan->mode + h->unsupported];
     if (status) return status;
     return h->options.invitation == 2 ? 417 : WL_COMPLETE;
+}
+
+bool wl_request_field(const struct wl_head *h, size_t index, struct wl_field *field)
+{
+    *field = (struct wl_field){0};
+    if (index >= WL_FIELDS || index + 1 >= h->section.count ||
+        !wl_field_line(&h->section, index + 1, field)) return false;
+    if (wl_matches(wl_view(&h->section, field->name), "host")) field->value = h->plan.host;
+    return true;
 }
