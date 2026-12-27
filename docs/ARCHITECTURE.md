@@ -287,9 +287,9 @@ What we can say about speed:
   - **C# memory** is **behind** all of them. With 1,000 open it held 130 MB, Kestrel 97 and one nginx process 4 ([#296](https://github.com/davidfowl/wirelab/issues/296)).
 - In both of those comparisons Kestrel used .NET's server GC and our C# server used workstation GC. Ours now [uses server GC too](../bench/csharp/collector). That takes 12% to 17% less memory with four connections and about 13% more with 1,000 open, with no clear change in CPU. The comparison of small GETs above is from before the change.
 - Each of those runs lasted seconds, on loopback. Sustained load beside nginx and Kestrel is not measured. [#9](https://github.com/davidfowl/wirelab/issues/9) has the rest.
-- [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: Rattle 22, hyper 23, Blood 25, Go 81, C# 86, `HttpClient` 86. The last three overlap.
-  - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies both are **behind** hyper.
-  - C# is **the same as** `HttpClient` on small requests and **ahead** on 64 KiB. With inline completions it takes 28, close to hyper, and it is [**ahead of** `HttpClient` on a small POST](../bench/clients#which-system-calls-does-a-request-need). A process may turn that on if its callbacks never block.
+- [Our clients beside others](../bench/clients), one connection and one request at a time. CPU µs per small GET: Rattle 19, hyper 20, Blood 22, `HttpClient` 68, C# 70, Go 73. The last three overlap.
+  - Rattle and Blood are **the same as** hyper on small requests and **ahead of** Go. On 64 KiB replies both take 30, slightly **behind** hyper at 27.
+  - C# is **the same as** `HttpClient` on small requests and **ahead** on 64 KiB. With inline completions it takes 22, close to hyper, and is [still **the same as** `HttpClient` on small requests](../bench/clients#where-does-the-time-go-in-net). A process may turn that on if its callbacks never block.
   - C# peaks at 47 MiB with this repository's settings, **behind** Go at 13. Built with Native AOT and a small first GC generation it peaks at [9.8, **ahead of** Go](../bench/clients/memory#how-small-can-it-get).
 - [Our client pools beside others](../bench/clients/pool), small GETs from up to 64 callers.
   - Blood and Rattle each have [a pool whose waiting requests hold no thread](../spec/CLIENT-POOL.md#how-does-a-request-wait-without-a-thread), beside the blocking one. C# never held one.

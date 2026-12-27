@@ -1,25 +1,25 @@
 # How fast are our clients next to others?
 
-On small requests Rattle and Blood cost about the same CPU as hyper, and less than a third of what Go's client uses. Our C# client is level with Go and with `HttpClient` on a small GET by default. With .NET's inline completions it comes close to hyper.
+On small requests Rattle and Blood cost about the same CPU as hyper, and less than a third of what Go's client uses. Our C# client is level with Go and `HttpClient` on small requests by default, and ahead of both on 64 KiB. With .NET's inline completions it comes close to hyper.
 
 CPU time per request in µs, median of five runs, with the lowest and highest:
 
 | Client | small | trailer | post | large | Small GETs per second | Peak MiB, small |
 |---|---:|---:|---:|---:|---:|---:|
-| Rattle | 22 (21 to 23) | 23 (22 to 26) | 26 (25 to 27) | 40 (37 to 41) | 22,920 | 0.6 |
-| hyper | 23 (23 to 24) | 26 (24 to 28) | 23 (22 to 25) | 32 (30 to 35) | 21,626 | 2.5 |
-| Blood | 25 (23 to 26) | 26 (24 to 29) | 25 (24 to 26) | 40 (34 to 49) | 22,812 | 1.9 |
-| Go net/http | 81 (73 to 90) | 90 (82 to 101) | 87 (86 to 93) | 180 (166 to 211) | 12,091 | 13.0 |
-| C# | 86 (75 to 98) | 85 (84 to 90) | 88 (84 to 95) | 151 (147 to 161) | 15,633 | 47.6 |
-| HttpClient | 86 (83 to 94) | 90 (87 to 91) | 97 (87 to 101) | 184 (168 to 196) | 15,242 | 55.0 |
+| Rattle | 19 (18 to 20) | 21 (21 to 22) | 19 (19 to 19) | 30 (29 to 31) | 26,265 | 0.6 |
+| hyper | 20 (20 to 21) | 22 (22 to 23) | 20 (20 to 21) | 27 (27 to 28) | 24,995 | 2.5 |
+| Blood | 22 (22 to 23) | 23 (22 to 24) | 22 (21 to 23) | 30 (29 to 34) | 25,402 | 1.9 |
+| HttpClient | 68 (63 to 82) | 68 (66 to 70) | 70 (66 to 74) | 148 (141 to 163) | 18,647 | 54.8 |
+| C# | 70 (65 to 78) | 69 (65 to 74) | 68 (64 to 74) | 121 (118 to 127) | 19,373 | 47.5 |
+| Go net/http | 73 (73 to 78) | 78 (76 to 82) | 77 (74 to 79) | 146 (141 to 164) | 13,632 | 13.0 |
 
 **Read this first.** This is one connection with one request at a time on loopback. Our Blood and Rattle clients block a thread in the read. The others wait through an event loop, which costs extra here and pays off with many connections. [Our pools beside theirs](pool) covers up to 1,000 callers.
 
-**Correction.** The [earlier table](https://github.com/davidfowl/wirelab/blob/24ed1c68/bench/clients/README.md) gave .NET 20,000 requests of warmup, too few for it to [finish compiling](pool#why-did-net-look-slower-before). It now gets 200,000. All clients ran again, and the machine was faster than last time.
+The [last table](https://github.com/davidfowl/wirelab/blob/00bd99b3/bench/clients/README.md) was from before our clients [made fewer calls](#which-system-calls-does-a-request-need). The machine was also faster this time, for every client, so do not subtract one table from the other. The paired runs below show what the change gained.
 
 - **C# and `HttpClient`** overlap on the three small requests. C# is ahead on 64 KiB.
 - **Go** used more CPU than Rattle, Blood and hyper in every case, and more than C# on 64 KiB.
-- **On 64 KiB** Rattle and Blood are behind hyper.
+- **On 64 KiB** Rattle and Blood are still about a tenth behind hyper.
 
 ## Where does the time go in .NET?
 
@@ -27,14 +27,14 @@ Most of it is handing each reply from one thread to another. With `DOTNET_SYSTEM
 
 | Client | small | trailer | post | large |
 |---|---:|---:|---:|---:|
-| C# | 28 (26 to 29) | 28 (26 to 31) | 31 (30 to 35) | 60 (57 to 62) |
-| HttpClient | 28 (27 to 35) | 30 (29 to 33) | 30 (27 to 31) | 77 (75 to 90) |
+| C# | 22 (22 to 23) | 24 (24 to 27) | 23 (23 to 24) | 43 (42 to 43) |
+| HttpClient | 23 (22 to 24) | 24 (23 to 24) | 24 (24 to 24) | 61 (60 to 65) |
 
 That setting is only safe if [no callback ever blocks its thread](../csharp/threadpool). It applies to the whole process, so the application has to choose it, not our library.
 
 ## Which system calls does a request need?
 
-Counting them showed two wastes in all or some of our clients. The C# client no longer has them ([#271](https://github.com/davidfowl/wirelab/issues/271)). Rattle and Blood still do ([#328](https://github.com/davidfowl/wirelab/issues/328)).
+Counting them showed two wastes in our clients. Both are gone, first in C# ([#271](https://github.com/davidfowl/wirelab/issues/271)) and then in Rattle and Blood ([#328](https://github.com/davidfowl/wirelab/issues/328)).
 
 | Client | Sends for a small POST | Reads for a 64 KiB reply |
 |---|---:|---:|
@@ -43,13 +43,30 @@ Counting them showed two wastes in all or some of our clients. The C# client no 
 | HttpClient | 1 | 11 |
 | **C#, now** | 1 | 4 to 5 |
 | C#, before | 2 | 10 |
-| Blood | 1 | 11 |
-| Rattle | 2 | 9 |
+| **Rattle, now** | 1 | 4 |
+| Rattle, before | 2 | 9 |
+| **Blood, now** | 1 | 5 to 6 |
+| Blood, before | 1 | 11 |
 
 - **A short body now leaves with its head.**
 - **A long reply with a length is read straight into its body.** The last 4 KiB still go through the ordinary buffer, which has room to spare. So the client sees bytes sent past the end before it uses the connection again. A length alone claims at most 32 KiB until half of the body is here.
 
-CPU per request in µs, median of paired rounds. "Copy" is the old build again, to show the noise:
+CPU per request in µs, median of paired rounds. "Copy" is the old build again, to show the noise. Rattle is the proved native build:
+
+| | Before | Copy | Now | Now is lower in |
+|---|---:|---:|---:|---:|
+| Rattle, post | 22.0 | 22.0 | **19.0** | 9 of 9 |
+| Rattle, large | 34.7 | 34.0 | **30.0** | 9 of 9 |
+| Blood, large | 32.0 | 32.7 | **30.0** | 9 of 9 |
+
+The other cases did not change beyond the noise. [pairs.csv](pairs.csv) has them all.
+
+Two costs are left in these clients:
+
+- **Blood sometimes waits through a new epoll set.** That costs four calls, up to once per request. It is our own [`poll_before`](../../src/blood/transport.blood) and not the standard library. It opens a set for each wait, and a wait happens only when the reply is not there yet.
+- **Rattle sets its socket timeouts three times for a small GET.** The deadline is exact because each wait gets what is left of it.
+
+For C#:
 
 | | Before | Copy | Now | Now is lower in | HttpClient |
 |---|---:|---:|---:|---:|---:|
@@ -59,7 +76,7 @@ CPU per request in µs, median of paired rounds. "Copy" is the old build again, 
 | post, default, first run | 74.4 | 75.6 | 88.4 | 1 of 5 | 78.0 |
 | post, default, repeated | 75 | 76 | 75 | 5 of 9 | |
 
-Only the POST with inline completions gains more than the noise. By default waking a thread costs far more than a send, and the two runs disagree. **The tables above are from before this change.** [calls.py](calls.py) counts the calls, [calls.csv](calls.csv) has every round, and [altered builds](../../evidence/check-long-replies.py) test the rules.
+Only the POST with inline completions gains more than the noise. By default waking a thread costs far more than a send, and the two runs disagree. [calls.py](calls.py) counts the calls, [calls.csv](calls.csv) has every round, and altered builds test the rules for [C#](../../evidence/check-long-replies.py) and for [Rattle and Blood](../../evidence/check-client-reuse.py).
 
 Where the rest goes with inline completions, from `perf`: of 28 µs for a POST the kernel takes 20 and our library 3. Of 52 µs for 64 KiB the kernel takes 36, the garbage collector 7 for the array the caller keeps, and our library 7.
 
@@ -69,7 +86,7 @@ Yes, a little. [The library now uses it](../csharp/runtime_async). An [earlier r
 
 ## What was measured?
 
-27 December 2026, on a virtual machine with four cores and no other work, Linux 6.18. .NET SDK 11.0.101, Go 1.27.5, hyper 1.13.1 with tokio 1.55.0, Blood 0.0.19, and the proved native build of Rattle. Our libraries are at [edf507cb](https://github.com/davidfowl/wirelab/commit/edf507cb).
+27 December 2026, on a virtual machine with four cores and no other work, Linux 6.18. .NET SDK 11.0.101, Go 1.27.5, hyper 1.13.1 with tokio 1.55.0, Blood 0.0.19, and the proved native build of Rattle. Our libraries are at [1e655757](https://github.com/davidfowl/wirelab/commit/1e655757).
 
 [results.csv](results.csv) has all 120 runs and [inline.csv](inline.csv) the 40 with inline completions. The order was shuffled in each round. The origin never used more than 0.72 of its two cores.
 

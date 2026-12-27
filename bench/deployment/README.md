@@ -1,5 +1,6 @@
 # How much of the C# store's memory depends on deployment?
 
+[Rerun with zero-byte reads and buffer returns](heap/sustained/split/) ·
 [Memory target #296](https://github.com/davidfowl/wirelab/issues/296) ·
 [Trial records](trials.jsonl) · [Replay](report.py) ·
 [Idle buffers, GC traces and zero-byte reads](heap/) ·
