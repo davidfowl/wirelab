@@ -28,8 +28,8 @@ collection in the JIT server. Native AOT has a separate runtime.
 
 The [histograms](graphs.jsonl) show 1,000 continuations of size 96
 before and zero after in both pairs. Each still has 1,000 of size 448.
-Size alone cannot identify the method that suspended. The next experiment
-should check which values that larger continuation needs across the wait.
+Size alone cannot identify the method that suspended. A [second diagnostic](methods/) linked each
+448-byte object to Session and checked the entire caller chain.
 
 Whole-graph bytes fell by 88,454 then rose by 25,008. In the second
 pair 12 extra array objects added 98,592 bytes, more than the 95,480
@@ -39,6 +39,11 @@ proportional set size (PSS) moved from 50,324 to 49,552 KiB and from
 50,768 to 50,484 KiB. Two pairs cannot establish a process memory trend.
 
 ## Who owns the arrays?
+
+**Follow-up.** [Eight more dumps](methods/#what-did-not-repeat) confirmed
+zero direct Wire references to these buffers. Five to seven arrays per
+dump had unknown owners, and one socket count differed from expectation.
+The counts below apply to the original two ownership captures.
 
 In [two further launches](owners.jsonl), we took a heap dump just after
 the GC graph. [ClrMD](../../../Reader/Heap.cs) followed direct references
