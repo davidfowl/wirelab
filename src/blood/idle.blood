@@ -44,8 +44,8 @@ priv fn await_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, seen: u64, until: u
         }
     }
     if rx.len() != 0 {
-        visit.head.push_bytes(rx.view_of())
         visit.line_start = start
+        visit.head.push_bytes(rx.view_of())
         // Only its deadline ends a request that has begun. It is never
         // closed to make room.
         visit.since = NEVER
