@@ -1,14 +1,15 @@
 # Are we more secure than nginx, Kestrel, Go and Node?
 
-**Not shown.** On the same questions we are stricter in parsing and bound more by default. We are behind on real traffic, TLS and slow streams. Whether our tests for published CVEs would find anything in the other servers is not measured.
+**Not shown.** On the same questions we are stricter in parsing and bound more by default. We are behind on real traffic, TLS and slow streams. On our tests for published CVEs the other four hold up too. They accept more ambiguous input, mostly where the RFC allows it.
 
-This page puts results that are already in the repository side by side ([#298](https://github.com/davidfowl/wirelab/issues/298)). Nothing was run for it. Each row names its source and revision. "Not measured" means just that, and not that a server fails.
+This page puts results that are already in the repository side by side ([#298](https://github.com/davidfowl/wirelab/issues/298)). Only [the CVE tests](../comparison/cve) were run for it. Each row names its source and revision. "Not measured" means just that, and not that a server fails.
 
 ## Servers
 
 | Question | C# | Blood | Rattle | nginx | Kestrel | Go | Node | Verdict |
 |---|---|---|---|---|---|---|---|---|
-| [Published CVEs](#published-cves): 24 records | 0 failed | 0 failed | 0 failed | not measured | not measured | not measured | not measured | **Open** |
+| [Published CVEs](#published-cves): 24 records | 0 failed | 0 failed | 0 failed | 11 tried | 11 tried | 11 tried | 11 tried | **Same.** No server served a request that was not there |
+| [The same 130 requests](../comparison/cve): answered as we expect | 130 | 130 | 130 | 75 | 75 | 53 | 103 | **Stricter**, on a test we wrote. Not shown to be safer |
 | [Our conformance kit](#our-conformance-kit): findings against an RFC or progress | 0 | 0 | 0 | 2 | 3 | 2 | 6 | **Ahead**, on a kit we wrote |
 | [Time for a request head](#default-limits), default | 10 s | 10 s | 10 s | 60 s | 30 s | none | 60 s | **Ahead** |
 | [Time for a request body](#default-limits), default | 30 s + 1 s per 64 KiB | same | same | 60 s between reads, no total | 240 bytes/s after 5 s | none | 300 s for the request | **Ahead** of nginx and Go. Another choice than Kestrel and Node |
@@ -34,7 +35,9 @@ This page puts results that are already in the repository side by side ([#298](h
 
 [Our matrix](CVE-MATRIX.md) at [fb485e88](https://github.com/davidfowl/wirelab/commit/fb485e889c422653cdace47478373ab2ddef9046) has 72 cells. 48 passed with a public library test, 6 only in the test fixture, and 18 do not apply. A pass shows that a related rule held. It does not reproduce the original bug.
 
-The list was chosen by hand. Several records are about the servers in this table, and those projects have published fixes. We expect current releases to do well too, but have not checked. That is why this row is open and not a lead.
+The list was chosen by hand. Several records are about the servers in this table, and those projects have published fixes. So this row is no lead.
+
+[We sent the 130 requests](../comparison/cve) for 11 of the records to nginx 1.31.12, Kestrel 11.0.1, Go 1.27.5 and Node 22.24.0. All four held up. They accepted 17 to 35 requests that we refuse, and still answered the next one correctly. Every difference has a public explanation. One departs from the RFC: after a request with both a length and `chunked`, Go 1.27.5 keeps the connection open. Later Go source closes it.
 
 ### Our conformance kit
 
@@ -75,7 +78,7 @@ The framing and reuse decisions come from one proved table in all three. No serv
 
 | Gap | What happens next |
 |---|---|
-| Our CVE tests on other servers | Stays open in [#298](https://github.com/davidfowl/wirelab/issues/298). Only with published inputs, on pinned releases |
+| The other 13 CVE records on other servers | Not planned. Those tests need our own limits, clients or proxies |
 | Slow streams in Blood and Rattle | [#291](https://github.com/davidfowl/wirelab/issues/291) |
 | Blood with more clients than places | [#270](https://github.com/davidfowl/wirelab/issues/270) |
 | A proof from the wire to the handler | [#7](https://github.com/davidfowl/wirelab/issues/7) |

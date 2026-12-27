@@ -3,6 +3,7 @@ using Microsoft.Diagnostics.Tracing.Parsers.Clr;
 using System.Text.Json;
 
 if (args.Length == 2 && args[0] == "heap") { Heap.Read(args[1]); return 0; }
+if (args.Length == 2 && args[0] == "methods") { Heap.Read(args[1], methods: true); return 0; }
 if (args.Length != 1) return 2;
 try
 {
