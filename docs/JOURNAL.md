@@ -7676,7 +7676,17 @@ rose 2,048 KiB while unnamed mappings with huge pages disabled fell
 Tiny uploads cost more server CPU in both orders. Keep the server
 unchanged (#257).
 
-## 615 · Does less work on a partial head make other clients faster?
+## 615 · Why did a drained listener wait two seconds?
+
+Eight clients saw EOF almost immediately. The native Rattle keeper
+retired the quiet sockets after about 100 ms, then waited for someone
+else to wake it. A client returning FIN could hide that wait. Now the
+keeper asks the monitor to recheck active workers once when the last
+seat empties during stop. [Two paired runs and a model](../tests/server/shutdown/quiet/)
+show why checking on every empty round would spin. A held handler
+still received its full grace period (#338).
+
+## 616 · Does less work on a partial head make other clients faster?
 
 [Combining a saved line offset with a rounded buffer](../bench/blood/resume/)
 cut explicit handoff copies from 614,517 bytes to 115 across 1,094

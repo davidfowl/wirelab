@@ -108,6 +108,23 @@ The [Blood listener](../src/blood/shutdown.blood) checks the stop flag before re
 
 The public result describes **connection slots**. A normal drain can include an ordinary request error. A timeout requests cancellation and waits for slots to exit. A synchronous callback can prevent exit. A handler ignoring cancellation can continue application work after its connection closes. A closed socket cannot undo side effects. The shorter [TCP teardown budget](TEARDOWN.md) runs after FIN and also observes the shared deadline.
 
+### Why can a drained listener still wait for grace?
+
+An idle peer sees EOF when the server sends FIN. The peer can leave its
+own write side open. After the short [TCP teardown budget](TEARDOWN.md),
+the server can release that connection without hearing from the peer.
+**After retiring the last quiet connection during stop, recheck active
+work before waiting again.** No client action or later timer should be
+necessary to report an already drained listener.
+
+The [Rattle keeper](../src/rattle/src/room.rs) can itself retire that last
+connection. It returns to the monitor once on the transition to zero
+occupied seats. The monitor still checks worker slots and the original
+deadline. Returning every time the seats are empty would spin while an
+admitted handler is waiting. The [paired test and model](../tests/server/shutdown/quiet/)
+distinguish these cases. This is a local progress rule, separate from
+whether a given retirement was on time.
+
 ## Evidence for the stop rule
 
 | Check | What would falsify it? |
