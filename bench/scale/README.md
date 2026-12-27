@@ -276,3 +276,40 @@ python -m bench.scale.c17 bench/scale/c17-partial.csv --trials 3 --without-rattl
 
 Without the last flag replay requires native Rattle in every round.
 Repeat the full comparison on a quiet host before drawing conclusions.
+
+### What does a quiet C socket retain?
+
+[Four alternating rounds](c17-quiet.csv) compared
+[2419650f](https://github.com/davidfowl/wirelab/commit/2419650f)
+with [e3684a36](https://github.com/davidfowl/wirelab/commit/e3684a36).
+Both used eight workers. Each sample warmed up with 20,000 GETs then
+measured 40,000 more with three-byte replies and four senders. At 1,000
+open sockets every sample made zero new connections during measurement.
+The server builds shared the host with verification and compiler jobs.
+
+| Open | End PSS KiB before → after | GET/s before → after | CPU µs/GET before → after | p99 µs before → after |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 1,158.5 → 2,838 | 24,503.5 → 20,055 | 35.33 → 32.03 | 2,306 → 3,072 |
+| 100 | 21,475.5 → 2,585 | 27,166 → 24,405 | 36.96 → 38.08 | 1,415 → 2,197 |
+| 1,000 | 143,310 → 1,531.5 | 20,612 → 17,707.5 | 55.01 → 40.93 | 2,085 → 3,420 |
+
+These are medians. At 1,000 open the [new listener](../../docs/ARCHITECTURE.md#how-much-memory-does-a-c-connection-reserve)
+used under 1,600 KiB in all four rounds. It served more GETs per second
+in the first two rounds and fewer in the last two. With four connections,
+keeping up to eight spare sessions can cost more than keeping four live
+ones. The memory saving depends on how many sockets can release their
+buffers. This run tells us little about 1,000 simultaneous uploads.
+
+An earlier C-only run was interrupted by another build replacing its
+binary. Use distinct paths outside the build directories. Build once
+in each checkout with `src/c/build.sh "$job/before"` or
+`src/c/build.sh "$job/after"`, respectively. Then run from the current
+checkout with the environment loaded.
+
+```sh
+python tools/netns.py python -m bench.scale.c17_pair "$job/before" "$job/after" > "$job/quiet.csv"
+python -m bench.scale.c17_pair --replay bench/scale/c17-quiet.csv
+```
+
+The recorded run used shared loopback. Replay checks the workload,
+the number of samples and the reversed order in even rounds.
