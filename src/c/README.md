@@ -44,13 +44,17 @@ the integrated rerun passed all four build modes and all 3,908 portable
 schedules. Later [deadline and upload checks](#what-the-socket-checks-add)
 and [RFC checks](#upgrade-and-connect) ran separately.
 
+[Three preliminary scale rounds](../../bench/scale/README.md#preliminary-c17-comparison)
+measured C17 alongside one- and four-worker nginx, C# and Blood.
+With 1,000 connections open, the C process ended at about 140 MiB PSS
+in all three trials. See the [fixed storage breakdown](../../docs/ARCHITECTURE.md#how-much-memory-does-a-c-connection-reserve).
+Other jobs shared the host. Native Rattle is missing from those results.
+
 Open work includes the shared native gate, another integrated run
-after the admission callback change, further altered builds, independent review
-and scale measurements. An ASan timing run saw a 331 ms client pause
-exceed the 250 ms pressure threshold. Three isolated repeats passed.
-Retain the miss when interpreting the repeats. The first four-server
-scale run checked the harness while other builds ran. It cannot establish
-a performance ranking.
+after the admission callback change, further altered builds, independent
+review and the full scale comparison. An ASan timing run saw a 331 ms
+client pause exceed the 250 ms pressure threshold. Three isolated repeats
+passed. Retain the miss when interpreting the repeats.
 
 ## Before reading an implementation
 
