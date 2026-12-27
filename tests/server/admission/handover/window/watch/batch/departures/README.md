@@ -86,6 +86,33 @@ Keep [#303](https://github.com/davidfowl/wirelab/issues/303) open.
 Integration needs coordination on the live watcher with #270 and #291,
 then the full native server checks. These are disposable example builds.
 
+## Does the generated watcher select the right peer?
+
+At 599,999,999 ns after a handover, the oldest peer can still be
+protected even when a younger peer is eligible. Defer that turn.
+At 600,000,000 ns select the first of the tied oldest peers, provided the
+ordinary quiet period has elapsed. Count ordinary candidates before the
+veto. Empty seats, closing peers, partial heads parked with `since = NEVER`
+and peers still one tick short of quiet must contribute nothing.
+
+[Native fixture](boundary.py) extracts `patience` from Blood's idle
+policy and `longest`, `protected_wait` and `retirement_budget` from the
+generated watcher. Its `room.blood` matched the ordinary refill build
+byte for byte (SHA-256
+`e5cdfa59cc138de50c4482c6906afa2f3b07a6315942378e28789d6ece11996e`).
+[Wait.lean](../../Wait.lean) supplied 75 timing decisions and
+[Batch.lean](../Batch.lean) supplied 201 budgets around multiples of
+eight through saturation. Both native tests matched. The first tied
+index is a separate local assertion. The fixture reduces the table to
+the fields read by these functions. It cannot check locking, final
+readiness, delivery of bytes or how the caller interprets a veto.
+
+Five altered functions in the same binary exposed the differences.
+Skipping a protected candidate selected the younger peer. Including
+equality in the veto missed the first eligible tick. Counting either
+the partial head or the closing peer raised a zero budget to one.
+Capping at 32 halved the 512-candidate budget.
+
 ## Which order matters?
 
 One new client starts connecting (`S`). At capacity the watcher retires
@@ -144,6 +171,7 @@ s=$t.departures
 python -B -m unittest "$m.test_watch" "$t.test_batch" "$t.traffic.test_traffic" "$t.traffic.phases.test_phases" "$s.test_departures"
 python -B -m "$s.replay"
 python -B -m "$s.model"
+python -B -m "$s.boundary"
 ```
 
 For fresh observations, compile before timing and keep all builds on the
