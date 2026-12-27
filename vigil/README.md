@@ -24,13 +24,23 @@ The same program runs three ways.
 | `simulate` | Many seeded schedules of a large one | A workload: hundreds of clients, distributions of waits |
 | `judge` | Marks recorded from a real run | Holding a real server to the same properties |
 
-Vigil is one program, about 3,000 lines of [Blood](src) plus tests, with no packages beyond Blood's standard library. It opens no sockets and knows no protocol. A model states facts: who holds what, which event wakes whom, what a step costs. HTTP is [a module written in Vigil](models/http.vigil) that other files `use`. Nothing in this folder reads a file outside it.
+**The goal is verification.** A Vigil file is a specification that runs. It says what a system must do while things wait, and each scenario states the outcome it expects. Anyone can then write the real thing in the language of their choice and hold it to the same file.
+
+There are three layers, and only the first is fixed.
+
+| Layer | What it is | Can it be replaced? |
+| --- | --- | --- |
+| The language | Processes, `wait` with its five answers, queues, counted pools, a clock, properties | No. About 3,100 lines of [Blood](src), no packages beyond Blood's standard library. |
+| [std](std) | Facts written in Vigil: what a processor is, what a thread per connection means, what an event loop means, an HTTP listener | Yes. Each is a module. Use another file, or supply a routine of the same name. |
+| [models](models) | Clients, policies and scenarios with expected outcomes | They are yours. |
+
+The language has no operating system under it and none in it: no socket, no thread, no processor. Those are facts a model states. Nothing in this folder reads a file outside it.
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood   # 36 tests
+blood test src/vigil_tests.blood   # 37 tests
 blood build -o bin/vigil
-bin/vigil check models/*.vigil models/classics/*.vigil    # 18 models, 58 scenarios, about 9 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 64 scenarios, about 8 s
 ```
 
 ## What does a whole program look like?
@@ -150,11 +160,29 @@ Two things came out of the tool that we did not put in. The first draft of the `
 - **`check` is exhaustive within the scenario.** It explores breadth first, so a counterexample is a shortest one. `run --seed N` follows one sampled schedule instead. A scenario that says `sample N` is too large to explore, and `check` runs `N` seeds of it.
 - **Exhaustive search does not scale with symmetric clients.** A hundred processes that can all run at the same instant have too many orders. `simulate` handles 400 processes; `check` is for a handful.
 
-## How do I test a design without building it?
+## How do I state a fact once and reuse it?
 
-Write down the facts of the design and run clients against them. [designs.vigil](models/designs.vigil) states two world views of a server.
+Two constructs. `use "file.vigil"` brings in a module. A `routine` is behaviour with a name: it is written once and expanded into every process that says `do NAME(args)`, and its waits keep their five answers.
 
-**A thread per connection.** A connection owns a thread from accept to close, whether or not it has anything to do.
+This is all of what a processor is, from [std/cpu.vigil](std/cpu.vigil):
+
+```
+policy cores = 2
+pool core = cores
+
+routine compute(d)
+  wait run_queue
+    owner scheduler
+    holds outer                          -- whatever the caller already holds
+    on take core
+    forever "a thread waits its turn for a processor"
+  sleep d "was computing on a core"
+  give core
+```
+
+A model that wants time slices or priorities supplies its own `routine compute(d)` instead of using this file. Nothing else changes.
+
+A module can also leave a hole for its user. [std/thread_per_connection.vigil](std/thread_per_connection.vigil) states one fact, that the wait for the next request `holds thread`, and calls `do handle(id, what)` for the rest:
 
 ```
 proc Owned(id) daemon
@@ -166,36 +194,44 @@ proc Owned(id) daemon
   loop
     wait request
       owner thread
-      holds thread                       -- the fact that matters
+      holds thread                       -- the fact
       on recv up[id] as what
       forever "the thread stays with its connection while the client thinks"
-    ...
+    if what == "eof"
+      break
+    do handle(id, what)                  -- supplied by whoever uses this module
+  give thread
 ```
 
-**An event loop.** Nobody owns a thread. Something watches every connection and queues an event when one has a request. A few loop threads take events from that queue one at a time.
+[std/event_loop.vigil](std/event_loop.vigil) states the other view: something watches every connection while holding nothing and queues an event, and a few loop threads take events one at a time. It is the idea behind epoll, kqueue and completion ports, and names none of them.
+
+| Module | The fact |
+| --- | --- |
+| [connection.vigil](std/connection.vigil) | A connection is two ordered queues |
+| [cpu.vigil](std/cpu.vigil) | There are fewer processors than things that want one |
+| [threads.vigil](std/threads.vigil) | A fixed number of threads, handed out in order |
+| [thread_per_connection.vigil](std/thread_per_connection.vigil) | A connection owns a thread from accept to close |
+| [event_loop.vigil](std/event_loop.vigil) | Nobody owns a thread; events queue for a few loops |
+| [http.vigil](std/http.vigil) | A listener with places, workers, an idle timeout and a head timeout |
+
+Each module carries its own scenarios, marked `local` along with the procs they need, so `check std/*.vigil` verifies the library itself.
+
+## How do I test a design without building it?
+
+[designs.vigil](models/designs.vigil) uses both world views and the processor, says what a request costs, and runs the same clients against each. It is 100 lines and contains neither design.
 
 ```
-proc Watched(id) daemon                  -- readiness; holds no thread
-  loop
-    wait request
-      owner kernel
-      holds nothing
-      on recv up[id] as what
-      forever "an idle connection costs an entry in a table, not a thread"
-    send ready <- (id, what)
+use "../std/cpu.vigil"
+use "../std/thread_per_connection.vigil"
+use "../std/event_loop.vigil"
 
-proc Loop(n) daemon
-  ...
-    wait event
-      owner loop
-      holds thread
-      on recv ready as (id, what)
-      forever "a loop with no events sleeps"
-    work cpu                             -- on the loop thread: everything behind it waits
-    send down[id] <- what
+routine handle(id, what)
+  if what == "HEAVY"
+    do compute(heavy)
+  else
+    do compute(cpu)
+  send down[id] <- what
 ```
-
-This is what epoll, kqueue and completion ports are for. The model mentions none of them and no socket. The same clients run against both.
 
 | Scenario | A thread per connection | Event loop |
 | --- | --- | --- |
@@ -206,18 +242,19 @@ This is what epoll, kqueue and completion ports are for. The model mentions none
 
 Each design has a scenario it handles and one that breaks it, and each of those is an `expect` in the file.
 
-## What can a model state about the machine?
+## What can a model state?
 
-| Fact | In Vigil | What it stands for |
+| Fact | How | Where |
 | --- | --- | --- |
-| Time | A virtual clock in ticks; `sleep`, `within`, `now` | Elapsed time, timers, deadlines |
-| Scheduling | Every order of processes that can run at one instant; `lag PROC ...` | A thread that is ready and has not been run yet |
-| Threads and cores | `pool core = N` and `work D` | A thread needs a processor for `D`. With fewer cores than threads it waits in a run queue. |
-| Events | `chan`, `on recv`, `on when` | Something happened, and whoever waits for it may go on |
-| Backpressure | `chan NAME[] cap N` and `on send` | A producer waits when a consumer has fallen behind |
-| Delay | `chan ... delay LO..HI` | Delivery takes time, and order on one queue is kept |
-| Counted resources | `pool`, `take`, `give`, `fifo` | Connection slots, threads, descriptors, memory credit |
-| Reclaimed memory | a process that returns units after a delay | Pages freed by the program and still resident |
+| Time | A virtual clock in ticks; `sleep`, `within`, `now` | the language |
+| An order of events | Every order of processes that can run at one instant; `lag PROC ...` for one that is ready and not yet run | the language |
+| An event | `chan`, `on recv`, `on when` | the language |
+| Backpressure | `chan NAME[] cap N` and `on send`: a producer waits when a consumer has fallen behind | the language |
+| Delay | `chan ... delay LO..HI`, with order on one queue kept | the language |
+| A counted resource | `pool`, `take`, `give`, `fifo` | the language |
+| A processor | `do compute(d)` | [std/cpu.vigil](std/cpu.vigil) |
+| Threads, and who holds one when | `pool thread`, and the two world views | [std](std) |
+| Reclaimed memory | a process that returns units after a delay | [credit.vigil](models/credit.vigil) |
 
 [os.vigil](models/os.vigil) has five threads and a 4 ms request.
 
@@ -234,7 +271,7 @@ ok   room for the whole reply frees the thread
 
 In the third scenario a client takes one part every 30 ms from a queue that holds two. The thread producing them waits for room, and a second client waits 119 ms for that thread. With room for all six parts the thread is free after 4 ms.
 
-A model states these as facts and can state others. Nothing is simulated beneath them: no preemption or time slices (`work` runs to completion on its core), no priorities, no crash or restart of a process, no lost messages, no clocks that disagree, and no particular operating system's options.
+Facts nobody has written yet: preemption and time slices, priorities, a process that crashes and restarts, lost messages, clocks that disagree, and any particular operating system's options. Each would be a module in `std`. A crash needs one thing the language lacks: a way to stop a process from outside.
 
 ## How do I simulate a workload?
 
@@ -262,31 +299,14 @@ The third scenario lets clients think for up to 250 ms against a 200 ms idle tim
 ## How do modules work?
 
 ```
-use "http.vigil"
+use "../std/http.vigil"
 ```
 
-brings in everything that file declares: policies, pools, chans, procs, properties and mutants. Two things stay behind: the module's scenarios, and anything it marks `local`. Those are the module's own checks, and they run when you `check` the module itself.
+brings in everything that file declares: policies, pools, chans, procs, routines, properties and mutants. Two things stay behind: the module's scenarios, and anything it marks `local`. Those are the module's own checks, and they run when you `check` the module itself.
 
-A file may restate a module's `policy` or `chan` to change the default. Nothing else can be declared twice.
+A file may restate a module's `policy` or `chan` to change the default, and may define a routine that a module calls. Nothing else can be declared twice. The path is relative to the file that says `use`, a file used twice is read once, and both files must count time in the same `tick`.
 
-[http.vigil](models/http.vigil) is the listener: places, workers, an idle timeout, a head timeout, and one `Conn` process per connection. [workload.vigil](models/workload.vigil) uses it and adds 200 clients. [ninth.vigil](models/ninth.vigil) uses it with three places and no handler time, and gets the same 111 ms and 1,221 ms it got when it carried its own copy of the listener.
-
-```
-tick 1ms
-use "http.vigil"
-
-policy places  = 3               -- restated: a small listener
-policy service_max = 0ms
-
-proc Newcomer(id)
-  sleep 10ms
-  mark attempt(id)
-  spawn Conn(id)                 -- from the module
-  send up[id] <- (1, "GET")
-  ...
-```
-
-The path is relative to the file that says `use`, and both files must count time in the same `tick`.
+[workload.vigil](models/workload.vigil) uses the HTTP listener and adds 200 clients. [ninth.vigil](models/ninth.vigil) uses it with three places and no handler time, and gets the same 111 ms and 1,221 ms it got when it carried its own copy of the listener.
 
 ## How do we know the simulator is right?
 
@@ -295,7 +315,7 @@ These are the outputs to look at, from strongest to weakest.
 | Evidence | What it shows | Where |
 | --- | --- | --- |
 | A queue with a known answer | One worker, arrivals every 3 ms, 5 ms of service: client `k` must wait exactly `2k` ms. Each of 100 clients asserts its own number, under every seed. | [queue.vigil](models/classics/queue.vigil) |
-| Sampling against exhaustive search | For every scenario small enough to explore (51), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
+| Sampling against exhaustive search | For every scenario small enough to explore (52), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. | `judge` |
@@ -430,9 +450,9 @@ So they do not compete. A Rattle contract is the stronger statement about a deci
 
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
-- **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The three workload scenarios are sampled, 20 seeds each, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 36 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
-- **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, `work`, bounded chans and the classics came after and have no second implementation.
+- **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 37 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** Only the clock deadlines, and only to the recorded .NET trials through `judge`. The other models are not connected to any build. They restate results measured elsewhere in this repository and do not add evidence about C#, Blood, Rattle or C17. An earlier revision of this branch drove Go's `net/http` and the C17 server over real sockets with the workload model's clients; that code was removed so that the language stays free of transports.
 
 Built and run here with Blood 0.0.19 and Clang 18.1.3 on Linux x64. The repository pins Clang 19.
@@ -456,17 +476,18 @@ chan NAME[] [cap N] [delay D | D | LO..HI] -- ordered queues, one per key; cap b
 var NAME = expr                            -- shared variable
 map NAME                                   -- shared table: NAME[k] = v, del NAME[k]
 mutant NAME "what is broken"
+routine NAME(params)                       -- behaviour to reuse; a body like a proc's
 use "other.vigil"                          -- a module; `local` in front of a declaration keeps it home
 
 proc NAME(params) [daemon]                 -- a daemon may still be waiting when the run ends
   x = expr            if / else            loop / while expr / for i in a..b / break
   send CH[k] <- expr  give POOL [n]        mark NAME(args)
   assert expr "why"   choose x in {a, b}   choose x in a..b
-  spawn NAME(args)    sleep D              yield              done
-  work D                                   -- D of processor time on one of `pool core`
+  spawn NAME(args)    sleep D ["reason"]   yield              done
+  do ROUTINE(args)                         -- a routine, expanded here
   wait NAME
     owner LABEL
-    holds POOL [* n], ... | nothing
+    holds POOL [* n], ... | nothing        -- in a routine, `outer` is what its caller held
     on recv CH[k] as x | (x, y, _) [if expr]
     on take POOL [n]
     on send CH[k] <- expr                  -- room in a chan that has a cap
@@ -501,9 +522,9 @@ Commands: `check`, `run`, `simulate`, `explain` (the five answers for every wait
 ## What would make it useful beyond this experiment?
 
 1. Have servers and test harnesses write marks as they run, so `judge` holds C#, Blood, Rattle, C17, Kestrel, nginx and Go to the same properties.
-2. Add the facts still missing: a process that crashes and restarts, messages that are lost, clocks that disagree, preemption.
+2. Write the facts still missing as `std` modules, and add a way to stop a process from outside so that a crash can be one of them.
 3. Turn an exhaustive counterexample into a schedule that [the scripted transport](../spec/SIMULATION.md#how-does-the-test-control-the-server) can replay inside a real build, where the server's side of the order matters.
 4. Write one policy block per production server from the [pinned sources](../comparison/README.md#production-server-sources), and run the same scenarios under each.
 5. Store states compactly and skip orders that cannot differ, so the eight-place listener with real client counts is routine.
-6. Move the remaining models onto the HTTP module. Seven still carry their own small server.
+6. Move the remaining models onto `std`. Seven still carry their own small server.
 7. Let a process call a Rattle total function, so a model's decisions are the server's proved ones.

@@ -1,0 +1,7 @@
+-- A fixed number of threads, handed out in the order they were asked for.
+
+tick 1ms
+
+policy threads = 4
+
+pool thread = threads fifo

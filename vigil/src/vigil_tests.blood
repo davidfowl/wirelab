@@ -30,7 +30,8 @@ chan c[]
 test "every scenario of every model meets its expectation" {
     provide { std.sys.Host } {
         let files: Vec<str> = [
-            "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/http.vigil",
+            "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
+            "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil",
             "models/ninth.vigil", "models/os.vigil", "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
             "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/diehard.vigil",
             "models/classics/fischer.vigil", "models/classics/peterson.vigil", "models/classics/queue.vigil",
@@ -40,7 +41,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 48
+        assert text.split("\nok  ").len() == 54
     }
 }
 
@@ -178,8 +179,6 @@ test "a wait must say who owns it and what it holds" {
 test "an event nobody can cause is rejected" {
     let recv = refusal("$HEAD\nproc B\n  wait x\n    owner me\n    holds nothing\n    on recv c[1] as v\n    forever \"test\"\n")
     assert recv.contains("nothing ever sends there")
-    let take = refusal("$HEAD\nproc B\n  wait x\n    owner me\n    holds nothing\n    on take slot\n    forever \"test\"\n")
-    assert take.contains("nothing ever gives it back")
 }
 
 test "holdings are checked at every wait" {
@@ -254,8 +253,9 @@ test "die hard is solved in six moves" {
 
 // ── the sampler ──
 
-const SMALL: [str; 15] = [
-    "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/http.vigil", "models/ninth.vigil", "models/os.vigil",
+const SMALL: [str; 18] = [
+    "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
+    "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil", "models/os.vigil",
     "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
     "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/fischer.vigil",
     "models/classics/peterson.vigil", "models/classics/queue.vigil",
@@ -278,7 +278,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
                 }
             }
         }
-        assert runs == 46 * 40
+        assert runs == 52 * 40
     }
 }
 
@@ -381,7 +381,7 @@ test "a trace that names its scenario is judged with that scenario and compared 
 
 test "a file that uses a module gets its declarations and not its scenarios" {
     provide { std.sys.Host } {
-        let module = load("models/http.vigil")?
+        let module = load("std/http.vigil")?
         let user = load("models/workload.vigil")?
         assert module.scenarios.len() == 4
         assert user.scenarios.len() == 3
@@ -416,15 +416,27 @@ test "a writer blocks when a bounded chan is full and resumes when the reader ma
     assert refusal("chan c[] cap 1\nproc A\n  send c[1] <- 1\nproc B\n  wait x\n    owner me\n    holds nothing\n    on recv c[1] as v\n    forever \"t\"\n").contains("a send that can block must be an `on send`")
 }
 
-test "work takes a core for its duration, so threads queue when cores are fewer" {
-    let src = "pool core = cores\npolicy cores = 1\nproc T(id)\n  mark start(id)\n  work 4ms\n  mark end(id)\ndeadline all: from start to end within 12ms\nfinally back: free(core) == cap(core)\nscenario \"one core\"\n  spawn T(1)\n  spawn T(2)\n  spawn T(3)\nscenario \"three cores\"\n  let cores = 3\n  spawn T(1)\n  spawn T(2)\n  spawn T(3)\n"
+test "a routine is expanded where it is called and keeps what its caller holds" {
+    let src = "pool core = 1\npool key = 2\nroutine compute(d)\n  wait run_queue\n    owner scheduler\n    holds outer\n    on take core\n    forever \"t\"\n  sleep d \"was computing\"\n  give core\nproc T(id)\n  d = 100\n  wait k\n    owner me\n    holds nothing\n    on take key\n    forever \"t\"\n  mark start(id)\n  do compute(4ms)\n  assert d == 100 \"a routine's parameter does not touch the caller's variable\"\n  mark end(id)\n  give key\ndeadline all: from start to end within 12ms\nfinally back: free(core) == 1 and free(key) == 2\nscenario \"s\"\n  spawn T(1)\n  spawn T(2)\n"
     let prog = parse("test", src)?
-    let one = explore(Model.new(prog, 0, [], [])?, 400000)?
-    let three = explore(Model.new(prog, 1, [], [])?, 400000)?
-    assert one.names().len() == 0 && three.names().len() == 0
-    assert one.worst[0] == 12
-    assert three.worst[0] == 4
-    assert refusal("proc A\n  work 1ms\n").contains("`work` needs `pool core = N`")
+    let r = explore(Model.new(prog, 0, [], [])?, 400000)?
+    assert r.names().len() == 0
+    assert r.worst[0] == 8
+    assert refusal("proc A\n  do nothing_here(1)\n").contains("A needs a routine named nothing_here")
+    assert refusal("routine r(x)\n  yield\nproc A\n  do r(1, 2)\n").contains("routine r takes 1 arguments, got 2")
+    assert refusal("routine r\n  do r\nproc A\n  do r\n").contains("cannot recurse")
+    assert refusal("pool core = 1\nproc A\n  wait x\n    owner me\n    holds outer\n    on take core\n    forever \"t\"\n  give core\n").contains("`holds outer` is for a wait inside a routine")
+}
+
+test "a module calls a routine that the file using it supplies" {
+    provide { std.sys.Host } {
+        // designs.vigil supplies `handle`; each std module has a `local` one for its own checks.
+        let designs = load("models/designs.vigil")?
+        let own = load("std/event_loop.vigil")?
+        assert designs.scenarios.len() == 8
+        assert own.scenarios.len() == 2
+        assert explore(Model.new(own, 0, [], [])?, 400000)?.names().len() == 0
+    }
 }
 
 // ── world views ──

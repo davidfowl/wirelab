@@ -1,6 +1,6 @@
 -- HTTP/1.1 as a Vigil module: one listener and its connections.
 --
---   use "http.vigil"
+--   use "../std/http.vigil"
 --
 -- brings in everything below except the scenarios and what is marked `local`,
 -- which are this module's own checks. A file that uses it may restate any policy or chan to change
@@ -19,10 +19,10 @@ policy service_max = 4ms
 policy idle_budget = 200ms       -- a quiet connection is closed after this
 policy head_budget = 100ms       -- from the first byte of a head to the last
 
+use "connection.vigil"            -- up[id] carries (seq, part); down[id] carries (seq, status)
+
 pool place  = places fifo
 pool worker = workers fifo
-chan up[]                        -- client → server: (seq, part)
-chan down[]                      -- server → client: (seq, status)
 
 mutant keep_worker "a worker is not returned after the longest requests"
 mutant stale_reply "a reply to a two-write request carries the previous sequence number"

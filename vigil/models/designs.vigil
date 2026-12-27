@@ -1,87 +1,29 @@
--- Two world views of a server, as facts.
+-- Two world views of a server, run against the same clients.
 --
--- Thread per connection: a connection owns a thread from accept to close,
--- whether or not it has anything to do.
---
--- Event loop: nobody owns a thread. Something watches every connection and
--- queues an event when one has a request; a few loop threads take events
--- from that queue one at a time. This is what epoll, kqueue and completion
--- ports are for, and nothing below mentions any of them or a socket. The
--- facts are only these: who holds a thread, when, and what one event costs.
---
--- The same clients run against both. Each design has a scenario it handles
--- and one that breaks it.
+-- Neither view is written here. std/thread_per_connection.vigil and
+-- std/event_loop.vigil state them, std/cpu.vigil states what a processor is,
+-- and this file supplies what a request costs, the clients and the scenarios.
+-- Each design has a scenario it handles and one that breaks it.
 
 tick 1ms
 
+use "../std/cpu.vigil"
+use "../std/thread_per_connection.vigil"
+use "../std/event_loop.vigil"
+
 policy design  = 1               -- 1 thread per connection, 2 event loop
-policy threads = 3
+policy threads = 3               -- restated
 policy cores   = 4
 policy cpu     = 2ms             -- processor time for an ordinary request
 policy heavy   = 40ms            -- and for a heavy one
 
-pool thread = threads fifo
-pool core   = cores
-chan up[]                        -- client → server: "GET", "HEAVY", "eof"
-chan down[]                      -- server → client
-chan ready                       -- event loop: connections with a request, in order
-
--- ── world view 1: a thread per connection ──
-
-proc Owned(id) daemon
-  wait a_thread
-    owner listener
-    holds nothing
-    on take thread
-    forever "a connection is not served until a thread is free for it"
-  mark accepted(id)
-  loop
-    wait request
-      owner thread
-      holds thread
-      on recv up[id] as what
-      forever "the thread stays with its connection while the client thinks"
-    if what == "eof"
-      break
-    if what == "HEAVY"
-      work heavy
-    else
-      work cpu
-    send down[id] <- what
-  give thread
-
--- ── world view 2: an event loop ──
-
--- Readiness: when a connection has a request, say so. Holds no thread.
-proc Watched(id) daemon
-  mark accepted(id)
-  loop
-    wait request
-      owner kernel
-      holds nothing
-      on recv up[id] as what
-      forever "an idle connection costs an entry in a table, not a thread"
-    if what == "eof"
-      break
-    send ready <- (id, what)
-
-proc Loop(n) daemon
-  wait start
-    owner loop
-    holds nothing
-    on take thread
-    forever "a loop thread exists for the life of the server"
-  loop
-    wait event
-      owner loop
-      holds thread
-      on recv ready as (id, what)
-      forever "a loop with no events sleeps"
-    if what == "HEAVY"
-      work heavy                 -- on the loop thread: everything behind it waits
-    else
-      work cpu
-    send down[id] <- what
+-- What a request costs, for whichever design is asked to handle it.
+routine handle(id, what)
+  if what == "HEAVY"
+    do compute(heavy)
+  else
+    do compute(cpu)
+  send down[id] <- what
 
 -- ── the same clients for both ──
 
@@ -113,7 +55,6 @@ proc Client(id, start, requests, think, what)
 deadline admitted: from connect to accepted within 5ms
 deadline answered: from sent to answered within 10ms
 deadline light:    from light_sent to light_answered within 10ms   -- ordinary requests only
-finally cores_return: free(core) == cap(core)
 
 scenario "threads: three connections, three threads"
   for i in 1..3

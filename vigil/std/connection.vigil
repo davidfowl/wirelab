@@ -1,0 +1,9 @@
+-- A connection, as far as a model needs one: two ordered queues.
+--
+-- Nothing here says how bytes move. A model that wants delivery to take time
+-- or a queue to fill restates the chan with `delay` or `cap`.
+
+tick 1ms
+
+chan up[]                        -- client → server
+chan down[]                      -- server → client

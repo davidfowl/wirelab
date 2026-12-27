@@ -7,11 +7,11 @@
 -- listener had eight places and eight workers; three keep the state space
 -- small and the answer is the same.
 --
--- The listener and its connections come from http.vigil.
+-- The listener and its connections come from std/http.vigil.
 
 tick 1ms
 
-use "http.vigil"
+use "../std/http.vigil"
 
 policy places  = 3               -- restated: a small listener
 policy workers = 3

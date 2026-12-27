@@ -568,6 +568,11 @@ fn next_time(m: Model, w: World, pid: u64) -> NextTime fails { Bad } {
     best
 }
 
+// A routine's variable as its author wrote it.
+fn plain(name: str) -> str {
+    name.split("~")[0].clone()
+}
+
 fn note(mut w: World, who: str, text: str) {
     w.ev.push(Ev { t: w.now, who: who.clone(), text: text.clone(), dt: 0 })
 }
@@ -703,11 +708,11 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                         let hi = int(pv(m, w, pid, opts[1])?)?
                         if hi < lo { fail Bad { msg: "$who chooses from an empty range" } }
                         let v = Val.Int(lo + rng.below((hi - lo + 1).to_u64()).to_i64())
-                        note(mut w, who, "choose ${proc.locals[slot]} = ${show(v)}")
+                        note(mut w, who, "choose ${plain(proc.locals[slot])} = ${show(v)}")
                         w.procs[pid].loc[slot] = move v
                     } else {
                         let v = pv(m, w, pid, opts[rng.below(opts.len())])?
-                        note(mut w, who, "choose ${proc.locals[slot]} = ${show(v)}")
+                        note(mut w, who, "choose ${plain(proc.locals[slot])} = ${show(v)}")
                         w.procs[pid].loc[slot] = move v
                     }
                 } else {
@@ -723,7 +728,7 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                     for v in vals {
                         let w2 = w.clone()
                         w2.procs[pid].loc[slot] = v.clone()
-                        note(mut w2, who, "choose ${proc.locals[slot]} = ${show(v)}")
+                        note(mut w2, who, "choose ${plain(proc.locals[slot])} = ${show(v)}")
                         run(m, move w2, pid, mut out, fuel, mut rng)?
                     }
                     return
@@ -860,8 +865,6 @@ fn wake(m: Model, move w: World, pid: u64, mut out: Vec<World>, mut rng: Rng) ->
         return
     } else if arm.kind == ArmKind.When {
         what = "condition holds"
-    } else if wt.sleep && arm.kind == ArmKind.Take {
-        what = "got a core"
     } else if wt.sleep {
         what = "slept"
     } else {
@@ -988,12 +991,12 @@ fn advance(m: Model, move w: World) -> Step fails { Bad } {
             if nt.recv {
                 rank = 1
                 why = "delivery: ${nt.chan} in transit"
-            } else if wt.sleep && wt.name == "work" {
-                rank = 3
-                why = "${label(m, p)} was computing on a core"
             } else if wt.sleep {
                 rank = 3
-                why = "${label(m, p)} chose to pause"
+                why = match wt.forever {
+                    .Some(reason) => "${label(m, p)} $reason",
+                    .None => "${label(m, p)} chose to pause",
+                }
             } else {
                 rank = 2
                 why = "${label(m, p)} in wait ${wt.name}, until its deadline"

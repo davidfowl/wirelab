@@ -2,7 +2,11 @@
 // counter and its locals. Then checks the static half of the five questions.
 namespace vigil
 
-struct Names { globals: Vec<str>, maps: Vec<str>, pools: Vec<str>, chans: Vec<str>, procs: Vec<str>, fixed: Vec<str> }
+// A routine is behaviour with a name, written once and expanded into every
+// proc that says `do NAME(args)`. Its waits keep their five answers.
+struct Routine { name: str, params: Vec<str>, body: Vec<Node>, line: u64 }
+
+struct Names { globals: Vec<str>, maps: Vec<str>, pools: Vec<str>, chans: Vec<str>, procs: Vec<str>, fixed: Vec<str>, routines: Vec<Routine> }
 
 fn new_label(mut proc: Proc) -> u64 {
     proc.labels.push(0)
@@ -42,6 +46,77 @@ fn chan_key(mut p: P) -> Option<Expr> fails { Bad } {
         return .Some(e)
     }
     .None
+}
+
+// The names a routine assigns: its own variables, apart from its parameters.
+fn assigned(nodes: Vec<Node>, mut out: Vec<str>) {
+    for n in nodes {
+        let t = n.toks
+        if t.len() >= 2 && t[0].kind == Tk.Id {
+            let head = t[0].text
+            if t[1].kind == Tk.Op && t[1].text == "=" && !out.contains(head) { out.push(head.clone()) }
+            if (head == "for" || head == "choose") && t[1].kind == Tk.Id && !out.contains(t[1].text) { out.push(t[1].text.clone()) }
+            if head == "on" && t[1].text == "recv" {
+                let binding = false
+                for tok in t {
+                    if tok.kind == Tk.Id && tok.text == "if" { binding = false }
+                    if binding && tok.kind == Tk.Id && tok.text != "_" && !out.contains(tok.text) { out.push(tok.text.clone()) }
+                    if tok.kind == Tk.Id && tok.text == "as" { binding = true }
+                }
+            }
+        }
+        assigned(n.kids, mut out)
+    }
+}
+
+// A copy of a routine's body with its own variables given names no caller has.
+fn renamed(nodes: Vec<Node>, own: Vec<str>, k: u64) -> Vec<Node> {
+    let out: Vec<Node> = []
+    let labels: Vec<str> = ["mark", "wait", "owner", "do", "spawn"]
+    for n in nodes {
+        let copy = Node { line: n.line, file: n.file.clone(), toks: [], kids: renamed(n.kids, own, k) }
+        for j in 0..n.toks.len() {
+            let tok = n.toks[j].clone()
+            let named = j > 0 && n.toks[j - 1].kind == Tk.Id && labels.contains(n.toks[j - 1].text)
+            if tok.kind == Tk.Id && !named && own.contains(tok.text) { tok.text = "${tok.text}~$k" }
+            copy.toks.push(move tok)
+        }
+        out.push(move copy)
+    }
+    out
+}
+
+fn expand(names: Names, mut proc: Proc, name: str, args: Vec<Expr>, p: P) -> () fails { Bad } {
+    let at: i64 = -1
+    for i in 0..names.routines.len() { if names.routines[i].name == name { at = i.to_i64() } }
+    if at < 0 { fail p.bad("${proc.name} needs a routine named $name: define `routine $name(...)` in this file or a module it uses") }
+    let r = names.routines[at.to_u64()]
+    if args.len() != r.params.len() { fail p.bad("routine $name takes ${r.params.len()} arguments, got ${args.len()}") }
+    if proc.depth >= 16 { fail p.bad("routine $name calls itself; a routine is expanded in place and cannot recurse") }
+    let k = proc.expansions
+    proc.expansions = k + 1
+    let own = r.params.clone()
+    assigned(r.body, mut own)
+    for v in own {
+        if names.pools.contains(v) || names.chans.contains(v) || names.maps.contains(v) || names.globals.contains(v) || names.fixed.contains(v) {
+            fail p.bad("routine $name uses $v as a variable, and $v is already a declared name")
+        }
+    }
+    own.push("outer")
+    for i in 0..r.params.len() {
+        let to = slot(mut proc, "${r.params[i]}~$k")
+        proc.code.push(Ins.Set { slot: to, e: args[i].clone() })
+    }
+    // What the caller holds now, for `holds outer`.
+    for pool in names.pools {
+        let to = slot(mut proc, "outer~$k.$pool")
+        proc.code.push(Ins.Set { slot: to, e: Expr.Call { name: "mine", args: [Expr.Name(pool.clone())] } })
+    }
+    let body = renamed(r.body, own, k)
+    let inner: Vec<u64> = []
+    proc.depth = proc.depth + 1
+    block(names, mut proc, body, mut inner)?
+    proc.depth = proc.depth - 1
 }
 
 fn block(names: Names, mut proc: Proc, nodes: Vec<Node>, mut loops: Vec<u64>) -> () fails { Bad } {
@@ -159,29 +234,19 @@ fn block(names: Names, mut proc: Proc, nodes: Vec<Node>, mut loops: Vec<u64>) ->
         } else if head == "sleep" || head == "yield" {
             // `yield` lets every other process that can run go first.
             let d = if head == "yield" { Expr.Lit(Val.Int(0)) } else { p.expr()? }
+            // `sleep D "reason"` says what the time was spent on, for the account of where time went.
+            let reason: Option<str> = if !p.done() { .Some(p.string()?) } else { .None }
             p.end()?
             let after = new_label(mut proc)
             let arm = Arm { kind: .Timer, e: move d, since: .None, chan: "", at: .None, pat: [], single: true, guard: .None, pool: 0, target: after }
-            proc.waits.push(Wait { name: "sleep", line: n.line, owner: "self", has_holds: false, holds: [], arms: [move arm], forever: .None, sleep: true })
+            proc.waits.push(Wait { name: "sleep", line: n.line, owner: "self", has_holds: false, holds: [], arms: [move arm], forever: move reason, sleep: true })
             proc.code.push(Ins.Wait(proc.waits.len() - 1))
             place(mut proc, after)
-        } else if head == "work" {
-            // CPU time: wait for a core, keep it for the duration, give it back.
-            let d = p.expr()?
+        } else if head == "do" {
+            let name = p.ident()?
+            let args = call_args(mut p)?
             p.end()?
-            let core = find(names.pools, "core")
-            if core < 0 { fail p.bad("`work` needs `pool core = N`: the number of CPU cores") }
-            let got = new_label(mut proc)
-            let take = Arm { kind: .Take, e: Expr.Lit(Val.Int(1)), since: .None, chan: "", at: .None, pat: [], single: true, guard: .None, pool: core.to_u64(), target: got }
-            proc.waits.push(Wait { name: "run queue", line: n.line, owner: "scheduler", has_holds: false, holds: [], arms: [move take], forever: .Some("a thread waits its turn for a core"), sleep: true })
-            proc.code.push(Ins.Wait(proc.waits.len() - 1))
-            place(mut proc, got)
-            let after = new_label(mut proc)
-            let spend = Arm { kind: .Timer, e: move d, since: .None, chan: "", at: .None, pat: [], single: true, guard: .None, pool: 0, target: after }
-            proc.waits.push(Wait { name: "work", line: n.line, owner: "self", has_holds: false, holds: [], arms: [move spend], forever: .None, sleep: true })
-            proc.code.push(Ins.Wait(proc.waits.len() - 1))
-            place(mut proc, after)
-            proc.code.push(Ins.Give { pool: core.to_u64(), n: Expr.Lit(Val.Int(1)), line: n.line })
+            expand(names, mut proc, name, args, p)?
         } else if head == "wait" {
             wait(names, mut proc, n, mut p, mut loops)?
         } else if p.eat("=") {
@@ -229,7 +294,17 @@ fn wait(names: Names, mut proc: Proc, n: Node, mut p: P, mut loops: Vec<u64>) ->
             w.has_holds = true
             if !q.eat("nothing") {
                 loop {
-                    let pool = index_in(names.pools, q.ident()?, "pool", c.line)?
+                    let held = q.ident()?
+                    if held.starts_with("outer~") {
+                        // Inside a routine: whatever its caller held when it began.
+                        for i in 0..names.pools.len() {
+                            w.holds.push(Hold { pool: i, n: Expr.Name("$held.${names.pools[i]}") })
+                        }
+                        if !q.eat(",") { break }
+                        continue
+                    }
+                    if held == "outer" { fail q.bad("`holds outer` is for a wait inside a routine") }
+                    let pool = index_in(names.pools, held, "pool", c.line)?
                     let count = if q.eat("*") { q.unary()? } else { Expr.Lit(Val.Int(1)) }
                     w.holds.push(Hold { pool, n: move count })
                     if !q.eat(",") { break }
@@ -301,7 +376,7 @@ fn wait(names: Names, mut proc: Proc, n: Node, mut p: P, mut loops: Vec<u64>) ->
 fn proc_head(n: Node) -> Proc fails { Bad } {
     let p = P.of(n)
     let _ = p.ident()?
-    let proc = Proc { name: p.ident()?, params: 0, daemon: false, line: n.line, locals: [], code: [], labels: [], waits: [] }
+    let proc = Proc { name: p.ident()?, params: 0, daemon: false, line: n.line, locals: [], code: [], labels: [], waits: [], expansions: 0, depth: 0 }
     if p.eat("(") {
         while !p.eat(")") {
             proc.locals.push(p.ident()?)
@@ -329,7 +404,7 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
     let chan_from: Vec<str> = []
     let prop_names: Vec<str> = []
     let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], procs: [], props: [], scenarios: [] }
-    let names = Names { globals: [], maps: [], pools: [], chans: [], procs: [], fixed: [] }
+    let names = Names { globals: [], maps: [], pools: [], chans: [], procs: [], fixed: [], routines: [] }
     // Declarations first, so a proc may come before the things it uses.
     for n in tree.top {
         let p = P.of(n)
@@ -403,6 +478,17 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
             let name = p.ident()?
             prog.mutants.push(Mutant { name, about: p.string()? })
             p.end()?
+        } else if head == "routine" {
+            let r = Routine { name: p.ident()?, params: [], body: n.kids.clone(), line: n.line }
+            for known in names.routines { if known.name == r.name { fail p.bad("routine ${r.name} is already declared") } }
+            if p.eat("(") {
+                while !p.eat(")") {
+                    r.params.push(p.ident()?)
+                    let _ = p.eat(",")
+                }
+            }
+            p.end()?
+            names.routines.push(move r)
         } else if head == "proc" {
             let h = proc_head(n)?
             fresh(names.procs, h.name, "proc", p)?
@@ -462,13 +548,11 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
 fn lint(prog: Program) -> () fails { Bad } {
     let errors: Vec<str> = []
     let senders: Vec<u64> = []
-    let givers: Vec<u64> = []
     let marks: Vec<str> = []
     for proc in prog.procs {
         for ins in proc.code {
             match ins {
                 .Send { chan, .. } => senders.push(chan),
-                .Give { pool, .. } => givers.push(pool),
                 .Mark { name, .. } => marks.push(name.clone()),
                 _ => {},
             }
@@ -480,7 +564,6 @@ fn lint(prog: Program) -> () fails { Bad } {
             for arm in w.arms {
                 if arm.kind == ArmKind.Send { senders.push(find([c.name.clone() for c in prog.chans], arm.chan).to_u64()) }
                 if arm.kind == ArmKind.Recv { receivers.push(arm.chan.clone()) }
-                if arm.kind == ArmKind.Take && w.sleep { givers.push(arm.pool) }
             }
         }
         for ins in proc.code {
@@ -513,8 +596,6 @@ fn lint(prog: Program) -> () fails { Bad } {
                     }
                 } else if a.kind == ArmKind.Send && !receivers.contains(a.chan) {
                     errors.push("$here waits for room on ${a.chan}, and nothing ever receives there")
-                } else if a.kind == ArmKind.Take && !givers.contains(a.pool) {
-                    errors.push("$here waits to take ${prog.pools[a.pool].name}, and nothing ever gives it back")
                 }
             }
         }

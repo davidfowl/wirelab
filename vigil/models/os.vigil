@@ -1,24 +1,25 @@
 -- Threads, cores and backpressure.
 --
 -- Two things a server does not decide for itself. There are fewer cores than
--- threads, so a thread with work to do waits in a run queue: `work D` takes a
--- core for D and gives it back. And a queue between a producer and a slower
+-- threads, so a thread with work to do waits in a run queue: `compute`, from
+-- std/cpu.vigil, takes a core for a while and gives it back. And a queue between a producer and a slower
 -- consumer fills up: a chan with a `cap` makes `on send` wait for room. That
 -- is all a full buffer means here; how any transport implements it is not
 -- modelled.
 
 tick 1ms
 
-policy cores   = 2
-policy threads = 5               -- worker threads
+use "../std/cpu.vigil"
+use "../std/threads.vigil"
+use "../std/connection.vigil"
+
+policy cores   = 2               -- restated
+policy threads = 5
 policy cpu     = 4ms             -- processor time one request needs
 policy buffer  = 2               -- parts in flight to a client before the writer waits
 policy send_budget = 200ms       -- how long a thread waits for room
 
-pool core   = cores
-pool thread = threads fifo
-chan up[]
-chan down[] cap buffer
+chan down[] cap buffer           -- restated: a reply queue that can fill
 
 proc Conn(id, parts) daemon
   wait request
@@ -32,7 +33,7 @@ proc Conn(id, parts) daemon
     on take thread
     forever "the thread pool has no deadline of its own"
   mark started(id)
-  work cpu
+  do compute(cpu)
   for n in 1..parts
     wait room_to_write
       owner thread
@@ -60,10 +61,9 @@ proc Client(id, start, parts, pause)
         done
   mark received(id)
 
+finally threads_return: free(thread) == cap(thread)
 deadline started_soon:  from sent to started within 5ms
 deadline received_soon: from sent(9) to received within 7ms
-finally threads_return: free(thread) == cap(thread)
-finally cores_return:   free(core) == cap(core)
 
 scenario "five requests a millisecond apart, five threads, five cores"
   let cores = 5

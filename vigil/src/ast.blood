@@ -73,6 +73,8 @@ pub struct Proc {
     code: Vec<Ins>,
     labels: Vec<u64>,
     waits: Vec<Wait>,
+    expansions: u64,   // routines expanded into this proc so far
+    depth: u64,
 }
 
 pub struct Prop {

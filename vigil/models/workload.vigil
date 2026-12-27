@@ -1,6 +1,6 @@
 -- A workload: hundreds of keep-alive clients against one listener.
 --
--- The listener and its connections come from http.vigil. This file
+-- The listener and its connections come from std/http.vigil. This file
 -- adds the clients, what they are owed, and the scenarios.
 --
 -- Too large to explore exhaustively, so each scenario says `sample 20`:
@@ -13,7 +13,7 @@
 
 tick 1ms
 
-use "http.vigil"
+use "../std/http.vigil"
 
 policy clients   = 200
 policy ramp      = 2s            -- clients connect at some point in this window
