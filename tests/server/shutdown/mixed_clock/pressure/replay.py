@@ -7,7 +7,7 @@ import subprocess
 from . import observer
 from .capture import LIMIT, colocated, schedule
 from ..runtime_async.report import replay as report
-from ..runtime_async.replay import first_outcome
+from ..runtime_async.replay import LATE_READS, first_outcome
 from ..replay import MISMATCH, require
 
 HERE = Path(__file__).parent
@@ -65,6 +65,8 @@ def compare(folder, *, late=False):
         report.separate(forced, pins, modes=report.MODES[::-1] if reverse else report.MODES)
         all_rows.extend(data[:-2] + forced)
         for index, row in enumerate(data[:-2], 1):
+            if row["verdict"].get("error") == LATE_READS:
+                print(name, index, "first byte relative to deadline", observer.visibility(row))
             if row["verdict"].get("error") == MISMATCH:
                 lines = [line for line, _ in row["observation"]["reports"]]
                 print(name, index, "failed shutdown, writer 2 reported", first_outcome(lines))
@@ -85,6 +87,7 @@ def compare(folder, *, late=False):
     if late:
         [control] = report.records(folder / "observer.jsonl")
         observer.check(control, pins[0])
+        require(observer.visibility(control) == "before", "late observer control")
         print("Forced observer delay retained the grace failure")
     print("Lean occupancy samples", report.check_lean(all_rows))
     print("Lean report pairs and ambiguous brackets", *verify_order(all_rows))

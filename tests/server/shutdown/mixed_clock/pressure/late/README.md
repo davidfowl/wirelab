@@ -125,8 +125,22 @@ paused the client for one second only after sampling the report pipe
 for writer 3. At 67.70 ms the complete ten-byte line was queued.
 The client observed it at 1,068.57 ms. This reproduced the grace
 failure with no added wait in the server. The loaded failure had
-an empty pipe at the last payload sample. The control demonstrates
-one cause of the same verdict and cannot explain that stop.
+an empty pipe at the last payload sample.
+
+[Visibility.lean](../../runtime_async/Visibility.lean) bounds the first
+unread byte between the last empty sample's **start** and the first
+positive sample's **end**. Replay instantiates the theorem with all six
+actual brackets for reader 3 in each run.
+
+| First byte becoming visible after the stop signal | Lower bound, exclusive | Upper bound, inclusive |
+| --- | ---: | ---: |
+| Loaded miss | 1,026.314127 ms | 1,158.803685 ms |
+| Forced observer wait | 65.336776 ms | 67.585051 ms |
+
+Under the single-reader FIFO and clock assumptions, a timely report
+waiting unread cannot explain the loaded miss. These bounds locate
+neither the application check nor the final socket send. The control
+shows a different path to the same error.
 
 In the [standalone server run](portable.json) all 374 profile
 schedules, 3,486 server handoff schedules and 48 request body
@@ -141,7 +155,9 @@ intervals. All pairs had a forced order under the [earlier FIFO
 assumptions](../#what-evidence-can-distinguish-the-two-outcomes).
 Reviewer `allocation_review` reproduced the model and regression
 at 5eb3d794 in a separate checkout. Both projected traces failed
-with the prior replay because it required reader 3.
+with the prior replay because it required reader 3. At 212ed003 the
+reviewer independently reproduced the single miss, checked the two
+time windows and passed all 23 pressure tests.
 
 ## Repeat
 

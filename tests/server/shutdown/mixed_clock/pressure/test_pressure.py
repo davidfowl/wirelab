@@ -180,6 +180,7 @@ class LateReport(unittest.TestCase):
 
     def test_both_reports_but_shared_grace_missed(self):
         self.assertEqual(series(self.rows, True, late=True), [(16, replay.LATE_READS)])
+        self.assertEqual(observer.visibility(self.late), "after")
         self.assertEqual([self.late["reports"][k]["line"] for k in ("2", "3")],
                          ["written 2", "written 3"])
 
@@ -205,6 +206,7 @@ class LateReport(unittest.TestCase):
         [row] = report.records(HERE / "late/observer.jsonl")
         pin = self.rows[-1]["hosts"][0]
         observer.check(row, pin)
+        self.assertEqual(observer.visibility(row), "before")
         for point in [*row["points"]["3"], row["reports"]["3"]]:
             point["pending"] = min(point["pending"], 9)
         with self.assertRaisesRegex(ValueError, "complete line"):
