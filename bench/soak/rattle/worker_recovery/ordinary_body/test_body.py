@@ -73,3 +73,25 @@ class Samples(TestCase):
         for plan in ("cold", "equal"):
             self.check(plan, change_peak)
             self.check(plan, hide_late_get)
+
+
+class Mapping(TestCase):
+    def test_rejected_staged_expectation(self):
+        row, = replay.prior.records(capture.HERE / "controls/waits.jsonl")
+        digest = capture.pins()["ordinary"]
+        staged = replay.controls.control.check
+        with self.assertRaisesRegex(ValueError, "expected one full unmap"):
+            staged(row, "handoff", digest)
+        replay.controls.ordinary_waits(row, digest)
+        # Same expirations, different release. The staged predicate
+        # accepts its own size. Neither accepts a missing unmap.
+        event, = [e for log in row["waits"][1] for e in log if e[0] == "munmap"]
+        event[1] = 4608 * 1024
+        staged(row, "handoff", digest)
+        with self.assertRaisesRegex(ValueError, "ordinary full unmap"):
+            replay.controls.ordinary_waits(row, digest)
+        event[0] = "madvise"
+        with self.assertRaisesRegex(ValueError, "ordinary full unmap"):
+            replay.controls.ordinary_waits(row, digest)
+        with self.assertRaisesRegex(ValueError, "expected one full unmap"):
+            staged(row, "handoff", digest)
