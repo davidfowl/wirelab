@@ -1,4 +1,6 @@
 from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from . import replay
@@ -12,6 +14,11 @@ def captured(case, name, which="first"):
 
 
 class Retire(unittest.TestCase):
+    def test_missing_reverse(self):
+        with TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "missing reverse run"):
+                replay.review(Path(directory))
+
     def test_change(self):
         source = (ROOT/"src/blood/room.blood").read_text()
         candidate = extend(source, False)

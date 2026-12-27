@@ -171,10 +171,9 @@ def burst_result(row, point, builds):
 
 def review(directory):
     checks, builds, failures = [], {}, []
+    require((directory/"repeat.jsonl").is_file(), "missing reverse run")
     for filename in ("first", "repeat"):
         path = directory/f"{filename}.jsonl"
-        if filename == "repeat" and not path.exists():
-            continue
         for row, point in zip(read(path), schedule(filename == "repeat"), strict=True):
             case, name = point
             require((row["case"], row["name"]) == point, "changed order")
