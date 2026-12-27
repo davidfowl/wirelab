@@ -62,7 +62,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         // Only the worker that owns this slot uses these two.
         internal long Admitted, Claim = Free;
 
-        internal bool HandOver() => owner?.HandOver(this) == true;
+        internal bool HandOver(bool served) => owner?.HandOver(this, served) == true;
 
         internal long Since => Volatile.Read(ref since);
         // RFC 9112 §9.5 permits an idle close. Our first-byte policy (#119)
@@ -155,7 +155,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
     // which an idle close cannot. Ask after reading a whole request and before
     // writing its reply. Each peer gets an interval of service first, and
     // listeners with room or without a queue keep every connection (#264).
-    bool HandOver(Slot slot)
+    bool HandOver(Slot slot, bool served)
     {
         if (Volatile.Read(ref taken) != capacity) return false;
         long now = stamps.Now();
@@ -165,8 +165,9 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         if (last == now || Interlocked.CompareExchange(ref probed, now, last) != last) return false;
         try
         {
-            // The peer may have sent its next request already. Serve it here.
-            if (!HasWaiter() || slot.Peer?.Available > 0 || !TryClaim(now)) return false;
+            // The peer may have sent its next request already. Serve it here,
+            // unless it has had its share.
+            if (!HasWaiter() || !served && slot.Peer?.Available > 0 || !TryClaim(now)) return false;
         }
         catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
         {

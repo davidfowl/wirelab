@@ -2,6 +2,9 @@
 import socket
 import http.client
 
+# Requests on one connection. The last reply says that it is the last.
+LIMIT = 1000
+
 def check_cycle(port):
     host = b" HTTP/1.1\r\nHost: localhost\r\n\r\n"
     get = b"GET /health" + host
@@ -16,15 +19,15 @@ def check_cycle(port):
                 assert "Content-Length" not in fields and "Transfer-Encoding" not in fields, str(fields)
         assert reader.read(3) == b"ok\n"
     with socket.create_connection(("127.0.0.1",port),timeout=8) as sock, sock.makefile("rb") as reader:
-        for i in range(1,101):
+        for i in range(1,LIMIT+1):
             sock.sendall(get)
             status = reader.readline()
             assert status.startswith(b"HTTP/1.1 200 "), (port,i,status)
             fields = http.client.parse_headers(reader)
-            assert (fields.get("Connection","").lower()=="close") == (i==100), (port,i,str(fields))
+            assert (fields.get("Connection","").lower()=="close") == (i==LIMIT), (port,i,str(fields))
             assert reader.read(3)==b"ok\n"
         assert reader.read(1)==b""
-    print(port, "passed bodyless pipeline and exact 100-request lifetime")
+    print(port, f"passed bodyless pipeline and exact {LIMIT}-request lifetime")
     if port == 18090:
         with socket.create_connection(("127.0.0.1",port),timeout=8) as sock, sock.makefile("rb") as reader:
             sock.sendall(b"GET /stream"+host+get)

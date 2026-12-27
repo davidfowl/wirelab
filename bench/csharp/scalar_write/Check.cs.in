@@ -1,0 +1,170 @@
+#nullable enable
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+
+const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+var open = typeof(Http11.HttpServer).Assembly.GetType("SocketWatch")!
+    .GetMethod("TryOpen", BindingFlags.Static | BindingFlags.NonPublic)!;
+using var listener = new TcpListener(IPAddress.Loopback, 0);
+listener.Start();
+using var peer = new TcpClient();
+peer.Connect((IPEndPoint)listener.LocalEndpoint);
+using var socket = listener.AcceptSocket();
+socket.SendBufferSize = 8192;
+socket.NoDelay = true;
+using var stream = (Stream)open.Invoke(null, [socket])!;
+var writer = stream.GetType().GetField("Writer", Hidden)!.GetValue(stream)!;
+using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+var reader = peer.GetStream();
+const int Large = 6 << 20;
+var source = new byte[Large + 128];
+new Random(295).NextBytes(source);
+var block = new byte[65536];
+
+void Released(object writer)
+{
+    foreach (string name in new[] { "source", "rest" })
+    {
+        var field = writer.GetType().GetField(name, Hidden)!;
+        // A zero-length slice may still hold the entire array.
+        if (!default(ReadOnlyMemory<byte>).Equals(field.GetValue(writer)))
+            throw new Exception($"retained {name}");
+    }
+    if (writer.GetType().GetField("pair", Hidden)?.GetValue(writer) != null)
+        throw new Exception("scalar write allocated a pair");
+}
+
+async Task Cancel(bool before)
+{
+    using var cancel = new CancellationTokenSource();
+    if (before) cancel.Cancel();
+    var send = stream.WriteAsync(source.AsMemory(93, Large), cancel.Token);
+    if (!before)
+    {
+        if (await peer.Client.ReceiveAsync(block.AsMemory(0, 1), SocketFlags.Peek, limit.Token) != 1)
+            throw new Exception("expected partial delivery before cancellation");
+        if (send.IsCompleted) throw new Exception("expected pending write");
+        cancel.Cancel();
+    }
+    try
+    {
+        await send.AsTask().WaitAsync(limit.Token);
+        throw new Exception("write ignored cancellation");
+    }
+    catch (OperationCanceledException error) when (error.CancellationToken == cancel.Token) { }
+    Released(writer);
+}
+
+int WrongBytes()
+{
+    Console.WriteLine("wrong bytes");
+    return 42;
+}
+
+await Cancel(before: true);
+foreach (int size in new[] { 0, 7, 83, Large })
+{
+    var part = source.AsMemory(37, size);
+    var send = stream.WriteAsync(part, limit.Token);
+    if (size <= 7 && !send.IsCompletedSuccessfully) throw new Exception("expected synchronous write");
+    if (size == Large && send.IsCompleted) throw new Exception("expected backpressure");
+    // Check a short send's suffix before waiting for the writer to finish.
+    for (int at = 0; at < size;)
+    {
+        int n = await reader.ReadAsync(block.AsMemory(0, Math.Min(block.Length, size - at)), limit.Token);
+        if (n == 0 || !block.AsSpan(0, n).SequenceEqual(part.Span.Slice(at, n))) return WrongBytes();
+        at += n;
+    }
+    await send.AsTask().WaitAsync(limit.Token);
+    Released(writer);
+}
+
+// A cancelled pending send may have delivered a prefix. Drain through EOF.
+await Cancel(before: false);
+socket.Shutdown(SocketShutdown.Send);
+int received = 0;
+while (true)
+{
+    int n = await reader.ReadAsync(block, limit.Token);
+    if (n == 0) break;
+    if (received + n > Large || !block.AsSpan(0, n).SequenceEqual(source.AsSpan(93 + received, n)))
+        return WrongBytes();
+    received += n;
+}
+if (received is 0 or Large) throw new Exception("expected partial delivery");
+// Fill a fresh socket before the first writer call. A large write on an
+// empty socket exercises a different path, with a positive first send.
+async Task FullSocket(bool cancel)
+{
+    using var remote = new TcpClient { ReceiveBufferSize = 4096 };
+    await remote.ConnectAsync((IPEndPoint)listener.LocalEndpoint, limit.Token);
+    using var raw = await listener.AcceptSocketAsync(limit.Token);
+    raw.SendBufferSize = 8192;
+    raw.NoDelay = true;
+    using var watched = (Stream)open.Invoke(null, [raw])!;
+    var side = watched.GetType().GetField("Writer", Hidden)!.GetValue(watched)!;
+    int filled = 0;
+    // Wait for two consecutive full observations with no newly accepted
+    // bytes. If the kernel still takes the tag, reject this scheduling run.
+    for (int full = 0; full < 2;)
+    {
+        limit.Token.ThrowIfCancellationRequested();
+        if (filled >= Large) throw new Exception("expected a full socket");
+        int sent = raw.Send(source.AsSpan(filled, Large - filled), SocketFlags.None, out var status);
+        if (status == SocketError.WouldBlock)
+        {
+            if (++full == 1) await Task.Delay(50, limit.Token);
+        }
+        else if (status == SocketError.Success && sent > 0)
+        {
+            filled += sent;
+            full = 0;
+        }
+        else throw new Exception("unexpected send result");
+    }
+    using var stop = new CancellationTokenSource();
+    var tag = source.AsMemory(137, 7);
+    var write = watched.WriteAsync(tag, stop.Token);
+    var retained = (ReadOnlyMemory<byte>)side.GetType().GetField("source", Hidden)!.GetValue(side)!;
+    if (filled == 0 || write.IsCompleted || !retained.Equals((ReadOnlyMemory<byte>)tag))
+        throw new Exception("expected the whole tag to wait");
+    if (cancel)
+    {
+        stop.Cancel();
+        try
+        {
+            await write.AsTask().WaitAsync(limit.Token);
+            throw new Exception("missed cancellation");
+        }
+        catch (OperationCanceledException error) when (error.CancellationToken == stop.Token) { }
+        Released(side);
+        raw.Shutdown(SocketShutdown.Send);
+    }
+
+    var input = remote.GetStream();
+    for (int i = 0; i < filled;)
+    {
+        int n = Math.Min(block.Length, filled - i);
+        await input.ReadExactlyAsync(block.AsMemory(0, n), limit.Token);
+        if (!block.AsSpan(0, n).SequenceEqual(source.AsSpan(i, n))) throw new Exception("wrong prefill");
+        i += n;
+    }
+    if (!cancel)
+    {
+        await write.AsTask().WaitAsync(limit.Token);
+        Released(side);
+        await watched.WriteAsync(source.AsMemory(501, 9), limit.Token);
+        Released(side);
+        raw.Shutdown(SocketShutdown.Send);
+        await input.ReadExactlyAsync(block.AsMemory(0, 16), limit.Token);
+        if (!tag.Span.SequenceEqual(block.AsSpan(0, 7)) ||
+            !source.AsSpan(501, 9).SequenceEqual(block.AsSpan(7, 9))) throw new Exception("wrong tag or successor");
+    }
+    if (await input.ReadAsync(block, limit.Token) != 0) throw new Exception("expected EOF");
+}
+
+await FullSocket(cancel: false);
+await FullSocket(cancel: true);
+Console.WriteLine("scalar checks passed");
+return 0;

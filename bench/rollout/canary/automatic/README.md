@@ -112,7 +112,7 @@ exactly `Hello World!` at `/`.
 
 ```sh
 python -B -m bench.rollout.canary.automatic.observe "$dir" \
-  --origin 8080 --window 30 --interval 0.5 --budget-ms 200 --arm
+  --origin 8080 --window 30 --interval 0.5 --budget-ms 200 --arm > "$dir/observation.json"
 ```
 
 These are example timings for local use. Omit `--arm` and the command
@@ -144,8 +144,8 @@ Check that `enabled` disappeared and subsequent GETs stay local.
 
 The monitor sees status and length for edge traffic. It checks actual
 bytes only on direct probes. A response between probes can differ.
-Late log records can arrive after the snapshot. Reconcile the final
-log after in-flight requests finish. A failed run may have partial
+Late log records can arrive after the snapshot. [Reconcile the final
+log](#did-any-upstream-replies-finish-late) after in-flight requests finish. A failed run may have partial
 counts. The command assumes the dedicated template, origin and prefix
 are correctly paired. It cannot establish that an external proxy or
 real users see the same responses.
@@ -177,10 +177,94 @@ All 32 tests and 12,000 edge replies passed. nginx forwarded 21,
 22 and 16 requests respectively, with zero fallbacks. All 56
 requests selected after expiry stayed local.
 
-For a disposable local repeat use the build instructions below, add
-`"$m.test_observe"` to the test command and replace `"$m.run"` with
+For a disposable local repeat use the build instructions below and
+replace `"$m.run"` with
 `"$m.examples"`. The driver owns its temporary processes and stops
 them at cleanup. Use `observe` for an already running application.
+
+### Did any upstream replies finish late?
+
+A client can receive the expected `200 Hello World!` even when nginx
+has just handled an upstream 503. If nginx finishes that request after
+the observer reads the log, the first count can show zero fallbacks.
+Treat `sampled` from `observe` as provisional.
+
+Save the operator command's stdout to `"$dir/observation.json"` as
+shown above. After disarm, stop sending traffic to the dedicated route
+and wait for **all** in-flight replies to finish logging. Leave the
+log in place. For the example burst of exactly 1,000 edge GETs, run
+
+```sh
+python -B -m bench.rollout.canary.automatic.reconcile \
+  "$dir" "$dir/observation.json" --drained --expected 1000
+```
+
+Use the actual independent count for the whole log, including requests
+after disarm. Exclude probes sent directly to the origin. Without
+`--expected`, a missing complete record at the end may go undetected.
+`--drained` is the operator's confirmation. The tool has no way to
+tell whether another record will arrive after it exits.
+
+The [recount](reconcile.py) never changes the flag, application or log.
+It checks the file identity, length, SHA-256 and counts for the original
+prefix. It rejects a changed prefix, incomplete line, replaced log,
+observed activity during the recount or a flag still on. Treat an absent
+snapshot as a failed check. Keep both outputs in the private trial
+directory. This assumes one owner, a trusted observation and an
+append-only log.
+
+* `before` counts records in the observer's snapshot. The observer
+  finishes its last direct check before taking the snapshot. It still
+  rejects selected local replies in that prefix because it cannot
+  place them relative to disarm.
+* `late` counts records appended **after the snapshot**. A candidate
+  here may have started before disarm. A selected request served
+  locally after disarm counts as local.
+* `total` adds the two. Any fallback fails the run. A late success
+  cannot upgrade a failed or inconclusive observation. Only a sampled
+  final result exits zero.
+
+The [delayed upstream test](test_late.py) sends two requests through
+real nginx. It holds the second reply until the flag is off and the
+first candidate is counted. The client gets a 200 in both variants.
+A late 200 yields two candidates. A late 503 yields one candidate and
+one fallback, reversing the provisional success. The control supplies
+the direct-check metadata and moves the switch by hand. The
+[direct-check test](test_observe.py) separately holds a probe across
+expiry and checks that a wrong reply still fails the run.
+
+### How did the three builds compare after drain?
+
+[Four attempts](drained.jsonl) with the same 2.5 s window, 200 ms
+direct-check budget and 2,000 edge GETs per phase. The third used fresh
+builds of `9e2bc5b6`. Native Rattle used cached dependencies and an
+audited Bazel action graph. We reran the library and hello actions and
+compared the executable with the verdict. The others used the six
+artifact hashes from [#346](observations.jsonl).
+
+| Attempt | C# forwarded | Blood forwarded | Rattle forwarded | Result |
+| --- | ---: | ---: | ---: | --- |
+| 1 | Incomplete | Skipped | Skipped | C# driver missed the window during a concurrent build |
+| 2 | 22 | 20 | Skipped | Blood direct check reached 221.34 ms and stopped the run |
+| 3 | 17 | 17 | 19 | All 12,000 edge replies matched |
+| 4 | 15 | 20 | 19 | All 12,000 edge replies matched |
+
+The first two rows retain the exception details from the driver.
+The probe budget includes scheduling, connection setup and response
+delivery. These results cannot attribute the delay to the server.
+One early test saw the last direct GET arrive after expiry. It passed
+alone. The test now checks launch and arrival separately and allows
+only the last in-flight check to cross expiry, after a successful
+active follow-up. The time budgets are unchanged.
+
+Across the two completed attempts, all 12,000 post-disarm GETs
+stayed local, including 113 that nginx selected. The driver kept
+one connection open across each switch. No real traffic was routed.
+
+Codex reviewer `admission_gap_reviewer` repeated 8faa425d from a
+clean archive on the same host using the third attempt's binaries.
+All 47 tests and 12,000 GETs passed. There were 60 forwards, zero
+fallbacks and zero forwards among the 6,000 post-disarm requests.
 
 ## Reproduce
 
@@ -195,7 +279,8 @@ source env.sh
 export DOTNET_PROCESSOR_COUNT=4
 export WIRELAB_NGINX=$(command -v nginx)
 m=bench.rollout.canary.automatic
-python -B -m unittest "$m.test_watch" "$m.test_edge" "$m.test_account" "$m.test_lease" bench.rollout.canary.test_route
+python -B -m unittest "$m.test_watch" "$m.test_edge" "$m.test_account" "$m.test_lease" \
+  "$m.test_observe" "$m.test_late" "$m.test_reconcile" bench.rollout.canary.test_route
 python -B -m "$m.run" "$WIRELAB_NGINX" \
   examples/csharp/bin/Release/net11.0/Example.dll examples/blood/hello \
   src/rattle/bazel-bin/hello src/rattle/bazel-bin/hello.verdict

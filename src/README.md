@@ -226,7 +226,7 @@ src/rattle/compat range 18094 1 1
 
 The /echo handler stages data before success. The /stream handler commits
 the head before completion and withholds the last chunk on errors. Each
-socket serves up to 100 requests. Four workers bound concurrent sessions.
+socket serves up to 1,000 requests. Four workers bound concurrent sessions.
 The head deadline is ten seconds and the body and reply share thirty seconds.
 
 The readers recognize [IPvFuture literals and empty URI ports](../spec/TARGETS.md).

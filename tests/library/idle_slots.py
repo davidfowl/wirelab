@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import socket
 import sys
+import threading
 import time
 
 from tests.interop import server
@@ -17,10 +18,13 @@ SLOTS = {"csharp": 128, "blood": 8, "rattle": 8}
 # with as many as they have workers: no limit per address, then the limit for all.
 FULL = {name: ["0", str(SLOTS[name])] for name in ("blood", "rattle")}
 GET = request(b"GET", b"/")
+# A connection keeps its slot for this many requests if its next one is always here.
+SHARE = 100
 LIMIT = 1.0
 IDLE_MS = 100
 BUSY_ROUNDS = 40
 BUSY_PAUSE_MS = 30
+EARLY_PAUSE_MS = 50
 # Closes chosen for one new client can reach their clients just after its reply.
 SETTLE = .3
 
@@ -52,6 +56,12 @@ class Client:
     def close(self):
         self.reader.close()
         self.peer.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
 
 
 class AdmissionMiss(AssertionError):
@@ -278,6 +288,56 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
         return waiter.result(), longest
 
 
+def early(port, slots):
+    """Clients whose next request has always begun fill the listener (#350).
+
+    Each may keep its slot for SHARE requests. Then a reply gives it up."""
+    clients = [Client(port) for _ in range(slots)]
+    ahead = GET[1:] + GET[:1]
+    first = SHARE * 3 // 5
+    for client in clients:
+        client.peer.sendall(GET[:1] + ahead * first)
+    for client in clients:
+        for _ in range(first):
+            assert client.reply().get("Connection", "").lower() != "close", "closed with nobody waiting"
+    stop, served, ended = threading.Event(), [first] * slots, {}
+
+    def work(index, client):
+        while not stop.is_set():
+            client.peer.sendall(ahead)
+            fields = client.reply()
+            served[index] += 1
+            if served[index] == SHARE:
+                shares.append(time.monotonic())
+            if fields.get("Connection", "").lower() == "close":
+                ended[index] = served[index]
+                return
+            time.sleep(EARLY_PAUSE_MS / 1000)
+
+    shares = []
+    with ThreadPoolExecutor(slots) as pool:
+        try:
+            jobs = [pool.submit(work, i, client) for i, client in enumerate(clients)]
+            # This one may wait until a client has had its share.
+            with Client(port) as late:
+                try:
+                    late.get()
+                except TimeoutError:
+                    assert not shares, f"a new client still waits {time.monotonic() - shares[0]:.2f} s after a client had its share"
+                    raise
+            done = time.monotonic()
+        finally:
+            stop.set()
+        for job in jobs:
+            job.result()
+    for client in clients:
+        client.close()
+    assert ended and min(ended.values()) >= SHARE, f"closed after {sorted(ended.values())} requests"
+    took = done - min(shares)
+    assert took < LIMIT, f"a new client waited {took:.2f} s after a client had its share"
+    return took, min(ended.values())
+
+
 def queue(port, slots):
     """As many new clients as slots arrive at once behind idle ones."""
     clients = [Client(port) for _ in range(slots)]
@@ -310,7 +370,6 @@ def descriptors(process, port, slots):
         return count
 
     before = visit(1)
-    # Both servers close a connection after 100 requests.
     waited = visit(50) - before
     for _ in range(20):
         visit(2)
@@ -331,6 +390,8 @@ def check(name):
         before = open_files(process)
         took, longest = busy(port, slots)
         print(name, f"{slots} busy clients finished, longest pause {longest:.2f} ms, new client in {took * 1000:.0f} ms", flush=True)
+        took, count = early(port, slots)
+        print(name, f"{slots} clients always early, one gave up its slot after {count} requests, new client in {took * 1000:.0f} ms", flush=True)
         print(name, f"{slots} queued clients behind {slots} idle, slowest {queue(port, slots) * 1000:.0f} ms", flush=True)
         time.sleep(SETTLE)
         grown = open_files(process) - before

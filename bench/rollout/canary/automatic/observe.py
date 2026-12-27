@@ -1,6 +1,7 @@
 """Observe one opt-in sample without stopping or restarting the application."""
 import argparse
 from concurrent.futures import Future
+from hashlib import sha256
 from http.client import HTTPConnection, HTTPException
 import json
 import math
@@ -79,6 +80,29 @@ class Probe:
         return bool(self.failure)
 
 
+def scan(stream, length, counts, *, after=False):
+    """Consume a fixed byte range of whole records, even if more rows arrive."""
+    digest = sha256()
+    while length:
+        line = stream.readline(min(length, MAX_LINE + 1))
+        if not line or len(line) > MAX_LINE:
+            raise ValueError("invalid")
+        digest.update(line)
+        length -= len(line)
+        # After disarm nginx still evaluates the sample bit for logging.
+        # Only the flag could have allowed a selected request to forward.
+        if after and line.startswith(b"local 1 "):
+            line = line.replace(b"local 1 ", b"local 0 ", 1)
+        if reason(line) == "invalid":
+            raise ValueError("invalid")
+        counts[line.split()[0].decode("ascii")] += 1
+    return digest.hexdigest()
+
+
+def file_id(stat):
+    return sha256(f"{stat.st_dev}:{stat.st_ino}".encode("ascii")).hexdigest()
+
+
 def account(log, identity, counts):
     """Count only the log prefix visible when the switch is off."""
     try:
@@ -86,13 +110,10 @@ def account(log, identity, counts):
             current = os.fstat(stream.fileno())
             if not os.path.samestat(current, identity):
                 return "log-lost"
-            left = current.st_size
-            while left:
-                line = stream.readline(min(left, MAX_LINE + 1))
-                if not line or len(line) > MAX_LINE or reason(line) == "invalid":
-                    return "invalid"
-                counts[line.split()[0].decode("ascii")] += 1
-                left -= len(line)
+            digest = scan(stream, current.st_size, counts)
+            counts["snapshot"] = dict(file=file_id(current), bytes=current.st_size, sha256=digest)
+    except ValueError:
+        return "invalid"
     except OSError:
         return "log-lost"
     if counts["fallback"]:

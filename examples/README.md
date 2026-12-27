@@ -35,7 +35,7 @@ For HEAD, return the same representation as GET. The library uses its length and
 
 The echo handler adds `X-Observed-Note: yes` when it receives a separate trailer named `x-note` with the exact value `end`. This lets the [comparison](../comparison/boundary) check what reached the application without reflecting user input. A header with the same name has no effect.
 
-These examples buffer the request and response. Choose a body limit appropriate for the application's memory budget. The request ceiling is 16 MiB and the connection ceiling is 100 requests. The [fixture programs](../docs/guide.md) exercise streaming, handoff and clients separately. See the [consumer tests](../tests/library) for observable behavior.
+These examples buffer the request and response. Choose a body limit appropriate for the application's memory budget. The request ceiling is 16 MiB and the connection ceiling is 1,000 requests. The [fixture programs](../docs/guide.md) exercise streaming, handoff and clients separately. See the [consumer tests](../tests/library) for observable behavior.
 
 ## Optional response trailers
 

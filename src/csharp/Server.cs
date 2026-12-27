@@ -734,9 +734,10 @@ sealed partial class Wire
 
     // #264, spec/CONNECTIONS.md. Announce the end on this reply if a client
     // waits for the slot. Keep a peer whose next request is already here, an
-    // upload the handler has yet to read, and a response already started.
-    bool LastReply(bool settled, bool unread) =>
-        !settled && !unread && pos == end && idleSlot?.HandOver() == true;
+    // upload the handler has yet to read, and a response already started. After
+    // FairRequests a next request that is already here no longer counts (#350).
+    bool LastReply(bool settled, bool unread, bool served) =>
+        !settled && !unread && (served || pos == end) && idleSlot?.HandOver(served) == true;
 
     async Task Session(CancellationTokenSource timeout, Func<ServerApplication> createApplication)
     {
@@ -995,7 +996,7 @@ sealed partial class Wire
                     timeout.CancelAfter(options.WriteTimeout);
                 }
                 committed = true;
-                if (LastReply(close || allowed, hasPayload && handling == BodyHandling.Pull))
+                if (LastReply(close || allowed, hasPayload && handling == BodyHandling.Pull, used >= Limits.FairRequests))
                     head = head with { Close = true };
                 // No refill between AdvancePayload and the final response write.
                 var response = borrow

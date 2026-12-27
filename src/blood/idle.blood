@@ -399,9 +399,10 @@ priv fn patience(moved: u64, now: u64) -> u64 {
 // RFC 9112 §9.6. A reply can say that it is the last one, which an idle close
 // cannot. Ask with a whole request read and its reply not yet sent. Each
 // connection gets an interval of service first. A listener with room or
-// without a queue keeps them all (#264, #268).
-priv fn hand_over(listener: Acceptor, index: u64, began: u64, peer: std.os.Fd, mut rx: std.bytes.Bytes) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
-    if rx.len() != 0 || !is_full(listener) { return false }
+// without a queue keeps them all (#264, #268). `served` says that this one
+// has had its share, so a next request that is already here does not count.
+priv fn hand_over(listener: Acceptor, index: u64, began: u64, served: bool, peer: std.os.Fd, mut rx: std.bytes.Bytes) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    if (!served && rx.len() != 0) || !is_full(listener) { return false }
     let now = std.sys.Clock.now()
     if now - began < CROWD_INTERVAL_NS { return false }
     // At most one worker looks at the listener in each millisecond.
@@ -409,9 +410,11 @@ priv fn hand_over(listener: Acceptor, index: u64, began: u64, peer: std.os.Fd, m
     let held = listener.claim.load(.SeqCst)
     if claim_live(held, now) || !has_queued_peer(listener) { return false }
     // The peer may have sent its next request already. Serve it here.
-    match (try arrived(peer, mut rx)) {
-        .Ok(.None) => {},
-        _ => return false,
+    if !served {
+        match (try arrived(peer, mut rx)) {
+            .Ok(.None) => {},
+            _ => return false,
+        }
     }
     let (_, won) = listener.claim.compare_exchange(held, claim_word(now, index), .SeqCst, .SeqCst)
     if !won { return false }

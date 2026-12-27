@@ -121,7 +121,7 @@ def last_worker(process, port):
 
 def next_request(process, port):
     """Requests that follow the last reply at once, on many connections."""
-    # Two sets keep each connection below its 100 requests.
+    # Two sets, as before the limit rose to 1,000 (#350).
     for _ in range(2):
         peers = [connect(port) for _ in range(4)]
         for _ in range(25):
@@ -140,18 +140,20 @@ def quota(process, port):
     """The request limit counts across workers."""
     peer, count = connect(port), 0
     try:
-        while count < 150:
+        while count < 1100:
             get(peer)
             count += 1
             # Long enough to be handed over now and then.
-            if count % 25 == 0:
+            if count % 100 == 0:
                 time.sleep(.15)
     except (AssertionError, OSError, ValueError):
         pass
     peer.close()
     # tests.library.consumers checks what the last reply says.
-    assert count in (99, 100), f"{count} requests on one connection"
-    return "100 requests, then a close"
+    # The C server still has the old limit (#333, #350).
+    limit = 1000 if port in {place for _, place in EXAMPLES.values()} else 100
+    assert limit - 1 <= count <= limit, f"{count} requests on one connection"
+    return f"{limit} requests, then a close"
 
 
 def late_worker(process, port):

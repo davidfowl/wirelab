@@ -9005,3 +9005,102 @@ are excluded from those counts. A run with zero candidate replies
 is inconclusive. A real trial still needs an approved route and
 window, an operator and checks from outside the proxy. #346 covers
 the local command only.
+
+## 698 · Can we inline the first wait and still verify it?
+
+Inlining the first C# wait saved about 104 allocated bytes per GET.
+The compiled caller no longer contained the call our checks looked for.
+The [new comparison](../bench/deployment/footprint/first_fill/checked/)
+matched the emitted code to the original read, including the branch
+for pipelined bytes and the shared exit through cancellation cleanup.
+It allowed the three existing Lean checks to run on the folded model.
+
+The compiler also reused the cancellation selector for a field name
+length. Lean checked that every read of that slot follows a store
+since the change of use, across 1,199 instructions. A missing store
+failed even when we recomputed the proposed proof data.
+
+This experiment trades a simple call check for a trusted comparison
+of two IL layouts. The timed Native AOT executable remains separate.
+The [four-sender CPU gate](../bench/deployment/footprint/first_fill/paced/)
+still failed by 1.43%. We kept the shipped code and #296 open.
+
+## 699 · Did the Native AOT compiler see the code we checked?
+
+The timed server was a native executable. The first replay of the
+proofs used a separately built DLL. We [rebuilt both servers](../bench/deployment/footprint/first_fill/checked/native/)
+in clean trees and kept the exact DLL named in each compiler response
+file. Both DLLs matched the proof inputs. Both executables matched
+the three measurement archives. The folded IL checks and Lean passed
+again. The compiler, linker and runtime remain trusted.
+
+The first loopback pass used a control route. We repeated the check
+on the measured GET with the actual stored bytes. Each build passed
+535 EOF cases, including waiting for previous replies before starting
+the next request. The paired CPU gate still failed. This changes the
+evidence for #296 and leaves the server unchanged.
+
+## 700 · Can a successful sample fail after we turn sampling off?
+
+Yes. nginx had already forwarded a GET when we switched sampling off.
+The [controlled origin](../bench/rollout/canary/automatic/test_late.py)
+finished with 503. nginx supplied the usual greeting and a 200.
+The first count saw no failure. The completed log recorded a fallback.
+
+The [final check](../bench/rollout/canary/automatic/#did-any-upstream-replies-finish-late)
+compares the original prefix with the drained log, counts the later
+replies and checks an optional independent total. It can withdraw a
+success. It cannot promote an inconclusive observation. The operator
+still has to establish that the route has drained.
+
+We kept both early misses, one traffic window and one 221 ms direct
+check against a 200 ms budget. The rebuilt examples and a separate
+same-host replay passed 24,000 loopback GETs together. All 12,000 after
+disarm stayed local. #347 covers this rehearsal. A live trial still
+needs a designated endpoint, operator and window.
+
+## 701 · What did hardening cost the C listener?
+
+The [paired trials](../bench/scale/README.md#what-do-the-c-release-protections-cost)
+did not resolve a consistent cost. At 1,000 open sockets the throughput
+change went from +6.3% to −15.8%. At 100 sockets even two copies of the
+same executable differed by 11.6%. The three runs checked 5,760,000
+measured GETs. Keep the release flags. The [test-only timing probe](../src/c/README.md#when-did-the-idle-clock-start)
+left the release binaries byte-identical. See [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 702 · Can a small reply skip the pending writer?
+
+The [.NET 11 experiment](../bench/csharp/scalar_write/) tried the socket
+before recording a single buffer. Both warmed writers already measured
+0 B/op. At 100 open connections, median server CPU rose from 30.75 to
+36.51 µs/GET. At 1,000 it fell from 36.46 to 31.26, but the improvement
+failed the repeat rule in both orders. Only four GETs were in flight.
+
+Keep the existing writer. Keep the new regression too. A full socket on
+the first send must preserve the whole buffer. A short send must preserve
+only its suffix. [Lean](../bench/csharp/scalar_write/Scalar.lean) shows
+how advancing one byte too little duplicates a byte. The loopback check
+caught that change in a real DLL. The next question for
+[#295](https://github.com/davidfowl/wirelab/issues/295) is how much
+reader and dispatch CPU remains when no client reconnects.
+
+## 703 · Why did C# sometimes cost twice as much?
+
+.NET was still compiling. In [28 trials](../bench/scale/README.md#when-has-net-finished-compiling)
+with 1,000 open connections, the four above 20 µs per request had 335 to
+617 ms of compilation inside a measurement of 0.6 s. The socket watch
+handed over the same small share of the work in all of them. Our warmup
+of 200,000 GETs ends near the last large burst. Use 500,000. We did not
+reproduce the 37 to 47 µs of the slow run, so that link is likely, not
+shown. No server change. See [#295](https://github.com/davidfowl/wirelab/issues/295).
+
+## 704 · What did 100 requests per connection cost?
+
+4% to 16% of CPU per request, for a number nobody had justified. C#,
+Blood and Rattle now carry 1,000, like nginx. Pairs of builds that differ
+only in the limit show the saving in [all three](../bench/scale/README.md#what-did-the-higher-limit-change).
+On a full listener a client still gives up its slot after 100, so nobody
+waits longer than before. In the [run of all servers](../bench/scale/README.md#all-servers-at-e5ca4181-with-1000-requests-per-connection)
+Blood and C# used less CPU than one nginx process on small replies in
+every round, and Rattle did on 64 KiB. The machine slowed during that
+run. See [#350](https://github.com/davidfowl/wirelab/issues/350).

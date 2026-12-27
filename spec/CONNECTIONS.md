@@ -183,6 +183,16 @@ Before [#270](https://github.com/davidfowl/wirelab/issues/270) every Rattle conn
 
 In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [the worker with the watch](../src/blood/room.blood) does the same and looks again 50 ms later. It closes the longest waiting first, and checks each for unread bytes. Until December 2026 each Blood worker decided for its own connection, which took more care to avoid closing two for one client.
 
+### How many requests may a connection carry?
+
+**1,000 in C#, Blood and Rattle, like nginx.** The last reply says `Connection: close`. It was 100 until December 2026, a number we had never justified ([#350](https://github.com/davidfowl/wirelab/issues/350)).
+
+- **Why not fewer:** each new connection costs CPU here, and a round trip to a client behind a network. Going from 100 to 1,000 [saved 4% to 16% of it](../bench/scale/README.md#what-did-the-higher-limit-change) per request.
+- **Why not more:** C# gained nothing clear above 1,000. A limit means that every connection ends at some point. nginx raised its [default](https://nginx.org/en/docs/http/ngx_http_core_module.html#keepalive_requests) from 100 to 1,000 in 1.19.10. Go and Kestrel have no limit.
+- **What stays at 100:** on a full listener with a client waiting, a connection that has had 100 requests [gives up its slot](#can-a-full-listener-warn-a-client-first) even if it has sent its next request early. So nobody waits longer than before. The [slot test](../tests/library/idle_slots.py) fills each listener with such clients.
+
+`MaxRequests` in C# and `max_requests` in Blood and Rattle set a lower limit.
+
 ### Can a full listener warn a client first?
 
 An idle close has a race. The client may already have sent its next request, and then it cannot tell whether the server acted on it. A reply has no such race. [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) lets the server put `Connection: close` on it, and the client then knows not to send more.
@@ -191,7 +201,7 @@ All three listeners now do that first ([#264](https://github.com/davidfowl/wirel
 
 1. Every slot is taken and another client is in the accept queue.
 2. The connection has held its slot for at least 100 ms.
-3. No byte of a next request has arrived, in our buffer or in the socket.
+3. No byte of a next request has arrived, in our buffer or in the socket. After 100 requests on the connection this no longer matters.
 4. The request is complete and its reply has not started.
 5. Nobody else is already making room. A reply can hold that claim for at most 100 ms, so a client that never reads its last reply cannot block the queue.
 
@@ -390,7 +400,7 @@ What this does not solve:
 
 * **A client can send as we close.** The server may have decided to close before the request arrives. We aimed requests at that moment and lost 2 of 13,375 in C# and 0 of 551 in Blood. That was before they learned to [warn first](#can-a-full-listener-warn-a-client-first). The same race exists at any idle timeout. RFC 9112 §9.3.1 lets clients retry idempotent requests.
 * **A client that has sent one byte keeps its slot** until the header deadline. Many of those can still fill the listener. In Rattle those cost no worker, so it takes as many as `max_connections`.
-* **A client that always sends its next request early keeps its slot** until it reaches the request limit. Any other busy client [gives up its slot with a reply](#can-a-full-listener-warn-a-client-first).
+* **A client that always sends its next request early keeps its slot** for 100 requests. A request it sent ahead may then go unanswered. [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) tells the client not to assume that we acted on it. Any other busy client [gives up its slot with a reply](#can-a-full-listener-warn-a-client-first).
 * **Rattle's protocol fixture still waits for the deadline.** Only its public library closes idle connections.
 * **A host that accepts its own connections** decides for itself.
 

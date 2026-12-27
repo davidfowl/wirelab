@@ -14,16 +14,20 @@ from tests.library import idle_slots
 from tests.library.consumers import EXAMPLES
 
 CSHARP, WIRE, BLOOD = "src/csharp/IdleSlots.cs", "src/csharp/Wire.cs", "src/blood/idle.blood"
-WATCH = "src/blood/room.blood"
+WATCH, LIMITS = "src/blood/room.blood", "src/blood/limits.blood"
 RATTLE, ROOM = "src/rattle/src/phase.rs", "src/rattle/src/room.rs"
 WAITED, EARLY = "a new client waited", "closed while nobody waited"
 NEWEST = "the connection idle for the shortest time was closed"
+# #350. After 100 requests a next request that is already here no longer keeps the slot.
+KEPT, HASTY = "s after a client had its share", "closed after ["
 CHANGES = {
     "csharp": {
         "retire after 10 ms": (CSHARP, "IntervalMs = 100;", "IntervalMs = 10;", "idle connection retired early"),
         "never close an idle connection": (CSHARP, "if (HasWaiter()) CloseLongestIdle();", "if (HasWaiter()) { }", WAITED),
         "do not look for a waiting client": (CSHARP, "listener.Poll(0, SelectMode.SelectRead)", "(listener.Poll(0, SelectMode.SelectRead) || true)", EARLY),
         "close the shortest idle first": (CSHARP, "a.Since.CompareTo(b.Since)", "b.Since.CompareTo(a.Since)", NEWEST),
+        "keep an early client to the limit": ("src/csharp/ServerOptions.cs", "FairRequests = 100;", "FairRequests = 1000;", KEPT),
+        "give up an early client at once": ("src/csharp/ServerOptions.cs", "FairRequests = 100;", "FairRequests = 1;", HASTY),
         "treat a partial request as idle": (WIRE, "!active && phase ==", "phase ==", None),
     },
     "blood": {
@@ -32,6 +36,8 @@ CHANGES = {
         "do not look for a waiting client": (WATCH, " || !has_queued_peer(listener) {", " {", EARLY),
         "close the shortest idle first": (WATCH, "guest.since < since && now", "(found is .None || guest.since > since) && now", NEWEST),
         "close them all": (WATCH, "let share = if seated / 8 > 1 { seated / 8 } else { 1 }", "let share = seated", "connections for one client"),
+        "keep an early client to the limit": (LIMITS, "FAIR_REQUESTS: u64 = 100\n", "FAIR_REQUESTS: u64 = 1000\n", KEPT),
+        "give up an early client at once": (LIMITS, "FAIR_REQUESTS: u64 = 100\n", "FAIR_REQUESTS: u64 = 1\n", HASTY),
         "treat a partial request as idle": (BLOOD, "closed to make room.\n        visit.since = NEVER", "closed to make room.\n        visit.since = std.sys.Clock.now()", None),
         "never close the poller": (BLOOD, "    defer { let _ = try std.sys.Poll.close(mut poll) }\n    std.sys.Poll.register_fd(mut poll, fd.borrow()",
             "    std.sys.Poll.register_fd(mut poll, fd.borrow()", "after a full listener"),
@@ -43,6 +49,8 @@ CHANGES = {
         # The worker keeps a quiet connection for as long, so change both.
         "retire after 10 ms": (RATTLE, "IDLE_MILLIS: u64 = 100;", "IDLE_MILLIS: u64 = 10;",
             RATTLE, "PROMPT_NANOS: u64 = 100_000_000;", "PROMPT_NANOS: u64 = 10_000_000;", "idle connection retired early"),
+        "keep an early client to the limit": (RATTLE, "FAIR_REQUESTS: usize = 100;", "FAIR_REQUESTS: usize = 1000;", KEPT),
+        "give up an early client at once": (RATTLE, "FAIR_REQUESTS: usize = 100;", "FAIR_REQUESTS: usize = 1;", HASTY),
         "never close an idle connection": (ROOM, "            self.close(guest, now);\n            return soon.min(guest.deadline);", "            return soon;", WAITED),
         "close the shortest idle first": (ROOM, "guest.since < least", "guest.since > least", NEWEST),
     },

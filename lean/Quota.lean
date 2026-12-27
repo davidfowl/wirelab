@@ -11,6 +11,8 @@ def eval (arg : Nat) : List Nat → List Nat → Option Nat
   | 0x17 :: rest, s => eval arg rest (1 :: s) -- ldc.i4.1
   | 0x1f :: n :: rest, s => -- ldc.i4.s, positive subset
     if n < 128 then eval arg rest (n :: s) else none
+  | 0x20 :: a :: b :: 0 :: 0 :: rest, s => -- ldc.i4, little endian, below 2^16
+    if a < 256 ∧ b < 256 then eval arg rest ((a + 256 * b) :: s) else none
   | 0xfe :: 0x05 :: rest, b :: a :: s => -- clt.un
     eval arg rest ((if a < b then 1 else 0) :: s)
   | 0xd7 :: rest, b :: a :: s => -- add.ovf.un
@@ -18,20 +20,20 @@ def eval (arg : Nat) : List Nat → List Nat → Option Nat
   | [0x2a], [result] => some result
   | _, _ => none
 
-theorem atLimit : eval 100 Admit [] = some 0 := by rfl
+theorem atLimit : eval 1000 Admit [] = some 0 := by rfl
 
 theorem admitted (used : Nat) :
-    eval used Admit [] = some 1 ↔ used < 100 := by
-  change some (if used < 100 then 1 else 0) = some 1 ↔ _
+    eval used Admit [] = some 1 ↔ used < 1000 := by
+  change some (if used < 1000 then 1 else 0) = some 1 ↔ _
   split <;> simp_all
 
 theorem reuse (used : Nat) :
-    eval used AllowReuse [] = some 1 ↔ 1 < 100 - used := by
-  change some (if used < 99 then 1 else 0) = some 1 ↔ _
+    eval used AllowReuse [] = some 1 ↔ 1 < 1000 - used := by
+  change some (if used < 999 then 1 else 0) = some 1 ↔ _
   split <;> simp <;> omega
 
 theorem debit (used : Nat) (ok : eval used Admit [] = some 1) :
-    eval used Debit [] = some (used + 1) ∧ used + 1 ≤ 100 := by
+    eval used Debit [] = some (used + 1) ∧ used + 1 ≤ 1000 := by
   have h := (admitted used).mp ok
   change (if used + 1 < 2^32 then some (used + 1) else none) = _ ∧ _
   split <;> simp <;> omega
@@ -48,7 +50,7 @@ def run {α : Type} (used : Nat) : List α → List α
     else []
 
 theorem compiledDispatch {α : Type} (used : Nat) (requests : List α) :
-    run used requests = Cycle.dispatch (100 - used) requests := by
+    run used requests = Cycle.dispatch (1000 - used) requests := by
   induction requests generalizing used with
   | nil => simp [run,Cycle.orderedPrefix]
   | cons x xs ih =>
@@ -56,15 +58,15 @@ theorem compiledDispatch {α : Type} (used : Nat) (requests : List α) :
     split
     next ok =>
       have h := (admitted used).mp ok
-      have eq : 100 - used = (100 - (used + 1)) + 1 := by omega
+      have eq : 1000 - used = (1000 - (used + 1)) + 1 := by omega
       rw [(debit used ok).1,eq]
       simp [Cycle.dispatch,ih]
     next no =>
       rw [admitted] at no
-      have eq : 100 - used = 0 := by omega
+      have eq : 1000 - used = 0 := by omega
       rw [eq,Cycle.dispatch]
 
-theorem firstHundred {α : Type} (xs : List α) : run 0 xs = xs.take 100 := by
+theorem firstThousand {α : Type} (xs : List α) : run 0 xs = xs.take 1000 := by
   rw [compiledDispatch,Cycle.orderedPrefix]
 
 theorem batch {α : Type} (used : Nat) (a b : List α) :
@@ -106,10 +108,10 @@ theorem closeExact {α : Type} (used : Nat) (xs : List α) :
     next => rfl
 
 theorem serialPrefix {α : Type} (xs : List α) :
-    closeAware 0 xs = xs.take 100 := by rw [closeExact,firstHundred]
+    closeAware 0 xs = xs.take 1000 := by rw [closeExact,firstThousand]
 
 end Quota
 #print axioms Quota.serialPrefix
-#print axioms Quota.firstHundred
+#print axioms Quota.firstThousand
 #print axioms Quota.batch
 #print axioms Quota.terminal

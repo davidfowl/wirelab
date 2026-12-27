@@ -3,7 +3,9 @@
 **About 25% less allocation per GET. Keep the current C# server for now.**
 Moving the first read into the connection loop cut process memory in
 every paired round. At four senders it missed our CPU target. The
-experimental build also lost three links to the C# proofs.
+experimental build also lost three links to the C# proofs. A separate
+[compiled comparison](checked/) now replays them for the pinned JIT
+libraries with additional assumptions. The CPU result still stands.
 
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) ·
 [Ordinary runs](trials.jsonl) · [Allocation probes](probe.jsonl) ·
@@ -102,9 +104,9 @@ rate. No new nginx comparison or live traffic here.
 * [Extraction](extract.py) passed all four checks on stock. Inline
   retained the request-line caller check. The first wait flag became
   false, the EOF extractor saw an extra cancellation filter and the
-  head graph rejected a direct call to Arrive. Reconnecting the proofs
-  would require checking the entire inlined region, including exits,
-  before treating it as a Fill operation. We left the checks intact.
+  head graph rejected a direct call to Arrive. The [follow-up](checked/)
+  checks the inlined region and its exits before folding it into one
+  Fill operation. The original checks still reject the edited build.
 * [Lean](../conserve/Gates.lean) and Python agreed on both decisions
   from the recorded integers. That checks arithmetic assuming correct
   counters and pairing. It proves no performance property of the server.

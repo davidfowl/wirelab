@@ -1,7 +1,9 @@
 namespace wire
 
 // Profile ceilings shared by the wire parser and application settings.
-priv const MAX_REQUESTS: u64 = 100
+priv const MAX_REQUESTS: u64 = 1000
+// From here on a connection makes room even with its next request here (#350).
+priv const FAIR_REQUESTS: u64 = 100
 priv const MAX_INTERIM: u64 = 16
 priv const MAX_FIELDS: u64 = 100
 priv const MAX_LINE_BYTES: u64 = 8192

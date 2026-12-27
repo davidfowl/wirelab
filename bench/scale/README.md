@@ -120,7 +120,7 @@ numbers below as comparisons of the complete stores.
 
 The tables above are from before [#295](https://github.com/davidfowl/wirelab/issues/295). The C# listener now [waits for its connections itself](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). We ran the build before and after in turn, with controls, for 7 warm rounds and 5 short ones. [All 540 trials](csharp-watch.csv) passed. C# and Kestrel both used server GC. Medians:
 
-**After 200,000 warmup GETs** (20,000 at 1 MiB), when .NET has finished compiling:
+**After 200,000 warmup GETs** (20,000 at 1 MiB), when .NET has [usually](#when-has-net-finished-compiling) finished compiling:
 
 | | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
 |---|---:|---:|---:|---:|---:|
@@ -380,14 +380,125 @@ The wait accounts for about 1.6 of the 2.5 µs between them, and most of the dif
 - One machine with four CPUs, on loopback, with the client on the same CPUs. Ranges of the closest servers overlap, so treat differences under about 10% as ties.
 - nginx sends a file with `sendfile`. The others send bytes they hold in memory. One nginx process filled its one CPU at 1 MiB, which is why four workers are here too.
 - Open connections took turns and each rested for some milliseconds. None was slow, and none stayed silent for long.
-- Our servers close a connection after 100 requests and nginx after 1,000. The client opens a new one and the cost is included. With 1,000 open none reached the limit.
+- Our servers closed a connection after 100 requests in these runs and nginx after 1,000. They now [allow 1,000 too](../../spec/CONNECTIONS.md#how-many-requests-may-a-connection-carry). The client opens a new one and the cost is included. With 1,000 open none reached the limit.
 - C# got as many slots as connections, plus 24. Its default is 128. Blood and Rattle allow 512 connections on 8 workers by default, and 1,024 here with 1,000 open.
 - Kestrel runs the store's `Results.Bytes` handler. Another way of writing may cost less.
 - Each trial lasts about a second. [Sustained load](../soak) is measured separately.
 
 Memory is what the process holds after the last request, with shared pages counted once. 1 MB is 1,024 KiB.
 
-[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 200000` for a server that has run for a while, or `--server Rattle` to measure only some, or `--aot` to add the .NET servers with Native AOT
+[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 500000` for a server that has run for a while, or `--server Rattle` to measure only some, or `--aot` to add the .NET servers with Native AOT
+
+### All servers at 63c49838, with C17
+
+The same run again, with the C17 listener beside the others for the first time ([trials](main-63c49838.csv), first second included). Medians of 5 rounds. The machine was faster than in the run before. Compare numbers only within this run.
+
+**We ran the warm rounds twice.** During the first set the whole machine slowed: nginx went from 43,248 to 58,780 small replies per second between rounds. We repeated all of that set and report the repeat. The first set stays in the file as `warm, slow machine`. The 1 MiB and first second rounds are from the first pass.
+
+Requests per second:
+
+| Warm | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 75,767 | 69,587 | 68,906 | 70,600 | 62,025 | 67,411 | 62,489 | 43,676 | 44,047 | 43,979 | 44,915 |
+| 64 KiB | 60,546 | 54,325 | 35,984 | 35,529 | 45,748 | 39,043 | 45,061 | 20,928 | 36,045 | 16,051 | 16,220 |
+| 1 MiB | 7,373 | 7,070 | 5,115 | 5,027 | 7,283 | 3,288 | 4,404 | 4,660 | 4,267 | 2,098 | 2,062 |
+| 100 open | 60,400 | 65,984 | 63,786 | 65,048 | 61,650 | 62,322 | 50,195 | 40,689 | 38,813 | 41,064 | 38,070 |
+| 1000 open | 65,809 | 61,475 | 60,106 | 62,705 | 58,977 | 51,269 | 48,319 | 38,547 | 35,389 | 34,756 | 34,745 |
+
+CPU µs per request:
+
+| Warm | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 13.8 | 11.2 | 11.8 | 11.6 | 26.9 | 12.2 | 15.1 | 36.6 | 21.8 | 41.4 | 40.4 |
+| 64 KiB | 18.9 | 21.5 | 21.3 | 21.4 | 31.5 | 17.5 | 21.1 | 88.2 | 26.0 | 127.0 | 123.8 |
+| 1 MiB | 191.7 | 208.7 | 264.0 | 262.1 | 182.7 | 299.2 | 338.1 | 374.4 | 233.0 | 1,218.0 | 1,225.3 |
+| 100 open | 13.4 | 11.4 | 12.8 | 12.8 | 28.2 | 13.1 | 19.6 | 40.1 | 25.3 | 42.8 | 47.1 |
+| 1000 open | 13.2 | 12.5 | 14.0 | 13.5 | 28.9 | 16.3 | 20.7 | 43.1 | 28.1 | 51.2 | 50.5 |
+
+- **1 MiB replies:** Rattle, C17 and Blood are level, 52% to 58% ahead of Go. They use 30% to 39% less CPU than one nginx process.
+- **64 KiB replies:** Rattle leads, then Blood. C17 is level with four nginx workers. C# is 8% to 9% behind one nginx process, and uses 22% more CPU. C17 uses 80% more.
+- **1,000 connections open:** all four are at least 15% ahead of nginx, with one process or four. Rattle, Blood and C# use less CPU than nginx. C17 uses 77% more.
+- **3 byte replies:** Rattle is 12% ahead of one nginx process and the others are within 10%. C17 needs 2.2 times nginx's CPU.
+- **C# rounds that cost twice as much:** in three rounds of the slow set, C# used 37 to 47 µs per request with 1,000 connections open, against 16 to 17 in the other two. The repeat stayed between 13 and 17. The run at bd5c8d55 had two such rounds, at 26 and 30. The likely cause is [.NET compiling during the measurement](#when-has-net-finished-compiling).
+
+#### When has .NET finished compiling?
+
+Not always after 200,000 GETs. We put counters in a copy of the C# server and varied the warmup in four rounds, with 1,000 connections open and 40,000 measured GETs ([28 trials](csharp-warmup.csv)).
+
+| Trials | CPU µs per request | Compile time reported while measuring |
+|---|---:|---:|
+| 4 | 21.8 to 23.5 | 335 to 617 ms |
+| 23 | 12.2 to 17.2 | 1 to 103 ms |
+| 1 | 14.5 | 305 ms |
+
+- **What happens:** one large burst of compilation runs on its own thread, a few seconds after the start. When it falls inside the measurement, which lasts about 0.6 s, its CPU counts as request CPU. .NET may add a method's time only when it finishes, which would explain the last row.
+- **When:** the burst hit three of four trials after 100,000 GETs and one of four after 230,000. After 300,000 and 500,000 GETs it hit none.
+- **Not the cause:** the thread that waits for sockets gave 1.5% to 3.4% of the work to the thread pool in every trial, cheap or expensive. Competing processes did not raise the cost either.
+- **Not shown:** we did not reproduce 37 to 47 µs. A slower machine makes both the burst and the warmup longer, but we did not count compilation in that run.
+
+Use `--warmup 500000` from now on. The builds with Native AOT have nothing to compile and never showed this.
+
+### All servers at e5ca4181, with 1,000 requests per connection
+
+C#, Blood and Rattle now close a connection after [1,000 requests](../../spec/CONNECTIONS.md#how-many-requests-may-a-connection-carry) instead of 100. C17 still closes after 100. Each server got 500,000 warmup GETs instead of 200,000. Medians of 5 rounds ([trials](main-e5ca4181.csv), first second included).
+
+**The machine slowed again.** On small replies nginx served about 74,000 per second in the first two rounds and 55,000 in the last two. We did not repeat the set. Trust a difference from nginx only where the range over the rounds, below, stays on one side of 1.
+
+Requests per second:
+
+| Warm | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 77,464 | 75,640 | 77,289 | 73,097 | 60,375 | 68,900 | 60,698 | 42,805 | 43,605 | 42,129 | 39,523 |
+| 64 KiB | 69,895 | 60,449 | 36,249 | 36,260 | 43,233 | 37,018 | 43,043 | 20,327 | 37,378 | 15,916 | 15,437 |
+| 1 MiB | 5,664 | 6,229 | 4,471 | 4,613 | 6,547 | 2,968 | 4,090 | 3,985 | 3,885 | 1,946 | 1,860 |
+| 100 open | 60,456 | 65,553 | 65,411 | 66,104 | 57,718 | 59,255 | 49,089 | 39,363 | 39,734 | 38,537 | 36,496 |
+| 1000 open | 61,777 | 59,608 | 56,060 | 58,960 | 58,966 | 53,825 | 44,177 | 36,844 | 35,161 | 33,666 | 29,848 |
+
+CPU µs per request:
+
+| Warm | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 14.0 | 10.8 | 9.8 | 10.3 | 27.0 | 11.7 | 15.9 | 37.2 | 22.1 | 41.7 | 45.9 |
+| 64 KiB | 16.7 | 19.2 | 19.3 | 19.3 | 31.7 | 18.5 | 22.1 | 92.3 | 24.8 | 126.7 | 130.4 |
+| 1 MiB | 242.3 | 236.1 | 303.6 | 285.3 | 194.2 | 328.0 | 376.9 | 421.9 | 255.1 | 1,289.1 | 1,362.2 |
+| 100 open | 13.8 | 11.9 | 12.1 | 11.8 | 29.5 | 13.8 | 20.2 | 41.2 | 24.7 | 46.0 | 48.7 |
+| 1000 open | 13.3 | 12.8 | 15.5 | 13.6 | 29.3 | 15.3 | 22.5 | 44.5 | 28.4 | 52.9 | 58.0 |
+
+Lowest and highest ratio to one nginx process in the same round:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---:|---:|---:|---:|---:|
+| 3 B, requests/s | 1.01 to 1.40 | 1.03 to 1.13 | 1.03 to 1.16 | 1.01 to 1.23 | 0.82 to 0.98 |
+| 64 KiB, requests/s | 1.76 to 2.18 | 1.54 to 1.85 | 0.90 to 1.00 | 0.95 to 1.11 | 1.08 to 1.30 |
+| 1 MiB, requests/s | 1.70 to 2.79 | 1.97 to 2.89 | 1.35 to 2.20 | 1.42 to 2.36 | 2.02 to 3.22 |
+| 100 open, requests/s | 1.00 to 1.11 | 1.03 to 1.30 | 0.96 to 1.31 | 0.93 to 1.28 | 0.90 to 1.07 |
+| 1000 open, requests/s | 1.14 to 1.49 | 0.89 to 1.55 | 0.86 to 1.27 | 0.96 to 1.57 | 0.99 to 1.49 |
+| 3 B, CPU | 0.97 to 1.25 | 0.86 to 0.96 | 0.82 to 0.93 | 0.78 to 0.92 | 2.05 to 2.40 |
+| 64 KiB, CPU | 0.77 to 0.97 | 0.95 to 1.09 | 1.02 to 1.26 | 0.96 to 1.06 | 1.56 to 1.84 |
+| 1 MiB, CPU | 0.51 to 0.81 | 0.51 to 0.77 | 0.64 to 1.03 | 0.58 to 0.95 | 0.41 to 0.66 |
+| 100 open, CPU | 0.92 to 1.02 | 0.75 to 0.89 | 0.74 to 1.02 | 0.75 to 1.03 | 1.95 to 2.29 |
+| 1000 open, CPU | 0.70 to 0.88 | 0.60 to 0.99 | 0.83 to 1.17 | 0.64 to 1.00 | 1.40 to 2.04 |
+
+- **Small replies:** Rattle, Blood and C# served more than one nginx process in every round. Blood and C# also used less CPU in every round: 4% to 14% less for Blood, 7% to 18% for C#. Rattle used 20% more at the median.
+- **64 KiB replies:** Rattle used less CPU than nginx in every round, for the first time. Blood is level. C# is level or up to 26% above. On throughput C# is level or up to 10% behind.
+- **1 MiB replies:** all four served more than nginx in every round. The three without a runtime are at least 40% ahead of Go at the median.
+- **1,000 connections open:** Rattle is ahead on both in every round. Blood is ahead on CPU in every round. C# is level with nginx.
+- **C17** needs about twice nginx's CPU on small replies.
+
+#### What did the higher limit change?
+
+We built each server twice, with only the limit different, and ran the pairs in mixed order. Medians, CPU µs per request:
+
+| | 100 | 1,000 | Change |
+|---|---:|---:|---:|
+| C#, 3 B | 11.5 | 9.9 | −14% |
+| C#, 64 KiB | 20.1 | 18.1 | −10% |
+| Blood, 3 B | 13.2 | 12.0 | −9% |
+| Blood, 64 KiB | 23.2 | 19.5 | −16% |
+| Rattle, 3 B | 15.9 | 15.3 | −4% |
+| Rattle, 64 KiB | 21.7 | 19.0 | −13% |
+
+C# had 5 rounds, in an [earlier session](https://github.com/davidfowl/wirelab/issues/350). Blood and Rattle had 6, with 50,000 warmup and 60,000 measured GETs on four connections ([trials](requests-per-connection.csv)). That Rattle pair was built with `rustc`, not the native compiler. On small replies the rounds of Blood's two builds overlap. Compare only within a pair.
 
 ## Measure the C17 port
 
@@ -655,4 +766,51 @@ cost of an individual system call. Neither experiment measured nginx.
 python -m bench.scale.c17_pair --replay bench/scale/c17-batch.csv
 python -m bench.scale.c17_pair --replay bench/scale/c17-level.csv
 python -m bench.scale.c17_pair --pairs 3 --replay bench/scale/c17-level-repeat.csv
+```
+
+### What do the C release protections cost?
+
+**These trials cannot resolve a consistent cost.** Keep the
+[release protections](../../src/c/core/release.sh) enabled. The
+[timing probe](../../src/c/README.md#when-did-the-idle-clock-start)
+is a separate question. Adding it left the release binaries byte-identical.
+
+We compared the ordinary builds at [c1fe2e02](https://github.com/davidfowl/wirelab/commit/c1fe2e02)
+and [75ada16b](https://github.com/davidfowl/wirelab/commit/75ada16b).
+Their C core, echo handler and scale fixture sources match. GCC 14.2
+built both with `src/c/build.sh "$job/server"` in separate directories.
+The second requests libc
+fortification, stack protection, stack clash protection, PIE, full RELRO
+and a non-executable stack. This measures the combined flag change on
+one toolchain. Some protections may already be defaults.
+
+Four senders requested three-byte replies from one C worker. Each trial
+warmed up with 20,000 GETs and measured 40,000. The [runner](c17_pair.py)
+reversed launch order each round. Each cell below shows the median of
+eight within-round percentage changes in GET/s and server CPU per GET,
+respectively. Higher throughput and lower CPU are better.
+
+| Comparison | 4 open | 100 open | 1,000 open |
+| --- | ---: | ---: | ---: |
+| [Hardened vs earlier](c17-hardening.csv) | −20.3%, +17.4% | +9.2%, −7.3% | +6.3%, −3.8% |
+| [Repeat](c17-hardening-repeat.csv) | −0.4%, +1.8% | +2.5%, −2.4% | −15.8%, +23.7% |
+| [Two copies of the hardened binary](c17-hardening-identical.csv) | +6.7%, −1.2% | +11.6%, −3.1% | −6.6%, +8.5% |
+
+The 1,000-socket result changed sign. At 100 sockets even the identical
+copies differed by more than either comparison. The control illustrates
+run variation. It cannot bound that variation or establish zero overhead.
+
+The Linux host had a four-CPU quota. The compiler bootstrap and repository
+checks used CPUs 0 and 1. A separate .NET check shared the host during
+the first comparison. For each binary we used a distinct executable
+wrapper containing `exec taskset -c 3 /absolute/path/to/listener "$@" 1`.
+We ran `taskset -c 2 python -m bench.scale.c17_pair --pairs 4 BEFORE AFTER`
+with the wrapper paths. The last run used two copies checked with `cmp`.
+Replay the summaries for 5,760,000 measured requests
+with the following commands.
+
+```sh
+for run in hardening hardening-repeat hardening-identical; do
+    python -m bench.scale.c17_pair --pairs 4 --replay "bench/scale/c17-$run.csv"
+done
 ```

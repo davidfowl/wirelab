@@ -112,7 +112,9 @@ public sealed record ServerOptions
 internal static class Limits
 {
     internal const int Interim = 16;
-    internal const int Requests = 100;
+    internal const int Requests = 1000;
+    // From here on a connection makes room even with its next request here (#350).
+    internal const int FairRequests = 100;
     internal const int Fields = 100;
     internal const int SectionBytes = 64 * 1024;
     internal const int ReadBufferBytes = 8 * 1024;
