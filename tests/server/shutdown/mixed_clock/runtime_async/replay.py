@@ -1,13 +1,14 @@
 """Audit paired read samples without turning an incomplete episode green."""
 import argparse
 from collections import Counter
+from itertools import pairwise
 import json
 from pathlib import Path
 import re
 
 from ..decision.affinity.replay import hashes
 from ..load_results import exact_reads
-from ..replay import BODY, SECOND, ordered, require
+from ..replay import BODY, MISMATCH, SECOND, ordered, require
 from .capture import MARKS, PLAN
 
 
@@ -27,7 +28,8 @@ def window(row, key, samples):
     length = BODY
     size = None
     limit = 10  # Only the expected written line in a successful window.
-    failure = row["verdict"].get("type") if key == "3" else None
+    failure = (row["verdict"].get("type")
+               if row.get("observation", {}).get("writer") == int(key) else None)
     if failure == "ShortWrite":
         length = row["observation"]["received_bytes"]
         # Two interruption lines and the stop line could fit. There was
@@ -78,12 +80,26 @@ def window(row, key, samples):
                 cpu=last[1] - first[1], wait=last[2] - first[2])
 
 
+def first_outcome(lines):
+    """Recover writer 2's reported result only from a complete #235 tail."""
+    # Both outcomes can follow a full body, EOF and interrupted 3.
+    require(len(lines) == 4 and lines[0] == "interrupted 3" and
+            lines[-1] == "stopped TimedOut 0" and "interrupted 1" in lines[1:3],
+            "incomplete or different first mismatch")
+    second = lines[2] if lines[1] == "interrupted 1" else lines[1]
+    require(second in ("written 2", "interrupted 2"), "missing writer 2 in first mismatch")
+    return second.split()[0]
+
+
 def failed_read(row):
     verdict, observation = row["verdict"], row["observation"]
-    clock = row["portable"]["3"]
+    writer = observation["writer"]
+    require(writer == 3 or (writer == 2 and verdict["type"] == "WriterMismatch"),
+            "wrong failed writer")
+    clock = row["portable"][str(writer)]
     origin = clock["origin"]
     resume, eof = (round((stamp - origin) * 1000, 1) for stamp in clock["stamps"])
-    require(observation["writer"] == 3 and observation["grace_ms"] == 1000
+    require(observation["grace_ms"] == 1000
             and observation["eof_ms"] == eof, "wrong failure clock")
     count = observation["received_bytes"]
     if verdict["type"] == "ShortWrite":
@@ -94,13 +110,20 @@ def failed_read(row):
                 verdict["error"] == f"graceful write length expected {BODY}, got {count}", "wrong short write")
     else:
         lines, times = zip(*observation["reports"])
-        require(count == BODY and lines == ("interrupted 1", "written 3", "stopped TimedOut 0")
-                and verdict["error"] == "host control expected b'written 3', got b'interrupted 1'",
-                "different mismatch")
-        after = row["reports"]["3"]["after"][0]
-        require(eof <= times[0] <= times[1] <= times[2] <= 2000 and
+        if writer == 2:
+            require(count == BODY and verdict["error"] == MISMATCH, "different first mismatch")
+            first_outcome(lines)
+        else:
+            require(count == BODY and lines == ("interrupted 1", "written 3", "stopped TimedOut 0")
+                    and verdict["error"] == "host control expected b'written 3', got b'interrupted 1'",
+                    "different mismatch")
+        after = row["reports"][str(writer)]["after"][0]
+        require(all(a <= b for a, b in pairwise((eof, *times, 2000))) and
                 round(origin * SECOND) + times[0] * 1e6 + 50001 >= after and
-                round(origin * SECOND) + times[2] * 1e6 - 50001 <= row["end"], "wrong recovery times")
+                round(origin * SECOND) + times[-1] * 1e6 - 50001 <= row["end"], "wrong recovery times")
+
+
+LATE_READS = "readable peers did not finish during grace"
 
 
 def timing(row):
@@ -108,14 +131,22 @@ def timing(row):
     verdict = row["verdict"]
     start = round(clocks["2"]["origin"] * SECOND)
     kind = verdict.get("type")
-    reports = {"2"} if kind == "ShortWrite" else {"2", "3"}
-    require(row["traced"] is False and row["client"].keys() == {"2", "3"}
+    late_reads = kind == "TimeoutError" and verdict.get("error") == LATE_READS
+    first_mismatch = kind == "WriterMismatch" and row["observation"]["writer"] == 2
+    readers = ("2",) if first_mismatch else ("2", "3")
+    reports = {"2"} if kind == "ShortWrite" else set(readers)
+    require(row["traced"] is False and row["client"].keys() == set(readers)
             and row["reports"].keys() == reports,
             "wrong reader set")
-    require(row["points"].keys() == ({"2", "3"} if row["sampled"] else set()), "wrong sample set")
+    require(row["points"].keys() == (set(readers) if row["sampled"] else set()), "wrong sample set")
     if "error" in verdict and kind in ("ShortWrite", "WriterMismatch"):
-        require(clocks.keys() == {"2", "3"} and "restart" not in verdict, "continued after failed read")
+        require(clocks.keys() == set(readers) and "restart" not in verdict, "continued after failed read")
         failed_read(row)
+    elif late_reads:
+        # conformance/shutdown.py checks the common deadline only after
+        # both reports. Neither the paused reader nor restart ran here.
+        require(clocks.keys() == {"2", "3"} and "observation" not in row
+                and verdict.keys() == {"error", "type"}, "continued after grace failure")
     elif "error" in verdict:
         # The observed late wakeup was after both reads but before the
         # paused writer or restart. Other failures require separate review.
@@ -134,10 +165,17 @@ def timing(row):
         require(0 < partial < BODY and two == three == BODY, "wrong delivery")
         exact_reads(row, row["client"]["2"][0][0], [])
     samples = []
-    windows = {key: window(row, key, samples) for key in ("2", "3")}
+    windows = {key: window(row, key, samples) for key in readers}
     ordered(row["begin"], start, *(s[0] for s in samples), row["end"])
-    require(row["reports"]["2"]["after"][0] < start + SECOND, "late first report")
-    if kind not in ("ShortWrite", "WriterMismatch"):
+    # A first mismatch is already a failed stop. Preserve a late report as
+    # evidence without awarding credit for progress.
+    if late_reads:
+        # Insufficient evidence if the clock crossed the limit only
+        # after the last sample. Never classify that as a passing stop.
+        require(start + SECOND <= samples[-1][0], "no late report observed")
+    elif not first_mismatch:
+        require(row["reports"]["2"]["after"][0] < start + SECOND, "late first report")
+    if not late_reads and kind not in ("ShortWrite", "WriterMismatch"):
         require(samples[-1][0] < start + SECOND, "late reports")
     for i in (1, 2):
         values = [s[i] for s in samples]
@@ -166,14 +204,15 @@ def replay(records):
                 row["masks"] == masks and row["begin"] > end, "wrong schedule")
         end = row["end"]
         require(row["binaries"] == summary["binaries"], "changed host")
-        results.append(timing(row))
+        windows = timing(row)
+        results.append(windows)
         if "error" in row["verdict"]:
             misses.append((index, row["verdict"]["error"]))
-        for point in (row, row["portable"]["2"], row["portable"]["3"]):
+        for point in (row, *(row["portable"][key] for key in windows)):
             require(point["before"].keys() == point["after"].keys() == active, "wrong build conditions")
         for job in sorted(active):
             counts = [ticks[job], row["before"][job]]
-            for key in ("2", "3"):
+            for key in windows:
                 clock = row["portable"][key]
                 lo, hi = clock["before"][job], clock["after"][job]
                 counts.extend((lo, hi))

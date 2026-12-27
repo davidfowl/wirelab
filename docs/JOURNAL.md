@@ -8450,3 +8450,21 @@ With one return there is no pair to reorder. The eighth newcomer
 still took 1,014.095 ms once. Eight focused repeats with zero or
 one return passed. Keep every miss and the existing listener.
 Leave #303 open.
+
+## 662 · Was the shutdown report already waiting?
+
+In the [extended .NET 11 runs](../tests/server/shutdown/mixed_clock/pressure/late/)
+47 of 48 loaded stops passed. Both writers reported success on the
+miss, yet the client saw the last report at 1,159.99 ms. A deliberate
+client pause reproduced that verdict with a line queued before grace
+expired. Lean applied to the actual pipe observations distinguishes
+the two. The first unread byte was visible by 67.59 ms in the control
+and only after 1,026.31 ms in the loaded miss. That rules out a
+timely report waiting unread. It cannot attribute the delay.
+
+The ordinary replay had required reader 3 even when an earlier
+mismatch prevented it from running. Four TLC witnesses now exercise
+both writer 2 outcomes and both remaining report orders. Keep the
+failed verdict in all four. All 3,908 standalone server schedules
+passed. The original first-line mismatch remains unexplained.
+Leave #235 and #10 open. No change to the listener or time limits.
