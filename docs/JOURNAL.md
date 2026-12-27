@@ -6932,3 +6932,18 @@ Tiny requests cost more CPU in both orders. Keeping the original
 10% limit rules out shipping this version. Rattle keeps its
 current collector. [#257](https://github.com/davidfowl/wirelab/issues/257)
 stays open.
+
+## 566 · What if all eight new clients stay?
+
+At eight places the [previous Blood trial](../tests/server/admission/handover/window/watch/batch/qualification/parked/cadence/)
+could replace only one idle connection per turn. The eighth
+decision needed at least 1,100 ms from the first positive scan
+if nobody left. We moved the next look earlier after a full refill
+and kept both checks. Lean verified the spacing between decisions.
+
+The slowest of eight new clients waited 756 to 988 ms across five
+bursts, down from 1,110 to 1,296 ms. All 26 separate controls passed.
+An independent test at 16 places saw an announced close on a new
+connection. A complete repeat passed that case. We kept the failed
+run and the earlier lost requests. Blood keeps its current listener
+and [#303](https://github.com/davidfowl/wirelab/issues/303) stays open.
