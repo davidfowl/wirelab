@@ -1,0 +1,29 @@
+        sealed class Stamp
+        {
+            internal readonly long Second;
+            readonly byte[] bytes = new byte[29];
+
+            internal Stamp(long second, DateTime utc)
+            {
+                Second = second;
+                if (!Utf8Formatter.TryFormat(utc, bytes, out int written, 'R') || written != 29)
+                    throw new InvalidDataException();
+            }
+
+            internal void CopyTo(Span<byte> destination) => bytes.AsSpan().CopyTo(destination);
+        }
+
+        static Stamp? last;
+
+        static void CopyDate(DateTime utc, Span<byte> destination)
+        {
+            long second = utc.Ticks / TimeSpan.TicksPerSecond;
+            var snapshot = System.Threading.Volatile.Read(ref last);
+            if (snapshot == null || snapshot.Second != second)
+            {
+                snapshot = new Stamp(second, utc);
+                System.Threading.Volatile.Write(ref last, snapshot);
+            }
+            // A racing writer may already have replaced last.
+            snapshot.CopyTo(destination);
+        }

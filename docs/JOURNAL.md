@@ -6899,3 +6899,20 @@ the arithmetic that keeps overlapping copies from counting twice.
 All 128 probes met the one-second limit. The earlier misses remain
 open under [#291](https://github.com/davidfowl/wirelab/issues/291).
 We kept the experiment out of the shipping store.
+
+## 564 · Does sharing formatted Date bytes pay off?
+
+A [shared immutable Date](../bench/scale/kestrel/dated/) saved 18 ns
+on a hit. A miss took 70 ns and allocated 88 bytes. Across 72 processes
+and 294,912 measured GETs it never cleared the CPU improvement threshold.
+Publishing a different second between two operations exposed a broken
+copy even when all 800 ordinary status pairs passed. Lean and TLC check
+the local snapshot rule. The compiled writer proof still rejects this
+candidate. We keep direct formatting.
+
+With one executable and the same closing policy, both stock C# launches
+used less CPU than both terminal Kestrel launches in every round.
+Kestrel allocated about a third as much for the short reply. Both C#
+copies won on throughput in all six large rounds and three short ones.
+Each timed batch lasted less than a second. The earlier small-response
+CPU reversal remains relevant to [#295](https://github.com/davidfowl/wirelab/issues/295).
