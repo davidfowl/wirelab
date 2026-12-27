@@ -23,6 +23,18 @@ server can shift work to an unmeasured proxy. Kestrel is a baseline and
 a dependency in the C# path. Blood uses its HTTP package. Those results
 cannot establish what a server written entirely from scratch would do.
 
+The [C17 port in progress](../src/c/README.md#progress-on-issue-333)
+gives us an early check on what transfers. The generated tables worked
+with a checked C cursor. The portable [pressure schedules](../conformance/README.md#output-pressure-adapter)
+passed even when the listener lacked a shared byte budget. Two additional
+observations changed the implementation. The ninth concurrent chunked
+upload now gets a refusal at admission. The slow-reader check finished
+21 of 100 stalled 6 MiB replies under a separate 128 MiB allowance.
+Both checks now run alongside conformance. The [reader evidence](../src/c/README.md#what-the-proof-establishes)
+has narrower scope than these socket observations. Comparative speed and
+the [paired experiment](https://github.com/davidfowl/wirelab/issues/332)
+remain open.
+
 **What would change my assessment**
 
 * Freeze a versioned threat model and contracts before examining a held-out
