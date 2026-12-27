@@ -7890,3 +7890,19 @@ against 2,000 ms. With the other runs finished, all 24 .NET shutdown
 schedules passed. A separate native buffered read-failure timeline saw
 unexpected response bytes once. All 22 timelines passed when repeated.
 No threshold changed and neither cause is established (#10, #291).
+
+## 627 · Did fewer transfers to the pool save CPU?
+
+[Counting dispatch decisions](../bench/csharp/watch_ledger/) survived
+44 watch replacements in 10,000 small GETs and 13 in the same number
+with 64 KiB bodies. Leaving out the replacement counter still passed
+the blocked-handler check. Reconciling ownership counts caught it.
+
+The watcher tried a second ready side itself before sharing on cost,
+keeping the original 200 µs budget and standby. Pool dispatches fell
+from 4,755 to 2,781 on the 64 KiB windows. In separate runs without
+counters, both copies used more CPU and had worse p99 than either
+original. Client scheduling and JIT cost also varied sharply, and the
+candidate occupied the middle two runs. Keep the original policy.
+The counts explain where transfers occur, without isolating how much
+CPU they cost (#295).

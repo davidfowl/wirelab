@@ -4,6 +4,11 @@
 thread at both CPU samples in one of 72 launches. A process can keep
 serving while the thread doing it changes.
 
+**Keep the original rule.** Waiting until a third side to share on
+cost reduced pool dispatch counts in the instrumented runs. Removing
+the probes, the original server used less CPU and had a lower p99
+in both orders. The machine was too busy to estimate a causal effect.
+
 ## Prediction and rule before capture
 
 On the Linux C# listener, a ready operation has one owner until
@@ -82,6 +87,43 @@ two observers using the same original policy measured 98.7 and
 444.2 µs of server CPU per 64 KiB GET on this busy host. Keep their
 counts separate from the uninstrumented comparison.
 
+## Counter-free comparison
+
+[The build](two.py) applies the same predicate adjustment with or
+without the observer, checking that the transformations commute on
+the pinned source. Both [counter-free stores](plain.py) use identical
+copies of the original host with server GC and default JIT settings.
+Each library came from the original project. Only the early sharing
+condition differs in source.
+
+[Launch order and results](plain.jsonl), 64 KiB and four senders on
+four sockets. The process clocks span the start signal to result line.
+The client sorts latencies before sending that line. Throughput
+includes reconnects but excludes sorting. Latency starts after
+obtaining a socket and excludes a replacement dial. Runnable wait sums
+Linux schedstat deltas across matched client threads and can exceed
+wall time. PSS includes shares of mapped pages, sampled after warmup
+and measurement in KiB. It does not measure allocations or peak use.
+
+| Rule | Server µs/GET | Client µs/GET | Client runnable wait µs/GET | GET/s | p99 ms | PSS KiB |
+|---|---:|---:|---:|---:|---:|---:|
+| Stock | 192.70 | 83.56 | 257.61 | 4,001 | 13.69 | 41,300 → 43,718 |
+| Two | 482.89 | 163.84 | 463.76 | 1,736 | 25.71 | 39,749 → 42,791 |
+| Two | 387.92 | 143.58 | 426.36 | 2,274 | 25.57 | 40,018 → 41,987 |
+| Stock | 103.06 | 43.00 | 98.51 | 10,383 | 3.07 | 39,839 → 43,824 |
+
+The [existing rule](../../scale/kestrel/dated/report.py) requires
+both candidates to beat the better original by at least 10% and more
+than the originals' spread. Neither did. Stock itself varied 1.9×
+in CPU and 4.5× in p99. Matched tiered JIT thread CPU alone varied from 27.7 to 197.8 µs per GET. Client wait was
+higher in both candidate launches. The candidate also ran between
+the two originals, so an interval of higher host load could penalize
+both copies. These four observations on a shared host cannot isolate
+the cause. The 64 KiB result gave no reason to extend the comparison
+to small replies. Before revisiting the idea, separate costs incurred
+while compiling from those after warmup on a quiet host. No change
+to the existing scale results, architecture or release criteria.
+
 ## What the counters observe
 
 [The disposable build](build.py) starts at
@@ -158,7 +200,10 @@ two-side rebuild at 0dfd6fbc completed both 8/8 probes. A normal
 reading showed two watches and one replacement. With omissions the
 probe recorded four watches and no replacement, caught as intended.
 The builds had different DLL hashes. No latency or CPU inference
-from those independent counts.
+from those independent counts. Codex root separately replayed
+e220dc26 including the 22 Lean checks of the common counters,
+the failed CPU comparison and all ten offline tests. No independent
+counter-free timing run.
 
 ## Reproduce
 
