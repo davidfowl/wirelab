@@ -7776,3 +7776,20 @@ The reader can miss a deadline with data already waiting. Pausing
 it for 550 ms made three verifications late. With delays on the
 server instead, the eighth connection was still waiting for accept
 at one second. Neither control explains the untraced failures.
+
+## 622 · A remembered timeout that was wrong after a hint
+
+[Rattle now sends stored content without a copy](../bench/scale/README.md#rattle-without-a-copy-of-stored-content).
+1 MiB replies are 48% faster for 37% less CPU, and 64 KiB replies 13%
+faster for 15% less (#297).
+
+The same change skips a socket timeout that is already set. The first
+version trusted the value too far. A 103 or a 100 Continue puts the
+long write timeout on the socket, but the reply after it still
+believed in the short one. Eight slow readers could then hold four
+workers. Every existing test passed. A new one sends a plain request,
+a hint and a large reply on each connection, then asks from another.
+It timed out without the fix (evidence/check-slow-requests.py).
+
+Joining a small body to its head, to save one buffer in the call, cost
+CPU and saved none. We left it out.

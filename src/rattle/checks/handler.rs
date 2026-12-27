@@ -11,6 +11,7 @@ mod handoff;
 mod eof;
 mod hints;
 mod duplex;
+mod shared;
 mod shutdown;
 mod outcomes;
 mod upgrade_required;
@@ -234,6 +235,7 @@ fn main() -> std::io::Result<()> {
         return shutdown::run(&args.next().unwrap(), args.next().unwrap().parse().unwrap(),
             args.next().map(|arg| arg.parse().unwrap()));
     }
+    if port == "--shared" { return shared::listen(&args.next().unwrap()); }
     if port == "--occupied" { return occupied(&args.next().unwrap(), args.next()); }
     let options = ServerOptions { max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4, ..ServerOptions::default() };
     let gate = Arc::new(Gate { open: Mutex::new(false), changed: Condvar::new() });
