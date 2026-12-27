@@ -8482,3 +8482,17 @@ reader added pages in the measured worker bands then. Even crediting
 all fresh band pages leaves a 246 KiB miss. Check the other resident
 pages before changing allocation policy. Keep #257 open and retain
 the shipping listener and original thresholds.
+
+## 664 · Did compilation stop during the timed GETs?
+
+[Reading the counters again after warmup](../bench/csharp/jit_window/)
+found two flat intervals in 16. Including warmup hid both. In one,
+Linux still reported 255 ms on the .NET tiering thread across the
+wider scheduling samples. The process clock leaves at least 238 ms
+for that group or unassigned work. A flat reading cannot certify
+execution without JIT activity.
+
+Turning dynamic PGO off kept tiering on and changed the first
+native Session and Watch bodies. It won only the third window.
+After all 34,816 GETs per process the CPU reductions of 9.38%
+and 30.08% missed the paired rule. Keep the default and #295 open.
