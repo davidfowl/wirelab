@@ -6979,3 +6979,19 @@ than counting one page per fault predicted. First use helps explain
 the growth but cannot explain it all. Keep the server, the original
 10% limit and all three misses, including the one-byte control.
 [Issue #257](https://github.com/davidfowl/wirelab/issues/257) stays open.
+
+## 569 · Why did a new connection announce a close?
+
+[Three clients](../tests/server/admission/handover/window/watch/batch/qualification/parked/cadence/first/)
+queued behind sixteen idle Blood connections. Pausing the watcher
+for 130 ms before the first acceptance kept all three. Pausing it
+after acceptance made the first reply announce closure in four of
+four trials. The worker saw a waiting client after holding a place
+for at least 130 ms. Removing the third client prevented the close.
+
+Sending readable work directly to a worker kept all three connections
+through that pause. The slowest reply took 373 to 392 ms, up from
+183 to 280 ms when one newcomer gave up its place. TLC found that
+a late worker could still announce closure. The interrupted run in
+entry 566 lacks those clocks. We kept the trial out of the server
+and [#303](https://github.com/davidfowl/wirelab/issues/303) open.

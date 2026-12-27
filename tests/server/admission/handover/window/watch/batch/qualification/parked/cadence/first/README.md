@@ -177,3 +177,8 @@ This host denied network namespaces. We used exclusive ephemeral
 loopback under the timing lock with CPU 0 for clients and CPU 1
 for the server, sharing the host quota. The previous ordinary misses
 remain open in [#303](https://github.com/davidfowl/wirelab/issues/303).
+
+Reviewer `root` also checked [273321c2](https://github.com/davidfowl/wirelab/tree/273321c2)
+in a separate archive. All eight tests passed. TLC reproduced the
+late-worker counterexample and the two altered rules. Replay matched
+the native handover clocks and retained all four failed reuse cases.
