@@ -212,3 +212,10 @@ the two-second fresh GET in `crowd`. Reversed Rattle passed `crowd`
 with 23/100, again missing the victim error. Build traffic alone cannot
 explain all the misses. Keep [#291](https://github.com/davidfowl/wirelab/issues/291)
 open. These are finite loopback checks on shared CPUs.
+
+### Does the small GET wait for another reply's copy?
+
+The [Blood dispatch experiment](dispatch/) keeps the original 300 ms
+pause and adds a GET immediately after the burst. The original pause
+usually outlasted all 20 copies. Sending sooner exposed two separate
+waits, first for a worker and then for the application's map lock.
