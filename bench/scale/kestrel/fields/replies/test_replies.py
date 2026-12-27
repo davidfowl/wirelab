@@ -1,8 +1,13 @@
+from copy import deepcopy
 import csv
+from io import BytesIO
+import json
 from itertools import product
+import time
 import unittest
 
-from .report import HERE, controls, gates
+from bench.library import date, exchange
+from .report import HERE, controls, gates, replay
 from .run import BODIES, MODES, SIZES, packets, schedule
 
 
@@ -54,3 +59,50 @@ class Replies(unittest.TestCase):
         self.assertTrue(gates([89, 90], [100, 109]))
         self.assertFalse(gates([89, 90], [100, 110]))
         self.assertFalse(gates([80, 91], [100, 101]))
+
+    def test_client_rejects_wrong_bytes_at_either_size(self):
+        for kind in ("wide", "large"):
+            correct = packets(kind)[4][1]
+            wrong = packets(kind, True)[4][1]
+            now = int(time.time())
+            head = (b"HTTP/1.1 200 OK\r\nDate: " + date(now) + b"\r\nContent-Length: " +
+                    str(len(correct)).encode() + b"\r\n\r\n")
+            exchange(BytesIO(head + correct), "C#", now, False, correct)
+            with self.assertRaises(AssertionError):
+                exchange(BytesIO(head + wrong), "C#", now, False, correct)
+
+
+class Archive(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = list(map(json.loads, (HERE / "trials.jsonl").read_text().splitlines()))
+
+    def test_complete(self):
+        self.assertEqual(len(replay(self.rows)), 60)
+
+    def test_abbreviated(self):
+        with self.assertRaises(ValueError):
+            replay(self.rows[:-1])
+        with self.assertRaisesRegex(ValueError, "order"):
+            replay(self.rows[::-1])
+
+    def test_relabelled_duplicate(self):
+        rows = deepcopy(self.rows)
+        rows[1] = dict(rows[0], name=rows[1]["name"])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            replay(rows)
+
+    def test_criteria(self):
+        for key, value in (("connections", 63), ("warm", 0), ("size", 4), ("allocated", 0),
+                           ("clients", []), ("cpu_ns", 0), ("fresh", [64, 0, 0, 0]),
+                           ("pins", {}), ("kind", "wide")):
+            rows = deepcopy(self.rows)
+            rows[0][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                replay(rows)
+
+    def test_consistent_digest_rewrite_still_passes(self):
+        rows = deepcopy(self.rows)
+        for row in rows:
+            row["pins"]["Http11.dll"] = "0" * 64
+        self.assertEqual(len(replay(rows)), 60)

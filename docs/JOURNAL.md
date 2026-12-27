@@ -7563,3 +7563,17 @@ workers after the first quiet sample, down from eleven. Yet it needed
 a further 168 KiB saving to pass growth, up from 114 KiB. Neither
 start recorded any anonymous huge pages at rest. Keep the original
 limits and server unchanged (#257).
+
+## 607 · When does a fixed reply pay for itself?
+
+[Six private responses](../bench/scale/kestrel/fields/replies/) cost
+552 managed bytes to prepare after first use. Creating each response
+around an existing body cost 72 bytes. With a fixed read-only menu
+the table saved allocation by the eighth GET, or the ninth including
+first setup. Both builds agreed on all 28 isolated measurements.
+
+Across 245,760 measured GETs both cached copies allocated less than
+both controls in 14 of 15 comparisons. The CPU rule passed once in
+five short rounds, never for 50 fields and once for large replies.
+Keep the library unchanged. Reusing a response requires the handler
+to leave its bytes and metadata alone (#294, #5).
