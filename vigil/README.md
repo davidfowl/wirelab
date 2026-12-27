@@ -43,7 +43,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 cd vigil
 blood test src/vigil_tests.blood --release   # 55 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 98 scenarios, about 8 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 102 scenarios, about 8 s
 ```
 
 ## How do we use it in WireLab?
@@ -62,7 +62,7 @@ Alongside the others. [Lean](../lean) and [Rattle's contracts](../evidence/NATIV
 | Is the last worker available again? | [WORKER-RECOVERY.md](../spec/WORKER-RECOVERY.md) | [crash.vigil](models/crash.vigil), [restart.vigil](models/restart.vigil) | No |
 | When can a client send again? | [CLIENT-EOF.md](../spec/CLIENT-EOF.md), [CLIENT-POOL.md](../spec/CLIENT-POOL.md) | [retry.vigil](models/retry.vigil) | No |
 
-The scenarios were written from [the 27 December report](../docs/reports/2026-12-27/README.md), not derived from those pages line by line. Their policies have round numbers where the pages have WireLab's own limits. Bringing each scenario's policies into line with its page, and recording marks from a build so that the last column says yes, is the work that makes this evidence about WireLab's servers and not only about the design.
+The scenarios were written from [the 27 December report](../docs/reports/2026-12-27/README.md), not derived from those pages line by line. The connection scenarios (`ninth`, `slow`, `credit`, `workload`) now carry the limits of [CONNECTIONS.md](../spec/CONNECTIONS.md), or say why a number differs. The others still have round numbers in places. Bringing those into line, and recording marks from a build so that the last column says yes, is the work that makes this evidence about WireLab's servers and not only about the design.
 
 ## How do I write my first scenario?
 
@@ -231,7 +231,7 @@ The same broken server passes the scenario where the client sends everything in 
 | 2. Several dimensions | [ninth.vigil](models/ninth.vigil), [turns.vigil](models/turns.vigil) | Every reply is correct and one client waits 111 ms outside. A busy client keeps the only worker while another is overtaken. |
 | 3. Unspecified policy | every `policy` line | Places, budgets, who is evicted and how long a worker stays are named values. A scenario changes one and reruns. |
 | 4. Keep-alive | [reuse.vigil](models/reuse.vigil), [slow.vigil](models/slow.vigil) | Three broken builds pass identical GETs. Each is caught by exactly one changed field or write boundary. Reversed eviction passes a count of survivors and fails on who survived. |
-| 5. Ownership | [credit.vigil](models/credit.vigil) | All upload credit is back while resident memory is over the ceiling. Gating on resident memory fixes that and makes the next upload wait 190 ms. |
+| 5. Ownership | [credit.vigil](models/credit.vigil) | All upload credit is back while resident memory is over the ceiling. Gating on resident memory fixes that and refuses the next burst. |
 | 6. Verification limits | [continue.vigil](models/continue.vigil) | Neither side sends the next byte. With a client that gives up after a second, the exchange completes and still misses its deadline tenfold. |
 
 Two things came out of the tool that we did not put in. The first draft of the `100 Continue` client waited only for `100`, so a `408` left it waiting forever, and the check said so. In `turns.vigil`, limiting a worker to two requests per connection did not stop the overtaking: the busy connection handed the worker back and took it again before the waiting one ran. It needed the pool to serve waiters in arrival order (`fifo`).
@@ -374,7 +374,7 @@ proc Owned(id) daemon
 | [event_loop.vigil](std/event_loop.vigil) | Nobody owns a thread; events queue for a few loops |
 | [crash.vigil](std/crash.vigil) | A process stops where it is; what it held is taken back, or is gone |
 | [supervisor.vigil](std/supervisor.vigil) | Something looks every so often and starts again what is not running |
-| [http.vigil](std/http.vigil) | A listener with places, workers, an idle timeout and a head timeout |
+| [http.vigil](std/http.vigil) | A listener with places, workers, idle, head and write timeouts, and a memory limit on replies that wait for a slow client. The numbers are the defaults of WireLab's servers. |
 
 Each module carries its own scenarios, marked `local` along with the procs they need, so `check std/*.vigil` verifies the library itself.
 
@@ -626,13 +626,13 @@ These are the outputs to look at, from strongest to weakest.
 | Evidence | What it shows | Where |
 | --- | --- | --- |
 | A queue with a known answer | One worker, arrivals every 3 ms, 5 ms of service: client `k` must wait exactly `2k` ms. Each of 100 clients asserts its own number, under every seed. | [queue.vigil](models/classics/queue.vigil) |
-| Sampling against exhaustive search | For every scenario small enough to explore (82), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
+| Sampling against exhaustive search | For every scenario small enough to explore (86), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. Five recorded stops each of the C17, Blood and C# servers meet the shutdown scenario, and five controls of each miss its budget. C#, Blood and Rattle meet the framing scenario at all 112 cuts. | `judge` |
 | Broken simulators | Five deliberate breaks of the tool, each caught by the tests: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. | by hand; not automated |
 | Broken models | Two mutants of the workload model are caught in every scenario by sampling. | `mutants` |
-| The reduction switched off | All 82 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
+| The reduction switched off | All 86 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
 | A second implementation | Byte-identical output from the Blood build and the removed Python prototype on the seven report models, before and after the property checker was rewritten for speed. | by hand |
 
 The ninth-client agreement is not a prediction. The model's 41 rounds and 30 ms pause were read from the experiment's description, so the match shows the model computes that arithmetic correctly and that nothing else contributed much.

@@ -9,29 +9,47 @@
 -- This models events and the flow of requests and replies. It says nothing
 -- about bytes or sockets: a request is a message, and a connection is a pair
 -- of queues.
+--
+-- The limits are the defaults of WireLab's servers, and spec/CONNECTIONS.md
+-- says where each comes from. HTTP requires none of them. Two rules of that
+-- page are not here. A full listener may close a connection that has been
+-- idle for 100 ms when a client waits. And the servers have one deadline for
+-- the wait and the head, where this has one for each.
 
 tick 1ms
 
-policy places      = 32          -- connections the listener holds at once
-policy workers     = 8
+policy places      = 128         -- connections held at once: C#. Blood and Rattle hold 512.
+policy workers     = 8           -- requests served at once: Blood and Rattle
 policy service_min = 1ms         -- how long a handler takes
 policy service_max = 4ms
-policy idle_budget = 200ms       -- a quiet connection is closed after this
-policy head_budget = 100ms       -- from the first byte of a head to the last
+policy idle_budget = 10s         -- a quiet connection is closed after this
+policy head_budget = 10s         -- from the first byte of a head to the last
+policy write_budget = 30s        -- one deadline for a whole reply
+policy parts       = 1           -- 2: a reply is sent in two parts, and may wait between them
+policy reply_wait  = 1ms         -- a worker stays this long with a client that takes nothing
+policy reply_size  = 1           -- MiB that a waiting reply holds
+policy reply_limit = 128         -- MiB for all waiting replies: Blood and Rattle
 
 use "connection.vigil"            -- up[id] carries (seq, part); down[id] carries (seq, status)
 
 pool place  = places fifo
 pool worker = workers fifo
+map taken                        -- connections whose client has read the first part
+map waiting                      -- connection → since when its reply has waited for the client
 
 mutant keep_worker "a worker is not returned after the longest requests"
 mutant stale_reply "a reply to a two-write request carries the previous sequence number"
+mutant evict_newest "past the limit, the reply that began to wait last is ended"
 
 -- A client talks to connection `id` by spawning Conn(id) and sending
 --   (seq, "GET")          a complete request
 --   (seq, "first byte")   the start of a head; (seq, "GET") must follow
 --   (0, "eof")            the client is done
 -- and receives (seq, "200"), or (0, "close") when the server gives up on it.
+-- With two parts it receives (seq, "part") first, and sets taken[id] once it
+-- has read that part. If it does not, the worker leaves and
+-- the connection waits with the rest of the reply. Past the limit the oldest
+-- waiting replies are ended to make room.
 proc Conn(id) daemon
   wait backlog
     owner kernel
@@ -70,9 +88,44 @@ proc Conn(id) daemon
     choose work in service_min..service_max
     sleep work
     if broken stale_reply and slow_head
-      send down[id] <- (seq - 1, "200")
-    else
-      send down[id] <- (seq, "200")
+      seq = seq - 1
+    ended = false
+    if parts == 2
+      began = now
+      send down[id] <- (seq, "part")
+      wait stay
+        owner listener
+        holds place, worker
+        on when exists c in taken: c == id
+        within reply_wait
+          give worker
+          waiting[id] = now
+          while size(waiting) * reply_size > reply_limit
+            victim = if broken evict_newest then newest(waiting) else oldest(waiting)
+            del waiting[victim]
+          wait room
+            owner listener
+            holds place
+            on when not (exists c in waiting: c == id)
+              ended = true
+            on when exists c in taken: c == id
+              del waiting[id]
+            within write_budget since began
+              del waiting[id]
+              ended = true
+          if ended
+            mark reply_ended(id)
+            send down[id] <- (0, "close")
+          else
+            wait worker_again
+              owner listener
+              holds place
+              on take worker
+              forever "the worker pool has no deadline of its own"
+      del taken[id]
+    if ended
+      break
+    send down[id] <- (seq, "200")
     if not (broken keep_worker and work == service_max)
       give worker
   give place
@@ -81,6 +134,7 @@ always  workers_bounded: held(worker) <= cap(worker)
 deadline dispatched:     from ready to served within 1ms
 finally places_return:   free(place) == cap(place)
 finally workers_return:  free(worker) == cap(worker)
+finally nothing_waits:   size(waiting) == 0
 
 -- ── the module's own checks ──
 
@@ -107,7 +161,29 @@ local proc Probe(id, requests, two_writes, linger)
   sleep linger
   send up[id] <- (0, "eof")
 
+local proc Sleeper(id, pause)
+  sleep id * 10ms
+  spawn Conn(id)
+  send up[id] <- (1, "GET")
+  sleep pause
+  for part in 1..2
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as (got, status)
+        if status == "close"
+          mark cut(id)
+          done
+      within 5s
+        assert false "a reply was neither finished nor ended"
+    if part == 1
+      taken[id] = true
+  mark whole(id)
+  send up[id] <- (0, "eof")
+
 local leads probe_answered: from sent to answered
+local finally nobody_cut:     count(cut) == 0
+local finally oldest_is_cut:  count(cut) == 0 or (seen(cut, 1) and count(cut) == 1)
 
 scenario "three requests on one connection"
   spawn Probe(1, 3, false, 0ms)
@@ -118,7 +194,8 @@ scenario "a head in two writes, 20 ms apart"
   expect holds
 
 scenario "a head whose second write comes too late"
-  spawn Probe(1, 1, true, 150ms)
+  horizon 20s
+  spawn Probe(1, 1, true, 12s)
   expect violates probe_answered
 
 scenario "two clients and one worker"
@@ -127,3 +204,16 @@ scenario "two clients and one worker"
   spawn Probe(1, 2, false, 0ms)
   spawn Probe(2, 2, false, 0ms)
   expect violates dispatched
+
+scenario "three replies wait and two fit in the limit: the first is ended"
+  let parts = 2
+  let reply_size = 48
+  for i in 1..3
+    spawn Sleeper(i, 1s)
+  expect violates nobody_cut
+
+scenario "a client that reads nothing is cut at the write deadline"
+  let parts = 2
+  horizon 60s
+  spawn Sleeper(1, 31s)
+  expect violates nobody_cut

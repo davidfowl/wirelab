@@ -44,7 +44,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 84
+        assert text.split("\nok  ").len() == 88
     }
 }
 
@@ -282,7 +282,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
                 }
             }
         }
-        assert runs == 82 * 40
+        assert runs == 86 * 40
     }
 }
 
@@ -387,7 +387,7 @@ test "a file that uses a module gets its declarations and not its scenarios" {
     provide { std.sys.Host } {
         let module = load("std/http.vigil")?
         let user = load("models/workload.vigil")?
-        assert module.scenarios.len() == 4
+        assert module.scenarios.len() == 6
         assert user.scenarios.len() == 3
         let conn = false
         for p in user.procs { if p.name == "Conn" { conn = true } }

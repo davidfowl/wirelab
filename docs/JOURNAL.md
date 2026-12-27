@@ -9208,3 +9208,28 @@ The altered servers also corrected the driver. A byte left from a body
 joined the next method, and `oPOST` is a valid name. The driver compared
 only targets and bodies, so it called the buffer empty. It now compares
 methods too. #352.
+
+## 710 · Do the connection scenarios describe our servers?
+
+Two of the four did not. They were written from a report, and
+[CONNECTIONS.md](../spec/CONNECTIONS.md) says something else.
+
+- [credit.vigil](../vigil/models/credit.vigil) let an upload wait up to
+  five seconds for body credit. The page says 503 at once. The model now
+  refuses, and waiting is one of its mistakes. So the scenario that gates
+  on resident memory now refuses the second burst where it used to delay
+  it by 190 ms.
+- [slow.vigil](../vigil/models/slow.vigil) ended a slow reader when the
+  listener had no free place. The page ends the oldest waiting reply when
+  those replies pass 128 MiB. The model now does that, and its
+  expectations stand.
+
+[ninth.vigil](../vigil/models/ninth.vigil) and
+[workload.vigil](../vigil/models/workload.vigil) take our 10 s deadlines
+from [the listener module](../vigil/std/http.vigil) and gave the same
+results to the millisecond. Each number that still differs from a
+server's default says why. The rule for slow readers is in the module too.
+
+[pieces.vigil](../vigil/models/pieces.vigil) called 10 s the default write
+deadline of both servers. It is 30 s. These are still models. Nothing
+here was run against a build. #353.

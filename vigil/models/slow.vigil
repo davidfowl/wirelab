@@ -1,128 +1,74 @@
--- Which slow reader gives up its place?
+-- Which slow reader loses its reply?
 --
--- Three clients stop reading part way through a reply. A fourth arrives and
--- the listener is full. HTTP allows the server to close any of them; which
--- one is a local decision (spec/CONNECTIONS.md). Ours: the reader that has
--- gone longest without progress. Reversing the choice leaves the same
--- number of survivors, so a count cannot see it (tests/server/slow_replies).
+-- Three clients stop reading part way through a reply. A reply that waits for
+-- its client holds no worker, but it holds memory, and that has a limit. The
+-- third reply goes past it. HTTP allows the server to close any of them.
+-- Which one is a local decision: the reply that has waited longest is ended
+-- (spec/CONNECTIONS.md#what-if-the-client-reads-slowly). Reversing the choice
+-- leaves the same number of survivors, so a count cannot see it
+-- (tests/server/slow_replies).
+--
+-- A fourth client then asks and takes its reply at once. One worker is enough
+-- for it, because the slow ones hold none.
+--
+-- The listener, its connections and the rule come from std/http.vigil. The
+-- limit is Blood's and Rattle's.
 
 tick 1ms
 
-policy places = 3
-policy stall_budget = 2s
+use "../std/http.vigil"
 
-pool place = places
-chan up[]
-chan down[]
-map stalled                      -- connection → when its reply last made progress
-var evict = none
-
-mutant evict_newest "under pressure, close the reader that stalled most recently"
-
-proc Conn(id) daemon
-  if free(place) == 0 and size(stalled) > 0
-    if broken evict_newest
-      evict = newest(stalled)
-    else
-      evict = oldest(stalled)
-  wait backlog
-    owner kernel
-    holds nothing
-    on take place
-    forever "a queued connection has no deadline until the listener accepts it"
-  loop
-    wait request
-      owner listener
-      holds place
-      on recv up[id] as target
-      forever "idle retirement is not needed in these scenarios"
-    if target == "eof"
-      break
-    send down[id] <- ("first half", target)
-    stalled[id] = now
-    wait reader
-      owner listener
-      holds place
-      on recv up[id] as ack
-        del stalled[id]
-        send down[id] <- ("second half", target)
-      on when evict == id
-        evict = none
-        del stalled[id]
-        mark evicted(id)
-        send down[id] <- ("reset", none)
-        break
-      within stall_budget
-        del stalled[id]
-        mark stall_timeout(id)
-        send down[id] <- ("reset", none)
-        break
-  give place
+policy workers     = 1           -- 8 by default. One shows that a slow reader keeps none.
+policy parts       = 2
+policy reply_size  = 48          -- MiB. Two fit in the default limit of 128, and three do not.
+policy service_min = 0ms         -- the handler's time is not the question here
+policy service_max = 0ms
 
 proc SlowReader(id)
   sleep id * 10ms
   spawn Conn(id)
-  send up[id] <- "/big"
-  wait first_half
-    owner client
-    holds nothing
-    on recv down[id] as (part, target)
-    within 5s
-      assert false "no reply at all"
+  send up[id] <- (1, "GET")
   sleep 500ms                    -- stops reading
-  send up[id] <- "window open"
-  wait second_half
-    owner client
-    holds nothing
-    on recv down[id] as (part, target)
-      if part == "reset"
-        mark lost(id)
-        done
-    within 5s
-      assert false "the reply never finished"
-  send up[id] <- "/next"
-  wait next_reply
-    owner client
-    holds nothing
-    on recv down[id] as (part, target)
-      assert part == "first half" and target == "/next" "the survivor's next request gets its own reply"
-      mark survived(id)
-    within 5s
-      assert false "the survivor's next request was not answered"
-  send up[id] <- "window open"
-  wait drain
-    owner client
-    holds nothing
-    on recv down[id] as (part, target)
-    within 5s
-      assert false "the reply never finished"
-  send up[id] <- "eof"
+  for seq in 1..2
+    for n in 1..2
+      wait reply
+        owner client
+        holds nothing
+        on recv down[id] as (got, status)
+          if status == "close"
+            mark lost(id)
+            done
+          assert got == seq and status == (if n == 1 then "part" else "200") "each reply is whole and answers its own request"
+        within 5s
+          assert false "the reply never finished"
+      if n == 1
+        taken[id] = true
+    if seq == 1
+      send up[id] <- (2, "GET")
+  mark survived(id)
+  send up[id] <- (0, "eof")
 
 proc Newcomer(id)
   sleep 100ms
   mark arrived(id)
   spawn Conn(id)
-  send up[id] <- "/small"
-  wait reply
-    owner client
-    holds nothing
-    on recv down[id] as (part, target)
-      mark newcomer_served(id)
-    within 5s
-      assert false "the newcomer was never served"
-  send up[id] <- "window open"
-  wait rest
-    owner client
-    holds nothing
-    on recv down[id] as (part, target)
-    within 5s
-      assert false "the reply never finished"
-  send up[id] <- "eof"
+  send up[id] <- (1, "GET")
+  for n in 1..2
+    wait reply
+      owner client
+      holds nothing
+      on recv down[id] as (got, status)
+        assert got == 1 and status != "close" "the newcomer keeps its connection"
+      within 5s
+        assert false "the newcomer was never served"
+    if n == 1
+      taken[id] = true
+  mark newcomer_served(id)
+  send up[id] <- (0, "eof")
 
 deadline newcomer_admitted: from arrived to newcomer_served within 10ms
 finally two_survive:        count(survived) == 2 and count(lost) == 1
 finally the_oldest_goes:    seen(lost, 1) and seen(survived, 2) and seen(survived, 3)
-finally places_return:      free(place) == cap(place)
 
 scenario "three stalled readers and a newcomer"
   for i in 1..3

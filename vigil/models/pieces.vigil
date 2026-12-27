@@ -12,7 +12,7 @@
 tick 1ms
 
 policy workers      = 1          -- 8 by default. The scenarios need one per slow client.
-policy write_budget = 10s        -- the default of both servers
+policy write_budget = 30s        -- the default of both servers
 policy pieces       = 4
 policy window       = 1          -- pieces the client's socket has room for
 policy patience     = 5s         -- how long a client waits for a piece
@@ -101,9 +101,9 @@ scenario "two slow clients and one worker"
   expect holds
 
 scenario "a client too slow for the deadline is cut, and nobody else waits"
-  horizon 40s
-  spawn Reader(1, 0ms, 6s)
-  spawn Reader(9, 7s, 0ms)
+  horizon 60s
+  spawn Reader(1, 0ms, 12s)
+  spawn Reader(9, 13s, 0ms)
   expect holds
 
 scenario "the handler writes the reply itself: the newcomer waits for the slow client"

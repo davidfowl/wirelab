@@ -1,55 +1,54 @@
 -- The credit came back. Did the memory?
 --
--- The listener admits upload bytes against a credit. Finishing an upload
--- returns the credit at once. The pages it used stay resident until the
--- allocator gives them back (bench/soak/rattle/worker_recovery). Between
+-- The listener admits upload bytes against a credit. An upload that does not
+-- fit is refused at once with 503. It never waits for credit
+-- (spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit). Finishing an
+-- upload returns its credit at once. The pages it used may stay resident until
+-- the allocator gives them back (bench/soak/rattle/worker_recovery). Between
 -- those two moments the server is ready to admit another upload while the
 -- process is still as large as before.
 --
--- This models the accounting, with the allocator as a delay. It says
--- nothing about a particular allocator.
+-- The page promises the credit and not the pages. This models the accounting,
+-- with the allocator as a delay. It says nothing about a particular allocator.
+-- There is no connection or worker here to take from std: only the budget.
 
 tick 1ms
 
-policy ceiling      = 4          -- units of memory the process may keep resident
-policy trim_after   = 200ms      -- from free() to the pages leaving the process
+policy ceiling      = 128        -- MiB: the default body budget of all three servers
+policy largest      = 16         -- MiB: the largest body, and what a chunked one is charged
+policy trim_after   = 200ms      -- from free() to the pages leaving. Not a limit: any time over 10 ms shows it.
 policy gate_on_resident = 0      -- 1: admit against resident memory, not credit
 
 pool credit = ceiling
-chan done_at[]
 var resident = 0
 
-mutant never_trim "freed pages are never returned to the operating system"
+mutant never_trim   "freed pages are never returned to the operating system"
+mutant keeps_charge "an upload that ends does not return its credit"
+mutant queues       "an upload that does not fit waits for credit"
 
 proc Upload(id, start, size)
   sleep start
   mark asked(id)
   if gate_on_resident == 1
-    wait memory
-      owner listener
-      holds nothing
-      on when resident + size <= ceiling
-        resident = resident + size
-      within 5s
-        mark refused(id)
-        done
-    mark admitted(id)
-    sleep 50ms
-    spawn Trim(size)
+    if resident + size > ceiling
+      mark decided(id)
+      mark refused(id)
+      done
   else
     wait admission
       owner listener
       holds nothing
       on take credit size
-      within 5s
+      within if broken queues then 5s else 0ms
+        mark decided(id)
         mark refused(id)
         done
-    mark admitted(id)
-    resident = resident + size
-    sleep 50ms                   -- the body arrives and is handled
+  mark decided(id)
+  resident = resident + size
+  sleep 50ms                     -- the body arrives and is handled
+  if gate_on_resident == 0 and not broken keeps_charge
     give credit size
-    spawn Trim(size)
-  mark finished(id)
+  spawn Trim(size)
 
 proc Trim(size)
   if broken never_trim
@@ -57,22 +56,39 @@ proc Trim(size)
   sleep trim_after
   resident = resident - size
 
-always under_ceiling:     resident <= ceiling
-deadline admitted_soon:   from asked to admitted within 100ms
+-- Eight of the largest uploads, a millisecond apart, fill the budget.
+proc Burst(first, start)
+  for i in 0..7
+    spawn Upload(first + i, start + i * 1ms, largest)
+
+always  under_ceiling:    resident <= ceiling
+deadline decided_at_once: from asked to decided within 0ms
+finally all_admitted:     count(refused) == 0
 finally credit_returns:   free(credit) == cap(credit)
 finally memory_returns:   resident == 0
 
 scenario "one burst, then quiet"
-  spawn Upload(1, 0ms, 4)
+  spawn Burst(1, 0ms)
   expect holds
 
+scenario "a ninth upload while eight hold the budget: 503 at once"
+  spawn Burst(1, 0ms)
+  spawn Upload(9, 20ms, largest)
+  expect violates all_admitted
+
 scenario "a second burst arrives as the first one's credit returns"
-  spawn Upload(1, 0ms, 4)
-  spawn Upload(2, 60ms, 4)
+  spawn Burst(1, 0ms)
+  spawn Burst(9, 60ms)
   expect violates under_ceiling
 
-scenario "gate on resident memory instead: under the ceiling, and the second burst waits"
+scenario "the same, if the pages leave with the body, as Blood's do past 256 KiB"
+  let trim_after = 0ms
+  spawn Burst(1, 0ms)
+  spawn Burst(9, 60ms)
+  expect holds
+
+scenario "gate on resident memory instead: under the ceiling, and the second burst is refused"
   let gate_on_resident = 1
-  spawn Upload(1, 0ms, 4)
-  spawn Upload(2, 60ms, 4)
-  expect violates admitted_soon
+  spawn Burst(1, 0ms)
+  spawn Burst(9, 60ms)
+  expect violates all_admitted

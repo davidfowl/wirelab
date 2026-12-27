@@ -15,7 +15,8 @@ tick 1ms
 
 use "../std/http.vigil"
 
-policy clients   = 200
+policy places    = 32            -- not the default of 128 or 512, which 200 clients would never fill
+policy clients   = 200           -- this and the next two are about the clients, not the server
 policy ramp      = 2s            -- clients connect at some point in this window
 policy think_max = 40ms          -- pause before each request
 
@@ -70,6 +71,7 @@ scenario "the same clients on 4 places"
 
 scenario "clients that think longer than the idle timeout"
   sample 20
+  let idle_budget = 200ms        -- not the default of 10 s: a run would take minutes
   let think_max = 250ms
   for i in 1..clients
     spawn Client(i)
