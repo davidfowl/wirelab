@@ -20,9 +20,12 @@ and surviving original must answer again on its original connection.
 The earlier rule schedules a fresh observation 100 ms after a decision
 and asks for 50 ms of confirmation before acting. With a persistent
 queue and no voluntary departures, eight arrivals need eight turns.
-Even an immediate first observation puts the last decision at least
-50 + 7 × 150 = **1,100 ms** after demand starts. Closing the new clients
-after their first reply can hide this problem.
+Starting with no pending confirmation, the last decision is at least
+50 + 7 × 150 = **1,100 ms** after the first positive turn's clock
+sample. Closing the new clients after their first reply can hide this
+problem. This bound concerns server turns. It does not predict the
+exact delay on any socket. The client sends in sequence, and
+`keep_watch` reads its clock before checking the table and queue.
 
 [The candidate](build.py) counts successful refills. After every
 attempt has restored full occupancy, check for a stop, a new handover
@@ -43,7 +46,8 @@ can consume an attempt without freeing a place. TLC checked the
 [admission model](../../../departures/Admission.tla) again including
 the stale and batch counterexamples. Its four places and three arrivals
 check the vacancy rule independently of time. It cannot establish
-the eight-place deadline.
+the eight-place deadline. The arithmetic assumes a monotonic clock
+and timestamps sufficiently below the unsigned 64-bit limit.
 
 ## What happened on ordinary binaries?
 
