@@ -980,7 +980,7 @@ impl Server {
     // The calling thread is the keeper of the room (room.rs).
     fn listen(&self, serve: &(impl Fn(Visit<'_>) -> (Option<()>, Option<room::Link>) + Sync)) -> io::Result<()> {
         self.listener.set_nonblocking(true)?;
-        let room = Room::new(self.rules())?;
+        let room = Room::new(self.rules(), false)?;
         let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
             &|| Some(self.listener.accept()),
             &|mut guest| {

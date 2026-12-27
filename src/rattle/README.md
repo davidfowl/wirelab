@@ -377,6 +377,27 @@ let outcome = std::thread::scope(|scope| {
 
 Use the signal thread shown above, or follow the [process adapter](checks/activation.rs). Both `serve` and `serve_streaming` use the same startup barrier and stop gate. The constructor validates the options and rejects a blocking handle. The caller must supply a listening TCP socket and keep it nonblocking. The kernel shares status flags across duplicates. The adapter assumes the supervisor passed a valid descriptor with unique ownership in the child.
 
+To let established peers finish a head while a replacement starts, construct
+the server with a second interval. Use the same serving loop as above.
+
+```rust
+let server = GracefulServer::with_preparation(
+    host.try_clone()?, options, grace, preparation,
+)?;
+let stop = server.shutdown_handle();
+// In the supervisor thread when switching generations
+if stop.prepare()? {
+    allow_replacement_to_accept();
+}
+```
+
+The call returns true when this generation has given up the queue.
+It can still be publishing sockets it accepted earlier. The window can
+end immediately if empty. Use `stop.stop()?` to cut it short or
+`stop.wait_stopping()` to observe actual shutdown. Repeating preparation
+does not restart its clock. With no window configured, preparation requests
+ordinary stop and returns false. [See both original sockets in the tests](../../tests/server/shutdown/handover/rattle/).
+
 Free workers wait for an event outside the admission lock. An accept checks stop again under it. Stop wakes them all, so there is no polling interval to wait for. The server joins every worker. An empty acceptor has no connection to drain. The grace interval covers occupied slots, including teardown, and does not limit total join latency.
 
 After stop, a replacement can accept the clients still in the kernel queue. The old process retains responsibility for sockets it already accepted. A successful handshake alone says nothing about whether a reply will arrive. See the [handover schedule and proof boundaries](../../spec/ACTIVATION.md).

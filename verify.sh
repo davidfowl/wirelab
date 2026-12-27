@@ -76,6 +76,8 @@ python -m unittest bench.rollout.rattle.test_accounting bench.rollout.receipts.t
 python -u tests/server/shutdown/handover/model/check.py
 python -u tests/server/shutdown/handover/blood/model/check.py
 python -u -m tests.server.shutdown.handover.blood.replay
+python -u tests/server/shutdown/handover/rattle/model/check.py
+python -u -m tests.server.shutdown.handover.rattle.replay
 python -m unittest bench.rollout.first_request.test_history bench.rollout.first_request.test_replay
 python -u bench/rollout/first_request/model/check.py
 lean -DwarningAsError=true bench/rollout/receipts/model/Receipts.lean
@@ -322,6 +324,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-accept-retry.py
   python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
+  python -u -m tests.server.shutdown.handover.rattle.run src/rattle/bazel-bin/activation
   python -u evidence/check-rollout.py
   dotnet build bench/rollout/csharp -c Release
   python -u -m bench.rollout.receipts.control bench/rollout/csharp/bin/Release/net11.0/Probe.dll
