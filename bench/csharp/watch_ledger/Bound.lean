@@ -21,11 +21,27 @@ theorem eligible (bs : List Batch) :
     simp only [List.map_cons, List.sum_cons, List.length_cons]
     omega
 
--- Votes on the second and subsequent sides cannot remove even half
--- the observed transfers when other causes alone exceed the cost count.
--- This is an upper bound at fixed batches, not a prediction of CPU.
-theorem minority (cost other : Nat) (h : cost < other) :
-    2 * cost < cost + other := by omega
+-- Same ordered batches, same inputs up to the choice. A pause,
+-- worker cap or an already queued side sets force.
+def pool (threshold served elapsed limit : Nat) (force share : Bool) : Prop :=
+  force = true ∨ served ≠ 0 ∧ (share = true ∧ served ≥ threshold ∨ elapsed > limit)
+
+theorem onlySecond (served elapsed limit : Nat) (force share : Bool) :
+    (pool 1 served elapsed limit force share ∧ ¬pool 2 served elapsed limit force share) ↔
+    force = false ∧ served = 1 ∧ share = true ∧ elapsed ≤ limit := by
+  cases force <;> cases share <;> simp [pool] <;> omega
+
+theorem noNewQueue (served elapsed limit : Nat) (force share : Bool) :
+    pool 2 served elapsed limit force share → pool 1 served elapsed limit force share := by
+  cases force <;> cases share <;> simp [pool] <;> omega
+
+-- Equal ordered scans of monotone, nonwrapping counters include the
+-- value at any instant in the interval between the scans.
+theorem stable {n : Nat} (first atCut last : Fin n → Nat)
+    (bounds : ∀ i, first i ≤ atCut i ∧ atCut i ≤ last i)
+    (same : first = last) : first = atCut := by
+  subst last
+  exact funext fun i => Nat.le_antisymm (bounds i).1 (bounds i).2
 
 end Bound
 

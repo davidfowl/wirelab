@@ -52,6 +52,8 @@ def verify(row):
     if (result["runtime"], result["phase"], result["wait"], result["probes"], result["complete"],
             result["pending"], result["window_ms"]) != ("single", "handler", "sync", 8, 8, 0, 2000):
         raise ValueError("blocked callback")
+    if not result["observed_ms"] >= 2000:
+        raise ValueError("short callback hold")
     counters = row["counters"]
     if counters["watches"] < 2:
         raise ValueError("no turnover witnessed")
