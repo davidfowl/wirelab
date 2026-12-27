@@ -41,7 +41,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood   # 44 tests
+blood test src/vigil_tests.blood   # 46 tests
 blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 79 scenarios, about 8 s
 ```
@@ -370,6 +370,37 @@ The last is not an attribution by guesswork. A process that slept or ran out a d
 
 This describes one schedule. `check` covers all of them and `simulate` many, and both report less about each.
 
+## Can I look at a run in a trace viewer?
+
+Yes. `--otlp FILE` writes the run as OpenTelemetry spans in the OTLP JSON format. Vigil only writes the file, so it stays hermetic; you send the file to whatever takes OTLP over HTTP. This is the [Aspire dashboard](https://aspire.dev/dashboard/overview/):
+
+```sh
+bin/vigil observe models/os.vigil --scenario 2 --otlp run.otlp.json
+
+docker run -d -p 18888:18888 -p 4318:18890 -e ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true \
+    mcr.microsoft.com/dotnet/aspire-dashboard:latest
+curl -X POST http://localhost:4318/v1/traces -H 'Content-Type: application/json' --data-binary @run.otlp.json
+# then open http://localhost:18888/traces
+```
+
+![The slow request in the Aspire dashboard: a failed 8 ms span, with a 4 ms wait for a core and 4 ms of computing beneath it](docs/aspire-trace.png)
+
+That is the request that missed its deadline in the report above: 4 ms in the run queue, then 4 ms on a core.
+
+| In the run | In the trace |
+| --- | --- |
+| A `deadline` | A span from its first mark to its second, on the process that made the first. It has an error status if it took too long or never finished. These are the roots. |
+| A `wait` or a `sleep` | A span for the time spent in it. One that ran out its deadline has an error status. |
+| A `mark` | An event on the span its process is working under |
+| A message | Carries its sender's span to the receiver, as a `traceparent` header would |
+| A spawned process | Starts under the span that spawned it |
+| A pool handed from one process to another | A link from the taker's wait to the span of whoever gave it up |
+| A process | A resource: `service.name` is the proc, `service.instance.id` the process |
+
+Virtual time is mapped onto 1 January 2026, so the same run always writes the same bytes.
+
+Checked against Aspire dashboard 13.6.5: it answered `200` to the file for this run, and its own API then returned all 18 spans with their names, the error status, 3 links and 14 events. Six exported runs, the largest 3,700 spans from the 200-client workload, were also read with the official OTLP protobuf definitions. Only the 18-span run was sent to the dashboard. Pools and queues are not exported as metrics yet.
+
 ## How do I simulate a workload?
 
 [workload.vigil](models/workload.vigil) has 200 keep-alive clients. Each picks when to connect, how many requests to make, how long to think before each, and whether to send its head in two writes. The listener has 32 places, 8 workers, an idle timeout and a head timeout. That is far too many schedules to enumerate, so each scenario says `sample 20` and `check` runs 20 seeds of it. `simulate --seeds N` runs more.
@@ -549,7 +580,7 @@ So they do not compete. A Rattle contract is the stronger statement about a deci
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 44 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 46 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** Only the clock deadlines, and only to the recorded .NET trials through `judge`. The other models are not connected to any build. They restate results measured elsewhere in this repository and do not add evidence about C#, Blood, Rattle or C17. An earlier revision of this branch drove Go's `net/http` and the C17 server over real sockets with the workload model's clients; that code was removed so that the language stays free of transports.
 
@@ -608,7 +639,7 @@ scenario "title" [with MUTANT, ...]
 
 Values are integers, booleans, strings, `none` and tuples. `now` is the current time. Functions: `free`, `held`, `cap` and `mine` for pools; `size`, `has`, `oldest` and `newest` for maps; `count(mark)`, `seen(mark, args)`, `waiting(owner)`, `pending(chan)`, `alive(proc, args)`, `min`, `max`. Comments start with `--`. A string may escape `\r`, `\n`, `\t`, `\"` and `\\`.
 
-Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--trace OUT`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
+Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--trace OUT`, `--otlp OUT`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
 
 | Source | Contents |
 | --- | --- |
@@ -618,6 +649,7 @@ Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for
 | [model.blood](src/model.blood) | State, one process step, the scheduler, the seeded sampler |
 | [explore.blood](src/explore.blood) | Properties, exhaustive search, sampled runs, the report |
 | [observe.blood](src/observe.blood) | One run accounted for: waits, pools, queues, causes |
+| [otlp.blood](src/otlp.blood) | One run as OpenTelemetry spans |
 | [main.blood](src/main.blood) | Commands, and loading a file with the modules it uses |
 
 ## What would make it useful beyond this experiment?

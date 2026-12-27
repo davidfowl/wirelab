@@ -1,0 +1,215 @@
+// One run as OpenTelemetry spans, in the OTLP JSON file format.
+//
+// Vigil stays hermetic: this only writes a file. Send it to anything that
+// takes OTLP over HTTP, the Aspire dashboard among them:
+//
+//     curl -X POST http://localhost:4318/v1/traces \
+//          -H 'Content-Type: application/json' --data-binary @run.otlp.json
+//
+// How a run becomes traces:
+//
+//   a deadline          one span from its first mark to its second, on the
+//                       process that made the first. It fails if it took too
+//                       long or never finished. These are the roots.
+//   a wait or a sleep   one span for the time spent in it
+//   a mark              an event on the span its process is working under
+//   a message           carries its sender's span to the receiver, as a
+//                       traceparent header would
+//   a spawned process   starts under the span that spawned it
+//   a pool handed over  a link from the taker's wait to the giver's span
+//
+// Virtual time is mapped onto 1 January 2026, so the same run always writes
+// the same bytes.
+namespace vigil
+
+@derive(Copy, std.Eq)
+struct Ctx { trace: u64, span: u64 }
+
+struct Note { t: i64, name: str }
+
+struct Span {
+    ctx: Ctx,
+    parent: u64,
+    who: str,
+    name: str,
+    start: i64,
+    end: i64,
+    error: str,
+    kind: str,
+    on: str,
+    link: Ctx,
+    notes: Vec<Note>,
+}
+
+struct Actor { who: str, own: Vec<Ctx>, adopted: Ctx, lone: u64 }
+
+struct Open { prop: u64, key: str, span: u64, who: str }
+
+fn hex(n: u64, width: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out: Vec<u8> = []
+    for i in 0..width {
+        let shift = (width - 1 - i) * 4
+        let d = if shift >= 64 { 0 } else { (n >> shift) & 15 }
+        out.push(digits.byte(d))
+    }
+    std.text.from_utf8(out) ?? ""
+}
+
+fn actor(mut actors: Vec<Actor>, who: str) -> u64 {
+    for i in 0..actors.len() { if actors[i].who == who { return i } }
+    actors.push(Actor { who: who.clone(), own: [], adopted: Ctx { trace: 0, span: 0 }, lone: 0 })
+    actors.len() - 1
+}
+
+// The span a process is working under: its own innermost deadline, else the
+// one that came with the message or the spawn that set it going.
+fn current(a: Actor) -> Ctx {
+    if a.own.len() > 0 { return a.own[a.own.len() - 1] }
+    a.adopted
+}
+
+pub fn spans_of(m: Model, events: Vec<Ev>, end: World) -> Vec<Span> fails { Bad } {
+    let spans: Vec<Span> = []
+    let actors: Vec<Actor> = []
+    let open: Vec<Open> = []
+    let at: Vec<Ctx> = [Ctx { trace: 0, span: 0 } for e in events]
+    let traces: u64 = 0
+    let limits: Vec<i64> = []
+    let wants: Vec<str> = []
+    for pr in m.prog.props {
+        limits.push(if pr.kind == "deadline" { int(cv(m, [], pr.limit)?)? } else { 0 })
+        let want = ""
+        if pr.a_args is .Some(exprs) {
+            let vals: Vec<Val> = []
+            for e in exprs { vals.push(cv(m, [], e)?) }
+            want = show(Val.Tup(vals))
+        }
+        wants.push(want)
+    }
+    for i in 0..events.len() {
+        let e = events[i]
+        if e.who == "" { continue }
+        let a = actor(mut actors, e.who)
+        if e.kind == "spawn" {
+            let child = actor(mut actors, e.obj)
+            actors[child].adopted = current(actors[a])
+        }
+        if e.wait != "" {
+            // A message brings its sender's span, unless this process has a deadline of its own running.
+            if e.kind == "recv" && e.cause >= 0 && actors[a].own.len() == 0 && at[e.cause.to_u64()].trace != 0 {
+                actors[a].adopted = at[e.cause.to_u64()]
+            }
+            let took = if e.kind == "recv" && e.age >= 0 && e.age < e.waited { e.age } else { e.waited }
+            if took > 0 {
+                let under = current(actors[a])
+                if under.trace == 0 {
+                    // Nobody asked for this: the process's own doing, in a trace of its own.
+                    if actors[a].lone == 0 {
+                        traces = traces + 1
+                        actors[a].lone = traces
+                    }
+                    under = Ctx { trace: actors[a].lone, span: 0 }
+                }
+                let link = if e.kind == "take" && e.cause >= 0 { at[e.cause.to_u64()] } else { Ctx { trace: 0, span: 0 } }
+                let name = if e.kind == "slept" { if e.wait == "sleep" { "pause" } else { e.wait.clone() } } else { "wait ${e.wait}" }
+                spans.push(Span {
+                    ctx: Ctx { trace: under.trace, span: spans.len() + 1 }, parent: under.span, who: e.who.clone(), name,
+                    start: e.t - took, end: e.t, error: if e.kind == "deadline" { "its deadline passed" } else { "" },
+                    kind: e.kind.clone(), on: e.obj.clone(), link, notes: [],
+                })
+            }
+        }
+        if e.kind == "mark" {
+            let args: str = e.text[5 + e.obj.len()..e.text.len()].clone()
+            // This mark may finish deadlines that were waiting for it ...
+            let still: Vec<Open> = []
+            for o in open {
+                let pr = m.prog.props[o.prop]
+                let stem: str = if o.key.len() > 0 { o.key[0..o.key.len() - 1].clone() } else { "" }
+                if pr.b == e.obj && (o.key == "" || args.starts_with(stem)) && spans[o.span].end < 0 {
+                    spans[o.span].end = e.t
+                    if e.t - spans[o.span].start > limits[o.prop] {
+                        spans[o.span].error = "took ${fmt(m, e.t - spans[o.span].start)}; at most ${fmt(m, limits[o.prop])} allowed"
+                    }
+                    let owner = actor(mut actors, o.who)
+                    let kept: Vec<Ctx> = []
+                    for c in actors[owner].own { if c != spans[o.span].ctx { kept.push(c) } }
+                    actors[owner].own = move kept
+                } else {
+                    still.push(Open { prop: o.prop, key: o.key.clone(), span: o.span, who: o.who.clone() })
+                }
+            }
+            open = move still
+            // ... and may start others.
+            // Deadlines that start at the same mark are siblings, under whatever was current before.
+            let under = current(actors[a])
+            for p in 0..m.prog.props.len() {
+                let pr = m.prog.props[p]
+                if pr.kind != "deadline" || pr.a != e.obj || (wants[p] != "" && wants[p] != args) { continue }
+                if under.trace == 0 {
+                    traces = traces + 1
+                    under = Ctx { trace: traces, span: 0 }
+                }
+                let ctx = Ctx { trace: under.trace, span: spans.len() + 1 }
+                spans.push(Span { ctx, parent: under.span, who: e.who.clone(), name: "${pr.name} $args", start: e.t, end: -1, error: "", kind: "deadline", on: "", link: Ctx { trace: 0, span: 0 }, notes: [] })
+                actors[a].own.push(ctx)
+                open.push(Open { prop: p, key: args.clone(), span: spans.len() - 1, who: e.who.clone() })
+            }
+            let under = current(actors[a])
+            if under.span != 0 { spans[under.span - 1].notes.push(Note { t: e.t, name: "${e.who}: ${e.obj}$args" }) }
+        }
+        at[i] = current(actors[a])
+    }
+    for s in mut spans {
+        if s.end < 0 {
+            s.end = end.now
+            s.error = "never finished"
+        }
+    }
+    spans
+}
+
+fn attr(key: str, value: str) -> str { "{\"key\":\"$key\",\"value\":{\"stringValue\":${show(Val.Str(value.clone()))}}}" }
+
+pub fn otlp_json(m: Model, spans: Vec<Span>, seed: u64) -> str {
+    let epoch: i64 = 1767225600000000000        // 2026-01-01T00:00:00Z
+    let tick_ns = m.prog.tick_us * 1000
+    let actors: Vec<str> = []
+    for s in spans { if !actors.contains(s.who) { actors.push(s.who.clone()) } }
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"resourceSpans\":[")
+    for a in 0..actors.len() {
+        if a > 0 { out.push_str(",") }
+        let service: str = actors[a].split("(")[0].clone()
+        out.push_str("{\"resource\":{\"attributes\":[${attr("service.name", service)},${attr("service.instance.id", actors[a])},${attr("vigil.scenario", m.name)},${attr("vigil.seed", "$seed")}]},")
+        out.push_str("\"scopeSpans\":[{\"scope\":{\"name\":\"vigil\"},\"spans\":[")
+        let first = true
+        for s in spans {
+            if s.who != actors[a] { continue }
+            if !first { out.push_str(",") }
+            first = false
+            out.push_str("{\"traceId\":\"${hex(s.ctx.trace, 32)}\",\"spanId\":\"${hex(s.ctx.span, 16)}\",")
+            if s.parent != 0 { out.push_str("\"parentSpanId\":\"${hex(s.parent, 16)}\",") }
+            out.push_str("\"name\":${show(Val.Str(s.name.clone()))},\"kind\":1,")
+            out.push_str("\"startTimeUnixNano\":\"${epoch + s.start * tick_ns}\",\"endTimeUnixNano\":\"${epoch + s.end * tick_ns}\",")
+            out.push_str("\"attributes\":[${attr("vigil.kind", s.kind)}")
+            if s.on != "" { out.push_str(",${attr("vigil.on", s.on)}") }
+            out.push_str(",${attr("vigil.ticks", "${s.end - s.start}")}]")
+            if s.notes.len() > 0 {
+                out.push_str(",\"events\":[")
+                for n in 0..s.notes.len() {
+                    if n > 0 { out.push_str(",") }
+                    out.push_str("{\"timeUnixNano\":\"${epoch + s.notes[n].t * tick_ns}\",\"name\":${show(Val.Str(s.notes[n].name.clone()))}}")
+                }
+                out.push_str("]")
+            }
+            if s.link.span != 0 { out.push_str(",\"links\":[{\"traceId\":\"${hex(s.link.trace, 32)}\",\"spanId\":\"${hex(s.link.span, 16)}\"}]") }
+            if s.error != "" { out.push_str(",\"status\":{\"code\":2,\"message\":${show(Val.Str(s.error.clone()))}}") }
+            out.push_str("}")
+        }
+        out.push_str("]}]}")
+    }
+    out.push_str("]}\n")
+    out.to_str() ?? ""
+}

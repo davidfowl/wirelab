@@ -2,7 +2,7 @@
 namespace vigil
 
 fn opts(command: str, files: Vec<str>) -> Options {
-    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", max_states: 400000, unit: "ns" }
+    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", max_states: 400000, unit: "ns" }
 }
 
 fn names_of(src: str, broken: Vec<str>) -> Vec<str> fails { Bad } {
@@ -570,5 +570,64 @@ test "a queue that backs up shows in how long its messages waited" {
         assert text.contains("ready        3 sent, 3 received, 0 never read; deepest 2; median 39ms, longest 40ms")
         assert text.contains("thread       1 of 1 at most, 1.0 on average, full for 45ms of 45ms")
         assert text.contains("38ms  3ms → 41ms     Loop(1) was computing on a core")
+    }
+}
+
+// ── spans ──
+
+test "a run exports as spans: a deadline is the root, what it waited for is beneath it" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/os.vigil")?, 1, [], [])?
+        let r = sampled(m, 0, true, false)?
+        let spans = spans_of(m, r.events, r.w)?
+        assert spans.len() == 18
+        // The slow request: one failed span, and under it a wait for a core and the computing.
+        let root: i64 = -1
+        for i in 0..spans.len() { if spans[i].name == "received_soon (9)" { root = i.to_i64() } }
+        assert root >= 0
+        let slow = spans[root.to_u64()]
+        assert slow.start == 4 && slow.end == 12
+        assert slow.error == "took 8ms; at most 7ms allowed"
+        assert slow.notes.len() == 2
+        let under: Vec<str> = []
+        for s in spans {
+            // A parent is an earlier span of the same trace; a span never ends before it starts.
+            assert s.end >= s.start
+            if s.parent != 0 {
+                assert s.parent < s.ctx.span
+                assert spans[s.parent - 1].ctx.trace == s.ctx.trace
+            }
+            if s.parent == slow.ctx.span { under.push("${s.who}: ${s.name} ${s.start}-${s.end}") }
+        }
+        assert under == ["Conn(9, 1): wait run_queue 4-8", "Conn(9, 1): was computing on a core 8-12"]
+        // The wait for a core links to the request that was holding it.
+        let linked: u64 = 0
+        for s in spans { if s.link.span != 0 { linked = linked + 1 } }
+        assert linked == 3
+        let json = otlp_json(m, spans, 0)
+        assert json.starts_with("{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\"")
+        assert json.contains("\"traceId\":\"00000000000000000000000000000009\"")
+        assert json.contains("\"status\":{\"code\":2,\"message\":\"took 8ms; at most 7ms allowed\"}")
+        assert json.contains("\"startTimeUnixNano\":\"1767225600004000000\",\"endTimeUnixNano\":\"1767225600012000000\"")
+        let _ = std.json.Cursor.new(std.bytes.of_str(json)).field("resourceSpans")?.index(0)?.field("scopeSpans")?
+        assert otlp_json(m, spans_of(m, sampled(m, 0, true, false)?.events, r.w)?, 0) == json
+    }
+}
+
+test "a deadline that never finishes is a failed span that runs to the end" {
+    provide { std.sys.Host } {
+        // Neither side sends the next byte, so the request is never answered.
+        let m = Model.new(load("models/continue.vigil")?, 3, [], [])?
+        let r = sampled(m, 0, true, false)?
+        let spans = spans_of(m, r.events, r.w)?
+        let never: u64 = 0
+        for s in spans {
+            if s.error == "never finished" {
+                never = never + 1
+                assert s.name == "answered_in_time (1)"
+                assert s.end == r.w.now
+            }
+        }
+        assert never == 1
     }
 }
