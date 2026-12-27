@@ -163,8 +163,8 @@ static void retire(struct wl_listener *l, struct seat *seat)
     bool full = l->active == l->settings.slots;
     epoll_ctl(l->events, EPOLL_CTL_DEL, seat->fd, NULL);
     unpark(l, seat);
-    close(seat->fd);
     wl_dispose(&seat->session->http);
+    close(seat->fd);
     free(seat->session);
     seat->session = NULL;
     seat->fd = -1;

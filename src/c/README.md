@@ -130,8 +130,8 @@ them across a later request it must copy them, as the
 
 Storage starts at the smaller of 8 KiB and the reservation. It grows
 geometrically up to the declared length or, for chunks, the configured
-body limit (at most 16 MiB). Release follows the final write on reuse
-or `wl_dispose` on teardown. During growth realloc may need both the previous and next
+body limit (at most 16 MiB). Release follows the final write, even on close,
+or `wl_dispose` on abort. During growth realloc may need both the previous and next
 allocations. The data is contiguous, with valid length `size` and reserved
 length `capacity`. No block padding is exposed. The request head, trailer
 section and staged response each have their own 64 KiB budget.

@@ -122,6 +122,14 @@ static void replies(void)
 static void budget(void)
 {
     atomic_size_t left = 3;
+    start(1);
+    c.available = &left;
+    struct wl_cursor last = bytes(POST "Content-Length: 3\r\n\r\nabc");
+    assert(wl_drive(&c, &last, false, 1) == WL_WRITE && left == 0);
+    partial(&last, 2);
+    assert(c.stage == WL_CLOSING && left == 3 && !c.storage);
+    wl_dispose(&c);
+    assert(left == 3);
     for (unsigned size = 3; size <= 4; size++) {
         start(2);
         c.available = &left;

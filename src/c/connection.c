@@ -386,13 +386,13 @@ bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
                 return true;
             }
         }
+        release(c);
         if (c->outcome) atomic_store(c->outcome, WL_WRITTEN);
         c->outcome = NULL;
         c->exchange.written = c->exchange.flushed = true;
         if (stop_at(c) || c->exchange.closing || wl_after_reply(&c->head, &c->body, &c->exchange) != WL_REUSE)
             c->stage = WL_CLOSING;
         else {
-            release(c);
             c->exchange.remaining--;
             reset(c, now);
         }
