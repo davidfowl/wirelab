@@ -68,7 +68,20 @@ pub fn observe(args: Vec<String>) -> io::Result<()> {
     Ok(())
 }
 
-// tests/library/upload_trailers.py. Fields are name=value, one to a line. "!" fails the callback.
+// "ab", then a byte now and then until the 100 byte limit.
+struct Slow(Source);
+
+impl Read for Slow {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let n = self.0.read(buffer)?;
+        if n > 0 { return Ok(n); }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        buffer[0] = b'c';
+        Ok(1)
+    }
+}
+
+// tests/library/upload_trailers.py. Fields are name=value, one to a line. "!" fails the callback. "?" keeps the source going.
 pub fn trailers(args: Vec<String>) -> io::Result<()> {
     assert_eq!(args.len(), 3);
     let mut client = connect(&args[0], 100)?;
@@ -79,6 +92,13 @@ pub fn trailers(args: Vec<String>) -> io::Result<()> {
         Ok(fields.map(|line| line.split_once('=').unwrap()).map(|(name, value)| (name.to_owned(), value.as_bytes().to_vec())).collect())
     };
     let mut result = Vec::new();
+    if args[2] == "?" {
+        let mut source = Slow(Source { size: 2, width: 8, cursor: 0 });
+        let body = ClientUpload { source: &mut source, length: None, trailers: Some(ClientTrailers { names: &names, read: &mut read }) };
+        let status = client.upload(&request(false), body, &mut result).map(|r| r.status).unwrap_or(0);
+        println!("{status} {} {}", client.can_send() as usize, String::from_utf8_lossy(&result));
+        return Ok(());
+    }
     // Without chunks there is no place for a trailer. The connection stays usable.
     for length in [Some(2), None] {
         let mut source = Source { size: 2, width: 8, cursor: 0 };

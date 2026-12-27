@@ -10,7 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from evidence.altered import CHECKS, builds, selection
-from tests.library.upload_trailers import CASES, NAMES, check
+from tests.library.upload_trailers import CASES, EARLY, NAMES, check
 
 CS, CS_WIRE, CS_APP = "src/csharp/ClientUpload.cs", "src/csharp/ClientWire.cs", "src/csharp/Application.cs"
 BL, RS = "src/blood/client_upload.blood", "src/rattle/src/source.rs"
@@ -52,6 +52,10 @@ CHANGES = {
         (CS, "await late.Read(cancellation) ??", "await Task.Run(async () => { try { return await late.Read(cancellation); } catch (IOException) { return []; } }) ??"),
         (BL, "&& !finish(mut fields) { return false }", "{ let _ = finish(mut fields) }"),
         (RS, "(self.read)()?", "(self.read)().unwrap_or_default()")),
+    "a refusal stops the upload": (EARLY,
+        (CS_WIRE, "=> writing && status >= 400;", "=> writing && status >= 500;"),
+        ("src/blood/connection.blood", "    writing && status >= 400\n", "    writing && status >= 500\n"),
+        ("src/rattle/src/lib.rs", "(writing && status >= 400) as u8", "(writing && status >= 500) as u8")),
 }
 # The same limit is checked again a line later, so these need a second edit.
 AND = {
