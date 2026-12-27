@@ -2,9 +2,16 @@ using System.Net;
 using System.Net.Sockets;
 using Http11;
 
+bool startOnDemand = args switch
+{
+    [] => false,
+    ["--on-demand"] => true,
+    _ => throw new ArgumentException("Pass --on-demand or no arguments")
+};
+
 using var entered = new SemaphoreSlim(0);
 using var released = new ManualResetEventSlim();
-using var workers = new BlockingWorkers(2);
+using var workers = new BlockingWorkers(2, startOnDemand);
 
 // Stand in for a synchronous dependency. Only dedicated workers wait here.
 void Work(CancellationToken token)

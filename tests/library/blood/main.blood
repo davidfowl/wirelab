@@ -195,13 +195,19 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             }
             return budget_probe(std.num.parse_u64(args[1]) ?? 0, ports.view_of())
         }
-        // --pool PORT MAX IDLE_MS WAIT_MS
-        if args.len() == 5 && args[0] == "--pool" {
+        // --pool PORT MAX IDLE_MS WAIT_MS [held]
+        if (args.len() == 5 || (args.len() == 6 && args[5] == "held")) && args[0] == "--pool" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }
-            pool_probe(port, wire.ClientPoolOptions {
+            let options = wire.ClientPoolOptions {
                 max_connections: std.num.parse_u64(args[2]) ?? 0, idle_timeout_ms: std.num.parse_u64(args[3]) ?? 0,
                 wait_timeout_ms: std.num.parse_u64(args[4]) ?? 0, client: wire.ClientOptions { exchange_timeout_ms: 2000 },
-            })?
+            }
+            if args.len() == 6 { held_pool_probe(port, options)? }
+            else {
+                let unused = std.sync.Shared.new(std.sync.WaitFlag.new())
+                defer { std.sync.Shared.release(move unused) }
+                pool_probe(port, options, unused)?
+            }
             return 0
         }
         if args.len() == 1 && args[0] == "--late-reads" { late_reads()?; return 0 }

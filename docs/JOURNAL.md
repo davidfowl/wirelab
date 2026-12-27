@@ -5691,3 +5691,45 @@ dependency and refuse excess work. Keep the server defaults and the
 The first recovery check admitted one more job. A [deliberately lost
 slot](../bench/csharp/cpu/readiness/#would-a-lost-slot-pass) still passed.
 Requiring a second full batch exposed the missing capacity.
+
+## 492 · How many late requests never got to start?
+
+With two synchronous waits, [3,403 of 4,096 scheduled requests](../bench/csharp/cpu/readiness/mixed/)
+were still behind an earlier reply at the 500 ms deadline. A second
+build found 3,304. Measuring from send alone hides that backlog.
+The synchronous server used less CPU per exchange and missed the
+most deadlines. All replies eventually arrived.
+
+Use the planned start, the previous reply on that connection and
+the actual send to separate backlog from client delay. Moving a single
+miss between those categories preserved the totals. The Lean replay
+caught the change. Its theorem covers sequential connection timing.
+Runtime progress and sustained throughput still need separate evidence.
+
+## 493 · Does a closing connection still count?
+
+Yes, in all three client pools, and no library code had to change. Each
+[test adapter](../tests/library/client_pool.py) can now hold a close
+open. At the maximum nothing else opens until the held close ends, for a
+connection that was retired, expired, stale or never answered (#290).
+
+[Six altered pools](../evidence/check-client-pool.py) free the place
+first, two in each language. The first version of the test missed two.
+In Blood, the request that closes an expired connection is also first in
+line, so the early place came back to it. That mistake only shows when
+the pool holds a second connection that is still good.
+
+## 494 · When is an idle worker worth starting?
+
+[Four pairs of 32-slot hosts](../bench/csharp/cpu/readiness/standby/)
+used 753–1,080 KiB less proportional memory after warmup by waiting
+to create workers. Median time to first use rose from 4.167 to
+7.631 ms. Keep eager startup for the two-slot example. Applications
+with rarely used capacity can opt in to [on-demand startup](../examples/blocking/).
+
+Size workers from outstanding reservations. Two callers can both see
+an empty queue before either publishes. The TLC control missed one
+worker at state seven. The first compiled tests checked recovery but
+never asked whether an idle thread still held its previous callback.
+The new one-worker check exposed that gap. Both modes now release the
+completed callback and restore the original worker context.

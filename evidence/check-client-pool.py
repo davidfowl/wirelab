@@ -30,6 +30,8 @@ MAXIMUM, FULL, IDLE = "the maximum holds and nobody is forgotten", "a full pool 
 STALE, ONCE, RETIRED = "a connection that ended while idle", "no request is sent twice", "a retired connection makes room"
 NEWEST, CLOSE = "the last used connection goes first", "close while a request waits"
 FAIR, MUTE, REFUSED = "the first to wait goes first", "a peer that never answers", "a request the client refuses"
+CLOSING, SPARE = "a closing connection keeps its place", "a closing spare keeps its place"
+UNANSWERED = "an unanswered connection keeps its place while it closes"
 TIMER, WRAPPED, CANCEL = "a timer closes an idle connection", "a stream that hides its socket", "a cancelled request gives its place back"
 # Only C# has "keep a connection that cannot send". The other two clients refuse such a
 # connection before a byte, so their pools replace it even with that check gone.
@@ -50,6 +52,8 @@ CHANGES = {
         ("never run the timer", TIMER, "if (sweeping || idle.Count == 0) return;", "if (sweeping || idle.Count >= 0) return;"),
         ("reuse a stream that hides its socket", WRAPPED, "Checkable: true, ", ""),
         ("wait on after a cancellation", CANCEL, "WaitAsync(options.WaitTimeout, cancellationToken)", "WaitAsync(options.WaitTimeout)"),
+        ("free a place before an expired connection closes", CLOSING, "await CloseAsync(held);\n            Release();", "Release();\n            await CloseAsync(held);"),
+        ("free a place before a returned connection closes", UNANSWERED, "if (held != null) await CloseAsync(held);\n        Release();", "Release();\n        if (held != null) await CloseAsync(held);"),
     ]),
     "blood": ("src/blood/client_pool.blood", [
         ("open one too many", MAXIMUM, "if s.open < gate.options.max_connections {", "if s.open <= gate.options.max_connections {"),
@@ -63,6 +67,8 @@ CHANGES = {
         ("send again after a timeout", MUTE, "    let result = try ClientConnection.send(mut client, req)\n",
          "    let result = try ClientConnection.send(mut client, req)\n    if result is .Err(_) || (client.used && result is .Ok(.None)) {\n        return_slot(pool.gate, .Held { client: move client })\n        return ClientPool.send(pool, req)\n    }\n"),
         ("serve the last waiter first", FAIR, "if s.waiting.view_linear()[i].slot is .Some(_) { continue }", "if i + 1 < s.waiting.len_linear() { continue }"),
+        ("free a place before an expired connection closes", SPARE, "close_client(move item)\n        return_slot(gate, .Empty)", "return_slot(gate, .Empty)\n        close_client(move item)"),
+        ("free a place before a stale connection closes", CLOSING, "                ClientConnection.close(move old) ?? ()\n", "                return_slot(pool.gate, .Empty)\n                ClientConnection.close(move old) ?? ()\n"),
         ("reuse a connection without a look after a refusal", REFUSED, "if client_open(mut old) { break move old }", "if client_open(mut old) || true { break move old }"),
     ]),
     "rust": ("src/rattle/src/client_pool.rs", [
@@ -76,6 +82,10 @@ CHANGES = {
         ("send again after a timeout", MUTE, " || held.offered.load(Ordering::Acquire) {", " || !matches!(&result, Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)) {"),
         ("serve the last waiter first", FAIR, "state.waiting.push(entry);", "state.waiting.insert(0, entry);"),
         ("keep a connection that never answered", REFUSED, "if held.answered && ", "if "),
+        ("free a place before an expired connection closes", CLOSING, "drop(old);\n        state = self.state.lock().unwrap();\n        self.release(&mut state, count);",
+         "state = self.state.lock().unwrap();\n        self.release(&mut state, count);\n        drop(state);\n        drop(old);\n        state = self.state.lock().unwrap();"),
+        ("free a place before a returned connection closes", UNANSWERED, "drop(state);\n            drop(held);\n            state = pool.state.lock().unwrap();",
+         "pool.release(&mut state, 1);\n            drop(state);\n            drop(held);\n            return;"),
     ]),
 }
 
