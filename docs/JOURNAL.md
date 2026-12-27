@@ -7185,3 +7185,53 @@ under 27 ms. In a follow-up five individual connection attempts took
 over a second. The first probe starts too late to see that delay.
 The smaller reads and rounded transfers from §578 sometimes helped
 and sometimes cost latency. We kept the existing listener (#291, #303).
+
+## 581 · Why did a ready GET wait more than a second?
+
+[Bracket each successful Blood accept](../tests/server/admission/handover/window/first_accept/)
+and record the first worker visit. All eight places held partial
+requests. Even the first client to finish sending its last request
+waited past the newcomer's one-second target in all four runs.
+After acceptance the worker arrived in 0.026 and 0.101 ms in the
+two traces. With one extra place all four waits were under 7 ms.
+
+In a separate workload six requests on reused connections went
+unanswered and six clients saw EOF before sending. For all four
+unanswered requests with server clocks a new client took the place
+before the old client woke. We cannot time the other two departures.
+The fixed-work retry passed. All three earlier failures remain in
+replay. No listener or limit changed.
+[Issue #303](https://github.com/davidfowl/wirelab/issues/303) remains open.
+
+## 582 · Can a smaller listener still miss recovery?
+
+[Combining the shared upload stage with guarded idle release](../bench/soak/rattle/worker_recovery/shared_idle/)
+cut mixed Rattle peaks from 90,256 and 96,392 KiB to 54,444
+and 54,620 KiB. In separate traces the lone worker skipped
+release. With two workers, one unmapped 4,608 KiB after its first
+timeout. Across both orders, 79,628 counted replies passed and
+all 66 periods recovered their credit. The combined listener
+still missed **four of eight** cold growth checks. Partial uploads
+cost more CPU per reply in both orders.
+
+The first fixed start went from 2,608 to 2,880 to 4,908 KiB. Even
+if the extra 2,048 KiB of anonymous huge pages disappeared at the
+last reading, the middle one would still miss by 12 KiB. The same
+37 readers had already been active by the first reading. Lean checks
+the remaining gap separately for every later reading. No pages are
+deducted from the verdict. We kept the shipping server and left
+[worker recovery](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 583 · What did all three servers teach us about HTTP?
+
+The [revised engineering report](reports/2026-12-27/) starts with
+a client that waits for 100 Continue. All three languages had to
+finish the upload and answer a different request on the same socket.
+
+Blood showed why a ready worker can still leave a client waiting.
+Native Rattle returned its upload credit while resident memory grew.
+C# gave us two different causes of the same late observation.
+The slow-reader comparison asks which client lost its connection.
+Counting completed replies alone missed the changed selection rule.
+The [first edition](https://github.com/davidfowl/wirelab/blob/0f21f890/docs/reports/2026-12-27/README.md)
+remains available (#334).
