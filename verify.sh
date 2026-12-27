@@ -39,6 +39,7 @@ python -B -m bench.blood.profile.copy.snapshot.pressure --report bench/blood/pro
 lean -DwarningAsError=true bench/blood/profile/copy/snapshot/Snapshot.lean
 python evidence/check-rattle-startup.py
 python evidence/check-head-timeline.py
+python -B -m tests.server.hints.rattle_model.run
 (cd lean && lean -o Chunks.olean Chunks.lean)
 ./evidence/check-pump.sh
 bash evidence/check-chunk-stream.sh

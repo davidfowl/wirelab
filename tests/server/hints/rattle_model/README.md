@@ -39,10 +39,30 @@ After a callback, cancellation takes precedence over expiry. A proposed
 switch after hints is refused. With no hints the ordinary switch
 validator still has to decide.
 
+## Does a paused upload spend a second slot?
+
+No. With `Expect: 100-continue` and a positive length or chunked framing,
+the first worker grants the upload. A later worker can finish reading
+it. The later worker skips the grant but still counts it against the
+same request. At a limit of one, it must refuse even the first hint.
+
+`HintLoop.uploadBudget` relates the number of successful grants across
+any finite number of resumes to the debit reconstructed from the head.
+For a validated cap, grants plus callbacks fit the cap. The proof assumes
+one first visit, the same parsed head on every resume, and successful
+completion of any grant before a subsequent visit or the hint loop.
+
+`HintLoop.resumeWitness` checks a chunked upload resumed once, with a
+limit of one. Removing the first-visit guard produces two grants even
+though the loop still refuses the hint. Forgetting the debit allows a
+callback. Lean checks all four combinations of those two source edits.
+
 ## How the check uses source
 
 [projection.py](projection.py) recognizes six exact decisions in
-[the server loop](../../../../src/rattle/src/lib.rs#L910-L950). It reverses
+[the server loop](../../../../src/rattle/src/lib.rs#L1282-L1322).
+Both lookup and mutation stay between the loop boundaries. The same
+expiry expression also occurs in a different writer. The checker reverses
 only the listed alternatives and checks a digest of the entire resulting
 block, including comments and whitespace. Review source changes against
 the Lean branches before updating the digest. Edits outside this block
@@ -68,7 +88,7 @@ change to the tunnel guard must fail extraction.
 The mapping from source to Lean is manual. The digest detects drift
 inside the selected text. The experiment neither builds altered binaries
 nor verifies native code. It assumes validated limits of 1 to 16, correct
-detection of a preceding grant, normal callback returns, and faithful
+replay of a paused upload, normal callback returns, and faithful
 metadata, transport, worker and clock observations. Natural subtraction
 saturates in Lean. The initial grant cannot exceed the validated limit.
 The model abstracts a partial or late write as failure and omits elapsed
@@ -84,8 +104,10 @@ The 100 sender and the loop must also agree about whether a grant was
 sent. The earlier loop-only check at c887b1f accepted changes to the
 maximum, lower bound, constructor validation and earlier grant condition.
 
-The runner now checks those four exact source fragments before projecting
-the loop. This detects changes to those fragments only. It does not
+The runner checks three exact fragments for the limit and constructor.
+It separately recognizes the [100 guard and write](../../../../src/rattle/src/lib.rs#L1192-L1196)
+before the loop. Only the controlled edit may omit the first-visit guard.
+This detects changes to those fragments only. It does not
 prove constructor reachability, lack of alternate entry points, identity
 of the request between reads, or that surrounding code uses the results.
 Reviewer `review139` confirmed that resetting the final write budget in
