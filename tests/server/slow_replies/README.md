@@ -74,3 +74,118 @@ export TLC_JAR="$PWD/../scratch/tla2tools.jar"
 python -B -m unittest tests.server.slow_replies.test_replies
 python -B -m tests.server.slow_replies.model
 ```
+
+## Native results
+
+Sources at [4aec035c](https://github.com/davidfowl/wirelab/tree/4aec035c).
+Blood passed check and lint with unused capability advice. Rattle used
+native compiler actions from the audited Bazel graph, reusing unchanged
+dependencies and rebuilding the HTTP library and store. Publication and
+verdict bytes matched for each build. No rustc substitution. The build
+commands above use normal Bazel for a fresh checkout.
+
+Each cell lists the peers cut off, starting at one. Every other peer
+received the complete reply, the exact pipelined reply and EOF.
+
+| Pending replies | Blood and Rattle | Reversed selection in both |
+|---|---|---|
+| 21 × 6 MiB | None | None |
+| 22 × 6 MiB | 1 | 21 |
+| 23 × 6 MiB | 1, 2 | 21, 22 |
+| 3 × 4 MiB and 19 × 6 MiB | None | None |
+| 3 × 4 MiB and 20 × 6 MiB | 1, 2 | 22 |
+| 21 replies at 134,217,728 bytes including heads | None | Untested |
+| Same plus one byte | 1 | Untested |
+
+The [Blood](blood.jsonl) and [Rattle](rattle.jsonl) series and the
+[Blood](blood-edge.jsonl) and [Rattle](rattle-edge.jsonl) boundary cases
+each used one worker. Reviewer `shutdown_review` independently extracted
+the driver at [15ac8b90](https://github.com/davidfowl/wirelab/tree/15ac8b90)
+and the boundary extension at [2e5bd5ab](https://github.com/davidfowl/wirelab/tree/2e5bd5ab).
+They used separate ports and the same binaries. The review reproduced
+both [Blood](blood-review.jsonl) and [Rattle](rattle-review.jsonl) series and both
+edge series for [Blood](blood-review-edge.jsonl) and [Rattle](rattle-review-edge.jsonl).
+Across the two runs per server, 294 of 306 large replies finished and
+12 stopped as expected. The slowest small GET took 227.1 ms on Blood
+and 480.2 ms on Rattle. Each case finished within 20.02 seconds, below
+the 30-second write deadline. The two altered builds for [Blood](blood-newest.jsonl) and
+[Rattle](rattle-newest.jsonl) both failed first at 22 equal replies.
+
+### Connection to the implementation
+
+* [Blood](../../../src/blood/application.blood#L784-L794) passes the
+  encoded size to [may_wait](../../../src/blood/room.blood#L545-L588).
+  The table scan chooses the earliest deadline. Dropping a reply clears
+  its charge before the worker handles the termination.
+* [Rattle](../../../src/rattle/src/lib.rs#L302-L359) passes the full size
+  to [holds](../../../src/rattle/src/room.rs#L295-L300), including bytes
+  already sent. [The scan](../../../src/rattle/src/room.rs#L874-L893)
+  compares deadlines to select older waiting replies.
+* [Lean](Charge.lean) proves that removing the prescribed prefix from
+  any list of ordered natural charges restores the limit and that every
+  shorter prefix exceeds it. Replay runs the proved function on all 28
+  ordinary rows. The socket check separately verifies peer identity.
+* [TLC](Replies.tla) explored 136 distinct states for four charges
+  (1, 1, 4, 3), limit 6 and weak fairness of the combined step. An offer
+  and its removals are serialized. Completion may intervene between
+  offers. With finite successful resumes the model checks accounting,
+  ownership, oldest selection, successor order and eventual completion.
+  Newest selection failed after four offers and a removal. A missing
+  refund failed on the first resume. An early successor failed after
+  one offer.
+
+The test infers parking from the successful intervening GET and a
+nonempty server TCP queue. It assumes the unread data in the client
+fits in the reported receive buffer plus the 8 KiB reader. The kernel
+snapshot and the worker transition are not atomic. Distinct deadlines
+are assumed. Each response head here is 81 bytes. A fixed 81-byte
+charge could pass even if other head sizes were charged incorrectly.
+The model omits repeated parking, simultaneous workers, ties and
+cancellation. No result establishes an RSS bound. Streaming handlers,
+oversized replies and C#'s different asynchronous scheduling remain
+outside this test.
+
+## Can an eight-worker listener still miss the one-second target?
+
+Yes on this shared machine. The [original test](../../library/slow_replies.py)
+opens 20 connections together and waits 300 ms. The one-worker test
+above instead requires a fresh small GET after *each* admission.
+These measure different workloads. We left every threshold unchanged.
+
+* Blood failed the original `stall` at 3.83 s while compilers were
+  active. Repeating with affinity 0,1 still failed at 1.91 s.
+  Rattle passed the same affinity run at 152 ms, then passed `sips`,
+  `leave`, `many` and `crowd` (22/100). These were shared CPUs.
+* The reversed Blood build passed `crowd` (22/100), so counting
+  survivors alone missed the selector error. Reversed Rattle timed
+  out at the two-second fresh GET in that check. That is inconclusive
+  for selection.
+* [A diagnostic repeat](progress.py) on CPUs 0,1 kept the same burst,
+  delay and GET. It measured time to the first byte in the local TCP
+  receive queue with Linux SO_TIMESTAMPNS, then peeked and verified
+  the full reply. Both missed one second. Both finished draining all
+  20 pairs. The sampled server CPU includes work on the large replies.
+
+| Store | Late wake after sleep | Connect | Extra setup | First byte in kernel | Complete GET | Server CPU during GET |
+|---|---:|---:|---:|---:|---:|---:|
+| [Blood](blood-diag.jsonl) | 14.82 ms | 92.76 ms | 201.33 ms | 1533.80 ms | 1534.95 ms | 1340 ms |
+| [Rattle](rattle-diag.jsonl) | 2.28 ms | 1.02 ms | 1.09 ms | 2061.78 ms | 2062.39 ms | 1550 ms |
+
+The last three columns start alongside the fresh send. Setup includes
+reading process counters. CPU uses process ticks at 100 Hz. The kernel
+timestamp uses realtime, aligned to the client's monotonic clock around
+the exchange. The endpoint offsets differed by less than 4 µs. This
+assumes no intervening wall clock steps. Less than 1.2 ms elapsed
+between recorded kernel arrival and client completion. Delayed reading
+after arrival cannot explain the misses. The measurements do not separate
+worker dispatch, copying, socket work or time waiting for CPU. The
+diagnostic adds overhead and cannot reconstruct the earlier runs.
+
+```bash
+python tools/netns.py python -B -m tests.library.slow_replies blood rattle
+for language in blood rattle; do
+    bin=comparison/boundary/blood/store
+    if [[ $language == rattle ]]; then bin=src/rattle/bazel-bin/store; fi
+    taskset -c 0,1 python tools/netns.py python -B -m "$m.progress" "$language" "$out/ordinary/$bin"
+done
+```
