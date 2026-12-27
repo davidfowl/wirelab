@@ -23,8 +23,9 @@ with no change to deployed code, CPU targets, response limits or TCP.
 
 ## Scope and controls
 
-[Build](build.py) copies only the boundary store and wire library from
-the current checkout to a temporary workspace. It adds a mode argument
+[Build](build.py) extracts the boundary store and wire library from
+[the measured revision](https://github.com/davidfowl/wirelab/tree/f75084b4bd7f6e31f87d4142589ff4f4a9b0b627)
+into a temporary workspace. It adds a mode argument
 to the store, a diagnostic endpoint and a spare byte array on the
 private Visit in this copy. One binary runs all three modes. Fresh mode
 still pays for the extra fields, mode tests and diagnostic path check.
@@ -116,6 +117,14 @@ store copy. No production reference was rerun.
 ## Reproduce
 
 From the repository root on Linux with Blood 0.0.19 and Go 1.27.5.
+The build and source test use Git and tar. A shallow checkout needs
+the measured commit locally. Fetch it if missing.
+
+```sh
+git cat-file -e f75084b4bd7f6e31f87d4142589ff4f4a9b0b627^{commit} ||
+  git fetch origin f75084b4bd7f6e31f87d4142589ff4f4a9b0b627
+```
+
 Port 18126 must be free. This host denied unshare, so measurements
 used the exclusive loopback fallback with the existing port lock.
 The replay and proof need no server.
@@ -147,3 +156,28 @@ The deliberately changed binary was
 Replay rejects missing or reordered trials and invalid clock brackets.
 It accepts a plausible changed client CPU count, so it cannot establish
 the provenance of a file.
+
+## Replay after the listener changed
+
+The listener changes in [4cb5e4b4](https://github.com/davidfowl/wirelab/commit/4cb5e4b4)
+moved the worker call that the experiment edits. Applying the edit to
+the latest checkout stopped in shutdown.blood before a probe could run.
+The builder and regression now start at f75084b4. The test checks the
+generated source digest above before comparing the two variants.
+
+On Linux x64 with Blood 0.0.19 and Debian Clang and LLD 19.1.7, two
+clean builds agreed byte for byte. They produced a different executable
+from the archived run despite matching its source digest. The reason
+remains open. These are the repeat's SHA-256 values.
+
+| Build | Repeat |
+|---|---|
+| Store | `979d1274d702d6a4f79149903cee8ef573b592bc4144218b926c1fc1b42ec14c` |
+| Omitted clear | `ebe2fbbbd873b2ef7571dc25efb0e6224ebcc00872582d45c03c1dcde22fe6b8` |
+
+The repeat matched all three capacity rows in an isolated loopback
+namespace. The altered binary passed fresh mode. Both visit and worker
+modes declared 131,072 bytes on the second GET and failed as expected.
+This checks the historical experiment only. The timings above belong
+to the original binaries. The current listener needs a separate design
+and measurements before adopting any response reuse.

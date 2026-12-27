@@ -6657,3 +6657,71 @@ such group only 12 of 25 launches cleared both thresholds at once.
 Keep precompilation as a deployment option. Retain the ordinary JIT
 comparison and the reader accounting discrepancies for
 [#234](https://github.com/davidfowl/wirelab/issues/234).
+
+## 549 · A slow upload needs no thread in Blood
+
+Bodies now wait like heads ([#291](https://github.com/davidfowl/wirelab/issues/291)).
+The connection keeps its head, the content so far and what it reserved.
+Every body test passed on the first run, and yet the change was not ready.
+An 8 MiB upload cost three to five times the CPU, because it gave up its
+worker whenever the sender fell behind for a moment. Now content that has
+arrived earns a short wait, as in Rattle, and the cost is back to what it
+was.
+
+A late report from the head change had hidden from the tests. The worker
+that queued it then slept on the connections, and nobody else was free. It
+failed once in a full run and never alone. The new test does not wait for
+that luck: it measures how long after the close the report comes.
+
+## 550 · A slow reader needs no thread either
+
+A reply that the client does not take now waits with its connection in
+[Blood and Rattle](../spec/CONNECTIONS.md#what-if-the-client-reads-slowly)
+([#291](https://github.com/davidfowl/wirelab/issues/291)). Twenty stalled
+6 MiB replies on eight workers leave a new client served at once. A memory
+limit ends the oldest replies when there are too many.
+
+**A name bound by a pattern is a copy in Blood.** `if x is .Some(v)`
+followed by `v.sent = n` compiles and changes nothing in `x`. Replies
+repeated bytes, and an upload whose worker came late lost the time that it
+was owed. The first showed at once. No test had asked about the second. We
+now move the value out, change it and put it back, and there is a test
+where the only worker is busy past the deadline of a body that had arrived.
+
+**Two tests passed for the wrong reason.** One held Blood's workers with
+slow uploads, which stopped holding them. The other asked what a stop does
+to a waiting reply, on a host with four bytes of memory for such replies, so
+the reply never waited. An altered build that should have failed did not,
+and that gave it away.
+
+## 551 · Does the waiting method matter after native compilation?
+
+The [Native AOT repeat](../bench/deployment/heap/sustained/parked/native/)
+ran stock twice and split once in every launch order. After one GET
+on each of 1,000 sockets the idle difference was about 0.14 MiB.
+After successive groups of 96,000 GETs, split used less process
+memory in all six rounds. The median paired reduction was 35.8%.
+A separate application allocated about 25% fewer bytes per GET
+for both 3-byte and 64 KiB replies.
+
+The CPU comparison stayed inside the 10% tie range. First group p99
+rose from about 11.2 to 12.9 ms. All 5,544,000 timed replies passed.
+The native probes caught the missing refill after an empty line.
+Lean checked the retry choice extracted from the compiler input.
+Native code generation remains trusted. Keep the split experimental
+until the moved proof connections and the latency cost are addressed
+on [#296](https://github.com/davidfowl/wirelab/issues/296).
+
+## 552 · Can we still build yesterday’s experiment?
+
+The slow-reader changes moved a worker call used by the
+[Blood response experiment](../bench/blood/profile/copy/reuse/).
+Its source test failed during the Native AOT integration replay.
+The build and regression now extract the measured commit. The
+generated source digest matches the archive. Two local builds
+produced identical binaries, but their hash differs from the original.
+
+All three capacity results matched Lean. Removing the clear still
+failed in both reuse modes. The original timing samples remain tied
+to the original binaries. This restores replay of the old experiment
+and leaves the current listener’s CPU target [open](https://github.com/davidfowl/wirelab/issues/297).

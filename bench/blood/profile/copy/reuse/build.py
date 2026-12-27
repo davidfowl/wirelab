@@ -2,12 +2,27 @@
 import argparse
 from hashlib import sha256
 from pathlib import Path
-from shutil import copyfile
-from subprocess import run
+from subprocess import check_output, run
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[5]
 STORE = Path("comparison/boundary/blood")
+REVISION = "f75084b4bd7f6e31f87d4142589ff4f4a9b0b627"
+
+
+def extract(folder):
+    # The recorded experiment predates the slow-reader listener changes.
+    # Both the control and the benchmark must start from the measured sources.
+    sources = check_output(["git", "archive", REVISION, "src/blood/*.blood", f"{STORE}/*.blood"], cwd=ROOT)
+    folder.mkdir(parents=True, exist_ok=True)
+    run(["tar", "-x", "-C", folder], input=sources, check=True)
+
+
+def source_digest(folder):
+    digest = sha256()
+    for path in sorted(folder.rglob("*.blood")):
+        digest.update(str(path.relative_to(folder)).encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
 
 
 def edit(path, old, new):
@@ -76,15 +91,9 @@ def adapt(folder, stale=False):
 def build(binary, stale=False):
     with TemporaryDirectory(dir=binary.parent) as tmp:
         folder = Path(tmp)
-        for directory in (Path("src/blood"), STORE):
-            (folder / directory).mkdir(parents=True)
-            for source in (ROOT / directory).glob("*.blood"):
-                copyfile(source, folder / source.relative_to(ROOT))
+        extract(folder)
         adapt(folder, stale)
-        digest = sha256()
-        for path in sorted(folder.rglob("*.blood")):
-            digest.update(str(path.relative_to(folder)).encode() + b"\0" + path.read_bytes() + b"\0")
-        print("source", digest.hexdigest(), flush=True)
+        print("source", source_digest(folder), flush=True)
         (folder / "workspace.blood").write_text('Workspace { members: ["src/blood", "comparison/boundary/blood"] }\n')
         run(["blood", "build", "-o", str(binary)], cwd=folder / STORE, check=True)
         print("binary", sha256(binary.read_bytes()).hexdigest())

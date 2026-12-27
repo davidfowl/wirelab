@@ -12,7 +12,8 @@ namespace wire
 // A connection joins the poll set once and stays there until it closes. The
 // set reports only new bytes, so a worker reads until the socket is empty
 // before it lets go. A report for a connection that is with a worker is kept
-// in the table for its return.
+// in the table for its return. The set also reports new room for output, which
+// matters only to a connection whose reply has not all been sent.
 
 // Clients accepted before the watch looks at the connections again.
 priv const ACCEPT_BATCH: u64 = 64
@@ -39,6 +40,11 @@ priv linear struct Guest {
     used: u64,
     // A request head that has begun, from its first byte.
     head: std.bytes.Bytes = std.bytes.Bytes.new(),
+    // The body that follows it, if the listener collects one. The rest of
+    // what was read is then in head too.
+    upload: Option<Upload> = .None,
+    // When a request that has begun joined the queue for a worker.
+    called: u64 = 0,
     // Our side is shut. Only the peer's end or the clock is left.
     closing: bool,
 }
@@ -50,6 +56,7 @@ priv struct Visit {
     since: u64,
     until: u64,
     parked: bool = false,
+    upload: Option<Upload> = .None,
     head: std.bytes.Bytes = std.bytes.Bytes.new(),
 }
 
@@ -58,6 +65,8 @@ priv struct Table {
     seats: Vec<Option<Guest>>,
     // Bytes were reported while a worker had the connection.
     news: Vec<bool>,
+    // The same for room to send more.
+    space: Vec<bool>,
     vacant: Vec<u64>,
     seated: u64,
     // When the watch looks at the clock next.
@@ -100,6 +109,8 @@ priv struct Room {
     // Whether somebody waits on the poll set, and whether it is the watchdog.
     waiting: std.sync.Atomic<bool>,
     guarding: std.sync.Atomic<bool>,
+    // Bytes of replies that wait here for their client.
+    unsent: std.sync.Atomic<u64>,
     // What requests cost lately.
     cost: std.sync.Atomic<u64>,
     dog: std.sync.Mutex<Option<std.sys.Waker>>,
@@ -119,12 +130,13 @@ priv fn new_room(count: u64) -> Room {
         seats.push_linear(.None)
         vacant.push(count - 1 - i)
     }
-    let table = Table { seats: move seats, news: Vec.filled<bool>(count, false), vacant: move vacant, seated: 0, next: NEVER, ending: false }
+    let table = Table { seats: move seats, news: Vec.filled<bool>(count, false), space: Vec.filled<bool>(count, false), vacant: move vacant, seated: 0, next: NEVER, ending: false }
     Room {
         ready: std.sync.Channel.new<Job>(0),
         aside: std.sync.Mutex.new<Option<Watch>>(.None), since: std.sync.Atomic.new<u64>(0),
         free: std.sync.Atomic.new<i64>(0), guarding: std.sync.Atomic.new<bool>(false),
         waiting: std.sync.Atomic.new<bool>(false), cost: std.sync.Atomic.new<u64>(0),
+        unsent: std.sync.Atomic.new<u64>(0),
         dog: std.sync.Mutex.new<Option<std.sys.Waker>>(.None), asleep: std.sync.Atomic.new<bool>(false),
         table: std.sync.Mutex.new<Table>(move table),
         bell: std.sync.Mutex.new<Option<std.sys.Waker>>(.None), handed: std.sync.WaitFlag.new(), over: std.sync.WaitFlag.new(),
@@ -205,6 +217,10 @@ priv fn begin_close(listener: Acceptor, mut guest: Guest, options: ServerOptions
 
 // Forget earlier reports before reading until the socket is empty. A report
 // after that is about bytes this worker has not seen.
+priv fn forget_space(room: view Room, place: u64) {
+    room.table.with { table => table.space[place] = false }
+}
+
 priv fn forget_news(room: view Room, place: u64) {
     room.table.with { table => table.news[place] = false }
 }
@@ -215,10 +231,14 @@ priv fn put_back(listener: Acceptor, options: ServerOptions, move guest: Guest) 
     let now = std.sys.Clock.now()
     let place = guest.place
     let (again, call) = listener.room.table.with { table =>
-        let news = table.news[place]
+        let news = if is_sending(guest) { table.space[place] } else { table.news[place] }
         table.news[place] = false
-        if !guest.closing && table.ending { begin_close(listener, mut guest, options, now) }
-        if news && !guest.closing { (Option<Guest>.Some(move guest), false) }
+        table.space[place] = false
+        if !guest.closing && table.ending && guest.upload is .None { begin_close(listener, mut guest, options, now) }
+        if news && !guest.closing {
+            guest.called = now
+            (Option<Guest>.Some(move guest), false)
+        }
         else {
             let early = guest.until < table.next
             let full = table.vacant.len() == 0
@@ -244,7 +264,7 @@ priv fn hand_back(listener: Acceptor) needs { std.sys.Net } {
 }
 
 priv fn watch(mut poll: std.sys.Poller, peer: std.os.Fd, place: u64) needs { std.sys.Poll } fails { std.sys.IoError } {
-    std.sys.Poll.register_fd(mut poll, peer.borrow(), std.sys.Token { raw: place }, std.sys.Interest.of(.Readable).with(.Edge))?
+    std.sys.Poll.register_fd(mut poll, peer.borrow(), std.sys.Token { raw: place }, std.sys.Interest.of(.Readable).with(.Writable).with(.Edge))?
 }
 
 priv fn open_watch(listener: Acceptor) -> Watch needs { std.sys.Poll } fails { std.sys.IoError } {
@@ -349,7 +369,8 @@ priv fn keep_for_workers(listener: Acceptor, options: ServerOptions, control: Sh
 
 priv fn close_watch(listener: Acceptor, move watch: Watch) needs { std.sys.Net, std.sys.Poll } {
     let Watch { poll, due, .. } = move watch
-    due.drain_with { move guest => drop_guest(move guest) }
+    // An upload must give back its reservation, see abandon.
+    due.drain_with { move guest => listener.room.table.with { table => sit(mut table, move guest) } }
     std.sys.Poll.close(mut poll) ?? ()
     release_wake(listener.room.bell.with { w => std.mem.replace(mut w, .None) })
     hand_back(listener)
@@ -447,7 +468,11 @@ priv fn welcome(listener: Acceptor, mut state: Watch, most: u64) -> bool needs {
         let place = state.events[i].token.raw
         if place == LISTENER_TOKEN { clients = true }
         else if place < listener.connections {
-            let called = listener.room.table.with { table => call(listener, mut table, place) }
+            let event = state.events[i]
+            let ended = event.hangup || event.error
+            let called = listener.room.table.with { table =>
+                call(listener, mut table, place, event.readable || ended, event.writable || ended)
+            }
             if move called is .Some(guest) {
                 if state.due.len() < most { state.due.push_linear(move guest) }
                 else { send_job(listener, .Serve(move guest)) }
@@ -458,11 +483,20 @@ priv fn welcome(listener: Acceptor, mut state: Watch, most: u64) -> bool needs {
     clients
 }
 
-priv fn call(listener: Acceptor, mut table: Table, place: u64) -> Option<Guest> needs { std.sys.Net, std.sys.Clock } {
-    let .Some(guest) = stand(mut table, place) else {
-        table.news[place] = true
-        return .None
+priv fn is_sending(guest: Guest) -> bool {
+    if guest.upload is .Some(upload) { upload.unsent is .Some(_) } else { false }
+}
+
+priv fn call(listener: Acceptor, mut table: Table, place: u64, news: bool, space: bool) -> Option<Guest> needs { std.sys.Net, std.sys.Clock } {
+    let wanted = if table.seats[place] is .Some(guest) { if is_sending(guest) { space } else { news } } else {
+        if news { table.news[place] = true }
+        if space { table.space[place] = true }
+        false
     }
+    // A client that sends more while it reads must not wake a worker.
+    if !wanted { return .None }
+    let .Some(guest) = stand(mut table, place) else { return .None }
+    if guest.head.len() != 0 || guest.upload is .Some(_) { guest.called = std.sys.Clock.now() }
     if !guest.closing { return .Some(move guest) }
     // No second report comes for bytes that are left behind.
     if sweep(listener, mut table, move guest) {
@@ -477,12 +511,17 @@ priv fn look_at_clock(listener: Acceptor, options: ServerOptions, mut table: Tab
     let busy = false
     for i in 0..table.seats.len() {
         let due = if table.seats[i] is .Some(guest) {
-            if guest.until <= now { true } else if guest.closing { table.news[i] } else { table.ending }
+            if guest.until <= now { true } else if guest.closing { table.news[i] } else { table.ending && guest.upload is .None }
         } else { false }
         if !due {
             if table.seats[i] is .Some(guest) && guest.until < table.next { table.next = guest.until }
         } else if stand(mut table, i) is .Some(guest) {
             if guest.closing && guest.until <= now { vacate(listener, mut table, move guest) }
+            else if guest.upload is .Some(_) {
+                // Only a worker can give back what an upload has reserved.
+                busy = true
+                send_job(listener, .Serve(move guest))
+            }
             else {
                 if !guest.closing {
                     // A report joins the queue, and maybe no other worker is free.
@@ -498,6 +537,54 @@ priv fn look_at_clock(listener: Acceptor, options: ServerOptions, mut table: Tab
         }
     }
     if busy { table.next = 0 }
+}
+
+// Whether a reply of so many bytes may wait here. Slow readers must not hold
+// more memory than the listener allows for uploads, so the oldest replies make
+// room for a new one. One that is too large on its own keeps its worker.
+priv fn may_wait(listener: Acceptor, size: u64, most: u64) -> bool needs { std.sys.Net, std.sys.Clock } {
+    if size > most { return false }
+    let held = listener.room.unsent.fetch_add(size, .SeqCst) + size
+    let excess = if held > most { held - most } else { 0 }
+    while excess != 0 {
+        let found = listener.room.table.with { table => oldest_reply(mut table) }
+        let .Some(guest) = move found else { break }
+        let gone = drop_reply(mut guest)
+        let _ = listener.room.unsent.fetch_sub(gone, .SeqCst)
+        excess = if gone < excess { excess - gone } else { 0 }
+        // A worker gives back what its request reserved and reports the end.
+        send_job(listener, .Serve(move guest))
+    }
+    true
+}
+
+priv fn take_back(listener: Acceptor, size: u64) { let _ = listener.room.unsent.fetch_sub(size, .SeqCst) }
+
+priv fn drop_reply(mut guest: Guest) -> u64 {
+    let waited = std.mem.replace<Option<Upload>>(mut guest.upload, .None)
+    let .Some(upload) = move waited else { return 0 }
+    let unsent = std.mem.replace<Option<Unsent>>(mut upload.unsent, .None)
+    let .Some(rest) = move unsent else { return 0 }
+    let gone = rest.size
+    rest.size = 0
+    rest.dropped = true
+    rest.body = std.bytes.Bytes.new()
+    upload.unsent = .Some(move rest)
+    guest.upload = .Some(move upload)
+    gone
+}
+
+priv fn oldest_reply(mut table: Table) -> Option<Guest> {
+    let found: Option<u64> = .None
+    let least = NEVER
+    for i in 0..table.seats.len() {
+        if table.seats[i] is .Some(guest) && guest.until < least && guest.upload is .Some(upload) && upload.unsent is .Some(rest) && rest.size != 0 {
+            least = guest.until
+            found = .Some(i)
+        }
+    }
+    let .Some(place) = found else { return .None }
+    stand(mut table, place)
 }
 
 // Up to an eighth of the waiting connections go at once, as in nginx's
@@ -594,6 +681,7 @@ priv fn accept_clients(listener: Acceptor, options: ServerOptions, mut state: Wa
         }
         listener.room.table.with { table =>
             table.news[place] = false
+            table.space[place] = false
             if watched is .Err(_) { vacate(listener, mut table, move guest) } else { sit(mut table, move guest) }
         }
     }
