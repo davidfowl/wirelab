@@ -1,8 +1,26 @@
 ## Production readiness
 
-**All seven criteria remain open for each server.** No build qualifies for deployment.
-These experiments used different development builds. A missed target
-requires investigation even if a later run passes.
+**All three public servers passed the shared protocol suite on development builds.**
+The results below come from different revisions and environments. Read each
+row against the [release checklist](https://github.com/davidfowl/wirelab/blob/main/docs/READINESS.md#production-exit-criteria)
+for one build and deployment.
+
+| Criterion | Demonstrated so far | Still needed for release |
+|---|---|---|
+| [HTTP/1.1 behavior](https://github.com/davidfowl/wirelab/issues/6) | [Each server passed](https://github.com/davidfowl/wirelab/blob/a11ec306f6d494d06eb871452ac596a6a53cc766/docs/READINESS.md#what-has-passed-so-far) 374 loopback schedules, 48 request reader schedules and 3,486 protocol handoffs. | Rerun the public profiles on the candidate. Check C# cancellation, Blood ownership and [native Rattle duplex behavior](https://github.com/davidfowl/wirelab/issues/175). |
+| [Security and proofs](https://github.com/davidfowl/wirelab/issues/7) | [Lean relates three framing decisions](https://github.com/davidfowl/wirelab/blob/a11ec306f6d494d06eb871452ac596a6a53cc766/evidence/BLOOD-IR.md) given the same classified tokens in order. | Owners must review the shipped readers, writers and proof assumptions for each server. The theorem assumes the tokens are correct. |
+| [Interoperability](https://github.com/davidfowl/wirelab/issues/8) | [All nine client/server pairs](https://github.com/davidfowl/wirelab/tree/a11ec306f6d494d06eb871452ac596a6a53cc766/comparison/connect) completed three exchanges through nginx CONNECT with compatibility enabled. All nine refused the tunnel by default. | Run the deployed proxy matrix for each candidate, including [native Rattle](https://github.com/davidfowl/wirelab/issues/79). |
+| [Resources and progress](https://github.com/davidfowl/wirelab/issues/4) | [Blood and Rattle](https://github.com/davidfowl/wirelab/blob/a11ec306f6d494d06eb871452ac596a6a53cc766/spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) served 320 connections on eight workers. Both default to 512 slots. | Bound process memory and queues across connections. Verify busy clients in C#, [reuse under pressure in Blood](https://github.com/davidfowl/wirelab/issues/303) and [slow requests in both worker pools](https://github.com/davidfowl/wirelab/issues/291). |
+| [Sustained performance](https://github.com/davidfowl/wirelab/issues/9) | [C# and Blood](https://github.com/davidfowl/wirelab/actions/runs/52050410983/attempts/1) each passed 20 loopback periods on 47697598. [Native Rattle](https://github.com/davidfowl/wirelab/tree/a11ec306f6d494d06eb871452ac596a6a53cc766/bench/soak/rattle/worker_recovery/progress) completed 2,880 GETs during six paused uploads per wave. The experimental guard missed the memory growth limit in all eight held starts. | Resolve recovery misses. Qualify all three on dedicated hosts against agreed budgets with separate client and server clocks. |
+| [Operations](https://github.com/davidfowl/wirelab/issues/10) | [All 120 queued probes](https://github.com/davidfowl/wirelab/tree/a11ec306f6d494d06eb871452ac596a6a53cc766/bench/rollout/receipts) reached the right replacement. Seven of 3,051 ordinary new connections missed a first reply. | Account for each first reply and application effect through drain, restart and rollback under load. |
+| [Reproducibility](https://github.com/davidfowl/wirelab/issues/11) | C# and Blood were rebuilt for the shared suite. Rattle reused development binaries. [Rattle compiler stages 4 and 5 matched](https://github.com/davidfowl/wirelab/blob/a11ec306f6d494d06eb871452ac596a6a53cc766/evidence/rattle-bootstrap.log) after two resumptions. | Independently review clean builds and artifact hashes for each candidate. Repeat the [pinned Rattle bootstrap](https://github.com/davidfowl/wirelab/issues/14) without interruption. |
+
+**No build qualifies for deployment.** All seven criteria remain open for
+candidate sign-off. Each needs evidence on the same build and deployment.
+
+### Failures to resolve
+
+A passing repeat does not explain a previous miss.
 
 | Server | What happened | What would resolve it |
 |---|---|---|
@@ -16,21 +34,6 @@ startup to change all four growth misses to passes. Final memory stayed
 within 12 KiB of the paired runs using two connections. In a separate
 mixed workload all four starts missed the 10% growth limit and three
 exceeded the peak allowance. Keep both cold and warm measurements.
-
-### Evidence still needed on one build and deployment
-
-Reviewers maintain this [release checklist](https://github.com/davidfowl/wirelab/blob/main/docs/READINESS.md#production-exit-criteria).
-CI updates fast checks and soak trends separately.
-
-| Criterion | C# · .NET 11 | Blood | Native Rattle |
-|---|---|---|---|
-| [HTTP/1.1 behavior](https://github.com/davidfowl/wirelab/issues/6) | Candidate profiles and cancellation | Candidate profiles and ownership | Rerun profiles and [duplex checks](https://github.com/davidfowl/wirelab/issues/175) on candidate |
-| [Security and proofs](https://github.com/davidfowl/wirelab/issues/7) | Owner review on shipped build | Owner review on shipped build | Owner review on shipped build |
-| [Interoperability](https://github.com/davidfowl/wirelab/issues/8) | Deployed proxy matrix | Deployed proxy matrix | [Proxy coverage](https://github.com/davidfowl/wirelab/issues/79) |
-| [Resources](https://github.com/davidfowl/wirelab/issues/2) and [progress](https://github.com/davidfowl/wirelab/issues/4) | Busy clients and process limits | Scoped worker contention | Blocking worker contention |
-| [Sustained performance](https://github.com/davidfowl/wirelab/issues/9) | Dedicated hosts and budgets | Dedicated hosts and budgets | Run the [native adapter](https://github.com/davidfowl/wirelab/tree/main/bench/soak/rattle) on dedicated hosts against agreed budgets |
-| [Operations](https://github.com/davidfowl/wirelab/issues/10) | Drain and rollback under load | Drain and rollback under load | Drain and rollback under load |
-| [Reproducibility](https://github.com/davidfowl/wirelab/issues/11) | Clean build and independent review | Clean build and independent review | Repeat the [pinned bootstrap](https://github.com/davidfowl/wirelab/issues/14) and independently review the candidate |
 
 [Release tracker](https://github.com/davidfowl/wirelab/issues/1) ·
 [Admission limits](https://github.com/davidfowl/wirelab/issues/3) ·

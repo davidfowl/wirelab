@@ -158,8 +158,30 @@ class Evidence(unittest.TestCase):
             self.assertEqual(page.count("| Blood | Unavailable |"), 2)
             for text in ("17-1", "17-2", "All seven criteria remain open", "missing or expired CSV"):
                 self.assertIn(text, page)
+            self.assertIn("| Periods | Checked replies | Errors |", page)
+            served = int(rows[2]["served"])
+            self.assertIn(f"| **PASS** | 20/20 | {served:,} | 0 |", page)
+            self.assertIn("missing or expired CSV | 0/20 | — | — |", page)
             self.assertIn(f"| Native Rattle | [Local runs only]({report.BASE}/tree/main/bench/soak/rattle)"
-                          " | — | — | — | — | — | — |", page)
+                          " | — | — | — | — | — | — | — |", page)
+            self.check_readiness(page)
+
+    def check_readiness(self, page):
+        # The latest attempt contains both a pass and a missing lane.
+        # Neither may erase historical misses or qualify a release.
+        self.assertIn("No build qualifies for deployment.", page)
+        for miss in ("151 of 460 shutdowns", "3 of 8 launches", "13 of 16 ordinary"):
+            self.assertIn(miss, page)
+        table = page.split("## Production readiness", 1)[1].split("### ", 1)[0]
+        rows = [line.split("|")[1:-1] for line in table.splitlines() if line.startswith("| [")]
+        self.assertEqual(len(rows), 7)
+        for issue in (6, 7, 8, 4, 9, 10, 11):
+            with self.subTest(issue=issue):
+                matches = [row for row in rows if f"{report.BASE}/issues/{issue})" in row[0]]
+                self.assertEqual(len(matches), 1)
+                _, evidence, remaining = matches[0]
+                self.assertIn(f"]({report.BASE}/", evidence)
+                self.assertTrue(remaining.strip())
 
     def test_comparison(self):
         passed = dict(replay(), run=17, attempt=1)

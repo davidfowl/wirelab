@@ -137,20 +137,21 @@ def build(folder):
         f"[Recording status]({BASE}/actions/workflows/soak-dashboard.yml) · "
         f"[Limits and method]({BASE}/tree/main/bench/soak)", "",
         "## Latest recovery check", "",
-        "| Server | Soak | Periods | Errors | Worst p99 | Slowest GET | Peak / limit | Quiet RSS growth |",
-        "|---|---|---:|---:|---:|---:|---:|---:|",
+        "| Server | Soak | Periods | Checked replies | Errors | Worst p99 | Slowest GET | Peak / limit | Quiet RSS growth |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for key, name in LANES.items():
         lane = latest["lanes"][key]
         m = lane["metrics"]
-        detail = (f'{m["errors"]} | {m["p99"]:.2f} ms | {m["slowest"]:.2f} ms | '
+        detail = (f'{m["served"]:,} | {m["errors"]} | {m["p99"]:.2f} ms | {m["slowest"]:.2f} ms | '
                   f'{m["peak"]:.1f} / {m["ceiling"]:.1f} MiB | {m["growth"]:+.2f}%'
-                  if m else "— | — | — | — | —")
+                  if m else "— | — | — | — | — | —")
         if lane["job"]:
             name = f'[{name}]({BASE}/actions/runs/{latest["run"]}/job/{lane["job"]})'
         header.append(f'| {name} | {verdict(lane)} | {len(lane["rows"])}/20 | {detail} |')
-    header += [f"| Native Rattle | [Local runs only]({BASE}/tree/main/bench/soak/rattle) | — | — | — | — | — | — |", "",
-               "Each job runs 20 × 30 s on loopback. A pass requires all checks including shutdown. "
+    header += [f"| Native Rattle | [Local runs only]({BASE}/tree/main/bench/soak/rattle) | — | — | — | — | — | — | — |", "",
+               "Each job runs 20 × 30 s on loopback. Checked replies count successful requests, "
+               "excluding refusals and interrupted attempts. A pass requires all checks including shutdown. "
                "Wrong replies, any unrecovered request credit, a small GET over 2 s or quiet RSS growth "
                "above 10% fail the check. Missing evidence cannot pass.", ""]
     header += ["### Quiet memory after traffic", "",
