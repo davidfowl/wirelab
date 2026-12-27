@@ -302,8 +302,12 @@ fn cmd_observe(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs 
             if !traces.contains(s.ctx.trace) { traces.push(s.ctx.trace) }
             if s.error != "" { failed = failed + 1 }
         }
-        std.sys.write_text(o.otlp, otlp_json(m, spans, o.seed)) catch { _ => fail Bad { msg: "cannot write ${o.otlp}" } }
+        std.sys.write_text(o.otlp, otlp_json(m, spans, o.seed, epoch_ns(o.epoch))) catch { _ => fail Bad { msg: "cannot write ${o.otlp}" } }
         out.push_str("   ${spans.len()} spans in ${traces.len()} traces written to ${o.otlp} as OTLP JSON; $failed of them failed\n")
+    }
+    if o.otlp_metrics != "" {
+        std.sys.write_text(o.otlp_metrics, metrics_json(m, r.events, r.w, o.seed, epoch_ns(o.epoch))?) catch { _ => fail Bad { msg: "cannot write ${o.otlp_metrics}" } }
+        out.push_str("   pools, queues and deadlines written to ${o.otlp_metrics} as OTLP JSON metrics\n")
     }
     r.bad.len() == 0
 }

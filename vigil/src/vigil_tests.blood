@@ -2,7 +2,7 @@
 namespace vigil
 
 fn opts(command: str, files: Vec<str>) -> Options {
-    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", max_states: 400000, unit: "ns" }
+    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", otlp_metrics: "", epoch: 0, max_states: 400000, unit: "ns" }
 }
 
 fn names_of(src: str, broken: Vec<str>) -> Vec<str> fails { Bad } {
@@ -604,13 +604,19 @@ test "a run exports as spans: a deadline is the root, what it waited for is bene
         let linked: u64 = 0
         for s in spans { if s.link.span != 0 { linked = linked + 1 } }
         assert linked == 3
-        let json = otlp_json(m, spans, 0)
+        let json = otlp_json(m, spans, 0, epoch_ns(0))
         assert json.starts_with("{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\"")
-        assert json.contains("\"traceId\":\"00000000000000000000000000000009\"")
+        assert json.contains("0000000000000009\",\"spanId\":")
+        // Another scenario of the same file gets other ids, so two runs can share a viewer.
+        let other = Model.new(load("models/os.vigil")?, 0, [], [])?
+        let theirs = otlp_json(other, spans_of(other, sampled(other, 0, true, false)?.events, r.w)?, 0, epoch_ns(0))
+        assert theirs.split("\"traceId\":\"")[1].split("\"")[0] != json.split("\"traceId\":\"")[1].split("\"")[0]
         assert json.contains("\"status\":{\"code\":2,\"message\":\"took 8ms; at most 7ms allowed\"}")
         assert json.contains("\"startTimeUnixNano\":\"1767225600004000000\",\"endTimeUnixNano\":\"1767225600012000000\"")
         let _ = std.json.Cursor.new(std.bytes.of_str(json)).field("resourceSpans")?.index(0)?.field("scopeSpans")?
-        assert otlp_json(m, spans_of(m, sampled(m, 0, true, false)?.events, r.w)?, 0) == json
+        assert otlp_json(m, spans_of(m, sampled(m, 0, true, false)?.events, r.w)?, 0, epoch_ns(0)) == json
+        // Placed in real time, the same spans start at the second given.
+        assert otlp_json(m, spans, 0, epoch_ns(1800000000)).contains("\"startTimeUnixNano\":\"1800000000004000000\"")
     }
 }
 
@@ -629,5 +635,22 @@ test "a deadline that never finishes is a failed span that runs to the end" {
             }
         }
         assert never == 1
+    }
+}
+
+test "pools, queues and deadlines export as metrics that add up" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/os.vigil")?, 1, [], [])?
+        let r = sampled(m, 0, true, false)?
+        let json = metrics_json(m, r.events, r.w, 0, epoch_ns(0))?
+        let metrics = std.json.Cursor.new(std.bytes.of_str(json)).field("resourceMetrics")?.index(0)?.field("scopeMetrics")?.index(0)?.field("metrics")?
+        assert metrics.index(0)?.field("name")?.as_str()? == "vigil.pool.held"
+        assert metrics.index(2)?.field("name")?.as_str()? == "vigil.queue.depth"
+        assert metrics.index(3)?.field("name")?.as_str()? == "vigil.deadline"
+        // Two cores: one taken at 0 ms, both from 1 ms, none at the end.
+        assert json.contains("\"timeUnixNano\":\"1767225600001000000\",\"asInt\":\"2\"")
+        assert json.contains("{\"attributes\":[{\"key\":\"pool\",\"value\":{\"stringValue\":\"core\"}}],\"timeUnixNano\":\"1767225600012000000\",\"asInt\":\"0\"}")
+        // The one case of received_soon took 8 ms: the bucket up to 10 ms.
+        assert json.contains("\"count\":\"1\",\"sum\":8.000,\"bucketCounts\":[\"0\",\"0\",\"0\",\"1\",")
     }
 }

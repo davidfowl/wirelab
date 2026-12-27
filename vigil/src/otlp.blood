@@ -19,7 +19,8 @@
 //   a pool handed over  a link from the taker's wait to the giver's span
 //
 // Virtual time is mapped onto 1 January 2026, so the same run always writes
-// the same bytes.
+// the same bytes. A viewer that charts "the last hour" needs the run placed in
+// real time instead: --epoch SECONDS says when it began.
 namespace vigil
 
 @derive(Copy, std.Eq)
@@ -170,11 +171,34 @@ pub fn spans_of(m: Model, events: Vec<Ev>, end: World) -> Vec<Span> fails { Bad 
     spans
 }
 
+// A number that names this run: the file, the scenario and the seed. It is the
+// first half of every id, so that two runs loaded into one viewer stay apart.
+@overflow(wrap)
+fn run_id(m: Model, seed: u64) -> u64 {
+    let text = "${m.prog.path}|${m.name}|$seed"
+    let h: u64 = 14695981039346656037
+    for i in 0..text.len() {
+        h = h ^ text.byte(i).to_u64()
+        h = h * 1099511628211
+    }
+    if h == 0 { 1 } else { h }
+}
+
+fn trace_id(run: u64, n: u64) -> str { "${hex(run, 16)}${hex(n, 16)}" }
+
+fn span_id(run: u64, n: u64) -> str { "${hex(run >> 32, 8)}${hex(n, 8)}" }
+
 fn attr(key: str, value: str) -> str { "{\"key\":\"$key\",\"value\":{\"stringValue\":${show(Val.Str(value.clone()))}}}" }
 
-pub fn otlp_json(m: Model, spans: Vec<Span>, seed: u64) -> str {
-    let epoch: i64 = 1767225600000000000        // 2026-01-01T00:00:00Z
+// The start of a run in real time, as nanoseconds since 1970: the second given
+// with --epoch, or 1 January 2026 so that the same run writes the same bytes.
+pub fn epoch_ns(seconds: u64) -> i64 {
+    if seconds == 0 { 1767225600000000000 } else { seconds.to_i64() * 1000000000 }
+}
+
+pub fn otlp_json(m: Model, spans: Vec<Span>, seed: u64, epoch: i64) -> str {
     let tick_ns = m.prog.tick_us * 1000
+    let run = run_id(m, seed)
     let actors: Vec<str> = []
     for s in spans { if !actors.contains(s.who) { actors.push(s.who.clone()) } }
     let out = std.bytes.Bytes.new()
@@ -189,8 +213,8 @@ pub fn otlp_json(m: Model, spans: Vec<Span>, seed: u64) -> str {
             if s.who != actors[a] { continue }
             if !first { out.push_str(",") }
             first = false
-            out.push_str("{\"traceId\":\"${hex(s.ctx.trace, 32)}\",\"spanId\":\"${hex(s.ctx.span, 16)}\",")
-            if s.parent != 0 { out.push_str("\"parentSpanId\":\"${hex(s.parent, 16)}\",") }
+            out.push_str("{\"traceId\":\"${trace_id(run, s.ctx.trace)}\",\"spanId\":\"${span_id(run, s.ctx.span)}\",")
+            if s.parent != 0 { out.push_str("\"parentSpanId\":\"${span_id(run, s.parent)}\",") }
             out.push_str("\"name\":${show(Val.Str(s.name.clone()))},\"kind\":1,")
             out.push_str("\"startTimeUnixNano\":\"${epoch + s.start * tick_ns}\",\"endTimeUnixNano\":\"${epoch + s.end * tick_ns}\",")
             out.push_str("\"attributes\":[${attr("vigil.kind", s.kind)}")
@@ -204,12 +228,138 @@ pub fn otlp_json(m: Model, spans: Vec<Span>, seed: u64) -> str {
                 }
                 out.push_str("]")
             }
-            if s.link.span != 0 { out.push_str(",\"links\":[{\"traceId\":\"${hex(s.link.trace, 32)}\",\"spanId\":\"${hex(s.link.span, 16)}\"}]") }
+            if s.link.span != 0 { out.push_str(",\"links\":[{\"traceId\":\"${trace_id(run, s.link.trace)}\",\"spanId\":\"${span_id(run, s.link.span)}\"}]") }
             if s.error != "" { out.push_str(",\"status\":{\"code\":2,\"message\":${show(Val.Str(s.error.clone()))}}") }
             out.push_str("}")
         }
         out.push_str("]}]}")
     }
     out.push_str("]}\n")
+    out.to_str() ?? ""
+}
+
+// ── metrics ──
+//
+// The same run as OpenTelemetry metrics, for /v1/metrics:
+//
+//   vigil.pool.held       how many units of each pool were held, at every change
+//   vigil.pool.capacity   how many there are
+//   vigil.queue.depth     how many messages were waiting on each chan, at every change
+//   vigil.deadline        how long each deadline's cases took, as a histogram
+//
+// All of it belongs to one resource, `vigil`, since a pool or a queue is not
+// any one process's.
+
+struct Point { t: i64, v: i64 }
+
+// Keep the last value at each instant: several changes at one moment are one step.
+fn point(mut series: Vec<Point>, t: i64, v: i64) {
+    let n = series.len()
+    if n > 0 && series[n - 1].t == t {
+        series[n - 1].v = v
+    } else {
+        series.push(Point { t, v })
+    }
+}
+
+fn gauge(mut out: std.bytes.Bytes, name: str, about: str, unit: str, labels: Vec<str>, key: str, all: Vec<Vec<Point>>, epoch: i64, tick_ns: i64) {
+    out.push_str("{\"name\":\"$name\",\"description\":${show(Val.Str(about.clone()))},\"unit\":\"$unit\",\"gauge\":{\"dataPoints\":[")
+    let first = true
+    for s in 0..all.len() {
+        for p in all[s] {
+            if !first { out.push_str(",") }
+            first = false
+            out.push_str("{\"attributes\":[${attr(key, labels[s])}],\"timeUnixNano\":\"${epoch + p.t * tick_ns}\",\"asInt\":\"${p.v}\"}")
+        }
+    }
+    out.push_str("]}}")
+}
+
+// A duration in ticks as milliseconds, written as a decimal number.
+fn millis(ticks: i64, tick_us: i64) -> str {
+    let us = ticks * tick_us
+    let frac = us % 1000
+    "${us / 1000}.${frac / 100}${frac / 10 % 10}${frac % 10}"
+}
+
+pub fn metrics_json(m: Model, events: Vec<Ev>, end: World, seed: u64, epoch: i64) -> str fails { Bad } {
+    let tick_ns = m.prog.tick_us * 1000
+    let pools: Vec<str> = [p.name.clone() for p in m.prog.pools]
+    let held: Vec<Vec<Point>> = [[Point { t: 0, v: 0 }] for p in pools]
+    let caps: Vec<Vec<Point>> = []
+    for c in m.cap { caps.push([Point { t: 0, v: c }, Point { t: end.now, v: c }]) }
+    let now_held: Vec<i64> = [0 for p in pools]
+    let chans: Vec<str> = []
+    let depth: Vec<Vec<Point>> = []
+    let now_depth: Vec<i64> = []
+    for e in events {
+        if e.kind == "take" || e.kind == "give" {
+            let p = find(pools, e.obj)
+            if p < 0 { continue }
+            let i = p.to_u64()
+            now_held[i] = now_held[i] + (if e.kind == "take" { e.n } else { 0 - e.n })
+            point(mut held[i], e.t, now_held[i])
+        }
+        if e.kind == "send" || e.kind == "recv" {
+            let base: str = e.obj.split("[")[0].clone()
+            let c: i64 = find(chans, base)
+            if c < 0 {
+                chans.push(base)
+                depth.push([Point { t: 0, v: 0 }])
+                now_depth.push(0)
+                c = chans.len().to_i64() - 1
+            }
+            let i = c.to_u64()
+            now_depth[i] = now_depth[i] + (if e.kind == "send" { 1 } else { -1 })
+            point(mut depth[i], e.t, now_depth[i])
+        }
+    }
+    for i in 0..held.len() { point(mut held[i], end.now, now_held[i]) }
+    for i in 0..depth.len() { point(mut depth[i], end.now, now_depth[i]) }
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"resourceMetrics\":[{\"resource\":{\"attributes\":[${attr("service.name", "vigil")},${attr("service.instance.id", m.name)},${attr("vigil.scenario", m.name)},${attr("vigil.seed", "$seed")}]},")
+    out.push_str("\"scopeMetrics\":[{\"scope\":{\"name\":\"vigil\"},\"metrics\":[")
+    let wrote = false
+    if pools.len() > 0 {
+        gauge(mut out, "vigil.pool.held", "Units of a pool held by processes", "{units}", pools, "pool", held, epoch, tick_ns)
+        out.push_str(",")
+        gauge(mut out, "vigil.pool.capacity", "Units a pool has", "{units}", pools, "pool", caps, epoch, tick_ns)
+        wrote = true
+    }
+    if chans.len() > 0 {
+        if wrote { out.push_str(",") }
+        gauge(mut out, "vigil.queue.depth", "Messages sent on a chan and not yet received", "{messages}", chans, "chan", depth, epoch, tick_ns)
+        wrote = true
+    }
+    // One histogram, with a series for each deadline.
+    let bounds: Vec<i64> = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000]
+    let any = false
+    for pr in m.prog.props {
+        if pr.kind != "deadline" { continue }
+        let waits = intervals(m, end.marks, pr)?
+        if waits.len() == 0 { continue }
+        if !any {
+            if wrote { out.push_str(",") }
+            out.push_str("{\"name\":\"vigil.deadline\",\"description\":\"How long each case of a deadline took\",\"unit\":\"ms\",\"histogram\":{\"aggregationTemporality\":2,\"dataPoints\":[")
+        } else {
+            out.push_str(",")
+        }
+        any = true
+        let counts: Vec<u64> = [0 for b in bounds]
+        counts.push(0)
+        let sum: i64 = 0
+        for d in waits {
+            sum = sum + d
+            let ms = d * m.prog.tick_us / 1000
+            let slot = bounds.len()
+            for b in 0..bounds.len() { if slot == bounds.len() && ms <= bounds[b] { slot = b } }
+            counts[slot] = counts[slot] + 1
+        }
+        out.push_str("{\"attributes\":[${attr("deadline", pr.name)}],\"startTimeUnixNano\":\"$epoch\",\"timeUnixNano\":\"${epoch + end.now * tick_ns}\",")
+        out.push_str("\"count\":\"${waits.len()}\",\"sum\":${millis(sum, m.prog.tick_us)},")
+        out.push_str("\"bucketCounts\":[${std.text.join(["\"$c\"" for c in counts], ",")}],\"explicitBounds\":[${std.text.join(["$b" for b in bounds], ",")}]}")
+    }
+    if any { out.push_str("]}}") }
+    out.push_str("]}]}]}\n")
     out.to_str() ?? ""
 }

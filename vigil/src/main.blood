@@ -13,6 +13,8 @@ struct Options {
     seeds: u64,
     trace: str,
     otlp: str,
+    otlp_metrics: str,
+    epoch: u64,
     max_states: u64,
     unit: str,
 }
@@ -24,7 +26,9 @@ const USAGE: str = "usage: vigil COMMAND FILE... [options]
   observe FILE               one schedule, accounted for exactly: every wait, pool and queue,
                              and the chain of causes behind the slowest case of each deadline
                              (--scenario N, --seed S, --trace OUT for every event as JSON,
-                             --otlp OUT for OpenTelemetry spans to send to a trace viewer)
+                             --otlp OUT for OpenTelemetry spans to send to a trace viewer,
+                             --otlp-metrics OUT for pools, queues and deadlines as metrics,
+                             --epoch SECONDS to place the run in real time for a viewer)
   explain FILE...            the five answers for every wait
   mutants FILE...            which scenario catches which broken build
   judge   FILE TRACES        marks recorded from a real run against the same properties
@@ -38,17 +42,19 @@ fn number(text: str, what: str) -> u64 fails { Bad } {
 }
 
 fn options(args: Vec<str>) -> Options fails { Bad } {
-    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", max_states: 400000, unit: "ns" }
+    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", otlp_metrics: "", epoch: 0, max_states: 400000, unit: "ns" }
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
-        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--trace" || a == "--otlp" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
+        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--trace" || a == "--otlp" || a == "--otlp-metrics" || a == "--epoch" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
         if takes && i + 1 >= args.len() { fail Bad { msg: "$a needs a value" } }
         if a == "--scenario" { o.scenario = number(args[i + 1], a)? }
         else if a == "--seed" { o.seed = number(args[i + 1], a)? }
         else if a == "--seeds" { o.seeds = number(args[i + 1], a)? }
         else if a == "--trace" { o.trace = args[i + 1].clone() }
         else if a == "--otlp" { o.otlp = args[i + 1].clone() }
+        else if a == "--otlp-metrics" { o.otlp_metrics = args[i + 1].clone() }
+        else if a == "--epoch" { o.epoch = number(args[i + 1], a)? }
         else if a == "--max-states" { o.max_states = number(args[i + 1], a)? }
         else if a == "--broken" { o.broken.push(args[i + 1].clone()) }
         else if a == "--unit" { o.unit = args[i + 1].clone() }
