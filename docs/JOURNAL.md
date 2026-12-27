@@ -8929,3 +8929,18 @@ An altered client that ignored the caller's failure passed at first. It
 kept waiting and closed the connection when its time ran out, and the
 test only asked whether the connection was closed. It now requires the
 close at once. All 15 altered clients fail.
+
+## 693 · Can an upload reuse its reader between workers?
+
+A [native Rattle candidate](../bench/soak/rattle/worker_recovery/upload_reader/)
+kept the empty 8 KiB reader with a parked upload once it had collected
+16 KiB. Both fixed starts still missed recovery. Reuse raised active
+server CPU per fixed reply and lowered throughput in both orders.
+A one-byte upload could never qualify, yet one tiny run gained 2 MiB
+of anonymous huge pages.
+
+The first mixed candidate logged six errors. Strict replay rejects
+that order. One control also saw three idle expirations instead of
+two. Its repeat passed. Keep the original failures, all four mixed
+growth misses and both mixed peak misses. The measurements use
+3d50286b and the staged collector. No shipping change. #257 stays open.
