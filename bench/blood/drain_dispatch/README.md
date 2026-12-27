@@ -26,3 +26,11 @@ at response time. Preserve active work above this prefix and bypass
 the hold during abandonment. Expect the same checks with independent
 writers, even if the original serial client paces its own sends.
 This limits deliberate waiting and does not guarantee dispatch time.
+
+Several independent replies arrived in pairs with the group.
+Check one alternative explanation. A worker can take the watch
+before its predecessor has even reached the reply decision. Try
+allowing up to 10 ms for that seat to return to the table before
+releasing another owner. Do not extend the group cutoff or wait on
+a worker. A seat observation is a scheduling hint only, never
+permission to close. The full reply checks remain mandatory.

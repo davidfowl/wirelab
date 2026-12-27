@@ -14,11 +14,12 @@ from bench.blood.announced_turn.capture import MS, listener, require, run
 CASES = (("rearm", 0), ("dispatch", 0), ("dispatch", 15), ("rearm", 15))
 
 
-def schedules(order):
+def schedules(order, candidate="group"):
     if order == "initial":
         return CASES
     require(order in ("first", "reverse"), "order")
-    pairs = tuple(("group" if arm == "dispatch" else arm, delay) for arm, delay in CASES)
+    require(candidate in ("group", "ack"), "candidate")
+    pairs = tuple((candidate if arm == "dispatch" else arm, delay) for arm, delay in CASES)
     return pairs if order == "first" else pairs[::-1]
 
 
@@ -141,7 +142,7 @@ def trial(root, arm, delay):
 if __name__ == "__main__":
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "use CPUs 0,1 with assertions")
     failed = False
-    for arm, delay in schedules(sys.argv[2]):
+    for arm, delay in schedules(*sys.argv[2:]):
         row = trial(Path(sys.argv[1]).resolve(), arm, delay)
         print(json.dumps(row, separators=(",", ":")), flush=True)
         failed |= not check(row)

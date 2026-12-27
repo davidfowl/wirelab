@@ -84,14 +84,38 @@ priv fn pop_ready(mut state: Watch) -> Option<Guest> needs { std.sys.Clock } {
 priv fn pop_due(""")
 
 
-def build(folder):
-    binary = folder / "group" / "blood"
+def acknowledged(code):
+    # Keep the group and its cutoff. Only change the decision to
+    # dispatch again while the last released slot is still off-table.
+    code = change(code, "    release_one: bool = false,", """    release_one: bool = false,
+    publishing: u64 = 0,
+    publish_until: u64 = 0,""")
+    code = change(code, "        state.held_returns -= 1", """        if state.held_returns > 1 {
+            state.publishing = state.due[state.held_returns - 1].place
+            state.publish_until = std.sys.Clock.now() + 10000000
+        } else { state.publish_until = 0 }
+        state.held_returns -= 1""")
+    code = change(code, """        let drain = drain_end(listener, listener.claim.load(.SeqCst))
+        if !crowded || handed || control.is_stopping() || now >= drain || now >= state.group_until {""",
+        """        let pending = now < state.publish_until && listener.room.table.with { table =>
+            table.seats[state.publishing] is .None
+        }
+        let drain = drain_end(listener, listener.claim.load(.SeqCst))
+        if !crowded || handed || control.is_stopping() || now >= state.group_until || (!pending && now >= drain) {""")
+    return change(code, "            if drain < until { until = drain }",
+        """            let revisit = if pending { state.publish_until } else { drain }
+            if revisit < until { until = revisit }""")
+
+
+def build(folder, ack=False):
+    binary = folder / ("ack" if ack else "group") / "blood"
     binary.parent.mkdir(parents=True)
     with TemporaryDirectory() as tmp:
         root = prepare(Path(tmp))
         room = root / "src/blood/room.blood"
         shutdown = root / "src/blood/shutdown.blood"
-        room.write_text(group(room.read_text()))
+        code = group(room.read_text())
+        room.write_text(acknowledged(code) if ack else code)
         shutdown.write_text(change(shutdown.read_text(), "match (pop_due(mut state))",
                                    "match (pop_ready(mut state))"))
         for p in (room, shutdown):
@@ -103,4 +127,6 @@ def build(folder):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]).resolve())
+    if len(sys.argv) != 3 or sys.argv[2] not in ("group", "ack"):
+        sys.exit("choose group or ack")
+    build(Path(sys.argv[1]).resolve(), sys.argv[2] == "ack")
