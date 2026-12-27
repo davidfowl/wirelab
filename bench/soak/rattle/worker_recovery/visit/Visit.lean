@@ -45,6 +45,14 @@ theorem suffix (stream : List UInt8) (first second : Nat) :
     stream.take first ++ (stream.drop first).take second = stream.take (first + second) := by
   simp [List.take_add]
 
+-- Changes to the offered size leave the returned count unchanged.
+-- Direct too early, crossing the end by one, and an ineligible chunk.
+example : ¬ fits ⟨4096, 50, 32768, 8241, 8192, 100⟩ := by decide
+example : ¬ fits ⟨4096, 50, 16383, 8242, 8192, 100⟩ := by decide
+example : ¬ fits ⟨4096, 50, 0, 8242, 8192, 100⟩ := by decide
+-- This offer could just be an ordinary 8 KiB refill.
+example : fits ⟨8192, 50, 0, 8242, 8192, 100⟩ := by decide
+
 end Visit
 
 def main : IO Unit := do
