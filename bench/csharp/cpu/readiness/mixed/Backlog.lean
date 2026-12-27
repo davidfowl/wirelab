@@ -66,16 +66,25 @@ def replay (window : Nat) (values : Array Nat) : Bool := Id.run do
     lanes := lanes.set! (i % 16) jobs
   return counts == values.extract (256 * 6) values.size
 
+-- Batch count and repeating windows in milliseconds. The schedule is
+-- fixed independently of the durations in the submitted trace.
+def schedule : List String → IO (Nat × Array Nat)
+  | [] | ["mixed"] => pure (80, #[500, 500, 500, 500, 2000])
+  | ["standby"] => pure (80, #[2000, 500, 500, 500, 6000])
+  | ["saturation"] => pure (256, #[500])
+  | _ => throw (IO.userError "expected mixed, standby or saturation")
+
 end Mixed
 
-def main : IO Unit := do
+def main (args : List String) : IO Unit := do
+  let (batches, windows) ← Mixed.schedule args
   let input ← IO.getStdin
-  for i in [:80] do
+  for i in [:batches] do
     let line ← input.getLine
     let some (window :: values) := (line.trim.splitOn " ").mapM String.toNat?
       | throw (IO.userError "bad trace")
-    let expected := if i % 5 == 4 then 2000000000 else 500000000
+    let expected := windows[i % windows.size]! * 1000000
     unless window == expected && Mixed.replay window values.toArray do
       throw (IO.userError s!"invalid batch {i + 1}")
   unless (← input.getLine).isEmpty do throw (IO.userError "trailing data")
-  IO.println "Checked 80 batches and 20480 scheduled replies."
+  IO.println s!"Checked {batches} batches and {batches * 256} scheduled replies."

@@ -2,7 +2,9 @@
 
 # What if input arrives while Blood selects an idle worker?
 
-The [worker](../../../../src/blood/idle.blood) now tries **one more nonblocking receive** after selecting its own slot for retirement. A positive count gives the ordinary reader ownership of those bytes. EOF ends input, a transport error propagates and WouldBlock still permits retirement. No timer restarts. A byte arriving after that empty result can still be lost.
+This page describes Blood while each worker decided for its own connection. [#270](https://github.com/davidfowl/wirelab/issues/270) replaced that. Now [the worker with the watch](../../../../src/blood/room.blood) closes, after a last look for unread bytes.
+
+The [worker](https://github.com/davidfowl/wirelab/blob/fc62fa15/src/blood/idle.blood) tried **one more nonblocking receive** after selecting its own slot for retirement. A positive count gives the ordinary reader ownership of those bytes. EOF ends input, a transport error propagates and WouldBlock still permits retirement. No timer restarts. A byte arriving after that empty result can still be lost.
 
 [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) permits either peer to close an idle connection. The 100 ms floor, queued waiter, oldest-first selection and positive-read rule are local decisions. Scanning worker stamps and polling the listening socket can take time. The old worker had already sampled its own connection before those operations.
 

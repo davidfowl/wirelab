@@ -51,8 +51,9 @@ The 32-slot warm PSS difference favored on-demand startup in both
 series. The first series' repeat p99 at 32 slots was 50.866 ms eager
 and 7.253 ms on demand. That ordering reversed. These short windows
 on a shared host cannot establish a throughput or tail improvement.
-They exercise at most two simultaneous jobs and leave the cost of
-a 32-job burst and long-term retention open.
+They exercise at most two simultaneous jobs. The [full-capacity
+follow-up](saturation/) fills all 32 slots repeatedly and uses HTTP
+to release them. Long-term retention remains open.
 
 ## What changes on the first call?
 
@@ -116,8 +117,8 @@ value can change with other processes on the same host.
 ## Replay and rerun
 
 Run from the repository root. [replay.sh](replay.sh) runs the
-[earlier Lean checker](../mixed/Backlog.lean) with just the five
-window lengths replaced in a temporary copy. This checks recorded
+[earlier Lean checker](../mixed/Backlog.lean) with its
+explicit standby schedule. This checks recorded
 latency arithmetic and deadline counts. It cannot verify the .NET
 scheduler or the resource counters.
 

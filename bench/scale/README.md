@@ -6,8 +6,9 @@
 four GETs in flight. The [active-client comparison](active/) releases
 100 or 1,000 clients together on warmed sockets. It checked 890,000
 replies. Repeating the same nginx build reversed the throughput
-comparison with C# and Rattle at 1,000 clients. Blood cannot hold
-1,000 connections on four CPUs.
+comparison with C# and Rattle at 1,000 clients. Blood is missing at
+1,000 clients there and in the idle series, because it could not hold
+that many connections when we recorded them.
 
 [What does an idle connection cost?](idle/) compares an empty
 listener, a pause on up to 10,000 warmed sockets and the next
@@ -42,67 +43,57 @@ workloads visible, including Blood at 1,000 connections. See the
 [release criteria](../../docs/READINESS.md#production-exit-criteria)
 for the additional deployment evidence.
 
-## Rattle since quiet connections need no thread
+## All servers
 
-[#270](https://github.com/davidfowl/wirelab/issues/270) changed [who waits for a quiet connection](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). We measured Rattle and nginx again, 10 rounds in random order. [All 150 trials](quiet.csv) passed. Rattle ran 8 workers in every case.
-
-| | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
-|---|---:|---:|---:|---:|---:|
-| **Requests per second** | | | | | |
-| nginx, 1 process | 101,665 | 48,252 | 3,024 | 82,398 | 68,389 |
-| nginx, 4 workers | 77,516 | 52,897 | 5,121 | 58,611 | 56,449 |
-| Rattle | 81,782 | 64,330 | 5,611 | 73,699 | 77,089 |
-| **CPU µs per request** | | | | | |
-| nginx, 1 process | 8.7 | 13.6 | 325 | 10.3 | 12.0 |
-| nginx, 4 workers | 12.2 | 16.7 | 325 | 16.1 | 15.8 |
-| Rattle | 12.5 | 17.8 | 284 | 10.2 | 10.0 |
-| **Memory after the run, MB** | | | | | |
-| nginx, 1 process | 3.1 | 3.1 | 3.1 | 3.2 | 3.6 |
-| nginx, 4 workers | 9.0 | 9.0 | 9.0 | 9.0 | 9.5 |
-| Rattle | 1.2 | 1.8 | 6.5 | 1.4 | 1.6 |
-
-A second run compared the last thread-per-connection build with the new one, eight rounds each. With 1,000 open connections it went from 54,039 to 75,494 requests per second, from 23.0 to 10.1 µs and from 56.1 to 1.6 MB. With four connections it went from 83,100 to 88,011, which is close to a tie.
-
-These connections rest for some milliseconds between requests and then send whole ones. A slow reader still holds one of the 8 workers. nginx has no such limit, and this benchmark does not show it.
-
-## All servers, before that change
-
-Medians of 10 rounds in random order, four requests in flight, all 390 trials passed:
+Medians of 10 rounds in random order, four requests in flight. [All 400 trials](watch.csv) passed. Blood and Rattle ran 8 workers in every case.
 
 | Requests per second | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
 |---|---:|---:|---:|---:|---:|
-| nginx, 1 process | 95,110 | 45,865 | 2,766 | 81,386 | 65,226 |
-| nginx, 4 workers | 73,063 | 50,633 | 4,694 | 58,742 | 53,266 |
-| Rattle | 77,638 | 55,147 | 5,426 | 61,036 | 49,919 |
-| Blood | 71,368 | 45,937 | 5,392 | 59,973 | cannot |
-| Go | 45,880 | 23,488 | 5,392 | 44,638 | 41,834 |
-| Node | 45,844 | 40,627 | 3,680 | 41,697 | 37,032 |
-| C# | 38,698 | 26,338 | 4,600 | 40,012 | 36,244 |
-| Kestrel | 30,188 | 12,581 | 2,006 | 28,464 | 25,619 |
+| nginx, 1 process | 135,658 | 50,968 | 3,476 | 99,204 | 89,731 |
+| nginx, 4 workers | 93,852 | 56,668 | 5,685 | 63,538 | 62,810 |
+| Rattle | 86,854 | 70,014 | 6,520 | 78,600 | 95,179 |
+| Blood | 93,007 | 49,935 | 5,874 | 95,386 | 89,704 |
+| Go | 53,565 | 28,726 | 6,703 | 51,902 | 50,226 |
+| Node | 58,825 | 55,229 | 4,872 | 54,842 | 51,128 |
+| C# | 52,956 | 34,360 | 5,784 | 57,766 | 56,820 |
+| Kestrel | 35,308 | 15,600 | 2,295 | 34,137 | 32,654 |
 
 | CPU µs per request | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open | Memory with 1,000 open |
 |---|---:|---:|---:|---:|---:|---:|
-| nginx, 1 process | 9.3 | 14.7 | 357 | 10.5 | 12.7 | 4 MB |
-| nginx, 4 workers | 12.7 | 18.0 | 354 | 16.1 | 16.9 | 9 MB |
-| Rattle | 13.3 | 20.5 | 293 | 17.3 | 24.4 | 56 MB |
-| Blood | 16.6 | 26.0 | 289 | 19.8 | cannot | |
-| Go | 33.2 | 76.3 | 318 | 34.4 | 37.5 | 41 MB |
-| Node | 21.2 | 24.4 | 293 | 23.6 | 27.1 | 82 MB |
-| C# | 49.1 | 64.4 | 323 | 46.7 | 52.2 | 85 MB |
-| Kestrel | 70.3 | 182.2 | 1,372 | 72.8 | 82.8 | 112 MB |
+| nginx, 1 process | 6.7 | 12.6 | 280 | 8.2 | 8.8 | 4 MB |
+| nginx, 4 workers | 9.9 | 15.4 | 299 | 14.6 | 13.9 | 9 MB |
+| Rattle | 11.7 | 16.5 | 246 | 9.6 | 8.5 | 2 MB |
+| Blood | 7.6 | 14.4 | 279 | 7.3 | 7.7 | 2 MB |
+| Go | 27.3 | 62.8 | 260 | 29.0 | 30.1 | 41 MB |
+| Node | 16.2 | 16.5 | 220 | 17.6 | 19.5 | 82 MB |
+| C# | 37.5 | 51.7 | 259 | 34.7 | 35.5 | 88 MB |
+| Kestrel | 63.6 | 152 | 1,218 | 64.1 | 67.3 | 109 MB |
+
+**What changed.** Blood and Rattle used a thread per connection until [#270](https://github.com/davidfowl/wirelab/issues/270). Medians of the last build before the change and the first one after it, from two separate runs:
+
+| | Requests per second | CPU µs per request | Memory |
+|---|---:|---:|---:|
+| Rattle, 1,000 open | 54,039 → 75,494 | 23.0 → 10.1 | 56 → 1.6 MB |
+| Blood, 1,000 open | cannot → 85,312 | cannot → 7.9 | cannot → 2.0 MB |
+| Blood, 100 open | 69,047 → 100,558 | 16.9 → 7.2 | 16 → 1.9 MB |
+| Blood, 3 B | 83,354 → 95,883 | 14.1 → 7.5 | |
+| Blood, 1 MiB | 6,636 → 5,977 | 238 → 275 | |
+
+Earlier runs are in [quiet.csv](quiet.csv) and [trials.csv](trials.csv).
 
 ## Where are we behind?
 
-- **Connections.** Blood gives every open connection a thread, as Rattle did in the tables above. That cost Rattle about 55 KiB of memory for each, and about 80% more CPU per request with 1,000 open than with 4. Blood stops at [190 on four CPUs](../../src/blood/README.md#how-many-workers-can-i-ask-for). nginx serves them all from a few event loops.
-- **C#** has no such thread and holds 1,000 connections in less memory than Kestrel, but uses more than twice the CPU of nginx for small replies. [Most of it is thread hand-off](../csharp/threadpool).
+- **Slow clients.** These connections rest for some milliseconds and then send whole requests. A slow reader holds one of the 8 workers in Blood and Rattle, and in Blood a slow request does too ([#291](https://github.com/davidfowl/wirelab/issues/291)). nginx has no such limit, and this benchmark does not show it.
+- **Large replies in Blood.** At 1 MiB it became about 10% slower and uses about 15% more CPU than before the change. At 64 KiB it serves about 30% fewer requests than Rattle, for less CPU. One worker does much of the work, as in nginx.
+- **C#** holds 1,000 connections in less memory than Kestrel, but uses more than twice the CPU of nginx for small replies. [Most of it is thread hand-off](../csharp/threadpool).
 
 ## What this does not show
 
-- One machine with four CPUs, on loopback, with the client on the same CPUs. Ranges of the closest servers overlap, so treat differences under about 10% as ties. [Every trial](trials.csv) has the raw numbers.
+- One machine with four CPUs, on loopback, with the client on the same CPUs. Ranges of the closest servers overlap, so treat differences under about 10% as ties.
 - nginx sends a file with `sendfile`. The others send bytes they hold in memory. One nginx process filled its one CPU at 1 MiB, which is why four workers are here too.
 - Open connections took turns and each rested for some milliseconds. None was slow, and none stayed silent for long.
 - Our servers close a connection after 100 requests and nginx after 1,000. The client opens a new one and the cost is included. With 1,000 open none reached the limit.
-- In the last tables our servers got as many slots as connections, plus 24. The defaults are 128 for C#, 8 for Blood and 512 connections on 8 workers for Rattle.
+- C# got as many slots as connections, plus 24. Its default is 128. Blood and Rattle allow 512 connections on 8 workers by default, and 1,024 here with 1,000 open.
 - Kestrel runs the store's `Results.Bytes` handler. Another way of writing may cost less.
 - Each trial lasts about a second. [Sustained load](../soak) is measured separately.
 
