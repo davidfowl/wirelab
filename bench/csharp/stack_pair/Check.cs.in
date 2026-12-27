@@ -1,0 +1,72 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+
+const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+var open = typeof(Http11.HttpServer).Assembly.GetType("SocketWatch")!
+    .GetMethod("TryOpen", BindingFlags.Static | BindingFlags.NonPublic)!;
+using var listener = new TcpListener(IPAddress.Loopback, 0);
+listener.Start();
+using var peer = new TcpClient();
+peer.Connect((IPEndPoint)listener.LocalEndpoint);
+using var socket = listener.AcceptSocket();
+socket.SendBufferSize = 8192;
+using var stream = (Stream)open.Invoke(null, [socket])!;
+var writer = stream.GetType().GetField("Writer", Hidden)!.GetValue(stream)!;
+var pair = writer.GetType().GetField("pair", Hidden);
+var construct = ConstructorInvoker.Create(writer.GetType().GetConstructors(Hidden | BindingFlags.Public).Single());
+var write = writer.GetType().GetMethod("Write", Hidden)!.CreateDelegate<SendPair>(writer);
+
+int Cost(Func<object> create)
+{
+    var keep = new object[1024];
+    create();
+    long before = GC.GetAllocatedBytesForCurrentThread();
+    for (int i = 0; i < keep.Length; ++i) keep[i] = create();
+    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+    GC.KeepAlive(keep);
+    if (bytes % keep.Length != 0) throw new Exception("unstable size");
+    return checked((int)(bytes / keep.Length));
+}
+
+int writerBytes = Cost(() => construct.Invoke(stream));
+int arrayBytes = Cost(() => new ArraySegment<byte>[2]);
+if (pair?.GetValue(writer) != null) throw new Exception("eager pair");
+Console.WriteLine($"writer {writerBytes} array {arrayBytes}");
+using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+object? held = null;
+foreach (int size in new[] { 3, 65536, 65536, 6 << 20 })
+{
+    var source = new byte[size + 128];
+    for (int i = 0; i < source.Length; ++i) source[i] = (byte)i;
+    var head = source.AsMemory(7, 72);
+    var body = source.AsMemory(100, size);
+    var received = new byte[head.Length + size];
+    var task = size == 3 ? stream.WriteAsync(source.AsMemory(0, received.Length), limit.Token) : write(head, body, limit.Token);
+    if (size == 6 << 20 && task.IsCompleted) throw new Exception("expected suspension");
+    await peer.GetStream().ReadExactlyAsync(received, limit.Token);
+    await task;
+    if (size == 3)
+    {
+        if (!received.AsSpan().SequenceEqual(source.AsSpan(0, received.Length)) || pair?.GetValue(writer) != null)
+            throw new Exception("single-buffer control");
+        continue;
+    }
+    if (!received.AsSpan(0, head.Length).SequenceEqual(head.Span)) throw new Exception("wrong head");
+    if (!received.AsSpan(head.Length).SequenceEqual(body.Span))
+    {
+        Console.WriteLine("wrong body");
+        return 42;
+    }
+    if (pair != null)
+    {
+        var array = (ArraySegment<byte>[])pair.GetValue(writer)!;
+        if (array.Length != 2 || array.Any(x => x.Array != null)) throw new Exception("retained references");
+        held ??= array;
+        if (!ReferenceEquals(held, array)) throw new Exception("new array");
+    }
+    Console.WriteLine($"body {size} held {writerBytes + (held == null ? 0 : arrayBytes)}");
+}
+return 0;
+
+delegate ValueTask SendPair(ReadOnlyMemory<byte> head, ReadOnlyMemory<byte> body, CancellationToken token);
