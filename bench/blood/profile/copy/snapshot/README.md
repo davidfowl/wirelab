@@ -6,6 +6,9 @@ four of six pairs. We kept the [replacement check](replacement.py)
 in routine verification and the [candidate](store.patch) here for
 replay. No server library changed.
 
+A [follow-up with a direct binary writer](DIRECT.md) saved memory in
+every large-reply pair. Latency still depended on the comparison.
+
 ## How much changed?
 
 Six rounds, one per ordering of three servers, on the

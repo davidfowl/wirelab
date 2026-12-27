@@ -5968,3 +5968,18 @@ Two readers finished the right 1 MiB version across each replacement
 and then got the new bytes on the same sockets. A deliberately stale
 store failed. A serialized server could still pass, so keep this as
 a check on application behavior. Concurrency needs its own evidence.
+
+## 509 · Which change saved the memory?
+
+The [direct Blood writer experiment](../bench/blood/profile/copy/snapshot/DIRECT.md)
+kept the selected version alive through the paired socket write. With
+1 MiB replies the median end PSS fell from 11,207 to 3,136 KiB against
+staging the same selection. The difference repeated in all eight rounds.
+At 64 KiB the direct writer beat the current handler on p99 seven times
+but beat the staged snapshot only twice. Keep it experimental (#297).
+
+A reply can have the right length and splice bytes from two versions.
+Lean rejected the rule that lets PUT replace outstanding bytes. A native
+test caught an ignored write failure and checked release after the error.
+The model assumes a stable reference. The tests sample its lifetime
+and leave cancellation during partial output open.
