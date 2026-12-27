@@ -6218,3 +6218,17 @@ We skipped forced collection for all three. Quiet RSS grew over 10% in
 16 of 18 starts. The C# thread count also exceeded the allowance in two
 chunked starts. Keep these local limits and distinguish startup growth
 from long-term retention in follow-up work.
+
+## 523 · A new baseline can hide a thread increase
+
+In the [C# repeat](../bench/soak/held/threads/) we counted the same
+threads immediately before and after each of 48 quiet observations.
+The net increase across eight processes was 40 pool workers and 13
+GC threads. Seven processes exceeded their original allowance and
+none returned within it by the end of the second batch.
+
+If we had reset the allowance to the fourth observation plus four,
+every repeat would have passed the thread check. We kept the original
+baseline. An increase during startup and a leak can both produce
+rising counts in this short window. The thread labels alone tell us
+neither the cause nor how long those threads will stay.
