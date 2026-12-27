@@ -37,14 +37,14 @@ def schedule():
                 yield trial, case, engine
 
 
-def connect(stack, slow=False):
+def connect(stack, slow=False, *, address=ADDRESS):
     peer = stack.enter_context(socket.socket())
     peer.settimeout(TIMEOUT)
     if slow:
         # Limit only these clients. Do not change system TCP settings.
         peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192)
         peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG, 1024)
-    peer.connect(ADDRESS)
+    peer.connect(address)
     return peer
 
 
@@ -72,18 +72,18 @@ def pause(peer, expected):
         assert data == expected[:PREFIX]
 
 
-def sample(peers):
+def sample(peers, *, port=PORT):
     # Linux IPv4 TCP tx_queue includes sent but unacknowledged data.
     # First read all server queues. Then count unread client bytes.
     # Overlap can double count, which weakens the bound conservatively.
     tx = {}
     for line in Path("/proc/self/net/tcp").read_text().splitlines()[1:]:
         local, remote, state, queues = line.split()[1:5]
-        if local == f"0100007F:{PORT:04X}" and state == "01":
-            addr, port = remote.split(":")
+        if local == f"0100007F:{port:04X}" and state == "01":
+            addr, remote_port = remote.split(":")
             if addr == "0100007F":
-                require(int(port, 16) not in tx, "ambiguous server socket")
-                tx[int(port, 16)] = int(queues.split(":")[0], 16)
+                require(int(remote_port, 16) not in tx, "ambiguous server socket")
+                tx[int(remote_port, 16)] = int(queues.split(":")[0], 16)
     pairs = []
     for peer in peers:
         queued = tx[peer.getsockname()[1]]
