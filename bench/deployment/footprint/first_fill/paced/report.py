@@ -36,10 +36,10 @@ def timeline(row):
         previous = finish
 
 
-def verify(rows):
+def verify(rows, *, validate=check):
     inputs, expected = [], []
     for row in rows:
-        misses = check(row)
+        misses = validate(row)
         for times, (inherited, remaining, late) in timeline(row):
             inputs.append(" ".join(map(str, times)))
             expected.append(f"{inherited} {remaining} {str(late).lower()}")

@@ -9,6 +9,9 @@ the sample running.
 [What if the monitor itself dies?](#what-if-the-monitor-itself-dies)
 The switch now has an independent expiry process.
 
+[Check a running application without stopping it](#try-a-sample-without-stopping-the-application).
+The command also catches wrong bytes and slow bodies on direct probes.
+
 ## What triggered rollback?
 
 [Run the three examples](run.py) one at a time behind the same
@@ -97,6 +100,87 @@ the temporary name. [TLC found the reversed-order trace](model/) and
 the [Python regression](test_lease.py) replays it against the actual
 filesystem operations. A delayed link can still succeed before the
 helper runs. The check establishes no upper bound on that delay.
+
+## Try a sample without stopping the application
+
+[Observe](observe.py) leaves the example and nginx running.
+Use the [loopback setup](../#try-the-switch) through starting nginx
+in a **fresh dedicated prefix**. Stop before the first curl. Check
+that the origin port matches `proxy_pass` and that `attempts.log` is
+empty. Keep a single operator in control. The example must serve
+exactly `Hello World!` at `/`.
+
+```sh
+python -B -m bench.rollout.canary.automatic.observe "$dir" \
+  --origin 8080 --window 30 --interval 0.5 --budget-ms 200 --arm
+```
+
+These are example timings for local use. Omit `--arm` and the command
+refuses to start. Leave the flag to the monitor. Use Ctrl-C to stop
+early. From a second shell, once the flag exists, send a local burst.
+
+```sh
+awk 'BEGIN { for (i=0; i<1000; i++) print "url = http://127.0.0.1:18080/wirelab/hello" }' |
+    curl -fsS --http1.1 --config - >/dev/null
+```
+
+Check that `enabled` disappeared and subsequent GETs stay local.
+
+* **Before activation**, the monitor checks a direct HTTP/1.1 GET on
+  loopback with the same fixed Host as nginx. An unavailable origin,
+  wrong status, wrong bytes or a missed budget leaves sampling off.
+* **During the window**, direct checks run one at a time in parallel
+  with the [log watcher](watch.py). The budget covers scheduling,
+  connect, headers and body. The interval starts after completion.
+  A failed check requests rollback. Polling and scheduling add delay.
+  The [independent expiry](#what-if-the-monitor-itself-dies) still applies.
+* **After disarm**, the command finishes the last check and counts a
+  snapshot of the dedicated log. `candidate` counts successful forwards,
+  `fallback` counts masked failures, and `local` counts local replies.
+  `checks` includes the direct preflight. Direct probes bypass nginx.
+  A clean deadline with a candidate reply and a successful follow-up
+  probe yields `sampled`. Manual stop or insufficient evidence yields
+  `inconclusive`. Only `sampled` exits zero.
+
+The monitor sees status and length for edge traffic. It checks actual
+bytes only on direct probes. A response between probes can differ.
+Late log records can arrive after the snapshot. Reconcile the final
+log after in-flight requests finish. A failed run may have partial
+counts. The command assumes the dedicated template, origin and prefix
+are correctly paired. It cannot establish that an external proxy or
+real users see the same responses.
+
+### Did requests actually reach the examples?
+
+[Loopback capture](observations.jsonl) with the same six hashes as
+[the previous rehearsal](guarded.jsonl). The [driver](examples.py)
+checks every reply, keeps one connection across expiry and opens fresh
+connections for the rest. Each run uses 2,000 GETs during a 2.5 s
+window and 2,000 more after disarm. Direct checks use a 100 ms
+interval and a 200 ms budget.
+
+| Server | Direct checks | Forwarded | Fallbacks | Selected after stop | Forwarded after stop |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C# .NET 11 | 24 | 21 | 0 | 26 | 0 |
+| Blood | 25 | 22 | 0 | 27 | 0 |
+| Native Rattle | 24 | 23 | 0 | 23 | 0 |
+
+All 12,000 edge replies matched. In a [separate control](test_observe.py)
+the origin changed its last byte from `!` to `?`. The command disarmed
+even though the length stayed at 12. The next GET on the same nginx
+connection stayed local. A second control delivered headers on time
+and held the body past the check budget.
+
+Codex reviewer `admission_gap_reviewer` repeated f6a52726 from a
+fresh archive on the same host with all six hashes unchanged.
+All 32 tests and 12,000 edge replies passed. nginx forwarded 21,
+22 and 16 requests respectively, with zero fallbacks. All 56
+requests selected after expiry stayed local.
+
+For a disposable local repeat use the build instructions below, add
+`"$m.test_observe"` to the test command and replace `"$m.run"` with
+`"$m.examples"`. The driver owns its temporary processes and stops
+them at cleanup. Use `observe` for an already running application.
 
 ## Reproduce
 

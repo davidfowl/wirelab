@@ -585,7 +585,7 @@ python -m bench.scale.run --go-origin "$GO_ORIGIN" --nginx "$NGINX" \
 python -m bench.scale.c17 pools.csv --trials 3 --worker-comparison
 ```
 
-The [worker check](../../src/c/listener_checks.py) counts Linux tasks
+The [worker check](../../src/c/tests/listener_checks.py) counts Linux tasks
 after a successful PUT, including the acceptor and, under TSan, its helper.
 Replay requires all five configurations on every workload in every round.
 

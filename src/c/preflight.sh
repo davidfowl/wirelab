@@ -33,7 +33,9 @@ probe() {
 
 compiler=${CC:-cc}
 check compiler "$compiler" --version
-check C17-epoll probe
+check readelf command -v readelf
+. ./src/c/core/release.sh
+check C17-epoll probe $release_cflags $release_ldflags
 for sanitizer in address undefined thread; do
     check "$sanitizer" probe "-fsanitize=$sanitizer" -fno-sanitize-recover=all
 done

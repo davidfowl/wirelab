@@ -8562,11 +8562,11 @@ checks passed separately. The native repository gate is still open.
 ## 668 · When can the C handler see the next request?
 
 Stage two of [#333](https://github.com/davidfowl/wirelab/issues/333)
-adds the [buffered connection](../src/c/connection.h) and a C handler.
+adds the [buffered connection](../src/c/core/connection.h) and a C handler.
 The transport reports how many bytes it wrote. The connection holds
 the next request until the last write completes, even when the next
 head is already in its input buffer. A handler can borrow the body
-until the response ends. The [direct checks](../src/c/test_connection.c)
+until the response ends. The [direct checks](../src/c/tests/test_connection.c)
 cover short writes, the interim grant, absolute deadlines and storage.
 
 The serial adapter passed 297 server and 28 storage schedules from
@@ -8577,7 +8577,7 @@ isolates connection behavior. It cannot measure progress under contention.
 ## 669 · Does a quiet C socket need a worker?
 
 Stage three of [#333](https://github.com/davidfowl/wirelab/issues/333)
-adds the [Linux listener](../src/c/listener.c). The acceptor and
+adds the [Linux listener](../src/c/core/listener.c). The acceptor and
 eight workers share a bounded set of slots. A one-shot epoll event
 identifies a slot and its generation. A partial read or a stalled
 write returns the worker to the pool. A synchronous handler still
@@ -8929,3 +8929,79 @@ An altered client that ignored the caller's failure passed at first. It
 kept waiting and closed the connection when its time ran out, and the
 test only asked whether the connection was closed. It now requires the
 close at once. All 15 altered clients fail.
+
+## 693 · Can an upload reuse its reader between workers?
+
+A [native Rattle candidate](../bench/soak/rattle/worker_recovery/upload_reader/)
+kept the empty 8 KiB reader with a parked upload once it had collected
+16 KiB. Both fixed starts still missed recovery. Reuse raised active
+server CPU per fixed reply and lowered throughput in both orders.
+A one-byte upload could never qualify, yet one tiny run gained 2 MiB
+of anonymous huge pages.
+
+The first mixed candidate logged six errors. Strict replay rejects
+that order. One control also saw three idle expirations instead of
+two. Its repeat passed. Keep the original failures, all four mixed
+growth misses and both mixed peak misses. The measurements use
+3d50286b and the staged collector. No shipping change. #257 stays open.
+
+## 694 · Can the C server build without a fixture or application?
+
+Yes. [The core](../src/c/core) builds a static library from a clean
+directory with no handler, routes or entry point. The [example](../src/c/app)
+and [fixtures](../src/c/fixtures) share an [echo handler](../src/c/handlers).
+The [build check](../src/c/tests/build.sh) copies only each target's
+dependencies and checks the linked executables. GCC 14 and Clang 19
+passed. The hardened release passed 3,908 portable server schedules.
+
+[Memory ownership](../src/c/README.md#memory-safety-and-release-builds)
+remains a caller obligation. The [socket runs](../src/c/README.md#current-evidence)
+passed in release and each sanitizer mode across repeats. Busy-client
+closes and shutdown timing misses remain unexplained. See [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 695 · What is left after the sockets go quiet?
+
+The first [paced run](../bench/deployment/footprint/first_fill/paced/)
+ended with about 15–17 MiB of stock Native AOT memory. Using the exact
+same binaries for [three groups of 1,000 connections](../bench/deployment/footprint/first_fill/paced/retained/)
+in each process pushed that to 39.36–41.52 MiB. Two quiet seconds
+changed little. Four-worker nginx stayed near 8.8 MiB.
+
+All eight diagnostic processes reached that quiet point without a
+Gen 2 collection. After two forced collections stock reported about
+3 MiB of managed memory with all 1,000 sockets still established.
+Every socket served another GET. Returning buffers and closing peers
+can leave the process holding pages. Size a trial from ordinary runs
+over repeated traffic. The diagnostic intervention supplies no bound
+on when the runtime will return memory on its own. #296 remains open.
+
+## 696 · How can a 61 ms pause exceed the C listener's 250 ms idle minimum?
+
+The client times from receipt of a reply. The server times from its
+write. In [two ASan observations](../src/c/README.md#when-did-the-idle-clock-start)
+the server had counted 270 and 264 idle ticks when it retired the
+connections. Both closes preceded the next attempted send. These are
+still failed busy-client checks. A client clock alone cannot attribute
+earlier misses.
+
+The [test build](../src/c/tests/idle_timing.py) joins the two clocks by
+peer port. The [direct check](../src/c/tests/test_quiet.c) exercises 249
+and 250 ms without sleeps. A queued byte kept the connection alive.
+The listener and shared test are unchanged. See [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 697 · Did the sample reach the application?
+
+A 200 response with the expected length can still carry the wrong
+body. The [opt-in monitor](../bench/rollout/canary/automatic/#try-a-sample-without-stopping-the-application)
+now probes the running example directly while watching nginx.
+A changed last byte switched the original client connection back
+to the local reply without restarting either process. A late body
+also stopped the sample.
+
+Across two loopback runs all 24,000 replies matched. Only 125 of
+12,000 requests in the enabled windows went upstream. Of the next
+12,000, nginx selected 132 and forwarded none. The direct probes
+are excluded from those counts. A run with zero candidate replies
+is inconclusive. A real trial still needs an approved route and
+window, an operator and checks from outside the proxy. #346 covers
+the local command only.

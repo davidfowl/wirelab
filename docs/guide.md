@@ -58,12 +58,12 @@ On Linux, build the [C library and example](../src/c) with a C17 compiler,
 libc with pthreads, and `ar`. From the repository root, run
 
 ```sh
-src/c/build.sh bin/fixture
+src/c/build.sh app
 src/c/bin/example 8080
 ```
 
 In another terminal, use the [GET and echo commands](../README.md#build-an-application).
-The [example](../src/c/example.c) gives the [handler](../src/c/echo.c)
+The [example](../src/c/app/example.c) gives the [handler](../src/c/handlers/echo.c)
 to the shared epoll listener. Only the test fixture adds `/health`.
 C17 has no client. The multi-language demo below covers C#, Blood and Rattle.
 
@@ -109,8 +109,8 @@ Choose a build below and run it from the repository root. In a second terminal, 
 ### C17 · port 18096
 
 ```sh
-src/c/build.sh bin/fixture
-src/c/bin/fixture --direct 18096
+src/c/build.sh fixtures
+src/c/bin/listener --direct 18096
 ```
 
 Use the [portable C17 suite](../conformance/README.md#run-the-c17-server)
@@ -234,7 +234,7 @@ instances before running the harness.
 
 - [C17](../src/c) uses a checked cursor and generated tables.
   [CBMC and Eva](../src/c/README.md#what-the-proof-establishes) check
-  buffer bounds. The [socket checks](../src/c/listener_checks.py)
+  buffer bounds. The [socket checks](../src/c/tests/listener_checks.py)
   separately exercise deadlines, admission and connection reuse.
 - [Kestrel](../comparison/kestrel/Program.cs) uses ASP.NET Core Http1 plus a 1.1 version check.
   The SocketsHttpHandler client requests exactly 1.1. [Blood](../comparison/blood-http/main.blood)

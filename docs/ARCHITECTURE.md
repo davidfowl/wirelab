@@ -16,9 +16,9 @@ responses. Their listeners still differ. A slow peer holds a fixture
 worker in these two languages. Use the public listeners for concurrency
 and memory comparisons.
 
-The [C17 example](../src/c/example.c) and [fixture](../src/c/test_listener.c)
+The [C17 example](../src/c/app/example.c) and [fixture](../src/c/fixtures/test_listener.c)
 link the same static library. Both echo a POST. Only the fixture serves
-`/health`. [Shared checks](../src/c/listener_checks.py) exercise both paths.
+`/health`. [Shared checks](../src/c/tests/listener_checks.py) exercise both paths.
 
 ### The life of a connection
 
@@ -114,7 +114,7 @@ For example, a future endpoint could declare which query keys it needs. A reques
 | A bad line in a head or trailer section | [Refused when it arrives](../spec/TEARDOWN.md#when-is-a-bad-request-refused) | A refused request should not hold a slot while the rest of it trickles in |
 | `%00` in a target | [Rejected](../spec/TARGETS.md#can-a-target-hold-an-encoded-nul) | A zero byte can end a string early in whatever reads the path next |
 
-The decisions that matter most are finite tables. Which framing applies, whether a connection may be reused, whether a switch is allowed. We write each table once in [Lean](../lean), prove properties of it, and [generate](../tools/generate.py) the tables for C#, Blood, Rattle and [C17](../src/c/policy.h). The gate checks regeneration and compares C reader results with Lean.
+The decisions that matter most are finite tables. Which framing applies, whether a connection may be reused, whether a switch is allowed. We write each table once in [Lean](../lean), prove properties of it, and [generate](../tools/generate.py) the tables for C#, Blood, Rattle and [C17](../src/c/core/policy.h). The gate checks regeneration and compares C reader results with Lean.
 
 The [C reader checks](../src/c/README.md#what-the-proof-establishes) also cover buffer bounds under stated assumptions. The table proofs alone do not cover parsing loops, clocks or the operating system. [READINESS.md](READINESS.md) lists these gaps.
 
@@ -236,7 +236,7 @@ flowchart LR
 | Request head | 8 KiB line, 64 KiB section, 100 fields | Same | Same | Same |
 | Handler execution | Depends on handler | Worker | Worker | Worker, eight by default |
 
-The [C listener](../src/c/listener.c) assigns the listening socket and
+The [C listener](../src/c/core/listener.c) assigns the listening socket and
 deadline scans to the calling thread. Workers share one epoll set for
 accepted sockets. A seat and turn identify each event across descriptor
 reuse. A worker saves the cursor before yielding a partial read or write.
@@ -286,7 +286,7 @@ and returns any additional spare to the allocator.
 For 1,024 slots and eight workers, the slots take 80 KiB and the worker
 caches can hold another 1.62 MiB. In the worst case every socket is
 active and needs its own session too. Kernel sockets, allocation overhead
-and payloads are separate. The [ownership test](../src/c/test_quiet.c)
+and payloads are separate. The [ownership test](../src/c/tests/test_quiet.c)
 checks the transfer between sockets and prints both structure sizes.
 The [C# heap study](../bench/deployment/heap/sustained/parked/live/)
 also found that quiet connections released their input buffers.
@@ -294,11 +294,11 @@ also found that quiet connections released their input buffers.
 At [2419650f](https://github.com/davidfowl/wirelab/commit/2419650f)
 with GCC 14.2 on Linux x86-64, each configured seat took 64 bytes.
 Accepting a socket allocated a further 211,880 bytes for its
-[session](../src/c/listener.c). That session kept its buffers while
+[session](../src/c/core/listener.c). That session kept its buffers while
 waiting for the next request. Of those bytes, 67,360 hold the request
 head, 70,432 hold body state including trailers and 65,537 hold the
 response head. These three amounts are part of the same
-[connection](../src/c/connection.h). The transport also keeps an 8 KiB
+[connection](../src/c/core/connection.h). The transport also keeps an 8 KiB
 input buffer. The separate payload budgets above exclude these costs.
 
 At 1,000 live sessions that works out to about 202 MiB of session

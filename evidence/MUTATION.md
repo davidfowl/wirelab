@@ -191,7 +191,7 @@ controls and subtracting four overlaps gives 23 distinct changes.
 Two additional [connection controls](check-c17.py) bring the total to
 20 direct and 25 distinct changes. One restarts the write clock for the
 final response after a hint. The other skips the charge for a suppressed
-HTTP/1.0 hint. The [direct tests](../src/c/test_connection.c) require
+HTTP/1.0 hint. The [direct tests](../src/c/tests/test_connection.c) require
 the original deadline and exactly one callback with a limit of one.
 
 The first combined run caught the earlier write-deadline change at a
@@ -211,7 +211,7 @@ the direct checks, this brings the C count to 26 distinct changes.
 
 ### C17 short stream
 
-The [short producer test](../src/c/test_connection.c) commits one byte
+The [short producer test](../src/c/tests/test_connection.c) commits one byte
 of a promised three, then stops. Its successful send must advance to
 staged shutdown. Returning failure immediately bypasses the drain. The
 runner requires the assertion at `wl_written(&c, 6, 3)` to catch this

@@ -1,0 +1,34 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -76,6 +76,18 @@
+     }
+
+-    pub(super) fn new(reader: BufReader<TcpStream>) -> Self {
+-        if reader.buffer().is_empty() { Self::Bare(reader.into_inner()) } else { Self::Buffered(reader) }
++    pub(super) fn new(reader: BufReader<TcpStream>, slot: &Slot<'_>) -> Self {
++        // Unread bytes must always follow the socket (RFC 9112 §9.3).
++        if !reader.buffer().is_empty() { return Self::Buffered(reader); }
++
++        // #257. Reuse an empty reader only on a parked body that has
++        // already collected twice its capacity. Keep the same upload
++        // and reservation in the slot for Record::join.
++        let upload = slot.upload.take();
++        let keep = upload.as_ref().is_some_and(|it| match &it.stage {
++            Stage::Body(body, _) => reader.capacity() <= body.len() / 2,
++            Stage::Reply(_) => false,
++        });
++        slot.upload.set(upload);
++        if keep { Self::Buffered(reader) } else { Self::Bare(reader.into_inner()) }
+     }
+ }
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1066,5 +1066,7 @@
+         };
+         let outcome = self.protocol.session(&mut reader, buffer, capture, &mut handler, worker, idle);
+-        if slot.is_some_and(|slot| slot.parting()) { return (outcome, Some(room::Link::new(reader))); }
++        if let Some(slot) = slot.filter(|slot| slot.parting()) {
++            return (outcome, Some(room::Link::new(reader, slot)));
++        }
+         // Both normal completion and early error replies own the same teardown.
+         phase::finish_output(reader.get_mut(), self.protocol.options.drain_timeout);

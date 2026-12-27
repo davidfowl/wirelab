@@ -19,8 +19,52 @@ static void put(int peer, const char *text)
 
 #define GET "GET / HTTP/1.1\r\nHost: x\r\n\r\n"
 
+/* Drive the real pressure sweep with an explicit time, without relying on
+ * the scheduler to wake either end of the socket on a millisecond boundary. */
+static void pressure_boundary(void)
+{
+    struct wl_listener *l = calloc(1, sizeof *l + sizeof(struct seat));
+    assert(l);
+    l->settings = wl_settings(wl_echo);
+    l->settings.slots = l->active = 1;
+    atomic_init(&l->stop_at, 0);
+    l->events = epoll_create1(EPOLL_CLOEXEC);
+    l->wake = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    assert(l->events >= 0 && l->wake >= 0);
+
+    int peer;
+    struct seat *seat = &l->seats[0];
+    *seat = connect_pair(&peer);
+    struct session *spare = NULL;
+    put(peer, GET);
+    assert(serve_turn(l, seat, &spare) == EPOLLIN && !seat->session);
+    assert(arm(l, 0, EPOLL_CTL_ADD, EPOLLIN));
+    uint64_t start = seat->idle_since;
+    sweep(l, true, start + 249);
+    assert(l->active == 1 && seat->idle_since == start);
+    sweep(l, false, start + 250);
+    assert(l->active == 1);
+
+    /* A queued first byte prevents retirement. The peek must leave it intact. */
+    put(peer, "G");
+    sweep(l, true, start + 250);
+    assert(l->active == 1);
+    char byte;
+    assert(recv(seat->fd, &byte, 1, 0) == 1 && byte == 'G');
+    sweep(l, true, start + 250);
+    assert(!l->active && seat->fd == -1);
+    uint64_t wakes;
+    assert(read(l->wake, &wakes, sizeof wakes) == sizeof wakes && wakes == 1);
+    close(peer);
+    close(l->wake);
+    close(l->events);
+    free(spare);
+    free(l);
+}
+
 int main(void)
 {
+    pressure_boundary();
     struct wl_listener l = {.settings = wl_settings(wl_echo)};
     struct session *spare = NULL;
     int first, second;
