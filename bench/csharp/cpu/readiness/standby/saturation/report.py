@@ -25,20 +25,23 @@ def check(b):
     return data
 
 
+def validate(row, mode):
+    require(row.keys() == {"mode", "warm", "elapsed", "batches"} and row["mode"] == mode,
+            "wrong host order")
+    sample(row["warm"], OWNERS if mode == "eager" else 0)
+    batches = row["batches"]
+    require(len(batches) == ROUNDS and positive(row["elapsed"]), "incomplete trial")
+    minimum = 0
+    for b in batches:
+        b["summary"] = check(b)
+        minimum += b["arm"] + b["notice"] + 25_000_000 + b["release"] + b["drain"]
+    require(row["elapsed"] >= minimum, "inconsistent host duration")
+    return row
+
+
 def read(stream):
     for line, mode in zip(stream, ORDER, strict=True):
-        row = json.loads(line)
-        require(row.keys() == {"mode", "warm", "elapsed", "batches"} and row["mode"] == mode,
-                "wrong host order")
-        sample(row["warm"], OWNERS if mode == "eager" else 0)
-        batches = row["batches"]
-        require(len(batches) == ROUNDS and positive(row["elapsed"]), "incomplete trial")
-        minimum = 0
-        for b in batches:
-            b["summary"] = check(b)
-            minimum += b["arm"] + b["notice"] + 25_000_000 + b["release"] + b["drain"]
-        require(row["elapsed"] >= minimum, "inconsistent host duration")
-        yield row
+        yield validate(json.loads(line), mode)
 
 
 def show(row):

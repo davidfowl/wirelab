@@ -5784,3 +5784,23 @@ free worker timed out. Now a worker empties the queue before it watches.
 
 Large replies became slower, and a slow request still holds a worker.
 [The numbers](../bench/scale/README.md).
+
+## 498 · The cost of counting threads
+
+We wanted to know why [the C# blocking example](../bench/csharp/cpu/readiness/standby/saturation/RETENTION.md)
+kept growing. We ran four waves in each process, closing all sockets and
+waiting two seconds between waves. The code sampling threads and working
+set between rounds allocated 15.78 MiB in the server. Asking the client
+to read those counters from Linux brought that down to 13,200 bytes.
+In-round allocations stayed close to 60 million bytes in both runs.
+
+Even after disposal and full collections the externally measured host
+held 60.48 MiB of proportional resident memory. The managed estimate was
+0.59 MiB. In a separate run, collecting after the second wave cut the
+managed estimate by about 12 MiB while resident memory barely moved.
+Keep these quantities separate when comparing runtimes.
+
+The three processes completed 222,540 exchanges. Of the 196,608 probes,
+261 missed the original deadline, including 100 that had yet to send.
+Lean replayed the schedule and deadline accounting. These short runs
+leave steady-state memory and the cause of the remaining latency open.

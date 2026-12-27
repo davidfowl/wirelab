@@ -50,6 +50,8 @@ burst, both modes kept all 32 workers. The first post-burst PSS
 readings were within 0.17 MiB of one another. By the end, each process
 held considerably more memory. These snapshots do not establish a
 steady state or identify what remained live.
+The [four-wave follow-up](RETENTION.md) separates the cost of the
+measurement itself and tracks memory through shutdown.
 
 | Startup | Warm PSS MiB | After first burst | After 64 | CPU µs/exchange | Managed B allocated/exchange | Exchanges/s |
 |---|---:|---:|---:|---:|---:|---:|
