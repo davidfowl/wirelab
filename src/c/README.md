@@ -422,6 +422,23 @@ check completed all 100 replies when only a bounded subset should fit.
 [listener_checks.py](listener_checks.py) now runs both, plus slow heads
 and concurrent address admission, in every build mode.
 
+The [replacement case](../../tests/library/slow_replies.py) added on
+main also needs a writable store. The immutable benchmark adapter
+could only initialize a key. The separate `--replies` mode now reserves
+three 6 MiB versions for each of two keys (36 MiB of application storage
+plus metadata). The slow-reader and shared-update fixtures use the
+two keys under different names, each in its own process. No storage for
+these versions is allocated in the scale run.
+
+The handler reserves a free version under the lock, copies the PUT data
+outside it and publishes under the lock. Each GET borrows the current
+version with a separate atomic write outcome. A version may be overwritten
+only after every such outcome has left WL_PENDING and another version is
+current. If all versions are occupied, a PUT gets 503. In all four builds
+16 stalled replies retained their original bytes through three replacements.
+The [shared update test](../../tests/library/isolation.py) also passed with
+a different upload paused on another socket.
+
 ### What the socket checks add
 
 The [deadline cases](../../tests/library/deadlines.py) passed in all four

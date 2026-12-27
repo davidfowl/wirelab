@@ -3,6 +3,7 @@
 #include "field.h"
 #include <arpa/inet.h>
 #include <stdatomic.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -45,6 +46,82 @@ static struct wl_reply store(void *ctx, const struct wl_head *h, const struct wl
     }
     if (atomic_load(&r->state) != 2) return (struct wl_reply){.status = 404};
     return (struct wl_reply){.status = 200, .content = {r->bytes, r->size}};
+}
+
+/* Only --replies allows replacement. The scale and pressure profiles keep
+ * their original immutable store. One current and two older values per key. */
+enum { VERSIONS = 3, READERS = 512 };
+struct snapshot {
+    uint8_t bytes[6 * 1048576];
+    size_t size, issued;
+    atomic_int writes[READERS];
+    bool copying;
+};
+
+struct key {
+    struct snapshot versions[VERSIONS], *current;
+};
+
+static pthread_mutex_t store_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static atomic_int *available_write(struct snapshot *value)
+{
+    for (size_t i = 0; i < value->issued; i++)
+        if (atomic_load(&value->writes[i]) != WL_PENDING)
+            return &value->writes[i];
+    if (value->issued == READERS) return NULL;
+    return &value->writes[value->issued++];
+}
+
+static bool busy(const struct snapshot *value)
+{
+    if (value->copying) return true;
+    for (size_t i = 0; i < value->issued; i++)
+        if (atomic_load(&value->writes[i]) == WL_PENDING) return true;
+    return false;
+}
+
+static struct wl_reply replaceable(void *context, const struct wl_head *h,
+                                   const struct wl_body *body, struct wl_bytes content)
+{
+    (void)body;
+    struct key *keys = context;
+    const struct wl_section *s = &h->section;
+    struct wl_span p = h->target.path;
+    struct key *key;
+    if (same(s, p, "/large") || same(s, p, "/connections")) key = &keys[0];
+    else if (same(s, p, "/small") || same(s, p, "/upload")) key = &keys[1];
+    else return (struct wl_reply){.status = 404};
+
+    if (content.len > sizeof key->versions[0].bytes) return (struct wl_reply){.status = 413};
+    struct wl_reply r = {.status = 503};
+    pthread_mutex_lock(&store_lock);
+    if (same(s, h->plan.request.method, "PUT")) {
+        for (unsigned i = 0; i < VERSIONS; i++) {
+            struct snapshot *v = &key->versions[i];
+            if (v == key->current || busy(v)) continue;
+            v->copying = true;
+            pthread_mutex_unlock(&store_lock);
+            if (content.len) memcpy(v->bytes, content.data, content.len);
+            pthread_mutex_lock(&store_lock);
+            v->size = content.len;
+            v->copying = false;
+            r.status = key->current ? 204 : 201;
+            key->current = v;
+            break;
+        }
+    } else if (!key->current) {
+        r.status = 404;
+    } else {
+        struct snapshot *v = key->current;
+        atomic_int *write = available_write(v);
+        if (write) {
+            atomic_store(write, WL_PENDING);
+            r = (struct wl_reply){.status = 200, .content = {v->bytes, v->size}, .outcome = write};
+        }
+    }
+    pthread_mutex_unlock(&store_lock);
+    return r;
 }
 
 static atomic_bool released;
@@ -302,7 +379,9 @@ int main(int argc, char **argv)
             settings.http.handle = store;
             settings.workers = settings.slots = 8;
         } else if (!strcmp(argv[1], "--replies")) {
-            settings.http.handle = store;
+            settings.http.handle = replaceable;
+            settings.http.body_limit = sizeof ((struct snapshot *)0)->bytes;
+            settings.slots = READERS;
         } else if (!strcmp(argv[1], "--single")) {
             settings.http.handle = store;
             settings.workers = 1;
@@ -319,9 +398,16 @@ int main(int argc, char **argv)
         settings.http.selection = (struct wl_selection){authority, "fixture/1"};
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port),
                                .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    struct key *keys = NULL;
+    if (settings.http.handle == replaceable) {
+        keys = calloc(2, sizeof *keys);
+        if (!keys) return 1;
+        settings.http.context = keys;
+    }
     struct wl_listener *l = wl_bind(settings, addr);
-    if (!l) return 1;
+    if (!l) { free(keys); return 1; }
     int result = wl_serve(l);
     wl_destroy(l);
+    free(keys);
     return result ? 1 : 0;
 }

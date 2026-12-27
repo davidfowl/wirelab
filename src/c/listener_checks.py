@@ -61,6 +61,14 @@ def peer_checks(binary, addr):
     print("c isolated idle peers, replaced an idle slot and waited at 512 uploads", flush=True)
 
 
+def stored_checks(binary, addr):
+    slow_replies.STORES["c"] = ([binary, "--replies"], addr)
+    slow_replies.check("c")
+    with server([binary, "--replies", str(addr)], addr):
+        isolation.shared(("127.0.0.1", addr))
+    print("c shared updates during idle keep-alive and paused PUT", flush=True)
+
+
 def upgrade_checks(binary, addr):
     handlers.APPS["c"] = ([binary], addr)
     upgrade_required.check("c")
@@ -101,8 +109,7 @@ def main(binary):
     chunk_metadata.check("c", [str(Path(binary).with_name("upload-test")), "--metadata"])
     slow_heads.check("c")
     slow_bodies.check("c")
-    slow_replies.STORES["c"] = ([binary, "--replies"], addr)
-    slow_replies.check("c")
+    stored_checks(binary, addr)
     large_replies.check("c")
     framing_edges.check("c")
     quiet_connections.OTHERS[addr] = 2 if sys.argv[2:] == ["thread"] else 1  # TSan helper
