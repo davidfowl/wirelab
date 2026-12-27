@@ -8159,3 +8159,20 @@ when the fixture gained two libraries (#323). Both run again.
 
 Joining a small body to its head, to save one buffer in the call, cost
 CPU and saved none. We left it out.
+
+## 643 · What did packing the line cursor cost?
+
+The [two Blood layouts](../bench/blood/resume/layout/) have the
+same buffer transfers. The smaller slot saved 4 KiB over 512
+connections. Both packed launches used less proportional memory
+after ordinary GETs than both wide launches in six of eight
+shared rounds and all eight apart.
+
+Median paired GET/s rose 11.8% shared but fell 33.5% apart.
+Paired p99 fell 13.6% shared and rose 71.6% apart. Keep the
+shipping listener. The timing reversal leaves #291 open.
+
+All 4,224 timed probes passed. A separate guard reported 1,077 ms
+starting before 160 slow connections opened. In twelve fresh
+runs the total stayed under 95 ms and the first verified GET
+under 57 ms. The original wait remains unexplained.
