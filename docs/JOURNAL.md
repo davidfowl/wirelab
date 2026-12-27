@@ -8736,3 +8736,45 @@ runs cleared the CPU rule. Neither full exchange did. A length-only
 mutation mislabelled the fourth field after Host. Keep the current
 reader and #295 open. Revisit this if actual requests show frequent
 runs of identical names.
+
+## 680 · What would a client-only dashboard miss during rollout?
+
+[The 1% rehearsal](../bench/rollout/canary/) returned the expected body
+on 24,000 local GETs. We stopped each of the three examples. The edge
+covered 59 failed attempts with its local response. Counting only final
+status would have reported zero failures. A second run covered 64.
+After disabling the route, neither run made another upstream attempt.
+
+For a first real deployment, monitor the upstream result separately.
+The switch can stop new routing decisions. A request already forwarded
+can still finish after the next local request. The fixed greeting and
+loopback tests leave real traffic, sustained pressure and application
+behavior open in #9 and #10.
+
+## 681 · Can the two C# field savings clear the CPU rule together?
+
+[Combining direct lines and adjacent name reuse](../bench/csharp/fields/paired/)
+saved 1,568 allocated bytes per request for fifty repeated names.
+Complete exchange CPU fell 22.37% and 15.72% against the faster
+stock copy. Both reductions missed the spread between stock copies.
+In forward order with distinct names, both combined copies cost
+more CPU than both stock copies.
+
+All four split schedules matched stock allocation. A length-only
+comparison still mislabelled the fourth field after Host. Keep #295
+open and the listener unchanged. Look for work paid by every short
+exchange before revisiting repeated names.
+
+## 682 · Is there a deployment switch for the C# memory gap?
+
+[The 1,000-socket Native AOT trial](../bench/deployment/footprint/conserve/)
+isolated GCConserveMemory from first-generation sizing. At 1,000 senders
+the median paired memory saving was 1.14%. Server CPU rose 6.84% and
+release p99 rose 12.07%. In both workloads the option used less memory
+than both defaults in only two rounds of six. Keep the default.
+
+Both stock copies held less memory than Go in every round. After one
+GET per socket the stock median was 8.22 MiB at 1,000 senders, below
+nginx at 8.75. After another 96 GETs per socket it was 17.46 MiB versus
+8.79. Track how anonymous memory grows through later waves before
+attributing that difference to idle connections. #296 stays open.

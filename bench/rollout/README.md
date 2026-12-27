@@ -2,6 +2,8 @@
 
 # Can we replace the server while clients keep sending?
 
+[Try a 1% read-only rollout](canary/) with a local nginx fallback and a switch that works on an existing connection.
+
 [The first GET during stop](first_request/) can go unanswered even if
 the client finished writing before the supervisor signalled stop. A
 [model](first_request/model/) shows how that can happen while admitted
