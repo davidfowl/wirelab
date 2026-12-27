@@ -1,8 +1,8 @@
 # Where did the first queued reply spend its time?
 
 [Can the first reply and last handler both be prompt?](budget/) ·
-Both .NET 11 runs met the proposed startup targets in all 16 combinations.
-Three processes reported falling peak memory. Both runs remain rejected.
+Both original runs failed the memory check. Two [follow-up runs](budget/accounting/)
+met the timing targets and strict .NET peak check. Keep the registration gate.
 
 [Does it help to start on a pool thread?](caller/) · Timing from the
 listener call can hide the time the host spent waiting to invoke it.
@@ -15,7 +15,8 @@ never clearly reduced total time from process launch to first reply.
 
 **Keep the current C# gate.** None of the experiments reduced front
 latency consistently across both orders and readers. The [earlier delay](../#repeat-without-other-project-jobs)
-remains open in [#234](https://github.com/davidfowl/wirelab/issues/234).
+remains visible. [#234](https://github.com/davidfowl/wirelab/issues/234)
+accepts the local startup cost under a reviewed budget.
 These are listener startup costs. They do not measure steady-state throughput.
 
 [Separate-process comparison](PLACEMENT.md) · With 128 queued requests

@@ -87,10 +87,13 @@ alone can hide slow progress for the other requests. Neither clock
 can waive registration, cancellation, rollback or drain requirements.
 
 The [local repeated-start screen](../tests/server/shutdown/slot_start/front/budget/)
-proposes 3 ms for the front reply and 10 ms for last entry together
+uses 3 ms for the front reply and 10 ms for last entry together
 on at least half of starts. It also limits the slower clock at p95,
-p99 and maximum. Both measured runs met these timing targets and
-failed the memory check. No deployment deadline has been adopted.
+p99 and maximum. The first two runs failed the memory check. Two
+[follow-up runs](../tests/server/shutdown/slot_start/front/budget/accounting/)
+passed both timing and the strict .NET peak check. Accept the ordinary
+128-slot JIT gate for this exercise. No deployment deadline or memory
+ceiling follows from these measurements.
 
 ### What does joining a thread actually guarantee?
 

@@ -8577,3 +8577,20 @@ also passed with a single worker. An earlier release run saw EOF on
 busy follow-up 15. Three isolated repeats and a full rerun passed
 after separating the compiler and tests on different CPUs. Keep
 the 250 ms idle rule and the original test. The cause is unresolved.
+
+## 670 · Can the reported high-water mark move down?
+
+Yes. During 36 of 384 pauses the Linux value fell between two reads.
+In one process both Linux readings moved down at the next pause
+while the .NET peak went up. The runtime reads the same status file.
+The independent rollup measures current RSS and cannot recover a
+historical peak. Keep both rejected archives from §666.
+
+[Two new runs](../tests/server/shutdown/slot_start/front/budget/accounting/)
+passed the original strict .NET check without an exception. At depth
+128 the median front replies took 0.360 and 0.314 ms and the last
+handler entered at 3.879 and 3.842 ms. Even charging the largest
+constant clock offset allowed by the two pauses, all 32 timing
+combinations passed. Independent replay and the lifecycle controls
+support accepting this local startup cost for #234. Keep the registration
+gate. The server code and production release criteria are unchanged.

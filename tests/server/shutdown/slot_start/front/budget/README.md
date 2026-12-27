@@ -1,7 +1,9 @@
 # Can the first reply and the last handler both be prompt?
 
-**Keep #234 open.** Both runs met every local timing target. Both failed
+**Original decision at e10edc43.** Both runs met every local timing target. Both failed
 the existing process memory check. No production code changed. The
+[later decision](accounting/) uses two new archives and keeps both
+original rejections. The
 [previous launch loop](../../#two-failure-points) can accept before
 registration finishes and remains a negative control.
 
