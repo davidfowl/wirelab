@@ -22,7 +22,7 @@ The compiler, the explorer and their tests are about 2,500 lines of [Blood](src)
 cd vigil
 blood test src/vigil_tests.blood   # 22 tests
 blood build -o bin/vigil
-bin/vigil check models/*.vigil models/classics/*.vigil    # 11 models, 31 scenarios, about 30 ms
+bin/vigil check models/*.vigil models/classics/*.vigil    # 12 models, 35 scenarios, about 50 ms
 ```
 
 ## What does a whole program look like?
@@ -130,6 +130,8 @@ The same broken server passes the scenario where the client sends everything in 
 Two things came out of the tool that we did not put in. The first draft of the `100 Continue` client waited only for `100`, so a `408` left it waiting forever, and the check said so. In `turns.vigil`, limiting a worker to two requests per connection did not stop the overtaking: the busy connection handed the worker back and took it again before the waiting one ran. It needed the pool to serve waiters in arrival order (`fifo`).
 
 ## How does it run?
+
+[tour.vigil](models/tour.vigil) has one worker and two clients, and each of its four scenarios switches on one more source of nondeterminism: time alone, a race, network delay, scheduler lag. `bin/vigil run models/tour.vigil --scenario 2 --seed 4` prints one schedule as a timeline, and another seed picks another.
 
 - **Time is virtual and discrete.** `tick 1ms` sets the unit. Nothing takes time unless the program says so with `sleep`, a deadline, a delivery delay or scheduler lag.
 - **A step is atomic.** A process runs from one wait to the next. Processes that can run at the same instant run in every order. `yield` adds an interleaving point.

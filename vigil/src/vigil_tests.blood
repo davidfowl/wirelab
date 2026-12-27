@@ -24,7 +24,7 @@ test "every scenario of every model meets its expectation" {
     provide { std.sys.Host } {
         let files: Vec<str> = [
             "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil",
-            "models/reuse.vigil", "models/slow.vigil", "models/turns.vigil",
+            "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
             "models/classics/detector.vigil", "models/classics/diehard.vigil",
             "models/classics/fischer.vigil", "models/classics/peterson.vigil",
         ]
@@ -33,7 +33,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 32
+        assert text.split("\nok  ").len() == 36
     }
 }
 
