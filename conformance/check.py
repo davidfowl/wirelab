@@ -21,7 +21,7 @@ TLC = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
 def export(path):
     files = [f"lean/{name}.lean" for name in MODULES]
-    files += [f"tla/{name}.{ext}" for name in ("AddressLimit", "Switch", "Connect", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "ContinuePipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "SlotFailure", "Startup", "Activation", "Dispatch", "Shutdown", "ReadShutdown", "ReaderDeadlines", "ReadPublication", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
+    files += [f"tla/{name}.{ext}" for name in ("AddressLimit", "Forward", "Switch", "Connect", "ClosePolicy", "EchoRelay", "Reuse", "ClientPipeline", "ContinuePipeline", "PipelineWrite", "DelayedDelivery", "Retirement", "PipelineSwitch", "RequestEnd", "Admission", "Duplex", "TimedContinue", "Pressure", "Recovery", "SlotFailure", "Startup", "Activation", "Dispatch", "Shutdown", "ReadShutdown", "ReaderDeadlines", "ReadPublication", "Writers", "ClientEOF") for ext in ("tla", "cfg")]
     files += ["tla/ContinuePipelineWait.cfg", "tla/ContinuePipeline.md", "lean/ShutdownDecision.lean", "conformance/ShutdownAction.lean"]
     files += ["conformance/" + name for name in
               ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_pressure.py", "switch_failure.py", "echo_relay.py", "tunnel.py", "forward.py", "close_policy.py", "CloseStatus.lean", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
@@ -504,6 +504,10 @@ def client_control(work):
 def model(work, jar):
     if hashlib.sha256(jar.read_bytes()).hexdigest() != TLC:
         raise ValueError("unexpected TLC jar")
+    run_models(work, jar)
+
+
+def run_models(work, jar):
     check_model(work, jar, "Switch", {"cr": "HeadComplete", "token": "Consent", "advert": "Consent",
                                      "unsolicited": "Consent", "discard": "Exact"})
     check_model(work, jar, "Switch", {"discard": None}, omit="Exact")
