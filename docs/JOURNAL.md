@@ -7235,3 +7235,30 @@ The slow-reader comparison asks which client lost its connection.
 Counting completed replies alone missed the changed selection rule.
 The [first edition](https://github.com/davidfowl/wirelab/blob/0f21f890/docs/reports/2026-12-27/README.md)
 remains available (#334).
+
+## 584 · Which lessons would we take to the next server?
+
+[Seven lessons about HTTP/1.1](reports/2026-12-27/) start with the
+clocks behind a single request and end with five questions about
+ownership and progress. A client can give up a worker and still hold
+the last connection slot. A server can return its upload credit and
+still hold memory. A test can miss a deadline after the server has
+finished on time.
+
+The [detailed edition](https://github.com/davidfowl/wirelab/blob/5dd2285d/docs/reports/2026-12-27/README.md)
+keeps the measurements, controls and assumptions behind each example
+(#334).
+
+## 585 · Did the idle reader consume a byte?
+
+The C# [live recheck](../tests/server/admission/recheck/) stopped before
+it could answer that question. The shared receive in #331 changed the
+two source locations used by the [probe](../tests/server/admission/busy_probe.py).
+The probe now records the result after the receive completes. An empty
+read still signals readiness only. The cancellation retry has its own event.
+
+In a fresh capture the retry read one byte of a split GET and 37 bytes
+of a whole GET. Each original client received both replies. The waiter
+took 160.457 and 198.522 ms from the respective fresh idle marks.
+These controlled schedules leave the earlier loaded misses open.
+Only the test changed (#335).
