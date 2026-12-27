@@ -136,6 +136,10 @@ python -u evidence/cve_matrix.py --check
 python -u evidence/check-rfc9112.py
 python evidence/check-switch-screen.py
 python tools/generate.py
+git diff --exit-code -- src/c/policy.h
+src/c/prove.sh
+src/c/check.sh
+python3 evidence/check-c17.py
 bash verification/prove.sh
 python -u evidence/check-buffered-line.py
 python -u evidence/check-request-fields.py
