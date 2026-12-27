@@ -7856,3 +7856,78 @@ handler the median cost rose 7.18%. None of 18 comparisons cleared
 the existing CPU rule. Only one of 72 runs had a watch thread we
 could match across both scans. Keep the current listener and count
 handoffs through watcher turnover before tuning again (#295).
+
+## 626 · When does an accepted socket belong to the old generation?
+
+A successful send still [does not establish dispatch](../bench/rollout/first_request/).
+On the [native Rattle listener](../spec/ACTIVATION.md#preparing-an-inherited-rattle-listener)
+we now separate giving back the queue from closing request admission.
+The old generation must count an accept that won the lock even before
+a worker has published the socket. Otherwise an apparently empty
+listener can retire while it owns the first client.
+
+In [eight matched pairs](../tests/server/shutdown/handover/rattle/) at
+2b786b13 the replacement replied first. Finishing the old head then
+worked eight times with preparation and zero times with direct stop.
+Replacement median latency rose from 11.63 to 18.50 ms on a shared
+host. The ranges overlap. Combined median child CPU was 3.09 and
+3.14 ms respectively. Neither run bounds the cost under sustained load.
+
+Reviewer `address_blood` compared the archived sources to the build inputs,
+checked the executable against its verdict, replayed 112 rows and reran
+all 14 schedules independently with that binary. The reviewer asked what
+happens if expiry precedes the keeper's wake. In a disposable native build
+we paused the keeper at expiry. The worker refused the late head. Removing
+its deadline check admitted it. In the separate accept barrier, ignoring an
+unpublished accept lost the first GET. TLC checks the ownership rules in a
+[bounded model](../tests/server/shutdown/handover/rattle/model/). Refinement
+to the compiled scheduler remains open.
+
+The server suite passed on Blood and Rattle. On .NET, setup consumed
+the separation needed for `olderFixed.finish` during builds. A .NET-only
+rerun alongside other checks instead recorded `held.expire` at 2,137 ms
+against 2,000 ms. With the other runs finished, all 24 .NET shutdown
+schedules passed. A separate native buffered read-failure timeline saw
+unexpected response bytes once. All 22 timelines passed when repeated.
+No threshold changed and neither cause is established (#10, #291).
+
+## 627 · Did fewer transfers to the pool save CPU?
+
+[Counting dispatch decisions](../bench/csharp/watch_ledger/) survived
+44 watch replacements in 10,000 small GETs and 13 in the same number
+with 64 KiB bodies. Leaving out the replacement counter still passed
+the blocked-handler check. Reconciling ownership counts caught it.
+
+The watcher tried a second ready side itself before sharing on cost,
+keeping the original 200 µs budget and standby. Pool dispatches fell
+from 4,755 to 2,781 on the 64 KiB windows. In separate runs without
+counters, both copies used more CPU and had worse p99 than either
+original. Client scheduling and JIT cost also varied sharply, and the
+candidate occupied the middle two runs. Keep the original policy.
+The counts explain where transfers occur, without isolating how much
+CPU they cost (#295).
+
+## 628 · Can a late reader explain the wrong writer report?
+
+The [mixed shutdown experiment](../tests/server/shutdown/mixed_clock/pressure/)
+now puts either endpoint or both on the CPU shared with a Blood build
+and a native Rattle theorem action. All twelve loaded stops passed
+with the original 1,000 ms grace. The longest client runnable wait
+during read 2 was 260.35 ms. In that stop the server had already
+returned from printing by 442.83 ms. The client observed EOF at
+491.84 ms and consumed the expected report at 492.49 ms. Waiting to
+read a line cannot change its position in a FIFO.
+
+The .NET diagnostic had stopped compiling. Its source edit selected
+the final deadline check of a different overload. We now follow the
+sampled transport call. Reviewer `allocation_review` rebuilt both
+adapters at d279f9fd and reproduced the forced controls in reverse.
+Both deliver all of body 2 and report interruption of 3 first. One
+passes the final check on 2 and one fails it. Lean distinguishes
+orders forced by disjoint print intervals from overlapping intervals
+that admit either order.
+
+These builds did not reproduce the unforced mismatch. Leave #235 and
+#10 open. A future failure needs the remaining lines and the write
+decision on the same stop. None of these observations identifies the
+cause of the separate held-handler overrun in §626.

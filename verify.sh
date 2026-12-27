@@ -63,6 +63,8 @@ python -u -m tests.server.shutdown.mixed_clock.model.check
 python -m unittest tests.server.shutdown.mixed_clock.placement.test_replay tests.server.shutdown.mixed_clock.decision.test_replay
 lean -DwarningAsError=true tests/server/shutdown/mixed_clock/placement/Isolation.lean
 python -u -m tests.server.shutdown.mixed_clock.decision.model.check
+python -m unittest tests.server.shutdown.mixed_clock.pressure.test_probe tests.server.shutdown.mixed_clock.pressure.test_pressure
+python -u -m tests.server.shutdown.mixed_clock.pressure.replay
 python -m tests.server.shutdown.writer --replay tests/server/shutdown/results/*.jsonl
 lean -DwarningAsError=true tests/server/shutdown/slot_start/Gate.lean
 lean -DwarningAsError=true tests/server/shutdown/slot_start/front/groups/Groups.lean
@@ -76,6 +78,8 @@ python -m unittest bench.rollout.rattle.test_accounting bench.rollout.receipts.t
 python -u tests/server/shutdown/handover/model/check.py
 python -u tests/server/shutdown/handover/blood/model/check.py
 python -u -m tests.server.shutdown.handover.blood.replay
+python -u tests/server/shutdown/handover/rattle/model/check.py
+python -u -m tests.server.shutdown.handover.rattle.replay
 python -m unittest bench.rollout.first_request.test_history bench.rollout.first_request.test_replay
 python -u bench/rollout/first_request/model/check.py
 lean -DwarningAsError=true bench/rollout/receipts/model/Receipts.lean
@@ -322,6 +326,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-accept-retry.py
   python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
+  python -u -m tests.server.shutdown.handover.rattle.run src/rattle/bazel-bin/activation
   python -u evidence/check-rollout.py
   dotnet build bench/rollout/csharp -c Release
   python -u -m bench.rollout.receipts.control bench/rollout/csharp/bin/Release/net11.0/Probe.dll
