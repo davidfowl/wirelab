@@ -27,6 +27,11 @@ class Connection:
         self.peer, self.seen, self.data = peer, seen, b""
         peer.settimeout(TIMEOUT)
 
+    def more(self, size=4096):
+        part = self.peer.recv(size)
+        assert part, "closed too soon"
+        return part
+
     def request(self):
         """Read one request and return its path."""
         while (end := self.data.find(b"\r\n\r\n")) < 0:
@@ -457,6 +462,7 @@ def dropped(command):
         assert only.request() == "/3"
         bench.tell("now")
         bench.says("/3 cancelled")
+        only.peer.settimeout(1)  # Well before the exchange's own limit of two seconds would close it.
         only.ended()
         bench.one("/4")
 
@@ -488,12 +494,12 @@ def large(command):
         bench.tell("echo /1")
         only = bench.accept()
         while (end := only.data.find(b"\r\n\r\n")) < 0:
-            only.data += only.peer.recv(4096)
+            only.data += only.more()
         head, body = only.data[:end], bytearray(only.data[end + 4:])
         assert f"content-length: {size}".encode() in head.lower(), head
         time.sleep(0.1)  # Both socket buffers fill up.
         while len(body) < size:
-            body += only.peer.recv(65536)
+            body += only.more(65536)
         assert body == (bytes(range(251)) * (size // 251 + 1))[:size], "the content changed"
         only.answer(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % size)
         for start in range(0, size, 4 << 20):
@@ -506,7 +512,7 @@ def large(command):
         bench.says("/2 200")
         bench.tell("echo /3")
         while b"\r\n\r\n" not in only.data:
-            only.data += only.peer.recv(4096)
+            only.data += only.more()
         only.answer(b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n")
         bench.says("/3 413")  # The reply counts, although the upload never ended.
         while only.peer.recv(65536):  # What was on its way, and then the end.

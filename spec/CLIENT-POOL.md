@@ -2,7 +2,7 @@
 
 A client connection carries one exchange at a time. A pool lets many callers send to one origin at once and keeps the number of connections bounded. [RFC 9112 §9.4](https://www.rfc-editor.org/rfc/rfc9112#section-9.4) says that a client ought to limit them.
 
-The pools are [ClientPool.cs](../src/csharp/ClientPool.cs), [client_pool.blood](../src/blood/client_pool.blood) and [client_pool.rs](../src/rattle/src/client_pool.rs). [client_pool.py](../tests/library/client_pool.py) runs the same cases on all three.
+The pools are [ClientPool.cs](../src/csharp/ClientPool.cs), [client_pool.blood](../src/blood/client_pool.blood) and two in Rattle: [client_pool.rs](../src/rattle/src/client_pool.rs) blocks its caller, and [async_pool.rs](../src/rattle/src/async_pool.rs) [does not](#how-does-a-request-wait-without-a-thread). [client_pool.py](../tests/library/client_pool.py) runs the same cases on all four, except where this page says otherwise.
 
 ## What does the pool promise?
 
@@ -23,21 +23,37 @@ A gap remains. The peer can close just after the client looked and before the re
 
 In the same gap the peer can write instead of closing, for example a 408. The client then takes those bytes as the reply. [It cannot tell them apart](CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for).
 
-## Where do the three differ?
+## Where do they differ?
 
-| | C# | Blood | Rattle |
-|---|---|---|---|
-| An expired connection with no traffic | A timer closes it | Stays open until the next request or close | Stays open until the next request or return |
-| Opening | An async function returns a stream | The caller names addresses and the pool dials | A function returns a transport |
-| A waiting request holds | No thread | A runtime thread | A thread |
-| Transports it can reuse | `NetworkStream` only. Another stream is closed after one reply, because nobody can look for idle bytes in it | Sockets | All. If a transport keeps the default `unread`, nobody looks before reuse, and promise 4 holds only for the idle limit |
-| Limit for opening | 10 seconds unless the caller says otherwise | The caller sets it | The caller sets it |
-| Closing | `DisposeAsync` waits for running requests | `close` waits | `close` returns, `wait_closed` waits |
+| | C# | Blood | Rattle, blocking | Rattle, async |
+|---|---|---|---|---|
+| An expired connection with no traffic | A timer closes it | Stays open until the next request or close | Stays open until the next request or return | Its thread closes it |
+| A connection the peer ends while idle | Closed at the next request | Closed at the next request | Closed at the next request | Closed at once |
+| Opening | An async function returns a stream | The caller names addresses and the pool dials | A function returns a transport | The pool dials one address |
+| A waiting request holds | No thread | A runtime thread | A thread | No thread |
+| Transports it can reuse | `NetworkStream` only. Another stream is closed after one reply, because nobody can look for idle bytes in it | Sockets | All. If a transport keeps the default `unread`, nobody looks before reuse, and promise 4 holds only for the idle limit | TCP only |
+| Limit for opening | 10 seconds unless the caller says otherwise | The caller sets it | The caller sets it | The caller sets it |
+| Closing | `DisposeAsync` waits for running requests | `close` waits | `close` returns, `wait_closed` waits | The same. `wait_closed` blocks |
+| A request the client refuses | Takes a connection first | Takes a connection first | Takes a connection first | Fails at once |
 
 Each allows 8 connections, 5 seconds idle and 10 seconds of waiting unless the caller says otherwise. The wait does not include opening. A request that already has its place when the pool closes may still open its connection and finish. Closing waits for that too, so an open function that never returns blocks it.
+
+## How does a request wait without a thread?
+
+`AsyncClientPool` in Rattle starts one thread. It owns every socket and deadline and sleeps in one epoll set. `send` encodes the request, leaves it with that thread and returns a future. A request that waits, for a connection or for its reply, is an entry in a table.
+
+- **The request has started when `send` returns**, whether or not anybody polls the future. Dropping the future early gives up its turn. If it already had a connection, that one closes.
+- **The parser is the same.** The new code only finds the end of a head, a chunk size or a trailer section, with the same proved line rule, and then calls the blocking client's parser. A [unit test](../src/rattle/src/async_pool.rs) compares the two on 22 replies, each cut in five ways.
+- **One absolute deadline covers opening**, one the head going out, and one the reply. A slow peer cannot renew them. Bytes that arrive after the deadline are not used.
+- **It refuses `expect_continue`**, which the blocking client offers.
+- **Your waker runs on that thread.** It must only schedule the task, as wakers normally do. One that blocks stops every request in the pool.
+
+With a single caller the blocking pool is cheaper, because no other thread has to wake up. [The benchmark](../bench/clients/pool) has the numbers. So we kept both and did not build one on the other.
+
+No test holds a close open here, as the tests do for the others. One thread closes the socket and then frees its place, in that order.
 
 ## What does it leave out?
 
 More than one origin, DNS, redirects, retries, TLS, pipelines and streamed bodies. Use a connection of your own for a stream or a pipeline.
 
-The number of waiting requests has no limit of its own. Each waits for at most the wait limit, and the caller bounds how many it starts. This matters most in Blood, where waiting requests hold runtime threads and a large body needs one more. With 300 callers and two connections, some 4 MB uploads ran into their exchange timeout. With 240 all succeeded.
+The number of waiting requests has no limit of its own. Each waits for at most the wait limit, and the caller bounds how many it starts. A waiting request costs least in the pools that hold no thread for it. The number matters most in Blood, where waiting requests hold runtime threads and a large body needs one more. With 300 callers and two connections, some 4 MB uploads ran into their exchange timeout. With 240 all succeeded.

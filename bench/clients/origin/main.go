@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -16,7 +17,6 @@ import (
 var replies = map[string][]byte{
 	"/small": sized(13),
 	"/large": sized(65536),
-	"/slow":  sized(13), // After 100 ms.
 	"/trailer": []byte("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nTrailer: X-Sum\r\n\r\n" +
 		strings.Repeat("10\r\n0123456789abcdef\r\n", 3) + "0\r\nX-Sum: 48\r\n\r\n"),
 }
@@ -26,7 +26,7 @@ func sized(n int) []byte {
 	return append([]byte(head), bytes.Repeat([]byte("x"), n)...)
 }
 
-func serve(peer net.Conn) {
+func serve(peer net.Conn, delay time.Duration) {
 	defer peer.Close()
 	input := bufio.NewReader(peer)
 	for {
@@ -57,9 +57,7 @@ func serve(peer net.Conn) {
 		if _, err := input.Discard(size); err != nil && err != io.EOF {
 			return
 		}
-		if path == "/slow" {
-			time.Sleep(100 * time.Millisecond)
-		}
+		time.Sleep(delay)
 		if _, err := peer.Write(reply); err != nil {
 			return
 		}
@@ -67,6 +65,14 @@ func serve(peer net.Conn) {
 }
 
 func main() {
+	var delay time.Duration
+	if len(os.Args) > 1 { // Milliseconds before each reply.
+		number, err := strconv.Atoi(os.Args[1])
+		if err != nil {
+			panic(err)
+		}
+		delay = time.Duration(number) * time.Millisecond
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		panic(err)
@@ -84,6 +90,6 @@ func main() {
 			panic(err)
 		}
 		accepted.Add(1)
-		go serve(peer)
+		go serve(peer, delay)
 	}
 }
