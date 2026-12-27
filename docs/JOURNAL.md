@@ -7309,3 +7309,16 @@ Two launches of the unchanged store in a single round differed by
 nginx comparison with the full store cleared the CPU threshold in
 all five rounds. Keep the store unchanged and the broader
 [scale comparison](https://github.com/davidfowl/wirelab/issues/294) open.
+
+## 589 · What does waiting for the next request cost?
+
+About 200 bytes per GET on the C# server, in two saved calls. One of
+them belonged to the method that reads a line, which had nothing to do
+yet. The session now waits itself. A GET allocates 96 bytes less, and
+[a Native AOT server with 1,000 connections](../bench/csharp/continuations)
+holds 34 MiB instead of 38. CPU did not rise (#296).
+
+The step was already known. An earlier experiment had measured it as
+half of a larger change and left both out, because the proofs did not
+accept the new layout. This half needed changes to two extractors and
+one Lean file. The other half stays an experiment.
