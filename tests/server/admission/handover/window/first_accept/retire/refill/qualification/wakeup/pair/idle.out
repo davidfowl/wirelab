@@ -1,0 +1,6 @@
+blood 8 idle after a reply, new client in 86 ms
+blood 8 never sent a byte, new client in 52 ms
+blood 7 partial requests finished, EOF by 189.85 ms, new client in 179 ms
+blood 8 busy clients finished, longest pause 39.15 ms, new client in 13 ms
+blood 8 queued clients behind 8 idle, slowest 197 ms
+blood 400 waits and 160 connections, 0 more descriptors
