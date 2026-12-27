@@ -363,3 +363,39 @@ Native Rattle was still building.
 Replay all five workloads with
 `python -m bench.scale.c17 bench/scale/c17-reuse.csv --trials 3 --without-rattle`.
 Use the preliminary capture command and give `--c17` its own binary path.
+
+### What did we learn from nginx?
+
+[Three rounds](c17-date.csv) after [caching Date per worker](../../src/c/README.md#buffered-connection-and-socket-checks)
+at [f69a4cc3](https://github.com/davidfowl/wirelab/commit/f69a4cc3) used
+four senders and the same scale command restricted to C17, nginx and nginx x4.
+The table gives median GET/s and CPU µs per GET, in that order.
+
+| Workload | C17 | nginx | nginx ×4 |
+| --- | ---: | ---: | ---: |
+| 3 B | 36,339 / 30.56 | 29,168 / 24.39 | 40,201 / 23.42 |
+| 64 KiB | 31,429 / 38.45 | 38,551 / 19.76 | 28,307 / 37.63 |
+| 1 MiB | 5,438 / 257.34 | 2,170 / 412.42 | 3,198 / 451.16 |
+| 100 open | 36,296 / 33.90 | 16,977 / 25.65 | 19,830 / 40.05 |
+| 1,000 open | 32,456 / 35.21 | 23,354 / 25.65 | 14,186 / 37.17 |
+
+At 1,000 open connections C used 1,532 KiB end PSS against 3,334 for
+single-process nginx, but its p99 was 1,602 µs against 1,405. That latency
+ordering reversed from the previous run. Builds and verification shared
+the same four CPUs. These runs cannot isolate the effect of the date cache.
+At 64 KiB nginx again used about half the CPU. The harness explicitly
+enables [nginx sendfile](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/os/unix/ngx_linux_sendfile_chain.c#L177-L202)
+for its files. C serves immutable memory. nginx also reopens fewer
+connections at four senders because the request quotas differ.
+
+Replay just this comparison from the repository root.
+
+```sh
+python - <<'PY'
+import csv
+from bench.scale.c17 import summarize
+with open("bench/scale/c17-date.csv") as f:
+    for row in summarize(csv.DictReader(f), 3, ("C17", "nginx", "nginx x4")):
+        print(*row)
+PY
+```
