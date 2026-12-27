@@ -6184,3 +6184,22 @@ Holding back a byte makes a repeatable progress test. Keep the free
 running traffic for performance comparisons. The guard cut median
 final quiet RSS from 36,082 to 2,338 KiB in this control and failed
 the original growth check in all eight starts. No server change.
+
+## 521 · The load generator has to prove its part too
+
+We ran the [same progress test](../bench/soak/held/) on three
+unmodified public libraries. The upload writer keeps one byte back on
+each of six connections. A separate process checks twenty small GETs
+before the writer releases those bytes. Lean checked the resulting
+19,440 interval containments and rejected a one-nanosecond early resume.
+
+All three served every GET in the required window. Native Rattle used
+the least median active server CPU per counted reply in both framings.
+Blood had the smallest final quiet footprint. The test includes large
+body checksums, startup effects and client pauses. It measures one
+schedule with spare capacity.
+
+We skipped forced collection for all three. Quiet RSS grew over 10% in
+16 of 18 starts. The C# thread count also exceeded the allowance in two
+chunked starts. Keep these local limits and distinguish startup growth
+from long-term retention in follow-up work.
