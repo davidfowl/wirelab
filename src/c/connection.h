@@ -7,7 +7,19 @@
 struct wl_bytes { const uint8_t *data; size_t len; };
 struct wl_header { const char *name, *value; };
 enum wl_outcome { WL_PENDING, WL_WRITTEN, WL_INTERRUPTED };
+struct wl_writer;
+/* One nonempty block of at most WL_BLOCK per call. Empty writes are
+ * ignored. Return true with no block to finish, false to abort. */
+bool wl_write(struct wl_writer *writer, struct wl_bytes data);
+struct wl_stream {
+    bool (*produce)(void *context, struct wl_writer *writer, size_t offset);
+    void *context;
+    size_t length; /* SIZE_MAX for unknown length */
+    struct wl_header trailer;
+};
+
 struct wl_reply {
+    struct wl_stream stream;
     unsigned status;
     struct wl_bytes content;
     const struct wl_header *fields;
@@ -39,11 +51,17 @@ struct wl_connection {
     struct wl_body body;
     uint8_t *storage;
     size_t capacity, size, charge;
+    /* Optional transport callback for a handler that pulls its body. */
+    struct wl_reply (*pull)(void *, struct wl_connection *, uint64_t *);
+    void *transport;
     atomic_size_t *available;
     atomic_int *outcome;
     const atomic_uint_fast64_t *stop_at;
     uint8_t header[WL_SECTION + 1];
     struct wl_bytes output, pending;
+    struct wl_stream stream;
+    size_t produced;
+    bool chunked;
     enum wl_stage stage;
     uint64_t deadline, body_start;
 };

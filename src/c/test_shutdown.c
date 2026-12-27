@@ -33,6 +33,18 @@ static bool path(const struct wl_head *h, const char *text)
     return p.len == strlen(text) && !memcmp(h->section.bytes + p.start, text, p.len);
 }
 
+static bool stream(void *ctx, struct wl_writer *w, size_t offset)
+{
+    struct host *host = ctx;
+    if (!offset) return wl_write(w, (struct wl_bytes){(const uint8_t *)"d", 1});
+    if (offset == 4) return true;
+    while (!atomic_load(&host->release)) {
+        if (wl_cancelled(host->listener)) return false;
+        pause_once();
+    }
+    return wl_write(w, (struct wl_bytes){(const uint8_t *)"one", 3});
+}
+
 static struct wl_reply handle(void *context, const struct wl_head *head,
                               const struct wl_body *body, struct wl_bytes bytes)
 {
@@ -46,6 +58,8 @@ static struct wl_reply handle(void *context, const struct wl_head *head,
                                     : (struct wl_bytes){(const uint8_t *)"ok", 2};
     } else if (path(head, "/echo")) {
         r.content = bytes;
+    } else if (path(head, "/stream")) {
+        r.stream = (struct wl_stream){.produce = stream, .context = host, .length = SIZE_MAX};
     } else if (path(head, "/held")) {
         puts("entered");
         while (!atomic_load(&host->release) && !wl_cancelled(host->listener)) pause_once();
@@ -62,6 +76,29 @@ static struct wl_reply handle(void *context, const struct wl_head *head,
         puts("writing");
     }
     return r;
+}
+
+static struct wl_reply pull(void *ctx, const struct wl_head *h, struct wl_upload *upload,
+                            const struct wl_body *body)
+{
+    if (!path(h, "/pull")) return handle(ctx, h, body, (struct wl_bytes){0});
+    uint8_t bytes[4];
+    assert(wl_read(upload, bytes, 1) == 1 && bytes[0] == 'd');
+    puts("reading");
+    int n;
+    size_t used = 1;
+    while ((n = wl_read(upload, bytes, sizeof bytes)) > 0) {
+        assert((size_t)n <= 4 - used && !memcmp(bytes, "done" + used, (size_t)n));
+        used += (size_t)n;
+    }
+    if (n < 0) {
+        assert(wl_read(upload, bytes, sizeof bytes) < 0);
+        puts("failed");
+    } else {
+        assert(used == (h->plan.mode == WL_CHUNKS ? 1u : 4u));
+        printf("complete %zu\n", body->trailers.count);
+    }
+    return (struct wl_reply){.status = 200, .content = {(const uint8_t *)"done", 4}};
 }
 
 static void *serve(void *arg)
@@ -89,7 +126,10 @@ int main(int argc, char **argv)
         settings.http.context = &host;
         settings.slots = 3;
         settings.grace_ms = (unsigned)atoi(argv[2]);
-        if (argc == 4) settings.http.body_ms = (unsigned)atoi(argv[3]);
+        if (argc == 4 && !generation) {
+            settings.http.body_ms = (unsigned)atoi(argv[3]);
+            settings.pull = pull;
+        }
         for (unsigned i = 0; i < 4; i++) atomic_store(&writers[i].outcome, UNUSED);
         host.listener = wl_bind(settings, addr);
         assert(host.listener);

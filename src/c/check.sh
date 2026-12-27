@@ -35,7 +35,7 @@ for mode in release address undefined thread; do
     for unit in reader syntax framing body target options exchange connection echo listener; do
         "${CC:-cc}" "$@" -c "$unit.c" -o "$work/$unit.o"
     done
-    for test in scan frame body target head exchange connection socket listener shutdown; do
+    for test in scan frame body target head exchange connection socket listener shutdown upload; do
         "${CC:-cc}" "$@" "$work"/*.o "test_$test.c" -o "$work/$test-test"
     done
     "$work/scan-test"
@@ -55,9 +55,10 @@ for mode in release address undefined thread; do
     done
     run_local ../../conformance/run.py --slots 8 pressure -- "$work/listener-test" --store
     run_local ../../conformance/run.py pressure -- "$work/listener-test" --single
-    for case in empty.finish held.finish held.expire continue.finish continue.expire \
-        write.finish write.expire writers.finish writers.expire mixed.expire; do
-        run_local ../../conformance/run.py --case "shutdown.$case" shutdown -- "$work/shutdown-test"
+    for profile in admission stream; do
+        run_local ../../conformance/run.py "$profile" -- "$work/listener-test" "--$profile"
     done
+    run_local ../../conformance/request_body.py -- "$work/upload-test"
+    run_local ../../conformance/run.py shutdown -- "$work/shutdown-test"
     PYTHONPATH=../.. run_local listener_checks.py "$work/listener-test" "$mode"
 done

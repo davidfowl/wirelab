@@ -4,6 +4,8 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <assert.h>
 
 /* The pressure profile seeds two immutable resources, then reads them
  * concurrently. They remain valid through the last response write. */
@@ -42,6 +44,61 @@ static struct wl_reply store(void *ctx, const struct wl_head *h, const struct wl
     return (struct wl_reply){.status = 200, .content = {r->bytes, r->size}};
 }
 
+static atomic_bool released;
+
+static bool produce(void *ctx, struct wl_writer *w, size_t offset)
+{
+    const struct wl_head *h = ctx;
+    const struct wl_section *s = &h->section;
+    struct wl_span p = h->target.path;
+    if (same(s, p, "/stream/empty")) return wl_write(w, (struct wl_bytes){0});
+    if (!offset) return wl_write(w, (struct wl_bytes){(const uint8_t *)"a", 1});
+    if (offset == 3) return true;
+    if (!wl_write(w, (struct wl_bytes){0})) return false;
+    if (same(s, p, "/hold") || same(s, p, "/hold-fail")) {
+        for (unsigned i = 0; i < 5000; i++) {
+            if (atomic_exchange(&released, false))
+                return same(s, p, "/hold") &&
+                       wl_write(w, (struct wl_bytes){(const uint8_t *)"bc", 2});
+            nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+        }
+        return false;
+    }
+    if (same(s, p, "/stream/fail")) return false;
+    if (same(s, p, "/stream/short") || same(s, p, "/stream/tail-short")) return true;
+    if (same(s, p, "/stream/over")) {
+        assert(!wl_write(w, (struct wl_bytes){(const uint8_t *)"bc", 2}));
+        assert(!wl_write(w, (struct wl_bytes){(const uint8_t *)"b", 1}));
+        return true;
+    }
+    return wl_write(w, (struct wl_bytes){(const uint8_t *)"\r\n", 2});
+}
+
+static struct wl_reply streaming(void *ctx, const struct wl_head *h, const struct wl_body *body,
+                                 struct wl_bytes content)
+{
+    (void)ctx;
+    (void)body;
+    const struct wl_section *s = &h->section;
+    struct wl_span p = h->target.path;
+    struct wl_reply r = {.status = 200};
+    if (same(s, p, "/ok")) {
+        r.content = content;
+    } else if (same(s, p, "/release")) {
+        atomic_store(&released, true);
+        r.close = true;
+    } else {
+        r.stream = (struct wl_stream){.produce = produce, .context = (void *)h, .length = 3};
+        if (same(s, p, "/stream") || same(s, p, "/stream/fail") || same(s, p, "/stream/empty"))
+            r.stream.length = SIZE_MAX;
+        if (same(s, p, "/stream/over")) r.stream.length = 2;
+        if (same(s, p, "/stream/tail") || same(s, p, "/stream/tail-short"))
+            r.stream.trailer = (struct wl_header){"X-End", "yes"};
+        if (same(s, p, "/hold") || same(s, p, "/hold-fail")) r.close = true;
+    }
+    return r;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2 && argc != 3) return 2;
@@ -53,7 +110,13 @@ int main(int argc, char **argv)
         settings.per_address = (unsigned)limit;
         argc--;
     } else if (argc == 3) {
-        if (!strcmp(argv[1], "--store")) {
+        if (!strcmp(argv[1], "--stream")) {
+            settings.http.handle = streaming;
+        } else if (!strcmp(argv[1], "--admission")) {
+            settings.http.handle = streaming;
+            settings.http.body_limit = 3;
+            settings.body_budget = 4;
+        } else if (!strcmp(argv[1], "--store")) {
             settings.http.handle = store;
             settings.workers = settings.slots = 8;
         } else if (!strcmp(argv[1], "--replies")) {

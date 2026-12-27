@@ -250,7 +250,7 @@ publication, event claims, retirement and reuse. Each one-shot arm gets
 a new 48-bit turn above the 16-bit seat index. A stale event cannot
 claim the next occupant. Turn exhaustion stops the listener.
 The caller checks deadlines even if all workers are busy. At capacity
-with a waiting client it checks the oldest idle socket after 100 ms
+with a waiting client it checks the oldest idle socket after 250 ms
 and peeks again before retiring it. One send or receive never waits for
 readiness. A turn yields after 64 I/O iterations. The listener stages
 a FIN and discards input for at most another 100 ms before retirement
@@ -302,3 +302,28 @@ to the remote application. The [shutdown adapter](test_shutdown.c) checks
 the host result, each writer's outcome and a separate count of successor
 calls. The [shutdown specification](../../spec/SHUTDOWN.md) explains why
 observing only an EOF would miss a second dispatch.
+
+### Streaming
+
+Supply a producer in `wl_reply.stream` for a fixed length or use SIZE_MAX
+for an unknown length. Each call can offer one block up to WL_BLOCK with
+`wl_write`. The connection copies it before returning. It calls the producer
+again only after writing that block. Empty writes do nothing. Success
+without a block ends the stream. Failure or a length mismatch ends the
+connection without a success marker. An optional X- trailer is emitted
+only when the request nominates TE and offers trailers. HEAD skips production.
+
+Setting `wl_settings.pull` selects a synchronous request handler after
+validation and any Continue grant. Read into caller-owned storage with
+`wl_read`. Zero confirms completion including trailer processing. A partial
+return closes the connection. The handler's own allocations are outside
+the listener's buffered admission budget. Unlike ordinary buffered I/O,
+a synchronous handler waiting for a byte or a producer waiting on the
+application holds a worker. Both must finish, observe cancellation, or
+let their I/O deadline expire for shutdown to join them.
+
+The shared socket tests exposed another scheduling assumption. With TSan
+and a concurrent toolchain build a busy client took 133 ms between sends,
+despite a 30 ms pause after receiving the response. The previous 100 ms
+minimum retired it. C now waits 250 ms before pressure retirement. This
+increases admission latency when all slots have just become idle.

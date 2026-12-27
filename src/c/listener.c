@@ -6,16 +6,24 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
+struct wl_upload {
+    struct wl_listener *listener;
+    struct session *session;
+    int fd;
+};
+
 /* Only the owner accesses a session. The mutex publishes a complete session
  * and its turn before a worker can claim an event, including an immediate one. */
 struct session {
     struct wl_connection http;
+    struct wl_upload upload;
     uint8_t bytes[WL_BLOCK];
     struct wl_cursor input;
     uint64_t idle_since, drain_deadline;
@@ -55,7 +63,7 @@ static uint64_t clock_ms(void)
 
 struct wl_settings wl_settings(wl_handler handler)
 {
-    return (struct wl_settings){wl_defaults(handler), 8, 512, 0, 128u * 1024 * 1024, 5000};
+    return (struct wl_settings){wl_defaults(handler), 8, 512, 0, 128u * 1024 * 1024, 5000, NULL};
 }
 
 static void notify(struct wl_listener *l)
@@ -167,6 +175,54 @@ static void retire(struct wl_listener *l, struct seat *seat)
     if (full || (end && !l->active)) notify(l);
 }
 
+int wl_read(struct wl_upload *u, uint8_t *buffer, size_t capacity)
+{
+    struct session *s = u->session;
+    struct wl_connection *c = &s->http;
+    if (!capacity || !buffer || c->stage != WL_READING_BODY) return -1;
+    while (!wl_cancelled(u->listener) && clock_ms() < c->deadline) {
+        struct wl_cursor input = s->input;
+        if (input.n - input.pos > capacity) input.n = input.pos + capacity;
+        struct wl_span span;
+        enum wl_event event = wl_body_read(&c->body, &input, s->eof, &span);
+        s->input.pos = input.pos;
+        if (event == WL_ABORT) return -1;
+        if (event == WL_END) return 0;
+        if (event == WL_PAYLOAD) {
+            if (span.len > c->config.body_limit - c->size) {
+                c->body.phase = WL_FAILED;
+                c->body.error = 413;
+                return -1;
+            }
+            memcpy(buffer, input.data + span.start, span.len);
+            c->size += span.len;
+            c->deadline = c->body_start + c->config.body_ms + (c->size / 65536) * 1000;
+            return (int)span.len;
+        }
+        if (input.pos < s->input.n) continue;
+        ssize_t n = recv(u->fd, s->bytes, sizeof s->bytes, 0);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            if (errno != EAGAIN && errno != EWOULDBLOCK) break;
+            struct pollfd p = {u->fd, POLLIN, 0};
+            if (poll(&p, 1, 10) < 0 && errno != EINTR) break;
+            continue;
+        }
+        s->eof = !n;
+        s->input = (struct wl_cursor){s->bytes, (size_t)n, 0};
+    }
+    c->stage = WL_BROKEN;
+    return -1;
+}
+
+static struct wl_reply pull(void *arg, struct wl_connection *c, uint64_t *now)
+{
+    struct wl_upload *u = arg;
+    struct wl_reply r = u->listener->settings.pull(c->config.context, &c->head, u, &c->body);
+    *now = clock_ms();
+    return r;
+}
+
 static bool admit(struct wl_listener *l)
 {
     unsigned i = 0;
@@ -200,6 +256,11 @@ static bool admit(struct wl_listener *l)
     }
     s->http.available = &l->available;
     s->http.stop_at = &l->stop_at;
+    if (l->settings.pull) {
+        s->upload = (struct wl_upload){l, s, fd};
+        s->http.pull = pull;
+        s->http.transport = &s->upload;
+    }
     s->input.data = s->bytes;
     s->idle = true;
     s->idle_since = now;
@@ -334,7 +395,7 @@ static void sweep(struct wl_listener *l, bool pressure, uint64_t now)
         if (now >= deadline || (atomic_load(&l->stop_at) &&
             (s->http.stage == WL_READING_HEAD || s->drain_deadline))) {
             retire(l, seat);
-        } else if (pressure && s->idle && !s->drain_deadline && now >= s->idle_since + 100 &&
+        } else if (pressure && s->idle && !s->drain_deadline && now >= s->idle_since + 250 &&
                    (!oldest || s->idle_since < oldest->session->idle_since)) {
             oldest = seat;
         }

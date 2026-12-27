@@ -227,6 +227,10 @@ payloads. An optional per-address limit counts each accepted IPv4 socket
 until teardown. Stop closes admission and gives all validated requests
 one shared grace period. A handler doing long-running work must check
 `wl_cancelled`. The library joins all workers before returning.
+A synchronous upload handler holds a worker through its reads. A response
+producer supplies at most 8 KiB at a time. Between producer calls a slow
+socket waits in epoll. Under pressure the listener can retire the oldest
+idle peer after 250 ms.
 
 The [reader checks](../src/c/README.md) combine generated Lean decisions,
 CBMC and Frama-C Eva. Those results cover the stated reader inputs and

@@ -4,11 +4,19 @@
 #include <netinet/in.h>
 
 struct wl_listener;
+struct wl_upload;
+/* A read returns decoded bytes, zero at message end or -1 on sticky failure.
+ * Positive capacity required. The upload is valid only during the callback. */
+int wl_read(struct wl_upload *upload, uint8_t *buffer, size_t capacity);
+typedef struct wl_reply (*wl_pull_handler)(void *context, const struct wl_head *head,
+                                           struct wl_upload *upload, const struct wl_body *body);
+
 struct wl_settings {
     struct wl_config http;
     unsigned workers, slots, per_address;
     size_t body_budget;
     unsigned grace_ms;
+    wl_pull_handler pull;
 };
 
 struct wl_settings wl_settings(wl_handler handler);
