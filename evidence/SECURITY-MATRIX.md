@@ -60,7 +60,7 @@ Read from the pinned sources, [with links](../spec/CONNECTIONS.md#what-do-produc
 
 From [48 trials](../tests/server/admission/handover/comparison) at [31166ce9](https://github.com/davidfowl/wirelab/commit/31166ce9). Eight places and 16 clients, with Go and Kestrel capped by the test. nginx gave its longest first wait in 51 ms, ours in 550 to 582. 57 of 74 reuses got no bytes from nginx, 0 from ours.
 
-**At their defaults Blood was worse.** With 256 clients it left 115 and 116 without a reply. C# and Rattle served everyone.
+**At their defaults, with 256 clients,** all three now [answer everyone](../tests/server/admission/handover/comparison#what-changes-at-the-defaults), at [9eb7f91d](https://github.com/davidfowl/wirelab/commit/9eb7f91d). Blood used to leave 115 and 116 without a reply. The longest wait for a first reply is 2.8 s in C#, 1.1 s in Blood and 0.08 s in Rattle.
 
 ### Slow clients
 
@@ -82,7 +82,8 @@ The framing and reuse decisions come from one proved table in all three. No serv
 |---|---|
 | The other 13 CVE records on other servers | Not planned. Those tests need our own limits, clients or proxies |
 | Slow streams in Blood and Rattle | [#291](https://github.com/davidfowl/wirelab/issues/291) |
-| Blood with more clients than places | [#270](https://github.com/davidfowl/wirelab/issues/270) |
+| A count of caught faults for Blood and Rattle | Not planned. We have no tool that makes faults in these languages, so we [remove named rules by hand](MUTATION.md) |
+| Clients beside other clients | Not planned here. This page compares servers |
 | The same proof for the other CVE records, and for Blood and Rattle | [#7](https://github.com/davidfowl/wirelab/issues/7) |
 | Sustained load | [#9](https://github.com/davidfowl/wirelab/issues/9) |
 | An idle client connection that ends | Done in the async pools. In the others it closes at its next use or when it expires, and nothing is planned |

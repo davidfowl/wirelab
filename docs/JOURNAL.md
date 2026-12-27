@@ -7620,3 +7620,11 @@ the reader.
 One altered build copies bytes unchecked after a CR. It serves a request
 with a bare CR when the bytes come in three reads. A reader test caught
 that already, but no proof did. Now one does (#298).
+
+## 611 · Does Blood still leave clients without a reply?
+
+No. With 256 clients at the default settings it used to leave 115 and
+116 of them waiting for the whole run. [Now it answers all of them](../tests/server/admission/handover/comparison#what-changes-at-the-defaults)
+in three rounds out of three, because a quiet connection no longer holds
+a thread (#270). The slowest first reply takes about a second in Blood
+and 2.8 in C#, where 128 places are the default.
