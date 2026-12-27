@@ -9083,3 +9083,13 @@ how advancing one byte too little duplicates a byte. The loopback check
 caught that change in a real DLL. The next question for
 [#295](https://github.com/davidfowl/wirelab/issues/295) is how much
 reader and dispatch CPU remains when no client reconnects.
+
+## 703 · Why did C# sometimes cost twice as much?
+
+.NET was still compiling. In [28 trials](../bench/scale/README.md#when-has-net-finished-compiling)
+with 1,000 open connections, the four above 20 µs per request had 335 to
+617 ms of compilation inside a measurement of 0.6 s. The socket watch
+handed over the same small share of the work in all of them. Our warmup
+of 200,000 GETs ends near the last large burst. Use 500,000. We did not
+reproduce the 37 to 47 µs of the slow run, so that link is likely, not
+shown. No server change. See [#295](https://github.com/davidfowl/wirelab/issues/295).

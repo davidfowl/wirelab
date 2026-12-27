@@ -120,7 +120,7 @@ numbers below as comparisons of the complete stores.
 
 The tables above are from before [#295](https://github.com/davidfowl/wirelab/issues/295). The C# listener now [waits for its connections itself](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). We ran the build before and after in turn, with controls, for 7 warm rounds and 5 short ones. [All 540 trials](csharp-watch.csv) passed. C# and Kestrel both used server GC. Medians:
 
-**After 200,000 warmup GETs** (20,000 at 1 MiB), when .NET has finished compiling:
+**After 200,000 warmup GETs** (20,000 at 1 MiB), when .NET has [usually](#when-has-net-finished-compiling) finished compiling:
 
 | | 3 B | 64 KiB | 1 MiB | 100 open | 1,000 open |
 |---|---:|---:|---:|---:|---:|
@@ -387,7 +387,7 @@ The wait accounts for about 1.6 of the 2.5 µs between them, and most of the dif
 
 Memory is what the process holds after the last request, with shared pages counted once. 1 MB is 1,024 KiB.
 
-[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 200000` for a server that has run for a while, or `--server Rattle` to measure only some, or `--aot` to add the .NET servers with Native AOT
+[Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 500000` for a server that has run for a while, or `--server Rattle` to measure only some, or `--aot` to add the .NET servers with Native AOT
 
 ### All servers at 63c49838, with C17
 
@@ -419,7 +419,24 @@ CPU µs per request:
 - **64 KiB replies:** Rattle leads, then Blood. C17 is level with four nginx workers. C# is 8% to 9% behind one nginx process, and uses 22% more CPU. C17 uses 80% more.
 - **1,000 connections open:** all four are at least 15% ahead of nginx, with one process or four. Rattle, Blood and C# use less CPU than nginx. C17 uses 77% more.
 - **3 byte replies:** Rattle is 12% ahead of one nginx process and the others are within 10%. C17 needs 2.2 times nginx's CPU.
-- **Not explained:** in three rounds of the slow set, C# used 37 to 47 µs per request with 1,000 connections open, against 16 to 17 in the other two. The repeat stayed between 13 and 17. The run at bd5c8d55 had two such rounds, at 26 and 30.
+- **C# rounds that cost twice as much:** in three rounds of the slow set, C# used 37 to 47 µs per request with 1,000 connections open, against 16 to 17 in the other two. The repeat stayed between 13 and 17. The run at bd5c8d55 had two such rounds, at 26 and 30. The likely cause is [.NET compiling during the measurement](#when-has-net-finished-compiling).
+
+#### When has .NET finished compiling?
+
+Not always after 200,000 GETs. We put counters in a copy of the C# server and varied the warmup in four rounds, with 1,000 connections open and 40,000 measured GETs ([28 trials](csharp-warmup.csv)).
+
+| Trials | CPU µs per request | Compile time reported while measuring |
+|---|---:|---:|
+| 4 | 21.8 to 23.5 | 335 to 617 ms |
+| 23 | 12.2 to 17.2 | 1 to 103 ms |
+| 1 | 14.5 | 305 ms |
+
+- **What happens:** one large burst of compilation runs on its own thread, a few seconds after the start. When it falls inside the measurement, which lasts about 0.6 s, its CPU counts as request CPU. .NET may add a method's time only when it finishes, which would explain the last row.
+- **When:** the burst hit three of four trials after 100,000 GETs and one of four after 230,000. After 300,000 and 500,000 GETs it hit none.
+- **Not the cause:** the thread that waits for sockets gave 1.5% to 3.4% of the work to the thread pool in every trial, cheap or expensive. Competing processes did not raise the cost either.
+- **Not shown:** we did not reproduce 37 to 47 µs. A slower machine makes both the burst and the warmup longer, but we did not count compilation in that run.
+
+Use `--warmup 500000` from now on. The builds with Native AOT have nothing to compile and never showed this.
 
 ## Measure the C17 port
 
