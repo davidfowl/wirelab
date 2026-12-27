@@ -8711,3 +8711,118 @@ Both ordinary marked repeats lost an announcement and a reuse
 even with at most 1.05 ms of launch lag. A separate clock audit
 failed on a successful delivery. Keep #303 open. Check reports
 collected in one poll before the first marker can be installed.
+
+## 678 · Can we keep just the first body reservation?
+
+[The initial-only listener](../bench/soak/rattle/worker_recovery/first_reservation/)
+kept resident amounts in separate 2 MiB mappings small. But a fixed
+length of 262,145 bytes made a 512 KiB mapping grow to 1 MiB. The
+full stage avoided that remap. A 4 MiB body never exercises the
+final cap under the modeled growth rule.
+
+Guarded, initial and staged each missed quiet recovery in three
+of eight starts. Every peak and response passed. The two changed
+builds missed only with concurrent GETs. Growth in the worker
+mappings could cover those six excesses at a fixed baseline.
+Keep #257 open and shipping unchanged. Separate new and returning
+readers' stack use while keeping the final cap.
+
+## 679 · Can an already owned name replace a fresh string?
+
+[The private C# reader](../bench/csharp/fields/neighbor/) reused the
+preceding name on an exact ASCII case-insensitive match. Fifty repeated
+fields saved 49 strings, or 1,568 bytes per exchange. Both collection
+runs cleared the CPU rule. Neither full exchange did. A length-only
+mutation mislabelled the fourth field after Host. Keep the current
+reader and #295 open. Revisit this if actual requests show frequent
+runs of identical names.
+
+## 680 · What would a client-only dashboard miss during rollout?
+
+[The 1% rehearsal](../bench/rollout/canary/) returned the expected body
+on 24,000 local GETs. We stopped each of the three examples. The edge
+covered 59 failed attempts with its local response. Counting only final
+status would have reported zero failures. A second run covered 64.
+After disabling the route, neither run made another upstream attempt.
+
+For a first real deployment, monitor the upstream result separately.
+The switch can stop new routing decisions. A request already forwarded
+can still finish after the next local request. The fixed greeting and
+loopback tests leave real traffic, sustained pressure and application
+behavior open in #9 and #10.
+
+## 681 · Can the two C# field savings clear the CPU rule together?
+
+[Combining direct lines and adjacent name reuse](../bench/csharp/fields/paired/)
+saved 1,568 allocated bytes per request for fifty repeated names.
+Complete exchange CPU fell 22.37% and 15.72% against the faster
+stock copy. Both reductions missed the spread between stock copies.
+In forward order with distinct names, both combined copies cost
+more CPU than both stock copies.
+
+All four split schedules matched stock allocation. A length-only
+comparison still mislabelled the fourth field after Host. Keep #295
+open and the listener unchanged. Look for work paid by every short
+exchange before revisiting repeated names.
+
+## 682 · Is there a deployment switch for the C# memory gap?
+
+[The 1,000-socket Native AOT trial](../bench/deployment/footprint/conserve/)
+isolated GCConserveMemory from first-generation sizing. At 1,000 senders
+the median paired memory saving was 1.14%. Server CPU rose 6.84% and
+release p99 rose 12.07%. In both workloads the option used less memory
+than both defaults in only two rounds of six. Keep the default.
+
+Both stock copies held less memory than Go in every round. After one
+GET per socket the stock median was 8.22 MiB at 1,000 senders, below
+nginx at 8.75. After another 96 GETs per socket it was 17.46 MiB versus
+8.79. Track how anonymous memory grows through later waves before
+attributing that difference to idle connections. #296 stays open.
+
+## 683 · Does a smaller download frame pay for itself?
+
+[Share one immutable pattern](../bench/soak/rattle/worker_recovery/worker_frames/)
+across the staged Rattle listener's responses. The native callback
+reserved 40 bytes on the stack instead of 16,392. Both programs
+returned every byte with the same write sizes over all 251 offsets.
+Returning readers gained no extra pages in the measured stack bands
+by the final cut, down from 23 to 60 pages per start across those
+readers.
+
+Quiet misses fell from six of eight to one of eight. Keep an earlier
+interrupted observation and the original callback's miss with it.
+The shared listener delivered fewer replies per active second in
+all eight pairs and cost the client more CPU in each. Its remaining
+miss exceeded the limit by 72 KiB even after crediting all worker
+mapping growth. Keep #257 open and the original callback. Separate
+receiver costs from retained memory outside the worker mappings.
+
+## 684 · How much time does the last Blood follower have?
+
+[Marking the first owner during collection](../bench/blood/poll_pair/)
+kept two reports in one watch turn from starting together. The
+second worker entered 100–106 ms later. All seven followers joined
+in every marked trace. Seven full drains take 700 ms, leaving at
+most 50 ms for other work before the 750 ms cutoff when the group
+forms before the first drain.
+
+At full capacity and zero offset, both orders still retired a
+newcomer. In one burst 130 ms elapsed between dispatch and the
+start of a single drain. In the other a drain finished 35 ms late.
+Two further misses had timely first bytes and late verification.
+All 36 matrix cases passed. Keep the listener unchanged and #303
+open. Separate wake delays from reply work at the slow handoffs.
+
+## 685 · Is a pending read a one-time cost?
+
+[Move the first wait into the C# connection loop](../bench/deployment/footprint/first_fill/).
+A JIT heap walk had found a 104-byte Fill continuation per waiting
+connection. On Native AOT the experiment saved 102–106 allocated bytes
+**per GET**. End memory fell below both controls in all 12 rounds.
+With 1,000 senders the paired median fell 15.70%. With four senders
+it fell 3.99% and server CPU rose 3.25%, missing our threshold.
+
+The two builds passed the same reuse and handover checks. Only the
+original kept the three proof links for the first wait, EOF handling
+and head reads. Keep the current server and #296 open. Separate
+client and server cores before interpreting the timing.

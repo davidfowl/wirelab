@@ -1,0 +1,3 @@
+stock 18 requests passed at widths 1, 17 and 8192 with full and projected fields.
+neighbor 18 requests passed at widths 1, 17 and 8192 with full and projected fields.
+length-only mismatch caught
