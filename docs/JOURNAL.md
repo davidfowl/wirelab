@@ -6837,3 +6837,19 @@ the builds ended, Blood missed the one-second check and Rattle
 timed out with 100 slow readers. Other runs passed. Both servers
 remain unchanged and [#291](https://github.com/davidfowl/wirelab/issues/291)
 stays open.
+
+## 560 · Can fewer large remaps keep Rattle inside its memory plan?
+
+The [collector trial](../bench/soak/rattle/worker_recovery/parked_collect/)
+waited for 258,049 decoded bytes before reserving the whole charged
+body. Two socket captures on the same native binaries saw no
+large remaps on that path. The shipping listener made twelve per
+capture. Fixed bodies and single chunks needed more reads in the trial.
+
+Mixed peaks fell from 80,468 and 82,592 KiB to 68,376 and 60,912 KiB.
+The first trial missed the peak limit by 1,156 KiB. The second missed
+the 10% quiet growth limit. All four partial starts missed growth.
+Those separate failures rule out the change even with 53,316 checked
+replies and full credit after each period. Rattle keeps its current
+collector and [#257](https://github.com/davidfowl/wirelab/issues/257)
+stays open.
