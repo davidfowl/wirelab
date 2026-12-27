@@ -41,9 +41,9 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood   # 49 tests
+blood test src/vigil_tests.blood   # 53 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 90 scenarios, about 8 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 91 scenarios, about 8 s
 ```
 
 ## What does a whole program look like?
@@ -188,6 +188,51 @@ The shutdown spec, with stop at 10 ms and a 30 ms grace period:
 ```
 
 Every one of these states its fix as a scenario that must hold and its mistake as one that must fail, so the spec cannot quietly stop checking either.
+
+## Can a spec hold real logic?
+
+Yes. An implementation is somebody else's to write, in whatever language they choose. The spec is where the hard decisions are written down once and held to more invariants than a test suite would think to check.
+
+[framing.vigil](models/framing.vigil) writes two requests with bodies on one connection and delivers the bytes in two pieces, cut at every one of the 94 places: inside a header name, inside the blank line, inside a body, exactly between the requests. Where a message ends ([RFC 9112 §6](https://www.rfc-editor.org/rfc/rfc9112#section-6)) is written as functions:
+
+```
+fn after(text, marker) = slice(text, find(text, marker) + len(marker), len(text))
+fn line(text) = slice(text, 0, find(text, "\r\n"))
+fn head_len(buf) = if find(buf, "\r\n\r\n") < 0 then -1 else find(buf, "\r\n\r\n") + 4
+fn body_len(head) = if find(head, "content-length: ") < 0 then 0 else num(line(after(head, "content-length: ")))
+```
+
+and the same run is held to five invariants at once:
+
+```
+order    replies_in_request_order: from sent to answered
+finally  both_answered:            count(answered) == 2
+finally  every_byte_accounted_for: consumed == len(request("/a", "hello")) + len(request("/b", "second body"))
+finally  nothing_left_in_the_buffer: seen(left_over, 1, 0)
+always   each_request_seen_whole:  forall n in answered_with: len(item(answered_with[n], 1)) == (if n == 1 then 5 else 11)
+```
+
+plus an assertion in the client that each reply carries its own request's target and body.
+
+| Broken parser | Invariants it breaks |
+| --- | --- |
+| Throws away bytes read past the end of a request | Five: the second reply, both answered, every byte accounted for, nothing left over, replies in order |
+| Uses the first request's body length for the next | Two: the reply's content, each request seen whole |
+| Takes a body to be one byte short | Two: the reply's content, each request seen whole |
+
+The first of those passes whenever the cut falls inside the first request, since nothing has been read ahead. Only the cuts beyond it show the mistake, which is why the spec tries them all.
+
+What the language has for this:
+
+| | |
+| --- | --- |
+| `fn NAME(params) = expr` | A function. It sees its parameters and shared state, changes nothing, and may call itself. |
+| `if C then A else B` | A choice between two values |
+| `forall x in M: expr`, `exists x in M: expr` | Every or some key of a map, item of a tuple, or number in `lo..hi` |
+| `len`, `slice`, `find`, `num`, `str`, `item`, `+` | Text and tuples |
+| `order NAME: from a to b` | For each first argument, the `b` marks come in the order of the `a` marks |
+
+If a run reaches something that cannot be computed, such as a slice past the end of its text, that is a violation named `error` with its timeline, and the other runs go on.
 
 ## How do I state a fact once and reuse it?
 
@@ -495,13 +540,13 @@ These are the outputs to look at, from strongest to weakest.
 | Evidence | What it shows | Where |
 | --- | --- | --- |
 | A queue with a known answer | One worker, arrivals every 3 ms, 5 ms of service: client `k` must wait exactly `2k` ms. Each of 100 clients asserts its own number, under every seed. | [queue.vigil](models/classics/queue.vigil) |
-| Sampling against exhaustive search | For every scenario small enough to explore (78), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
+| Sampling against exhaustive search | For every scenario small enough to explore (79), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. | `judge` |
 | Broken simulators | Five deliberate breaks of the tool, each caught by the tests: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. | by hand; not automated |
 | Broken models | Two mutants of the workload model are caught in every scenario by sampling. | `mutants` |
-| The reduction switched off | All 78 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
+| The reduction switched off | All 79 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
 | A second implementation | Byte-identical output from the Blood build and the removed Python prototype on the seven report models, before and after the property checker was rewritten for speed. | by hand |
 
 The ninth-client agreement is not a prediction. The model's 41 rounds and 30 ms pause were read from the experiment's description, so the match shows the model computes that arithmetic correctly and that nothing else contributed much.
@@ -518,7 +563,8 @@ What none of this shows: that a model matches a server's code. A model is only a
 | `deadline NAME: from a to b within D` | And within `D`? Reports the worst case found. | Timeliness |
 | `fair NAME: from a to b overtaken at most N` | How many later arrivals were served first? | Fairness |
 | `finally NAME: expr` | Once everything is quiet, is this true? | Recovery |
-| `stuck`, `unfinished`, `leak`, `holds` | Built in. A `leak` is reported and the run goes on. | Lifecycle, ownership |
+| `order NAME: from a to b` | Do the `b`s come in the order of the `a`s? | Ordering |
+| `stuck`, `unfinished`, `leak`, `holds`, `error` | Built in. A `leak` is reported and the run goes on. | Lifecycle, ownership |
 
 `a` and `b` are marks. A deadline pairs each `a` with the first later `b` that has the same arguments. Because a mark belongs to the process that ran it, a deadline between two marks of one process is on one clock, and one between a server mark and a client mark visibly crosses two.
 
@@ -632,7 +678,7 @@ So they do not compete. A Rattle contract is the stronger statement about a deci
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 49 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 53 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** Only the clock deadlines, and only to the recorded .NET trials through `judge`. The other models are not connected to any build. They restate results measured elsewhere in this repository and do not add evidence about C#, Blood, Rattle or C17. An earlier revision of this branch drove Go's `net/http` and the C17 server over real sockets with the workload model's clients; that code was removed so that the language stays free of transports.
 
@@ -677,7 +723,10 @@ proc NAME(params) [daemon]                 -- a daemon may still be waiting when
     on when expr
     within D [since expr]                  -- or: forever "reason"
 
+fn NAME(params) = expr                     -- a function: reads, computes, changes nothing
+
 deadline NAME: from MARK[(args)] to MARK within D
+order    NAME: from MARK to MARK           -- per first argument, in the same order
 fair     NAME: from MARK to MARK overtaken at most N
 leads    NAME: from MARK to MARK
 always   NAME: expr
@@ -689,7 +738,7 @@ scenario "title" [with MUTANT, ...]
   expect holds | expect violates NAME, ...
 ```
 
-Values are integers, booleans, strings, `none` and tuples. `now` is the current time. Functions: `free`, `held`, `cap` and `mine` for pools; `size`, `has`, `oldest` and `newest` for maps; `count(mark)`, `seen(mark, args)`, `waiting(owner)`, `pending(chan)`, `alive(proc, args)`, `min`, `max`. Comments start with `--`. A string may escape `\r`, `\n`, `\t`, `\"` and `\\`.
+Values are integers, booleans, strings, `none` and tuples. `now` is the current time. Functions: `free`, `held`, `cap` and `mine` for pools; `size`, `has`, `oldest` and `newest` for maps; `count(mark)`, `seen(mark, args)`, `waiting(owner)`, `pending(chan)`, `alive(proc, args)`, `min`, `max`; `len`, `slice`, `find`, `num`, `str` and `item` for text and tuples. Expressions also have `if C then A else B`, `forall x in M: e` and `exists x in M: e`, and `+` joins text and tuples. Comments start with `--`. A string may escape `\r`, `\n`, `\t`, `\"` and `\\`.
 
 Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--trace OUT`, `--otlp OUT`, `--otlp-metrics OUT`, `--epoch SECONDS`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
 

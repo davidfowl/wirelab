@@ -417,7 +417,7 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
     let policy_from: Vec<str> = []
     let chan_from: Vec<str> = []
     let prop_names: Vec<str> = []
-    let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], procs: [], props: [], scenarios: [] }
+    let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], funcs: [], procs: [], props: [], scenarios: [] }
     let names = Names { globals: [], maps: [], pools: [], chans: [], procs: [], fixed: [], routines: [] }
     // Declarations first, so a proc may come before the things it uses.
     for n in tree.top {
@@ -492,6 +492,18 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
             let name = p.ident()?
             prog.mutants.push(Mutant { name, about: p.string()? })
             p.end()?
+        } else if head == "fn" {
+            let f = Func { name: p.ident()?, params: [], body: Expr.Lit(Val.None) }
+            for known in prog.funcs { if known.name == f.name { fail p.bad("fn ${f.name} is already declared") } }
+            p.need("(")?
+            while !p.eat(")") {
+                f.params.push(p.ident()?)
+                let _ = p.eat(",")
+            }
+            p.need("=")?
+            f.body = p.expr()?
+            p.end()?
+            prog.funcs.push(move f)
         } else if head == "routine" {
             let r = Routine { name: p.ident()?, params: [], body: n.kids.clone(), line: n.line }
             for known in names.routines { if known.name == r.name { fail p.bad("routine ${r.name} is already declared") } }
@@ -507,7 +519,7 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
             let h = proc_head(n)?
             fresh(names.procs, h.name, "proc", p)?
             names.procs.push(h.name.clone())
-        } else if head == "deadline" || head == "fair" || head == "leads" || head == "always" || head == "finally" {
+        } else if head == "deadline" || head == "fair" || head == "leads" || head == "always" || head == "finally" || head == "order" {
             let name = p.ident()?
             fresh(prop_names, name, "the property", p)?
             prop_names.push(name.clone())
@@ -615,7 +627,7 @@ fn lint(prog: Program) -> () fails { Bad } {
         }
     }
     for pr in prog.props {
-        if pr.kind == "deadline" || pr.kind == "fair" || pr.kind == "leads" {
+        if pr.kind == "deadline" || pr.kind == "fair" || pr.kind == "leads" || pr.kind == "order" {
             if !marks.contains(pr.a) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.a}, which no proc records") }
             if !marks.contains(pr.b) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.b}, which no proc records") }
         }

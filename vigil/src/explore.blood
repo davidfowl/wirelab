@@ -71,6 +71,38 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
     let out: Vec<Viol> = []
     for pi in 0..m.prog.props.len() {
         let pr = m.prog.props[pi]
+        if pr.kind == "order" {
+            // For each first argument (a connection, say): the second marks come in
+            // the order of the first ones. The third reply is to the third request.
+            let groups: Vec<str> = []
+            for s in marks {
+                if s.name != pr.a { continue }
+                let g = if s.args.len() > 0 { show(s.args[0]) } else { "" }
+                if !groups.contains(g) { groups.push(g) }
+            }
+            for g in groups {
+                let firsts: Vec<u64> = []
+                let seconds: Vec<u64> = []
+                for i in 0..marks.len() {
+                    let mine = (if marks[i].args.len() > 0 { show(marks[i].args[0]) } else { "" }) == g
+                    if mine && marks[i].name == pr.a { firsts.push(i) }
+                    if mine && marks[i].name == pr.b { seconds.push(i) }
+                }
+                for k in 0..seconds.len() {
+                    let got = marks[seconds[k]]
+                    if k >= firsts.len() {
+                        out.push(Viol { name: pr.name.clone(), text: "${pr.b}${shown_key(got.args)} at ${fmt(m, got.t)} has no ${pr.a} before it", since: -1 })
+                        break
+                    }
+                    let due = marks[firsts[k]]
+                    if got.args.len() < due.args.len() || prefix(got.args, due.args.len()) != due.args {
+                        out.push(Viol { name: pr.name.clone(), text: "${pr.b}${shown_key(got.args)} at ${fmt(m, got.t)} came where ${pr.b}${shown_key(due.args)} was due", since: -1 })
+                        break
+                    }
+                }
+            }
+            continue
+        }
         if !(pr.kind == "deadline" || pr.kind == "fair" || pr.kind == "leads") { continue }
         let filtered = false
         let want: Vec<Val> = []

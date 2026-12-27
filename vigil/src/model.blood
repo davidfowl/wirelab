@@ -202,7 +202,12 @@ pub fn ev(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, e: Expr) ->
         .Now => .Int(w.now),
         .Broken(n) => .Bool(m.broken.contains(n)),
         .Name(n) => {
-            for b in x { if b.name == n { return b.v.clone() } }
+            // The innermost binding wins.
+            let k = x.len()
+            while k > 0 {
+                k = k - 1
+                if x[k].name == n { return x[k].v.clone() }
+            }
             if pid >= 0 {
                 let at = find(m.prog.procs[w.procs[pid.to_u64()].kind].locals, n)
                 if at >= 0 && at.to_u64() < loc.len() { return loc[at.to_u64()].clone() }
@@ -234,6 +239,17 @@ pub fn ev(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, e: Expr) ->
             let r = ev(m, w, pid, loc, x, b)?
             if op == "==" { return .Bool(l == r) }
             if op == "!=" { return .Bool(l != r) }
+            if op == "+" {
+                // Text and tuples join end to end.
+                if l is .Str(s) { if r is .Str(t) { return .Str("$s$t") } }
+                if l is .Tup(s) {
+                    if r is .Tup(t) {
+                        let both = s.clone()
+                        for part in t { both.push(part.clone()) }
+                        return .Tup(both)
+                    }
+                }
+            }
             let p = int(l)?
             let q = int(r)?
             if op == "+" { .Int(p + q) }
@@ -247,10 +263,129 @@ pub fn ev(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, e: Expr) ->
             else { .Bool(p >= q) }
         },
         .Call { name, args } => call(m, w, pid, loc, x, name, args)?,
+        .If { cond, yes, no } => {
+            if truth(ev(m, w, pid, loc, x, cond)?) { ev(m, w, pid, loc, x, yes)? } else { ev(m, w, pid, loc, x, no)? }
+        },
+        .Each { name, over, upto, body, some } => {
+            // The things to try: every whole number in a range, or every key of a map.
+            let items: Vec<Val> = []
+            match upto {
+                .Some(hi) => {
+                    let i = int(ev(m, w, pid, loc, x, over)?)?
+                    let last = int(ev(m, w, pid, loc, x, hi)?)?
+                    while i <= last { items.push(Val.Int(i)); i = i + 1 }
+                },
+                .None => {
+                    let found = false
+                    if over is .Name(n) {
+                        let mi = find(m.prog.maps, n)
+                        if mi >= 0 {
+                            found = true
+                            for entry in w.maps[mi.to_u64()] { items.push(entry.k.clone()) }
+                        }
+                    }
+                    if !found {
+                        match ev(m, w, pid, loc, x, over)? {
+                            .Tup(parts) => { for part in parts { items.push(part.clone()) } },
+                            _ => fail Bad { msg: "forall and exists range over a map, a tuple or lo..hi" },
+                        }
+                    }
+                },
+            }
+            for item in items {
+                let inner = x.clone()
+                inner.push(Bind { name: name.clone(), v: item.clone() })
+                let holds = truth(ev(m, w, pid, loc, inner, body)?)
+                if some && holds { return .Bool(true) }
+                if !some && !holds { return .Bool(false) }
+            }
+            .Bool(!some)
+        },
+    }
+}
+
+fn text(v: Val, f: str) -> str fails { Bad } {
+    match v {
+        .Str(s) => s.clone(),
+        _ => fail Bad { msg: "$f takes text, not ${show(v)}" },
     }
 }
 
 fn call(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, f: str, args: Vec<Expr>) -> Val fails { Bad } {
+    // A function of the program: its body sees its parameters and shared state,
+    // and none of the caller's own variables.
+    for func in m.prog.funcs {
+        if func.name != f { continue }
+        if args.len() != func.params.len() { fail Bad { msg: "fn $f takes ${func.params.len()} arguments, got ${args.len()}" } }
+        let depth: i64 = 0
+        for b in x { if b.name == "(depth)" { depth = int(b.v)? } }
+        if depth > 400 { fail Bad { msg: "fn $f calls itself more than 400 deep" } }
+        let inner: Vec<Bind> = [Bind { name: "(depth)", v: Val.Int(depth + 1) }]
+        for i in 0..args.len() { inner.push(Bind { name: func.params[i].clone(), v: ev(m, w, pid, loc, x, args[i])? }) }
+        return ev(m, w, -1, [], inner, func.body)?
+    }
+    // Text and tuples.
+    if f == "len" {
+        return match ev(m, w, pid, loc, x, args[0])? {
+            .Str(s) => .Int(s.len().to_i64()),
+            .Tup(parts) => .Int(parts.len().to_i64()),
+            other => fail Bad { msg: "len takes text or a tuple, not ${show(other)}" },
+        }
+    }
+    if f == "slice" {
+        let from = int(ev(m, w, pid, loc, x, args[1])?)?
+        let to = int(ev(m, w, pid, loc, x, args[2])?)?
+        match ev(m, w, pid, loc, x, args[0])? {
+            .Str(s) => {
+                if from < 0 || to < from || to.to_u64() > s.len() { fail Bad { msg: "slice($from, $to) is outside text of length ${s.len()}" } }
+                let out: Vec<u8> = []
+                for i in from.to_u64()..to.to_u64() { out.push(s.byte(i)) }
+                return .Str(std.text.from_utf8(out) ?? "")
+            },
+            .Tup(parts) => {
+                if from < 0 || to < from || to.to_u64() > parts.len() { fail Bad { msg: "slice($from, $to) is outside a tuple of ${parts.len()}" } }
+                return .Tup([parts[i].clone() for i in from.to_u64()..to.to_u64()])
+            },
+            other => fail Bad { msg: "slice takes text or a tuple, not ${show(other)}" },
+        }
+    }
+    if f == "find" {
+        // Where the second text first appears in the first; -1 if it does not.
+        let s = text(ev(m, w, pid, loc, x, args[0])?, f)?
+        let t = text(ev(m, w, pid, loc, x, args[1])?, f)?
+        if t.len() == 0 { return .Int(0) }
+        let i: u64 = 0
+        while i + t.len() <= s.len() {
+            let same = true
+            for k in 0..t.len() { if s.byte(i + k) != t.byte(k) { same = false } }
+            if same { return .Int(i.to_i64()) }
+            i = i + 1
+        }
+        return .Int(-1)
+    }
+    if f == "num" {
+        // Text of digits as a number; -1 for anything else.
+        let s = text(ev(m, w, pid, loc, x, args[0])?, f)?
+        if s.len() == 0 { return .Int(-1) }
+        let n: i64 = 0
+        for i in 0..s.len() {
+            let c = s.byte(i)
+            if c < 48 || c > 57 || n > 100000000000 { return .Int(-1) }
+            n = n * 10 + (c - 48).to_i64()
+        }
+        return .Int(n)
+    }
+    if f == "str" { return .Str("${int(ev(m, w, pid, loc, x, args[0])?)?}") }
+    if f == "item" {
+        let i = int(ev(m, w, pid, loc, x, args[1])?)?
+        match ev(m, w, pid, loc, x, args[0])? {
+            .Tup(parts) => {
+                if i < 0 || i.to_u64() >= parts.len() { fail Bad { msg: "item $i is outside a tuple of ${parts.len()}" } }
+                return parts[i.to_u64()].clone()
+            },
+            other => fail Bad { msg: "item takes a tuple, not ${show(other)}" },
+        }
+    }
     if f == "free" { return .Int(w.free[pool_arg(m, f, args)?]) }
     if f == "cap" { return .Int(m.cap[pool_arg(m, f, args)?]) }
     if f == "held" {
@@ -637,6 +772,8 @@ fn shared(m: Model, kind: u64, e: Expr) -> bool {
             false
         },
         .Index { name, at } => true,
+        .If { cond, yes, no } => shared(m, kind, cond) || shared(m, kind, yes) || shared(m, kind, no),
+        .Each { name, over, upto, body, some } => true,
         .Call { name, args } => {
             if name != "min" && name != "max" { return true }
             for a in args { if shared(m, kind, a) { return true } }
@@ -790,7 +927,8 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                     for d in delays {
                         let w2 = w.clone()
                         deliver(m, mut w2, who, name, v, d)
-                        run(m, move w2, pid, mut out, fuel, mut rng)?
+                        let before = w2.clone()
+                        if (try run(m, move w2, pid, mut out, fuel, mut rng)) is .Err(e) { broke(m, move before, pid, e.msg, mut out) }
                     }
                     return
                 }
@@ -829,7 +967,8 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                         w2.procs[pid].loc[slot] = v.clone()
                         note(mut w2, who, "choose ${plain(proc.locals[slot])} = ${show(v)}")
                         stamp(mut w2, "choose", "", 0)
-                        run(m, move w2, pid, mut out, fuel, mut rng)?
+                        let before = w2.clone()
+                        if (try run(m, move w2, pid, mut out, fuel, mut rng)) is .Err(e) { broke(m, move before, pid, e.msg, mut out) }
                     }
                     return
                 }
@@ -938,6 +1077,18 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
             },
         }
     }
+}
+
+// The model itself could not go on from here: a slice out of range, text where
+// a number was needed. That is a finding about this run, with a timeline, and
+// no reason to stop checking the others.
+fn broke(m: Model, move w: World, pid: u64, msg: str, mut out: Vec<World>) {
+    let who = label(m, w.procs[pid])
+    w.viol.push(Viol { name: "error", text: "$who: $msg", since: -1 })
+    note(mut w, who, "ERROR $msg")
+    w.procs[pid].status = 2
+    w.touched = true
+    out.push(move w)
 }
 
 // A proc by its name, or by a variable that holds its name.
@@ -1138,7 +1289,8 @@ pub fn successors(m: Model, move w: World) -> Step fails { Bad } {
             w2.touched = false
             let all = Rng.off()
             let mine: Vec<World> = []
-            if w2.procs[pid].status == 0 { run(m, move w2, pid, mut mine, 20000, mut all)? } else { wake(m, move w2, pid, mut mine, mut all)? }
+            let stepped = if w2.procs[pid].status == 0 { try run(m, move w2, pid, mut mine, 20000, mut all) } else { try wake(m, move w2, pid, mut mine, mut all) }
+            if stepped is .Err(e) { broke(m, w.clone(), pid, e.msg, mut mine) }
             // A step that neither read nor changed anything another process can see
             // commutes with every other step, so no other order needs trying from here.
             if m.reduce && mine.len() == 1 && !mine[0].touched { return .Next(mine) }

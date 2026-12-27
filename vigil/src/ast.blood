@@ -15,6 +15,9 @@ pub enum Expr {
     Tup(Vec<Expr>),
     Index { name: str, at: Expr },
     Call { name: str, args: Vec<Expr> },
+    If { cond: Expr, yes: Expr, no: Expr },
+    // forall x in MAP: body, or forall x in lo..hi: body; `some` makes it exists.
+    Each { name: str, over: Expr, upto: Option<Expr>, body: Expr, some: bool },
 }
 
 pub struct Hold { pool: u64, n: Expr }
@@ -100,6 +103,11 @@ pub struct Named { name: str, e: Expr }
 pub struct ChanDecl { name: str, delays: Vec<Expr>, cap: Option<Expr> }
 pub struct Mutant { name: str, about: str }
 
+// A function: a name for an expression over its parameters. It reads shared
+// state and changes nothing, so a decision is written once and used by every
+// process and every property that needs it.
+pub struct Func { name: str, params: Vec<str>, body: Expr }
+
 pub struct Program {
     path: str,
     tick_us: i64,
@@ -110,6 +118,7 @@ pub struct Program {
     vars: Vec<Named>,
     maps: Vec<str>,
     mutants: Vec<Mutant>,
+    funcs: Vec<Func>,
     procs: Vec<Proc>,
     props: Vec<Prop>,
     scenarios: Vec<Scenario>,
@@ -182,6 +191,25 @@ pub fn P.end(p: P) -> () fails { Bad } {
 
 // Expressions, loosest first.
 pub fn P.expr(mut p: P) -> Expr fails { Bad } {
+    if p.eat("if") {
+        let cond = p.expr()?
+        p.need("then")?
+        let yes = p.expr()?
+        p.need("else")?
+        let no = p.expr()?
+        return Expr.If { cond: move cond, yes: move yes, no: move no }
+    }
+    if p.at("forall") || p.at("exists") {
+        let some = p.eat("exists")
+        if !some { p.need("forall")? }
+        let name = p.ident()?
+        p.need("in")?
+        let over = p.sum()?
+        let upto: Option<Expr> = if p.eat("..") { .Some(p.sum()?) } else { .None }
+        p.need(":")?
+        let body = p.expr()?
+        return Expr.Each { name, over: move over, upto: move upto, body: move body, some }
+    }
     let a = p.conj()?
     while p.eat("or") {
         let b = p.conj()?
@@ -321,6 +349,11 @@ pub fn unparse(e: Expr) -> str {
         .Tup(items) => "(${std.text.join([unparse(x) for x in items], ", ")})",
         .Index { name, at } => "$name[${unparse(at)}]",
         .Call { name, args } => "$name(${std.text.join([unparse(x) for x in args], ", ")})",
+        .If { cond, yes, no } => "if ${unparse(cond)} then ${unparse(yes)} else ${unparse(no)}",
+        .Each { name, over, upto, body, some } => {
+            let range = match upto { .Some(hi) => "${unparse(over)}..${unparse(hi)}", .None => unparse(over) }
+            "${if some { "exists" } else { "forall" }} $name in $range: ${unparse(body)}"
+        },
     }
 }
 
