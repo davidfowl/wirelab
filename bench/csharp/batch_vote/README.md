@@ -1,5 +1,9 @@
 # How long should one expensive batch change where requests run?
 
+**Keep the shipping listener.** The alternative reached the intended
+handoff and preserved progress during a blocked callback. It never
+cleared the CPU rule in the 18 comparisons below.
+
 ## Plan before measurement
 
 The Linux .NET 11 watcher handles fast work itself. At more than
@@ -25,6 +29,47 @@ a workload both candidates must cost at least 10% less CPU per GET
 than the cheaper stock copy and beat it by more than the stock spread
 in every round. Check throughput, p99, memory and client scheduling
 separately, and reject a stall regardless of measured speed.
+
+## Results on the shared host
+
+[All 72 launches](trials.jsonl.gz) completed, checking 1,538,304 measured
+replies after 624,576 warmup replies. Each arrow compares the medians
+of 12 fresh processes, stock then vote. The last column instead takes
+the median of 12 relative changes paired by round and copy.
+
+| Reply | Server CPU µs/GET | GET/s | p99 ms | Peak PSS MiB | Paired CPU change |
+|---|---:|---:|---:|---:|---:|
+| 3 B | 106.93 → 75.21 | 9,064 → 12,861 | 5.71 → 3.96 | 45.73 → 45.25 | −9.69% |
+| 64 KiB | 114.49 → 107.23 | 6,894 → 6,511 | 5.73 → 5.70 | 43.25 → 43.56 | −1.46% |
+| 3 B with 80 µs handler | 202.38 → 214.31 | 5,102 → 4,524 | 6.48 → 9.43 | 38.52 → 38.64 | +7.18% |
+
+| Reply | Client CPU µs/GET | Client runnable wait µs/GET | Server PSS after warmup MiB | Server PSS after measurement MiB |
+|---|---:|---:|---:|---:|
+| 3 B | 36.82 → 29.92 | 98.36 → 68.42 | 42.36 → 42.37 | 45.73 → 45.25 |
+| 64 KiB | 49.36 → 52.88 | 182.15 → 166.45 | 37.59 → 37.50 | 43.23 → 43.56 |
+| 3 B with 80 µs handler | 42.37 → 47.61 | 154.40 → 189.58 | 35.03 → 35.26 | 38.52 → 38.64 |
+
+On tiny replies both vote copies beat both stock copies twice in six
+rounds. Even then the original copies differed by more than the saving.
+In the third round, 62.9 and 59.5 µs beat 110.2 and 212.6, but a
+47.3 µs advantage cannot clear a 102.4 µs spread. In the last round
+both vote copies cost more. For larger or more expensive replies the
+vote copies never both beat both stock copies. A single 64 KiB pair suggested
+a 71% saving and another a 102% penalty. [The replay](report.py)
+checks the same integer decisions in [Lean](../../scale/kestrel/fields/replies/Separation.lean).
+Codex root reproduced the medians, all 18 decisions, the count of
+matched watch threads and the seven replay tests in a separate archive
+of f3113276.
+
+Every server had two watch threads after warmup. Only one launch had
+a matching watcher at both scans. An absent watcher contributes to
+the unassigned CPU, so we cannot count transfers from this data. On
+64 KiB, matched pool CPU fell from 26.48 to 18.31 µs per GET while
+unassigned CPU rose from 53.28 to 60.82. Compilation was still active.
+A more discriminating test would count handoffs and takeovers over
+each process lifetime, then test the same filter with history retained
+across takeover. Keep the original checks and run long comparisons
+separately in scheduled infrastructure.
 
 ## Why scheduling is still open
 
