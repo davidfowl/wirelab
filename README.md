@@ -2,7 +2,7 @@
 
 This is a science project. How far can we get toward a bug-free HTTP/1.1 server if we write down the rules, prove what we can and deliberately break the code to see what we missed?
 
-We're building servers and clients from scratch over TCP in **C# (.NET 11), Blood and Rattle**. They share a [specification](spec) and a [conformance suite](conformance). Each library handles framing, connection reuse and request ordering. Applications supply the handlers.
+We're building HTTP/1.1 servers from scratch over TCP in **C# (.NET 11), Blood, Rattle and [C17](src/c)**. C#, Blood and Rattle also have clients. They share a [specification](spec) and a [conformance suite](conformance). Each library handles framing, connection reuse and request ordering. Applications supply the handlers.
 
 **Strict on purpose.** We do not support some things HTTP/1.1 allows, such as chunk extensions, folded fields and bare line feeds, because of their history in published CVEs. We have no old clients to keep working. [What we refuse, and why](spec/NOT-SUPPORTED.md).
 
@@ -12,13 +12,14 @@ This project isn’t accepting contributions.
 
 ## Build an application
 
-Choose one row and run it from the repository root. C# needs the [pinned .NET SDK](global.json). See [toolchain setup](docs/guide.md#toolchains) for Blood and native Rattle.
+Choose one row and run it from the repository root. C# needs the [pinned .NET SDK](global.json). See [toolchain setup](docs/guide.md#toolchains) for Blood and native Rattle. C needs Linux, a C17 compiler, libc with pthreads, and `ar`.
 
 | Library | Handler | Run from the repository root |
 | --- | --- | --- |
 | [C# · .NET 11](src/csharp/Http11) | [Program.cs](examples/csharp/Program.cs) | `dotnet run --project examples/csharp -c Release` |
 | [Blood](src/blood) | [main.blood](examples/blood/main.blood) | `(cd examples/blood && blood build -o hello && ./hello)` |
 | [Rattle](src/rattle) | [hello.rs](src/rattle/examples/hello.rs) | `(cd src/rattle && bazel build :hello && bazel-bin/hello)` |
+| [C17 · Linux](src/c) | [echo.c](src/c/echo.c) · [example.c](src/c/example.c) | `src/c/build.sh bin/fixture && src/c/bin/example 8080` |
 
 In another terminal, get `Hello World!` and then echo the bytes `hello`.
 
@@ -27,7 +28,9 @@ curl --http1.1 http://127.0.0.1:8080/
 curl --http1.1 --data-binary 'hello' http://127.0.0.1:8080/echo
 ```
 
-Next, try a [task board or live job monitor](examples/apps), [stream a response](examples/live) or [send requests from any of the three clients](examples/client). The [library tests](tests/library#client-and-server-pairs) exercise all nine client and server pairings.
+The [C17 server](src/c/README.md#run-the-linux-listener) uses epoll and builds as `libwirelab.a`. Its [reader proofs and socket tests](src/c/README.md#current-evidence) have passed. [Release verification is still open](https://github.com/davidfowl/wirelab/issues/333).
+
+Next, try a [task board or live job monitor](examples/apps), [stream a response](examples/live) or [send requests from any of the three clients](examples/client). The [library tests](tests/library#client-and-server-pairs) exercise all nine pairings among C#, Blood and Rattle.
 
 ## How can a proof pass when the client is wrong?
 
@@ -52,8 +55,9 @@ The [demo](docs/guide.md#try-all-three-servers) uses fixed routes so the same re
 | [C# · .NET 11](src/csharp) | [FixtureApplication.cs](src/csharp/FixtureApplication.cs) | [RequestOnce.cs](src/csharp/RequestOnce.cs) | [Wire.cs](src/csharp/Wire.cs) · [Response.cs](src/csharp/Response.cs) |
 | [Blood](src/blood) | [fixture.blood](src/blood/fixture.blood) | [request_once.blood](src/blood/request_once.blood) | [request.blood](src/blood/request.blood) · [head.blood](src/blood/head.blood) |
 | [Rattle](src/rattle) | [main.rs](src/rattle/src/main.rs) | [client.rs](src/rattle/src/client.rs) | [message.rs](src/rattle/src/message.rs) |
+| [C17 · Linux](src/c) | [test_listener.c](src/c/test_listener.c) | Server only | [framing.c](src/c/framing.c) · [body.c](src/c/body.c) |
 
-[Follow a request through the code](src) · [Run all three servers](docs/guide.md) · [Browse comparison projects](comparison)
+[Follow a request through the code](src) · [Run the three-server demo](docs/guide.md#try-all-three-servers) · [Run the C server](src/c/README.md#run-the-linux-listener) · [Browse comparison projects](comparison)
 
 [Build a single fixture](docs/guide.md#run-a-protocol-fixture) · [Fetch the reference servers](comparison/README.md#production-server-sources)
 

@@ -8670,3 +8670,16 @@ Keep #303 open. The pinned nginx idle comparison gives a speed
 target for idle pressure. The returning clients here need a separate
 comparison. Test whether drains can overlap without shortening any
 owner's protection. Leave the listener unchanged.
+
+## 675 · How much exchange CPU could a faster line reader save?
+
+[The §673 direct branch in memory](../bench/csharp/buffered_head/cost/)
+cut short-head line CPU from 268 to 153 and 244 to 114 ns in the two
+orders. Even the most favorable line medians would save only 5.62%
+and 8.65% of hosted CPU if the remaining work stayed fixed. Fifty
+small fields left more room, but the stock line cost nearly doubled
+between copies in one order.
+
+None of the six complete exchanges passed the CPU rule. Keep the
+shipping reader and #295 open. Measure the full field collection,
+including parsing and creating header values.
