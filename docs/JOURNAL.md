@@ -6101,3 +6101,28 @@ The clue was a cost that rose from one caller to eight, although the
 work per request stayed the same. Vary the warmup before explaining a
 number. We also tried an epoll loop of our own under the C# client. It
 gained little over .NET's sockets, so we did not build it (#271).
+
+## 517 · What did we time?
+
+The [two executables](../src/#which-server-am-i-looking-at) can both
+echo the same binary POST. Put `GET /health` behind it on the same
+connection. The fixture returns 200 and the example returns 404. In
+all three languages a deliberate substitution passed the echo and
+failed on that second response. Check the application boundary before
+drawing conclusions from a protocol test.
+
+Blood now keeps routing decisions on the fixture. Moving those fields
+out of the request changed the offsets in the compiled Upgrade checks.
+We updated and replayed the affected IR checks. Rattle separates the
+route plan from the socket adapter and excludes both from the library
+target. C# shares the session source. The other two still run separate
+fixture loops, so test the public listener directly for scheduling and
+connection reuse.
+
+That distinction mattered in the [store comparison](../bench/history/#does-every-get-exercise-the-same-application-work).
+We timed a GET that never looks up a key. Two handlers still locked a
+map before recognizing it. Moving that decision ahead of storage made
+the work more comparable. At four clients Blood's throughput, CPU and
+p99 improved in both passes. An unchanged Rattle build also varied by
+nearly a factor of two. Keep the old measurements and record the order,
+warmup and trial lengths alongside the new ones.
