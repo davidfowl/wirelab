@@ -32,7 +32,7 @@ chan c[]
 test "every scenario of every model meets its expectation" {
     provide { std.sys.Host } {
         let files: Vec<str> = [
-            "models/shutdown.vigil", "models/retry.vigil", "models/lease.vigil", "models/jobs.vigil", "models/framing.vigil",
+            "models/shutdown.vigil", "models/retry.vigil", "models/lease.vigil", "models/jobs.vigil", "models/framing.vigil", "models/idle.vigil",
             "std/supervisor.vigil", "models/restart.vigil", "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
             "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil",
             "models/ninth.vigil", "models/os.vigil", "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
@@ -44,7 +44,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 81
+        assert text.split("\nok  ").len() == 83
     }
 }
 
@@ -256,8 +256,8 @@ test "die hard is solved in six moves" {
 
 // ── the sampler ──
 
-const SMALL: [str; 27] = [
-    "models/shutdown.vigil", "models/retry.vigil", "models/lease.vigil", "models/jobs.vigil", "models/framing.vigil",
+const SMALL: [str; 28] = [
+    "models/shutdown.vigil", "models/retry.vigil", "models/lease.vigil", "models/jobs.vigil", "models/framing.vigil", "models/idle.vigil",
     "std/supervisor.vigil", "models/restart.vigil", "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
     "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil", "models/ninth.vigil", "models/os.vigil",
     "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
@@ -282,7 +282,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
                 }
             }
         }
-        assert runs == 79 * 40
+        assert runs == 81 * 40
     }
 }
 

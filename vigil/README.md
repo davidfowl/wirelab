@@ -43,7 +43,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 cd vigil
 blood test src/vigil_tests.blood --release   # 53 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 91 scenarios, about 8 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 93 scenarios, about 8 s
 ```
 
 ## How do we use it in WireLab?
@@ -62,6 +62,74 @@ Alongside the others. [Lean](../lean) and [Rattle's contracts](../evidence/NATIV
 | When can a client send again? | [CLIENT-EOF.md](../spec/CLIENT-EOF.md), [CLIENT-POOL.md](../spec/CLIENT-POOL.md) | [retry.vigil](models/retry.vigil) | No |
 
 The scenarios were written from [the 27 December report](../docs/reports/2026-12-27/README.md), not derived from those pages line by line. Their policies have round numbers where the pages have WireLab's own limits. Bringing each scenario's policies into line with its page, and recording marks from a build so that the last column says yes, is the work that makes this evidence about WireLab's servers and not only about the design.
+
+## How do I write my first scenario?
+
+Take one rule and follow it through. [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5) lets a server close a connection that has been idle. It does not say how long, or idle since when. [idle.vigil](models/idle.vigil) is the finished file.
+
+**1. Name the choice.** A number in the middle of a process is a decision nobody can find. A `policy` has a name, and a scenario can change it.
+
+```
+policy idle_budget = 50ms
+```
+
+**2. Write the wait, with all five answers.** The connection waits for a request. If none comes inside the budget, it closes.
+
+```
+proc Connection(id) daemon
+  loop
+    wait next_request
+      owner listener
+      holds nothing
+      on recv up[id] as n
+        send down[id] <- n
+      within idle_budget
+        mark closed(id)
+        done
+```
+
+**3. Say what must be true.** A `mark` is an event with a time. Properties are written over marks.
+
+```
+deadline answered_promptly: from asked to answered within 5ms
+finally  closed_once_idle:  count(closed) == 1
+always   nobody_unanswered: count(unanswered) == 0
+```
+
+**4. Write a scenario that states its outcome**, and one for the edge. A client that thinks for 30 ms is inside the budget. One that thinks for 60 ms finds the connection gone, and the scenario says so.
+
+```
+scenario "three requests 30 ms apart: each is inside the budget"
+  spawn Connection(1)
+  spawn Client(1, 30ms)
+  expect holds
+
+scenario "three requests 60 ms apart: the connection has gone by the second"
+  spawn Connection(1)
+  spawn Client(1, 60ms)
+  expect violates answered_promptly, nobody_unanswered
+```
+
+**5. Write the mistake beside it.** "Idle since when" has an easy wrong answer: since the connection opened. A `mutant` names it, and `broken` switches it on.
+
+```
+mutant counts_from_open "the idle time is counted from when the connection opened"
+```
+
+```
+$ vigil check models/idle.vigil
+ok   three requests 30 ms apart: each is inside the budget
+ok   three requests 60 ms apart: the connection has gone by the second
+
+$ vigil mutants models/idle.vigil
+  counts_from_open: the idle time is counted from when the connection opened
+    caught by   three requests 30 ms apart: each is inside the budget: answered_promptly, nobody_unanswered
+    PASSES      three requests 60 ms apart: the connection has gone by the second
+```
+
+With the mistake, a client well inside the budget is closed on at 50 ms and its third request at 60 ms goes unanswered. `vigil check models/idle.vigil --broken counts_from_open` prints that timeline. The second scenario cannot tell the two servers apart, which is why a mistake needs a scenario chosen for it.
+
+What this file is: a model, explored under every schedule, of one choice. To hold a server to it, record the same marks from a run and give them to `vigil judge`.
 
 ## What does a whole program look like?
 
@@ -557,13 +625,13 @@ These are the outputs to look at, from strongest to weakest.
 | Evidence | What it shows | Where |
 | --- | --- | --- |
 | A queue with a known answer | One worker, arrivals every 3 ms, 5 ms of service: client `k` must wait exactly `2k` ms. Each of 100 clients asserts its own number, under every seed. | [queue.vigil](models/classics/queue.vigil) |
-| Sampling against exhaustive search | For every scenario small enough to explore (79), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
+| Sampling against exhaustive search | For every scenario small enough to explore (81), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. | `judge` |
 | Broken simulators | Five deliberate breaks of the tool, each caught by the tests: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. | by hand; not automated |
 | Broken models | Two mutants of the workload model are caught in every scenario by sampling. | `mutants` |
-| The reduction switched off | All 79 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
+| The reduction switched off | All 81 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
 | A second implementation | Byte-identical output from the Blood build and the removed Python prototype on the seven report models, before and after the property checker was rewritten for speed. | by hand |
 
 The ninth-client agreement is not a prediction. The model's 41 rounds and 30 ms pause were read from the experiment's description, so the match shows the model computes that arithmetic correctly and that nothing else contributed much.
