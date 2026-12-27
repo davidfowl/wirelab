@@ -6126,3 +6126,25 @@ the work more comparable. At four clients Blood's throughput, CPU and
 p99 improved in both passes. An unchanged Rattle build also varied by
 nearly a factor of two. Keep the old measurements and record the order,
 warmup and trial lengths alongside the new ones.
+
+## 518 · When may the client send the body?
+
+The two original echo pipelines sent everything in one write. A server
+could wait for content before replying 100 and still finish both. We
+added a client that withholds content until the blank line ending the
+interim response. A closing GET follows the upload on the same socket.
+
+The [TLA+ model](../tla/ContinuePipeline.md) exposed two different
+mistakes in controlled variants. A server waiting for content deadlocked
+after consuming the request head. A client sending content immediately
+after the status line could still see the expected responses in order.
+Removing just the grant rule let that client pass every remaining check.
+The waiting rule belongs to this particular client profile.
+
+All six programs at a7eba2d9 passed the [48 schedules](../conformance/#can-the-client-wait-for-100-continue).
+Reviewer `address_blood` repeated the 288 exchanges in another checkout
+with the same binaries. Swapping the expected application in either
+direction failed on the successor for every language. The model counts
+encoded bytes and assumes a fair, reliable channel. It cannot establish
+that the fixture and application use the same session implementation.
+That work remains in #323.
