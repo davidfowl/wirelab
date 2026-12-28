@@ -9522,3 +9522,17 @@ Quiet RSS grew after every period in all four starts. All four missed
 the 10% cold growth limit. Both fixed-length runs also exceeded the
 peak and full growth limits. Lean agreed with all eight growth checks.
 Keep [#257](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 731 · Does less spare capacity help a fixed upload?
+
+[Two explicit reservations](../bench/soak/rattle/worker_recovery/buffer_trial/)
+cut native Rattle's final quiet RSS by 52.4% and 51.5% across the two
+orders of a fixed 4 MiB workload. Ten smaller fixed controls and 23
+chunked controls ended at the same vector capacities on both builds.
+Both staged fixed processes met peak and longer growth limits.
+
+The first three quiet readings still grew by 14.84% and 14.86%, above
+the 10% ceiling. In both runs most of the increase came between periods
+one and two. A stalled upload can also reserve the full 4 MiB after
+delivering just 256 KiB. Keep the patch experimental and
+[#257](https://github.com/davidfowl/wirelab/issues/257) open.
