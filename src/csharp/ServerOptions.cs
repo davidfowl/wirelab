@@ -57,6 +57,9 @@ public sealed record ServerOptions
     public RequestBodyBudget? BodyBudget { get; init; }
     /// <summary>Maximum informational heads per request, including any 100 Continue.</summary>
     public int MaxInterim { get; init; } = Limits.Interim;
+    /// <summary>Send 100 Continue when a streaming handler first reads the body, and not before the
+    /// handler starts. It can then refuse a request that the client has not sent. Use it with Proxy.</summary>
+    public bool ContinueOnRead { get; init; }
     public int MaxRequests { get; init; } = Limits.Requests;
 
     /// <summary>Source of elapsed time and timers for every deadline. Tests

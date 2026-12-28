@@ -11584,7 +11584,22 @@ and eight altered rules fail. No code is proved, since there is none. One
 advisory, about a crash after an aborted request, has no rule yet and is left to
 the tests of failures.
 
-## 853 · Which language finds the leak?
+## 853 · Who says "go ahead"?
+
+C# can forward a request to another server now, by [the rules of the last
+entry](../spec/PROXY.md). The client got a call that returns the head of a reply
+before its body. 70 cases pass and 30 altered proxies each fail one.
+
+The proxy found two limits in our own server. It sent 100 Continue before the
+handler ran, so it told the client to go ahead before the origin had a say.
+`ContinueOnRead` leaves that to the first read. And a handler that was waiting for
+a slow sender could not answer at all without losing the connection. It now waits
+for the socket to have something, which it can give up.
+
+It drops a 103 and all trailers, which our server cannot send late. Blood and
+Rattle have no proxy yet.
+
+## 854 · Which language finds the leak?
 
 Blood and Rattle [reply with a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file)
 now too. We put the open file beside the client's socket in Blood and asked the

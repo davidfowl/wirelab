@@ -861,6 +861,21 @@ def late(command):
         bench.one("/3")
 
 
+def forgotten(command):
+    """A caller opens a reply, never reads it and never gives it up. The exchange still ends in its two seconds."""
+    with Bench(command, wait=5000) as bench:
+        bench.tell("open /down-9")
+        only = bench.accept()
+        only.expect("/down-9", head(5000) + counted(5000))
+        start = time.monotonic()
+        bench.says("/down-9 opened 200")
+        bench.tell("send /2")
+        only.ended()
+        assert 1 < time.monotonic() - start < 3, "at another time"
+        bench.accept().expect("/2")
+        bench.says("/2 200")
+
+
 def left(command):
     """A download dropped in the middle, while its caller waits, closes the connection."""
     with Bench(command) as bench:
@@ -953,7 +968,8 @@ OWN = {"async": [THREADS, ("a request the client refuses at once", refused_early
                  ("a timer closes an idle connection", timer), ("a reply in small pieces", pieces),
                  ("large content both ways", large), ("bytes after a reply", extra), ("the end of an idle connection", prompt), ("a caller that answers later", later),
                  ("a caller that waits too long", late), ("a download dropped while its caller waits", left)],
-       "csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL, STOPPED, UNANSWERED, THREADS],
+       "csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL, STOPPED, UNANSWERED, THREADS,
+                  ("a reply that its caller forgets", forgotten)],
        "blood": [CANCEL, STOPPED], "rattle": [UNANSWERED], "rust": [UNANSWERED]}
 
 

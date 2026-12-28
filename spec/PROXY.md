@@ -1,6 +1,15 @@
 # What may a proxy pass on?
 
-A server can use our client to forward a request to another server. Its users do not trust each other, and they share its connections. These are the rules for that code. **It does not exist yet**: [the epic](https://github.com/davidfowl/wirelab/issues/412) has the order of work, and each test will name the rule here that it checks.
+A server can use our client to forward a request to another server. Its users do not trust each other, and they share its connections. These are the rules for that code. **C# has a first version.** Blood and Rattle [come next](https://github.com/davidfowl/wirelab/issues/414). [The epic](https://github.com/davidfowl/wirelab/issues/412) has the order of work.
+
+```csharp
+await using var pool = new ClientPool("app.internal:8080", ClientConnect.To("app.internal", 8080));
+var proxy = new Proxy(pool, new() { Name = "edge-7", Own = ["X-User"] });
+await HttpServer.ListenAsync(new() { ContinueOnRead = true }, (request, body, stop) =>
+    proxy.ForwardAsync(request, body, [new("X-User", Verify(request))], stop), stopping);
+```
+
+`Own` names the fields that only this proxy may write. They are removed from every request, also when the caller adds none, so a client cannot send `X-User` when nobody is signed in. The caller knows no client address yet, because the server does not give it to a handler. See [what is missing](#what-does-the-c-version-not-do).
 
 ## The six rules
 
@@ -17,7 +26,7 @@ The proxy is a gateway, also called a reverse proxy: to its clients it is the se
 
 | Part | Decision |
 |---|---|
-| Method | Passed on as received, with its case. CONNECT and TRACE get 405 and go nowhere. |
+| Method | Passed on as received, with its case. CONNECT and TRACE go nowhere. TRACE gets 405. Our server answers CONNECT with 501 by itself. |
 | Target | Path and query are passed on byte for byte. We never decode, clean up or join them. An absolute target loses its scheme and authority. |
 | Target with a `.` or `..` segment, also written `%2e` | 400. Two servers may resolve it differently, and a decision made on the path would then cover another resource. The caller can allow it. |
 | `OPTIONS http://host` without a path | Sent as `OPTIONS *`. |
@@ -34,7 +43,7 @@ The proxy is a gateway, also called a reverse proxy: to its clients it is the se
 | `Max-Forwards` on OPTIONS | 0: we answer. Otherwise one less, and never above the caller's limit. On other methods it is passed on. |
 | Any other field | Passed on with its value, repeats and order. |
 | Trailers | Kept apart from the head and never merged into it. The same fields are removed. Also those that frame, route or authenticate. |
-| `Expect: 100-continue` | Passed on. We ask the client for its body when the origin sends 100, or when our wait for it ends. If a final reply comes first, we pass it on and never read the body. |
+| `Expect: 100-continue` | Passed on. In C# the server needs `ContinueOnRead`, or it grants the body before the handler runs. We ask the client for its body when the origin sends 100, or when our wait for it ends. If a final reply comes first, we pass it on and never read the body. |
 
 ## What happens to a reply?
 
@@ -45,8 +54,8 @@ The proxy is a gateway, also called a reverse proxy: to its clients it is the se
 | `Via` | Not added. A gateway may leave it out, and it tells a client how we are built. |
 | Body | Never changed. Framed again as for a request. An HTTP/1.0 client gets no chunks: without a length, the end of the connection is the end of the body, and it is always closed after. |
 | Reply to HEAD, and 304 | Its `Content-Length` is passed on as a statement about the content. No body follows. |
-| Trailers | Passed on if the client said `TE: trailers`. Then we say it to the origin as well. Otherwise dropped. |
-| 103 and other interim replies | Passed on to an HTTP/1.1 client, up to a limit. A 100 is passed on by asking for the body. |
+| Trailers | Passed on if the client said `TE: trailers`. Then we say it to the origin as well. Otherwise dropped. C# always drops them for now. |
+| 103 and other interim replies | To be passed on to an HTTP/1.1 client, up to a limit. A 100 is passed on by asking for the body. |
 | 101 | 502. We never ask for another protocol. [Upgrade](UPGRADE-RELAY.md) comes later and only when the caller turns it on. |
 | Bytes after the reply | Never passed on. The connection is closed. |
 
@@ -116,11 +125,22 @@ From their source at our [pinned revisions](../comparison/README.md#production-s
 - An HTTP/1.0 client gets no chunks, and no request ends by closing.
 - A connection is shared only when both messages ended and nothing followed.
 
-`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [The tests](https://github.com/davidfowl/wirelab/issues/415) will have to connect it to a build. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
+`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [proxy.py](../tests/library/proxy.py) sends 70 cases through a build, and [30 altered proxies](../evidence/check-proxy-client.py) each fail one of them. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
+
+## What does the C# version not do?
+
+- **No trailers.** Our server has to know their names before the body, so both kinds are dropped. RFC 9110 §6.5.1 allows that.
+- **No 103.** It is dropped, which breaks a MUST of RFC 9110 §15.2. It has to come before the proxy is called complete.
+- **Its own `Date`.** The server writes one and refuses another. nginx does the same by default.
+- **No bytes above ASCII in a field that we write.** Such a request gets 400 and such a reply 502. The servers above pass them on.
+- **No content with GET, HEAD, DELETE or OPTIONS.** Our client refuses it, so the request gets 400.
+- **An early success waits.** If the origin answers below 400 before it has the whole request, the client sees the answer when the request ends. An error is passed on at once.
+- **At most 16 MiB** in each direction, [like our clients](https://github.com/davidfowl/wirelab/issues/411).
+- **No `Content-Length` on a 304.**
 
 ## Every RFC rule for a proxy
 
-The 43 rows of [the RFC matrix](../evidence/RFC9112.md) that bind a proxy or tunnel, in its order. "Planned" means decided here and not yet built.
+The 43 rows of [the RFC matrix](../evidence/RFC9112.md) that bind a proxy or tunnel, in its order. "Planned" means decided here. [The C# version](#what-does-the-c-version-not-do) does all of them but one: it drops a 103.
 
 | Rule | Decision |
 |---|---|

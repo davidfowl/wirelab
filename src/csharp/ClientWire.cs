@@ -42,6 +42,7 @@ sealed partial class Wire
     }
 
     int downloaded;
+    Action<ClientHead>? headObserver;
 
     internal static bool ClientAuthority(string authority) =>
         authority.Length <= Limits.LineBytes - "Host: ".Length && Host(authority);
@@ -183,6 +184,7 @@ sealed partial class Wire
         }
         responseFields = [];
         observer = request.OnInterim;
+        headObserver = request.OnHead;
         if (request.ExpectContinue)
         {
             await transport.FlushAsync(token);
@@ -353,6 +355,8 @@ sealed partial class Wire
         // RFC 9110 §15.3.6. A streaming 205 cannot retract content after
         // the first write. Still parse the last chunk and trailers (§6.5).
         if (DownloadDestination != null && !MayPublish(status, 1)) clientBodyLimit = 0;
+        headObserver?.Invoke(new(status, responseFields!, mode is Mode.Fixed or Mode.Empty ? size : null,
+            mode != Mode.Empty && !(mode == Mode.Fixed && size == 0)));
         using var stage = DownloadDestination == null ? new BodyBuffer() : null;
         var trailers = stage != null && mode == Mode.Fixed && size > Limits.ReadBufferBytes
             ? await PumpFixedAsync(size, stage) : await Pump(mode, size, stage,

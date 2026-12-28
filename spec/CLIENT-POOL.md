@@ -87,6 +87,8 @@ All five pools can read an upload from a source and write a reply to a destinati
 - **A slow caller holds up nobody else.** In the async pools of Blood and Rattle one loop calls every source and destination, so they must not block. One that has to wait says so and resumes later. Until then the client reads no more from that connection, so the peer has to wait as well. [client_resume.vigil](vigil/client_resume.vigil) shows that a resume at the same moment is not lost.
 - **Memory stays small.** In our runs a 16 MiB stream raised it by at most 0.7 MiB in C# and 0.2 MiB in Blood and Rattle. The test allows 4 MiB. 16 MiB is also the largest content our clients take.
 
+**In C# a caller can also take the head first.** `OpenAsync(request)` returns when the head of the reply is here. Then the caller copies the content once, or disposes the reply to give it up. [The proxy](PROXY.md) needs this, since it cannot answer before it knows the status. A caller that does neither still loses the connection at the exchange deadline, so a forgotten reply cannot keep a place. Blood and Rattle do not have this call yet.
+
 [client_streams.vigil](vigil/client_streams.vigil) states who holds the place. [Altered pools](../evidence/check-client-pool.py) free it early, hold a whole reply in memory, hide a failed source or destination, read the source too soon, or lose a resume, and the test fails each.
 
 ## Where do they differ?

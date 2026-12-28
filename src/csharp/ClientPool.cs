@@ -83,6 +83,15 @@ public sealed class ClientPool : IAsyncDisposable
         return SendCoreAsync(request, destination, cancellationToken);
     }
 
+    /// <summary>Send one request and return as soon as the head of its final reply is here. The reply
+    /// keeps its connection until its content was copied or it is disposed. Every failure before
+    /// the head is an <see cref="IClientFailure"/>, as for <see cref="SendAsync"/>.</summary>
+    public ValueTask<ClientReply> OpenAsync(ClientRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ClientReply.OpenAsync(this, request, cancellationToken);
+    }
+
     async ValueTask<ClientResponse> SendCoreAsync(ClientRequest request, Stream? destination, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);

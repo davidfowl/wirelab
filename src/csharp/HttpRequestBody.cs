@@ -17,6 +17,8 @@ public sealed class HttpRequestBody
     volatile ReadFailure? failure;
     internal bool Failed => failure != null;
     TaskCompletionSource? pending;
+    // The client still waits for 100 Continue.
+    internal bool Grant { get; set; }
 
     internal HttpRequestBody(Wire wire)
     {
@@ -69,6 +71,7 @@ public sealed class HttpRequestBody
 
         try
         {
+            await GrantAsync(wire);
             int n = await wire.ReadRequestAsync(destination, discard);
             trailers = wire.RequestTrailers;
             return n;
@@ -95,6 +98,21 @@ public sealed class HttpRequestBody
                 pending?.TrySetResult();
             }
         }
+    }
+
+    internal ValueTask GrantAsync(Wire wire)
+    {
+        if (!Grant) return default;
+        Grant = false;
+        return wire.GrantAsync();
+    }
+
+    // For Proxy. Wait until the next read has something to look at.
+    internal async ValueTask WaitAsync(CancellationToken cancellation)
+    {
+        if (owner is not { } wire || IsComplete) return;
+        await GrantAsync(wire);
+        await wire.WaitInputAsync(cancellation);
     }
 
     internal async ValueTask EndAsync(Wire wire, CancellationTokenSource lifetime, bool writing = false)
