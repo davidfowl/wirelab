@@ -1,0 +1,106 @@
+diff --git a/src/blood/room.blood b/src/blood/room.blood
+index ffe2527c..bf3611ac 100644
+--- a/src/blood/room.blood
++++ b/src/blood/room.blood
+@@ -80,0 +81,2 @@ priv struct Table {
++    // A worker can observe a full table on both sides of a refill.
++    departures: u64 = 0,
+@@ -83 +84,0 @@ priv struct Table {
+-    seated: u64,
+@@ -145 +146 @@ priv fn new_room(count: u64) -> Room {
+-    let table = Table { seats: move seats, news: Vec.filled<bool>(count, false), space: Vec.filled<bool>(count, false), vacant: move vacant, strays: Vec.new_linear<Guest>(), seated: 0, next: NEVER, ending: false }
++    let table = Table { seats: move seats, news: Vec.filled<bool>(count, false), space: Vec.filled<bool>(count, false), vacant: move vacant, strays: Vec.new_linear<Guest>(), next: NEVER, ending: false }
+@@ -176 +176,0 @@ priv fn sit(mut table: Table, move guest: Guest) needs { std.sys.Net } {
+-    table.seated += 1
+@@ -183,3 +183 @@ priv fn stand(mut table: Table, place: u64) -> Option<Guest> {
+-    let taken = std.mem.replace(mut table.seats[place], .None)
+-    if taken is .Some(_) { table.seated -= 1 }
+-    move taken
++    std.mem.replace(mut table.seats[place], .None)
+@@ -192,0 +191 @@ priv fn vacate(listener: Acceptor, mut table: Table, move guest: Guest) needs {
++    table.departures += 1
+@@ -346 +345,6 @@ priv fn keep_watch(listener: Acceptor, options: ServerOptions, control: view Shu
+-    if full && now >= state.crowd { make_room(listener, mut state, now) }
++    if full && now >= state.crowd {
++        make_room(listener, options, control, mut state, now)
++        // An inline refill can install an earlier deadline.
++        next = listener.room.table.with { table => table.next }
++        now = std.sys.Clock.now()
++    }
+@@ -652,7 +656,10 @@ priv fn oldest_reply(mut table: Table) -> Option<Guest> {
+-// Up to an eighth of the waiting connections go at once, as in nginx's
+-// ngx_drain_connections, so a long queue does not wait one interval each.
+-// The longest waiting go first (#55, #264).
+-priv fn make_room(listener: Acceptor, mut state: Watch, now: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+-    let quiet = patience(listener.moved.load(.SeqCst), now)
+-    let (oldest, seated) = listener.room.table.with { table => (longest(table, now, quiet), table.seated) }
+-    if oldest is .None || claim_live(listener.claim.load(.SeqCst), now) || !has_queued_peer(listener) {
++// Use the oldest eligible peers first. A turn is limited to an eighth
++// of them (at least one) and to one normal accept batch. Each retirement
++// needs its own queued client, even if the turn has budget left (#303).
++priv fn make_room(listener: Acceptor, options: ServerOptions, control: view Shutdown, mut state: Watch, now: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, PeerAddress } {
++    let moved = listener.moved.load(.SeqCst)
++    let quiet = patience(moved, now)
++    let (eligible, observed) = listener.room.table.with { table =>
++        (idle_count(table, now, quiet), table.departures)
++    }
++    if eligible == 0 || !is_full(listener) || claim_live(listener.claim.load(.SeqCst), now) || !has_queued_peer(listener) {
+@@ -671,3 +678,12 @@ priv fn make_room(listener: Acceptor, mut state: Watch, now: u64) needs { std.sy
+-    let share = if seated / 8 > 1 { seated / 8 } else { 1 }
+-    for _ in 0..share {
+-        let called = listener.room.table.with { table =>
++    let filled: u64 = 0
++    for _ in 0..retirement_budget(eligible) {
++        if control.retire.is_set() || control.is_stopping() || now < state.rearm { return }
++        if !has_queued_peer(listener) { return }
++        let (called, freed) = listener.room.table.with { table =>
++            // Count only refills completed by this watch. A worker leaving
++            // or promising its place invalidates the observation.
++            if table.departures != observed + filled || !is_full(listener) ||
++                listener.moved.load(.SeqCst) != moved ||
++                claim_live(listener.claim.load(.SeqCst), std.sys.Clock.now()) {
++                return (Option<Guest>.None, false)
++            }
+@@ -675 +691,6 @@ priv fn make_room(listener: Acceptor, mut state: Watch, now: u64) needs { std.sy
+-            if found is .Some(place) { give_up(listener, mut table, place) } else { Option<Guest>.None }
++            let job = if found is .Some(place) { give_up(listener, mut table, place) } else { Option<Guest>.None }
++            (move job, table.vacant.len() == 1)
++        }
++        if move called is .Some(guest) {
++            send_job(listener, .Serve(move guest))
++            continue
+@@ -677 +698,4 @@ priv fn make_room(listener: Acceptor, mut state: Watch, now: u64) needs { std.sy
+-        if move called is .Some(guest) { send_job(listener, .Serve(move guest)) }
++        if !freed || control.retire.is_set() || control.is_stopping() { return }
++        accept_some(listener, options, mut state, 1)
++        if !is_full(listener) { return }
++        filled += 1
+@@ -680,0 +705,18 @@ priv fn make_room(listener: Acceptor, mut state: Watch, now: u64) needs { std.sy
++priv fn retirement_budget(eligible: u64) -> u64 {
++    if eligible == 0 { return 0 }
++    let share = eligible / 8
++    if share == 0 { 1 } else if share > ACCEPT_BATCH { ACCEPT_BATCH } else { share }
++}
++
++priv fn eligible_idle(guest: Guest, now: u64, quiet: u64) -> bool {
++    !guest.closing && guest.upload is .None && guest.since < NEVER && now >= guest.since + quiet
++}
++
++priv fn idle_count(table: view Table, now: u64, quiet: u64) -> u64 {
++    let count: u64 = 0
++    for i in 0..table.seats.len() {
++        if table.seats[i] is .Some(guest) && eligible_idle(guest, now, quiet) { count += 1 }
++    }
++    count
++}
++
+@@ -693 +735 @@ priv fn longest(table: view Table, now: u64, quiet: u64) -> Option<u64> {
+-        if table.seats[i] is .Some(guest) && !guest.closing && guest.since < since && now >= guest.since + quiet {
++        if table.seats[i] is .Some(guest) && eligible_idle(guest, now, quiet) && guest.since < since {
+@@ -713 +755,5 @@ priv fn accept_clients(listener: Acceptor, options: ServerOptions, mut state: Wa
+-    for _ in 0..ACCEPT_BATCH {
++    accept_some(listener, options, mut state, ACCEPT_BATCH)
++}
++
++priv fn accept_some(listener: Acceptor, options: ServerOptions, mut state: Watch, count: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, PeerAddress } {
++    for _ in 0..count {
