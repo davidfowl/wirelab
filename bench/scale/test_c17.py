@@ -49,11 +49,13 @@ class Replay(unittest.TestCase):
     def test_archives(self):
         from bench.scale.c17 import SERVERS, summarize
         from bench.scale.c17_pair import paired_changes
+        from bench.scale.c17_trial import CASES, NAMES
 
         def rows(name):
             with Path(__file__).with_name(f"c17-{name}.csv").open(newline="") as stream:
                 return list(csv.DictReader(stream))
 
+        summarize(rows("sendmsg"), 5, NAMES, CASES)
         for name, servers in [
             ("partial", SERVERS[:-1]), ("reuse", SERVERS[:-1]),
             ("date", ("C17", *run.NGINX)), ("pools", (*run.C_POOLS, *run.NGINX)),

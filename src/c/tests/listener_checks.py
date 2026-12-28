@@ -115,8 +115,10 @@ def main(binary):
     quiet_connections.OTHERS[addr] = 2 if sys.argv[2:] == ["thread"] else 1  # TSan helper
     with server([binary, str(addr)], addr) as proc:
         for test in (quiet_connections.many, quiet_connections.last_worker,
-                     quiet_connections.next_request, quiet_connections.quota):
+                     quiet_connections.next_request):
             print(test(proc, addr), flush=True)
+        # C retains the original connection quota (#333, #350).
+        print(quiet_connections.quota(proc, addr, limit=100), flush=True)
         peers = quiet_connections.occupy(addr, 16)
         try:
             with quiet_connections.connect(addr) as probe:

@@ -1,7 +1,4 @@
 #!/bin/sh
-# Build the C17 library from its sources and this server beside it.
 set -eu
 cd "$(dirname "$0")"
-c=../../../../src/c
-"$c/core/archive.sh" ./libwirelab.a -std=c17 -O2 -pthread
-"${CC:-cc}" -std=c17 -O2 -Wall -Wextra -pthread -I"$c/core" reuse.c ./libwirelab.a -o reuse
+exec ../../../../src/c/build-host.sh reuse.c reuse

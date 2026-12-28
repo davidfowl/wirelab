@@ -151,7 +151,7 @@ python evidence/check-switch-screen.py
 python tools/generate.py
 git diff --exit-code -- src/c/core/policy.h
 src/c/prove.sh
-src/c/check.sh
+src/c/check.sh --vigil
 src/c/suite.sh
 python3 evidence/check-c17.py
 bash verification/prove.sh

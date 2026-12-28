@@ -9467,3 +9467,16 @@ Reducing the caller's write budget by one byte left the selector's
 compiled code identical. Its proof still passed. The new Lean check
 on the caller caught the change, and the stream observed two writes
 for a closing reply that should fit in one.
+
+## 727 · Did the C sanitizer runs include the shared observers?
+
+They did not. [The C gate](../src/c/README.md#what-did-the-shared-scenarios-add)
+now links the framing, reuse and shutdown observers to each build's own
+archive. All four builds passed after an empty-body correction in the test
+host. The C quota test now takes its limit from the adapter because the
+shared port list includes servers with different limits.
+
+The [write comparison](../bench/scale/README.md#can-one-send-replace-two-for-fixed-c-replies)
+found no median CPU savings from combining two sends. One worker used
+less CPU on small replies but served fewer large ones. The server is
+unchanged. The native repository gate remains open for [#333](https://github.com/davidfowl/wirelab/issues/333).

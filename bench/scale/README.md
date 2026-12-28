@@ -873,3 +873,48 @@ for run in hardening hardening-repeat hardening-identical; do
     python -m bench.scale.c17_pair --pairs 4 --replay "bench/scale/c17-$run.csv"
 done
 ```
+
+### Can one send replace two for fixed C replies?
+
+The [nginx Linux output path](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/os/unix/ngx_linux_sendfile_chain.c#L87-L101)
+collects memory buffers. WireLab serves a stored body from memory, while
+nginx can use sendfile for the file. We tried [two iovecs](c17-sendmsg.patch)
+for the already validated header and fixed body in a disposable C build.
+A partial send advances the header first and then the body. The body
+remains borrowed and charged in full while parked. Replies without a
+pending body keep the single send.
+
+[Five shuffled rounds](c17-sendmsg.csv), four senders. Each cell gives
+median GET/s and server CPU µs/GET. On the short 3-byte workload nginx
+varied from 36,594 to 74,805 GET/s. Treat this as a screen for further
+work. The shorter warmup and CPU placement differ from the all-server run.
+
+| Workload | Original, 8 workers | sendmsg, 8 | Original, 1 | sendmsg, 1 | nginx, 1 process |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3 B | 55,283 / 20.45 | 34,080 / 27.08 | 106,315 / 5.67 | 92,481 / 6.29 | 64,084 / 14.71 |
+| 1,000 open | 55,516 / 19.34 | 57,838 / 20.18 | 77,250 / 7.96 | 76,991 / 8.42 | 44,779 / 17.86 |
+| 64 KiB | 43,916 / 25.19 | 30,129 / 32.38 | 44,358 / 19.15 | 40,309 / 20.26 | 55,091 / 14.83 |
+| 1 MiB | 8,003 / 152.38 | 6,898 / 180.90 | 5,837 / 156.43 | 3,617 / 247.47 | 2,845 / 334.05 |
+
+Keep the original writes. No row saved median CPU with sendmsg. For 3 B
+and eight workers the median p99 rose from 444 to 1,378 µs, while end PSS
+fell from 2,616 to 2,404 KiB. PSS includes shared pages proportionally and
+does not measure allocations. One worker had lower CPU on small replies,
+but gave up throughput at 1 MiB. Try reducing worker handoffs while keeping
+the pool available for blocking handlers. No sustained-load claim.
+
+GCC 14.2, Go 1.27.5, nginx 1.31.12, Linux x86-64. The client and servers
+shared CPUs 1–3, with a compiler bootstrap on CPU 0. The host denied
+network namespaces, so these ran alone on the loopback ports. Replay
+also checks all 100 rows and reports p99 and end PSS.
+
+```sh
+python -m bench.scale.c17_trial --replay bench/scale/c17-sendmsg.csv
+job=$(mktemp -d)
+git archive 96d0c4e7 src/c | tar -x -C "$job"
+"$job/src/c/build.sh" "$job/before"
+(cd "$job" && git apply --unidiff-zero) < bench/scale/c17-sendmsg.patch
+"$job/src/c/build.sh" "$job/after"
+taskset -c 1-3 python tools/netns.py python -m bench.scale.c17_trial \
+    --run "$job/before" "$job/after" "$WIRELAB_NGINX" > "$job/run.csv"
+```
