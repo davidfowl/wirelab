@@ -126,7 +126,9 @@ int main(int argc, char **argv)
         settings.http.context = &host;
         settings.slots = 3;
         settings.grace_ms = (unsigned)atoi(argv[2]);
-        if (argc == 4 && !generation) {
+        if (argc == 4 && !strcmp(argv[3], "--watch")) {
+            settings.slots = settings.workers;
+        } else if (argc == 4 && !generation) {
             settings.http.body_ms = (unsigned)atoi(argv[3]);
             settings.pull = pull;
         }
