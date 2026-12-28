@@ -239,7 +239,7 @@ public static class HttpServer
         return Wire.RunAsync(stream, options, Streaming(options, handler), cancellationToken);
     }
 
-    static Socket RequireListener(Socket listener)
+    internal static Socket RequireListener(Socket listener)
     {
         ArgumentNullException.ThrowIfNull(listener);
         if (listener.SocketType != SocketType.Stream || listener.ProtocolType != ProtocolType.Tcp ||

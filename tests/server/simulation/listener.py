@@ -9,7 +9,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 ALIASES = {"Server.cs": ("Socket", "NetworkStream", "TcpListener"),
            "Wire.cs": ("NetworkStream",),
-           "IdleSlots.cs": ("Socket",), "HttpServer.cs": ("Socket",)}
+           "IdleSlots.cs": ("Socket",), "HttpServer.cs": ("Socket",),
+           "Endpoints.cs": ("Socket",)}
 TYPES = {"Socket": "ScriptedSocket", "NetworkStream": "ScriptedNetworkStream", "TcpListener": "ScriptedListener"}
 
 

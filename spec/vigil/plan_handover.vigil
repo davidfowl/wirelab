@@ -1,0 +1,98 @@
+-- #393. One shared listener, old generation 1 and replacement 2. Ticks
+-- separate observations. The driver checks socket identity and wire bytes.
+-- grant is a 100 Continue. refused is a 413 as the first response.
+tick 1ms
+policy body_limit = 3
+policy slots = 1
+chan listener
+chan finish
+chan retired
+
+mutant wrong "the old plan answers the queued socket"
+mutant admit "invite the oversized upload before refusing it"
+mutant early "report the old generation drained before its buffered reply"
+
+proc Old()
+  wait first
+    owner old
+    holds nothing
+    on recv listener as peer
+      mark grant(1, body_limit)
+    forever "the supervisor supplies the first connection"
+  sleep 1ms
+  send listener <- "queued GET"
+  mark queued(slots)
+  sleep 1ms
+  mark prepared
+  spawn Replacement()
+  wait upload
+    owner old
+    holds nothing
+    on recv finish as _
+      if broken early
+        mark drained(1)
+        sleep 1ms
+      mark buffered(1, body_limit)
+    forever "the client withholds its body until actual stop"
+  sleep 1ms
+  if not broken early
+    mark drained(1)
+  send retired <- true
+
+proc Replacement()
+  wait next
+    owner replacement
+    holds nothing
+    on recv listener as peer
+      sleep 1ms
+      mark accepted(if broken wrong then 1 else 2)
+    forever "the replacement must answer the already queued connection"
+  sleep 1ms
+  if broken admit
+    mark grant(2, body_limit + 1)
+    sleep 1ms
+  mark refused(2, body_limit + 1)
+  sleep 1ms
+  mark streamed(2, body_limit)
+  sleep 1ms
+  mark stopping(1)
+  sleep 1ms
+  send finish <- true
+  wait old_exit
+    owner supervisor
+    holds nothing
+    on recv retired as _
+      sleep 1ms
+      mark stopping(2)
+    forever "keep the replacement running until the old generation drains"
+  sleep 1ms
+  mark drained(2)
+
+proc Host()
+  send listener <- "buffered POST"
+  spawn Old()
+
+always handover: count(grant) >= count(queued) and count(queued) >= count(prepared) and count(prepared) >= count(accepted)
+always probes: count(accepted) >= count(refused) and count(refused) >= count(streamed)
+always old_exit: (not seen(stopping, 1) or count(streamed) == 1) and (count(buffered) == 0 or seen(stopping, 1)) and (not seen(drained, 1) or count(buffered) == 1)
+always new_exit: (not seen(stopping, 2) or seen(drained, 1)) and (not seen(drained, 2) or seen(stopping, 2))
+finally admission: count(grant) == 1 and seen(grant, 1, body_limit)
+finally plans: seen(accepted, 2) and seen(refused, 2, body_limit + 1) and seen(streamed, 2, body_limit) and seen(buffered, 1, body_limit)
+finally once: count(queued) == 1 and seen(queued, slots) and count(prepared) == 1 and count(accepted) == 1 and count(refused) == 1 and count(streamed) == 1 and count(buffered) == 1
+finally stopped: count(stopping) == 2 and count(drained) == 2 and seen(stopping, 1) and seen(stopping, 2) and seen(drained, 1) and seen(drained, 2)
+
+scenario "replace the listener plan while an admitted upload is unfinished"
+  spawn Host()
+  expect holds
+
+scenario "queued GET answered by the wrong generation" with wrong
+  spawn Host()
+  expect violates plans
+
+scenario "413 after an unwanted 100" with admit
+  spawn Host()
+  expect violates admission
+
+scenario "old generation reports completion too soon" with early
+  spawn Host()
+  expect violates old_exit

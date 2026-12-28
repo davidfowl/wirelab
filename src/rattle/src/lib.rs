@@ -1104,8 +1104,13 @@ impl Server {
 
     /// Share one endpoint table and its admission counters across all workers.
     pub fn serve_endpoints(&self, endpoints: &Endpoints) -> io::Result<()> {
-        self.listen(&|guest| self.drive_with(guest, true, Capture::Routes(endpoints),
-            |request, body, matched, field| matched.dispatch(request, body, field), None))
+        self.listen(&|guest| self.drive_endpoints(guest, endpoints, None))
+    }
+
+    fn drive_endpoints(&self, guest: Visit<'_>, endpoints: &Endpoints,
+                       worker: Option<&shutdown::Worker<'_>>) -> (Option<()>, Option<room::Link>) {
+        self.drive_with(guest, true, Capture::Routes(endpoints),
+            |request, body, matched, field| matched.dispatch(request, body, field), worker)
     }
 
     /// Dispatch after head validation. Read or drain the body for reuse.

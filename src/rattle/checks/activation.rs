@@ -1,9 +1,10 @@
 //! Linux child process for evidence/check-listener-activation.py.
 //! The supervisor keeps the listening socket open across generations.
-use http11::{GracefulServer, Response, ServerOptions, ShutdownResult};
+use http11::{Endpoints, GracefulServer, Response, ServerOptions, ShutdownResult};
 use std::io::{self, Read};
 use std::net::TcpListener;
 use std::os::fd::FromRawFd;
+use std::sync::{Arc, Condvar, Mutex, atomic::{AtomicU64, Ordering}};
 use std::time::Duration;
 
 fn main() -> io::Result<()> {
@@ -83,16 +84,39 @@ fn command() -> io::Result<String> {
     Ok(line.trim().to_owned())
 }
 
+fn plan(label: u8, calls: Arc<AtomicU64>) -> io::Result<Endpoints> {
+    let get = calls.clone();
+    let buffered = calls.clone();
+    Endpoints::new()
+        .buffered("GET", "/3", &[], 0, None, move |_| {
+            get.fetch_add(1, Ordering::Relaxed);
+            Response::new(200, vec![label, b':', b'o', b'k'])
+        })?
+        .buffered("POST", "/2", &[], 3, None, move |request| {
+            buffered.fetch_add(1, Ordering::Relaxed);
+            let mut reply = vec![label, b':'];
+            reply.extend_from_slice(&request.body);
+            Response::new(200, reply)
+        })?
+        .streaming("POST", "/4", &[], 3, None, move |_, input| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            let mut reply = vec![label, b':'];
+            if input.read_to_end(&mut reply).is_err() { return Response::new(400, Vec::new()); }
+            Response::new(200, reply)
+        })
+}
+
 fn handover(listener: TcpListener, args: Vec<String>) -> io::Result<()> {
-    use std::sync::{Condvar, Mutex, atomic::{AtomicU64, Ordering}};
     let invalid = io::ErrorKind::InvalidInput;
     let hold = args.len() == 3 && args[2] == "hold";
     if (!hold && args.len() != 2) || (args[0] != "o" && args[0] != "n") { return Err(invalid.into()); }
     let interval = args[1].parse::<i64>().map_err(|_| invalid)?;
     println!("ready");
-    let workers = match command()?.as_str() {
-        "go 1" => 1,
-        "go" | "tight" => 2,
+    let calls = Arc::new(AtomicU64::new(0));
+    let (workers, endpoints) = match command()?.as_str() {
+        "go plan" if !hold => (1, Some(plan(args[0].as_bytes()[0], calls.clone())?)),
+        "go 1" => (1, None),
+        "go" | "tight" => (2, None),
         _ => return Err(invalid.into()),
     };
     let options = ServerOptions { workers, max_connections: workers, ..ServerOptions::default() };
@@ -111,23 +135,25 @@ fn handover(listener: TcpListener, args: Vec<String>) -> io::Result<()> {
         }
     };
     let control = server.shutdown_handle();
-    let calls = AtomicU64::new(0);
     let released = Mutex::new(false);
     let changed = Condvar::new();
     std::thread::scope(|scope| {
         // Announce permission before a fast handler can announce entry.
         println!("go");
-        let serving = scope.spawn(|| server.serve(|req| {
-            calls.fetch_add(1, Ordering::Relaxed);
-            if hold && req.target == "/1" {
-                println!("entered");
-                let gate = released.lock().unwrap();
-                drop(changed.wait_while(gate, |open| !*open).unwrap());
-            }
-            let path = req.target.trim_start_matches('/');
-            let reply = format!("{}:{}:{}:{}", args[0], path, req.method, req.body.len());
-            Response::new(200, reply.into_bytes())
-        }));
+        let serving = scope.spawn(|| {
+            if let Some(table) = &endpoints { return server.serve_endpoints(table); }
+            server.serve(|req| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                if hold && req.target == "/1" {
+                    println!("entered");
+                    let gate = released.lock().unwrap();
+                    drop(changed.wait_while(gate, |open| !*open).unwrap());
+                }
+                let path = req.target.trim_start_matches('/');
+                let reply = format!("{}:{}:{}:{}", args[0], path, req.method, req.body.len());
+                Response::new(200, reply.into_bytes())
+            })
+        });
         let mut waiting = hold;
         let mut supervise = || -> io::Result<()> {
             loop {

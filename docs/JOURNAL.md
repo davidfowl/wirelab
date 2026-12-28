@@ -10967,3 +10967,25 @@ bytes already queued. [Six paired rounds](../tests/server/drain_window/)
 saved a median 10.57 MiB of process PSS with 1,000 clients paused after
 FIN. CPU varied widely. The longer test deadline exposes the cost of
 simultaneous drains. The ordinary keep-alive comparison remains open.
+
+## 812 · Does one worker keep the next GET in the queue?
+
+[No](../spec/ACTIVATION.md#who-owns-what). The Blood activation fixture
+at `8059012a` used one worker but allowed 512 connections. In a
+Blood-to-C# overlap run A answered the GET we expected B to take.
+Waiting 250 ms before stop reproduced the old reply three times in
+three tries. A had room to admit the GET when the upload yielded.
+Setting one connection in the fixture made the premise explicit.
+The new delayed-stop check failed on the original host. The corrected
+hosts passed all 32 rollout schedules and 640 gap connections.
+
+For [#393](https://github.com/davidfowl/wirelab/issues/393), C# can lend
+a listener to an endpoint plan and native Rattle can stop a server
+serving an endpoint table. Blood already supported both. The
+[nine ordered pairs](../tests/server/shutdown/handover/plans.py)
+passed ten times each. A's upload finished after stop. B answered the
+same queued socket, enforced the endpoint limit before Continue and
+echoed streamed content. [Vigil](../spec/vigil/plan_handover.vigil)
+caught a wrong owner, a second grant and a premature drain. These runs
+check observation order on loopback. They establish no rollout latency
+bound or shared quota between processes.

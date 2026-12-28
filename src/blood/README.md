@@ -330,6 +330,16 @@ The host chooses the address and backlog. Blood ignores `options.port` and `opti
 
 Use `wire.listen_on(move listener, options, app)?` for continuous service. Both functions also exist on `RequestBodyBudget` for sharing capacity within one process. Separate processes need separate budgets. See the [two-generation test host](../../tests/library/activation/blood/main.blood) and [handoff schedule](../../spec/ACTIVATION.md).
 
+You can pass a `wire.Endpoints` table as `app` to `listen_on_gracefully`.
+Build it with [`wire.endpoints`](endpoints.blood) in each generation.
+The [handover host](../../tests/server/shutdown/handover/blood/host.blood)
+uses `go plan` to run one worker and one connection per generation.
+Its listener allows eight body bytes. Both buffered `POST /2` and streaming
+`POST /4` allow three, so a declared length of four on `/2` gets a 413
+before any 100 Continue or handler call. A successful echo includes the
+generation that handled the request. For example, `n:xyz` means the
+replacement read `xyz` from the client.
+
 ### Give established clients time to finish a request
 
 Pass `wire.Shutdown.with_preparation(preparation_ms)` to
