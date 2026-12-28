@@ -68,6 +68,6 @@ Now the first large message since the last return sets the time, and a worker no
 | New clients that upload 300 KB | 26.7 to 31.7 | 6.0 |
 | Four clients that uploaded and stay | 16.4 to 19.5 | 5.7 |
 
-In two pairs of 50 seconds of the mixed soak the peak fell from 100 and 109 MB to 75 and 77. That is still over the limit of 67. About 44 MB of it is there at rest too, in blocks below 256 KiB that the 64 workers keep, near 0.7 MB each. The limit allows 0.5. [Cleaning up in idle workers](../idle_return/) reduces those and has costs of its own.
+In two pairs of 50 seconds of the mixed soak the peak fell from 100 and 109 MB to 75 and 77. A full run of ten minutes at ebab0e5f got 4,759,591 correct replies and peaked at 79,168 KiB instead of 112,920. That is still over the limit of 67,284. About 44 MB of it is there at rest too, in blocks below 256 KiB that the 64 workers keep, near 0.7 MB each. The limit allows 0.5. [Cleaning up in idle workers](../idle_return/) reduces those and has costs of its own.
 
 **What it costs.** Uploads sent back to back are the worst case. With 300 KB and 4 MiB from one client or eight, CPU per upload was 0.98 to 1.03 of the first version at the median of six pairs. Returning the memory after 100 ms instead of 500 cost 1.08 with eight clients at 4 MiB and lowered the mixed peak no further.

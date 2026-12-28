@@ -10616,4 +10616,4 @@ one client could hold the memory by going on with small requests. Both
 are fixed, and the test now fails on the old build for each.
 
 A test that passes on the broken build was worth more here than the fix.
-The peak is down by a quarter and still over its limit. #4.
+Over ten minutes the peak is 79 MB, down by 30% and still over its limit. #4.
