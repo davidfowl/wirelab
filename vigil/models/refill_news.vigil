@@ -530,3 +530,66 @@ scenario "discard large storage between visits" with oversized_prefix
   spawn Report()
   spawn Lend()
   expect violates spare_bound
+
+-- A full watch has no local candidate until one worker returns.
+-- Table operations are indivisible. A notified poll sees a sticky bell.
+policy first_candidate = 1
+var armed_watch = 0
+var candidates = 0
+var timer = 0
+var sticky = 0
+mutant no_first_ring "forget the first idle wake"
+mutant late_watch "check for idle seats before announcing the wait"
+mutant count_partial "treat a parked prefix as idle"
+
+proc IdleSnapshot()
+  if not broken late_watch
+    armed_watch = 1
+  yield
+  if candidates >= first_candidate
+    timer = 1
+  yield
+  armed_watch = 1
+
+proc ParkIdle()
+  candidates = candidates + 1
+  yield
+  if armed_watch == 1 and not broken no_first_ring
+    sticky = 1
+
+proc ParkPrefix()
+  if broken count_partial
+    candidates = candidates + 1
+
+finally idle_covered: armed_watch == 0 or timer == 1 or sticky == 1
+always one_candidate: candidates <= first_candidate
+
+scenario "a new idle seat must restore a pressure wake"
+  spawn Worker()
+  spawn Report()
+  spawn IdleSnapshot()
+  spawn ParkIdle()
+  spawn ParkPrefix()
+  expect holds
+
+scenario "return after snapshot without wake" with no_first_ring
+  spawn Worker()
+  spawn Report()
+  spawn IdleSnapshot()
+  spawn ParkIdle()
+  expect violates idle_covered
+
+scenario "announcement after snapshot loses a returning seat" with late_watch
+  spawn Worker()
+  spawn Report()
+  spawn IdleSnapshot()
+  spawn ParkIdle()
+  expect violates idle_covered
+
+scenario "a prefix cannot be a candidate" with count_partial
+  spawn Worker()
+  spawn Report()
+  spawn IdleSnapshot()
+  spawn ParkIdle()
+  spawn ParkPrefix()
+  expect violates one_candidate

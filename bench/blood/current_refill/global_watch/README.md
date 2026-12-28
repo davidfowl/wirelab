@@ -1,4 +1,7 @@
 # Which idle connection can leave a shared listener?
+[Skipping scans with no local candidate](quiet_table.md) cut poll setup
+but missed 14 of 24 split deadlines and lost on concentrated demand.
+
 The [guarded build](#can-another-watch-take-the-last-waiter-during-retirement)
 passed 24 full and eight skew cases. Its two-watch configuration led
 pinned Hyper in five of six pairs at 1,000 active clients with builds

@@ -14,6 +14,7 @@ from ..queue_trial import hosted
 from ..share import PINS, metrics, report, require, run
 
 PIN = "dac204796e6804d06fc379b24c6df7c520dcec51d0de614715ccc2356601f6b3"
+QUIET_TABLE = "c2d5eabeddc897f6cb2971a0bac0f1bf6b25e9bf849809de38fa55e5fd21c2a6"
 DRIVER = "1c55da504375737214d3c688dc53466a2a9a384b4d2aa7d455027168b20c0fd0"
 # Each tuple gives poll sets, total request workers and demand.
 ORDER = [(0, 0, "single"), (1, 8, "single")] + [
@@ -150,8 +151,13 @@ if __name__ == "__main__":
     p.add_argument("file", type=Path)
     p.add_argument("--capture", type=Path, nargs=3, metavar=("BLOOD", "DRIVER", "HYPER"))
     p.add_argument("--reverse", action="store_true")
+    p.add_argument("--quiet-table", action="store_true", help="use the pinned candidate-count sweep")
     p.add_argument("--pair", type=Path)
     args = p.parse_args()
+    if args.quiet_table:
+        from . import snapshot
+        PIN = QUIET_TABLE
+        trial = snapshot.trial
     if args.pair and (args.capture or args.reverse):
         p.error("pair needs the original and reverse archives in order")
     steps = plan(args.reverse)
