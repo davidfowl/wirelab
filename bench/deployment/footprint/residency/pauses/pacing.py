@@ -38,11 +38,27 @@ def render(rows, examples):
     return "\n".join(lines) + "\n"
 
 
+def check_grid(trace):
+    # A Vigil deadline only bounds how late the target may be. Check
+    # the emitted timestamps too, before trusting a standalone verdict.
+    period = paced.clocks.INTERVAL_NS
+    cases = trace.split('\ntrace "')[1:]
+    require(bool(cases), "missing driver traces")
+    for case in cases:
+        stamps = [line.split() for line in case.splitlines()[1:]]
+        for name, exact in (("origin(1)", 0), ("target(1)", period)):
+            require([s[1:] for s in stamps if s and s[0] == name] == [[str(exact)]],
+                    "changed driver grid")
+
+
 def check(rows, write=False):
     examples = render(rows, True)
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "all.trace"
-        path.write_text(render(rows, False))
+        trace = render(rows, False)
+        check_grid(trace)
+        check_grid(examples)
+        path.write_text(trace)
         output = subprocess.check_output(["vigil/bin/vigil", "judge", "vigil/models/pacing.vigil",
                                           path, "--unit", "ns"], text=True)
         count = sum(line.startswith("ok   ") for line in output.splitlines())

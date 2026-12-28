@@ -11,8 +11,8 @@ cannot tell us why a request was late.
 
 ## How a 15 ms wave missed a 50 ms deadline
 
-The driver releases a wave of 1,000 GETs every 50 ms at the earliest
-scheduled opportunity after checking the last reply of the previous wave.
+The driver schedules 1,000 GETs every 50 ms. It waits for the last
+reply of the previous wave before releasing the next one.
 In [round two with a 32 MiB budget](../../../../../vigil/traces/pacing.trace),
 wave 80 was still running when wave 81 was due.
 
@@ -33,7 +33,10 @@ processes with a 1 ms tick, a 1 s wait guard and four scenarios. It checks
 ordering, completion and deadlines for two adjacent waves. Moving the
 target to a late release hides the second miss and breaks the fixed
 deadline. This property sets an upper bound on the target. The
-[projection](pacing.py) supplies its exact time from the 50 ms grid.
+[projection](pacing.py) supplies and checks its exact time on the 50 ms grid.
+An independent reviewer found that a standalone trace with a 25 ms
+target and 30 ms release passed Vigil. The [grid test](test_report.py)
+rejects that early target before asking Vigil to judge the trace.
 Vigil judged all 1,140 adjacent pairs in nanoseconds. The recorded marks
 cover the driver. They cannot locate a delay in a server thread.
 
@@ -71,6 +74,11 @@ full collections must each fall inside the parent calibration window
 We assume Linux monotonic time, Go elapsed time and EventPipe ticks
 advance together. The controls cannot establish zero drift or detect
 every missing event. Only relative timings and summaries are retained.
+
+As a sensitivity check we let each trace shift by any constant amount
+that still puts both forced suspensions inside the calibration window.
+The same 15 first misses remained clear of all recorded suspensions by
+at least 1.27 ms. A varying offset could escape this check.
 
 All 1,176,000 GETs passed, including warmup and final sweeps. Each fresh
 process served 96 measured waves over 1,000 persistent connections to

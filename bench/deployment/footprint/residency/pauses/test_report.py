@@ -35,6 +35,40 @@ class ClockTests(unittest.TestCase):
     def test_projection(self):
         self.assertEqual(pacing.render(self.rows, True), pacing.TRACE.read_text())
 
+    def test_early_target(self):
+        trace = pacing.TRACE.read_text()
+        pacing.check_grid(trace)
+        early = trace.replace("target(1) 50000000", "target(1) 25000000", 1)
+        self.assertRaisesRegex(ValueError, "changed driver grid", pacing.check_grid, early)
+
+    def test_constant_clock_shift(self):
+        # A single shift may move the two forced suspensions anywhere
+        # inside the calibration bracket. Include warmup events too.
+        results, gaps = Counter(), []
+        for row in self.rows:
+            go, latest, _ = report.check(row)
+            left, right = row["calibration"]
+            intervals = row["events"]["intervals"]
+            forced = [t for t, _, why in row["events"]["starts"] if why == 17]
+            markers = [(a, b) for a, b in intervals if any(a <= t < b for t in forced)]
+            earliest = go - (right - markers[-1][1])
+            latest -= left - markers[0][0]
+            for (due, _, _, finish, _), (inherited, _, late) in report.paced.timeline(row):
+                if not late or inherited:
+                    continue
+                # Compare the outer envelope and the common intersection
+                # directly, independently of the overlap classifier.
+                gap = min(max(earliest + due - b, a - latest - finish) for a, b in intervals)
+                if gap >= 0:
+                    gaps.append(gap)
+                    results["never"] += 1
+                elif any(latest + due < b and a < earliest + finish for a, b in intervals):
+                    results["always"] += 1
+                else:
+                    results["maybe"] += 1
+        self.assertEqual(results, {"always": 1, "never": 15})
+        self.assertEqual(min(gaps), 1_279_311)
+
     def test_lost_events(self):
         self.events["eventsLost"] = 1
         self.assertRaisesRegex(ValueError, "unusable trace", report.check, self.row)
