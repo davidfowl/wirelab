@@ -12,6 +12,23 @@ input, partial-line or response arrays on them, and eight or ten 8 KiB
 arrays in the pool. Unmodified JIT processes occupied **68–77 MiB**.
 The difference matters when choosing what to optimize next.
 
+## Which memory number should I use?
+
+| Question | Check | What it measures |
+| --- | --- | --- |
+| Is an idle connection still holding its byte arrays? | [Zero-byte read and lease audit](../heap/sustained/) | Direct rentals and returns at a suspended wait |
+| What allocates on every wakeup? | [Isolate the first read and the writer](first_fill/writer/split/) | Process allocation deltas per GET on separate probes |
+| Does a smaller writer always rent fewer bytes? | [Reply size boundaries](first_fill/writer/growth/) | Total pooled array lengths across the writes for one reply |
+| How much should I budget after several bursts? | [Three groups, then zero peers](first_fill/writer/repeated/) | Ordinary process PSS before and after closing sockets |
+| What remains after forced collection? | [Managed heap with and without peers](first_fill/writer/repeated/#what-remains-after-collection) | Estimates from diagnostic .NET 11 Native AOT builds |
+
+The smaller writer and inlined read are experiments. Their [three-byte
+result](first_fill/writer/) and the two 1 KiB runs used the same native
+servers. One 1 KiB run missed the memory target. A later pass leaves
+that miss open. Use the ordinary measurements for capacity planning.
+The GC and pool observations help explain the cost and overlap with
+those same resident pages.
+
 ## Capacity matters even with four clients
 
 [The original workload](../smallest/run.py) increases both the number of
