@@ -11174,3 +11174,21 @@ In both cases the supervisor retained the queue and a replacement
 served the original GET. The existing Vigil model checks what happens
 when a participant never arrives. It cannot tell us whether the OS
 refused a thread or who still holds a descriptor.
+
+## 826 · How many children does a one-worker server need?
+
+One in both public Rattle listeners. The caller looks after waiting
+connections. Our old ordinary startup model still gave the caller
+the first worker slot. At one worker that meant no thread to launch
+and no launch failure to observe. The protocol fixture still uses
+that convention, so [the models](../spec/SHUTDOWN.md#does-the-calling-thread-count-as-a-worker)
+now distinguish it. Removing the caller-role invariant let the old
+arrangement pass for the public listener too.
+
+Both public listeners recovered from a failed launch at every position
+in an eight-worker pool. The [live check](../tests/library/README.md#when-a-worker-cannot-start)
+also counts descriptors. A free port alone tells us nothing about a
+poll set or wakeup descriptor. Our first Vigil control grouped the
+observations into one step and missed an early process exit. Separating
+the observations made that mistake visible without assuming how fast
+the OS retires a thread.

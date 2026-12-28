@@ -38,16 +38,48 @@ For each of the six hosts, the test holds a loopback port open while starting th
 
 The test then releases the port and launches a fresh process on the same address. The ordinary example must serve `Hello World!` and close cleanly. The graceful adapter runs [shutdown.held.finish](../../conformance#graceful-shutdown-adapter), completes an admitted request and restarts in the same process. The restarted application must answer `new`. This checks recovery after a bind conflict. The separate [Rattle startup test](rattle_startup.py) exercises failures during worker creation.
 
-On Linux with /proc, prlimit and strace supporting `--kill-on-exit`, run these after building the native handler checks.
+### When a worker cannot start
+
+Use Linux with procfs, prlimit and strace supporting `--kill-on-exit`.
+Build the native Rattle handler checks first. The optional final command
+uses the built Vigil tool to judge the live observations.
 
 ```sh
 python -m unittest tests.library.test_rattle_startup
 python -m tests.library.rattle_startup
+python -m tests.library.rattle_startup --judge
 ```
 
-The [adapter](../../src/rattle/checks/shutdown.rs) calls the ordinary or graceful listener in the host thread. A healthy run measures the virtual address space with eight threads waiting in accept and the size of each additional stack mapping. For each failure position the runner gives a fresh process enough room for the preceding stacks plus half a stack. This limit is local to the test process. Changes to the allocator, stack mapping flags or runtime can require a different calibration.
+The [adapter](../../src/rattle/checks/shutdown.rs) binds the port and
+calls the ordinary or graceful listener. A healthy launch measures the
+virtual address space with eight children waiting on the poll set and
+the size of each stack mapping. For each failure position the runner
+gives a fresh process enough room for the preceding stacks plus half a
+stack. An allocator or runtime change can require a new calibration.
 
-Each trial requires a successful listen, a denied stack reservation, the exact number of earlier child launches, no accept call, a returned error and eventual retirement of every child before the host exits. The observer rebinds the port while the failed host is alive, then starts an unrestricted server and verifies the status, length, body and EOF. See [what the join guarantees](../../spec/SHUTDOWN.md#when-is-a-listener-ready).
+Each failure must follow a successful listen and creation of the epoll
+set and wakeup descriptor. Graceful shutdown also duplicates the
+listener. No child may accept, wait in epoll or register the listener
+before the pool starts. The host reports the launch error and stays
+alive while the driver waits for all children to retire. Only standard
+input, output and error may remain open. Binding the same port cannot
+detect a leftover event descriptor. The unit controls pass a real poll
+set, wakeup descriptor or socket to a waiting child to test the inventory.
+
+On 28 December 2026 the [native handler build](../../evidence/server_build/rattle.json)
+at `36dd3e5e` matched its separate verdict and the earlier digest at
+`ca6abbd3`. Both revisions have the same Rattle sources. The build used
+the same audited action replay and cached dependencies. All 16 attempts
+failed at the intended stack reservation (8,400,896 bytes per stack).
+Each let the caller rebind before process exit. Every subsequent
+unrestricted restart served a checked 200, body and EOF.
+
+[Vigil](../../spec/vigil/rattle_startup.vigil) judged all 16 observation
+sequences. The driver records the error report, remaining child and
+descriptor counts, rebind and process exit in observation order. The
+ticks measure order only. The driver separately checks the system
+calls, task identities and HTTP exchange.
+See [what the join guarantees](../../spec/SHUTDOWN.md#what-does-joining-a-thread-actually-guarantee).
 
 ## Preserving the accept queue
 

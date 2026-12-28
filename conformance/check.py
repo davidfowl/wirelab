@@ -563,8 +563,9 @@ def run_models(work, jar):
     check_model(work, jar, "Recovery", {"early": None}, omit="Held")
     check_slot_failure(work, jar)
     check_activation(work, jar)
-    check_model(work, jar, "Startup", {"early": "Ready", "skip": "Joined", "hold": "deadlock"})
+    check_model(work, jar, "Startup", {"early": "Ready", "skip": "Joined", "hold": "deadlock", "role": "Roles"})
     check_model(work, jar, "Startup", {"skip": None}, omit="Joined")
+    check_model(work, jar, "Startup", {"role": None}, omit="Roles")
 
     check_model(work, jar, "Dispatch", {"inline": "deadlock", "zero": "deadlock",
                                         "early": "NoExtraGrant", "double": "NoExtraGrant", "leak": "Returned"})

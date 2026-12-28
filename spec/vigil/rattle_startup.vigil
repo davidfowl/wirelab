@@ -1,0 +1,44 @@
+-- #10. One failed native pool in a live host. Observation order only.
+-- The caller waits for all child tasks to retire, inventories open
+-- descriptors and tries to bind the same port before permitting exit.
+tick 1ms
+mutant late "let process exit clean up before measuring"
+mutant spare "keep the poll set open even though rebind succeeds"
+mutant live "trust a join while one Linux task is still retiring"
+
+proc Observe()
+  mark returned
+  sleep 1ms
+  if broken late
+    mark exited
+    sleep 1ms
+  mark children(if broken live then 1 else 0)
+  sleep 1ms
+  mark resources(if broken spare then 1 else 0)
+  sleep 1ms
+  mark rebound
+  sleep 1ms
+  if not broken late
+    mark exited
+    sleep 1ms
+
+always order: count(returned) >= count(children) and count(children) >= count(resources) and count(resources) >= count(rebound) and count(rebound) >= count(exited)
+finally once: count(returned) == 1 and count(children) == 1 and count(resources) == 1 and count(rebound) == 1 and count(exited) == 1
+finally retired: seen(children, 0)
+finally released: seen(resources, 0)
+
+scenario "measure ownership before host exit"
+  spawn Observe()
+  expect holds
+
+scenario "process exit hides a leak" with late
+  spawn Observe()
+  expect violates order
+
+scenario "port rebind hides a poll set" with spare
+  spawn Observe()
+  expect violates released
+
+scenario "one task is still present" with live
+  spawn Observe()
+  expect violates retired
