@@ -91,9 +91,16 @@ if (args is ["--pipeline", var pipelinePort, var pipelineMode])
     return;
 }
 
+if (args is ["generation-credit"])
+{
+    await GenerationCreditChecks.Check(Console.Out);
+    return;
+}
+
 if (args is ["listener-stop"])
 {
     await ListenerStopChecks.Check();
+    await GenerationCreditChecks.Check(TextWriter.Null);
     return;
 }
 

@@ -213,6 +213,23 @@ admitted handler is waiting. The [paired test and model](../tests/server/shutdow
 distinguish these cases. This is a local progress rule, separate from
 whether a given retirement was on time.
 
+### May the replacement spend a stopped handler's upload budget?
+
+Only after that handler finishes. A C# host can pass the same listening
+socket and [request body budget](../src/csharp/RequestBodyBudget.cs) to the
+next listener. At grace expiry, closing a connection frees a connection
+slot. An asynchronous handler that ignored cancellation can still read
+its request. The [reservation](../src/csharp/ServerApplication.cs) waits
+for that task before returning its bytes.
+
+With every byte reserved, the replacement must still serve a bodyless
+GET. A new buffered upload gets 503 before any 100 Continue. Once the
+old handlers finish, the replacement can admit the entire next wave.
+[The restart check](../tests/library/README.md#upload-credit-across-restarts)
+holds the handlers at each boundary. A callback that never returns can
+hold its charge indefinitely. Giving the replacement a separate budget
+would let the two generations together exceed the intended limit.
+
 ### Who owns an upload while it changes hands?
 
 A worker takes a waiting connection out of the room before registering

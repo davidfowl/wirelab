@@ -11237,3 +11237,19 @@ that they overlap, the old rule kept 10 of 21 replies in Blood.
 [Vigil](../spec/vigil/make_room.vigil) found the mistake with two replies,
 and a second one that we might have made in the fix: lowering the count
 after the lock is given back.
+
+## 830 · What can the next listener spend?
+
+A C# listener stopped, eight clients saw EOF, and 512 KiB of uploads
+still belonged to handlers that ignored cancellation. We changed a
+temporary build to return those bytes at shutdown. All 18 existing
+body budget checks passed it. The [new restart check](../tests/library/README.md#upload-credit-across-restarts)
+caught it on the first expiry.
+
+The unchanged server kept the charge through 16 replacements. While
+the old handlers waited, each replacement refused an upload and served
+a GET. All 128 old handlers checked their bytes before returning. The
+last listener served eight full uploads and drained. [Vigil](../spec/vigil/generation_credit.vigil)
+checked the order and balances in the recorded run. A refund between
+samples could escape this check. The balance measures admission capacity,
+not how much memory the process has returned to the OS.

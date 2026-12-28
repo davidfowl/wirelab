@@ -1,0 +1,89 @@
+-- #10. Successive C# listeners share one byte budget. The old handlers
+-- keep their uploads after cancellation until the driver releases them.
+-- The driver sets the 150 ms grace period. Ticks order observations only.
+tick 1ms
+policy generations = 16
+policy slots = 8
+policy upload = 65536
+
+mutant early "return one charge when its socket closes"
+mutant miss "skip one cancellation"
+mutant open_peer "leave one old connection open"
+mutant leak "keep one charge after its handler exits"
+mutant reverse "check health before probing admission"
+mutant short "finish a generation early"
+
+proc Driver()
+  capacity = slots * upload
+  available = capacity
+  for i in 1..generations
+    if broken short and i == generations
+      break
+    available = available - capacity
+    mark held(i, available)
+    sleep 1ms
+    cancelled = if broken miss then slots - 1 else slots
+    eofs = if broken open_peer then slots - 1 else slots
+    if broken early
+      available = available + upload
+    mark expired(i, cancelled, eofs, available)
+    sleep 1ms
+
+    -- The replacement needs credit for a POST but none for a health GET.
+    if broken reverse
+      mark health(i, 200, available)
+      sleep 1ms
+    mark refused(i, if available < upload then 503 else 200, available)
+    sleep 1ms
+    if not broken reverse
+      mark health(i, 200, available)
+      sleep 1ms
+
+    -- Only the driver's release allows the old handlers to return.
+    outstanding = capacity - available
+    if broken leak and i == generations
+      outstanding = outstanding - upload
+    available = available + outstanding
+    mark recovered(i, available)
+    sleep 1ms
+  mark drained(if available == capacity then slots else slots - 1, available)
+
+-- The counts constrain every prefix. The same counts supply the expected
+-- generation number, so a duplicate cannot stand in for a missing wave.
+always order: count(held) >= count(expired) and count(expired) >= count(refused) and count(refused) >= count(health) and count(health) >= count(recovered) and count(held) <= count(recovered) + 1
+always occupied: count(held) == 0 or seen(held, count(held), 0)
+always expiry: count(expired) == 0 or seen(expired, count(expired), slots, slots, 0)
+always refusal: count(refused) == 0 or seen(refused, count(refused), 503, 0)
+always responsive: count(health) == 0 or seen(health, count(health), 200, 0)
+always refund: count(recovered) == 0 or seen(recovered, count(recovered), slots * upload)
+always last: count(drained) == 0 or count(recovered) == generations
+finally complete: count(held) == generations and count(recovered) == generations and count(drained) == 1
+finally drain: seen(drained, slots, slots * upload)
+
+scenario "sixteen expired listeners and one clean drain"
+  spawn Driver()
+  expect holds
+
+scenario "socket closure returns credit before handler exit" with early
+  spawn Driver()
+  expect violates expiry, refusal, responsive
+
+scenario "one old handler misses cancellation" with miss
+  spawn Driver()
+  expect violates expiry
+
+scenario "one peer misses EOF" with open_peer
+  spawn Driver()
+  expect violates expiry
+
+scenario "one charge survives release" with leak
+  spawn Driver()
+  expect violates refund, drain
+
+scenario "the replacement probes run in reverse" with reverse
+  spawn Driver()
+  expect violates order
+
+scenario "drain after only fifteen waves" with short
+  spawn Driver()
+  expect violates last, complete
