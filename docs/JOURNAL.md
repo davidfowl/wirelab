@@ -10304,3 +10304,23 @@ nginx. It saved 41–44% of end PSS against paired stock processes.
 Server CPU passed the paired rule, but latency missed at both sender
 counts. Keep the shipping settings. [#296](https://github.com/davidfowl/wirelab/issues/296)
 remains open. The result covers one value read repeatedly.
+
+## 772 · What happened to the 9 MiB server when clients reconnected?
+
+We replaced all 1,000 clients twice. The experimental C# store grew
+from 8.82 to 15.05 MiB and held 15.13 MiB a quarter second after
+the last clients left. Changing the application and library roughly
+halved allocation per read. The Gen 0 budget accounted for most of
+the difference in resident memory after turnover.
+
+The [eight settings](../bench/deployment/footprint/budget26/factors/)
+let us change one factor at a time in six orders. Lean checked that
+the three contributions add up to the measured difference. The orders
+share observations and cannot substitute for another measurement.
+
+Only the library edits with a 2 MiB Gen 0 budget passed initially.
+In 36 fresh processes that setting saved about 34% of end memory.
+Scheduled p99 rose 9.12% with four senders and 22.33% with 1,000.
+All 3,456,000 timed replies across the two series passed. Keep the
+shipping configuration. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open.
