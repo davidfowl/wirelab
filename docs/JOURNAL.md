@@ -10844,3 +10844,18 @@ for two buffered controls. Streaming never beat both controls on
 throughput in the three 1 MiB chunked batches. The Lean argument covers
 validation across arbitrary slices. Applications that retain the entire
 body still need their own storage. #296 remains open.
+
+## 804 · Does the zero-byte wait still cost CPU?
+
+With 1,000 original sockets and 1 KiB replies, the [Native AOT reader](../bench/deployment/footprint/idle/prompt/)
+used 16.8% less paced CPU than the paired control mean in the median
+round. Total paced CPU fell 18.35%. The earlier JIT result of +2.7%
+still stands for that workload. In separate probes the two readers
+allocated about 410 bytes per GET, yet managed memory after collection
+with clients open was about 3 MiB with buffer return and 18.6 MiB without.
+
+Before traffic the C# process occupied less memory than nginx in every
+round. With clients open it occupied more in every round. Releasing the
+leases helped even though process PSS barely moved after drain. The
+same direct-read executable twice gave very different p99 results.
+#296 remains open.
