@@ -1,0 +1,40 @@
+-- #303. Idle and waiter clocks start together. Fresh notice only.
+-- A queued client remains, no pending claim or stop. A successful
+-- last read preserves a client whose next byte arrived at 950 ms.
+tick 1ms
+policy interval = 100ms
+policy grace = 50ms
+policy protect = 925ms
+policy target = 1000ms
+policy send_at = 950ms
+policy returning = 0
+
+mutant coarse "spend another entire poll before confirming"
+mutant early "skip the second check"
+
+proc Watch()
+  mark queued(1)
+  if broken coarse
+    sleep interval * 10
+  else
+    sleep protect
+  if not broken early
+    sleep grace
+  mark decision(1)
+
+proc Returning()
+  sleep send_at
+  mark byte_ready(1)
+
+deadline prompt: from queued to decision within target - 1ms
+always safe: returning == 0 or count(decision) <= count(byte_ready)
+
+scenario "quiet seat must admit a waiter"
+  spawn Watch()
+  expect holds
+
+scenario "the client can return before confirmation"
+  let returning = 1
+  spawn Watch()
+  spawn Returning()
+  expect holds

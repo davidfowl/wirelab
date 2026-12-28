@@ -36,23 +36,26 @@ def candidate(room):
 
 
 def build(folder):
+    build_variants(folder, PINS, lambda name, text: candidate(text) if name == "spaced" else text)
+
+
+def build_variants(folder, pins, transform):
     folder.mkdir(parents=True, exist_ok=True)
-    for name in ("integrated", "spaced"):
+    files = subprocess.check_output(["git", "archive", BASE, "*.blood"], cwd=ROOT)
+    for name, pin in pins.items():
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            files = subprocess.check_output(["git", "archive", BASE, "*.blood"], cwd=ROOT)
             subprocess.run(["tar", "-xC", root], input=files, check=True)
             db = root/"db"
             db.mkdir()
             room = root/"src/blood/room.blood"
-            if name == "spaced":
-                room.write_text(candidate(room.read_text()))
+            room.write_text(transform(name, room.read_text()))
             binary = folder/name
             for args in (["check"], ["lint"], ["build", "-o", binary]):
                 subprocess.run(["blood", "--db", db, *args], cwd=root/"examples/blood", check=True)
             digest = sha256(binary.read_bytes()).hexdigest()
             print(name, digest, flush=True)
-            require(digest == PINS[name], "different listener")
+            require(digest == pin, "different listener")
 
 
 def check(row, name, count):

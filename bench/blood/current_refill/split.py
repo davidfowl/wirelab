@@ -19,6 +19,7 @@ MS = 1_000_000
 def progress(trace):
     # Reuse the common validator for identity, prefix order, duration of
     # each sleep and send/reply order. The raw deadline remains unrounded.
+    require(not {"failed", "error"}.intersection(trace["waiter"]), "failed waiter")
     summary, failures = busy_progress.summarize(dict(trace, split=True), slots=8)
     require(not failures and not summary["unattempted"], "incomplete workload")
     counts = client_counts(trace)
@@ -42,7 +43,7 @@ def progress(trace):
                 suffix_to_waiter_ms=(elapsed - last + start) / MS)
 
 
-def trial(binary, traced):
+def trial(binary, traced, *, analyze=progress):
     trace = {"measure_reuse": True} if traced else None
     with listener(str(binary)) as (proc, port):
         require(proc.args[2:] == ["0", "8"], "use a blood directory")
@@ -51,7 +52,7 @@ def trial(binary, traced):
         elapsed, gap = idle_slots.busy(port, 8, split=True, trace=trace)
         server, client = clock() - server, process_time_ns() - client
         peak = memory(proc.pid, "status", "VmHWM")
-    detail = progress(trace) if traced else {}
+    detail = analyze(trace) if traced else {}
     return dict(waiter_ms=elapsed * 1000, passed=elapsed < idle_slots.LIMIT,
                 longest_pause_ms=gap, client_cpu_ms=client / MS,
                 server_cpu_ms=server / MS, peak_kib=peak, **detail)

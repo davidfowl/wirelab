@@ -1,0 +1,20 @@
+Blood 2c1162b0de256085bca02fd402dabc25edb97f5d6c889cff1de9357c438ab70e
+blood 8 idle after a reply, new client in 51 ms
+blood 8 never sent a byte, new client in 170 ms
+blood 7 partial requests finished, EOF by 248.04 ms, new client in 248 ms
+blood 8 busy clients finished, longest pause 66.58 ms, new client in 11 ms
+blood 8 clients always early, one gave up its slot after 100 requests, new client in 125 ms
+blood 8 queued clients behind 8 idle, slowest 206 ms
+blood 400 waits and 160 connections, 0 more descriptors
+blood one waiter in 51 ms, 24 connections reused
+blood return after 350 ms, second waiter in 288.5 ms
+blood quiet owner, second waiter in 963.8 ms
+split 1006.002538 46.542684
+FAIL split ValueError('split deadline')
+handover complete
+8 7 [0, 1, 2, 3, 4, 5, 6] 8 752.763277
+8 8 [0, 1, 2, 3, 4, 5, 6, 7] 8 859.254321
+24 1 [0] 24 150.721434
+512 8 [0, 1, 2, 3, 4, 5, 6, 7] 512 149.582096
+512 65 [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] 512 247.369082
+failed ['split']

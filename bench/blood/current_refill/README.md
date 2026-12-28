@@ -419,3 +419,135 @@ taskset -c 0,1 python -B -m "$m.gates" "$out/blood/integrated" --integrated
 taskset -c 0,1 python -B -m "$m.split" "$out/old/blood/stock" "$out/blood/integrated"
 taskset -c 0,1 python -B -m "$m.spacing" compare "$out/blood"
 ```
+
+## Can we admit the waiter and protect both late returns?
+
+**Both previously lost returns succeeded in both orders.** The closest
+quiet admission took 975.948 ms. Split requests still missed the
+one-second deadline. Keep #303 open. The following builds are
+disposable variants of e19c5f8a. The listener on this branch still
+uses 600 ms. None of these trials qualifies a release.
+
+The oldest idle owner may send again 950 ms after its initial reply.
+Giving it a full second before beginning the 50 ms confirmation
+missed the quiet wait. Beginning at 600 ms lost the reuse. In
+[edge.py](edge.py) we aim for an idle age of 975 ms at the final
+check, halfway between those two deadlines. Protect for 925 ms,
+then confirm for the same 50 ms. When the oldest protected owner
+has less than 100 ms left, shorten the next poll timeout to that
+remainder. Keep the existing oldest selection, demand and claim
+checks, final read, and [spacing after a full refill](spacing.py).
+The control uses the same 925 ms protection with ordinary polling.
+
+| Waiter through verified reply in ms | Aligned first / reverse | Ordinary poll first / reverse |
+| --- | ---: | ---: |
+| Owner stays quiet | 893.552 / 975.948 | **1,063.466 / 1,050.130** |
+| Owner plans 950 ms | 936.420 / 937.067 | 933.151 / 955.229 |
+| Wakes at 350 ms and waits 600 ms | 953.035 / 930.598 | 937.879 / 939.249 |
+| Owner plans 350 ms | 333.658 / 332.541 | 338.217 / 336.961 |
+
+[First order](edge-forward.jsonl.gz) and [independent reverse](edge-reverse.jsonl.gz)
+verified each return, including the announced close and survivor
+checks. Quiet admission starts at the waiter. The first aligned waiter
+started 94.5 ms after the initial client reply. That head start helps
+explain the lower number. Across the six aligned return trials server
+CPU ranged from 4.2 to 24.3 ms, client CPU from 6.2 to 23.6 ms and
+peak RSS from 2,600 to 2,672 KiB. These include setup and checks.
+
+Both aligned single and crowded trials passed. The [wider checks](edge-gates.txt)
+passed seven and eight retained arrivals at 753 and 859 ms with
+eight follow-ups, 24/1, 512/8 and 512/65, handover, descriptor,
+partial-request and quiet controls. Split busy took **1,006.003 ms**.
+In a [separate comparison](edge-split.jsonl.gz) the aligned listener
+missed both ordinary split starts at **1,026.894 / 1,029.902 ms**.
+The original spacing variant took 991.482 / **1,013.087 ms**.
+All four starts with client marks passed. They cannot diagnose the
+unmarked misses.
+
+[Edge.lean](Edge.lean) proves the requested delay is positive and
+never overshoots protection for a still-protected incumbent. It proves
+the conditional timing budget assuming a fresh notice, unchanged
+incumbent, stable demand and less than 25 ms of skew on each side.
+[Native boundary checks](edge_boundary.py) extracted both functions
+and checked 14 ages. [Vigil](../../../vigil/models/refill_edge.vigil)
+checked quiet and returning owners in 6 and 9 states, with clocks
+starting together. An extra poll missed the deadline in both.
+Skipping confirmation passed the quiet case but failed the return.
+
+[TLC](Edge.tla) explored 11 distinct states with a quiet owner or a
+byte ready at 950 ms. It caught the ordinary poll at 1,050 ms and
+a missing final read. **A notice can predate the current owner.**
+Starting with the watch's notice bit already set at 925 ms violated
+the stronger claim that every owner gets a fresh confirmation. This
+is an initial-state assumption in the model. We have no native trace
+establishing that history. There is also no bound on scheduling lag,
+receipt of the initial reply or delivery of a returning byte.
+Neither model judges the native trace or verifies the host scheduler.
+
+### Where did the split second go?
+
+Each of eight owners sends the first byte of the next request with
+the current one. Its first 39 follow-ups each request a 30 ms sleep.
+The waiter starts roughly 200 ms into the run. That leaves roughly
+**30 ms for 39 exchanges**, client scheduling and the handover.
+A client may wake late even when the server is idle.
+
+On the earlier 600 ms spacing variant, changing only the rolling cost
+hint for dispatch from 50 to 100 µs passed all [eight first starts](dispatch-forward.jsonl.gz)
+across the pair. In the [reverse order](dispatch-reverse.jsonl.gz)
+the original missed four and the longer hint missed two. The hint
+also affects how many reports the watcher keeps. No timing trace here
+identifies the path actually taken. Keep the original hint.
+
+For each marked start [replay](dispatch.py) subtracts the measured head
+start and adds the 39 requested sleeps, excess sleep, time in the send
+call, time from send completion to verification, other client gaps and
+the final suffix through waiter verification. The exchange includes
+both ends. [Lean](Dispatch.lean) checks the sum in nanoseconds.
+In all three marked misses the earliest last suffix began after the
+deadline. In one, even the smallest of eight observed sleep totals
+minus the corresponding head start was **1,000.805 ms**. This holds
+those client timings fixed. A change to the listener can change them.
+A test with an earlier writer and a different client with the least
+sleep delay guards that distinction. A contradictory waiter error
+used to bypass client clock validation. Replay now rejects that case.
+
+### Reproduce the two experiments
+
+Reviewer `blood_progress` rebuilt all four binaries from an independent
+81800b24 clone using the same e19c5f8a archive, matched the pins,
+reviewed the checks and ran both reverse orders. Same host and toolchain.
+Blood check, lint and native build passed with existing unused-needs
+advice. Each comparison uses CPUs 0–1 and the prior per-case placement.
+Run serially in a private loopback. The recorded runs used an exclusive
+timing lock because this host denied network namespaces. No CI or
+sustained job is needed. Run from the repository root with TLC_JAR set.
+
+```bash
+source env.sh
+m=bench.blood.current_refill
+p=bench/blood/current_refill
+python -B -m unittest "$m.test_edge" "$m.test_split" "$m.test_spacing" "$m.test_window" "$m.test_replay"
+python -B -m "$m.edge_boundary"
+python -B -m "$m.edge_model"
+vigil/bin/vigil check vigil/models/refill_edge.vigil
+vigil/bin/vigil mutants vigil/models/refill_edge.vigil
+python -B -m "$m.dispatch" "$p/dispatch-forward.jsonl.gz"
+# Each following replay exits 1 for a retained miss.
+python -B -m "$m.dispatch" "$p/dispatch-reverse.jsonl.gz" --reverse
+python -B -m "$m.dispatch" "$p/edge-split.jsonl.gz" --edge
+python -B -m "$m.edge_check" "$p/edge-forward.jsonl.gz"
+python -B -m "$m.edge_check" "$p/edge-reverse.jsonl.gz" --reverse
+```
+
+```bash
+out=$(mktemp -d)
+python -B -m "$m.dispatch" "$out/blood" --build
+python -B -m "$m.edge" "$out/blood"
+taskset -c 0,1 python tools/netns.py python -B -m "$m.dispatch" "$out/dispatch.gz" --capture "$out/blood"
+taskset -c 0,1 python tools/netns.py python -B -m "$m.edge_check" "$out/edge.gz" --capture "$out/blood"
+taskset -c 0,1 python tools/netns.py python -B -m "$m.dispatch" "$out/pair.gz" --edge --capture "$out/blood"
+taskset -c 0,1 python tools/netns.py python -B -m "$m.edge_gates" "$out/blood/edge"
+```
+
+For each reverse capture add `--reverse` and use a fresh output file.
