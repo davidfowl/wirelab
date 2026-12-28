@@ -1,5 +1,8 @@
 # Which idle connection can leave a shared listener?
 
+[Four guests per transfer](four_guests.md) put more work on helpers
+in both orders. Peak overlap rose in one and fell in the other.
+
 [Client header conversion](header_memo.md) used 20 ms of CPU across
 eight overlapping clients. Even removing its entire wall time on each
 path leaves seven of eight instrumented misses too late.

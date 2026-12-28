@@ -1610,3 +1610,60 @@ scenario "a tab replacing a space still misses" with match_size
   spawn Report()
   spawn RepeatFields()
   expect violates exact_fields
+
+-- Four guests travel as one item. A descheduled helper may hold
+-- the first packet while its inbox accepts a second one.
+policy packet_size = 4
+var packet_box = 0
+var packet_sent = 0
+var packet_held = 0
+var packet_visits = 0
+var packet_borrowed = 0
+mutant visit_after_borrow "borrow while a direct guest still waits"
+mutant take_nine "apply the old seven-borrow allowance to a larger transfer"
+
+proc OfferPacket()
+  if packet_box == 0
+    packet_box = packet_size
+    packet_sent = packet_sent + packet_size
+
+proc VisitPacket()
+  if packet_box == packet_size
+    packet_held = packet_box
+    packet_box = 0
+    yield
+    for i in 1..packet_size
+      if broken visit_after_borrow and i == packet_size
+        packet_borrowed = packet_borrowed + 1
+        yield
+      packet_visits = packet_visits + 1
+      packet_held = packet_held - 1
+    for i in 1..attempts
+      if (i > packet_size or (broken take_nine and i > 1)) and (not broken visit_after_borrow or i < attempts)
+        packet_borrowed = packet_borrowed + 1
+
+always packet_accounting: packet_sent == packet_box + packet_held + packet_visits
+always packet_first: packet_borrowed == 0 or packet_held == 0
+always packet_quota: packet_visits + packet_borrowed <= attempts
+
+scenario "refill a one-place inbox during a four-guest visit"
+  spawn Worker()
+  spawn Report()
+  spawn OfferPacket()
+  spawn OfferPacket()
+  spawn VisitPacket()
+  expect holds
+
+scenario "serve the fourth guest before borrowing" with visit_after_borrow
+  spawn Worker()
+  spawn Report()
+  spawn OfferPacket()
+  spawn VisitPacket()
+  expect violates packet_first
+
+scenario "the old borrow count exceeds eight visits" with take_nine
+  spawn Worker()
+  spawn Report()
+  spawn OfferPacket()
+  spawn VisitPacket()
+  expect violates packet_quota
