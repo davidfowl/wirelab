@@ -1550,6 +1550,7 @@ impl ServerProtocol {
             let payload = Phase::new(reader, self.options.body_timeout);
             let mut trailers = Vec::new();
             let mut input = RequestBody::new(payload, cursor);
+            if !buffer && !h.legacy { input = input.informed(self.options.write_timeout); }
             if later { input = input.waiting(self.options.write_timeout, self.options.body_timeout); }
             let mut partial = partial;
             if buffer && !input.is_complete() {

@@ -38,7 +38,7 @@ priv fn proxy_probe(origin: u16, maximum: u64, limit: u64, wait: u64) needs { st
     let port = std.sys.Net.local_port(probe) ?? 0
     std.sys.Net.close(move probe)?
     let control = wire.Shutdown.new()
-    let options = wire.ServerOptions { port }
+    let options = wire.ServerOptions { port, write_timeout_ms: limit }
     scope {
         let serving = fork { proxy_serve(pool, options, control)? }
         if control.wait_bound() { std.sys.Stdio.write_out("$port\n") ?? () }

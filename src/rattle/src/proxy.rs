@@ -3,12 +3,14 @@
 use std::os::linux;
 #[cfg(not(feature = "contracts"))]
 use crate::shutdown::linux;
-use crate::{message, room, ClientFault, ClientPool, ClientPoolError, ClientRequest, ClientTransport, ClientUpload, Fields, PendingReply, Request, RequestBody, Response, ResponseBody};
+use crate::{message, room, Output, ClientFault, ClientPool, ClientPoolError, ClientRequest, ClientTransport, ClientUpload, Fields, PendingReply, Request, RequestBody, Response, ResponseBody};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::os::fd::AsRawFd;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 // RFC 9110 §7.6.1, whether Connection names them or not.
 const HOP: &[&str] = &[
@@ -71,6 +73,26 @@ impl<T: ClientTransport + Send + 'static> Proxy<T> {
         let outgoing = match self.prepare(request, body, fields) { Ok(it) => it, Err(refusal) => return refusal };
         let mut sent = ClientRequest::new(&request.method, &request.target);
         sent.headers = outgoing.headers;
+        let client = match body.informs() {
+            Ok(it) => it.map(Mutex::new),
+            Err(error) => return self.failure(ClientPoolError::Unopened(error)),
+        };
+        let cut = AtomicBool::new(false);
+        let asked = outgoing.expect;
+        let pass = |status: usize, fields: Fields| {
+            // RFC 9110 §15.2. If we asked for a 100, the upload passes it on.
+            if asked && status == 100 { return Ok(()); }
+            let head = interim(status, fields)?;
+            let Some(client) = &client else { return Ok(()); };
+            let mut client = client.lock().unwrap();
+            let (peer, write) = &mut *client;
+            let mut output = Output::new(peer, *write);
+            let result = output.write_all(&head).and_then(|_| output.flush());
+            // It may be cut short, so nothing can follow it.
+            if result.is_err() { cut.store(true, Ordering::Release); }
+            result
+        };
+        sent.interim = Some(&pass);
         // Framing comes from the body that the server reads, never from a field.
         let result = if body.content_length() == Some(0) {
             self.pool.open(&sent, None)
@@ -81,10 +103,11 @@ impl<T: ClientTransport + Send + 'static> Proxy<T> {
                 Err(error) => return self.failure(ClientPoolError::Unopened(error)),
             };
             let length = body.content_length();
-            let mut source = Source { body, bell: bell.as_raw_fd() };
+            let mut source = Source { body: &mut *body, bell: bell.as_raw_fd(), turn: client.as_ref() };
             self.pool.open_with(&sent, Some(ClientUpload { source: &mut source, length, trailers: None }),
                 &|| { let _ = (&bell).write(&1u64.to_le_bytes()); })
         };
+        if cut.load(Ordering::Acquire) { body.cut(); }
         match result {
             Ok(reply) => answer(reply, request.method == "HEAD").unwrap_or_else(||
                 self.failure(ClientPoolError::Failed { fault: ClientFault::BadReply, error: io::ErrorKind::InvalidData.into() })),
@@ -153,7 +176,6 @@ impl<T: ClientTransport + Send + 'static> Proxy<T> {
 }
 
 fn answer<T: ClientTransport + Send + 'static>(mut reply: PendingReply<T>, head: bool) -> Option<Response> {
-    let named = named(&reply.headers)?;
     let status = reply.status;
     if status == 426 { return None; }
     let headers = std::mem::take(&mut reply.headers);
@@ -164,6 +186,27 @@ fn answer<T: ClientTransport + Send + 'static>(mut reply: PendingReply<T>, head:
             match reply.copy_to(&mut Sink(body)) { Ok(_) => Ok(()), Err(_) => Err(io::ErrorKind::BrokenPipe.into()) }
         })
     } else { Response::new(status, Vec::new()) };
+    response.headers = passed(headers)?;
+    Some(response)
+}
+
+fn interim(status: usize, fields: Fields) -> io::Result<Vec<u8>> {
+    let Some(fields) = passed(fields) else { return Err(io::ErrorKind::InvalidData.into()); };
+    let mut head = format!("HTTP/1.1 {status} {}\r\n", if status == 103 { "Early Hints" } else { "" }).into_bytes();
+    for (name, value) in fields {
+        head.extend_from_slice(name.as_bytes());
+        head.extend_from_slice(b": ");
+        head.extend_from_slice(&value);
+        head.extend_from_slice(b"\r\n");
+    }
+    head.extend_from_slice(b"\r\n");
+    Ok(head)
+}
+
+// What of a reply goes to the client, or None if it cannot be written.
+fn passed(headers: Fields) -> Option<Fields> {
+    let named = named(&headers)?;
+    let mut kept = Fields::new();
     let mut size = 0;
     for (name, value) in headers {
         let known = fold(&name);
@@ -172,10 +215,10 @@ fn answer<T: ClientTransport + Send + 'static>(mut reply: PendingReply<T>, head:
         if !token(name.as_bytes()) || matches!(known.as_str(), "host" | "expect")
             || !value.iter().all(|&c| c == 9 || (32..=126).contains(&c)) { return None; }
         size += name.len() + value.len() + 4;
-        response.headers.push((name, value));
+        kept.push((name, value));
     }
     // Room for the fields that the server adds: Date, Connection and the framing.
-    if response.headers.len() > message::MAX_FIELDS - 4 || size > message::SECTION - 1024 { None } else { Some(response) }
+    if kept.len() > message::MAX_FIELDS - 4 || size > message::SECTION - 1024 { None } else { Some(kept) }
 }
 
 fn allow(status: usize) -> Response {
@@ -225,10 +268,19 @@ fn stated(fields: &Fields) -> Option<usize> {
 // The request's content as the client's upload. The bell ends a wait for a slow sender,
 // so that a refusal can pass. Only a read inside a chunk's size cannot be ended that way,
 // and the body's time limit ends it.
-struct Source<'a, 'b> { body: &'a mut RequestBody<'b>, bell: i32 }
+struct Source<'a, 'b> {
+    body: &'a mut RequestBody<'b>,
+    bell: i32,
+    // Whoever writes to the client holds this: a 100 here, or an interim reply.
+    turn: Option<&'a Mutex<(TcpStream, Duration)>>,
+}
 
 impl Read for Source<'_, '_> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        if !self.body.is_complete() {
+            let _turn = self.turn.map(|turn| turn.lock().unwrap());
+            self.body.granted()?;
+        }
         if !self.body.ready(self.bell)? { return Err(io::ErrorKind::BrokenPipe.into()); }
         self.body.read(dst)
     }

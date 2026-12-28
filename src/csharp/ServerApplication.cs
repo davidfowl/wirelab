@@ -123,6 +123,14 @@ sealed partial class Wire
         token.ThrowIfCancellationRequested();
     }
 
+    // For Proxy. RFC 9110 §15.2 gives an HTTP/1.0 client none.
+    internal async ValueTask InterimAsync(ReadOnlyMemory<byte> head, CancellationToken cancellation)
+    {
+        if (legacyPeer) return;
+        await transport.WriteAsync(head, cancellation);
+        await transport.FlushAsync(cancellation);
+    }
+
     // Wait for bytes and take none, so that giving up leaves nothing behind.
     // Another kind of stream has no such wait, and its next read is not cancelable.
     internal async ValueTask WaitInputAsync(CancellationToken cancellation)

@@ -66,6 +66,8 @@ pub struct RequestBody<'a, T = TcpStream> {
     cursor: Cursor,
     // The client waits for 100 Continue. The time to write it, and then for the body.
     grant: Option<(Duration, Duration)>,
+    // The time to write an interim reply, or None for a client that takes none.
+    interim: Option<Duration>,
 }
 
 impl Cursor {
@@ -197,9 +199,10 @@ impl Cursor {
 }
 
 impl<'a, T: TimedRead> RequestBody<'a, T> {
-    pub(super) fn new(source: Phase<'a, T>, cursor: Cursor) -> Self { Self { source, cursor, grant: None } }
+    pub(super) fn new(source: Phase<'a, T>, cursor: Cursor) -> Self { Self { source, cursor, grant: None, interim: None } }
     /// Leave 100 Continue to the first read.
     pub(super) fn waiting(mut self, write: Duration, body: Duration) -> Self { self.grant = Some((write, body)); self }
+    pub(super) fn informed(mut self, write: Duration) -> Self { self.interim = Some(write); self }
     pub(super) fn parts(self) -> (Phase<'a, T>, Cursor) { (self.source, self.cursor) }
 
     pub(super) fn failure(&self) -> Option<&'static str> { self.cursor.failure() }
@@ -227,6 +230,13 @@ impl<T: ServerTransport> RequestBody<'_, T> {
         result
     }
 
+    /// For Proxy. Something else may have been cut short on this connection, so the
+    /// server sends nothing more.
+    pub(crate) fn cut(&mut self) {
+        self.cursor.failed = true;
+        self.source.read_error = Some(io::ErrorKind::BrokenPipe);
+    }
+
     fn step(&mut self, limit: usize, accept: impl FnOnce(&[u8])) -> io::Result<usize> {
         if !self.is_complete() { self.granted()?; }
         self.cursor.step(&mut self.source, limit, accept)
@@ -241,6 +251,15 @@ impl<T: ServerTransport> RequestBody<'_, T> {
 }
 
 impl RequestBody<'_, TcpStream> {
+    /// A second handle on the client's connection and the time to write to it. None for
+    /// a client that takes no interim reply.
+    pub(crate) fn informs(&self) -> io::Result<Option<(TcpStream, Duration)>> {
+        match self.interim {
+            Some(write) => Ok(Some((self.source.transport().try_clone()?, write))),
+            None => Ok(None),
+        }
+    }
+
     /// Wait until a read has something to work with, or until `bell` rings. It takes
     /// nothing, so a caller that gives up can still answer the client. Returns false for the bell.
     pub(crate) fn ready(&mut self, bell: i32) -> io::Result<bool> {

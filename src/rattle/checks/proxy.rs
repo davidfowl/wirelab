@@ -21,7 +21,7 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
     let proxy = Proxy::new(pool, options)?;
     // The library takes a port, so ask the system for one that is free.
     let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
-    let server = Server::bind(&format!("127.0.0.1:{port}"), ServerOptions { continue_on_read: true, ..ServerOptions::default() })?;
+    let server = Server::bind(&format!("127.0.0.1:{port}"), ServerOptions { continue_on_read: true, write_timeout: limit, ..ServerOptions::default() })?;
     println!("{port}");
     // Standard input stays open for as long as the test needs the proxy.
     std::thread::spawn(|| {

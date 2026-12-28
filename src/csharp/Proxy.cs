@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -148,18 +149,34 @@ public sealed class Proxy
 
         // Framing comes from the body that the server reads, never from a field.
         if (body.ContentLength != 0) source = new(body);
+        bool asked = expect && source != null;
+        var writing = new SemaphoreSlim(1); // For a 100 and an interim reply at the same time.
+        if (source != null) source.Writing = writing;
         outgoing = new(request.Method, target)
         {
             Upload = source == null ? null : new(source, body.ContentLength),
-            ExpectContinue = expect && source != null
+            ExpectContinue = asked,
+            // RFC 9110 §15.2. If we asked for a 100, the upload passes it on.
+            OnInterim = (interim, stop) => asked && interim.StatusCode == 100 ? default : PassAsync(interim, body, writing, stop)
         };
         outgoing.Headers.AddRange(kept);
         return null;
     }
 
+    static async ValueTask PassAsync(ClientInterim interim, HttpRequestBody body, SemaphoreSlim writing, CancellationToken cancellation)
+    {
+        if (Passed(interim.Headers) is not { } fields) throw new InvalidDataException("The interim reply cannot be passed on");
+        var head = new StringBuilder("HTTP/1.1 ").Append(interim.StatusCode).Append(interim.StatusCode == 103 ? " Early Hints\r\n" : " \r\n");
+        foreach (var (name, value) in fields) head.Append(name).Append(": ").Append(value).Append("\r\n");
+        var bytes = Encoding.ASCII.GetBytes(head.Append("\r\n").ToString());
+        await writing.WaitAsync(cancellation);
+        try { await body.InterimAsync(bytes, cancellation); }
+        finally { writing.Release(); }
+    }
+
     HttpResponse? Answer(ClientReply reply, bool head)
     {
-        if (Named(reply.Headers) is not { } named || reply.StatusCode == 426) return null;
+        if (reply.StatusCode == 426 || Passed(reply.Headers) is not { } fields) return null;
         // A reply to HEAD has no content but may state how long it would be.
         int? length = head ? Stated(reply.Headers) : reply.ContentLength;
         var response = reply.HasContent || head && reply.StatusCode is not (204 or 205 or 304)
@@ -168,18 +185,27 @@ public sealed class Proxy
                 await using (reply) await reply.CopyToAsync(new Sink(body));
             }, length, reply.StatusCode)
             : new(reply.StatusCode);
+        foreach (var field in fields) response.Headers.Add(field);
+        return response;
+    }
+
+    // What of a reply goes to the client, or null if it cannot be written.
+    static List<HttpField>? Passed(IReadOnlyList<HttpField> fields)
+    {
+        if (Named(fields) is not { } named) return null;
+        var kept = new List<HttpField>();
         int size = 0;
-        foreach (var field in reply.Headers)
+        foreach (var field in fields)
         {
             var name = Fold(field.Name);
             if (Hop.Contains(name) || name is "content-length" or "date" || named.Contains(name)) continue;
             // The server refuses these after we have returned. Refuse them here, as a bad reply.
             if (!IsToken(field.Name) || field.Value.Any(static c => c is not ('\t' or (>= ' ' and <= '~')))) return null;
             size += field.Name.Length + field.Value.Length + 4;
-            response.Headers.Add(field);
+            kept.Add(field);
         }
         // Room for the fields that the server adds: Date, Connection and the framing.
-        return response.Headers.Count > Limits.Fields - 4 || size > Limits.SectionBytes - 1024 ? null : response;
+        return kept.Count > Limits.Fields - 4 || size > Limits.SectionBytes - 1024 ? null : kept;
     }
 
     // Some applications read X_Real_IP and X-Real-IP as one name.
@@ -253,6 +279,7 @@ public sealed class Proxy
         int? left = body.ContentLength;
         volatile Task<int>? last;
         volatile bool stopped;
+        internal SemaphoreSlim Writing = null!;
 
         public override async ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken cancellation = default)
         {
@@ -267,6 +294,12 @@ public sealed class Proxy
 
         async ValueTask<int> FillAsync(int size, CancellationToken cancellation)
         {
+            if (body.Grant)
+            {
+                await Writing.WaitAsync(cancellation);
+                try { await body.GrantAsync(); }
+                finally { Writing.Release(); }
+            }
             await body.WaitAsync(cancellation);
             return await body.ReadAsync(buffer.AsMemory(0, size));
         }

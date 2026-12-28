@@ -11639,3 +11639,15 @@ the origin refused before the upload had begun to wait. The test now waits for
 that. And a change of ours to the kind of an error had broken the native handoff
 test. No check on GitHub runs the native build, so only a later local run showed
 it.
+
+## 856 · What if the client stops in the middle of a hint?
+
+The [proxy](../spec/PROXY.md) now passes on a 103. That gives it two writers to
+one client: the upload sends 100 Continue, the reply sends the hints. They take
+turns, which was easy. The hard part was a client that stops reading. A write
+that runs out of time may have sent half a message, and our next status would
+have become part of it. Now the connection ends there.
+
+To test that, the buffers between the two have to be full before the hint
+comes. Linux takes no new bytes until about a third of a full buffer is read, so
+the test fills it, reads until it moves again and fills most of the gap.

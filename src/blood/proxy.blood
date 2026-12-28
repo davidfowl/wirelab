@@ -123,10 +123,15 @@ priv fn relay_request(pool: view ClientPool<ByName>, proxy: view ProxyOptions, p
         tx: std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new()),
         output: Output { remaining: .None, chunked: false, until: 0 }, closing: req.close,
     })
+    let asked = sent.expect_continue
     let result = pool_carry(pool, sent, source,
         |mut data: std.bytes.Bytes, room: u64| -> bool { relay_in(peer, inflow, outflow, ended, turn.options, mut data, room) },
-        [], |mut _fields: Vec<Field>| -> bool { false }, true, false,
-        |status: u16, fields: Vec<Field>| -> bool { relay_head(peer, inflow, outflow, ended, req, turn, status, fields) },
+        [], |mut _fields: Vec<Field>| -> bool { false }, true, true,
+        |status: u16, fields: Vec<Field>| -> bool {
+            // RFC 9110 §15.2. If we asked for a 100, the upload passes it on.
+            if status < 200 { return (asked && status == 100) || relay_interim(peer, outflow, req, turn.options, status, fields) }
+            relay_head(peer, inflow, outflow, ended, req, turn, status, fields)
+        },
         |data: [u8]| -> bool { relay_out(peer, outflow, data) }, true)
     let came = std.sync.Mutex.into_inner(move inflow)
     let went = std.sync.Mutex.into_inner(move outflow)
@@ -222,6 +227,33 @@ priv fn turn_over(peer: std.os.Fd, inflow: view std.sync.Mutex<Inflow>, turn: Re
     over
 }
 
+priv fn relay_interim(peer: std.os.Fd, outflow: view std.sync.Mutex<Outflow>, req: Incoming, options: ServerOptions, status: u16, fields: Vec<Field>) -> bool
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
+    let head = std.bytes.Bytes.new()
+    let .Some(kept) = passed_fields(fields) else { return false }
+    if req.invitation == LEGACY_PEER { return true }
+    head.push_str("HTTP/1.1 ")
+    head.push_u64(status.to_u64())
+    head.push_str(if status == 103 { " Early Hints\r\n" } else { " \r\n" })
+    if !append_response_fields(mut head, Response { headers: move kept }) { return false }
+    head.push_str("\r\n")
+    let until = deadline(options.write_timeout_ms)
+    outflow.with { mut out => write_interim(peer, mut out, head, until) }
+}
+
+priv fn write_interim(peer: std.os.Fd, mut out: Outflow, head: std.bytes.Bytes, until: u64) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
+    match (try transmit(peer, head, until)) {
+        .Ok(_) => true,
+        // It may be cut short, so nothing can follow it.
+        .Err(error) => {
+            out.begun = true
+            out.output = Output { remaining: .None, chunked: false, until, failed: true }
+            out.broken = transport_error(error, until)
+            false
+        },
+    }
+}
+
 priv fn begin_reply(peer: std.os.Fd, mut out: Outflow, req: Incoming, options: ServerOptions, closing: bool, status: u16, fields: Vec<Field>) -> bool
     needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
     out.closing = closing
@@ -314,27 +346,35 @@ priv fn prepare_forward(proxy: ProxyOptions, req: Request, added: Vec<Field>) ->
 
 // The origin's fields for our client, or None for a reply that cannot be passed on.
 priv fn passed_on(status: u16, fields: Vec<Field>, head: bool) -> Option<Response> {
-    let .Some(named) = nominated_fields(fields) else { return .None }
     // Only our own server may name a protocol to switch to.
     if status == 426 { return .None }
+    let .Some(kept) = passed_fields(fields) else { return .None }
     let length: Option<u64> = .None
-    let res = Response { status }
+    for i in 0..fields.len() {
+        if same(fields[i].name.view_of(), "content-length") { length = number(fields[i].value.view_of()) }
+    }
+    let res = Response { status, headers: move kept }
+    let empty = if length is .Some(n) { n == 0 && !head } else { false }
+    if status != 204 && status != 205 && status != 304 && !empty { res.stream = .Some(Stream { length }) }
+    .Some(move res)
+}
+
+priv fn passed_fields(fields: Vec<Field>) -> Option<Vec<Field>> {
+    let .Some(named) = nominated_fields(fields) else { return .None }
+    let kept: Vec<Field> = []
     let size: u64 = 0
     for i in 0..fields.len() {
         let name = fields[i].name.view_of()
         let value = fields[i].value.view_of()
         let known = folded(name)
         let key = known.view_of()
-        if same(key, "content-length") { length = number(value) }
         if hop_field(key) || same(key, "content-length") || same(key, "date") || listed(named, key) { continue }
         size += name.len + value.len + 4
-        res.headers.push(copied_field(name, value))
+        kept.push(copied_field(name, value))
     }
     // Room for the fields that the server adds: Date, Connection and the framing.
-    if res.headers.len() > MAX_FIELDS - 4 || size > MAX_SECTION_BYTES - 1024 { return .None }
-    let empty = if length is .Some(n) { n == 0 && !head } else { false }
-    if status != 204 && status != 205 && status != 304 && !empty { res.stream = .Some(Stream { length }) }
-    .Some(move res)
+    if kept.len() > MAX_FIELDS - 4 || size > MAX_SECTION_BYTES - 1024 { return .None }
+    .Some(move kept)
 }
 
 priv fn plain_reply(status: u16) -> ForwardPlan { .Answer(Response { status }) }

@@ -490,7 +490,7 @@ for label, reply in [
     ("a switch that nobody asked for", b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n"),
     ("a value that we cannot write", b"HTTP/1.1 200 OK\r\nX-A: caf\xe9\r\nContent-Length: 2\r\n\r\nok"),
     ("a Connection field that is no list in a reply", b"HTTP/1.1 200 OK\r\nConnection: a b\r\nContent-Length: 2\r\n\r\nok"),
-    ("too many interim replies", b"HTTP/1.1 102 Wait\r\n\r\n" * 40 + OK),
+    ("a value that we cannot write in an interim reply", b"HTTP/1.1 103 Early Hints\r\nX-A: caf\xe9\r\n\r\n" + OK),
     ("no reply at all", b""),
 ]:
     def bad(p, reply=reply):
@@ -499,6 +499,131 @@ for label, reply in [
         body = client.take(int(dict(names(client.fields)).get("content-length", 0)))
         assert b"127.0.0.1" not in body and len(body) < 40, body
     case(label)(bad)
+
+
+HINT = b"HTTP/1.1 103 Early Hints\r\nLink: </a>\r\nConnection: X-Hop\r\nX-Hop: 1\r\nDate: now\r\nLink: </b>\r\n\r\n"
+
+
+@case("an interim reply passes before the final one")
+def hint(p):
+    client, origin = replied(p, HINT)
+    first, *fields = client.head()
+    assert first == "HTTP/1.1 103 Early Hints" and names(fields) == [("link", "</a>"), ("link", "</b>")], fields
+    assert not client.ended(QUIET)
+    origin.send(b"HTTP/1.1 199 Odd\r\n\r\n")
+    code, *rest = client.head()
+    assert code.split(" ")[:2] == ["HTTP/1.1", "199"] and not rest, (code, rest)
+    origin.send(b"HTTP/1.1 200 OK\r\nX-A: 1\r\nContent-Length: 2\r\n\r\nok")
+    assert status(client, "link") == 200 and client.take(2) == b"ok"
+    client.send(get("/next"))
+    assert origin.head()[0] == "GET /next HTTP/1.1"
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("too many interim replies")
+def flood(p):
+    client, _ = replied(p, b"HTTP/1.1 102 Wait\r\n\r\n" * 40 + OK)
+    seen = 0
+    while (code := client.head()[0].split(" ")[1]) == "102":
+        seen += 1
+    assert code == "502" and seen == 16, (code, seen)
+
+
+@case("an HTTP/1.0 client gets no interim reply")
+def old_hint(p):
+    client, origin = replied(p, HINT, version="1.0")
+    assert not client.ended(QUIET)
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("an interim reply passes during the upload")
+def hint_early(p):
+    client = p.client(get("/", "Content-Length: 4", method="POST", body=b"ab"))
+    origin = p.origin()
+    origin.head()
+    assert origin.take(2) == b"ab"
+    origin.send(HINT)
+    assert client.head()[0] == "HTTP/1.1 103 Early Hints"
+    client.send(b"cd")
+    assert origin.take(2) == b"cd"
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("an interim reply passes before and after the origin allows the content")
+def hint_allowed(p):
+    client = p.client(get("/", "Content-Length: 2", "Expect: 100-continue", method="POST"))
+    origin = p.origin()
+    origin.head()
+    origin.send(HINT)
+    assert client.head()[0] == "HTTP/1.1 103 Early Hints"
+    assert not client.ended(QUIET)
+    origin.send(b"HTTP/1.1 100 Continue\r\n\r\n")
+    assert client.head() == ["HTTP/1.1 100 Continue"]
+    assert not client.ended(QUIET)
+    origin.send(HINT)
+    assert client.head()[0] == "HTTP/1.1 103 Early Hints"
+    client.send(b"ab")
+    assert origin.take(2) == b"ab"
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("nothing follows half an interim reply", exchange=2500)
+def stuck(p):
+    client = p.client()
+    client.peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 16)
+    origin, sizes = None, []
+
+    def asked(wait):
+        origin.peer.settimeout(wait)
+        try:
+            return bool(origin.head())
+        except TimeoutError:
+            return False
+        finally:
+            origin.peer.settimeout(TIMEOUT)
+
+    def reply(size):
+        origin.send(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % size + b"x" * size)
+        sizes.append(size)
+        client.send(get())
+
+    # Fill what the system holds for a client that does not read.
+    client.send(get())
+    origin = p.origin()
+    origin.head()
+    reply(200000)
+    while asked(QUIET):
+        reply(200000)
+    # The system waits for a good part to be read before it takes more. Then fill most of that.
+    while not asked(0.02):
+        goal = len(client.data) + 200000
+        while len(client.data) < goal:
+            client.more()
+    if len(client.data) > 700000:
+        reply(len(client.data) - 600000)
+        origin.head()
+    field = b"X-A: " + b"x" * 8000 + b"\r\n"
+    try:
+        for _ in range(16):
+            origin.send(b"HTTP/1.1 103 Early Hints\r\n" + field * 7 + b"\r\n")
+    except OSError:
+        pass
+    time.sleep(3)
+    try:
+        while True:
+            client.more()
+    except (AssertionError, ConnectionResetError):  # A close, or one that also drops what we did not read.
+        pass
+    for size in sizes:
+        if len(client.data) < size + 200:
+            return
+        assert status(client) == 200 and client.take(size) == b"x" * size
+    heads = client.data.split(b"HTTP/1.1 ")[1:]
+    assert all(head.endswith(b"\r\n\r\n") for head in heads[:-1]), [head[:60] for head in heads]
 
 
 @case("a reply cut short never looks whole")

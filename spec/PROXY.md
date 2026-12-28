@@ -85,7 +85,7 @@ The proxy is a gateway, also called a reverse proxy: to its clients it is the se
 | Body | Never changed. Framed again as for a request. An HTTP/1.0 client gets no chunks: without a length, the end of the connection is the end of the body, and it is always closed after. |
 | Reply to HEAD, and 304 | Its `Content-Length` is passed on as a statement about the content. No body follows. |
 | Trailers | Passed on if the client said `TE: trailers`. Then we say it to the origin as well. Otherwise dropped. All three always drop them for now. |
-| 103 and other interim replies | To be passed on to an HTTP/1.1 client, up to a limit. A 100 is passed on by asking for the body. |
+| 103 and other interim replies | Passed on to an HTTP/1.1 client with the same fields removed, up to the limit of the client part, 16 by default. An HTTP/1.0 client gets none. If we asked for a 100, it is passed on by asking for the body. |
 | 101 | 502. We never ask for another protocol. [Upgrade](UPGRADE-RELAY.md) comes later and only when the caller turns it on. |
 | Bytes after the reply | Never passed on. The connection is closed. |
 
@@ -99,6 +99,10 @@ The proxy is a gateway, also called a reverse proxy: to its clients it is the se
 | After the first byte of the reply went out | The connection is broken, so that a short reply cannot look whole. |
 
 The answer has no detail. The reason goes to the caller, who can log it.
+
+## What if both sides write at once?
+
+The upload may send a 100 while the reply brings a 103. Each message goes out whole before the next begins, and no 100 follows the final head. An interim reply that could not be written in time may have been cut short, so the connection ends there, without a status. [proxy_writes.vigil](vigil/proxy_writes.vigil) states this and what goes wrong without it.
 
 ## When may a connection serve someone else?
 
@@ -155,14 +159,13 @@ From their source at our [pinned revisions](../comparison/README.md#production-s
 - An HTTP/1.0 client gets no chunks, and no request ends by closing.
 - A connection is shared only when both messages ended and nothing followed.
 
-`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [proxy.py](../tests/library/proxy.py) sends 70 cases through a build. [30 altered proxies in C#, 29 in Blood and 29 in Rattle](../evidence/check-proxy-client.py) each fail one of them. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
+`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [proxy.py](../tests/library/proxy.py) sends 76 cases through a build. [34 altered proxies in C#, 33 in Blood and 33 in Rattle](../evidence/check-proxy-client.py) each fail one of them. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
 
 ## What do our versions not do?
 
 All three lack the same things, except where a language is named.
 
 - **No trailers.** Our server has to know their names before the body, so both kinds are dropped. RFC 9110 §6.5.1 allows that.
-- **No 103.** It is dropped, which breaks a MUST of RFC 9110 §15.2. It has to come before the proxy is called complete.
 - **Its own `Date`.** The server writes one and refuses another. nginx does the same by default.
 - **No bytes above ASCII in a field that we write.** Such a request gets 400 and such a reply 502. The servers above pass them on.
 - **No content with GET, HEAD, DELETE or OPTIONS.** Our client refuses it, so the request gets 400.
@@ -174,7 +177,7 @@ All three lack the same things, except where a language is named.
 
 ## Every RFC rule for a proxy
 
-The 43 rows of [the RFC matrix](../evidence/RFC9112.md) that bind a proxy or tunnel, in its order. "Planned" means decided here. [All three versions](#what-do-our-versions-not-do) do all of them but one: they drop a 103.
+The 43 rows of [the RFC matrix](../evidence/RFC9112.md) that bind a proxy or tunnel, in its order. "Planned" means decided here. [All three versions](#what-do-our-versions-not-do) do all of them.
 
 | Rule | Decision |
 |---|---|
@@ -220,4 +223,4 @@ The 43 rows of [the RFC matrix](../evidence/RFC9112.md) that bind a proxy or tun
 | 9110 §9.3.6 SHOULD restrict CONNECT | None is accepted. |
 | 9110 §10.1.1 MUST answer an expectation or forward it | Planned. Forwarded. |
 | 9110 §10.1.1 MAY send 100 itself for an HTTP/1.0 origin | Only when our wait for the origin ends. |
-| 9110 §15.2 MUST forward interim replies | Planned. Past the limit the reply is refused. An HTTP/1.0 client gets none, as the RFC requires. |
+| 9110 §15.2 MUST forward interim replies | Planned, but not the reason phrase of a status other than 103. Past the limit the reply is refused. An HTTP/1.0 client gets none, as the RFC requires. |
