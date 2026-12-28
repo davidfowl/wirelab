@@ -37,7 +37,7 @@ class Summary(unittest.TestCase):
     def test_reads_the_file_names_the_workflow_writes(self):
         text = Path(".github/workflows/benchmark.yml").read_text()
         names = re.findall(r"^ +run ((?:warm|cold)\S*) ", text, re.M)
-        self.assertEqual(names, ["warm-small", "warm-large", "cold"])
+        self.assertEqual(names, ["warm-medium", "warm-large", "warm-small", "warm-large", "cold"])
         for name in names:
             with tempfile.TemporaryDirectory() as work:
                 write(Path(work, "a"), f"{name}.csv", rounds([120]))

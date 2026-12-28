@@ -8,7 +8,7 @@ on:
       what:
         description: What to run
         type: choice
-        options: [compare, soak]
+        options: [compare, sendfile, soak]
         default: compare
       hours:
         description: Hours of mixed traffic for soak, up to 5
@@ -33,13 +33,13 @@ env:
 
 jobs:
   compare:
-    if: inputs.what == 'compare' && github.ref == 'refs/heads/main'
+    if: inputs.what != 'soak' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3]
+        machine: ${{ fromJSON(inputs.what == 'sendfile' && '[1, 2, 3, 4, 5, 6]' || '[1, 2, 3]') }}
     name: All servers, machine ${{ matrix.machine }}
     steps:
       - &checkout
@@ -71,9 +71,16 @@ jobs:
           # "steal" is time this machine wanted a CPU and its host gave it to someone else.
           steal() { awk '/^cpu /{print $9, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat; }
           { lscpu | grep 'Model name'; nproc; rustc --version; git rev-parse HEAD; echo "steal, total ticks before: $(steal)"; } | tee "$out/machine.txt"
-          run warm-small --trials 5 --warmup 500000 --case "3 B" --case "64 KiB" --case "100 open" --case "1000 open"
-          run warm-large --trials 5 --warmup 20000 --case "1 MiB"
-          run cold --trials 3
+          if [[ ${{ inputs.what }} == sendfile ]]; then
+            # What does nginx save by not copying the file? Large replies only.
+            only=(); for name in nginx 'nginx copy' Rattle Blood 'C# AOT' C17; do only+=(--server "$name"); done
+            run warm-medium --trials 5 --warmup 50000 --case "64 KiB" "${only[@]}"
+            run warm-large --trials 5 --warmup 10000 --case "1 MiB" "${only[@]}"
+          else
+            run warm-small --trials 5 --warmup 500000 --case "3 B" --case "64 KiB" --case "100 open" --case "1000 open"
+            run warm-large --trials 5 --warmup 20000 --case "1 MiB"
+            run cold --trials 3
+          fi
           echo "steal, total ticks after: $(steal)" | tee -a "$out/machine.txt"
 
       - name: Print the results

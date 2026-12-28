@@ -32,7 +32,9 @@ SPARE = 24
 OLD_BLOOD_MOST = 190 - SPARE
 # The C listener uses eight workers by default. Request smaller pools explicitly.
 C_POOLS = {"C17": None, "C17 x1": 1, "C17 x4": 4}
-NGINX = {"nginx": 1, "nginx x4": 4}
+NGINX = {"nginx": 1, "nginx x4": 4, "nginx copy": 1}
+# One nginx that copies files through user space. Measured only when asked for by name.
+COPY = "nginx copy"
 # The .NET stores once more, compiled ahead of time.
 AOT = {"C# AOT": "comparison/boundary/csharp", "Kestrel AOT": "comparison/boundary/kestrel"}
 
@@ -86,7 +88,7 @@ def command(engine, cmd, work, connections):
         text = config.read_text()
         assert text.count("events {}") == text.count("access_log off;") == 1
         text = (text.replace("events {}", "events { worker_connections 4096; }")
-                .replace("access_log off;", "access_log off;\n    sendfile on;"))
+                .replace("access_log off;", "access_log off;\n    sendfile " + ("off;" if engine == COPY else "on;")))
         if NGINX[engine] > 1:
             assert text.count("master_process off;") == 1
             text = text.replace("master_process off;", f"user root;\nworker_processes {NGINX[engine]};")
@@ -178,7 +180,7 @@ def main():
             for case in args.case or CASES:
                 size, connections, warmup, requests = CASES[case]
                 warmup = args.warmup or warmup
-                engines = [*NGINX, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle", *native]
+                engines = [*(name for name in NGINX if name != COPY or COPY in (args.server or ())), "Go", "Node", "Kestrel", "C#", "Blood", "Rattle", *native]
                 if args.c17:
                     engines.extend(name for name in C_POOLS if name == "C17" or name in (args.server or ()))
                 engines = [name for name in engines if name in (args.server or engines)]

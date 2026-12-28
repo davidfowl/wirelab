@@ -11509,7 +11509,7 @@ only when more arrived. The first version of the test let six altered pools
 through, among them a late cancel, a lost length and a whole reply in memory. It
 fails all of them now.
 
-## 846 · Who shares this connection?
+## 847 · Who shares this connection?
 
 Our client was built for one caller. Inside a proxy, users who do not trust
 each other share its connections, and one leftover byte reaches the wrong
