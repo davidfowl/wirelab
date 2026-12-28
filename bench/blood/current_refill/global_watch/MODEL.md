@@ -1,0 +1,57 @@
+# Who can give up a place?
+
+One queued newcomer needs one place. For the first retirement after
+confirmation, require a full listener, the same eligible slot and idle
+stamp, and the oldest eligible stamp across the listener. Break ties
+by increasing global slot. The decision here is the snapshot taken
+under the publication locks, before detaching a client. It does not
+promise that the ordering persists until EOF.
+
+[Lean](Election.lean) proves that a scan over eligible timestamp and
+slot pairs, starting with a candidate, picks a member no later than
+any other. The executable check seeds it with the reserved maximum.
+[Blood](directory.blood.in) traverses the partitions and slots in
+ascending order, so strict timestamp comparison keeps the lower
+slot on equality. The [runner](model.py) extracts the actual Choice
+and consider definitions and checks 15 native inputs across two
+partitions. They cover vacancies, busy seats, future stamps, the
+100 ms boundary and equal minima. Replacing strict comparison with
+less-or-equal lost both ties. This checks the scan in isolation. It
+assumes contiguous equal-width partitions, accurate publication and
+no clock wrap.
+
+The separate rank check runs the closed client IDs from every
+[historical control](../queue-full.jsonl) through Lean. In this
+sequential fill, earlier completed clients are expected to leave
+first. Eight rows closed exactly the required prefix and ten missed.
+Those IDs are client ranks. They cannot identify internal slots or
+prove when a worker published an idle stamp.
+
+[TLC](Election.tla) explored 267 distinct states with two watches,
+one representative each and one waiter. Each watch has at most one
+attempt. The first seat can become busy, return unchanged, renew
+or leave. A natural vacancy can absorb the waiter. A reachability
+check requires an actual retirement of the oldest. Independent
+controls require counterexamples for local choice, ignoring a vacancy,
+inheriting confirmation, reading the partitions at different times,
+and omitting exclusive reservation. In the split read, a previously
+busy older peer can return between samples. A sixth control lets an
+ordinary refill spend the waiter after the pressure probe. It can
+cause a second retirement even with exclusive pressure decisions.
+
+The positive model assumes a valid queue observation through
+reservation and refill. A real implementation must invalidate that
+observation if another accept consumed the waiter. The model folds
+a successful retirement and its refill into one step. It abstracts
+grace as a phase, assumes matching timestamps identify the same idle
+period, and excludes failures, later batch members, timing, lock
+progress, and shutdown. It does not establish that a native run
+satisfies those assumptions.
+
+From the repository root with the pinned tools and TLC_JAR set, run
+
+```bash
+source env.sh
+python -B -m bench.blood.current_refill.global_watch.model
+python -B -m unittest bench.blood.current_refill.global_watch.test_model
+```

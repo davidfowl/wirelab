@@ -103,3 +103,48 @@ scenario "two full watches see one waiter"
   spawn Confirm(1)
   spawn Confirm(2)
   expect holds
+
+-- #303 and #368. Two partitions share one queue. A local room can be
+-- full while its sibling can admit the one waiter without evicting.
+policy check_spare = 0
+mutant local_full "use only the room that noticed the waiter"
+var queued_peer = 1
+
+proc Pressure()
+  if queued_peer == 1 and broken local_full
+    mark unnecessary_close(1)
+    queued_peer = 0
+
+proc Available()
+  if queued_peer == 1
+    queued_peer = 0
+    mark used_space(1)
+
+always preserve: count(unnecessary_close) == 0
+finally use_spare: check_spare == 0 or count(used_space) == 1
+
+scenario "one free place in the other room"
+  let check_spare = 1
+  spawn Pressure()
+  spawn Available()
+  expect holds
+
+-- A sibling is too busy to accept. For this two-step experiment,
+-- assume the local watch is dispatched exactly at its rearm time.
+policy lead = 4
+policy delay_once = 1ms
+mutant repeated "give the busy sibling a second turn"
+
+proc LoadedWatch()
+  mark ready_to_accept(1)
+  if 4 >= lead
+    sleep delay_once
+    if broken repeated
+      sleep delay_once
+  mark attempt(1)
+
+deadline retry: from ready_to_accept to attempt within delay_once
+
+scenario "a watch four seats ahead still attempts the next accept"
+  spawn LoadedWatch()
+  expect holds

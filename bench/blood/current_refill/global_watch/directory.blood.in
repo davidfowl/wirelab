@@ -1,0 +1,256 @@
+// Slots are 0 for vacant, NEVER while owned, otherwise the idle timestamp.
+// Only a pressure decision reads other watches. Lock order is the local
+// table, the admission gate, then the four publication locks in index order.
+priv struct Election {
+    reserved: bool = false,
+    since: u64 = NEVER,
+    slot: u64 = NEVER,
+    until: u64 = 0,
+    epoch: u64 = 0,
+    budget: u64 = 0,
+    moved: u64 = 0,
+}
+
+priv struct History {
+    epoch: u64 = 0,
+    claim: u64 = 0,
+}
+
+pub struct Directory {
+    priv gate: std.sync.Mutex<Election>,
+    priv a: std.sync.Mutex<Vec<u64>>,
+    priv b: std.sync.Mutex<Vec<u64>>,
+    priv c: std.sync.Mutex<Vec<u64>>,
+    priv d: std.sync.Mutex<Vec<u64>>,
+    priv history: std.sync.Mutex<History>,
+}
+
+pub fn directory(size: u64, parts: u64) -> std.sync.Shared<Directory> {
+    let width = size / parts
+    std.sync.Shared.new(Directory {
+        gate: std.sync.Mutex.new(Election {}),
+        a: std.sync.Mutex.new(Vec.filled<u64>(width, 0)),
+        b: std.sync.Mutex.new(Vec.filled<u64>(if parts >= 2 { width } else { 0 }, 0)),
+        c: std.sync.Mutex.new(Vec.filled<u64>(if parts == 4 { width } else { 0 }, 0)),
+        d: std.sync.Mutex.new(Vec.filled<u64>(if parts == 4 { width } else { 0 }, 0)),
+        history: std.sync.Mutex.new(History {}),
+    })
+}
+
+priv fn publish_slot(table: view Table, place: u64, stamp: u64) {
+    if table.group is .Some(group) {
+        group.with { dir => publish_in(dir, table.part, table.seats.len(), place, stamp) }
+    }
+}
+
+pub fn close_directory(move group: std.sync.Shared<Directory>) {
+    std.sync.Shared.release_with(move group) { move dir =>
+        let _ = std.sync.Mutex.into_inner(move dir.gate)
+        let _ = std.sync.Mutex.into_inner(move dir.history)
+        let _ = std.sync.Mutex.into_inner(move dir.a)
+        let _ = std.sync.Mutex.into_inner(move dir.b)
+        let _ = std.sync.Mutex.into_inner(move dir.c)
+        let _ = std.sync.Mutex.into_inner(move dir.d)
+    }
+}
+
+priv fn publish_in(dir: view Directory, part: u64, width: u64, place: u64, stamp: u64) {
+    if part == 0 { dir.a.with { xs => xs[place] = stamp } }
+    else if part == 1 { dir.b.with { xs => xs[place] = stamp } }
+    else if part == 2 { dir.c.with { xs => xs[place] = stamp } }
+    else { dir.d.with { xs => xs[place] = stamp } }
+    if stamp == 0 {
+        dir.history.with { h =>
+            h.epoch += 1
+            if claimed_by(h.claim, part * width + place) { h.claim = 0 }
+        }
+    }
+}
+
+priv struct Choice {
+    oldest: u64 = NEVER,
+    slot: u64 = NEVER,
+    eligible: u64 = 0,
+    full: bool = true,
+}
+
+priv fn consider(mut pick: Choice, seats: view Vec<u64>, offset: u64, now: u64, quiet: u64) {
+    for i in 0..seats.len() {
+        let stamp = seats[i]
+        if stamp == 0 { pick.full = false
+            return }
+        if stamp != NEVER && stamp <= now && now - stamp >= quiet {
+            pick.eligible += 1
+            if stamp < pick.oldest {
+                pick.oldest = stamp
+                pick.slot = offset + i
+            }
+        }
+    }
+}
+
+priv fn choose(dir: view Directory, now: u64, quiet: u64) -> Choice {
+    dir.a.with { a => choose_b(dir, now, quiet, a) }
+}
+
+priv fn choose_b(dir: view Directory, now: u64, quiet: u64, a: view Vec<u64>) -> Choice {
+    dir.b.with { b => choose_c(dir, now, quiet, a, b) }
+}
+
+priv fn choose_c(dir: view Directory, now: u64, quiet: u64, a: view Vec<u64>, b: view Vec<u64>) -> Choice {
+    dir.c.with { c => choose_d(dir, now, quiet, a, b, c) }
+}
+
+priv fn choose_d(dir: view Directory, now: u64, quiet: u64, a: view Vec<u64>, b: view Vec<u64>, c: view Vec<u64>) -> Choice {
+    dir.d.with { d =>
+        let pick = Choice {}
+        consider(mut pick, a, 0, now, quiet)
+        consider(mut pick, b, a.len(), now, quiet)
+        consider(mut pick, c, a.len() * 2, now, quiet)
+        consider(mut pick, d, a.len() * 3, now, quiet)
+        pick
+    }
+}
+
+pub fn listen_part<H: ?Discard + Handler + std.Shareable>(move fd: std.os.Fd, options: ServerOptions, app: H, budget: view RequestBodyBudget, group: view std.sync.Shared<Directory>, part: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    provide { NoPeerAddress } {
+        let listener = prepare_listener(.Some(move fd), options, budget.capacity, 1)?
+        listener.room.table.with { table =>
+            let old = std.mem.replace(mut table.group, .Some(group.share()))
+            if move old is .Some(prior) { close_directory(move prior) }
+            table.part = part
+        }
+        serve_forever(move listener, options, app, budget)
+    }
+}
+
+// Only the owner can detach its socket. No other watch may retire one
+// between the snapshot and publication of a vacancy. The table is held.
+priv fn elect(dir: view Directory, mut turn: Election, part: u64, width: u64, now: u64, queued: bool) -> u64 {
+    let (epoch, claim) = dir.history.with { h => (h.epoch, h.claim) }
+    if !queued || claim_live(claim, now) {
+        turn.slot = NEVER
+        turn.budget = 0
+        return NEVER
+    }
+    let pick = choose(dir, now, patience(turn.moved, now))
+    if !pick.full || pick.eligible == 0 || protected_wait(pick.oldest, turn.moved, now) {
+        turn.slot = NEVER
+        turn.budget = 0
+        return NEVER
+    }
+    if now > turn.until + CROWD_INTERVAL_NS { turn.budget = 0
+        turn.slot = NEVER }
+    if turn.budget == 0 || turn.epoch != epoch {
+        if turn.slot != pick.slot || turn.since != pick.oldest || turn.epoch != epoch {
+            turn.epoch = epoch
+            turn.since = pick.oldest
+            turn.slot = pick.slot
+            turn.until = now + GRACE_NS
+            turn.budget = 0
+            return NEVER
+        }
+        if now < turn.until { return NEVER }
+        turn.budget = retirement_budget(pick.eligible)
+    }
+    if pick.slot / width != part { return NEVER }
+    if turn.moved != 0 && turn.moved >= pick.oldest && now - pick.oldest < 925000000 + GRACE_NS { return NEVER }
+    turn.slot = NEVER
+    turn.budget -= 1
+    turn.epoch = epoch + 2
+    pick.slot % width
+}
+
+priv fn reserve_turn(dir: view Directory, part: u64, width: u64, now: u64, before: u64, queued: bool) -> u64 {
+    dir.gate.with { turn =>
+        if turn.reserved || history(dir) != before { return NEVER }
+        let place = elect(dir, mut turn, part, width, now, queued)
+        if history(dir) != before { turn.budget = 0
+            turn.slot = NEVER
+            return NEVER }
+        if place != NEVER { turn.reserved = true }
+        place
+    }
+}
+
+priv fn history(dir: view Directory) -> u64 {
+    dir.history.with { h => h.epoch }
+}
+
+priv fn finish_turn(dir: view Directory, filled: bool) {
+    dir.gate.with { turn =>
+        if !filled { turn.budget = 0 }
+        turn.reserved = false
+    }
+}
+
+priv fn coordinated(listener: Acceptor, mut table: Table, now: u64) -> (Option<Guest>, bool) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let .Some(group) = table.group else { return (Option<Guest>.None, false) }
+    let copy = group.share()
+    defer close_directory(move copy)
+    let before = copy.with { dir => history(dir) }
+    let queued = has_queued_peer(listener)
+    let part = table.part
+    let width = table.seats.len()
+    let place = copy.with { dir => reserve_turn(dir, part, width, now, before, queued) }
+    if place == NEVER { return (Option<Guest>.None, false) }
+    let next = give_up(listener, mut table, place)
+    let freed = table.vacant.len() == 1
+    copy.with { dir => finish_turn(dir, freed) }
+    (move next, freed)
+}
+
+priv fn grouped_room(listener: Acceptor, options: ServerOptions, control: view Shutdown, mut state: Watch, now: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, PeerAddress } {
+    state.crowd = now + CROWD_INTERVAL_NS
+    if now < state.rearm || control.retire.is_set() || control.is_stopping() || !has_queued_peer(listener) { return }
+    state.crowd = now + 2000000
+    let (called, freed) = listener.room.table.with { table =>
+        coordinated(listener, mut table, now)
+    }
+    if move called is .Some(guest) { send_job(listener, .Serve(move guest)) }
+    if freed && !control.retire.is_set() && !control.is_stopping() {
+        accept_some(listener, options, mut state, 1)
+    }
+}
+
+priv fn observed_epoch(table: view Table) -> u64 {
+    if table.group is .Some(group) { return group.with { dir => history(dir) } }
+    table.departures
+}
+
+// An accept can consume the last waiter. Invalidate earlier queue observations
+// before making the occupied slot visible, even when this room did not retire it.
+priv fn filled_slot(table: view Table) {
+    if table.group is .Some(group) { group.with { dir => bump(dir) } }
+}
+
+priv fn bump(dir: view Directory) {
+    dir.history.with { h => h.epoch += 1 }
+}
+
+priv fn note_handover(dir: view Directory, now: u64, before: u64, place: u64) -> bool {
+    dir.history.with { h =>
+        if before != h.epoch || claim_live(h.claim, now) { return false }
+        h.claim = claim_word(now, place)
+        true
+    }
+}
+
+priv fn offer_slot(dir: view Directory, now: u64, before: u64, place: u64) -> bool {
+    dir.gate.with { turn =>
+        if turn.reserved || !choose(dir, now, 0).full { return false }
+        if !note_handover(dir, now, before, place) { return false }
+        turn.slot = NEVER
+        turn.budget = 0
+        turn.moved = now
+        true
+    }
+}
+
+priv fn may_offer(table: view Table, now: u64, before: u64, place: u64) -> bool {
+    if table.group is .Some(group) {
+        let key = table.part * table.seats.len() + place
+        return group.with { dir => offer_slot(dir, now, before, key) }
+    }
+    true
+}
