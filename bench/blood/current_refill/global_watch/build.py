@@ -52,16 +52,19 @@ def candidate(src, first=False):
     return src + "\n" + (directory if first else fix(directory))
 
 
-def build(out, check=False, first=False, balanced=False):
+def build(out, check=False, first=False, balanced=False, delayed=False):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         files = subprocess.check_output(["git", "archive", spacing.BASE, "*.blood"], cwd=spacing.ROOT)
         subprocess.run(["tar", "-xC", root], input=files, check=True)
         room = root / "src/blood/room.blood"
         text = candidate(room.read_text(), first)
-        if balanced:
+        if balanced or delayed:
             from .balance import balance
             text = balance(text)
+        if delayed:
+            from .lazy import lazy
+            text = lazy(text)
         room.write_text(text)
         idle = root / "src/blood/idle.blood"
         text = change(idle.read_text(), "let observed = listener.room.table.with { table => table.departures }",
@@ -89,5 +92,6 @@ if __name__ == "__main__":
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--first", action="store_true")
     variant.add_argument("--balanced", action="store_true")
+    variant.add_argument("--delayed", action="store_true")
     args = parser.parse_args()
-    build(args.out.resolve(), args.check, args.first, args.balanced)
+    build(args.out.resolve(), args.check, args.first, args.balanced, args.delayed)

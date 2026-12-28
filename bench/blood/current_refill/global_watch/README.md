@@ -95,8 +95,8 @@ per GET also reversed, from 8.58 vs 8.33 µs to 8.08 vs 9.22 µs.
 The [sweep](cpu.jsonl) is for the **first** build only. With one,
 two and four shared CPUs at 1,000 clients its four watches delivered
 41,457, 76,978 and 126,095 GET/s. Shipping Blood delivered 49,127,
-65,775 and 81,164. That single-core cost matters. CPU scaling for
-the corrected designs remains open.
+65,775 and 81,164. That single-core cost matters. See below for a paired sweep of
+the balanced design.
 
 ## Reproduce
 
@@ -125,3 +125,78 @@ For the opposite full order add `--reverse` with a new filename.
 Omit `--capture "$candidate"` to replay. The [scale runner](SCALE.md)
 preserves misses as exit 1. Neither a short run nor these admission
 checks qualify a production change.
+
+## Can publication wait until the first full table?
+
+Until a partition fills, its vacancy vetoes every retirement. Skip
+per-request publication there. On the first successful accept of the
+last place, publish the other slots under the table lock and publish
+that place last. A worker holding a slot counts as busy. Keep publication
+enabled forever after, so repeated refills cost no extra table scans.
+Require the same survivor, deadline and scaling checks as before.
+
+The [delayed variant](lazy.py), built with `--delayed`, produced
+`ed1740eb98a6c2a58303b71b8d39368897952c6f8306eb855f070289b41313e5`.
+An independent rebuild matched it. All 24 full cases and eight skew
+cases passed. [TLC](MODEL.md#first-publication) exercises an incumbent
+with a worker as the last place fills. The first-full latch survives
+departures. Warm occupancy alone cannot show which path ran.
+
+| Clients | Four watches forward / reverse | Hyper forward / reverse | Paired wins |
+|---|---:|---:|---:|
+| 100 | 141,104 / 89,002 | 90,582 / 110,113 | 1 / 2 |
+| 1,000 | 135,214 / 118,033 | 159,497 / 79,896 | 1 / 3 |
+
+At 1,000 clients, server CPU was 8.89 / 9.46 µs per GET against
+Hyper's 7.88 / 9.14. The comparison failed in both orders. Retain
+the simpler balanced variant for the CPU comparison.
+
+## How does the balanced build use more CPUs?
+
+Use a separate diagnostic pass to count system calls with the same
+store and checked client. Compare one and four balanced watches and
+pinned Hyper. Look for extra polling, receives, writes or wakeups as
+the watch count grows. Include startup, warmup, teardown and one PUT
+in every count. Never compare traced throughput.
+
+### Scaling the balanced build
+
+[Forward](balanced-cpu.jsonl) and [reverse](balanced-cpu-reverse.jsonl)
+at 1,000 clients. Each row keeps all eight Blood workers and the same
+1,024 slots. The client shares the CPU set. Reproduce using the paired
+[scale commands](SCALE.md) with `--cpu-sweep` and the balanced digest.
+
+| CPUs | Four watches GET/s | Hyper GET/s | Four watches CPU µs/GET | Hyper CPU µs/GET |
+|---|---:|---:|---:|---:|
+| 1 | 46,081 / 43,448 | 47,294 / 52,466 | 9.78 / 10.02 | 8.88 / 7.57 |
+| 2 | 73,307 / 69,152 | 70,545 / 124,439 | 10.41 / 11.36 | 9.03 / 7.08 |
+| 4 | 118,551 / 155,746 | 121,139 / 139,857 | 10.26 / 9.25 | 7.65 / 9.43 |
+
+With four watches the one-to-four speedup was 2.57× / 3.58×.
+Hyper reached 2.56× / 2.67×. Neither direction cleared the Blood
+controls. At four CPUs the balanced build used more CPU per reply
+than shipping in both orders. Dispatch and exchange changed differently.
+In reverse on four CPUs Blood's dispatch p99 was 7.56 vs Hyper's 7.00 ms
+and exchange p99 was 10.18 vs 11.18 ms. Forward gave 9.20 vs 11.13
+and 7.77 vs 8.12 ms. Separate percentile samples cannot be subtracted
+to infer server time. A fixed four-watch default would cost extra on
+small CPU sets. Keep the default unchanged.
+
+### System call counts
+
+[Aggregate counts](calls.jsonl) with strace 6.13, 100 connections,
+100 warm GETs and 2,000 active GETs in each process. All three had
+2,101 writes including the PUT. One and four watches made 4,261
+and 4,313 recvfrom calls including 2,090 and 2,078 errors. Hyper made
+2,201 with zero errors. Blood's `await_head` probes the socket again
+after a reply, normally finding no data. The totals include shutdown
+and do not identify individual errors. Blood called fcntl 2,292 and
+2,490 times versus one for Hyper. Increasing the watch count raised
+poll waits from 418 to 1,259 and reduced futex calls from 3,802 to
+603. Tracing changes scheduling. These counts cannot establish the
+cost or origin of any call.
+
+```bash
+taskset -c 0-3 python -B -m "$m.calls" "$out/calls.jsonl" --capture "$out/active" "$candidate" "$hyper"
+python -B -m "$m.calls" "$out/calls.jsonl"
+```

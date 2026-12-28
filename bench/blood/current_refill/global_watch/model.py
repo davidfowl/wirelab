@@ -16,16 +16,16 @@ NEVER = 2**64 - 1
 NOW, QUIET = 1_000_000_000, 100_000_000
 
 
-def check(mode, *terms):
+def check(mode, *terms, module="Election"):
     jar = Path(os.environ.get("TLC_JAR", "../scratch/tla2tools.jar")).resolve()
     require(sha256(jar.read_bytes()).hexdigest() == PIN, "wrong TLC")
     with TemporaryDirectory() as tmp:
-        copy(HERE / "Election.tla", tmp)
-        Path(tmp, "Election.cfg").write_text(
+        copy(HERE / f"{module}.tla", tmp)
+        Path(tmp, f"{module}.cfg").write_text(
             f'INIT Init\nNEXT Next\nCONSTANT Mode = "{mode}"\nINVARIANT Goal\n')
         r = subprocess.run(["java", "-Xmx96m", "-XX:ActiveProcessorCount=1", "-XX:TieredStopAtLevel=1",
                             f"-Djava.io.tmpdir={tmp}", "-cp", str(jar), "tlc2.TLC", "-workers", "1",
-                            "-fp", "0", "-seed", "1", "Election"], cwd=tmp, capture_output=True,
+                            "-fp", "0", "-seed", "1", module], cwd=tmp, capture_output=True,
                            text=True, timeout=60)
     if terms:
         final = r.stdout.rsplit("State ", 1)[-1]
@@ -120,3 +120,7 @@ if __name__ == "__main__":
                         ("inherited", "changed"), ("unlocked", "younger"),
                         ("unreserved", "twice")):
         check(mode, f'fault = "{fault}"')
+    check("deferred", module="Publication")
+    for mode in ("assumeIdle", "skipLater"):
+        check(mode, "phase = 3", "mirror =", "seats =", module="Publication")
+    check("visible", "phase = 3", "seats = <<3, 2>>", module="Publication")

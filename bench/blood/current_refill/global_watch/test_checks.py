@@ -60,3 +60,26 @@ class Checks(unittest.TestCase):
         records[0]["occupancy"][0] += 1
         with self.assertRaisesRegex(ValueError, "pressure"):
             score(skew.replay, records, FIXED)
+
+    def test_bounded_variants(self):
+        samples = []
+        for name, pin, directions in (
+            ("balanced", "646b95a3329e672c9863caa0d79e9d857ee78cf974eac187c23c4935ea338d3b", (False,)),
+            ("delayed", "ed1740eb98a6c2a58303b71b8d39368897952c6f8306eb855f070289b41313e5", (False, True)),
+        ):
+            self.assertEqual(score(skew.replay, rows(name+"-skew.jsonl"), pin), 0)
+            for reverse in directions:
+                suffix = "-reverse" if reverse else ""
+                records = rows(name+"-full"+suffix+".jsonl")
+                self.assertEqual(score(full.replay, records, pin, reverse), 0)
+                samples.extend(records)
+        self.assertEqual(model.ranks(samples), [True]*36)
+
+    def test_call_summary(self):
+        from .calls import summary
+        data = ["calls errors syscall", " 4 1 recvfrom", "2 sendmsg", "6 1 total"]
+        self.assertEqual(summary(data), {"recvfrom": [4, 1], "sendmsg": [2, 0]})
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            summary(data[1:2] + data[-1:])
+        with self.assertRaisesRegex(ValueError, "unexpected"):
+            summary(data + data)

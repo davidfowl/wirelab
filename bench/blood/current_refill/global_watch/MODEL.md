@@ -55,3 +55,19 @@ source env.sh
 python -B -m bench.blood.current_refill.global_watch.model
 python -B -m unittest bench.blood.current_refill.global_watch.test_model
 ```
+
+### First publication
+
+[Publication](Publication.tla) splits [first_full](lazy.py) into
+admission of the last peer, installing the incumbent's stamp and
+publishing the last slot in `sit`. The incumbent can be idle or away
+with a worker. Each intermediate state is visible to a concurrent
+election. Before completion it must see a vacancy. At completion and
+after a subsequent worker transition the published state must agree
+with the table. TLC checked eight distinct states. Assuming an absent
+incumbent was idle and skipping a later update each broke agreement.
+The witness reaches a published busy incumbent. This abstracts one
+incumbent, one last slot and a single accepting watch. It assumes the
+table lock excludes worker transitions during installation, the other
+partitions are stable and the accept succeeds. It does not measure
+whether a warmed partition has already filled once.
