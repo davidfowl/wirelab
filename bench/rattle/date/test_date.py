@@ -24,6 +24,14 @@ class Wire(unittest.TestCase):
         self.changed("wrong date", lambda r: r["samples"][0].__setitem__(5, r["samples"][-1][5]))
         self.changed("wrong date", lambda r: r["samples"][1].__setitem__(5, ["Thu, 01 Jan 1970 00:00:00 UTC"]))
 
+    def test_replay_cannot_identify_cache_hits(self):
+        # A correct uncached rendering is wire-compatible. The samples
+        # are changed in memory only. This demonstrates a checker limit.
+        rows = [json.loads(line) for line in (HERE/"wire.jsonl").read_text().splitlines()]
+        rows[1]["samples"] = rows[0]["samples"]
+        with trial.plan(), redirect_stdout(StringIO()):
+            wire.replay(map(json.dumps, rows))
+
     def test_structure(self):
         self.changed("order", lambda r: r["samples"][0].__setitem__(2, 404))
         self.changed("interval", lambda r: r["samples"][0].__setitem__(4, 0))
