@@ -9326,7 +9326,22 @@ servers with 1 MiB replies. C# spent 13% to 40% less CPU than nginx on
 small replies. The machine was unsteady, so only differences that hold
 in every round count.
 
-## 717 · Can a handler read a slow upload without keeping a worker?
+## 717 · Does a reused connection answer each request as itself?
+
+[reuse.vigil](../vigil/models/reuse.vigil) had three mistakes that
+identical requests cannot see, and only assertions to catch them. It now
+marks each reply as the answer to its own request or not, so a recorded
+run can be asked. [A driver](../tests/framing/reuse/README.md) sends the
+four schedules to servers on the C#, Blood and C17 public APIs, and
+`vigil judge` accepts all twelve runs.
+
+A small server with each mistake passes the identical GETs and is
+refused on one schedule, the one the model names: a changed target, a
+changed Host, or two requests in one write. The controls are a Python
+server and not altered builds. Each schedule ran once on one machine.
+Rattle is not run. #359.
+
+## 718 · Can a handler read a slow upload without keeping a worker?
 
 Yes, in Blood and Rattle, if it takes the upload
 [one piece at a time](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives).
