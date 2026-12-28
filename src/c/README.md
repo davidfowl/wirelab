@@ -148,6 +148,22 @@ The lead changed hands. CPU per request was 28.2 µs against 14.2 µs.
 At 1 MiB C17 served 7,752 requests/s against 3,231 and used 165.9 µs
 against 303.7 µs. These short loopback runs do not measure sustained load.
 
+Both comparisons predate the [change to who waits in epoll](#who-waits-in-epoll).
+In a [five-round repeat with longer warmups](../../bench/scale/README.md#does-the-result-survive-longer-warmups),
+eight C workers and one nginx worker each shared three CPUs with the
+load generator. The medians were
+
+| Workload | C GET/s | nginx GET/s | C CPU µs/GET | nginx CPU µs/GET |
+| --- | ---: | ---: | ---: | ---: |
+| 3 B | 94,490 | 58,598 | 7.56 | 14.16 |
+| 1,000 open | 72,263 | 60,106 | 8.65 | 15.05 |
+| 64 KiB | 42,364 | 51,755 | 17.38 | 15.05 |
+| 1 MiB | 8,476 | 2,757 | 129.25 | 353.55 |
+
+At 64 KiB nginx led on both measures in four rounds and had lower
+median p99 latency (285 µs against 451 µs). Compare the two servers
+within this trial. The older all-server runs used different conditions.
+
 The complete native repository gate, remaining altered builds and
 independent reproduction are still open.
 
