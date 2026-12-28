@@ -9547,3 +9547,23 @@ copy. Reviewer `memory_direction` reproduced the Lean check and rejected
 a stale offset in the secondary setter alone. A later write outside
 the checked prefix still escapes this comparison. [#366](https://github.com/davidfowl/wirelab/issues/366)
 changes only the verification of the host.
+
+## 733 · What does an idle disconnect cost?
+
+[Keep GETs fixed](../bench/deployment/footprint/first_fill/writer/reconnect/)
+and replace 1,000 peers once. Stock Native AOT held 32.18–32.59 MiB
+after drain, up from 16.42–16.55 MiB. The collected empty heap on
+separate probes stayed near 1.6 MiB. Turnover, pauses and the mix of
+warmup and paced GETs all changed.
+
+[Returning on idle EOF](../bench/deployment/footprint/first_fill/writer/reconnect/idle/)
+saved 215–230 allocated bytes between groups per replaced peer but
+added 6–10 bytes per paced GET. With seven groups the candidate beat
+both stock processes on end memory in zero of six rounds. Keep the
+shipping code and [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+
+Moving the ordinary exit to the retry after a blank line and removing
+the active guard changed four counters without changing any replies.
+Lean checked that distinction in the model. Two ordinary extraction
+checks still stop on the experimental build. A separate comparison of
+the compiled guard and its caller let us replay the existing head proofs.
