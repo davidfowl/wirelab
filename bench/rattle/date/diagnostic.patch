@@ -1,0 +1,16 @@
+--- a/src/rattle/src/date.rs
++++ b/src/rattle/src/date.rs
+@@ -52,8 +52,12 @@
+ fn rendered(seconds: u64, entry: &Cache) -> Option<[u8; 29]> {
+     if let Some((old, bytes)) = entry.get() {
+-        if old == seconds { return Some(bytes); }
++        if old == seconds {
++            eprintln!("date {} hit", seconds);
++            return Some(bytes);
++        }
+     }
+     let bytes = imf(seconds)?.as_bytes().try_into().ok()?;
+     entry.set(Some((seconds, bytes)));
++    eprintln!("date {} miss", seconds);
+     Some(bytes)
+ }

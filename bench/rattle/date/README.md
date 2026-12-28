@@ -62,7 +62,7 @@ or warm entry. Six positive cases and five expected failures cover
 the key, clock access, error handling and formatter count. The
 one-step model abstracts the bytes as seconds 0, 1 and 2. No
 scheduling assumption or elapsed-time guarantee is needed for
-this lookup. No native cache-hit marks were collected.
+this lookup. Native lookup marks below are checked independently of Vigil.
 
 ## What did we learn?
 
@@ -131,10 +131,40 @@ audited native actions. It matched the cached executable and verdict.
 including the 14 admission captures, header and terminal checks,
 seven local tests, Lean, TLC and all four compatibility mutants.
 
+## Did a worker actually take the hit path?
+
+A [diagnostic-only patch](diagnostic.patch) writes one line to
+stderr immediately before the cache-hit return or after publishing
+a fresh rendering. It reports the sampled UTC second. We checked
+the same 96 responses again on this separate native executable.
+The [trace](diagnostic.json) recorded **73 hits and 23 misses**.
+The three seconds had 24/8, 25/7 and 24/8 hits/misses. Each
+response's single Date matched the second reported by its branch.
+
+[diagnostic.py](diagnostic.py) runs one request at a time. Once the
+response is complete it records the byte count in the stderr file
+before allowing the next request. Replay requires exactly one new
+line per response and no extra lines. With eight workers, a fresh
+store and no clock reversals, each worker can miss at most once
+per second. The first mark of a second must be a miss. We require
+evidence of reuse. A clock reversal invalidates this specific
+diagnostic assumption. The implementation still handles rollbacks
+as tested by the injected clock.
+
+Removing one caller's mark while leaving its headers intact passes
+wire validation and fails branch validation. Other controls catch
+a cold hit, a wrong second, duplicate marks, forced misses and
+substitution of the ordinary build pin. The marks identify the
+branch on the instrumented executable only. They carry no worker
+ID and cannot establish per-worker ownership. Logging affects
+scheduling. The hit fraction is specific to this small fixture,
+and no rate estimate follows from it. Neither clock sampling nor
+cache decisions in the uninstrumented binary were traced.
+
 ## Reproduce
 
 Use a Git checkout containing cf5c3db3 and 9b7fcb98. From the repo
-root, create two independent export directories below an empty `$BUILD`.
+root, create three independent export directories below an empty `$BUILD`.
 Assemble each store there. The temporary #382 patch series applies to
 its original base with zero fuzz. A three-way merge carries it to #257
 on the two files changed on both sides. Any conflict stops the build.
@@ -142,13 +172,16 @@ on the two files changed on both sides. Any conflict stops the build.
 ```bash
 b=bench/rattle/date
 m=bench.rattle.date
-for arm in plain cached; do
+for arm in plain cached diagnostic; do
   src="$BUILD/$arm"
   mkdir "$src"
   git archive 9b7fcb98 src/rattle | tar -xC "$src"
   flags=()
-  if [ "$arm" = cached ]; then flags=(--cached); fi
+  if [ "$arm" != plain ]; then flags=(--cached); fi
   python -B -m "$m.assemble" "$src" "${flags[@]}"
+  if [ "$arm" = diagnostic ]; then
+    patch -p1 --fuzz=0 -d "$src" < "$b/diagnostic.patch"
+  fi
   (cd "$src/src/rattle" && bazel build --lockfile_mode=error :store)
 done
 ```
@@ -156,8 +189,12 @@ done
 The recorded builds replayed the audited Bazel graph a89a22ce with
 Rattle 3237c149 and compiler f33002fb. Fresh native actions checked
 the library through typing and the store through verdict and publish.
-The published binary matched its verdict byte for byte in both cases.
+The published binary matched its verdict byte for byte for all three builds.
 The plain digest begins a4b8db86 and cached begins d32347a6.
+The diagnostic digest begins b6c96e2e. A patch context count
+correction failed a separate zero-fuzz replay. Regenerating the
+patch with symmetric context produced the exact same date.rs
+as the native diagnostic build (SHA-256 begins 1a78c1ff).
 Each capture checks the executable and verdict before and after.
 Keep each executable as `$BIN/$arm` and its verdict as
 `$BIN/$arm.verdict` for the checks below. Use Linux with
@@ -167,6 +204,7 @@ procfs access and fresh destinations. On our host one shared lock serialized tim
 taskset -c 0-3 python -B -m "$m.trial" terminal terminal.json --capture "$BIN"
 taskset -c 0,1 python -B -m "$m.trial" admission admission.jsonl --capture "$BIN"
 taskset -c 0-3 python -B -m "$m.wire" wire.jsonl --capture "$BIN"
+taskset -c 0-3 python -B -m "$m.diagnostic" diagnostic.json --capture "$BIN"
 ```
 
 Replay with the pinned TLC jar in `TLC_JAR`, Lean and Blood on
@@ -176,6 +214,7 @@ the path. Include the prior lazy_reader evidence for the negative tests.
 python -B -m "$m.trial" terminal "$b/terminal.json"
 python -B -m "$m.trial" admission "$b/admission.jsonl"
 python -B -m "$m.wire" "$b/wire.jsonl"
+python -B -m "$m.diagnostic" "$b/diagnostic.json"
 RUSTUP_TOOLCHAIN=nightly-2026-08-15 python -B -m "$m.compat"
 python -B -m unittest "$m.test_date" bench.rattle.lazy_reader.test_lazy bench.rattle.follow.test_follow bench.rattle.two_neighbors.test_neighbors \
   bench.rattle.local_probe.test_local bench.rattle.ready_probe.test_probe \

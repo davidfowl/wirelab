@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from . import steady, trial, wire
+from . import diagnostic, steady, trial, wire
 
 HERE = Path(__file__).parent
 
@@ -37,6 +37,56 @@ class Wire(unittest.TestCase):
         self.changed("interval", lambda r: r["samples"][0].__setitem__(4, 0))
         self.changed("pin", lambda r: r.update(sha256=trial.PLAIN))
         self.changed("abort", lambda r: r.update(failure="abort"))
+
+
+class Diagnostic(unittest.TestCase):
+    @staticmethod
+    def row():
+        return json.loads((HERE/"diagnostic.json").read_text())
+
+    @staticmethod
+    def replace(row, index, value):
+        start = 0 if index == 0 else row["ends"][index-1]
+        end = row["ends"][index]
+        row["stderr"] = row["stderr"][:start] + value + row["stderr"][end:]
+        for i in range(index, len(row["ends"])):
+            row["ends"][i] += len(value) - (end-start)
+
+    def test_observed(self):
+        row = self.row()
+        self.assertEqual(sum(g["hit"] + g["miss"] for g in diagnostic.check(row).values()), 96)
+        row["sha256"] = trial.CACHED
+        with self.assertRaisesRegex(ValueError, "pin"):
+            diagnostic.check(row)
+
+    def test_bypass(self):
+        # A caller skips the cache for a correct response. Remove only its
+        # marker, keeping all header bytes and later trace boundaries valid.
+        row = self.row()
+        self.replace(row, 1, "")
+        wire.check(row["samples"])
+        with self.assertRaisesRegex(ValueError, "missing branch"):
+            diagnostic.check(row)
+
+    def test_branch(self):
+        row = self.row()
+        line = row["stderr"].splitlines(keepends=True)[0]
+        self.replace(row, 0, line.replace("miss", "hit"))
+        with self.assertRaisesRegex(ValueError, "hit before miss"):
+            diagnostic.check(row)
+        self.replace(row, 0, "date 0 miss\n")
+        with self.assertRaisesRegex(ValueError, "sampled second"):
+            diagnostic.check(row)
+        self.replace(row, 0, line + line)
+        with self.assertRaisesRegex(ValueError, "one mark"):
+            diagnostic.check(row)
+
+    def test_repeated_format(self):
+        row = self.row()
+        for i, line in enumerate(row["stderr"].splitlines(keepends=True)):
+            self.replace(row, i, line.replace("hit", "miss"))
+        with self.assertRaisesRegex(ValueError, "worker bound"):
+            diagnostic.check(row)
 
 
 class Steady(unittest.TestCase):
