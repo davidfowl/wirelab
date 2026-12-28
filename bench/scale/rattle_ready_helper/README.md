@@ -225,3 +225,52 @@ All 14 [reserve admission cases](reserve-admission.jsonl) passed.
 At 65 arrivals the modified helper took 349.310 ms and guard took
 289.121 ms. All 512 peers were reused after exactly clients 0–64
 departed. The one-room delay cases continue to disable assistance.
+
+## What changed in the two-set poll control
+
+[Forward](reserve-forward.jsonl) and [independent reverse](reserve-reverse.jsonl)
+use the same reserve native publication at 4b44e6cf. The reverse
+used a separate archive of ceaea11e with the supplied reserve
+binary. Only the first helper had an independent native rebuild. All
+256,000 timed replies and 128,000 reuses passed. As before, the 100
+active peers are explicitly selected from 1,000 open connections
+and rechecked after 20 waves. All tasks share four CPUs.
+
+The medians below keep the two orders separate. Dispatch runs from
+wave release to the start of a client write, and exchange runs from
+write start through validation. CPU is server process time per
+checked GET. PSS is sampled after the timed interval while the
+1,000 connections remain open. It includes resident allocator pages
+and does not measure total bytes allocated.
+
+| Build and load | GET/s | CPU µs/GET | Dispatch p99 ms | Exchange p99 ms | End PSS KiB |
+|---|---:|---:|---:|---:|---:|
+| Guard concentrated | 76,138 / 81,787 | 10.94 / 10.70 | 1.55 / 0.89 | 1.46 / 1.61 | 2,282 / 2,274 |
+| Reserve concentrated | 94,804 / 94,592 | 12.34 / 12.74 | 1.10 / 1.42 | 1.44 / 1.72 | 2,328 / 2,326 |
+| Guard spread | 98,112 / 113,410 | 12.41 / 11.14 | 1.28 / 1.14 | 1.48 / 0.96 | 2,276 / 2,276 |
+| Reserve spread | 114,309 / 110,848 | 11.73 / 12.39 | 0.92 / 1.01 | 0.99 / 1.20 | 2,328 / 2,326 |
+| Hyper | 111,683 / 133,373 | 11.09 / 8.71 | 1.81 / 1.14 | 1.82 / 1.25 | 11,863 / 11,982 |
+
+The spread tail fell from 23 waves of at least 100 ms out of 320
+to zero out of 320. The worst exchange was 5.988 ms spread and
+6.805 ms concentrated. There were no 100 ms client dispatches or
+writes in either experiment. That pattern supports the spare-count
+explanation. It cannot establish which I/O call waited or rule out
+other schedules. We measured no wakeup counts.
+
+In 16 paired rounds the reserve version beat the four-room guard
+10 times under concentration, gaining 11.5% in median paired rate
+at 13.2% higher CPU per GET. With demand spread it won 11 times,
+gaining 7.4% at 2.2% higher CPU. Reverse order split both comparisons
+4–4. Do not choose a default based on those medians alone.
+
+Against Hyper the reserve spread win rate fell from 5/8 forward
+to 3/8 reverse. Its combined median paired rate was 0.995× Hyper,
+CPU per GET 1.275×, exchange p99 0.793× and end PSS 0.195×.
+Under concentration the reserve version won 2/16 at 0.760× the
+rate and 1.302× the CPU per GET. This rules out a general win on
+this workload. Keep the ownership rule and the conservative spare
+check for future experiments. Before adding helpers, measure how
+often the extra poll wakes for an event another worker has already
+taken. The payload is three bytes, the load is a short series of
+waves with a barrier, and no sustained-load or release conclusion follows.
