@@ -32,10 +32,12 @@ def fixture(rows, mutate):
     constants = [line for line in idle.splitlines() if line.startswith("priv const ")]
     code = ["namespace wire", *constants, function(idle, "patience")]
     # Isolate the ordinary time comparison from the table traversal.
-    [line] = [line for line in function(room, "longest").splitlines() if "now >=" in line]
+    [line] = [line for line in function(room, "eligible_idle").splitlines() if "now >=" in line]
     gate = line.split(" && ")[-1].removesuffix(" {").replace("guest.since", "since")
     for name in ("bounded", "long"):
-        extra = function(policy(room, name), "protected_wait")
+        extra = function(room, "protected_wait")
+        if name == "long":
+            extra = probe.change(extra, "since < 600000000", "since < QUIET_NS")
         if mutate and name == "bounded":
             extra = probe.change(extra, "since < 600000000", "since <= 600000000")
         code.append(probe.change(extra, "protected_wait", f"protected_{name}"))
