@@ -1,0 +1,35 @@
+-- #303. A confirmed full listener, one stable queued GET, no other
+-- arrivals, departures or readable owners. All seats are eligible.
+-- Only the watch runs. Compare counts after the turn, not close times.
+-- The share for 24 seats is 24 / 8. At eight it is just one.
+tick 1ms
+policy share = 3
+policy accept_batch = 64
+
+mutant batch "retire the entire share before accepting"
+mutant stale "skip the check for another waiter after each refill"
+
+proc Watch()
+  waiting = 1
+  for seat in 1..min(share, accept_batch)
+    if broken batch
+      mark closed(seat)
+    else
+      if waiting == 0 and not broken stale
+        break
+      mark closed(seat)
+      -- An unsuccessful accept leaves a free place, ending this turn.
+      if waiting == 0
+        break
+      waiting = waiting - 1
+
+finally one_displaced: count(closed) == 1
+
+scenario "24 owners, one waiter"
+  spawn Watch()
+  expect holds
+
+scenario "eight owners, one waiter cannot distinguish the policies"
+  let share = 1
+  spawn Watch()
+  expect holds
