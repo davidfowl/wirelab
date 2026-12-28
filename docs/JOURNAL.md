@@ -10201,3 +10201,26 @@ CPU per GET. Concentrated on one owner, it won four. It had no
 consistent advantage over the earlier probe. Keep the shipping
 worker unchanged and [#292](https://github.com/davidfowl/wirelab/issues/292)
 open.
+
+## 767 · Can a successful replacement request hide a wrong retry?
+
+A listener can see the same exception while accepting a client or
+while setting up its HTTP session. We simulated the second case
+after admission on a listener with one place. A [deliberate change](../bench/deployment/footprint/after_drain/handoff/check.py)
+let the listener retry it like a failed accept. The replacement client
+still got a complete 204. The host lost its error report and the
+listener requested an unnecessary timer. [Vigil](../vigil/models/accept_retry.vigil)
+caught the wrong decision from those two counters.
+
+The [experiment](../bench/deployment/footprint/after_drain/handoff/)
+narrowed the scope of the socket local and tracked the handoff explicitly.
+It removed 1,001 disposed socket references from waiting JIT frames
+after 1,000 clients left. That saved 460–473 kB on the collected heap.
+New allocations per connection did not consistently fall.
+
+All 7,092,000 GETs passed in ordinary processes. With fresh connections
+PSS fell 7.50% but CPU rose 2.89% and p99 rose 22.38%. Stock repeats
+varied widely. Reviewer `admission_gap_reviewer` independently reproduced
+the analysis from 6331bfed. Keep the shipping listener and the original
+CPU target. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open.
