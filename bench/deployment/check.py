@@ -10,10 +10,11 @@ from .run import BUILDS, fingerprints, launch
 def verify(folder, record):
     with record.open() as stream:
         builds, trials = read(stream)
-    if report(trials) or fingerprints(folder) != builds:
+    if report(trials) or fingerprints(folder, trials) != builds:
         raise ValueError("expected completed trials and the same builds")
     sequences = boundary.histories()
-    for name, (engine, _) in BUILDS.items():
+    for name in trials:
+        engine, _ = BUILDS[name]
         if name == "repeat":
             continue  # Same executable, runtime and arguments as shared.
         if name == "nginx":
