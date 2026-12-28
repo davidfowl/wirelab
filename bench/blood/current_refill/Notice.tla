@@ -16,13 +16,16 @@ Change == /\ phase < 3
           /\ UNCHANGED <<phase, seenMove, seenLeft, committed>>
 ReadMove == /\ phase = 0 /\ seenMove' = moved /\ phase' = 1
             /\ UNCHANGED <<moved, left, owner, seenLeft, committed>>
+CheckOwner == Mode \in {"identity", "scanOnly"}
 Scan == /\ phase = 1 /\ seenLeft' = left
         /\ phase' = IF (Mode = "ignoreMove" \/ seenMove = 0) /\
-                       (Mode = "ignoreLeft" \/ left = 0) THEN 2 ELSE 4
+                       (Mode = "ignoreLeft" \/ left = 0) /\
+                       (~CheckOwner \/ owner = 0) THEN 2 ELSE 4
         /\ UNCHANGED <<moved, left, owner, seenMove, committed>>
 Commit == /\ phase = 2 /\ phase' = 3
-          /\ committed' = (Mode = "noFinal" \/ (seenMove = moved /\ seenLeft = left))
+          /\ committed' = ((Mode # "identity" \/ owner = 0) /\
+                          (Mode = "noFinal" \/ (seenMove = moved /\ seenLeft = left)))
           /\ UNCHANGED <<moved, left, owner, seenMove, seenLeft>>
 Next == Change \/ ReadMove \/ Scan \/ Commit \/ (phase >= 3 /\ UNCHANGED vars)
-Goal == committed => (moved = 0 /\ left = 0 /\ (Mode # "sameOwner" \/ owner = 0))
+Goal == committed => (moved = 0 /\ left = 0 /\ ((Mode # "sameOwner" /\ ~CheckOwner) \/ owner = 0))
 =====================================================================

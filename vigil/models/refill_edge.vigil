@@ -56,3 +56,28 @@ scenario "the delayed watch must start confirmation again after handover"
   spawn DelayedWatch()
   spawn Returning()
   expect holds
+
+-- The original oldest peer starts a new request during confirmation.
+-- The next oldest has been idle 40 ms less. No handover or departure.
+policy age_gap = 40ms
+mutant substitute "confirm the new oldest on the previous owner's notice"
+
+proc Switch()
+  sleep age_gap
+  mark queued(1)
+  sleep protect - age_gap
+  mark first_notice(1)
+  sleep grace
+  if not broken substitute
+    sleep grace
+  mark decision(1)
+
+proc SecondOwner()
+  sleep age_gap + send_at
+  mark byte_ready(1)
+
+scenario "the new oldest returns before its own confirmation"
+  let returning = 1
+  spawn Switch()
+  spawn SecondOwner()
+  expect holds

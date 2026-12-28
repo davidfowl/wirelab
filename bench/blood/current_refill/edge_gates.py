@@ -7,12 +7,13 @@ import sys
 
 from .edge import PINS
 from .notice import RENEW
+from .switch_build import PLAIN
 from .gates import burst, check, idle_slots, listener, require, sockets
 
 
 def gates(app):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "use CPUs 0 and 1")
-    digest = RENEW["renew"] if app.name == "renew" else PINS["edge"]
+    digest = {**RENEW, **PLAIN}.get(app.name, PINS["edge"])
     require(sha256(app.read_bytes()).hexdigest() == digest, "wrong executable")
     program = str(app)
     failed = []

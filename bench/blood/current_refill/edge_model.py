@@ -38,3 +38,5 @@ if __name__ == "__main__":
     check("ignoreLeft", "left = 1", "committed = TRUE", model="Notice")
     check("noFinal", "seenMove = 0", "moved = 1", model="Notice")
     check("sameOwner", "owner = 1", "committed = TRUE", model="Notice")
+    check("identity", model="Notice")
+    check("scanOnly", "owner = 1", "committed = TRUE", model="Notice")

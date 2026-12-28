@@ -9,6 +9,7 @@ from pathlib import Path
 from . import check_window as checks
 from .edge import PINS
 from .notice import RENEW
+from .switch_build import PLAIN
 from .window import observe, require
 
 
@@ -72,9 +73,11 @@ if __name__ == "__main__":
     parser.add_argument("file", type=Path)
     parser.add_argument("--capture", type=Path)
     parser.add_argument("--reverse", action="store_true")
-    parser.add_argument("--renew", action="store_true")
+    select = parser.add_mutually_exclusive_group()
+    select.add_argument("--renew", action="store_true")
+    select.add_argument("--stable", action="store_true")
     args = parser.parse_args()
-    pins = RENEW if args.renew else PINS
+    pins = PLAIN if args.stable else RENEW if args.renew else PINS
     if args.capture:
         capture(args.capture.resolve(), args.file, args.reverse, pins)
     raise SystemExit(replay(args.file, args.reverse, pins))

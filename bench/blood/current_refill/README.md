@@ -647,3 +647,91 @@ taskset -c 0,1 python tools/netns.py python -B -u -m "$m.notice_check" "$out/blo
 taskset -c 0,1 python tools/netns.py python -B -m "$m.edge_check" "$out/renew.gz" --renew --capture "$out/blood"
 taskset -c 0,1 python tools/netns.py python -B -m "$m.edge_gates" "$out/blood/renew"
 ```
+
+## Can B inherit a warning issued for A?
+
+A quiet peer deserves its confirmation interval even if the previous
+oldest peer starts a new request. Require another 50 ms when the first
+candidate changes. Preserve the one second waiter limit, require B's
+reply on the original connection with an announced close, then check
+seven more replies. In the quiet control require EOF on A and the
+same seven survivors including B. A send alone cannot pass.
+
+The [native trial](switch_build.py) keeps the previous movement and
+departure checks. It also compares the oldest slot and idle timestamp
+at confirmation, then checks both again under the lock before the
+first retirement. A changed scan restarts confirmation and a changed
+locked choice cancels retirement. The patch also applies the 975 ms
+floor to protected peers later in a batch. Later choices have no
+individual notice. Two changes travel together, so survival by itself
+cannot isolate which one helped.
+
+In the [driver](switch_wave.py) a donor leads A by 110 ms and B
+follows A by 40 ms. Five more peers fill the listener. A ninth sends
+half a request and the donor hands over. The tenth waits while A
+sends one byte during confirmation. B returns 950 ms after its initial
+reply. Traced builds use the first post-handover notice to schedule A.
+Ordinary builds target 940 ms from A's initial reply.
+
+| Native pair | First waiter ms | Independent reverse ms | B on both attempts |
+|---|---:|---:|---|
+| generation, traced | 924.851 | 907.557 | lost |
+| identity, traced | 939.043 | 937.667 | announced reply |
+| renew, ordinary | 921.239 | 960.027 | lost |
+| stable, ordinary | 941.547 | 954.565 | announced reply |
+
+All 16 waiters met the deadline across [first](switch-first.jsonl)
+and [reverse](switch-reverse.jsonl). All 112 follow-ups and all eight
+quiet controls passed. blood_progress repeated the experiment in a
+separate c6e373fa checkout with the same four binary hashes built from
+e19c5f8a. Both traced orders showed unchanged movement and departure
+count, two partial requests instead of one and a new oldest slot.
+At recheck B was 927–935 ms old. The old build proceeded to selection
+(N R C), the trial restarted (N R N). The old waiter finished 13.725
+and 21.303 ms before B was due. The ordinary reverse loss is ambiguous.
+B woke 27.365 ms late and the waiter finished 25.603 ms after target.
+
+[Lean](Switch.lean) checks the observed slot and timestamp pairs,
+including separate synthetic changes to each field. It proves agreement
+through a final comparison and the minimum restarted deadline for
+natural number clocks. It assumes distinguishable stamps without wrap.
+[TLC](Notice.tla) checked 46 distinct states with at most one change
+per field. A scan without the locked check still permits substitution.
+Only the new [Vigil scenario](../../../vigil/models/refill_edge.vigil)
+caught the substitution mutant. It assumes timely scheduling. None of
+these models establishes a wall-clock bound on the native listener.
+
+All six [earlier targeted checks](stable.jsonl.gz) passed on stable.
+The [broader run](stable-gates.txt) retained seven and eight queued
+clients in 757 and 855 ms and passed the 24/1, 512/8 and 512/65 cases.
+**Split busy admission still missed** at 1,056.65 ms with a longest
+pause of 117.57 ms. That measurement cannot apportion the delay.
+Keep this on the experiment branch. No shipping changes.
+
+### Reproduce the switch
+
+The two switch replays return 1 for the retained losses. Stable's
+targeted replay returns 0. Use the pinned tools as above. With fresh
+builds run serially on CPUs 0 and 1. This host used an exclusive
+timing lock because network namespaces were unavailable.
+
+```bash
+p=bench/blood/current_refill
+m=bench.blood.current_refill
+python -B -m unittest "$m.test_switch" "$m.test_switch_wave"
+python -B -m "$m.switch_check" "$p/switch-first.jsonl"
+python -B -m "$m.switch_check" "$p/switch-reverse.jsonl" --reverse
+python -B -m "$m.edge_check" "$p/stable.jsonl.gz" --stable
+python -B -m "$m.edge_model"
+vigil/bin/vigil check vigil/models/refill_edge.vigil
+vigil/bin/vigil mutants vigil/models/refill_edge.vigil
+
+out=$(mktemp -d)
+python -B -m "$m.switch_build" "$out/blood"
+python -B -m "$m.switch_build" "$out/blood" --ordinary
+python -B -m "$m.notice" "$out/blood" --ordinary
+taskset -c 0,1 python tools/netns.py python -B -m "$m.switch_check" "$out/first.jsonl" --capture "$out/blood"
+taskset -c 0,1 python tools/netns.py python -B -m "$m.switch_check" "$out/reverse.jsonl" --reverse --capture "$out/blood"
+taskset -c 0,1 python tools/netns.py python -B -m "$m.edge_check" "$out/stable.gz" --stable --capture "$out/blood"
+taskset -c 0,1 python tools/netns.py python -B -m "$m.edge_gates" "$out/blood/stable"
+```
