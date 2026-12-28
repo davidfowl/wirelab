@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from .capture import ARMS, GROUPS, LATE, PEERS, WAVES, pins, require
 
 HERE = Path(__file__).parent
-MODEL = Path("vigil/models/drain_eof.vigil")
+MODEL = Path("spec/vigil/drain_eof.vigil")
 
 
 def validate(row):

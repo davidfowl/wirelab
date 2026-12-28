@@ -92,7 +92,7 @@ separate admission paths and remain outside this comparison.
   stable demand, no competing departure, successful available accepts
   and an empty place after a failed accept. Replay compares all nine
   projections with each build in each order.
-* [Vigil](../../../vigil/models/refill.vigil) checks one confirmed
+* [Vigil](../../../spec/vigil/refill.vigil) checks one confirmed
   turn, one waiter, all owners quiet, one watch, no delays, at eight
   and 24 places. Both mutants fail only at 24. The 12 judged traces
   use client observations of closed sockets after settling. These
@@ -133,10 +133,10 @@ python -B -m bench.blood.return_seat.model
 python -B -m bench.blood.return_seat.decision
 python -B -m tests.server.admission.handover.window.watch.batch.departures.model
 bash scripts/ci/vigil.sh
-vigil/bin/vigil mutants vigil/models/refill.vigil
+vigil/bin/vigil mutants spec/vigil/refill.vigil
 # Omit "$out" to check the committed recordings.
 python -B -m "$m.replay" "$out" > "$out/refill.trace"
-vigil/bin/vigil judge vigil/models/refill.vigil "$out/refill.trace" --unit ns
+vigil/bin/vigil judge spec/vigil/refill.vigil "$out/refill.trace" --unit ns
 ```
 
 ## Follow-up expectation for the second waiter
@@ -223,7 +223,7 @@ The time theorem requires two timely scans, no recent move at either
 scan and less than 250 ms combined scheduling and reply overhead.
 The earlier TLC models address ownership only.
 
-[Vigil](../../../vigil/models/return_window.vigil) explores a single
+[Vigil](../../../spec/vigil/return_window.vigil) explores a single
 owner at the move, a waiter, aligned 100 ms scans and a 50 ms
 confirmation without service costs or lag. At integer millisecond
 ticks 999 is the last admitted delay. Both mutants are caught.
@@ -248,8 +248,8 @@ python -B -m "$p.window.watch.boundary" --mutate  # expect failure
 # Replay the committed recordings, including the compressed window series.
 python -B -m unittest "$m.test_window"
 python -B -m "$m.check_window" > "$out/window.trace"
-vigil/bin/vigil mutants vigil/models/return_window.vigil
-vigil/bin/vigil judge vigil/models/return_window.vigil "$out/window.trace" --unit ns
+vigil/bin/vigil mutants spec/vigil/return_window.vigil
+vigil/bin/vigil judge spec/vigil/return_window.vigil "$out/window.trace" --unit ns
 ```
 
 ### After the handler merge

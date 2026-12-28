@@ -76,5 +76,6 @@ sealed class ResponseDeadlineChecks(byte[] request, int stopAt, CancellationToke
             tests++;
         }
         Console.WriteLine($"{tests} late response completions stopped before further work");
+        await WriterRetryChecks.Check();
     }
 }

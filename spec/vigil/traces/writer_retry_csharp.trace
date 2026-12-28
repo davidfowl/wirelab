@@ -1,0 +1,44 @@
+-- Ordinal marks only. No elapsed times.
+-- Checks.dll SHA-256 eb653873a635c48a2d1c7119b8810d0af9f137ac4cffb09e1b87adc2ba1816ad
+-- Http11.dll SHA-256 8c9221d0cfe9e7aff49ad34bdb8327e59dbbc2ea770b9e3185ccb4de44fa6c05
+
+trace "C# error empty first"
+  from scenario 1 seed 0
+  expect holds
+  first(1) 0
+  empty(0) 1
+  data(0) 2
+  extra(0) 3
+  tail(0) 4
+  successor(0) 5
+  reported(1) 6
+trace "C# late empty first"
+  from scenario 2 seed 0
+  expect holds
+  first(2) 0
+  empty(0) 1
+  data(0) 2
+  extra(0) 3
+  tail(0) 4
+  successor(0) 5
+  reported(2) 6
+trace "C# error data first"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  data(0) 1
+  empty(0) 2
+  extra(0) 3
+  tail(0) 4
+  successor(0) 5
+  reported(1) 6
+trace "C# late data first"
+  from scenario 4 seed 0
+  expect holds
+  first(2) 0
+  data(0) 1
+  empty(0) 2
+  extra(0) 3
+  tail(0) 4
+  successor(0) 5
+  reported(2) 6

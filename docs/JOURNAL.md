@@ -9136,7 +9136,7 @@ give the recorded verdict on each. The ninth-client scenario gives
 Blood runs, with its 41 rounds and 30 ms pause read from that
 experiment. The rest restate designs and add no evidence about C#,
 Blood, Rattle or C17. Exhaustive search still cannot take five
-identical clients acting at one instant. [The README](../vigil/README.md#what-does-this-establish)
+identical clients acting at one instant. [The README](../vigil/docs/trust.md#what-does-this-establish)
 lists what each check does and does not show.
 
 ## 706 · Does the C17 listener stop the way the scenario says?
@@ -9705,7 +9705,7 @@ proofs remain tied to the shipping method.
 
 The producer has finished. Its last chunk is still waiting on the
 transport. With three of four bytes reserved, can another connection
-upload two bytes? [Vigil](../vigil/models/response_credit.vigil)
+upload two bytes? [Vigil](../spec/vigil/response_credit.vigil)
 expects 503 until the write settles, then 200 on retry. Asking the
 transport to cancel changes the expected final chunk. It does not
 return the reservation. Ordinary completion missed two of the five
@@ -9734,7 +9734,7 @@ and a private build waited with zero. The same distinction held on EOF
 and graceful stop. These controlled reports can explain how a positive
 wait arises. They do not establish the cause of the earlier snapshots.
 
-[Vigil](../vigil/models/idle_retry.vigil) checks the window separately
+[Vigil](../spec/vigil/idle_retry.vigil) checks the window separately
 from the outcome. The [TLA+ replay](../bench/deployment/footprint/idle/retry/race.py)
 asks what happens if the next GET arrives just before the reader waits.
 We deliberately consumed a fresh notification without checking again.
@@ -9753,7 +9753,7 @@ original targets in #296.
 ## 745 · Can Vigil prove a fact for every input?
 
 Vigil explored the schedules a scenario lists. It could not say a fact
-held for every input. [It now can](../vigil/README.md#can-it-prove-a-fact-for-every-input)
+held for every input. [It now can](../vigil/docs/proofs.md#can-it-prove-a-fact-for-every-input)
 for two shapes, with no solver. A fact under `forall`s over finite
 domains is tried in every case. A machine with a start and a step is run
 under every input until no new state appears, which covers input of
@@ -9775,9 +9775,9 @@ live in `vigil/check.sh` and need nothing outside that folder. #369.
 
 ## 746 · Did the reader need help to return 200?
 
-All 16 [loopback runs](../vigil/traces/idle_race.trace) returned 200.
+All 16 [loopback runs](../spec/vigil/traces/idle_race.trace) returned 200.
 Eight altered readers needed another wakeup from the test. We made
-the intervention observable. The [Vigil model](../vigil/models/idle_race.vigil)
+the intervention observable. The [Vigil model](../spec/vigil/idle_race.vigil)
 now checks the response, order, time and need for help separately.
 
 The new induction support in entry 745 found the same missed wakeup
@@ -9869,7 +9869,7 @@ It predates entry 747. The shipping server is unchanged.
 The [diagnostic Native AOT runs](../bench/deployment/footprint/residency/pauses/)
 had 30 late waves. Fourteen would have passed if the driver had counted
 from release. In one case the last check came just 15 ms after release,
-84 ms after the scheduled start. The [Vigil rule](../vigil/models/pacing.vigil)
+84 ms after the scheduled start. The [Vigil rule](../spec/vigil/pacing.vigil)
 catches a clock reset when the previous wave stalls.
 
 Only one of 16 first misses overlapped a recorded server GC suspension,
@@ -9890,7 +9890,7 @@ comparisons from a fresh export. The review reused the archived data.
 ## 751 · Can a target be too early?
 
 Entry 750's standalone trace passed because an upper bound permits
-any earlier time. [Vigil now checks exact durations](../vigil/models/pacing.vigil)
+any earlier time. [Vigil now checks exact durations](../spec/vigil/pacing.vigil)
 with `deadline fixed: from origin to target exactly period`. The scheduled
 target is fixed. A reply may still arrive early. We left the independent
 [grid check](../bench/deployment/footprint/residency/pauses/pacing.py)
@@ -10064,7 +10064,7 @@ local to null before waiting dropped that count to zero and reduced
 the collected heap by 472–481 kB. No live descriptor was needed for a
 managed object to stay referenced.
 
-All 16 loaded [Vigil traces](../vigil/traces/previous_peer.trace)
+All 16 loaded [Vigil traces](../spec/vigil/traces/previous_peer.trace)
 distinguish rearming from releasing the reference. The independent
 reviewer `admission_gap_reviewer` reproduced the recount at 56282883,
 then moved stop before rearm. The original final counts still passed.
@@ -10209,7 +10209,7 @@ while setting up its HTTP session. We simulated the second case
 after admission on a listener with one place. A [deliberate change](../bench/deployment/footprint/after_drain/handoff/check.py)
 let the listener retry it like a failed accept. The replacement client
 still got a complete 204. The host lost its error report and the
-listener requested an unnecessary timer. [Vigil](../vigil/models/accept_retry.vigil)
+listener requested an unnecessary timer. [Vigil](../spec/vigil/accept_retry.vigil)
 caught the wrong decision from those two counters.
 
 The [experiment](../bench/deployment/footprint/after_drain/handoff/)
@@ -10466,3 +10466,192 @@ Vigil caught a version that treated readiness as EOF. The wrong build
 had returned the same HTTP replies. We still need ordinary process
 measurements before changing the library for
 [#296](https://github.com/davidfowl/wirelab/issues/296).
+
+## 782 · Does doing less work at close shrink the process?
+
+The timed GET clock stops at the last reply, before any socket
+closes. A [second client barrier](../bench/deployment/footprint/after_drain/eof/native/)
+separates the last 1,000 reuse GETs from the cost of releasing the
+connections. In Native AOT the patch used less CPU during release than
+the mean of two stock runs in 11 of 12 pairs. It beat both in five.
+
+The probes recorded 134–150 fewer bytes allocated per socket during
+release. At the fourth Gen 0 collection, the GC reported more committed
+memory in every pair. In ordinary runs the patch increased final open
+PSS by 1.51% with four senders and 2.07% with 1,000. Both workloads
+failed the original gate. Keep the current library and
+[#296](https://github.com/davidfowl/wirelab/issues/296) open.
+
+## 783 · Does the memory result depend on where we stop?
+
+The [EOF sweep](../bench/deployment/footprint/after_drain/eof/native/turnover/)
+allocated less in every matched pair. Yet final open PSS fell at two
+waves, rose at eight and sixteen, and went both ways at thirty-two.
+At two waves the patch had one fewer collection by the empty sample.
+A managed heap estimate over 10 MB higher shrank to a difference under
+76 kB after two forced full collections. Only the diagnostic processes
+ran those collections, after all natural samples.
+
+The [3 MiB Gen 0 trial](../bench/deployment/footprint/budget26/factors/stock3/)
+kept the server binary fixed. It reduced open PSS by about 29% and
+empty PSS by about 28% in a six-round comparison at each sender width.
+The probes reached eleven young collections instead of four. Both
+widths missed whole-run CPU. At 1,000 senders scheduled p99 rose 11.64%.
+The controls varied too widely to estimate a precise penalty. Keep the
+shipping library and runtime defaults unchanged for
+[#296](https://github.com/davidfowl/wirelab/issues/296).
+
+## 784 · Did giving memory back slow Rattle down?
+
+No sign of it in a new [run of all servers](../bench/scale/README.md#all-servers-at-5e515661-with-large-blocks-given-back-in-rattle).
+The machine was a few percent slower this time, for nginx too, so only
+the ratios within a round count. With 100 or 1,000 connections open
+Rattle, like Blood, served more than one nginx process on less CPU in
+every round. On small replies it served more, but still at 14% more CPU.
+C# lost its small lead over nginx on CPU for 1 MiB replies. Nothing in C#
+changed, so that lead was within the noise. #292.
+
+## 785 · Can a failed writer start again?
+
+We removed the first check in Rattle's `ResponseBody::write` in a
+disposable build. The native verification and all 261 previous vector
+schedules passed. The producer caught an error and immediately returned,
+so the tests never asked the writer to do anything else.
+
+[The new producer](../tests/library/writer_retry/) tried an empty
+write and a data write after a zero return. Both succeeded on the
+altered build and the transport received another call. The original
+writer refused both. We repeated this after a late positive write and
+checked that the server still counted a timeout.
+
+The reviewer asked what would happen if an empty retry made later data
+writes fail. Both empty-first scenarios let that [Vigil
+mutant](../spec/vigil/writer_retry.vigil) pass. Both data-first
+scenarios caught it. Keep both orders. These are bounded observations
+on a scripted transport for [#385](https://github.com/davidfowl/wirelab/issues/385).
+
+## 786 · Does Rattle's memory level off now?
+
+The earlier [long run](../bench/soak/rattle/worker_recovery/long_run/) could
+not say. Its processes kept rising, and three of eight crossed their limit.
+We repeated it with the builds before and after the change that gives
+large blocks back. After 36 waves of uploads the old one rested at 52 to
+73 MB, the new one at 11 to 18, and [none of its eight starts](../bench/soak/rattle/worker_recovery/ceiling#does-it-level-off-after-many-uploads)
+crossed the limit. The new one still rose in the last period. Five times
+as many periods showed the curve go flat, near 20 MB for fixed lengths
+and 13 for chunks. One reading in those longer runs was 2% over.
+A short run that ends on a rise shows neither a leak nor a plateau.
+
+## 787 · Can a timeout hide a missing writer guard?
+
+An expired clock can reject the next write even when the writer forgot
+the previous failure. Give the transport time to spare and stop one byte
+short instead. With the guard removed, the C# producer saw both retries
+succeed after its first exception. Blood reached the retry assertion
+after a zero return. Both controls had passed 32 earlier checks.
+
+[One Vigil rule](../tests/library/writer_retry/) now judges the same four
+cases on each library. Only C# uses an exception for the transport case.
+The public Blood producer sees a Boolean, so we had to look at the last
+vector return and the scripted clock to tell a timeout from a zero write.
+Using the final metric as the first observation would have made the
+comparison circular.
+
+All twelve recordings passed. They cover two orders of two retries with
+one pipelined successor. The [separate TLC check](../tests/server/segment_deadline/)
+still allows a stop after the final sample. [#387](https://github.com/davidfowl/wirelab/issues/387)
+adds evidence about the public API and leaves the shipping libraries unchanged.
+
+## 788 · Can an application change the server's memory result?
+
+The [task board experiment](../bench/deployment/footprint/board/) held
+the HTTP library and runtime settings constant. Building the response
+when a revision changes and indexing headers saved 221–226 allocated
+bytes per timed GET. With 1,000 connections after two replacements,
+the process used about 21 MiB of proportional resident memory instead
+of 34 MiB. The saving survived the last disconnect in all twelve pairs.
+
+A read-heavy benchmark hides the extra work at PUT. It also hides
+the requirement to leave a shared response untouched. We kept the
+experiment out of the sample. At 1,000 senders scheduled p99 rose 48%
+against paired controls. Of 10,925 late GETs, 5,328 had yet to start
+writing. Vigil checked that a delayed wave still kept its original
+target. Moving the target would erase part of the delay we need to
+understand. [#296](https://github.com/davidfowl/wirelab/issues/296)
+still needs a matched comparison with nginx.
+
+## 789 · Can the load driver change which build passes?
+
+On a [two-CPU task board](../bench/deployment/footprint/board/cpus/)
+we kept the server, client and requests the same. With the driver on one
+CPU, caching passed the final comparison. Allowing the driver a second
+CPU with one Go slot turned a 15.52% improvement in scheduled p99 into
+a 39.34% regression. The two identical controls also varied widely.
+
+Using both Go slots reduced late GETs across the three builds from
+15,960 to 12,287 but cost about 12% more CPU per GET on each side.
+One late reply can delay an entire subsequent wave. Recording both the
+number of times that starts and the number of affected requests explains
+how more episodes can affect fewer requests.
+
+Lean checks the client event ordering at the deadline. Vigil checks
+the schedule across waves. Neither tells us when the server received a
+given write. The memory saving repeated in every pair. The latency result
+still depends on the driver, so [#296](https://github.com/davidfowl/wirelab/issues/296)
+stays open and the example stays unchanged.
+
+## 790 · Can a client finish before the server's write returns?
+
+Yes. In the [task board recordings](../bench/deployment/footprint/board/marks/)
+one client checked the whole response over a millisecond before the server
+resumed from writing it. We can use the instant before the send to constrain
+the clock offset. Using the return instead would rule out a valid exchange.
+
+Of 9,572 late GETs, 7,432 had yet to start writing on the client. Another
+1,617 had a completed server write and an outstanding client check. The
+measurement says where each request was observed. It cannot tell when
+the kernel delivered the bytes. The server stage was uncertain for two
+GETs even with the clock bounds from 16,000 requests per process.
+
+We also caught a mistake in Vigil. Dating input at the start of the client
+write hid a missed deadline. The mutant added no new violations, so the
+tool said it passed. The [scenario](../vigil/models/board_progress.vigil)
+expects that miss. Vigil now reports a missing expected violation too.
+[#296](https://github.com/davidfowl/wirelab/issues/296) stays open. This
+diagnostic build leaves the shipping library and the earlier failed
+latency checks unchanged.
+
+## 791 · Which GETs are in the denominator?
+
+We [compared task board reads with nginx](../bench/deployment/footprint/board/nginx/).
+Both served the same 1 KiB revision. Across six paired rounds, the
+cached board used 12.36% less server CPU per GET in the last group of
+timed reads and 7.50% more when we included all three groups, opening
+the connections, warming them, checking reuse and closing them.
+
+We split each server's CPU time into timed reads, close and everything
+else. The first saving disappeared in the other two columns. Those
+columns also show why counting only the nginx master would be wrong.
+Its workers held all 1,000 connections and did the measured work.
+
+After two replacements nginx held 5.20 MiB, the original board 33.55
+and the cached board 23.81. The gap remained after drain. A file served
+with sendfile and a mutable task board differ in application work. The
+[comparison](https://github.com/davidfowl/wirelab/issues/296) supports
+a choice of where to measure next. It leaves the release gates open.
+
+## 792 · What is Vigil, and what is our use of it?
+
+[vigil](../vigil) held two things: the tool with its library and general
+examples, and the scenarios, traces and tests that are about our
+servers. It is to become a repository of its own, so they are now apart.
+The tool keeps `std`, HTTP included, and the examples its own tests
+need. [spec/vigil](../spec/vigil/README.md) has the 24 scenarios written
+for our servers, the 20 traces recorded from our builds and the vectors.
+
+Seven tests in the tool's test file were evidence about our servers.
+They now [run from our side](../spec/vigil/check.py) against the built
+tool, with the same counts and the same wrong recordings that must not
+pass. `vigil/check.sh` passes with `spec/vigil` moved away. Every
+scenario, proof and recorded run that was checked before is still
+checked. #388.

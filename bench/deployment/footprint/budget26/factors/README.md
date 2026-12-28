@@ -176,7 +176,7 @@ three contributions add up to the observed difference for arbitrary
 integer costs. [Replay](report.py) checks the signed results before
 rounding. The six paths reuse measurements. They supply no independent
 replications or causal guarantee. The [wave proofs](../paced/) and
-[Vigil](../../../../../vigil/models/pacing.vigil) separately check the
+[Vigil](../../../../../spec/vigil/pacing.vigil) separately check the
 scheduled deadlines within each group. They do not identify where
 inside a server the time went.
 

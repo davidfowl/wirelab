@@ -61,7 +61,7 @@ def replay(root):
             require(len(hashes) == len(set(hashes)) == 3 and
                     hashes[:2] == [pins[arm + "/host/Http11.dll"] for arm in ("stock", "clear")],
                     "different recovery builds")
-        subprocess.run(["vigil/bin/vigil", "judge", f"vigil/models/{model}.vigil", path, "--unit", "ms"],
+        subprocess.run(["vigil/bin/vigil", "judge", f"spec/vigil/{model}.vigil", path, "--unit", "ms"],
                        check=True, timeout=60)
     paired(trials)
 

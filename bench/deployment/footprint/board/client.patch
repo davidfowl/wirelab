@@ -1,0 +1,61 @@
+--- a/main.go
++++ b/main.go
+@@ -51 +51 @@
+-	length := false
++	var length, contentType, etag bool
+@@ -69,0 +70,10 @@
++		case bytes.EqualFold(name, []byte("Content-Type")):
++			if contentType || string(bytes.Trim(value[:len(value)-2], " \t")) != "text/plain" {
++				return fmt.Errorf("unexpected Content-Type")
++			}
++			contentType = true
++		case bytes.EqualFold(name, []byte("ETag")):
++			if etag || string(bytes.Trim(value[:len(value)-2], " \t")) != "\"1\"" {
++				return fmt.Errorf("unexpected ETag")
++			}
++			etag = true
+@@ -82,0 +93,3 @@
++	if !contentType || !etag {
++		return fmt.Errorf("missing Content-Type or ETag")
++	}
+@@ -234,0 +248,4 @@
++func boardRequest(address string) []byte {
++	return []byte("GET /tasks/1 HTTP/1.1\r\nHost: " + address + "\r\n\r\n")
++}
++
+@@ -253 +270 @@
+-	request := []byte("GET /stored-body HTTP/1.1\r\nHost: " + address + "\r\n\r\n")
++	request := boardRequest(address)
+--- a/main_test.go
++++ b/main_test.go
+@@ -14 +14,3 @@
+-var ok = "HTTP/1.1 200 OK\r\nContent-Length: 1024\r\n\r\n" + strings.Repeat(sequence(), 4)
++const fields = "Content-Type: text/plain\r\nETag: \"1\"\r\n"
++
++var ok = "HTTP/1.1 200 OK\r\nContent-Length: 1024\r\n" + fields + "\r\n" + strings.Repeat(sequence(), 4)
+@@ -23,0 +26,19 @@
++func TestBoardFields(t *testing.T) {
++	alternate := "etag:\t\"1\" \r\nCONTENT-TYPE: text/plain\t\r\n"
++	if err := reply(bufio.NewReader(strings.NewReader(strings.Replace(ok, fields, alternate, 1)))); err != nil {
++		t.Fatal(err)
++	}
++	for _, bad := range []string{
++		"ETag: \"1\"\r\n", "Content-Type: text/plain\r\n",
++		fields + "eTAG: \"1\"\r\n", fields + "content-type: text/plain\r\n",
++		strings.Replace(fields, "\"1\"", "1", 1),
++		strings.Replace(fields, "\"1\"", "W/\"1\"", 1),
++		strings.Replace(fields, "\"1\"", "\"2\"", 1),
++		strings.Replace(fields, "text/plain", "text/plain; charset=utf-8", 1),
++	} {
++		if reply(bufio.NewReader(strings.NewReader(strings.Replace(ok, fields, bad, 1)))) == nil {
++			t.Errorf("accepted %q", bad)
++		}
++	}
++}
++
+@@ -61 +82,4 @@
+-	request := []byte("GET /stored-body HTTP/1.1\r\nHost: localhost\r\n\r\n")
++	request := boardRequest("localhost")
++	if string(request) != "GET /tasks/1 HTTP/1.1\r\nHost: localhost\r\n\r\n" {
++		t.Fatalf("wrong request %q", request)
++	}

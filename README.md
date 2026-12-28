@@ -60,7 +60,7 @@ wait rest_of_head
     break
 ```
 
-A scenario runs on its own clock under every order of events, and each mistake is written beside it as a variant that must fail. HTTP, threads and crashes are [modules written in Vigil](vigil/std), not part of the language. The servers are still written in C#, Blood, Rattle and C. The scenario holds the harder logic once, for all of them. [Write your first one in five steps](vigil/README.md#how-do-i-write-my-first-scenario), or see [which of ours are checked against a build](vigil/README.md#how-do-we-use-it-in-wirelab).
+A scenario runs on its own clock under every order of events, and each mistake is written beside it as a variant that must fail. HTTP, threads and crashes are [modules written in Vigil](vigil/std), not part of the language. The servers are still written in C#, Blood, Rattle and C. The scenario holds the harder logic once, for all of them. [Write your first one in five steps](vigil/docs/tutorial.md#how-do-i-write-my-first-scenario), or see [which of ours are checked against a build](spec/vigil/README.md#how-do-we-use-it-in-wirelab).
 
 ## Explore the protocol fixtures
 

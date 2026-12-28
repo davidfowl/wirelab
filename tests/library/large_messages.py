@@ -1,7 +1,7 @@
 """Rattle gives the memory of large messages back once they stop (#257).
 
 Its allocator keeps freed large blocks for the next request. The rule is in
-vigil/models/large_blocks.vigil. This needs the native build: rustc's
+spec/vigil/large_blocks.vigil. This needs the native build: rustc's
 allocator has nothing to give back."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path

@@ -1,7 +1,7 @@
 # Who owns the request while the last response write waits?
 
-[Rule](../../../../../../../vigil/models/response_credit.vigil) ·
-[Recorded marks](../../../../../../../vigil/traces/response_credit.trace) ·
+[Rule](../../../../../../../spec/vigil/response_credit.vigil) ·
+[Recorded marks](../../../../../../../spec/vigil/traces/response_credit.trace) ·
 [Peer](Peer.cs) · [Experiment](../)
 
 A handler has finished producing its response. The transport has not
@@ -62,7 +62,7 @@ a write despite cancellation could behave differently.
 
 Vigil explored 16 states in each of six scenarios and 17 in the
 delayed-return scenario with reduction off. Each had one final state.
-The [six traces](../../../../../../../vigil/traces/response_credit.trace)
+The [six traces](../../../../../../../spec/vigil/traces/response_credit.trace)
 come from the hosted C# API. Both measured builds returned 503 during
 the pending write and 200 after settlement on both schedules. The
 deliberately altered build reported four bytes free and returned 200
@@ -76,9 +76,9 @@ inspect this model with the built tool.
 
 ```bash
 bash scripts/ci/vigil.sh
-vigil/bin/vigil check vigil/models/response_credit.vigil --no-reduce
-vigil/bin/vigil mutants vigil/models/response_credit.vigil
-vigil/bin/vigil judge vigil/models/response_credit.vigil vigil/traces/response_credit.trace --unit ns
+vigil/bin/vigil check spec/vigil/response_credit.vigil --no-reduce
+vigil/bin/vigil mutants spec/vigil/response_credit.vigil
+vigil/bin/vigil judge spec/vigil/response_credit.vigil spec/vigil/traces/response_credit.trace --unit ns
 ```
 
 For new traces use the [measured pair](../commands.md), including

@@ -124,7 +124,7 @@ passed. With 65 waiters the probe took 430.653 ms and guard took
 299.960 ms. They kept the same deadline, exact retired ranks and
 512 reuses. The one-room worker-delay checks disable borrowing.
 
-* [Vigil](../../../vigil/models/rattle_probe.vigil) checks a single
+* [Vigil](../../../spec/vigil/rattle_probe.vigil) checks a single
   eligible worker decision, including a zero probe timeout and
   simultaneous local and remote readiness. Seven examples hold.
   Five mutations fail on retry, false spare, remote priority,

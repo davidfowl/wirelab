@@ -581,7 +581,7 @@ python -B -m "$m.pairs"
 
 ### What protects the last waiting place?
 
-[The Vigil scenario](../../../vigil/models/rattle_refill.vigil)
+[The Vigil scenario](../../../spec/vigil/rattle_refill.vigil)
 starts with 15 waiting clients. Two workers see the same listener
 ready. One more may enter. A keeper then confirms the first original
 waiter, starts one drain and promotes that waiter after 100 ms. The

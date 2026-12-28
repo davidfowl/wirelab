@@ -2,15 +2,16 @@
 
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) ·
 [Experimental patch](skip.patch) · [Observations](trials.jsonl) ·
-[Vigil scenario](../../../../../vigil/models/drain_eof.vigil)
+[Vigil scenario](../../../../../spec/vigil/drain_eof.vigil)
 
 **The listener can avoid setting up a second read after confirmed TCP
 EOF in these runs.** The patch leaves the send shutdown in place. In
 three groups of 1,000 connections each, the shipping path allocated a
 mean 144 bytes per close just to prepare the drain. The experimental
-path skipped that setup on every observed client-first close. We have
-not measured its net effect on CPU, all allocations or resident memory.
-The shipping library is unchanged.
+path skipped that setup on every observed client-first close.
+The [Native AOT follow-up](native/) found lower allocation during
+release but higher resident memory after turnover. The shipping library
+is unchanged.
 
 ## Which zero did we see?
 
@@ -73,8 +74,8 @@ cancellation source and finishing the pooled buffer rental. Both
 thread allocation readings occur before the next await. Skipped setups
 contribute zero by construction. An 8 KiB pool lease does not imply a
 fresh 8 KiB allocation. The count omits state carried elsewhere,
-including any cost of the new field. Benchmark ordinary builds with
-connection turnover before deciding whether to adopt it.
+including any cost of the new field. The [ordinary build comparison](native/)
+keeps the same 1,000-socket turnover and times release separately.
 
 The [uninstrumented patch](progress.sh) also passed 64 GETs across
 both FIN orders plus the [16-handler progress test](../../accepts/Progress/),

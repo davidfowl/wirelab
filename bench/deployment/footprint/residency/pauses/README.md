@@ -15,7 +15,7 @@ entry and reply validation on the same waves.
 
 The driver schedules 1,000 GETs every 50 ms. It waits for the last
 reply of the previous wave before releasing the next one.
-In [round two with a 32 MiB budget](../../../../../vigil/traces/pacing.trace),
+In [round two with a 32 MiB budget](../../../../../spec/vigil/traces/pacing.trace),
 wave 80 was still running when wave 81 was due.
 
 ```text
@@ -30,7 +30,7 @@ wave 80 was still running when wave 81 was due.
 Wave 81 took 15.03 ms from release and 84.35 ms from its scheduled
 start. Of 30 misses, **14 disappear** if we restart the clock at release.
 
-The [Vigil model](../../../../../vigil/models/pacing.vigil) explores two
+The [Vigil model](../../../../../spec/vigil/pacing.vigil) explores two
 processes with a 1 ms tick, a 1 s wait guard and five scenarios. It checks
 ordering, completion and deadlines for two adjacent waves. Moving the
 target to a late release hides the second miss and breaks the fixed

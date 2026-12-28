@@ -123,7 +123,7 @@ At 65 arrivals the local build took 343.920 ms against guard
 were reused. The delayed worker cases use one room with borrowing
 off and the unchanged expiry and refund checks.
 
-* [Vigil](../../../vigil/models/rattle_local_probe.vigil) checks
+* [Vigil](../../../spec/vigil/rattle_local_probe.vigil) checks
   one decision for the dedicated worker or helper. Five examples
   hold and five deliberate mistakes fail, including the #375 rule
   and a simultaneous poll resolved in favor of the neighbor.

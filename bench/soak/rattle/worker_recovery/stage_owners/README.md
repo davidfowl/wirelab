@@ -76,7 +76,7 @@ proves the comparison given valid bounds, including the ambiguous case.
 workers, six steps each, one wave and no reset. It folds the saved
 entry values at entry. Counting both credits as live fails when peak
 ownership is one. Saving only the last count fails at zero.
-[Vigil](../../../../../vigil/models/stage_owners.vigil) checked 52
+[Vigil](../../../../../spec/vigil/stage_owners.vigil) checked 52
 states and caught the credit mutation too. Neither model proves native
 atomic ordering, allocator behavior or timing. [Replay controls](test_report.py)
 reject swapped digests, missing drops, invalid bounds, clock and
@@ -93,8 +93,8 @@ p=bench/soak/rattle/worker_recovery/stage_owners
 m=bench.soak.rattle.worker_recovery.stage_owners
 python -B -m unittest "$m.test_report"
 python -B -m "$m.model"
-vigil/bin/vigil check vigil/models/stage_owners.vigil
-vigil/bin/vigil mutants vigil/models/stage_owners.vigil
+vigil/bin/vigil check spec/vigil/stage_owners.vigil
+vigil/bin/vigil mutants spec/vigil/stage_owners.vigil
 python -B -m "$m.report" "$p/forward"
 python -B -m "$m.report" "$p/reverse" --reverse
 ```

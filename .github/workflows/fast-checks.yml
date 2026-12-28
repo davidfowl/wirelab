@@ -26,6 +26,7 @@ on:
       - 'conformance/check.py'
       - 'lean/*.lean'
       - 'vigil/**'
+      - 'spec/vigil/**'
       - 'tla/Admission.cfg'
       - 'tla/*.tla'
       - 'verify.sh'

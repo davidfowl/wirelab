@@ -5,7 +5,7 @@ server recorded the return of its send call.** The same order was
 possible for 863 more, depending on clock alignment. A successful
 local send and a client observing the response are separate events.
 
-[Issue #296](https://github.com/davidfowl/wirelab/issues/296) · [Data](trials.jsonl) · [Prior handler experiment](../progress/) · [Vigil model](../../../../../vigil/models/reply_progress.vigil)
+[Issue #296](https://github.com/davidfowl/wirelab/issues/296) · [Data](trials.jsonl) · [Prior handler experiment](../progress/) · [Vigil model](../../../../../spec/vigil/reply_progress.vigil)
 
 In round 4 with a 32 MiB server heap budget, the largest definite gap
 came from wave 20. Times are relative to the scheduled start.

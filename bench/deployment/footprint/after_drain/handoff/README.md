@@ -55,7 +55,7 @@ must leave the borrowed listener bound.
 | Scoped local | 1 | 0 | 1 |
 | Remove the phase check from the retry filter | 0 | 1 | 1 |
 
-The [Vigil model](../../../../../vigil/models/accept_retry.vigil)
+The [Vigil model](../../../../../spec/vigil/accept_retry.vigil)
 checks one failure, one place and one replacement. Five scenarios
 explore four states each. Three deliberate mistakes exchange the two
 failure policies or lose the place. The [observations](retry.trace)
@@ -65,7 +65,7 @@ session requests first. It does not induce memory pressure.
 
 The [public checks](check.py) also exercise accept failures, timer
 refusal, recovery, stop, request and response lifetimes, and progress
-when other connections are parked. The [original scenario](../../../../../vigil/models/previous_peer.vigil)
+when other connections are parked. The [original scenario](../../../../../spec/vigil/previous_peer.vigil)
 checks [16 traces](observed.trace) derived from JIT heap snapshots.
 The expected stock violation stays visible.
 
@@ -161,7 +161,7 @@ m=bench.deployment.footprint.after_drain
 
 # Replay without dumps or listeners.
 bash scripts/ci/vigil.sh
-vigil/bin/vigil mutants vigil/models/accept_retry.vigil
+vigil/bin/vigil mutants spec/vigil/accept_retry.vigil
 python -B -m "$m.handoff.report"
 python -B -m unittest "$m.handoff.test_report" "$m.handoff.test_allocations" "$m.test_report"
 
