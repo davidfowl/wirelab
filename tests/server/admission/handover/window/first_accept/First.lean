@@ -14,6 +14,40 @@ theorem occupied {n : Nat} (place : Fin n) (suffix : Fin n → Nat)
   have full := active place
   omega
 
+-- Fix a client's first follow-up start and measured sleep intervals.
+-- Removing every exchange and all work between sleeps can only advance
+-- its last suffix. The client's sleep after that suffix is excluded.
+def asleep : List (Nat × Nat) → Nat
+  | [] => 0
+  | (a,b) :: rest => b - a + asleep rest
+
+def orderedSleeps (first last : Nat) : List (Nat × Nat) → Prop
+  | [] => first ≤ last
+  | (a,b) :: rest => first ≤ a ∧ a ≤ b ∧ orderedSleeps b last rest
+
+theorem sleepFloor (first last : Nat) (xs : List (Nat × Nat))
+    (h : orderedSleeps first last xs) : first + asleep xs ≤ last := by
+  induction xs generalizing first with
+  | nil => simpa [orderedSleeps, asleep] using h
+  | cons pair rest ih =>
+    rcases pair with ⟨a,b⟩
+    simp only [orderedSleeps] at h
+    have := ih b h.2.2
+    simp only [asleep]
+    omega
+
+-- The projected schedule can rule out the target even without
+-- assigning any elapsed time to processing the preceding exchanges.
+theorem sleepMiss {n : Nat} (place : Fin n) (first suffix : Fin n → Nat)
+    (pauses : Fin n → List (Nat × Nat)) (start limit took accepted visit received : Nat)
+    (order : ∀ i, orderedSleeps (first i) (suffix i) (pauses i))
+    (late : ∀ i, start + limit ≤ first i + asleep (pauses i))
+    (released : suffix place ≤ took)
+    (a : took ≤ accepted) (w : accepted ≤ visit) (r : visit ≤ received) :
+    limit ≤ received - start :=
+  occupied place suffix start limit took accepted visit received
+    (fun i => Nat.le_trans (late i) (sleepFloor _ _ _ (order i))) released a w r
+
 def lower (queued took : Nat) := took - queued
 
 -- A write can return before or after the successful accept. Only

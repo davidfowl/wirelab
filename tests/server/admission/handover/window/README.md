@@ -1,5 +1,50 @@
 # How much time can we give a returning client?
 
+## Test a new Blood build
+
+Run the [14 checks for #303](qualify.py) from a checkout with the project
+tools on Linux. Supply the native example. The command uses one executable,
+checks its digest between workloads and returns 1 if any check fails.
+
+```sh
+source env.sh
+taskset -c 0,1 python3 -Bu -m tests.server.admission.handover.window.qualify examples/blood/hello
+```
+
+Keep all arriving clients open. With 512 places and eight arrivals, a
+listener can reply quickly but close 64 owners. Require exactly eight
+closures and a second GET on all 512 surviving or new connections.
+Also check the returning owner, quiet owner, crowded, full and paired
+requests and both busy schedules. The three handover phases form one
+check. Time every split waiter from connection attempt to verified reply
+even when all eight places are protected. Both ordinary and timed split
+runs must finish in strictly less than a second.
+
+### Which delay can a faster server change?
+
+[Replay](first_accept/replay.py) reports nanoseconds. Keep each owner's
+first follow-up start and 39 measured sleeps. Drop all exchange costs and
+take the earliest projected last suffix across clients. The final sleep
+follows the last reply and cannot affect this projection. In the four
+[archived eight-place runs](first_accept/) it gives 1,003.300, 999.229,
+983.337 and 613.224 ms from the waiter's start. Only the first misses
+even at zero exchange cost. All four actual first suffixes were late.
+
+[First.sleepMiss](first_accept/First.lean) proves the conditional bound
+for any number of occupied places. It assumes ordered spans, no early
+release and a waiter that uses a released place. The Python replay checks
+client ordering. Only instrumented builds record which slot changed hands.
+Sleep spans can change when the workload changes.
+
+The report also gives the earliest actual final send attempt, that
+owner's preceding exchange times added together, time from the attempt
+to the waiter's reply and the signed budget left at the attempt. The
+exchange total includes both processes and scheduling. The earliest
+sender need not provide the slot. Only the original elapsed time
+determines the deadline verdict.
+
+## Earlier experiments
+
 [The shared watcher](watch/) now owns idle connections. On that listener,
 the experimental 600 ms extension after a handover preserved ten of ten
 returns and met all twelve second-waiter deadlines. The earlier results

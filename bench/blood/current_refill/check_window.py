@@ -2,6 +2,7 @@
 from collections import Counter
 import gzip
 import json
+import subprocess
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -25,7 +26,9 @@ TRACE = {
 def predicates():
     # Compare the actual helper in each archive with the one extracted
     # by watch.boundary for native comparisons against Wait.lean.
-    stock = (boundary.LIB/"room.blood").read_text()
+    # Both transformations need the same preimage, even after a listener change.
+    stock = subprocess.check_output(["git", "show", f"{build.PIN}:src/blood/room.blood"],
+                                    cwd=HERE, text=True)
     for name in build.WINDOWS:
         with TemporaryDirectory() as d:
             build.prepare(Path(d), name)

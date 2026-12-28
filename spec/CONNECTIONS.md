@@ -612,6 +612,11 @@ python -m tests.library.busy_timeline --replay ../scratch/busy
 
 Use new capture directories. The five controlled orders cover stale selection, a complete read, a late send, a split GET and deferred cancellation. The full command adds 128 clients attempting 40 follow-ups each. Replay uses saved client JSON and server logs. The full run and its replay both exit nonzero on a busy failure even if Lean verifies the timestamps.
 
+[Run the Blood admission checks](../tests/server/admission/handover/window/#test-a-new-blood-build)
+on a single native example. Excess idle closures and late first replies
+fail independently. The split workload keeps its original one-second
+limit even when clients hold every slot past that deadline.
+
 [The busy-client target remains open](https://github.com/davidfowl/wirelab/issues/4). In one run the client waited 266 ms after the last reply and started sending after the server closed. Protecting a completed read cannot guarantee a reply to a future send. The [admission observer](../tests/library/admission_timeline.py) also saw the same queued client on two polls before accept. It times from the first observation and still requires a unique release and accept on the replacement slot.
 
 ### Does the server keep working when all 128 clients pause?

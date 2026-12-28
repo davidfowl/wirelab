@@ -11355,3 +11355,36 @@ The Blood compiler itself matched. Each of the three executables
 differed from its hosted counterpart. At `d90d202e` setting `BLOOD_CC`
 alone changed the local executable even with the same LLD version.
 Record the native compiler selection alongside the Blood compiler hash.
+
+## 839 · Did one new client cost one existing connection?
+
+The [Blood candidate](https://github.com/davidfowl/wirelab/commit/9f7ec608590c1e5867f42c896607259d4572c977)
+checks the queue after each refill and starts confirmation again when
+a slot changes hands. Keep it off main. In one [14-check run](../tests/server/admission/handover/window/#test-a-new-blood-build)
+on 28 December 2026, it passed 13 against six on `2b71bc0e`.
+The original one-second deadline still fails.
+
+| Check | Current | Candidate |
+|---|---:|---:|
+| Closures for one arrival at 24 places | 3 | 1 |
+| Closures for eight arrivals at 512 places | 64 | 8 |
+| Slowest of eight arrivals at eight places | 1,204.6 ms | 764.4 ms |
+| Returning owner at 350 ms | Lost | Answered |
+| Second waiter with no return | 250.4 ms | 651.5 ms |
+| Split, ordinary | 1,017.5 ms | 1,070.3 ms |
+| Split, client timestamps | 1,057.3 ms | 999.9 ms |
+
+The candidate ran first. Its ordinary split used 31.84 ms of server CPU
+and peaked at 2,648 KiB RSS against 15.43 ms and 2,560 KiB. Four earlier
+alternating pairs each gave both builds three ordinary passes out of
+four. The candidate missed all four timed repeats. Its first final
+attempts came at 1,000.8 to 1,011.2 ms. Holding measured sleeps fixed and
+removing exchange time put those attempts within budget. No watchdog
+change can recover a slot before that suffix under these conditions.
+
+Both native examples used Blood 0.0.19, check, lint and build in a fresh
+store per tree. The busy runs pinned the server to CPU 1 and clients to
+CPU 0. SHA-256 began `ac59ba0d5717133a` and `20a84609b53e8b5c`
+respectively for current and candidate. Vigil caught stale confirmation
+and extra delay in the candidate model. It assumes immediate service.
+The complete integration suite remains outstanding.
