@@ -3,7 +3,7 @@ namespace checks
 // Report every outcome as a line. The driver in tests/library/outcomes.py
 // compares the exact sequence for each connection it opens.
 @derive(Copy)
-priv enum Report { Entered, Ended(wire.ExchangeOutcome) }
+priv enum Report { Entered, Failed(u64), Refused(u64), Ended(wire.ExchangeOutcome) }
 
 priv fn outcomes() -> Vec<wire.ExchangeOutcome> {
     [.Completed, .Rejected, .Overloaded, .ApplicationFailed, .TransportFailed, .Cancelled,
@@ -98,7 +98,16 @@ impl wire.Handler for Endings {
         }
         let block = std.bytes.Bytes.new()
         block.resize(65536, 120)
-        loop { if !write(block.view_of()) { return on(req, "/stream/ignore") } }
+        loop { if !write(block.view_of()) { break } }
+        let id = if on(req, "/stream/pressure/1") { 1u64 }
+            else if on(req, "/stream/pressure/2") { 2 } else { return on(req, "/stream/ignore") }
+        let _ = app.reports.try_send(.Failed(id))
+        let empty = write(b"")
+        let data = write(b"again")
+        assert !empty && !data
+        let _ = app.reports.try_send(.Refused(id))
+        // Claim success to check that the original failure still wins.
+        true
     }
 
     fn handoff(app: Endings, req: wire.Request, read: (mut std.bytes.Bytes, u64) -> Option<u64>, write: [u8] -> bool) -> bool {
@@ -130,7 +139,12 @@ priv fn outcome_probe(options: wire.ServerOptions, grace: u64, late_ms: u64) -> 
         let announce = fork {
             loop {
                 let report = app.reports.recv() catch { std.sync.ChannelClosed {} => break }
-                let line = match report { .Entered => "entered", .Ended(outcome) => outcome_name(outcome) }
+                let line = match report {
+                    .Entered => "entered",
+                    .Failed(id) => "failed $id",
+                    .Refused(id) => "refused $id",
+                    .Ended(outcome) => outcome_name(outcome),
+                }
                 std.sys.Stdio.write_out("$line\n") ?? ()
             }
         }

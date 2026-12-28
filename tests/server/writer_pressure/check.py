@@ -34,6 +34,9 @@ if __name__ == "__main__":
     parser.add_argument("--blood", type=Path, default=ROOT / "bench/soak/blood/soak")
     parser.add_argument("--rattle", type=Path, default=ROOT / "src/rattle/bazel-bin/soak")
     parser.add_argument("--csharp", type=Path, default=ROOT / "bench/soak/csharp/bin/Release/net11.0/Probe.dll")
+    parser.add_argument("--mode", choices=("native", "compat"), default="native",
+                        help="compat runs without Rattle and makes no native verdict claim")
     args = parser.parse_args()
     for name, path in (("Blood", args.blood), ("Rattle", args.rattle), ("C#", args.csharp)):
-        run(name, path.resolve(strict=True))
+        if name != "Rattle" or args.mode == "native":
+            run(name, path.resolve(strict=True))

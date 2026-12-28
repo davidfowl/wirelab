@@ -1,0 +1,87 @@
+-- #392. Ticks record observation order only. queued means both send queues
+-- were observed. refused(id) records failure of both empty and data retries.
+-- Timeout and cancellation counts have no worker identity.
+tick 1ms
+policy workers = 2
+policy stopping = false
+chan exited
+
+mutant early "release the replacement requests after only one entry"
+mutant backwards "record refused retries before the writer reports failure"
+mutant premature "record cancellation before retry refusal"
+
+proc Writer(id)
+  if broken backwards
+    mark refused(id)
+    yield
+  mark failed(id)
+  yield
+  if stopping and broken premature
+    mark cancelled
+    yield
+  if not broken backwards
+    mark refused(id)
+    yield
+  if not stopping
+    mark timeout
+  else
+    if not broken premature
+      mark cancelled
+  send exited <- id
+
+proc Driver()
+  mark queued
+  if stopping
+    mark stop
+  for id in 1..workers
+    spawn Writer(id)
+  for n in 1..workers
+    wait result
+      owner driver
+      holds nothing
+      on recv exited as _
+      forever "each writer must report its outcome before the next phase"
+  if stopping
+    mark expired
+  else
+    mark entered
+    if broken early
+      mark release
+      yield
+    mark entered
+    if not broken early
+      mark release
+    mark completed
+    mark completed
+    mark drained
+
+always pressure: count(queued) >= count(stop) and count(failed) <= workers * (if stopping then count(stop) else count(queued))
+always retries: (not seen(refused, 1) or seen(failed, 1)) and (not seen(refused, 2) or seen(failed, 2))
+always outcomes: count(timeout) + count(cancelled) <= count(refused)
+always recovery: (count(entered) == 0 or count(timeout) == workers) and count(entered) >= workers * count(release)
+always finish: count(completed) <= workers * count(release) and count(completed) >= workers * count(drained) and count(cancelled) >= workers * count(expired)
+finally writers: count(queued) == 1 and count(failed) == workers and count(refused) == workers and seen(failed, 1) and seen(failed, 2) and seen(refused, 1) and seen(refused, 2)
+finally disposition: count(stop) == (if stopping then 1 else 0) and count(cancelled) == workers * count(stop) and count(timeout) + count(cancelled) == workers
+finally listener: count(expired) == count(stop) and count(drained) + count(expired) == 1 and count(entered) == workers * count(drained) and count(release) == count(drained) and count(completed) == count(entered)
+
+scenario "two timeouts then both replacements run together"
+  spawn Driver()
+  expect holds
+
+scenario "shutdown cancels both writers and expires"
+  let stopping = true
+  spawn Driver()
+  expect holds
+
+scenario "one reusable place is insufficient" with early
+  spawn Driver()
+  expect violates recovery
+
+scenario "retries require a prior failure on the same writer" with backwards
+  spawn Driver()
+  expect violates retries
+
+scenario "cancellation must follow refusal" with premature
+  let stopping = true
+  spawn Driver()
+  expect violates outcomes

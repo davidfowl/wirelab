@@ -1,0 +1,124 @@
+"""Block two chunked writers, observe both exits and check capacity after expiry."""
+import argparse
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import socket
+import time
+
+from conformance.run import HOST, TIMEOUT, read_exact, reply
+from conformance.writer_pressure import WINDOW, WRITE_SECONDS, queued
+from spec.vigil.check import judge_producer
+from tests.library import outcomes as host
+from .check import ROOT, identity
+
+CHUNK = b"10000\r\n" + b"x" * 65536 + b"\r\n"
+HOLD = host.GET % b"/hold"
+REPORTS = {f"{mark} {i}": f"{mark}({i})" for mark in ("failed", "refused") for i in (1, 2)}
+REPORTS.update(ResponseTimeout="timeout", Cancelled="cancelled")
+
+
+def prefix(reader, start):
+    """RFC 9112 §§7.1, 8. Neither a last chunk nor a successor may follow failure."""
+    count = 0
+    while True:
+        part = start + read_exact(reader, len(CHUNK) - len(start))
+        if part != CHUNK[:len(part)]:
+            raise ValueError(f"unexpected stream bytes in chunk at {count}")
+        count += len(part)
+        if len(part) < len(CHUNK):
+            if count < 8:
+                raise ValueError("missing first payload byte")
+            return count
+        start = b""
+
+
+def recover(server, events, start):
+    # Neither handler may finish until the other has entered.
+    with server.connect(HOLD) as first, server.connect(HOLD) as second:
+        server.expect("entered", "entered")
+        elapsed = (time.monotonic() - start) * 1000
+        events.extend(["entered", "entered"])
+        server.tell("release")
+        events.append("release")
+        host.read_ok(first)
+        host.read_ok(second)
+        server.expect("Completed", "Completed")
+        events.extend(["completed", "completed"])
+    server.stop("Drained")
+    events.append("drained")
+    return elapsed
+
+
+def observe(command, cancel):
+    events = []
+    row = dict(mode="cancel" if cancel else "timeout", events=events)
+    with host.Server(command, workers=2, memory=host.MEMORY, grace=host.SHORT if cancel else 5000,
+                     write_ms=host.LONG if cancel else WRITE_SECONDS * 1000) as server, ExitStack() as stack:
+        streams, ports = [], []
+        for i in (1, 2):
+            peer = stack.enter_context(socket.socket())
+            peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, WINDOW)
+            peer.settimeout(TIMEOUT)
+            peer.connect((HOST, server.port))
+            ports.append((server.port, peer.getsockname()[1]))
+            if i == 1:
+                start = time.monotonic()
+            peer.sendall(host.GET % (b"/stream/pressure/%d" % i) + HOLD)
+            reader = stack.enter_context(peer.makefile("rb", buffering=0))
+            reply(reader, {"status": 200, "coding": "chunked"}, b"")
+            initial = read_exact(reader, 8)
+            if initial != CHUNK[:8]:
+                raise ValueError(f"unexpected first chunk {initial!r}")
+            streams.append((reader, initial))
+
+        time.sleep(.100)
+        row["queued_bytes"] = [queued(pair) for pair in ports]
+        events.append("queued")
+        if not server.lines.empty():
+            raise ValueError(f"early report {server.next()!r}")
+        if cancel:
+            start = time.monotonic()
+            server.tell("stop")
+            events.append("stop")
+        for n in range(6):
+            line = server.next()
+            if n == 0:
+                row["first_ms"] = (time.monotonic() - start) * 1000
+            if line not in REPORTS:
+                raise ValueError(f"unexpected report {line!r} after {events}")
+            events.append(REPORTS[line])
+        if cancel:
+            server.wait_stopped("TimedOut")
+            events.append("expired")
+        ended = time.monotonic()
+        row["last_ms"] = (ended - start) * 1000
+        if not cancel:
+            # Keep both original readers paused throughout recovery.
+            row["recovery_ms"] = recover(server, events, ended)
+        row["prefix_bytes"] = [prefix(reader, initial) for reader, initial in streams]
+    return row
+
+
+def run(server, binary, buffered=False):
+    before = identity(server, binary)
+    command = [binary, "--outcomes-buffered" if buffered else "--outcomes"]
+    rows = [observe(command, cancel) for cancel in (False, True)]
+    if identity(server, binary) != before:
+        raise ValueError("build changed during check")
+    judge_producer(rows)
+    print(json.dumps(dict(server=server + (" buffered" if buffered else ""),
+                          builds=before, observations=rows)), flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--blood", type=Path, default=ROOT / "tests/library/blood/checks")
+    parser.add_argument("--rattle", type=Path, default=ROOT / "src/rattle/bazel-bin/handler_checks")
+    parser.add_argument("--mode", choices=("native", "compat"), default="native",
+                        help="compat runs without Rattle and makes no native verdict claim")
+    args = parser.parse_args()
+    run("Blood", args.blood)
+    if args.mode == "native":
+        run("Rattle", args.rattle)
+        run("Rattle", args.rattle, buffered=True)

@@ -309,6 +309,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control
+  python -B -u -m tests.server.writer_pressure.producer --mode "${1:-native}"
   python -B -m tests.server.shutdown.quiet.run
   src/rattle/bazel-bin/handler_checks --server-write-budget
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
@@ -355,7 +356,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet build bench/soak/csharp -c Release
   (cd bench/soak/blood && blood build -o soak)
   python -B -m unittest tests.server.writer_pressure.test_driver
-  python -B -u -m tests.server.writer_pressure.check
+  python -B -u -m tests.server.writer_pressure.check --mode "${1:-native}"
   python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
   python -u -m tests.server.shutdown.handover.rattle.run src/rattle/bazel-bin/activation

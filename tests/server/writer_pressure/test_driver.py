@@ -6,7 +6,8 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from conformance import writer_pressure as driver
-from spec.vigil.check import HERE, judge_writer
+from spec.vigil.check import HERE, judge_producer, judge_writer
+from tests.server.writer_pressure.producer import CHUNK, prefix
 
 
 class Wire(TestCase):
@@ -58,3 +59,29 @@ class Ordering(TestCase):
                 cases = deepcopy(rows[0]["observations"])
                 cases[i]["events"].remove(event)
                 judge_writer(cases)
+
+
+class Producer(TestCase):
+    def test_unfinished_chunks(self):
+        for end in (8, len(CHUNK) - 1, len(CHUNK), len(CHUNK) + 5):
+            data = (CHUNK * 2)[:end]
+            self.assertEqual(prefix(io.BytesIO(data[8:]), data[:8]), end)
+        for data in (CHUNK[:7], CHUNK + b"0\r\n\r\n", CHUNK + b"HTTP/1.1 200 OK\r\n", CHUNK[:8] + b"y"):
+            with self.subTest(length=len(data)), self.assertRaises(ValueError):
+                prefix(io.BytesIO(data[8:]), data[:8])
+
+    def test_producer_controls(self):
+        line = (HERE / "traces/producer_exit.jsonl").read_text().splitlines()[0]
+        for mode, mark, wrong in ((0, "refused(2)", "refused(1)"), (0, "entered", "release"),
+                                  (1, "cancelled", "timeout"), (1, "expired", "drained")):
+            with self.subTest(mark=mark), self.assertRaises(ValueError):
+                rows = json.loads(line)["observations"]
+                events = rows[mode]["events"]
+                events[events.index(mark)] = wrong
+                judge_producer(rows)
+        for mode, key, wrong in ((0, "first_ms", 1949), (0, "last_ms", 2701), (0, "recovery_ms", 1001),
+                                 (1, "first_ms", 249), (1, "last_ms", 1301), (1, "queued_bytes", [1, 0])):
+            with self.subTest(key=key, mode=mode), self.assertRaises(ValueError):
+                rows = json.loads(line)["observations"]
+                rows[mode][key] = wrong
+                judge_producer(rows)

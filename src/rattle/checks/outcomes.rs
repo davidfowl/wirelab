@@ -72,6 +72,19 @@ impl Probe {
                 let _ = body.write(b"abcde");
                 Ok(())
             }),
+            "/stream/pressure/1" | "/stream/pressure/2" => {
+                let id = if request.path() == "/stream/pressure/1" { 1 } else { 2 };
+                Response::stream(200, None, move |body| {
+                    let block = vec![b'x'; 65536];
+                    while body.write(&block).is_ok() {}
+                    println!("failed {id}");
+                    assert_eq!(body.write(b"").unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+                    assert_eq!(body.write(b"again").unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+                    println!("refused {id}");
+                    // #392. Returning success cannot complete an interrupted chunked reply (RFC 9112 §8).
+                    Ok(())
+                })
+            }
             "/stream/endless" | "/stream/ignore" => {
                 let ignore = request.path() == "/stream/ignore";
                 Response::stream(200, None, move |body| {

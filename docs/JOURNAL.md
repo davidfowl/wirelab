@@ -10937,3 +10937,18 @@ Blood and .NET now check the result. With only 20 ms of grace and a
 blocked write both exited unsuccessfully, with no success line. The
 recorded queue samples show when output was pending. They cannot tell
 us whether a worker was occupied continuously.
+
+## 810 · Would one successful request hide a lost worker?
+
+Yes. The [two-worker check](../tests/server/writer_pressure/#do-both-writers-give-up-their-places)
+keeps both old readers paused and holds each replacement inside the
+handler until the other enters. Blood and both native Rattle listener
+modes regained both places within 110 ms of the last timeout report
+in the recorded run. Stopping during a write instead gave two
+cancellations and an expired grace period. Returning success from
+the producer after the write failed changed neither result.
+
+The [Vigil model](../spec/vigil/producer_exit.vigil) catches a driver
+that releases the first handler too early. The live check ties retry
+failure to each producer, while the outcome counters describe the
+listener as a whole. The server libraries needed no change.

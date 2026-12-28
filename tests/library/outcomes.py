@@ -39,10 +39,12 @@ def free_port():
 
 
 class Server:
-    def __init__(self, command, workers=1, grace=5000, *, header_ms=None, diagnostics=None, memory=4, **short):
+    def __init__(self, command, workers=1, grace=5000, *, header_ms=None, write_ms=None, diagnostics=None, memory=4, **short):
         limits = [SHORT if name in short else LONG for name in ("header", "body", "write", "handoff")]
         if header_ms is not None:
             limits[0] = header_ms
+        if write_ms is not None:
+            limits[2] = write_ms
         self.header_ms = limits[0]
         for _ in range(5):
             self.port = free_port()
