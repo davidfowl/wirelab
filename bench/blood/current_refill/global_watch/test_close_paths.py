@@ -37,8 +37,10 @@ def classify(row):
     return (phase, any(c[0] == first for c in closes), len(closes))
 
 
-def orders():
-    pins = dict(history.PINS, mirror=vacancy_gate.MIRROR, drain=vacancy_gate.DRAIN, park=vacancy_gate.PARK)
+PRIOR = dict(history.PINS, mirror=vacancy_gate.MIRROR, drain=vacancy_gate.DRAIN, park=vacancy_gate.PARK)
+
+
+def orders(pins=PRIOR):
     for arm, pin in pins.items():
         for reverse in ((False,) if arm == "paced" else (False, True)):
             path = history.HERE / (arm + "-split" + ("-reverse" if reverse else "") + ".jsonl.gz")

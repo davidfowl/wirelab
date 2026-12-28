@@ -117,6 +117,8 @@ recover that wait with those sleep durations held fixed.
 Both orders exit 1. The 17/24 total equals the prior experiment's
 count on different schedules. No throughput or CPU improvement can
 be inferred. Keep the change on the experiment branch.
+[First missed round](cutoff.md) locates when all eight paths ran out
+of time on each traced miss.
 
 ## Repeat
 
