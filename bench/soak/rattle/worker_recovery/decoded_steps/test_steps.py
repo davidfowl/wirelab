@@ -2,7 +2,11 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import unittest
+from unittest.mock import patch
 
+from ..current_bursts import report
+from ..long_run import replay
+from ..stage_owners.guard.trial import PLAN
 from . import trial
 
 
@@ -42,3 +46,39 @@ class Steps(unittest.TestCase):
         with redirect_stdout(StringIO()):
             bad = trial.check([(1, 131072, 0, 0, 262144, 262143)])
         self.assertEqual(bad, [("guard", 1, 131072, 0, 262144, 262143)])
+
+    def test_native_pairs(self):
+        with redirect_stdout(StringIO()):
+            self.assertEqual(trial.capacities(trial.HERE/"edges.csv"), 0)
+        self.assertEqual(len(trial.cases()), 160)
+
+    def test_transient_peak_survives_the_last_sample(self):
+        self.assertTrue(replay.growth([1000, 1101, 1000])["cold_miss"])
+        self.assertFalse(replay.growth([1000, 1100, 1000])["cold_miss"])
+        # Keep the real first and last quiet levels. Insert a single
+        # middle-period peak above plan but leave the old verdict in place.
+        attempts, rows, _ = report.load(trial.HERE/"reverse")
+        samples = rows[:3]
+        limit = samples[0]["ceiling_kib"]
+        samples[1]["peak_kib"] = limit + 1
+        for row in samples[1:]:
+            row["high_kib"] = limit + 1
+        with self.assertRaisesRegex(ValueError, "lost sampled excess"):
+            replay.verify_trial(samples, attempts[0], work_plan=PLAN,
+                                check_counts=replay.check_counts)
+
+    def test_order_and_pins(self):
+        with self.assertRaisesRegex(ValueError, "trial order"):
+            trial.compare(trial.HERE/"reverse")
+        with self.assertRaisesRegex(ValueError, "build mismatch"):
+            with patch.dict(trial.PINS, steps=trial.PINS["guard"]):
+                trial.compare(trial.HERE/"reverse", reverse=True)
+
+    def test_recorded_failures(self):
+        # Both orders miss, for different builds. Distinguish the causes.
+        for folder, expected in (("forward", [1, 0, 1, 0]), ("reverse", [0, 0, 1, 0])):
+            with redirect_stdout(StringIO()):
+                self.assertEqual(trial.compare(trial.HERE/folder, reverse=folder == "reverse"), 1)
+            attempts, _, _ = report.load(trial.HERE/folder)
+            self.assertEqual([r["cold_miss"] for r in attempts], expected)
+            self.assertEqual([r["misses"] for r in attempts], expected)
