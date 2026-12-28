@@ -28,6 +28,7 @@ class Handover:
     received: int
     old_seat: int
     new_seat: int
+    port: int
 
     def vector(self):
         return self.start, self.first, self.owner, self.freed, self.accepted, self.received
@@ -86,16 +87,18 @@ def associate(row):
     require(max(close_start, new.shutdown) <= eof <= new.freed, "missing or misplaced EOF")
     return Handover(waiter["start"], times[1], times[2], owner["verified"][-1], close_start,
                     new.shutdown, eof, new.freed, new.accepted, waiter["received"],
-                    prior.part * width + prior.slot + 1, new.part * width + new.slot + 1)
+                    prior.part * width + prior.slot + 1, new.part * width + new.slot + 1, owner["port"])
 
 
-def records(path, reverse):
+def records(path, reverse, pins=None):
+    if pins is None:
+        pins = seat_capture.PINS
     require(split.idle_slots.LIMIT * 10**9 == dispatch.LIMIT == 10**9, "changed deadline")
     with gzip.open(path, "rt") as stream:
         for line, (n, arm) in zip(stream, turnover.service.order(reverse), strict=True):
             row = json.loads(line)
             require("failure" not in row and (row["name"], row["arm"], row["sha256"]) ==
-                    (n, arm, seat_capture.PINS[arm]), "case or binary")
+                    (n, arm, pins[arm]), "case or binary")
             require(min(row[k] for k in ("server_cpu_ms", "client_cpu_ms", "peak_kib")) > 0, "cost")
             parts = dispatch.path(row["trace"])
             require(parts["elapsed"] == round(row["waiter_ms"] * split.MS) and

@@ -97,3 +97,45 @@ scenario "an empty accept must leave a route for arrivals" with no_listener
   spawn Handover()
   spawn Refill(0, 0)
   expect violates renewed
+
+-- #303. A client reads the server's FIN before closing its side.
+-- The drain ends on a zero read in this projection. The observed
+-- return from close can follow even the waiter's verification.
+mutant reverse_eof "use the client's read as evidence of a peer FIN at the server"
+mutant omit_close "claim server EOF without a client close"
+
+proc BothEnds()
+  mark waiting(1)
+  sleep target - 3ms
+  mark suffix(1)
+  mark closing_reply(1)
+  if broken reverse_eof
+    mark peer_eof(1)
+    yield
+  mark client_eof(1)
+  if not broken omit_close
+    mark close_started(1)
+  if not broken reverse_eof
+    mark peer_eof(1)
+  sleep 1ms
+  mark released(seat)
+  mark assigned(seat)
+  sleep 1ms
+  mark verified(1)
+  sleep 1ms
+  mark close_returned(1)
+
+always read_direction: count(closing_reply) == 0 or (count(client_eof) >= count(close_started) and count(close_started) >= count(peer_eof))
+finally both_ends: count(closing_reply) == 0 or (count(closing_reply) == 1 and count(client_eof) == 1 and count(close_started) == 1 and count(close_returned) == 1)
+
+scenario "the client can record close returning after a verified waiter"
+  spawn BothEnds()
+  expect holds
+
+scenario "client EOF cannot release the seat" with reverse_eof
+  spawn BothEnds()
+  expect violates read_direction
+
+scenario "the caller must still close its side" with omit_close
+  spawn BothEnds()
+  expect violates read_direction, both_ends

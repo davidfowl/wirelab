@@ -24,7 +24,7 @@ def order(reverse):
 
 
 def capture(file, binaries, reverse):
-    with public.hosts(binaries[0].resolve()) as plain, public.hosts(binaries[1].resolve(), MARKED) as marked, \
+    with public.hosts(binaries[0].resolve(), PINS["plain"]) as plain, public.hosts(binaries[1].resolve(), MARKED) as marked, \
             gzip.open(file, "xt") as out:
         for watches, arm in order(reverse):
             app = dict(plain=plain, marked=marked)[arm][watches]

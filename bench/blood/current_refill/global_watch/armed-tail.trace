@@ -1,0 +1,36 @@
+trace "armed tail 1"
+  expect violates admission
+  waiting(1) 0
+  suffix(1) 1004
+  closing_reply(1) 1005
+  client_eof(1) 1005
+  close_started(1) 1006
+  close_returned(1) 1006
+  peer_eof(1) 1006
+  released(5) 1006
+  assigned(5) 1006
+  verified(1) 1007
+trace "armed tail 2"
+  expect violates admission
+  waiting(1) 0
+  suffix(1) 1001
+  closing_reply(1) 1004
+  client_eof(1) 1004
+  close_started(1) 1004
+  peer_eof(1) 1004
+  released(1) 1004
+  assigned(1) 1005
+  close_returned(1) 1005
+  verified(1) 1006
+trace "armed tail 4"
+  expect violates admission
+  waiting(1) 0
+  suffix(1) 1010
+  closing_reply(1) 1011
+  client_eof(1) 1012
+  close_started(1) 1012
+  peer_eof(1) 1013
+  close_returned(1) 1013
+  released(2) 1013
+  assigned(2) 1013
+  verified(1) 1014

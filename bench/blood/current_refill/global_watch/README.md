@@ -1,5 +1,9 @@
 # Which idle connection can leave a shared listener?
 
+[Timing each direction of EOF](armed_tail.md) found the server
+freed the slot within 38 µs of reading zero. All five marked
+misses were already late before the first final send attempt.
+
 [Sleeping through partial requests](armed_move.md) reduced server
 CPU in six of six held pauses and preserved all 12 handover
 returns. The original split check still missed 12 of 24 waits.
