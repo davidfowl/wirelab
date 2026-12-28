@@ -32,6 +32,18 @@ def project(row, index):
             f'  partial_verified(1) {p["elapsed"] // MS}\n')
 
 
+def judge(self, records):
+    tool = os.environ.get("VIGIL", move_replay.MODEL.parents[2] / "vigil/bin/vigil")
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "clients.trace"
+        projection = "".join(project(r, i) for i, r in enumerate(records) if "trace" in r)
+        self.assertEqual(projection.count("partial_verified"), 16)
+        path.write_text(projection)
+        check = subprocess.run([tool, "judge", move_replay.MODEL, path, "--unit", "ms"],
+                               text=True, capture_output=True, timeout=30)
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+
+
 class SplitHosts(unittest.TestCase):
     def test_replay(self):
         for reverse, passed, losses in (
@@ -45,16 +57,7 @@ class SplitHosts(unittest.TestCase):
             self.assertEqual([hosts.cutoff.inspect(r)[1] for r in records if "trace" in r], losses)
 
     def test_order_and_deadline(self):
-        tool = os.environ.get("VIGIL", move_replay.MODEL.parents[2] / "vigil/bin/vigil")
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "clients.trace"
-            records = rows()[1] + rows(True)[1]
-            projection = "".join(project(r, i) for i, r in enumerate(records) if "trace" in r)
-            self.assertEqual(projection.count("partial_verified"), 16)
-            path.write_text(projection)
-            check = subprocess.run([tool, "judge", move_replay.MODEL, path, "--unit", "ms"],
-                                   text=True, capture_output=True, timeout=30)
-            self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        judge(self, rows()[1] + rows(True)[1])
 
     def test_early_waiter(self):
         for row in rows()[1][8:12]:

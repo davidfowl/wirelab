@@ -1,5 +1,6 @@
 """Hold the connection cap and the original split admission check fixed across hosts."""
 from argparse import ArgumentParser
+from contextlib import contextmanager
 import gzip
 from hashlib import sha256
 import json
@@ -31,30 +32,44 @@ def identify(apps):
         require(sha256(path.read_bytes()).hexdigest() == pin, f"identity {path.name}")
 
 
-def trial(app, name, traced, row):
+@contextmanager
+def host(app, name):
     # The C# comparison host takes PORT CAP. The other examples take
     # PORT PER_ADDRESS CAP. Never infer these options from a directory name.
     args = ["8"] if name == "csharp" else ["0", "8"]
-    trace = row.setdefault("trace", {"measure_reuse": True}) if traced else None
     with patch.dict(idle.FULL, {}, clear=True), split.listener(str(app), arguments=args) as (proc, port):
         command = ["dotnet"] if name == "csharp" else []
         require(proc.args == [*command, str(app), str(port), *args], "listener inputs")
-        clock = process_clock(proc.pid)
-        client, server = process_time_ns(), clock()
-        try:
-            elapsed, gap = idle.busy(port, 8, split=True, trace=trace)
-            row.update(waiter_ms=elapsed * 1000, passed=elapsed < idle.LIMIT, longest_pause_ms=gap)
-        finally:
-            row.update(server_cpu_ms=(clock() - server) / split.MS,
-                       client_cpu_ms=(process_time_ns() - client) / split.MS,
-                       peak_kib=memory(proc.pid, "status", "VmHWM"))
-        require(proc.poll() is None, "server exited")
+        yield proc, port
+
+
+def wave(proc, port, traced, row):
+    trace = row.setdefault("trace", {"measure_reuse": True}) if traced else None
+    clock = process_clock(proc.pid)
+    client, server = process_time_ns(), clock()
+    try:
+        elapsed, gap = idle.busy(port, 8, split=True, trace=trace)
+        row.update(waiter_ms=elapsed * 1000, passed=elapsed < idle.LIMIT, longest_pause_ms=gap)
+    finally:
+        row.update(server_cpu_ms=(clock() - server) / split.MS,
+                   client_cpu_ms=(process_time_ns() - client) / split.MS,
+                   peak_kib=memory(proc.pid, "status", "VmHWM"))
+    require(proc.poll() is None, "server exited")
+
+
+def trial(app, name, traced, row):
+    with host(app, name) as (proc, port):
+        wave(proc, port, traced, row)
+
+
+def applications(directory, rattle):
+    directory = directory.resolve()
+    return dict(blood=directory / "blood", rattle=rattle.resolve(),
+                csharp=directory / "csharp/Hello.dll", armed=directory / "armed")
 
 
 def capture(path, directory, rattle, reverse):
-    directory = directory.resolve()
-    apps = dict(blood=directory / "blood", rattle=rattle.resolve(),
-                csharp=directory / "csharp/Hello.dll", armed=directory / "armed")
+    apps = applications(directory, rattle)
     identify(apps)
     with public.hosts(apps["armed"], PINS["armed"]) as armed, gzip.open(path, "xt") as stream:
         for name, traced in dispatch.order(reverse, PINS):
