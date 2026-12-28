@@ -9,10 +9,14 @@ policy guard = 1s                    -- observation bound for these examples
 chan due
 
 mutant reset "move the target to the actual release when the driver is late"
+mutant early "mark the next target halfway through the period"
 
 proc Clock()
   mark origin(1)
-  sleep period
+  if broken early
+    sleep period / 2
+  else
+    sleep period
   if not broken reset
     mark target(1)
   send due <- 1
@@ -34,7 +38,7 @@ proc Driver()
 
 always ordering: count(origin) >= count(target) and count(origin) >= count(previous) and count(previous) >= count(release) and count(target) >= count(release) and count(release) >= count(checked)
 finally complete: count(origin) == 1 and count(checked) == 1 and seen(checked, 1)
-deadline fixed: from origin to target within period
+deadline fixed: from origin to target exactly period
 deadline previous_wave: from origin to previous within period
 deadline scheduled: from target to checked within period
 deadline after_release: from release to checked within period
@@ -61,3 +65,8 @@ scenario "the next wave takes too long on its own"
   spawn Clock()
   spawn Driver()
   expect violates scheduled, after_release
+
+scenario "an early target fits the upper bound" with early
+  spawn Clock()
+  spawn Driver()
+  expect violates fixed

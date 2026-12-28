@@ -9,8 +9,8 @@
 // How a run becomes traces:
 //
 //   a deadline          one span from its first mark to its second, on the
-//                       process that made the first. It fails if it took too
-//                       long or never finished. These are the roots.
+//                       process that made the first. It fails if late, missing,
+//                       or early for an exact duration. These are the roots.
 //   a wait or a sleep   one span for the time spent in it
 //   a mark              an event on the span its process is working under
 //   a message           carries its sender's span to the receiver, as a
@@ -129,10 +129,18 @@ pub fn spans_of(m: Model, events: Vec<Ev>, end: World) -> Vec<Span> fails { Bad 
             for o in open {
                 let pr = m.prog.props[o.prop]
                 let stem: str = if o.key.len() > 0 { o.key[0..o.key.len() - 1].clone() } else { "" }
-                if pr.b == e.obj && (o.key == "" || args.starts_with(stem)) && spans[o.span].end < 0 {
+                // A reply may append details to (1), but (10) belongs to another request.
+                let matches = o.key == "" || args == o.key || args.starts_with("$stem, ")
+                if pr.b == e.obj && matches && spans[o.span].end < 0 {
                     spans[o.span].end = e.t
-                    if e.t - spans[o.span].start > limits[o.prop] {
-                        spans[o.span].error = "took ${fmt(m, e.t - spans[o.span].start)}; at most ${fmt(m, limits[o.prop])} allowed"
+                    let elapsed = e.t - spans[o.span].start
+                    let limit = limits[o.prop]
+                    if pr.misses(elapsed, limit) {
+                        spans[o.span].error = if pr.exact {
+                            "took ${fmt(m, elapsed)}; exactly ${fmt(m, limit)} required"
+                        } else {
+                            "took ${fmt(m, elapsed)}; at most ${fmt(m, limit)} allowed"
+                        }
                     }
                     let owner = actor(mut actors, o.who)
                     let kept: Vec<Ctx> = []

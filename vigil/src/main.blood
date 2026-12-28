@@ -227,7 +227,8 @@ fn simulate_one(m: Model, path: str, index: u64, first: u64, seeds: u64, mut out
         if prog.props[p].kind != "deadline" || waits[p].len() == 0 { continue }
         waits[p].sort()
         let limit = int(cv(m, [], prog.props[p].limit)?)?
-        out.push_str("     ${prog.props[p].name}: ${waits[p].len()} waits; median ${fmt(m, percentile(waits[p], 50))}, p90 ${fmt(m, percentile(waits[p], 90))}, p99 ${fmt(m, percentile(waits[p], 99))}, longest ${fmt(m, percentile(waits[p], 100))}; ${fmt(m, limit)} allowed\n")
+        let bound = if prog.props[p].exact { "exactly ${fmt(m, limit)} required" } else { "${fmt(m, limit)} allowed" }
+        out.push_str("     ${prog.props[p].name}: ${waits[p].len()} waits; median ${fmt(m, percentile(waits[p], 50))}, p90 ${fmt(m, percentile(waits[p], 90))}, p99 ${fmt(m, percentile(waits[p], 99))}, longest ${fmt(m, percentile(waits[p], 100))}; $bound\n")
     }
     for p in 0..m.cap.len() {
         out.push_str("     pool ${prog.pools[p].name}: at most ${peak[p]} of ${m.cap[p]} held\n")
@@ -444,7 +445,7 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
             if mk.t > now { now = mk.t }
         }
         // Judge with the policies of the scenario the trace came from.
-        let model = Model.new(prog, if planned { scenario - 1 } else { 0 }, [], [])?
+        let model = Model.new(prog, if planned { scenario - 1 } else { 0 }, [], m.overrides)?
         let jm = model.clone()
         jm.unit_ns = m.unit_ns
         jm.scale = m.scale
@@ -481,7 +482,8 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
             let sim = sampled(model, seed, false, false)?
             for pr in prog.props {
                 if pr.kind != "deadline" { continue }
-                out.push_str("     ${pr.name}, at most ${fmt(model, int(cv(model, [], pr.limit)?)?)}\n")
+                let bound = if pr.exact { "exactly" } else { "at most" }
+                out.push_str("     ${pr.name}, $bound ${fmt(model, int(cv(model, [], pr.limit)?)?)}\n")
                 out.push_str("       model: ${spread(model, intervals(model, sim.w.marks, pr)?)}\n")
                 let outside = false
                 for mk in marks { if mk.name == pr.a { outside = true } }
