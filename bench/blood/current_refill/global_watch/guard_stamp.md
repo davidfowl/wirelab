@@ -118,3 +118,13 @@ taskset -c 0,1 python -B -m "$m.guard_marks" "$out/current.json" --capture "$out
 python -B -m "$m.guard_marks" "$d/prior-stamp.json" --prior
 python -B -m "$m.guard_marks" "$d/stamp-marks.json"
 ```
+
+## Independent check
+
+At 43003bb6 admission_model reproduced all five guard tests in a
+separate archive. A local worker can sample a stamp, pause inside the
+mutex and publish that sampled value after an outside offer CAS
+advanced the stamp. This is another reason not to infer monotone
+publication or a unique generation from a clock. The model abstracts
+worker availability. No evidence of this interleaving on the live
+four-watch adapter.

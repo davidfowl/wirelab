@@ -867,3 +867,52 @@ scenario "a refused claim cannot hide a publication" with erase_watch
   spawn GuardWatch()
   spawn RefreshWatch()
   expect violates fresh_after_refusal
+
+-- Room three has already taken its first guest. A publication with
+-- 24 ready guests can contact helpers three, zero and one directly.
+policy fan_stride = 8
+var fan_zero_busy = 0
+mutant end_fan "abandon subsequent helpers after the first refusal"
+mutant repeat_fan "offer the third hint to the first helper again"
+
+proc OccupyZero()
+  fan_zero_busy = 1
+
+proc SendThree(ready)
+  if ready >= fan_stride
+    mark contacted(3)
+    yield
+  if ready >= fan_stride * 2
+    mark contacted(0)
+    if fan_zero_busy == 1
+      if broken end_fan
+        mark served_local(1)
+        done
+    yield
+  if ready >= fan_stride * 3
+    mark contacted(if broken repeat_fan then 3 else 1)
+  mark served_local(1)
+
+finally fan_progress: count(contacted) == 0 or count(contacted) == 3
+finally fan_destination: count(contacted) < 3 or seen(contacted, 1)
+finally fan_kept: count(contacted) == 0 or seen(served_local, 1)
+
+scenario "a full inbox cannot prevent trying a different helper"
+  spawn Worker()
+  spawn Report()
+  spawn OccupyZero()
+  spawn SendThree(24)
+  expect holds
+
+scenario "a refusal cannot stop the publication" with end_fan
+  spawn Worker()
+  spawn Report()
+  spawn OccupyZero()
+  spawn SendThree(24)
+  expect violates fan_progress
+
+scenario "the third send must go to helper one" with repeat_fan
+  spawn Worker()
+  spawn Report()
+  spawn SendThree(24)
+  expect violates fan_destination

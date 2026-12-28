@@ -1,4 +1,8 @@
 # Which idle connection can leave a shared listener?
+[Direct offers](fanout.md) reached all four helpers, but none took
+a guest in the staged burst. The [watchdog comparison](guard_stamp.md)
+saw the local worker take an empty queue before each recorded miss.
+
 [One inbox per helper](relay_route.md) checked the four-worker route
 in isolation. No successor visit appeared in the first socket burst.
 
