@@ -19,6 +19,7 @@ from ..gates import require
 PIN = "00b51ed97f0d5220aa4d037f3a04e3736d818cd647277290abf79951aad9df78"
 ALIGNED = "a8862eccfa4191f5d6874ccd92d1a4f7eba517a48ff9856954c7ca21e7b39ea1"
 PACED = "a64e22ec91d9228eed3378c59fd204e4dfddf04a39ff3575887f1ff49d12a135"
+PRESSURE = "36dbaadb8be86224c3d9db676c2be42f45ced559d87ddf8ee36c08a6041307d6"
 
 
 def pins(digest):
@@ -97,8 +98,9 @@ if __name__ == "__main__":
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--paced", action="store_true")
     variant.add_argument("--aligned", action="store_true")
+    variant.add_argument("--pressure", action="store_true")
     args = parser.parse_args()
-    pin = PACED if args.paced else ALIGNED if args.aligned else PIN
+    pin = PRESSURE if args.pressure else PACED if args.paced else ALIGNED if args.aligned else PIN
     if args.binary:
         with hosts(args.binary.resolve(), pin) as apps:
             result = capture(apps, args.split, args.reverse, pin) if args.split else gates(apps)

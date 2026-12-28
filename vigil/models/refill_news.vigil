@@ -286,3 +286,49 @@ scenario "one hint cannot take nine guests" with extra_try
   spawn Report()
   spawn HelpBusy()
   expect violates bounded_help
+
+-- A level-triggered registration is reused between the two listener
+-- observations. Confirm the same live queue, a drain, or a refill.
+policy queue_checks = 2
+mutant cached_queue "reuse the first positive after another watch accepts"
+mutant edge_only "require a second edge for an unchanged queue"
+
+proc RecheckQueue(live)
+  mark observed(1)
+  yield
+  if broken cached_queue
+    mark observed(1)
+  else
+    if broken edge_only
+      mark observed(0)
+    else
+      mark observed(live)
+  if live == 0
+    mark drained(1)
+
+finally cleared: count(drained) == 0 or seen(observed, 0)
+finally still_ready: count(observed) == 0 or (count(observed) == queue_checks and (count(drained) == 1 or not seen(observed, 0)))
+
+scenario "another watch drains the listener before confirmation"
+  spawn Worker()
+  spawn Report()
+  spawn RecheckQueue(0)
+  expect holds
+
+scenario "a live queue is observable twice"
+  spawn Worker()
+  spawn Report()
+  spawn RecheckQueue(1)
+  expect holds
+
+scenario "a previous positive cannot authorize a retirement" with cached_queue
+  spawn Worker()
+  spawn Report()
+  spawn RecheckQueue(0)
+  expect violates cleared
+
+scenario "a waiting connection need not generate a second edge" with edge_only
+  spawn Worker()
+  spawn Report()
+  spawn RecheckQueue(1)
+  expect violates still_ready

@@ -1013,3 +1013,99 @@ lean -DwarningAsError=true bench/blood/current_refill/global_watch/Floating.lean
 vigil/bin/vigil check vigil/models/refill_news.vigil
 vigil/bin/vigil mutants vigil/models/refill_news.vigil
 ```
+
+### Reuse a registration, never a queue observation
+
+Local admission policy for #303. A full watch may own one additional
+level-triggered poller for its listener. Each pressured turn still checks
+the live socket twice on the path to a reservation, once before taking
+the table lock and again after reading the shared epoch. A drained
+queue must not authorize a retirement. An unchanged nonempty queue
+must still be visible at confirmation. Preserve the original polling
+intervals, worker handover, slot and body limits, and all public deadlines.
+
+The [native experiment](pressure.blood.in) kept both checks and cut
+poller setup. It missed the one-second target **8 times in 24**.
+Keep the production listener unchanged.
+
+The [ordinary checks](pressure-gates.txt) and paired handover passed
+on one, two and four watches. Quiet second waits took 975.5, 965.3
+and 962.9 ms. The [12 full cases](pressure-full.jsonl) retired
+exactly the expected peers with 0, 1, 8 and 65 arrivals. All 512
+remaining peers replied each time. The last of 65 took 307, 277
+and 270 ms respectively. All [eight uneven cases](pressure-skew.jsonl)
+and 84 ordered request pairs passed on the store.
+
+Each cell below gives [forward](pressure-split.jsonl.gz) and
+[reverse](pressure-split-reverse.jsonl.gz) values for the public
+handler. Each order includes two traced runs and two untraced
+runs per watch count. Costs are medians across the four runs.
+An independent rebuild by `scale_driver` matched the forward digest.
+
+| Watches | Split passes | Server CPU ms | Client CPU ms | Peak RSS KiB |
+|---|---:|---:|---:|---:|
+| 1 | 3 / 1 | 35.96 / 94.32 | 59.11 / 143.49 | 2712 / 2732 |
+| 2 | 4 / 2 | 45.88 / 119.32 | 51.75 / 143.80 | 2838 / 2860 |
+| 4 | 4 / 2 | 59.84 / 79.47 | 50.29 / 81.79 | 3134 / 3148 |
+
+In the four traced misses the first final suffix was attempted at
+999.419, 1126.990, 1040.259 and 998.945 ms. Replies followed
+1.161, 6.791, 8.465 and 5.222 ms later. These intervals include
+client scheduling. In the second case the lower bound from the
+actual client sleeps alone reached 1007.004 ms. All 328 incumbent
+replies per trace were checked. The other four misses were untraced.
+Neither order establishes a change in server CPU over the original.
+
+[Separate strace counts](pressure-calls.jsonl) cover the entire store
+process with one arrival at 512 slots. The original [incomplete
+capture](pressure-incomplete.jsonl) stopped with an unexpected summary
+at the sixth row. Its raw summary was temporary and the reason remains
+unknown. Replay rejects the five rows as a complete comparison. A
+fresh run checked the oldest retirement and 512 reuses in each arm.
+
+| Watches | epoll_create1 guarded / reuse | epoll_ctl | waits |
+|---|---:|---:|---:|
+| 1 | 150 / 110 | 667 / 627 | 2177 / 2055 |
+| 2 | 278 / 168 | 878 / 762 | 2782 / 2953 |
+| 4 | 494 / 282 | 1250 / 1002 | 4464 / 4481 |
+
+These counts include unrelated worker waits. The worker's separate
+handover probe still opens its own poller. The watch releases its
+registration before retirement and at normal close. Setup failure
+uses the previous one-shot path. Wait errors report no queue.
+Cost is up to one additional descriptor and report vector per full
+watch until release. No shutdown, error recovery or fairness claim.
+
+[Lean](Pressure.lean) bounds successful registrations and proves
+the positive queue condition assuming every intervening drain
+changes the epoch or prevents a reservation. [TLC](Pressure.tla)
+checks 59 states with at most two rival accepts, plus stale, edge,
+ignored epoch and refill controls. This assumes current level
+observations, a fixed listener, serialized rival publication, no
+unobserved withdrawals and no epoch wrap. [Vigil](../../../../vigil/models/refill_news.vigil)
+models two observations. The [native fixture](test_pressure_native.py)
+observes two real connections in turn and catches both altered
+probes. The [placement test](test_pressure.py) checks the generated
+watch and unchanged election. No trace was judged by Vigil.
+
+Use the same environment as the guarded example, with the original
+guarded store in `$guard`. Use a new split path with `--reverse` for
+the second order. Both recorded split replays exit 1.
+
+```bash
+m=bench.blood.current_refill.global_watch
+pin=94a7e56e3ebc8ce730002c987b1d9bd75a3f8d9dc21698b54b4c4a44c484ffd3
+python -B -m "$m.pressure" "$out/pressure"
+python -B -m "$m.pressure" "$out/blood-pressure" --public
+for mode in full skew; do
+  taskset -c 0,1 python -B -m "$m.$mode" "$out/$mode.jsonl" --sha256 "$pin" --capture "$out/pressure"
+done
+taskset -c 0,1 python -B -m "$m.heads" "$out/pressure" --sha256 "$pin"
+taskset -c 0,1 python -B -m "$m.pressure_calls" "$out/calls.jsonl" --capture "$guard" "$out/pressure"
+taskset -c 0,1 python -B -m "$m.public" --pressure --binary "$out/blood-pressure"
+taskset -c 0,1 python -B -m "$m.public" --pressure --binary "$out/blood-pressure" --split "$out/split.jsonl.gz"
+python -B -m "$m.public" --pressure --split "$out/split.jsonl.gz"
+python -B -m unittest "$m.test_pressure" "$m.test_pressure_native"
+vigil/bin/vigil check vigil/models/refill_news.vigil
+vigil/bin/vigil mutants vigil/models/refill_news.vigil
+```

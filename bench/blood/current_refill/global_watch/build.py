@@ -61,10 +61,11 @@ def candidate(src, first=False):
 
 def build(out, *, check=False, first=False, balanced=False, delayed=False,
           small=False, native_read=False, guarded=False, public=False, news=False, paced=False,
-          incoming=False, scratch=False, sweep=False, assist=False, marked=False, aligned=False, floating=False):
+          incoming=False, scratch=False, sweep=False, assist=False, marked=False, aligned=False, floating=False,
+          pressure=False):
     if (marked or aligned) and (not public or sum((marked, aligned, paced)) != 1):
         raise ValueError("choose one public timing variant")
-    if (public or news or paced or incoming or scratch or sweep or assist or floating) and not guarded:
+    if (public or news or paced or incoming or scratch or sweep or assist or floating or pressure) and not guarded:
         raise ValueError("variant requires guarded listener")
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -81,6 +82,9 @@ def build(out, *, check=False, first=False, balanced=False, delayed=False,
         if guarded:
             from .reservation import guard
             text = guard(text)
+        if pressure:
+            from .pressure import reuse
+            text = reuse(text)
         if paced:
             from .pace import pace
             text = pace(text)
