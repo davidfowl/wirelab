@@ -1,0 +1,5 @@
+work,start,build,sha256,process_cpu_us,misses,over_peak,cold_miss,last_rise,quiet_over
+fixed_rotate,0,chunk,c60f83eba4d0aa48b4150ddcd8727a370f2728d2d0aa5ce71572b4b335f1ced5,905496,0,0,0,3,0
+fixed_rotate,1,guard,4ff66d91533751ecfd828c14ad41a35481e4b3f9a8aff9152c2fe172b5e6e930,877020,0,0,0,2,0
+chunks_rotate,2,chunk,c60f83eba4d0aa48b4150ddcd8727a370f2728d2d0aa5ce71572b4b335f1ced5,732751,0,0,0,3,0
+chunks_rotate,3,guard,4ff66d91533751ecfd828c14ad41a35481e4b3f9a8aff9152c2fe172b5e6e930,897944,0,0,0,2,0

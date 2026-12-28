@@ -1,0 +1,140 @@
+// Facts for every input.
+//
+// A scenario explores the schedules it lists. A proof here covers a whole
+// domain, and says `proved` only when it did. There are two ways, and neither
+// needs a solver:
+//
+//   every case     an expression under leading `forall`s over finite domains
+//                  is evaluated for each combination.
+//   by induction   a machine with a start state and a step is run from the
+//                  start under every input until no new state appears. Every
+//                  state input of any length can reach has then been seen, so
+//                  what they all keep holds for input of every length.
+//
+// When the states do not run out before the limit, the result is a failure
+// that says how far it got. It is never reported as proved.
+namespace vigil
+
+pub struct Proved {
+    name: str,
+    ok: bool,
+    cases: u64,     // evaluations of the fact, or steps taken
+    states: u64,    // by induction: states reached
+    text: str,      // what was covered, or the case that fails
+}
+
+fn domain(m: Model, x: Vec<Bind>, over: Expr, upto: Option<Expr>) -> Vec<Val> fails { Bad } {
+    let items: Vec<Val> = []
+    match upto {
+        .Some(hi) => {
+            let i = int(cv(m, x, over)?)?
+            let last = int(cv(m, x, hi)?)?
+            while i <= last { items.push(Val.Int(i)); i = i + 1 }
+        },
+        .None => {
+            match cv(m, x, over)? {
+                .Tup(parts) => { for part in parts { items.push(part.clone()) } },
+                _ => fail Bad { msg: "a proof ranges over a tuple or lo..hi" },
+            }
+        },
+    }
+    if items.len() == 0 { fail Bad { msg: "a proof over an empty domain says nothing" } }
+    items
+}
+
+fn shown(x: Vec<Bind>) -> str {
+    std.text.join(["${b.name} = ${show(b.v)}" for b in x], ", ")
+}
+
+// The inputs in order, with a repeated one written once: 9 ×65, 13, 10.
+fn runs(path: Vec<str>) -> str {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < path.len() {
+        let j = i
+        while j < path.len() && path[j] == path[i] { j = j + 1 }
+        out.push(if j - i > 3 { "${path[i]} ×${j - i}" } else { std.text.join([path[k].clone() for k in i..j], ", ") })
+        i = j
+    }
+    std.text.join(out, ", ")
+}
+
+// Try every combination of the leading foralls. The case that fails, if any.
+fn every_case(m: Model, x: Vec<Bind>, e: Expr, mut count: Vec<u64>) -> Option<Vec<Bind>> fails { Bad } {
+    if e is .Each { name, over, upto, body, some } {
+        if !some {
+            for item in domain(m, x, over, upto)? {
+                let inner = x.clone()
+                inner.push(Bind { name: name.clone(), v: item.clone() })
+                let bad = every_case(m, inner, body, mut count)?
+                if bad is .Some(_) { return bad }
+            }
+            return .None
+        }
+    }
+    count[0] = count[0] + 1
+    if truth(cv(m, x, e)?) { .None } else { .Some(x.clone()) }
+}
+
+pub fn prove(m: Model, pf: Proof, limit: u64) -> Proved fails { Bad } {
+    if pf.by == "cases" {
+        let count: Vec<u64> = [0]
+        let bad = every_case(m, [], pf.e, mut count)?
+        return match bad {
+            .Some(x) => Proved { name: pf.name.clone(), ok: false, cases: count[0], states: 0,
+                text: if x.len() == 0 { "it is false" } else { "false when ${shown(x)}" } },
+            .None => Proved { name: pf.name.clone(), ok: true, cases: count[0], states: 0,
+                text: if count[0] == 1 { "proved: it has no `forall`, and it is true" } else { "proved: every one of ${count[0]} cases" } },
+        }
+    }
+    let inputs = domain(m, [], pf.over, pf.upto)?
+    let start = cv(m, [], pf.start)?
+    let seen: Map<str, u64> = Map.new()
+    seen.insert(show(start), 0)
+    let states: Vec<Val> = [move start]
+    let came: Vec<u64> = [0]        // the state each was reached from
+    let with: Vec<Val> = [Val.None] // and the input that reached it
+    let depth: Vec<u64> = [0]
+    let steps: u64 = 0
+    let at: u64 = 0
+    while at < states.len() {
+        let here: Vec<Bind> = [Bind { name: "state", v: states[at].clone() }]
+        if !truth(cv(m, here, pf.keeps)?) {
+            let path: Vec<str> = []
+            let i = at
+            while i != 0 { path.push(show(with[i])); i = came[i] }
+            path.reverse()
+            let how = if path.len() == 0 { "at the start" } else { "after input ${runs(path)}" }
+            return Proved { name: pf.name.clone(), ok: false, cases: steps, states: states.len(),
+                text: "$how the state is ${show(states[at])}, and `keeps` is false" }
+        }
+        if states.len() > limit {
+            let sure = if depth[at] == 0 { "nothing" } else { "input up to length ${depth[at] - 1}" }
+            return Proved { name: pf.name.clone(), ok: false, cases: steps, states: states.len(),
+                text: "not proved: more than $limit states, so the search did not close. Checked: $sure" }
+        }
+        for item in inputs {
+            let x: Vec<Bind> = [Bind { name: "state", v: states[at].clone() }, Bind { name: pf.input.clone(), v: item.clone() }]
+            let next = cv(m, x, pf.step)?
+            steps = steps + 1
+            let k = show(next)
+            if !seen.contains(k) {
+                seen.insert(move k, states.len())
+                states.push(move next)
+                came.push(at)
+                with.push(item.clone())
+                depth.push(depth[at] + 1)
+            }
+        }
+        at = at + 1
+    }
+    Proved { name: pf.name.clone(), ok: true, cases: steps, states: states.len(),
+        text: "proved by induction, for input of every length: ${states.len()} states, each under ${inputs.len()} inputs" }
+}
+
+// A model for a file's proofs, which need its policies and functions and no scenario.
+pub fn bare(prog: Program, broken: Vec<str>) -> Model fails { Bad } {
+    let p = prog.clone()
+    p.scenarios.push(Scenario { name: "", broken: [], line: 0, body: [] })
+    Model.new(p, p.scenarios.len() - 1, broken, [])?
+}

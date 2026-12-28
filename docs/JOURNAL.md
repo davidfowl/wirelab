@@ -9567,3 +9567,239 @@ the active guard changed four counters without changing any replies.
 Lean checked that distinction in the model. Two ordinary extraction
 checks still stop on the experimental build. A separate comparison of
 the compiled guard and its caller let us replay the existing head proofs.
+
+## 734 · Why did the single-stop check fail?
+
+The [shutdown driver](../tests/library/outcomes.py) now tests both fixed
+and chunked replies. The mock returned a fixed body for both and expected
+only two reports. The [test](../tests/server/shutdown/quiet/transfer/test_driver.py)
+now checks both paths, the two reads that finish, four stop reports and
+one command per stop. It failed at 5846192d and passed with the updated
+mock. The driver and server are unchanged. Found during [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 735 · Did uploads in pieces slow anything down?
+
+No sign of it in a new [run of all servers](../bench/scale/README.md#all-servers-at-c4b7d29c-with-uploads-in-pieces).
+But it corrects the last run. There Rattle and C# seemed to serve more
+small replies than nginx in every round. nginx was unsteady then. This
+time it was steady, and all three are level with it on throughput.
+C# still spends less CPU in every round, and Rattle about a quarter more.
+A lead in five rounds out of five can still be a slow neighbour. #292.
+
+## 736 · Why did memory stay high after the last upload?
+
+In a [native Rattle repeat](../bench/soak/rattle/worker_recovery/stage_owners/),
+seven simultaneous 4 MiB reservations became eight, then seven again.
+Ordinary resident pages rose by 3,812 KiB and stayed there. Each wave
+ended with zero owners and the full 32 MiB credit. The measurements
+cannot identify the retained pages.
+
+[Guarded idle cleanup](../bench/soak/rattle/worker_recovery/stage_owners/guard/)
+cut final quiet RSS on fixed uploads from about 37 MiB to 2–4 MiB.
+Both independent repeats still exceeded 10% growth. Both guarded
+mixed peaks exceeded the plan. Keep the listener unchanged and #257
+open. Cleanup after an idle interval cannot control an earlier peak.
+
+## 737 · What changes when the first byte arrives?
+
+[Two C# reader experiments](../bench/deployment/footprint/first_fill/writer/reconnect/frames/)
+explain why a smaller wait can cost more. Moving the idle EOF decision
+to the caller saved eight bytes on the first suspension but added a
+64-byte wrapper on a required refill. The larger cost was the partial
+line. Saving the G of GET held two 8 KiB arrays per peer. Starting
+the second rental at 256 bytes saved 7.57 MiB across 1,000 peers until
+the line grew. The Lean prefix proof passed. The existing compiled
+reader check stopped, and the CPU result reversed with launch order.
+
+We also saw two idle peers holding input arrays in one snapshot per
+build in the rental comparison. The other eight idle snapshots across
+both experiments were empty. All 56,000 replies passed. The [idle
+gate](../bench/deployment/footprint/first_fill/writer/reconnect/frames/report.py)
+still fails. Keep the shipping reader and #296 open.
+
+## 738 · Why did byte 257 cost more than the whole saving?
+
+With 1,000 peers paused on the same X field, the [Native AOT
+experiment](../bench/deployment/footprint/first_fill/writer/reconnect/frames/scratch/native/)
+used 19.76% less process memory at 256 bytes and 22.26% more at 257.
+The direction reversed in all six rounds. The earlier heap walk counted
+equal direct array sizes at 257. It used a fresh process for each width.
+Here each connection had already held the shorter prefix. The counters
+cannot identify every resident page left by that history. Sending
+the same prefix in one write cut the paired difference to +1.02%.
+The final field size alone did not predict the cost.
+
+The [compiled comparison](../bench/deployment/footprint/first_fill/writer/reconnect/frames/scratch/)
+checked the growth helper and both append sites. Lean connected the
+saved prefix to the split reader's reversed list. Passing those checks
+still left a performance decision. On prompt GETs the candidate beat
+both stock launches on end memory in zero rounds. Keep the current
+reader and #296 open.
+
+## 739 · Can a partial line stay in the input buffer?
+
+[Keeping the prefix in the receive window](../bench/deployment/footprint/first_fill/writer/reconnect/frames/window/)
+avoided the jump at byte 257. Across six paired rounds with 1,000 peers
+paused there after shorter writes, median process memory fell 23.55%.
+In a separate lease check, only the full 8,192-byte prefix needed a
+second array to make room for CRLF. Lean checked the prefix and unread
+suffix across a refill. The compiled comparison checked the new paths
+in the managed input to Native AOT.
+
+That space comes out of the next read. With 32 prefix bytes and six
+more bytes of field and delimiters, the [echo](../bench/deployment/footprint/first_fill/writer/reconnect/frames/window/borrowed/)
+could still borrow 8,154 body bytes. One more byte forced a copy.
+On ordinary paced GETs paired median server CPU fell 1.74% but end
+memory rose 1.58%. Only one of six rounds beat both controls on memory.
+Keep the shipping reader and #296 open.
+
+## 740 · Were the idle buffers just passing through?
+
+Two of 30,000 stock [idle pauses](../bench/deployment/footprint/idle/duration/)
+showed the same pending operation and the same 8 KiB destination at
+three observations spanning at least three seconds. Both sockets then
+served two more GETs. The test checks the operation version as well
+as the array. A pool can lend a new operation the same array.
+
+With the zero-byte wait removed in a control, all 6,000 pauses had a
+nonempty destination. Keep the wait. The stock misses were one array
+each in two different processes. This bounds the observed cost at
+those samples, without explaining the rest of the footprint. The
+zero-retention check still fails and #296 stays open.
+
+## 741 · Can a decoded prefix predict the last chunk?
+
+[Two reservation thresholds](../bench/soak/rattle/worker_recovery/chunk_stage/)
+reduced peak resident memory on both eight-upload rotations. At the
+first threshold a 24 KiB body could finish with 384 KiB reserved.
+Across 126 paired completions the guard met every capacity bound and
+the candidate missed 17. Lean located both ranges where the explicit
+request alone is too large.
+
+All 72 waves restored credit. In the first order quiet memory still
+rose from 2,264 to 2,564 KiB before falling back. The independent
+reverse passed, and the CPU direction reversed. Both short mixed
+peaks broke their plans. Leave the native reader unchanged and keep
+#257 open.
+
+## 742 · Can a smaller idle frame cost more on every GET?
+
+[Splitting Session](../bench/deployment/footprint/idle/session/) saved
+304 bytes per idle connection on the .NET 11 JIT. The split also passed
+both ordinary Native AOT gates. End process memory fell 17.08% and
+paired median server CPU fell 2.88%. Then we made a field read suspend.
+Both methods now needed continuations. Allocation rose by 419.375 bytes
+per GET in all six rounds. Keep the shipping loop. The next experiment
+should keep a partial head in one frame through the end of the fields.
+
+The split introduced a return value. Zero meant stop and the updated
+request count meant continue. [Lean](../bench/deployment/footprint/idle/session/Step.lean)
+checked that the compiled quota increment avoids a collision on every
+admitted counter. We compiled the mistake of returning the old count.
+The first response looked fine. The second never came, on either
+pipelined GETs or consecutive POSTs. The existing request-line check
+also had to follow the parser call into the helper. The broader caller
+proofs remain tied to the shipping method.
+
+## 743 · Does cancellation end a reservation?
+
+The producer has finished. Its last chunk is still waiting on the
+transport. With three of four bytes reserved, can another connection
+upload two bytes? [Vigil](../vigil/models/response_credit.vigil)
+expects 503 until the write settles, then 200 on retry. Asking the
+transport to cancel changes the expected final chunk. It does not
+return the reservation. Ordinary completion missed two of the five
+deliberate mistakes. Adding cancellation caught both.
+
+[Recorded C# traces](../bench/deployment/footprint/idle/session/after_fields/vigil/)
+matched on both loop shapes. An altered build that returned credit
+before dispatch admitted the second upload early. All three builds
+ended with four bytes free. Checking just that final count would miss
+the difference. Even the 503 could hide a return just before the write
+settled. We added a checkpoint inside the transport to catch that case.
+
+[Moving the split past the fields](../bench/deployment/footprint/idle/session/after_fields/)
+removed the GET allocation penalty in entry 742. Suspending on the
+body or write now cost 207.125 extra bytes per POST. The JIT saved
+88 bytes per idle session but two idle reads still held arrays in
+one snapshot. Native AOT process memory beat both controls in only
+three of six rounds. Keep the current server and #296 open.
+
+## 744 · What can a successful GET hide about the preceding wait?
+
+We gave the C# Linux watch one readiness report on a quiet connection.
+Both readers returned 200 for the next GET. Until that GET arrived, the
+[stock reader waited with 8 KiB](../bench/deployment/footprint/idle/retry/)
+and a private build waited with zero. The same distinction held on EOF
+and graceful stop. These controlled reports can explain how a positive
+wait arises. They do not establish the cause of the earlier snapshots.
+
+[Vigil](../vigil/models/idle_retry.vigil) checks the window separately
+from the outcome. The [TLA+ replay](../bench/deployment/footprint/idle/retry/race.py)
+asks what happens if the next GET arrives just before the reader waits.
+We deliberately consumed a fresh notification without checking again.
+All 27 bytes sat in the socket while the reader slept. The [Lean model](../bench/deployment/footprint/idle/retry/IdleRetry.lean)
+separates the two obligations over arbitrary finite prefixes. An empty
+receive destination alone cannot establish that the next arrival will
+wake the reader.
+
+The first retry added 24 bytes to each suspended JIT Fill. Reloading
+the stream after the await cut that increase to 16. Both variants
+passed the idle target in ten launches each. [Reload](../bench/deployment/footprint/idle/retry/reload/)
+passed the paired Native AOT CPU checks, but end memory beat both
+controls in only three of six rounds. Keep the shipping code and the
+original targets in #296.
+
+## 745 · Can Vigil prove a fact for every input?
+
+Vigil explored the schedules a scenario lists. It could not say a fact
+held for every input. [It now can](../vigil/README.md#can-it-prove-a-fact-for-every-input)
+for two shapes, with no solver. A fact under `forall`s over finite
+domains is tried in every case. A machine with a start and a step is run
+under every input until no new state appears, which covers input of
+every length.
+
+[lines.vigil](../vigil/models/lines.vigil) proves that the line reader
+takes the one action the rule permits for each of 256 bytes in both
+states, in 2,048 cases, and that it ends a line exactly where a
+recogniser written from the grammar does, over 196 states. A reader that
+holds one byte more than its limit is refuted by 65 bytes of content,
+the shortest input that shows it.
+
+A search that does not close fails and says how far it got. Three
+deliberate breaks of the prover each fail a test. This is not
+[LineBridge](../lean/LineBridge.lean): the limit is the one the file
+writes, both sides are machines, and nothing checks the prover but its
+tests. Facts about unbounded data stay with Lean. Vigil's checks now
+live in `vigil/check.sh` and need nothing outside that folder. #369.
+
+## 746 · Did the reader need help to return 200?
+
+All 16 [loopback runs](../vigil/traces/idle_race.trace) returned 200.
+Eight altered readers needed another wakeup from the test. We made
+the intervention observable. The [Vigil model](../vigil/models/idle_race.vigil)
+now checks the response, order, time and need for help separately.
+
+The new induction support in entry 745 found the same missed wakeup
+as TLC. A stale report wakes the reader, the receive would block,
+a GET arrives and the watch reports it. Discard that report at rearm
+and the reader can sleep with bytes queued. The buffer rule needs a
+different test. A reader can preserve every notification while still
+holding an unused destination. [Both checks](../bench/deployment/footprint/idle/retry/model.md#what-about-repeated-notifications)
+cover 13 reachable states under five events each, for any finite
+sequence before the first successful read. They assume one reader
+and say nothing about when the OS will schedule it.
+
+In a clean export of a442d2e0, `admission_gap_reviewer` reproduced
+the measurements from the archives and checked the compiled inputs.
+Two synthetic traces slipped through. One delayed the answer ten
+seconds and one put the rescue after the answer. On the tree published as 240d981d the
+reviewer confirmed both now fail, all three deliberate changes are
+caught and the 16 regenerated traces match expectations. The review
+replayed evidence without repeating the traffic.
+
+The [shared readiness await](../bench/deployment/footprint/idle/retry/common/)
+still used 120 bytes per suspended JIT read against 104 in stock.
+Paired Native AOT CPU fell 12.34%, within the variation between identical
+builds. Open memory beat both controls in three of six rounds, empty
+memory in four. Keep the shipping reader and #296 open.

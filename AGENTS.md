@@ -33,6 +33,7 @@ A rule about time, order, ownership or failure is written as a [Vigil](vigil) sc
 
 - A fact that two scenarios need becomes a module in `vigil/std` with its own scenarios. Facts about processors, threads, sockets or any one protocol stay out of the language.
 - The tool stays hermetic and takes no package beyond Blood's standard library.
+- Treat `vigil/` as a repository of its own, which it will become. Nothing in it may need a file outside it to build, test or check: `vigil/check.sh` is the whole of its checks. What is about WireLab's servers, such as a driver or a host, lives outside and puts only its trace or vectors in.
 - A change to the tool needs a test, and a deliberate break of the new behavior that the test catches. Run `scripts/ci/vigil.sh`.
 - Keep [its README](vigil/README.md) true: what each check shows, what it does not, and which scenarios are checked against a build.
 

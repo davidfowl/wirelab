@@ -110,6 +110,14 @@ pub struct Mutant { name: str, about: str }
 // process and every property that needs it.
 pub struct Func { name: str, params: Vec<str>, body: Expr }
 
+// A fact for every input. By "cases" it is an expression whose leading foralls
+// are each tried in full. By "induction" it is a machine: a start state, an
+// input domain, a step and what every reachable state must keep.
+pub struct Proof {
+    name: str, line: u64, by: str, e: Expr,
+    start: Expr, input: str, over: Expr, upto: Option<Expr>, step: Expr, keeps: Expr,
+}
+
 // Inputs for a function, listed in the file, for `vigil vectors`.
 pub struct Vector { fun: str, args: Vec<Expr>, line: u64 }
 
@@ -125,6 +133,7 @@ pub struct Program {
     mutants: Vec<Mutant>,
     funcs: Vec<Func>,
     vectors: Vec<Vector>,
+    proofs: Vec<Proof>,
     procs: Vec<Proc>,
     props: Vec<Prop>,
     scenarios: Vec<Scenario>,

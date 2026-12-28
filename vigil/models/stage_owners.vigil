@@ -1,0 +1,38 @@
+-- #257, diagnostic only. Both clients hold credit before the first
+-- final reservation. A grant alone cannot establish simultaneous use.
+tick 1ms
+policy grants = 2
+mutant credit_only "count all grants as simultaneously owned vectors"
+
+var outside = 0
+var actual = 0
+var inside = 0
+var upper = 0
+var peak = 0
+var lower = 0
+
+proc Upload()
+  outside = outside + 1
+  upper = max(upper, outside)
+  yield
+  actual = actual + 1
+  peak = max(peak, actual)
+  yield
+  inside = inside + 1
+  lower = max(lower, inside)
+  if broken credit_only
+    lower = grants
+  yield
+  inside = inside - 1
+  yield
+  actual = actual - 1
+  yield
+  outside = outside - 1
+
+finally bounded: lower <= peak and peak <= upper
+finally balanced: outside == 0 and actual == 0 and inside == 0
+
+scenario "two credited bodies, each reserved and dropped once"
+  spawn Upload()
+  spawn Upload()
+  expect holds
