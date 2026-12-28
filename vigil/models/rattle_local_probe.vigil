@@ -1,0 +1,79 @@
+-- #379. One active helper. Project the previous take and the next
+-- decision after promotions to two epoll sets. Home readiness wins
+-- the dual poll. No promise that an event remains ready at take.
+tick 1ms
+policy immediate = 0ms
+policy helper = 1
+
+mutant previous "credit a borrowed guest as in the earlier build"
+mutant skip "skip a check after local work"
+mutant stale "credit an unvalidated token"
+mutant remote "choose a ready neighbor even when home is ready"
+mutant spare "advertise an immediate check as a spare"
+
+proc Next(worker, owner, valid, both, want)
+  mark expected(want)
+  eligible = worker == helper and (owner == "home" or broken previous)
+  earned = eligible and (valid or broken stale) and not broken skip
+  if worker != helper
+    mark path("wait")
+    done
+  if earned
+    mark path("probe")
+    mark timeout(immediate)
+    if broken spare
+      mark counted(worker)
+    done
+  -- The neighboring set is always ready in this projection.
+  if both and not broken remote
+    mark path("home")
+  else
+    mark path("neighbor")
+
+always reserved: count(counted) == 0
+finally one: count(path) == 1
+finally probe: seen(expected, "probe") == seen(path, "probe")
+finally dedicated: seen(expected, "wait") == seen(path, "wait")
+finally local: seen(expected, "home") == seen(path, "home")
+finally sibling: seen(expected, "neighbor") == seen(path, "neighbor")
+finally instant: seen(path, "probe") == seen(timeout, 0ms)
+
+scenario "local guest earns one home check"
+  spawn Next(1, "home", true, false, "probe")
+  expect holds
+
+scenario "borrowed guest returns to a dual poll with home priority"
+  spawn Next(1, "neighbor", true, true, "home")
+  expect holds
+
+scenario "borrowed guest permits another when home is quiet"
+  spawn Next(1, "neighbor", true, false, "neighbor")
+  expect holds
+
+scenario "stale event stays uncredited"
+  spawn Next(1, "home", false, false, "neighbor")
+  expect holds
+
+scenario "dedicated worker remains at home"
+  spawn Next(0, "home", true, false, "wait")
+  expect holds
+
+scenario "earlier build probes at home after borrowing" with previous
+  spawn Next(1, "neighbor", true, false, "neighbor")
+  expect violates probe, sibling
+
+scenario "dropping a useful opportunity" with skip
+  spawn Next(1, "home", true, false, "probe")
+  expect violates probe, sibling
+
+scenario "cannot earn a check on a stale event" with stale
+  spawn Next(1, "home", false, false, "neighbor")
+  expect violates probe, sibling
+
+scenario "home wins after returning from a neighbor" with remote
+  spawn Next(1, "neighbor", true, true, "home")
+  expect violates local, sibling
+
+scenario "the check is not a spare" with spare
+  spawn Next(1, "home", true, false, "probe")
+  expect violates reserved
