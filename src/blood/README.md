@@ -146,6 +146,42 @@ Use this for a large reply. The server asks for the next piece once the client h
 
 [Tests](../../tests/library/pieces.py).
 
+## Taking an upload in pieces
+
+```blood
+@derive(Copy)
+struct Size {}
+
+impl wire.Handler for Size {
+    fn handle(_app: Size, _req: wire.Request, mut res: wire.Response) { res.status = 500 }
+
+    fn stream_request(_app: Size, _req: wire.Request) -> bool { true }
+
+    fn handle_stream(_app: Size, _req: wire.Request, mut res: wire.Response, _length: Option<u64>,
+        _read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        res.receive = .Some(wire.Receive {})
+    }
+
+    // Count the pieces in state, one byte for each.
+    fn receive_piece(_app: Size, _req: wire.Request, _piece: [u8], last: bool, mut state: std.bytes.Bytes, mut res: wire.Response) -> bool {
+        state.push_byte(1)
+        if last { res.body.push_str("${state.len()}") }
+        last
+    }
+}
+```
+
+The server calls `receive_piece` with what has arrived, and [a slow client does not hold a worker](../../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives) between two calls. Reading in `handle_stream` does.
+
+- Return false to go on. Set `res` and return true to reply. The call with `last` set needs a reply. False there gives a 500.
+- **Commit nothing before the last piece.** If the upload is cut, late or malformed, that call never comes.
+- Trailers are in `req.trailers` on the last call.
+- A reply before the end closes the connection.
+- Any worker may make the next call. Keep what you need in `state`. Do not wait for events.
+- The final reply may use `res.pieces`. It cannot use `res.receive` or `res.duplex()`.
+
+[Tests](../../tests/library/received.py).
+
 ## Replying during an upload
 
 Enable `allow_duplex: true` in `wire.ServerOptions`. Select streaming input for the request and call `res.duplex()` in `handle_stream`. The server flushes a chunked response head before it calls `produce_duplex`. Any bytes consumed in the first callback stay consumed.

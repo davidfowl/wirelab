@@ -1,4 +1,4 @@
-"""Check that slow_heads, slow_bodies, slow_replies, large_replies, shared_replies and pieces in tests/library reject altered Blood and Rattle listeners (#291, #297).
+"""Check that slow_heads, slow_bodies, slow_replies, large_replies, shared_replies, pieces and received in tests/library reject altered Blood and Rattle listeners (#291, #297).
 
 Rattle is built with rustc, so these runs carry no native verdict."""
 from pathlib import Path
@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tests.library import large_replies as large, outcomes, pieces, shared_replies, slow_bodies as bodies, slow_heads as slow, slow_replies as replies
+from tests.library import large_replies as large, outcomes, pieces, received, shared_replies, slow_bodies as bodies, slow_heads as slow, slow_replies as replies
 
 HEADS = {
     "keep the worker": (
@@ -176,6 +176,53 @@ BLOOD_PIECES = {
     "forget a reply that failed": (
         "if !next_part(app, req.request, mut rest, mut tail) { status = 500 }", "if !next_part(app, req.request, mut rest, mut tail) { return }"),
 }
+# The same programs take uploads one piece at a time.
+RATTLE_RECEIVED = {
+    "keep the worker": (
+        "let mut source = Intake::body(payload, idle, partial);\n                let mut piece", "let mut source = Intake::body(payload, None, partial);\n                let mut piece",
+        received.slow_bodies.half),
+    "wait for a full piece": (
+        "(self.left == 0 || !source.holds()) { break; }", "false { break; }", received.live),
+    "wait for the next chunk before handing one over": (
+        "(self.left == 0 || !source.holds()) { break; }", "!source.holds() { break; }", received.live),
+    "wait for the rest of a chunk before handing over a part": (
+        "(self.left == 0 || !source.holds()) { break; }", "self.left == 0 { break; }", received.live),
+    "forget part of a chunk line": (
+        "take, cursor.pause(source.partial())", "take, cursor.pause(Vec::new())", received.slow_bodies.splits),
+    "call a cut upload whole": (
+        "trailers: cursor.trailers() }) {", "trailers: Some(&Vec::new()) }) {", received.slow_bodies.refusals),
+    "lose the trailers": (
+        "trailers: cursor.trailers() }) {", "trailers: cursor.trailers().map(|_| &NOTHING) }) {", received.whole,
+        "/// Content of an upload that has arrived", "static NOTHING: Fields = Vec::new();\n/// Content of an upload that has arrived"),
+    "keep the connection after an early answer": (
+        "let close = outbound::request_close(close, input.is_complete()) != 0;", "let close = close;", received.live),
+    "take content beside an upload": (
+        "if !buffer && response.body.is_empty() && let", "if !buffer && let", received.misuse),
+    "let the reply ask for the upload again": (
+        "                if response.needs_upload() {\n                    return self.reject(reader.get_mut(), \"500 Internal Server Error\");\n                }\n            }\n",
+        "                if response.needs_upload() { response.stream = None; }\n            }\n", received.misuse),
+}
+BLOOD_RECEIVED = {
+    "keep the worker": (
+        "mut res, mut exchange, listener, index)?) {", "mut res, mut exchange, .None, index)?) {", received.slow_bodies.half),
+    "wait for a full piece": (
+        "                if most != 0 && upload.data.len() != 0 { return .Some(PIECE_READY) }\n", "", received.live),
+    "give a piece twice": (
+        "    upload.data = std.bytes.Bytes.new()\n    replied\n", "    replied\n", received.slow_bodies.splits),
+    "lose what the handler kept": (
+        "    upload.taking = .Some(move state)\n", "    upload.taking = .Some(std.bytes.Bytes.new())\n", received.slow_bodies.splits),
+    "call every piece the last": (
+        "        let last = upload.ended\n", "        let last = true\n", received.slow_bodies.refusals),
+    "call an upload whole before its trailers": (
+        "        let last = upload.ended\n        if !upload.ended {",
+        "        let last = upload.ended || upload.cursor.complete\n        if !last {", received.slow_bodies.splits),
+    "keep the connection after an early answer": (
+        "req.close = request_close(req.close, complete) }", "let _ = complete }", received.live),
+    "take content beside an upload": (
+        "                    if receiving is .Some(_) && mixes_content(res) { status = 500 }\n", "", received.misuse),
+    "let the reply ask for the upload again": (
+        "if res.receive is .Some(_) || (received && res.duplex_mode) { status = 500 }", "", received.misuse),
+}
 RUSTC = ["rustc", "--edition=2024", "-A", "warnings", "-O"]
 
 
@@ -283,6 +330,21 @@ for name, build, program, option, changes in (
                 # The client sees a closed connection either way. Only the report tells them apart.
                 outcomes.group([command[0], "--outcomes"], [outcomes.EMPTY_PIECE])
             except (AssertionError, OSError, queue.Empty) as error:
+                assert change, error
+                print(f"{name}: caught {title}: {type(error).__name__}: {str(error)[:200]}", flush=True)
+            else:
+                assert not change, f"missed: {name}, {title}"
+
+for name, build, program, changes in (
+    ("blood", blood, "tests/library/blood", BLOOD_RECEIVED), ("rattle", rattle, "checks/handler.rs", RATTLE_RECEIVED)):
+    if name not in (sys.argv[1:] or SUITES):
+        continue
+    for title, change in ("as it is", None), *changes.items():
+        with tempfile.TemporaryDirectory() as folder:
+            command = [str(build(Path(folder), change, program)), "--receive"]
+            try:
+                received.check(name, command, only=change and change[2])
+            except (AssertionError, OSError) as error:
                 assert change, error
                 print(f"{name}: caught {title}: {type(error).__name__}: {str(error)[:200]}", flush=True)
             else:
