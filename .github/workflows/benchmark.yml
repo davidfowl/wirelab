@@ -163,7 +163,6 @@ jobs:
 
   # Where does the CPU go on a processor we do not own? Native Rattle and rustc.
   profile:
-    needs: rattle
     if: inputs.what == 'profile'
     permissions: *results
     runs-on: ubuntu-24.04
@@ -175,7 +174,10 @@ jobs:
     name: Profile, machine ${{ matrix.machine }}
     steps:
       - *checkout
-      - *native
+      - name: Fetch the native Rattle of the last profile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 52386883143 --name rattle-native --dir src/rattle/bazel-bin && chmod +x src/rattle/bazel-bin/store
       - name: Profile both builds of Rattle
         run: |
           lscpu | grep 'Model name'
@@ -184,8 +186,14 @@ jobs:
           sudo sysctl -q kernel.kptr_restrict=0 kernel.perf_event_paranoid=-1
           rustc --edition=2024 --cap-lints allow -O --crate-type rlib --crate-name http11 src/rattle/src/lib.rs -o "$RUNNER_TEMP/libhttp11.rlib"
           rustc --edition=2024 --cap-lints allow -O --extern "http11=$RUNNER_TEMP/libhttp11.rlib" src/rattle/examples/store.rs -o "$RUNNER_TEMP/store"
-          sudo python3 -B -m bench.scale.profile native src/rattle/bazel-bin/store 18931
-          sudo python3 -B -m bench.scale.profile rustc "$RUNNER_TEMP/store" 18932
+          gcc -O2 -shared -fPIC -o "$RUNNER_TEMP/shim.so" bench/scale/shim.c -ldl
+          one() { echo "## $1"; sudo env PYTHONUNBUFFERED=1 "${@:3}" python3 -B -m bench.scale.profile "$1" "$2" 18931 | grep -E '^user|content|^ +[0-9.]+%'; }
+          for round in 1 2; do
+            one native src/rattle/bazel-bin/store
+            one rustc "$RUNNER_TEMP/store"
+            for at in 0 16 32 48 64 80 96 112 128 192 512 2048; do one "at $at" "$RUNNER_TEMP/store" LD_PRELOAD="$RUNNER_TEMP/shim.so" AT=$at; done
+            for at in 16 64; do one "at $at sendmsg" "$RUNNER_TEMP/store" LD_PRELOAD="$RUNNER_TEMP/shim.so" AT=$at MSG=1; done
+          done
 
   soak:
     needs: rattle
