@@ -65,6 +65,12 @@ serve. A successful bind alone has no result. Reader and writer failures
 remain exchange outcomes. A process killed before it returns cannot
 deliver the callback.
 
+The [C# adapter](../tests/library/csharp/ListenerOutcomes.cs) reads public
+counters and the graceful listener task separately. It can attribute each
+change to a request because the driver waits for its report before sending
+the next request. At expiry it also waits for the handler to observe
+cancellation. The listener task can finish before the handler resumes.
+
 | [Driver action](../tests/library/outcomes.py) | Request observation | Listener result |
 | --- | --- | --- |
 | Keep the port occupied through startup | No request | One failure |
@@ -80,10 +86,10 @@ It cannot establish clock accuracy or the order of callbacks inside
 a worker. The ordinary listener APIs differ. Blood has a `Stopped`
 result and Rattle's ordinary serving loop has no stop signal.
 
-After building both [library adapters](../tests/library/README.md) and Vigil, run
+After building the three [library adapters](../tests/library/README.md) and Vigil, run
 
 ```sh
-python -u -m tests.library.outcomes --listener-trace Blood "Native Rattle" > native.trace
+python -u -m tests.library.outcomes --listener-trace ".NET 11" Blood "Native Rattle" > native.trace
 vigil/bin/vigil check spec/vigil/native_listeners.vigil
 vigil/bin/vigil judge spec/vigil/native_listeners.vigil native.trace --unit ms
 ```

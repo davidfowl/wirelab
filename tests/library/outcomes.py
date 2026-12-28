@@ -543,7 +543,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("languages", nargs="*", help="Blood or 'Native Rattle' (default Blood)")
     parser.add_argument("--rattle", metavar="PATH", help="run both modes of this Rattle adapter")
-    parser.add_argument("--listener-trace", action="store_true", help="emit listener results for Vigil")
+    parser.add_argument("--listener-trace", action="store_true", help="emit listener results for Vigil (also supports .NET 11)")
     parser.add_argument("--adapter", nargs=argparse.REMAINDER,
                         help="external listener adapter and fixed arguments, given last")
     args = parser.parse_args()
@@ -555,10 +555,13 @@ if __name__ == "__main__":
     languages = args.languages or ["Native Rattle" if args.rattle else "Blood"]
     if args.rattle and "Native Rattle" not in languages:
         parser.error("--rattle requires selecting Native Rattle")
-    if any(name not in ADAPTERS for name in languages):
-        parser.error("select Blood or 'Native Rattle'")
+    adapters = ADAPTERS.copy()
+    if args.listener_trace:
+        adapters[".NET 11"] = ["dotnet", "tests/library/csharp/bin/Release/net11.0/Checks.dll", "--outcomes"]
+    if any(name not in adapters for name in languages):
+        parser.error(f"select from {list(adapters)}")
     for language in languages:
-        command = ADAPTERS[language]
+        command = adapters[language]
         if language == "Native Rattle" and args.rattle:
             command = [args.rattle, "--outcomes"]
         if args.listener_trace:

@@ -97,6 +97,12 @@ if (args is ["generation-credit"])
     return;
 }
 
+if (args is ["--outcomes", .. var listenerArgs, "listener"])
+{
+    await new ListenerOutcomes().Run(listenerArgs);
+    return;
+}
+
 if (args is ["listener-stop"])
 {
     await ListenerStopChecks.Check();

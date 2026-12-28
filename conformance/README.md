@@ -8,6 +8,9 @@ This is a starter suite. It checks 71 behaviors across eleven network profiles. 
 
 ## Start a new server
 
+If you unpacked the kit, open this [reading list on GitHub](https://github.com/davidfowl/wirelab/tree/main/conformance#start-a-new-server)
+for the design notes and examples outside the archive.
+
 Read these first, in this order. The first four are rules. The others show
 what goes wrong when clients are slow or many. Skip the evidence and the
 history until you need them.
@@ -19,9 +22,14 @@ history until you need them.
 5. [Who waits for a quiet connection](../spec/CONNECTIONS.md), with [slow.vigil](../vigil/models/slow.vigil) and [ninth.vigil](../vigil/models/ninth.vigil).
 6. [Take the whole charge for an upload at once](../vigil/models/credit.vigil). Uploads that each hold a part wait for one another.
 
-Then run the `server` and `storage` profiles below. Load-test on your own:
-in [our trial with two new servers](https://github.com/davidfowl/wirelab/tree/main/comparison/next_server)
-both passed these profiles at once, and their own load tests found the
+Run `server` and `storage` first. Once your server can stop, run
+[`shutdown`](#graceful-shutdown-adapter) and the
+[listener check](#check-listener-reporting-in-a-new-implementation).
+The first observes what clients receive. The second checks what operators
+would see when a handler fails or shutdown times out.
+
+Keep a separate load test. In [our trial with two new servers](https://github.com/davidfowl/wirelab/tree/main/comparison/next_server)
+both passed `server` and `storage` on their first try. Their own load tests found the
 mistakes that were left.
 
 ## 1. Choose a profile
@@ -171,6 +179,14 @@ timeouts and failures. Read those from the host's instrumentation, independently
 of the shutdown return value. The [scenario](../spec/vigil/native_listeners.vigil)
 checks the recorded results. Its ticks represent observation order only.
 Passing these three cases leaves races between concurrent stops untested.
+
+For a working example, see the [C# adapter](https://github.com/davidfowl/wirelab/blob/main/tests/library/csharp/ListenerOutcomes.cs).
+It reads counters while the server runs. The driver waits for one request
+report before starting the next, so a counter increase identifies the
+outcome. This technique cannot recover ordering with several requests in
+flight. To check the integration, make a disposable build that counts one
+expired listener twice. The same driver should reject `listener 0 2 0`
+even if the server correctly returns `TimedOut` and closes the connection.
 
 ### Graceful shutdown adapter
 

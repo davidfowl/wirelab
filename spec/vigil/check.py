@@ -247,21 +247,22 @@ def body_credit():
 
 
 def native_listeners():
-    """Blood and native Rattle separate listener totals from request failures."""
+    """All three adapters separate listener totals from request failures."""
     model = HERE / "native_listeners.vigil"
     trace = (HERE / "traces/native_listeners.trace").read_text()
-    for language in ("Blood", "Native Rattle"):
+    languages = (".NET 11", "Blood", "Native Rattle")
+    for language in languages:
         assert trace.count(f'trace "{language} listener results"') == 1
     ok, text = judge_text(model, trace, "ms")
-    assert ok and count(text, "every property holds") == 2, text
+    assert ok and count(text, "every property holds") == len(languages), text
     for old, new, rule in [
         ("bind_error(0, 0, 1, 0)", "bind_error(0, 0, 0, 0)", "startup"),
         ("drain(1, 0, 0, 1)", "drain(1, 0, 1, 1)", "separate"),
         ("expired(0, 1, 0, 1)", "expired(0, 2, 0, 1)", "joined"),
     ]:
-        assert trace.count(old) == 2, old
+        assert trace.count(old) == len(languages), old
         ok, text = judge_text(model, trace.replace(old, new), "ms")
-        assert not ok and count(text, f"violates {rule}") == 2, text
+        assert not ok and count(text, f"violates {rule}") == len(languages), text
 
 
 def listener_outcomes():
