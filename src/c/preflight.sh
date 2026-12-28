@@ -26,7 +26,7 @@ int main(void) {
 C
 
 probe() {
-    "$compiler" -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread \
+    "$compiler" $common_cflags \
         -g -O1 -fno-omit-frame-pointer "$@" "$work/probe.c" -o "$work/probe" &&
         "$work/probe"
 }

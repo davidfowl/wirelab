@@ -1,6 +1,6 @@
 """Run the shutdown scenario against one server and write its marks as a Vigil trace.
 
-Usage, from the repository root (for c17, after `src/c/build.sh core`; for rattle,
+Usage, from the repository root (for rattle,
 after `bazel build :shutdown_marks` in src/rattle):
     python3 tests/server/shutdown/vigil/run.py OUT.trace c17|blood|csharp|rattle [runs]
 
@@ -23,8 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def build_c17(directory):
     exe, c = os.path.join(directory, "host"), os.path.join(ROOT, "src", "c")
-    subprocess.check_call([os.environ.get("CC", "cc"), "-std=c17", "-O1", "-pthread", "-I" + os.path.join(c, "core"),
-                           os.path.join(HERE, "host.c"), os.path.join(c, "bin", "libwirelab.a"), "-o", exe])
+    subprocess.check_call([os.path.join(c, "build-host.sh"), os.path.join(HERE, "host.c"), exe])
     return [exe, "GRACE"]
 
 

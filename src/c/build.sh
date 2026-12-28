@@ -8,7 +8,7 @@ case ${1:-all} in
 esac
 mkdir -p bin
 . ./core/release.sh
-set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread $release_cflags
+set -- $common_cflags $release_cflags
 core/archive.sh bin/libwirelab.a "$@"
 set -- -Icore -Ihandlers $release_ldflags "$@"
 if [ "$target" = core ]; then exit 0; fi

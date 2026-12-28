@@ -36,7 +36,7 @@ for mode in release address undefined thread; do
         ldflags=
         set -- -O1 -g -fno-omit-frame-pointer "-fsanitize=$mode" -fno-sanitize-recover=all
     fi
-    set -- -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread "$@"
+    set -- $common_cflags "$@"
     core/archive.sh "$work/libwirelab.a" "$@"
     set -- -Icore -Ihandlers "$@"
     "${CC:-cc}" "$@" -c handlers/echo.c -o "$work/echo.o"
