@@ -1,6 +1,8 @@
 -- #385. One chunked producer and a pipelined GET. The producer ignores
 -- write errors and returns success. Codes: 0 completed, 1 transport
--- failure (zero write), 2 response timeout (late positive write).
+-- failure before the deadline, 2 timeout after accepted bytes.
+-- #387. A zero return and a thrown write error both stop transport
+-- progress. The trace names distinguish these two observations.
 -- First is the result code. Empty and data are retry acceptance bits.
 -- extra(1) means a write, flush or write timeout update during retries.
 -- Last marks summarize final counts. Ticks only separate observations.
@@ -47,7 +49,7 @@ finally finished: count(tail) == 1 and seen(tail, if result == 0 then 1 else 0)
 finally reuse: count(successor) == 1 and seen(successor, if result == 0 then 1 else 0)
 finally original: count(reported) == 1 and seen(reported, result)
 
-scenario "zero write makes both retries terminal"
+scenario "transport failure makes both retries terminal"
   spawn Writer()
   expect holds
 
@@ -56,7 +58,7 @@ scenario "late success is still a timeout"
   spawn Writer()
   expect holds
 
-scenario "data first after a zero write"
+scenario "data first after a transport failure"
   let data_first = 1
   spawn Writer()
   expect holds

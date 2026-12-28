@@ -1,0 +1,43 @@
+-- Ordinal marks only. No elapsed times.
+-- checks SHA-256 818931be151cfd560947d534127361c1c6d74a6147f0c4309afe59fe25d23443
+
+trace "Blood zero empty first"
+  from scenario 1 seed 0
+  expect holds
+  first(1) 0
+  empty(0) 1
+  data(0) 2
+  extra(0) 3
+  tail(0) 4
+  successor(0) 5
+  reported(1) 6
+trace "Blood late empty first"
+  from scenario 2 seed 0
+  expect holds
+  first(2) 0
+  empty(0) 1
+  data(0) 2
+  extra(0) 3
+  tail(0) 4
+  successor(0) 5
+  reported(2) 6
+trace "Blood zero data first"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  data(0) 1
+  empty(0) 2
+  extra(0) 3
+  tail(0) 4
+  successor(0) 5
+  reported(1) 6
+trace "Blood late data first"
+  from scenario 4 seed 0
+  expect holds
+  first(2) 0
+  data(0) 1
+  empty(0) 2
+  extra(0) 3
+  tail(0) 4
+  successor(0) 5
+  reported(2) 6

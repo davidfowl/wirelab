@@ -19,6 +19,18 @@ class Replay(TestCase):
     def test_both_outcomes(self):
         self.assertEqual(judge(render(SAMPLE)).count("every property holds"), 4)
 
+    def test_transport_signals(self):
+        error = SAMPLE.replace("zero", "error")
+        for server, output, label in (("blood", SAMPLE, "Blood zero"), ("csharp", error, "C# error")):
+            with self.subTest(server=server):
+                marks = render(output, server)
+                self.assertIn(label, marks)
+                self.assertEqual(judge(marks).count("every property holds"), 4)
+                with self.assertRaisesRegex(ValueError, "missing or reordered"):
+                    render(error if output == SAMPLE else SAMPLE, server)
+                with self.assertRaisesRegex(ValueError, "original"):
+                    judge(render(output.replace("late data 0 0 0 1", "late data 0 0 1 0"), server))
+
     def test_wrong_order(self):
         marks = render(SAMPLE)
         with self.assertRaisesRegex(ValueError, "order"):

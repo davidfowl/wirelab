@@ -10541,3 +10541,23 @@ crossed the limit. The new one still rose in the last period. Five times
 as many periods showed the curve go flat, near 20 MB for fixed lengths
 and 13 for chunks. One reading in those longer runs was 2% over.
 A short run that ends on a rise shows neither a leak nor a plateau.
+
+## 787 · Can a timeout hide a missing writer guard?
+
+An expired clock can reject the next write even when the writer forgot
+the previous failure. Give the transport time to spare and stop one byte
+short instead. With the guard removed, the C# producer saw both retries
+succeed after its first exception. Blood reached the retry assertion
+after a zero return. Both controls had passed 32 earlier checks.
+
+[One Vigil rule](../tests/library/writer_retry/) now judges the same four
+cases on each library. Only C# uses an exception for the transport case.
+The public Blood producer sees a Boolean, so we had to look at the last
+vector return and the scripted clock to tell a timeout from a zero write.
+Using the final metric as the first observation would have made the
+comparison circular.
+
+All twelve recordings passed. They cover two orders of two retries with
+one pipelined successor. The [separate TLC check](../tests/server/segment_deadline/)
+still allows a stop after the final sample. [#387](https://github.com/davidfowl/wirelab/issues/387)
+adds evidence about the public API and leaves the shipping libraries unchanged.

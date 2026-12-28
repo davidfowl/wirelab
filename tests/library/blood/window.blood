@@ -11,6 +11,9 @@ priv struct Script {
     fetched: u64 = 0,
     sent: u64 = 0,
     write_width: u64 = 0,
+    sends: u64 = 0,
+    last_vector: Option<u64> = .None,
+    retry: Option<Retry> = .None,
     write_cut: Option<u64> = .None,
     // Accept this many bytes, then hold the send result until cancellation.
     cancel_send: Option<u64> = .None,
@@ -81,6 +84,8 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
             assert !s.closed
             if body.len > s.largest_vector_body { s.largest_vector_body = body.len }
             let n = write_room(s, head.len + body.len)
+            s.sends += 1
+            s.last_vector = .Some(n)
             let prefix = if n < head.len { n } else { head.len }
             s.sent += n
             s.writes.push_bytes(head[0..prefix])
@@ -125,10 +130,18 @@ priv layer WindowNet(fault: bool, state: std.sync.Shared<std.sync.Mutex<Script>>
     fn connect_start(_addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } { fail unused() }
     fn connect_finish(_fd: std.os.Fd) fails { std.sys.IoError } { fail unused() }
     fn local_port(_fd: std.os.Fd) -> u16 fails { std.sys.IoError } { fail unused() }
-    fn send(_fd: std.os.Fd, _data: [u8]) fails { std.sys.IoError } { fail unused() }
+    fn send(_fd: std.os.Fd, _data: [u8]) fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex<Script, ()>(state, |mut s: Script| {
+            s.sends += 1
+            s.last_vector = .None
+        })
+        fail unused()
+    }
     fn send_from(_fd: std.os.Fd, tx: std.bytes.Bytes, from: u64) -> u64 fails { std.sys.IoError } {
         let n = std.sync.Shared.with_mutex<Script, u64>(state, |mut s: Script| -> u64 {
             assert !s.closed
+            s.sends += 1
+            s.last_vector = .None
             let count = write_room(s, tx.len() - from)
             if s.events.mode == "write-error" {
                 if s.sent >= 7 { return 0 }
