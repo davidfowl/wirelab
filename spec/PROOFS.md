@@ -106,11 +106,11 @@ A proof covers every input of one decision. A [Vigil](../vigil) scenario covers 
 | The mistake written beside it, as a `mutant`, is caught | That no other mistake passes |
 | The model behaves this way | That any server does. Only marks recorded from a build, checked by `vigil judge`, say that. |
 
-A scenario marked `sample` is run under a fixed set of seeds. That is a test of the model, not a search of it. [What each check shows](../vigil/README.md#what-does-this-establish) and [how Vigil differs from a contract](../vigil/README.md#how-does-it-compare-with-rattles-proof-language) have the detail.
+A scenario marked `sample` is run under a fixed set of seeds. That is a test of the model, not a search of it. [What each check shows](../vigil/docs/trust.md#what-does-this-establish) and [how Vigil differs from a contract](../vigil/docs/comparisons.md#how-does-it-compare-with-rattles-proof-language) have the detail.
 
 ## What does a Vigil proof mean?
 
-Vigil can also [prove a fact for every input](../vigil/README.md#can-it-prove-a-fact-for-every-input) when the fact is of one of two shapes. Over a finite domain it tries every case. For a machine with finitely many states it reaches every state under every input, which covers input of every length. [lines.vigil](../vigil/models/lines.vigil) restates the decision this page began with: one action for each of 256 bytes in both states, and a reader that ends a line exactly where the grammar does.
+Vigil can also [prove a fact for every input](../vigil/docs/proofs.md#can-it-prove-a-fact-for-every-input) when the fact is of one of two shapes. Over a finite domain it tries every case. For a machine with finitely many states it reaches every state under every input, which covers input of every length. [lines.vigil](../vigil/models/lines.vigil) restates the decision this page began with: one action for each of 256 bytes in both states, and a reader that ends a line exactly where the grammar does.
 
 It is not the Lean theorem. [LineBridge](../lean/LineBridge.lean) holds for every limit and relates the scanner to a grammar over lists. The Vigil proof holds for the limit its file writes and relates two machines. Lean's kernel checks each step, and Vigil's only check on itself is its tests. Neither Vigil proof says anything about a build. The sections above do that for this decision, from Rattle's contract, Blood's emitted instructions and C#'s compiled table.
 

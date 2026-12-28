@@ -9136,7 +9136,7 @@ give the recorded verdict on each. The ninth-client scenario gives
 Blood runs, with its 41 rounds and 30 ms pause read from that
 experiment. The rest restate designs and add no evidence about C#,
 Blood, Rattle or C17. Exhaustive search still cannot take five
-identical clients acting at one instant. [The README](../vigil/README.md#what-does-this-establish)
+identical clients acting at one instant. [The README](../vigil/docs/trust.md#what-does-this-establish)
 lists what each check does and does not show.
 
 ## 706 · Does the C17 listener stop the way the scenario says?
@@ -9753,7 +9753,7 @@ original targets in #296.
 ## 745 · Can Vigil prove a fact for every input?
 
 Vigil explored the schedules a scenario lists. It could not say a fact
-held for every input. [It now can](../vigil/README.md#can-it-prove-a-fact-for-every-input)
+held for every input. [It now can](../vigil/docs/proofs.md#can-it-prove-a-fact-for-every-input)
 for two shapes, with no solver. A fact under `forall`s over finite
 domains is tried in every case. A machine with a start and a step is run
 under every input until no new state appears, which covers input of
