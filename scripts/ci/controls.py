@@ -86,6 +86,7 @@ SLOW = {
     "evidence/check-slow-requests.py rattle": 900,
     "evidence/check-cve-public.py": 843,
     "evidence/check-targets.py": 667,
+    "evidence/check-proxy-client.py": 300,
     "evidence/check-fuzz-clients.py": 600,
     "evidence/check-upload-trailers.py": 538,
     "evidence/check-quiet-connections.py": 517,

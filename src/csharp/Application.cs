@@ -106,7 +106,7 @@ sealed partial class Wire
             }
             else
             {
-                var body = new HttpRequestBody(this);
+                var body = new HttpRequestBody(this) { Grant = options.ContinueOnRead && head.Continue };
                 try
                 {
                     var operation = ((StreamingApplication)app).Handler(request!, body, token);
@@ -127,6 +127,7 @@ sealed partial class Wire
 
                 if (response.DuplexWriter != null)
                 {
+                    await body.GrantAsync(this); // Before the final head.
                     // Only the original streaming handler may transfer the cursor.
                     // Never make an old reader valid again, even during its own request.
                     if (head.Method is "HEAD" or "CONNECT" || !response.Body.IsEmpty ||

@@ -49,6 +49,8 @@ public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<
     /// advice from the server and never part of the final reply.</summary>
     public Func<ClientInterim, CancellationToken, ValueTask>? OnInterim { get; init; }
     public List<HttpField> Headers { get; } = [];
+    // For ClientReply. Called once with the final head, before any content.
+    internal Action<ClientHead>? OnHead { get; init; }
 }
 
 /// <summary>A reply with a 1xx status, other than 101. The final reply is still to come.</summary>

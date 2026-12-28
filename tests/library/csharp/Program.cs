@@ -49,6 +49,12 @@ if (args is ["--pool", var poolPort, var poolMax, var poolIdle, var poolWait, ..
     return;
 }
 
+if (args is ["--proxy", var originPort, var proxyMax, var proxyExchange, var proxyWait])
+{
+    await ProxyProbe.Run(int.Parse(originPort), int.Parse(proxyMax), int.Parse(proxyExchange), int.Parse(proxyWait));
+    return;
+}
+
 if (args is ["--reuse", var reusePort, var reuseKind])
 {
     await PipelineChecks.Reuse(int.Parse(reusePort), reuseKind);

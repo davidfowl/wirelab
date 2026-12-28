@@ -96,6 +96,10 @@ If the host cancels while a request-body read is pending, the server waits for t
 
 [Why an early return closes](../../../spec/REQUEST-END.md) · [Compare allocation and CPU](../../../bench/csharp#reading-a-request-body)
 
+## Forwarding a request to another server
+
+`Proxy` sends a request to the origin of a `ClientPool` and returns the reply, with both bodies streamed. It removes what must not travel, writes its own fields last, and turns a failure into a status without detail. Set `ContinueOnRead`, so that the origin decides whether a client may send its body. [The rules, an example and what is missing](../../../spec/PROXY.md).
+
 ## Stopping a listener
 
 Cancel the token passed to `ListenAsync` for immediate cancellation. To finish admitted exchanges under a shared deadline, use the [graceful shutdown policy](../../../spec/SHUTDOWN.md).

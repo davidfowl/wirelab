@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -102,8 +103,9 @@ internal sealed class BorrowedApplication(BorrowedRequestHandler handler, Endpoi
 internal sealed class StreamingApplication(StreamingRequestHandler handler, ServerOptions options) : HandlerApplication(options)
 {
     internal readonly StreamingRequestHandler Handler = handler;
+    readonly bool late = options.ContinueOnRead;
     public override (BodyHandling Handling, bool SendContinue) Prepare(in RequestHead head) =>
-        (BodyHandling.Pull, head.Continue);
+        (BodyHandling.Pull, head.Continue && !late);
 }
 
 sealed partial class Wire
@@ -111,6 +113,23 @@ sealed partial class Wire
     // HTTP/1.1 dispatch is sequential. A producer cannot start before its
     // handler finishes, so at most one application wait can outlive a request.
     internal Task? PendingApplication;
+
+    // ServerOptions.ContinueOnRead. The same message as Session sends, only later.
+    internal async ValueTask GrantAsync()
+    {
+        await Write("HTTP/1.1 100 Continue\r\n\r\n");
+        token.ThrowIfCancellationRequested();
+        await transport.FlushAsync(token);
+        token.ThrowIfCancellationRequested();
+    }
+
+    // Wait for bytes and take none, so that giving up leaves nothing behind.
+    // Another kind of stream has no such wait, and its next read is not cancelable.
+    internal async ValueTask WaitInputAsync(CancellationToken cancellation)
+    {
+        if (pos == end && transport is NetworkStream or WatchedStream)
+            _ = await transport.ReadAsync(Memory<byte>.Empty, cancellation);
+    }
 
     // RFC 9112 §3.2.2. For an absolute-form target, ignore the received Host.
     // A handler that reads the field must not find a second authority (#134).

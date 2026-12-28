@@ -36,6 +36,7 @@ static class PoolProbe
                 ["send", var path] => Send(pool, Request(path)),
                 ["post", var path] => Send(pool, new("POST", path, "ok"u8.ToArray())),
                 ["cancel", var path] => Cancel(pool, Request(path)),
+                ["open", var path] => Forget(pool, Request(path)),
                 ["close"] => Close(pool),
                 ["release"] => Task.Run(release.SetResult),
                 _ => throw new InvalidDataException(line)
@@ -75,6 +76,13 @@ static class PoolProbe
             };
         }
         Console.WriteLine($"{request.Target} {outcome}");
+    }
+
+    // Open a reply and neither copy nor dispose it.
+    static async Task Forget(ClientPool pool, ClientRequest request)
+    {
+        var reply = await pool.OpenAsync(request);
+        Console.WriteLine($"{request.Target} opened {reply.StatusCode}");
     }
 
     static async Task Cancel(ClientPool pool, ClientRequest request)
