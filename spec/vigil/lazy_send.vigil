@@ -1,0 +1,102 @@
+-- #296. First nonempty single-buffer send on one watched socket.
+-- Each blocked retry gets one report, either before or after Begin waits.
+-- Assume registration succeeds and the final try accepts the suffix.
+-- No elapsed-time bound, concurrent writers or cancellation after entry.
+tick 1ms
+policy payload = "abc"
+policy first = 1                 -- 0 means WouldBlock on the direct Send
+policy misses = 2                -- WouldBlock results inside WriteSide.Try
+policy cancelled = false
+var ready = true                 -- a new WriteSide starts Ready
+
+mutant duplicate "retry the entire buffer after a partial send"
+mutant lost "forget the notification between Try and Begin"
+mutant late "check cancellation only after initiating the send"
+mutant rearm "register EPOLLOUT again for a second WouldBlock"
+mutant eager "publish a writer even for a complete first send"
+
+proc Watch()
+  ready = true
+
+proc Send()
+  if not cancelled or broken late
+    mark attempt
+  if cancelled
+    done
+  wire = slice(payload, 0, first)
+  if broken eager and first == len(payload)
+    mark published
+  if first < len(payload)
+    mark published
+    offset = if broken duplicate then 0 else first
+    ready = false                -- Consume before trying the suffix
+    for i in 1..misses
+      mark blocked
+      if i == 1 or broken rearm
+        mark armed
+      spawn Watch()
+      yield
+      if broken lost
+        ready = false
+      wait writable
+        owner writer
+        holds nothing
+        on when ready
+          ready = false
+        forever "the single report must suffice without a second edge"
+    wire = wire + slice(payload, offset, len(payload))
+  mark completed(wire)
+
+always activation: count(published) <= count(attempt) and count(armed) <= count(blocked) and count(armed) <= count(published)
+finally direct: count(attempt) == (if cancelled then 0 else 1)
+finally lazy: count(published) == (if cancelled or first == len(payload) then 0 else 1)
+finally watch: count(armed) == (if count(blocked) > 0 then 1 else 0)
+finally exact: if cancelled then count(completed) == 0 else count(completed) == 1 and seen(completed, payload)
+
+scenario "the first send accepts everything"
+  let first = 3
+  spawn Send()
+  expect holds
+
+scenario "partial prefix followed by two blocked retries"
+  spawn Send()
+  expect holds
+
+scenario "initial WouldBlock but the writer can send immediately"
+  let first = 0
+  let misses = 0
+  spawn Send()
+  expect holds
+
+scenario "already cancelled on entry"
+  let cancelled = true
+  spawn Send()
+  expect holds
+
+scenario "initial WouldBlock and the writer must also wait"
+  let first = 0
+  let misses = 1
+  spawn Send()
+  expect holds
+
+scenario "repeat an accepted byte" with duplicate
+  spawn Send()
+  expect violates exact
+
+scenario "the only report came before Begin" with lost
+  spawn Send()
+  expect violates stuck, exact
+
+scenario "start IO despite cancellation" with late
+  let cancelled = true
+  spawn Send()
+  expect violates direct
+
+scenario "repeat registration" with rearm
+  spawn Send()
+  expect violates activation, watch
+
+scenario "unnecessary writer on a complete send" with eager
+  let first = 3
+  spawn Send()
+  expect violates lazy

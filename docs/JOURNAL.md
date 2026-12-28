@@ -10989,3 +10989,16 @@ echoed streamed content. [Vigil](../spec/vigil/plan_handover.vigil)
 caught a wrong owner, a second grant and a premature drain. These runs
 check observation order on loopback. They establish no rollout latency
 bound or shared quota between processes.
+
+## 813 · Does a reply that fits in the socket need a waiting writer?
+
+[The #296 experiment](../bench/csharp/lazy_send/) deferred allocating
+the C# Linux writer until the first short, blocked or two-buffer send.
+Retrying an accepted prefix duplicated bytes in the socket control.
+The candidate kept only the unsent suffix and passed the same check.
+
+After a collection the candidate saved 155–164 bytes per open connection.
+The whole process used less memory than both base launches in four of
+six batches. We required all six. The two identical builds differed by
+up to 16.59% in the same batch. Keep the current server. This allocation
+alone cannot account for the several MiB still separating it from nginx.
