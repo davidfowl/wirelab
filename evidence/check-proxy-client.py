@@ -39,7 +39,7 @@ CHANGES = {
         ("call a value we cannot write a success", "a value that we cannot write", PROXY, "|| field.Value.Any(static c => c is not ('\\t' or (>= ' ' and <= '~')))) return null;", ") return null;"),
         ("forget the length of a reply to HEAD", "a reply to HEAD", PROXY, "head ? Stated(reply.Headers) : reply.ContentLength", "reply.ContentLength"),
         ("do not say that content is expected", "the origin allows the content", PROXY, "ExpectContinue = expect && source != null", "ExpectContinue = expect && source == null"),
-        ("grant the content at once", "the origin allows the content", "src/csharp/ServerApplication.cs", "head.Continue && !late", "head.Continue"),
+        ("grant the content at once", "the origin allows the content", "src/csharp/ServerApplication.cs", "head.Continue && !late", "head.Continue && (late || !late)"),
         ("never grant the content", "the origin allows the content", "src/csharp/HttpRequestBody.cs", "if (!Grant) return default;", "if (Grant || !Grant) return default;"),
         ("wait for content that nobody wants", "a refusal does not wait for the content", PROXY, "            await body.WaitAsync(cancellation);\n", ""),
         ("take a timeout for a bad reply", "an origin that never answers", PROXY, "ClientFailureReason.TimedOut => 504,\n", ""),
