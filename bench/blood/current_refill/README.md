@@ -138,3 +138,17 @@ vigil/bin/vigil mutants vigil/models/refill.vigil
 python -B -m "$m.replay" "$out" > "$out/refill.trace"
 vigil/bin/vigil judge vigil/models/refill.vigil "$out/refill.trace" --unit ns
 ```
+
+## Follow-up expectation for the second waiter
+
+After an owner announces a close, the next queued connection can
+displace another owner before its scheduled 350 ms return. Repeat the
+[ordinary return](../../../tests/server/admission/handover/window/watch/batch/qualification/parked/trace)
+and preserve all failures. Add the existing 600 ms lower bound on
+the idle age of the oldest peer if a handover occurred during its
+idle interval. Apply it at each scan and at commitment. Do not skip
+the oldest. Preserve the existing patience check. Without a move,
+the extra bound must have no effect. Expect the return to succeed
+and the tenth reply within one second. Test a quiet peer as well.
+The one-second variant should miss the latter deadline. A scheduled
+950 ms attempt and a 350 ms wake held for 600 ms can both miss reuse.
