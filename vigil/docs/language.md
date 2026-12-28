@@ -16,7 +16,7 @@ routine NAME(params)                       -- behaviour to reuse; a body like a 
 use "other.vigil"                          -- a module; `local` in front of a declaration keeps it home
 
 proc NAME(params) [daemon]                 -- a daemon may still be waiting when the run ends
-  x = expr            if / else            loop / while expr / for i in a..b / break
+  x = expr            if / else if / else  loop / while expr / for i in a..b / break
   send CH[k] <- expr  give POOL [n]        mark NAME(args)
   assert expr "why"   choose x in {a, b}   choose x in a..b
   spawn NAME(args)    sleep D ["reason"]   yield              done

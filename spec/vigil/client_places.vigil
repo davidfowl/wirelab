@@ -1,0 +1,149 @@
+-- A client pool holds a place for each connection. The peer goes silent, ends
+-- or resets, or the caller gives up. When does the place come back, and is
+-- the connection gone by then?
+--
+-- The call ends by its own deadline, whatever the peer does. It closes the
+-- connection, then gives the place back, then reports once.
+
+tick 100ms
+
+policy places   = 1             -- 8 by default (ClientPoolOptions)
+policy exchange = 2s            -- what the tests allow. The default is 30 s
+policy patience = 5s            -- how long a call waits for a place
+policy event    = "silence"     -- what interrupts the first call
+
+pool place = places
+chan reply[]
+chan gone[]                     -- the end or a reset of the connection
+chan cancel[]
+var open = 0
+
+mutant frees_first "give the place back, and close the connection after that"
+mutant loses       "a failed call keeps its place"
+mutant renews      "each byte from the peer starts the deadline again"
+mutant deaf        "a call does not notice that its caller gave up"
+mutant accepts_cut "the end of the connection completes any reply"
+
+proc Call(id)
+  mark asked(id)
+  wait a_place
+    owner pool
+    holds nothing
+    on take place
+    within patience
+      mark told(id, "full")
+      done
+  open = open + 1
+  started = now
+  spawn Peer(id)
+  result = "none"
+  while result == "none"
+    wait the_reply
+      owner peer
+      holds place
+      on recv reply[id] as part
+        if part == "all"
+          result = "200"
+        else if broken renews
+          started = now
+      on recv gone[id] as _
+        result = if broken accepts_cut then "200" else "failed"
+      on recv cancel[id] as _ if not broken deaf
+        result = "cancelled"
+      within exchange since started
+        result = "failed"
+  if broken frees_first
+    give place
+    yield
+    open = open - 1
+  else
+    open = open - 1
+    if not (broken loses and result != "200")
+      give place
+  mark told(id, result)
+
+-- The first call is interrupted. Every other one is answered at once.
+proc Peer(id) daemon
+  if id != 1
+    send reply[id] <- "all"
+    done
+  if event == "trickle"
+    for i in 1..6
+      sleep 1500ms "between two bytes"
+      send reply[id] <- "a byte"
+  if event == "end"
+    send reply[id] <- "a byte"
+    send gone[id] <- true
+
+proc Caller()
+  spawn Call(1)
+  if event == "give up"
+    sleep 500ms "before the caller gives up"
+    send cancel[1] <- true
+
+always   no_extra_connection: open <= places
+deadline ends_in_time:        from asked(1) to told within exchange
+finally  cut_is_no_success:   not seen(told, 1, "200")
+finally  told_once:           count(told) == count(asked)
+finally  next_one_served:     seen(told, 2, "200")
+finally  a_cancel_counts:     event != "give up" or seen(told, 1, "cancelled")
+finally  all_places_back:     free(place) == places and open == 0
+
+scenario "a silent peer"
+  spawn Caller()
+  spawn Call(2)
+  expect holds
+
+scenario "the peer ends in the middle of a reply"
+  let event = "end"
+  spawn Caller()
+  spawn Call(2)
+  expect holds
+
+scenario "a byte every 1.5 s"
+  let event = "trickle"
+  spawn Caller()
+  spawn Call(2)
+  expect holds
+
+scenario "the caller gives up"
+  let event = "give up"
+  spawn Caller()
+  spawn Call(2)
+  expect holds
+
+scenario "the place comes back too soon" with frees_first
+  spawn Caller()
+  spawn Call(2)
+  expect violates no_extra_connection
+
+scenario "the place never comes back" with loses
+  spawn Caller()
+  spawn Call(2)
+  expect violates next_one_served, all_places_back, leak
+
+scenario "a slow peer renews the deadline" with renews
+  let event = "trickle"
+  spawn Caller()
+  spawn Call(2)
+  expect violates ends_in_time, unfinished
+
+scenario "the call waits on for nobody" with deaf
+  let event = "give up"
+  spawn Caller()
+  spawn Call(2)
+  expect violates a_cancel_counts
+
+scenario "a cut reply passes as a whole one" with accepts_cut
+  let event = "end"
+  spawn Caller()
+  spawn Call(2)
+  expect violates cut_is_no_success
+
+scenario "two places and four calls"
+  let places = 2
+  spawn Caller()
+  spawn Call(2)
+  spawn Call(3)
+  spawn Call(4)
+  expect holds

@@ -97,6 +97,7 @@ SLOW = {
     "evidence/check-soak.py": 320,
     "evidence/check-fuzz.py": 290,
     "evidence/check-simulation.py": 276,
+    "evidence/check-client-interrupt.py": 190,
     "evidence/check-rattle-hints.py": 183,
     "evidence/check-outbound.py": 132,
     "evidence/check-long-replies.py": 118,

@@ -48,8 +48,12 @@ priv fn pool_send(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let next = commands.recv() catch { std.sync.ChannelClosed {} => return }
     let path = next.path.clone()
-    let req = wire.ClientRequest { method: if next.post { "POST" } else { "GET" }, target: path.clone() }
-    if next.post { req.body.push_str("ok") }
+    // The path can name the request, for tests/library/client_interrupt.py.
+    let big = path.starts_with("/big")
+    let wait = path.starts_with("/expect")
+    let req = wire.ClientRequest { method: if next.post || big || wait { "POST" } else { "GET" }, target: path.clone(), expect_continue: wait }
+    if next.post || wait { req.body.push_str("ok") }
+    if big { req.body.resize(4194304, 0) }
     let line = match move pool.send(req) {
         .Reply { response } => { let status = response.status; "$path $status\n" },
         .Full => "$path full\n",

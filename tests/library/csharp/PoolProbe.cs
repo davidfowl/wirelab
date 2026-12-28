@@ -33,15 +33,21 @@ static class PoolProbe
         while (await input.ReadLineAsync() is { } line)
             running.Add(line.Split(' ') switch
             {
-                ["send", var path] => Send(pool, new("GET", path)),
+                ["send", var path] => Send(pool, Request(path)),
                 ["post", var path] => Send(pool, new("POST", path, "ok"u8.ToArray())),
-                ["cancel", var path] => Cancel(pool, new("GET", path)),
+                ["cancel", var path] => Cancel(pool, Request(path)),
                 ["close"] => Close(pool),
                 ["release"] => Task.Run(release.SetResult),
                 _ => throw new InvalidDataException(line)
             });
         await Task.WhenAll(running);
     }
+
+    // The path names the request, for tests/library/client_interrupt.py.
+    static ClientRequest Request(string path) =>
+        path.StartsWith("/big") ? new("POST", path, new byte[4 << 20]) :
+        path.StartsWith("/expect") ? new("POST", path, "ok"u8.ToArray()) { ExpectContinue = true } :
+        new("GET", path);
 
     static async Task Send(ClientPool pool, ClientRequest request, CancellationToken cancellation = default)
     {

@@ -3,6 +3,7 @@
 Each change is made in a copy of one library and must fail the named case. Pass library names
 to run only those. Rattle is built with rustc, so its runs carry no native verdict."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 import shutil
 import subprocess
@@ -146,8 +147,9 @@ CHANGES = {
 }
 
 
-def attempt(library, change=None, short=False):
-    """The failing cases of one build. An altered file must hold the original text once."""
+@contextmanager
+def altered(library, edits):
+    """The adapter's command, built from a copy. Each edited file must hold the original text once."""
     parts, steps, command = BUILDS[library]
     with tempfile.TemporaryDirectory(prefix="client-pool-") as tmp:
         work = Path(tmp)
@@ -156,24 +158,30 @@ def attempt(library, change=None, short=False):
         for part in [*ROOT.glob("Directory.*"), ROOT / "global.json"]:
             shutil.copy(part, work)
         (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
-        cases = client_pool.own_cases(library)
-        edits = [change[2:]] if change else []
-        if short:
-            edits.append(SHORT_TURNS[library])
-        path = work / CHANGES[library][0]
-        for old, new in edits:
+        for name, old, new in edits:
+            path = work / name
             text = path.read_text()
             assert text.count(old) == 1, f"{library}: {old!r} is there {text.count(old)} times"
             path.write_text(text.replace(old, new))
-        if edits:
-            wanted = change[1] if change else LARGE
-            cases = [case for case in cases if case[0] == wanted]
-            assert cases, f"{library} has no case {wanted!r}"
         for folder, step in steps:
             done = subprocess.run(step, cwd=work / folder, text=True, capture_output=True, timeout=300)
             if done.returncode:
                 raise RuntimeError(f"{library} build: {done.stdout[-1500:]}{done.stderr[-1500:]}")
-        return client_pool.failures([str(work / part) if "/" in part else part for part in command], cases)
+        yield [str(work / part) if "/" in part else part for part in command]
+
+
+def attempt(library, change=None, short=False):
+    """The failing cases of one build."""
+    cases = client_pool.own_cases(library)
+    edits = [change[2:]] if change else []
+    if short:
+        edits.append(SHORT_TURNS[library])
+    if edits:
+        wanted = change[1] if change else LARGE
+        cases = [case for case in cases if case[0] == wanted]
+        assert cases, f"{library} has no case {wanted!r}"
+    with altered(library, [(CHANGES[library][0], *edit) for edit in edits]) as command:
+        return client_pool.failures(command, cases)
 
 
 def main():

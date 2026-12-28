@@ -14,7 +14,7 @@ python verification/runtime_await/check.py
 
 - `Task` and `ValueTask`, with and without a result, including ones backed by a reusable source.
 - Calls to another runtime async method, where the runtime can skip the task.
-- `ConfigureAwait(SuppressThrowing)` and `Task.Yield()`.
+- `ConfigureAwait(false)`, `ConfigureAwait(SuppressThrowing)` and `Task.Yield()`.
 
 Except for the yield, each one runs with an operand that has completed and one that has not, and with a result, an exception and a cancellation. [The await sits](Form.cs.in) in a `try` with a filter and a `finally`, in a `finally`, and in a `catch`. Every case runs with tiered compilation and again fully optimized.
 

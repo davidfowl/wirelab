@@ -46,8 +46,11 @@ impl ClientTransport for Held {
 }
 
 fn send<T: ClientTransport>(pool: &ClientPool<T>, method: &str, path: &str) {
-    let mut request = ClientRequest::new(method, path);
-    if method == "POST" { request.body = b"ok"; }
+    // The path can name the request, for tests/library/client_interrupt.py.
+    let big = if path.starts_with("/big") { vec![0; 4 << 20] } else { Vec::new() };
+    let mut request = ClientRequest::new(if big.is_empty() && !path.starts_with("/expect") { method } else { "POST" }, path);
+    if request.method == "POST" { request.body = if big.is_empty() { b"ok" } else { &big }; }
+    request.expect_continue = path.starts_with("/expect");
     // One call per line, so that threads do not mix their lines.
     match pool.send(&request) {
         Ok(reply) => println!("{path} {}", reply.status),

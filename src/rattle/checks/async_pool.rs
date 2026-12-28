@@ -23,6 +23,14 @@ async fn report(path: String, exchange: ClientExchange) {
     }
 }
 
+// The path can name the request, for tests/library/client_interrupt.py.
+fn start(pool: &AsyncClientPool, path: &str) -> ClientExchange {
+    let big = if path.starts_with("/big") { vec![0; 4 << 20] } else { Vec::new() };
+    let mut request = ClientRequest::new(if big.is_empty() { "GET" } else { "POST" }, path);
+    request.body = &big;
+    pool.send(&request)
+}
+
 pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
     let number = |index: usize| args[index].parse::<u64>().unwrap();
     let limit = Duration::from_secs(2);
@@ -42,7 +50,7 @@ pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
         if io::stdin().read_line(&mut line)? == 0 { break; }
         let line = line.trim_end().to_owned();
         match line.split_once(' ') {
-            Some(("send", path)) => tasks.spawn(report(path.to_owned(), pool.send(&ClientRequest::new("GET", path)))),
+            Some(("send", path)) => tasks.spawn(report(path.to_owned(), start(&pool, path))),
             Some(("post", path)) => {
                 let mut request = ClientRequest::new("POST", path);
                 request.body = b"ok";
@@ -57,7 +65,7 @@ pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
             }
             // The test decides when to give up, so nobody ever polls this one.
             Some(("drop", path)) => {
-                let exchange = pool.send(&ClientRequest::new("GET", path));
+                let exchange = start(&pool, path);
                 let mut next = String::new();
                 io::stdin().read_line(&mut next)?;
                 drop(exchange);

@@ -126,21 +126,29 @@ fn block(names: Names, mut proc: Proc, nodes: Vec<Node>, mut loops: Vec<u64>) ->
         let p = P.of(n)
         let head = p.ident()?
         if head == "if" {
-            let cond = p.expr()?
-            p.end()?
-            let otherwise = new_label(mut proc)
-            proc.code.push(Ins.Jf { cond: move cond, to: otherwise })
-            block(names, mut proc, n.kids, mut loops)?
-            if i + 1 < nodes.len() && nodes[i + 1].toks[0].kind == Tk.Id && nodes[i + 1].toks[0].text == "else" {
-                let after = new_label(mut proc)
+            let after = new_label(mut proc)
+            loop {
+                let cond = p.expr()?
+                p.end()?
+                let otherwise = new_label(mut proc)
+                proc.code.push(Ins.Jf { cond: move cond, to: otherwise })
+                block(names, mut proc, nodes[i].kids, mut loops)?
+                if i + 1 >= nodes.len() || !P.of(nodes[i + 1]).at("else") {
+                    place(mut proc, otherwise)
+                    break
+                }
                 proc.code.push(Ins.Jmp(after))
                 place(mut proc, otherwise)
-                block(names, mut proc, nodes[i + 1].kids, mut loops)?
-                place(mut proc, after)
                 i = i + 1
-            } else {
-                place(mut proc, otherwise)
+                p = P.of(nodes[i])
+                p.need("else")?
+                if !p.eat("if") {
+                    p.end()?
+                    block(names, mut proc, nodes[i].kids, mut loops)?
+                    break
+                }
             }
+            place(mut proc, after)
         } else if head == "loop" || head == "while" {
             let top = new_label(mut proc)
             let after = new_label(mut proc)

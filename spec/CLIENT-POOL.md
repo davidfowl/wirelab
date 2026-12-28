@@ -23,6 +23,18 @@ A gap remains. The peer can close just after the client looked and before the re
 
 In the same gap the peer can write instead of closing, for example a 408. The client then takes those bytes as the reply. [It cannot tell them apart](CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for).
 
+## What if a request is interrupted?
+
+The peer can go silent, end the connection or reset it, and the caller can give up. In every case:
+
+- **The call ends once.** An end, a reset and a cancelled call end it at once. Silence ends it at the exchange deadline, and a byte now and then does not move that deadline. Rattle has one limit for writing the request and one for the reply.
+- **A reply that was cut is a failure.** Only a reply whose length is [the end of the connection](FRAMING.md) can end that way, and only after its head.
+- **The connection closes, and then its place is free.** Nothing more is sent on it, and the request is not sent again.
+
+[The test](../tests/library/client_interrupt.py) stops four replies after every byte, an upload at five points and `100 Continue` after every byte. It does this on connections that were used before, 48 at a time, and then fills the whole pool again. That makes 760 to 1,015 interruptions for each of the five clients. Rattle's blocking client cannot be cancelled. The async pools refuse `Expect`. [29 altered clients](../evidence/check-client-interrupt.py) fail it. [client_places.vigil](vigil/client_places.vigil) states who holds the place and when.
+
+**Not tested:** a real network that loses packets, other operating systems, TLS, and streamed bodies.
+
 ## Where do they differ?
 
 | | C# | Blood, blocking | Rattle, blocking | Blood and Rattle, async |

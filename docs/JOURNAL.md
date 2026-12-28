@@ -11450,3 +11450,26 @@ quiet machine could never show that a lead survives a change of hardware.
 
 Rattle is built with rustc there, because its native compiler has no download.
 Those numbers say nothing about the native build.
+
+## 844 · What if we hang up on our own clients?
+
+Our clients had tests for a cut body here and a timeout there. Nothing walked
+through a whole exchange. [A new test](../tests/library/client_interrupt.py)
+stops four replies after every byte, an upload at five points and the wait for
+`100 Continue`. Then the peer goes silent, ends or resets, or the caller gives
+up. It found no defect in the five clients of our three libraries.
+
+It found two in itself. A C# client that ignored a cancelled call passed at
+first, because its own deadline ended the call soon enough for us. A pool that
+kept a dropped connection for two seconds passed too. The test now wants both
+within a second and a half, and [29 altered clients](../evidence/check-client-interrupt.py)
+fail it.
+
+[The scenario](../spec/vigil/client_places.vigil) for the pool's places found
+a third mistake, in Vigil. After `else if` it skipped the condition and always
+ran the body. No scenario of ours had used it, so no result changes. It works
+now, and anything else after `else` is an error.
+
+A hosted run of our checks also stopped on a new `await` in the C# server that
+[the await test](../verification/runtime_await/README.md) had never seen. It has
+a probe now.

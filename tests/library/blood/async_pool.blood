@@ -58,9 +58,11 @@ priv fn async_pool_probe(port: u16, options: wire.ClientPoolOptions) needs { std
                 all.push(AsyncCall { path: path.clone(), echo })
                 all.len() - 1
             }
-            let req = wire.ClientRequest { method: if post || echo { "POST" } else { "GET" }, target: path.clone() }
+            let big = path.starts_with("/big") // For tests/library/client_interrupt.py.
+            let req = wire.ClientRequest { method: if post || echo || big { "POST" } else { "GET" }, target: path.clone() }
             if post { req.body.push_str("ok") }
             if echo { req.body = pattern() }
+            if big { req.body.resize(4194304, 0) }
             match pool.start(tag, req) {
                 .Started => {},
                 .Closed => { std.sys.Stdio.write_out("$path refused\n") ?? () },
