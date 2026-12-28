@@ -1,0 +1,4 @@
+#!/bin/sh
+# ./server PORT   (classes are built ahead by ./build)
+d=$(dirname "$0")
+exec java -Xmx256m -Xms64m -XX:+UseG1GC -Dfile.encoding=UTF-8 -cp "$d/classes" Server "$@"

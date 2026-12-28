@@ -9341,7 +9341,29 @@ changed Host, or two requests in one write. The controls are a Python
 server and not altered builds. Each schedule ran once on one machine.
 Rattle is not run. #359.
 
-## 718 · Why did the Blood checks fail on main?
+## 718 · Is the next server easier with our material?
+
+We could not measure it. Two builders wrote the same small server in Java,
+one from the RFCs and one that also had our specification, models and kit.
+[Both passed](../comparison/next_server/README.md) the gate at the first
+try and all 80 checks we had set aside before they started. A careless
+server passes 32.
+
+The builder with our material took 18 minutes and the other 33. Most of
+the gap was one hunt for connections that the kernel reset for lack of
+memory, while both were load testing on the same machine. So we claim no
+saving. One piece did show in the code: that builder read
+[credit.vigil](../vigil/models/credit.vigil) and reserved the whole upload
+at once. The other gave out memory in parts, and stalled uploads blocked
+the rest until its load test showed it.
+
+Its notes were the useful part. Rules were hard to find among the
+evidence, so the [kit](../conformance/README.md#start-a-new-server) now
+says what to read first. SECTIONS.md and START-LINES.md seemed to disagree
+about a long request line, and no longer do. A next pair needs a harder
+task, with streaming and a stop, and two machines. #332.
+
+## 719 · Why did the Blood checks fail on main?
 
 Vigil had joined [the Blood workspace](../workspace.blood). There
 `blood test` in `src/blood` also runs the tests of every other member,

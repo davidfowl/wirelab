@@ -1,0 +1,3 @@
+#!/bin/sh
+# Compiles the server into classes/. Run after changing src/.
+cd "$(dirname "$0")" && rm -rf classes && mkdir classes && exec javac --release 21 -Xlint:all -d classes src/*.java

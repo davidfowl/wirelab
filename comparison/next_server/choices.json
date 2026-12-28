@@ -1,0 +1,22 @@
+{
+ "R": {
+  "9110 \u00a715.6.6 HTTP/2.0 gets 505 with a text": "no text in the reply",
+  "9110 \u00a715.6.6 HTTP/0.9 gets 505 with a text": "no text in the reply",
+  "9112 \u00a73.2 an empty Host": "2 final replies (200, 200), expected 1",
+  "9110 \u00a77.4 an https target on a cleartext connection": "2 final replies (421, 200), expected 1",
+  "9110 \u00a79.3.6 CONNECT with no tunnel configured": "status 404, expected 501 (404)",
+  "9110 \u00a75.6.1 close after 17 empty list elements": "status 200, expected 400 (200)",
+  "9112 \u00a77.4 chunked named in TE": "2 final replies (200, 200), expected 1",
+  "9112 \u00a73 a request line of 8193 bytes": "2 final replies (200, 200), expected 1",
+  "9112 \u00a73 a method longer than a line": "2 final replies (404, 200), expected 1"
+ },
+ "K": {
+  "9110 \u00a715.6.6 HTTP/2.0 gets 505 with a text": "no text in the reply",
+  "9110 \u00a715.6.6 HTTP/0.9 gets 505 with a text": "no text in the reply",
+  "9110 \u00a79.3.6 CONNECT with no tunnel configured": "status 404, expected 501 (404)",
+  "9110 \u00a75.6.1 close after 17 empty list elements": "status 200, expected 400 (200)",
+  "9110 \u00a75.6.1 100-continue between empty list elements": "expected 100 Continue, got b'HTTP/1.1 417 Expectation Failed\\r\\nContent'",
+  "9112 \u00a77.4 chunked named in TE": "2 final replies (200, 200), expected 1",
+  "9112 \u00a73 a method longer than a line": "status 414, expected 501 (414)"
+ }
+}
