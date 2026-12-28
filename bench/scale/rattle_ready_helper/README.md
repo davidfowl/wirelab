@@ -40,3 +40,147 @@ the one-room delay checks with assistance disabled. Both passed the
 four-room 0/1/8/65 cases with 512 reuses and the exact closed identities.
 At 65 arrivals the helper took 403.792 ms against 343.323 ms without
 assistance, both inside one second. No claim of faster admission.
+
+## The first helper stranded work
+
+In [forward](forward.jsonl) order concentrated throughput beat the
+four-room control 5/8 times at a median paired ratio of 1.089×.
+The [reverse](reverse.jsonl) won 4/8 at 0.993×. The independent
+reverse came from a fresh archive of 11b51ee5. A separate native
+build reproduced the helper digest f817441d and its matching verdict.
+The initial build preflight refused a nonempty publication directory.
+The final capture and its replay passed. A surrounding shell returned
+one after printing the checksums. No failed launch was discarded.
+
+Across both orders 256,000 timed replies and 128,000 reuses passed.
+Each launch warmed 1,000 clients and selected 100 through the
+[#373 registration snapshots](../rattle_active_skew/). Medians
+of 16 paired ratios compare the helper with the same load in
+each round. Lower is better except for rate and rate wins.
+
+| Helper over control | Rate wins | Rate | CPU/GET | Dispatch p99 | Exchange p99 | End PSS |
+|---|---:|---:|---:|---:|---:|---:|
+| Concentrated over four rooms | 9/16 | 1.043 | 1.059 | 1.159 | 0.971 | 1.019 |
+| Concentrated over Hyper | 6/16 | 0.881 | 1.000 | 1.055 | 0.983 | 0.195 |
+| Spread over four rooms | 3/16 | 0.135 | 1.250 | 1.022 | 2.821 | 1.023 |
+| Spread over Hyper | 2/16 | 0.136 | 1.119 | 1.079 | 3.481 | 0.195 |
+
+The spread case makes this helper unsuitable. Helper throughput
+medians in forward and reverse order were 16,212 and 11,918 GET/s.
+The unmodified guard delivered 95,126 and 100,449 GET/s. In 12 of
+16 helper-spread launches the worst exchange took at least 100 ms.
+23 of 320 waves took that long. No other arm had such a wave.
+Even the worst dispatch was 17.54 ms and the worst write 10.65 ms
+against 120.77 ms for the worst exchange. Those maxima need not
+come from the same request. The exchange includes network and
+client scheduling after write start, so the gap does not isolate
+server time.
+
+The 100 ms comparison is diagnostic. It is the existing prompt
+read interval in Rattle, chosen after observing the slow waves.
+A single client delaying the next wave can ruin throughput while
+p99 stays small. The first helper counts a worker polling two sets
+as available to its home room. That worker can immediately leave
+to serve its neighbor. The other home worker may have just seen
+a spare and chosen to wait for an idle client's next byte. Test
+this explanation with a single change to the advertised count.
+
+## Where the decisions live
+
+[helper.patch](helper.patch) applies after the three [#370
+patches](../rattle_claim_expiry/). Four registrations in Group::rooms
+fix the ring for this process. Worker zero blocks on the home set.
+Worker one polls both sets and uses a nonblocking epoll wait on the
+chosen set. Both readiness bits favor home. Home work can appear
+after the poll and another worker can win the chosen event. This
+policy neither preempts ongoing work nor guarantees a visit.
+
+For a remote token, Room::take uses Inside::leave_seat under the
+owner's lock. Inside::evict increments the generation. Worker one
+never holds its home lock while doing this. A vanished or old event
+gets no visit. For a current event, the owner supplies Guest::slot
+and Room::visit with identity 2, distinct from its own 0 and 1.
+Room::sit puts the guest back under that owner's epoll and budget.
+Departure runs Room::leave there too. Seat a promoted waiter with
+the same fresh header budget as the keeper. A helper does not chain
+a promoted client. One visit can still handle multiple requests.
+
+Remote listener events rearm that listener and give home up to
+one millisecond of exclusive polling. Remote bells turn off borrowing.
+Home bells exit as usual. Neither behavior is a complete shutdown
+proof. The experiment uses the store adapter's shared handler and
+admission budgets. There is no new work queue or socket migration.
+
+## Checks and their scope
+
+* [Helper.lean](Helper.lean) checks the ring's unique incoming
+  identity and low claim bits with natural-number timestamps. It
+  excludes immediate reuse of the same generation. No claim about
+  an old event surviving a full 32-bit wrap.
+* [Helper.tla](Helper.tla) puts three same-generation hints in
+  contention for a single guest. TLC explores 49 distinct states.
+  Copy, stale, wrong-room and aliased-identity controls fail at 5,
+  27, 4 and 4 states. It abstracts a visit to sit, leave or promote.
+  It omits elapsed time, fairness, unrelated work and shutdown.
+* [Vigil](../../../vigil/models/rattle_helper.vigil) models a
+  single poll, listener and bell choices and the terminal paths.
+  The one-millisecond backoff is the requested poll timeout. Actual
+  execution can resume later and a ready local event can wake it
+  earlier. There is no trace-to-scenario judgment of this binary.
+* [terminal.py](terminal.py) checks actual helper source, owner and
+  turn tokens for duplicates and records both outcomes on an extra
+  launch. It cannot detect a local worker claiming that same token,
+  distinguish all intermediate operations, or count helper visits
+  in a timed run. The reuses and endpoint snapshots in the timed
+  workload are additional checks.
+
+## Reproduction
+
+Use the [#373 client and setup](../rattle_active_skew/) and
+[#370 stock and guard builds](../rattle_claim_expiry/). Build the
+helper from a separate archive. The recorded run used Rattle
+3237c149, compiler digest f33002fb and audited Bazel action graph
+a89a22ce. The component inputs were unchanged. We replayed the
+native actions from the library interface through typing and from
+the store bodies through theorem, verdict and publication.
+
+```bash
+b=bench/scale/rattle_ready_helper
+m=bench.scale.rattle_ready_helper
+src=$(mktemp -d)
+git archive cf5c3db3 src/rattle | tar -x -C "$src"
+for name in adapter trace guard; do
+  patch --fuzz=0 -p1 -d "$src" < "bench/scale/rattle_claim_expiry/$name.patch"
+done
+patch --fuzz=0 -p1 -d "$src" < "$b/helper.patch"
+(cd "$src/src/rattle" && bazel build --lockfile_mode=error :store)
+```
+
+Put the publication and verdict in `$BIN` as `helper` and
+`helper.verdict` beside `stock`, `guard` and their verdicts. Both
+the native binaries and the driver must match the recorded digests.
+Set `$CLIENT` and `$HYPER` to the pinned executables. Use fresh
+destinations under the same timing lock as other builds and trials
+on the host. No traces or injected delays during throughput tests.
+
+```bash
+export GOMAXPROCS=4 TOKIO_WORKER_THREADS=4
+taskset -c 0-3 python -B -m "$m.terminal" terminal.json --capture "$BIN"
+taskset -c 0,1 python -B -m "$m.admission" admission.jsonl --capture "$BIN"
+taskset -c 0-3 python -B -m "$m.active" first.jsonl --capture "$BIN" "$CLIENT" "$HYPER"
+taskset -c 0-3 python -B -m "$m.active" last.jsonl --reverse --capture "$BIN" "$CLIENT" "$HYPER"
+```
+
+Replay the checked-in data and checks with the pinned TLC jar in
+`TLC_JAR`. The first malformed terminal capture must be rejected.
+
+```bash
+python -B -m unittest "$m.test_helper" bench.scale.rattle_active_skew.test_skew \
+    bench.scale.active.test_active bench.scale.rattle_claim_expiry.test_claim
+python -B -m "$m.terminal" "$b/terminal.json"
+python -B -m "$m.admission" "$b/admission.jsonl"
+python -B -m "$m.active" "$b/forward.jsonl" --with-reverse "$b/reverse.jsonl"
+lean -DwarningAsError=true "$b/Helper.lean"
+python -B -m "$m.model"
+scripts/ci/vigil.sh
+```
