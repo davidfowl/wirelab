@@ -76,11 +76,12 @@ class Fanout(unittest.TestCase):
             self.assertNotIn("try_send", src.split("priv fn help_here<")[1].split("priv fn section(")[0])
 
     def test_witness(self):
-        row = json.loads((HERE/"fan-marks.json").read_text())
-        with redirect_stdout(StringIO()) as log:
-            self.assertEqual(fan_marks.replay(row), 1)
-            self.assertIn("offers 16 accepted 4 unobserved 0", log.getvalue())
-            self.assertIn("('absent', 4)", log.getvalue())
+        for name in ("fan-marks.json", "fan-marks-review.json"):
+            row = json.loads((HERE/name).read_text())
+            with redirect_stdout(StringIO()) as log:
+                self.assertEqual(fan_marks.replay(row), 1)
+                self.assertIn("offers 16 accepted 4 unobserved 0", log.getvalue())
+                self.assertIn("('absent', 4)", log.getvalue())
         # Synthetic only. Two visits on different seats of one publication.
         marks = ["send 3 9 2 0 1 1", "send 3 9 2 1 2 1",
                  "visit 3 9 0 3 1 3 14 0 0 8", "visit 3 9 1 0 2 4 13 0 1 10"]
@@ -91,6 +92,10 @@ class Fanout(unittest.TestCase):
 
         self.assertEqual(check(marks[::-1]), 0)
         self.assertEqual(check(marks[:-1]), 1)
+        reordered = ["send 3 9 2 0 2 1", "send 3 9 2 1 1 1",
+                     "visit 3 9 0 3 2 3 14 0 0 8", "visit 3 9 1 0 1 4 13 0 1 10"]
+        with self.assertRaisesRegex(ValueError, "donor send order"):
+            check(reordered)
         for i, old, new, error in ((3, "1 0 2", "1 3 2", "route"),
                                    (3, "1 10", "0 10", "overlap"),
                                    (0, "1 1", "1 0", "refused"),

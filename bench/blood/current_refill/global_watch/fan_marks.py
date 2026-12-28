@@ -47,8 +47,10 @@ def replay(row):
             first[key] = sent, start, left
         intervals.append((start, finish, worker, part, serial, seat))
 
-    for group in offsets.values():
+    for (part, serial), group in offsets.items():
         require(group == {i: len(group) for i in range(len(group))}, "incomplete offer set")
+        starts = [offers[part, serial, i][0] for i in range(len(group))]
+        require(starts == sorted(starts), "donor send order")
     counts = Counter()
     for key, (sent, start, result) in sorted(first.items()):
         require(offers.get(key) == (sent, 1), "missing or refused send")

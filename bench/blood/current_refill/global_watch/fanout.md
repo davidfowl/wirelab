@@ -32,6 +32,16 @@ two and one, despite refusals at three and zero in between. Room
 three reached helpers three and zero. Rooms one and zero found
 every inbox occupied or closed. Keep the missed witness, exit 1.
 
+At 430da749 admission_model independently compiled the same marked
+executable and ran [one more burst](fan-marks-review.json). All 576
+replies passed again. Four of 16 offers were accepted, all with an
+absent watch on the first attempt, 1.036–1.344 ms after send start.
+Rooms zero and two filled the inboxes. No helper visit was observed
+in either run. All 16 offers started before the first completed pop
+in each. Review also found that reversing two send timestamps could
+pass. Replay now checks nondecreasing start times by target offset
+for each publication. File order across workers is irrelevant.
+
 An offer accepted by the channel does not tell us when the consumer
 runs. An interval here starts immediately before try_send and ends
 just after the pop attempt. It includes scheduling, channel work and
@@ -111,3 +121,5 @@ done
 taskset -c 0,1 python -B -m "$m.fan_marks" "$out/one.json" --capture "$out/fan-marks"
 python -B -m "$m.fan_marks" "$d/fan-marks.json"
 ```
+
+Replay the independent capture with `python -B -m "$m.fan_marks" "$d/fan-marks-review.json"`. It returns 1.
