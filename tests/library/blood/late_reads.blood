@@ -40,7 +40,7 @@ impl wire.Handler for LateApp {
     }
 }
 
-priv fn serve_late(server: wire.ServerProtocol, state: std.sync.Shared<std.sync.Mutex<Script>>) needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn serve_late(server: wire.ServerProtocol, state: std.sync.Shared<std.sync.Mutex<Script>>) needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     provide { WindowNet(false, state), LateClock(state) } {
         let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
         server.serve_connection(move peer, LateApp { state }) { true }?
@@ -65,7 +65,7 @@ priv fn check_late(s: Script, path: str, chunked: bool, split: bool, end: ReadEn
 }
 
 // Deliver the body in one read, or withhold its last byte for a second one.
-priv fn late_read(path: str, chunked: bool, split: bool, end: ReadEnd) needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn late_read(path: str, chunked: bool, split: bool, end: ReadEnd) needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let framing = if chunked { "Transfer-Encoding: chunked" } else { "Content-Length: 4" }
     let head = "POST /$path HTTP/1.1\r\nHost: a\r\n$framing\r\n\r\n"
     let body = if chunked { "4\r\nabcd\r\n0\r\n\r\n" } else { "abcd" }
@@ -89,7 +89,7 @@ priv fn late_read(path: str, chunked: bool, split: bool, end: ReadEnd) needs { s
     std.sync.Shared.with_mutex<Script, ()>(state, |mut s: Script| { check_late(s, path, chunked, split, end) })
 }
 
-priv fn late_reads() needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn late_reads() needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let count: u64 = 0
     for path in ["read", "drain", "buffer"] {
         for chunked in [false, true] {

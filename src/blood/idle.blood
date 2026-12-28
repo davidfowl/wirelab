@@ -164,6 +164,8 @@ priv struct Unsent {
     dropped: bool = false,
     // The parts above are one piece of it. This makes the next one.
     flow: Option<Flow> = .None,
+    // What is left of a file, between first and tail.
+    part: Option<FilePart> = .None,
 }
 
 // Send what the client takes. Returns false if the rest should wait without

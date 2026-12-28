@@ -74,7 +74,7 @@ priv fn switch_options() -> wire.ServerOptions {
     wire.ServerOptions { tunnel_authority: .Some("origin.test:443"), upgrade_protocol: .Some("chat/Ab") }
 }
 
-priv fn switch_row(server: wire.ServerProtocol, row: str) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+priv fn switch_row(server: wire.ServerProtocol, row: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let fields = row.split(" ")
     if fields.len() != 3 { fail unused() }
     let width = std.num.parse_u64(fields[1]) ?? 0
@@ -106,7 +106,7 @@ priv fn switch_row(server: wire.ServerProtocol, row: str) needs { std.sys.Stdio,
     }
 }
 
-priv fn check_switch_boundary(server: wire.ServerProtocol) needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+priv fn check_switch_boundary(server: wire.ServerProtocol) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     for invalid in ["", "/1", "chat/", "chat,other", "chat/1/2", "chat\r\n"] {
         let options = wire.ServerOptions { upgrade_protocol: .Some(invalid.clone()) }
         if (try wire.ServerProtocol.new(move options)) is .Ok(_) { fail unused() }
@@ -131,7 +131,7 @@ priv fn check_switch_boundary(server: wire.ServerProtocol) needs { std.sys.Stdio
     }
 }
 
-priv fn server_probe() needs { std.sys.Stdio, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+priv fn server_probe() needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let options = switch_options()
     let server = wire.ServerProtocol.new(move options)?
     check_switch_boundary(server)?

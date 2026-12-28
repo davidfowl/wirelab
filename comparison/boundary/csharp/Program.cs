@@ -7,18 +7,12 @@ var items = new ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);
 var options = new ServerOptions { Port = int.Parse(args[0]) };
 // The connection benchmark asks for more slots than the default.
 if (args.Length > 1) options = new ServerOptions { Port = int.Parse(args[0]), MaxConnections = int.Parse(args[1]) };
-// With a folder, content is kept in one file there, opened for each GET as nginx does.
-string? file = args.Length > 2 ? Path.Combine(args[2], "stored-body") : null;
-await HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(file == null ? Handle(request) : InFile(request, file)));
+// With a file, every reply is that file, opened for each GET as nginx does.
+string? file = args.Length > 2 ? args[2] : null;
+await HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(file == null ? Handle(request) : InFile(file)));
 
-static HttpResponse InFile(HttpRequest request, string file)
+static HttpResponse InFile(string file)
 {
-    if (request.Target != "/stored-body") return new HttpResponse(404);
-    if (request.Method == "PUT")
-    {
-        File.WriteAllBytes(file, request.Body.Span);
-        return new HttpResponse(201);
-    }
     var handle = File.OpenHandle(file, share: FileShare.ReadWrite | FileShare.Delete);
     return HttpResponse.File(handle, 0, checked((int)RandomAccess.GetLength(handle)));
 }

@@ -40,7 +40,7 @@ priv fn command() -> str needs { std.sys.Stdio } {
 }
 
 priv fn generation(options: wire.ServerOptions, budget: view wire.RequestBodyBudget, grace: u64) -> bool
-    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
     let reports = Reports {}
     let app = App { reports: .Some(reports) }
     let control = wire.Shutdown.new()

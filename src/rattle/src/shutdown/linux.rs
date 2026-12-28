@@ -57,3 +57,12 @@ pub fn connect(fd: u32, name: Option<&[u8]>, size: u32) -> isize {
     // SAFETY: `size` initialized bytes, live for the call.
     unsafe { c_connect(fd as i32, name.as_ptr(), size) as isize }
 }
+unsafe extern "C" {
+    #[link_name = "sendfile"] fn c_sendfile(to: i32, from: i32, at: *mut u8, count: usize) -> isize;
+}
+pub fn sendfile(to: u32, from: u32, at: Option<&mut [u8]>, count: usize) -> isize {
+    let Some(at) = at else { return -1; };
+    assert!(at.len() == 8);
+    // SAFETY: one initialized 64-bit offset, live for the call.
+    unsafe { c_sendfile(to as i32, from as i32, at.as_mut_ptr(), count) }
+}

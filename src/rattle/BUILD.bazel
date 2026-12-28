@@ -136,6 +136,15 @@ rattle_binary(
 
 rattle_binary(
     proofs = [],
+    name = "files",
+    proved = True,
+    root = "checks/files.rs",
+    srcs = ["checks/files.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
+
+rattle_binary(
+    proofs = [],
     name = "live",
     proved = True,
     root = "examples/live.rs",

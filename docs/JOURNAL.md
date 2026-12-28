@@ -11537,3 +11537,17 @@ missed its deadline can still open a file for a reply nobody waits for.
 
 The test first blamed the server for reading the file itself. Those reads were
 .NET loading its own libraries. Now it looks only at the file it sent.
+
+## 850 · Which language finds the leak?
+
+Blood and Rattle [reply with a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file)
+now too. We put the open file beside the client's socket in Blood and asked the
+compiler. It named every place that would have dropped the file without closing
+it, before any test ran. In C# only counting open files shows that.
+
+A Blood handler may not touch the system at all, so it cannot open a file. It
+names one, and the server opens it.
+
+The native Rattle prover refused the change twice. A trait method that takes a
+file or lends out the socket is more than it can follow yet. Handing over the
+socket's number is not.

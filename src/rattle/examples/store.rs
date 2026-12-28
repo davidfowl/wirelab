@@ -57,6 +57,12 @@ fn stored(items: &mut HashMap<String, Arc<Vec<u8>>>, request: Request) -> Respon
     }
 }
 
+fn in_file(path: &str) -> std::io::Result<Response> {
+    let file = std::fs::File::open(path)?;
+    let length = file.metadata()?.len() as usize;
+    Ok(Response::file(200, file, 0, length))
+}
+
 fn main() -> std::io::Result<()> {
     let port = std::env::args().nth(1).expect("port");
     let mut options = ServerOptions::default();
@@ -65,6 +71,10 @@ fn main() -> std::io::Result<()> {
     options.max_connections = options.max_connections.max(options.workers);
     if let Some(limit) = std::env::args().nth(3) { options.max_connections = limit.parse().expect("connections"); }
     let server = Server::bind(&format!("127.0.0.1:{port}"), options)?;
+    // With a file, every reply is that file, opened for each GET as nginx does.
+    if let Some(path) = std::env::args().nth(4) {
+        return server.serve(move |_| in_file(&path).unwrap_or_else(|_| Response::new(500, Vec::new())));
+    }
     let items = std::sync::Mutex::new(HashMap::new());
     server.serve(|request| match control(&request) {
         Some(response) => response,

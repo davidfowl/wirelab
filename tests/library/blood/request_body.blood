@@ -46,7 +46,7 @@ impl wire.Handler for InputProbe {
     }
 }
 
-priv fn request_probe(action: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn request_probe(action: str) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 1 })?
     defer { std.sys.Net.close(move listener) ?? () }
     let port = std.sys.Net.local_port(listener)?

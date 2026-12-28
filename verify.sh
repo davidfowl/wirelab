@@ -172,7 +172,7 @@ echo "48 C# policy outputs agree with Lean"
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
   # The checks below also read the compiler and the proofs. With a disk cache Bazel leaves those out unless asked.
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build --remote_download_outputs=all :wire :hello :store :handler_checks :client_example :activation :duplex_progress :soak :framing_marks :shutdown_marks)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build --remote_download_outputs=all :wire :hello :store :handler_checks :client_example :activation :duplex_progress :soak :framing_marks :shutdown_marks :files)
   cmp src/rattle/bazel-bin/activation.verdict src/rattle/bazel-bin/activation
   cmp src/rattle/bazel-bin/framing_marks.verdict src/rattle/bazel-bin/framing_marks
   cmp src/rattle/bazel-bin/shutdown_marks.verdict src/rattle/bazel-bin/shutdown_marks
@@ -249,7 +249,10 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-client-interrupt.py
   # #417. A reply made from a file.
   dotnet build tests/server/file_replies/csharp -c Release
-  python tools/netns.py python -B -u -m tests.server.file_replies.checks
+  (cd tests/server/file_replies/blood && blood check && blood lint && blood build -o files)
+  for server in "C#" Blood Rattle; do
+    python tools/netns.py python -B -u -m tests.server.file_replies.checks "$server"
+  done
   python -u evidence/check-file-replies.py
   python -u -m tests.library.client_reuse
   python -u -m tests.library.client_close

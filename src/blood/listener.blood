@@ -60,18 +60,18 @@ pub struct ServerOptions {
     pub allow_duplex: bool = false,
 }
 
-pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn listen<H: ?Discard + Handler + std.Shareable>(options: ServerOptions, app: H) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     let budget = RequestBodyBudget.new(options.max_buffered_body_bytes)
     budget.listen(options, app)?
 }
 
 /// Like wire.listen, but charge request bodies to this budget.
-pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, options: ServerOptions, app: H) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     provide { NoPeerAddress } { budget.listen_with_addresses(.None, options, app)? }
 }
 
 /// Bind or adopt a listener with a host-supplied peer lookup.
-pub fn RequestBodyBudget.listen_with_addresses<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
+pub fn RequestBodyBudget.listen_with_addresses<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
     errdefer { Handler.listener_ended(app, .Failed) }
     let listener = prepare_listener(move inherited, options, budget.capacity, 1)?
     serve_forever(move listener, options, app, budget)
@@ -160,14 +160,17 @@ pub fn RequestBodyBudget.protocol(budget: view RequestBodyBudget, move options: 
 
 /// Consume a connected descriptor. Net writes are direct on TCP. For a
 /// buffered provider, flush must commit pending output before returning true.
-pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(server: ServerProtocol, move peer: std.os.Fd, app: H, flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(server: ServerProtocol, move peer: std.os.Fd, app: H, flush: () -> bool) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     defer { std.sys.Net.close(move peer) ?? () }
     std.sys.Net.set_nonblocking(peer, true)?
     defer { finish_output(peer, server.options.drain_timeout_ms) ?? () }
     let budget = server.shared ?? server.own
     // The host owns this connection's slot, so nothing here can give it up.
     let visit = Visit { used: 0, began: std.sys.Clock.now(), since: 0, until: 0 }
-    defer { let Visit { .. } = move visit }
+    defer {
+        let Visit { file, .. } = move visit
+        if move file is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+    }
     serve_application(peer, server.options, app, budget.free, .None, .None, 0, mut visit,
         { rx, cursor, data, action, outgoing, output, commit =>
             // Hosted transports need no task service. Preserve their flush
