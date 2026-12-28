@@ -16,6 +16,7 @@ ARMED = "03e09f27225bc145336e50403a428f1493d61f7a4b2f382fc81b98ecce81fe43"
 HEAD = "935a9d15a43a36344ace2b5c1a5c919339114419832fcba8b256cbe8e70bed03"
 PARENT = "877ac6fb1b48d381d1feeba6b3cdabc7f25786b66894a0332bcd0e245a1f66e3"
 RECEIVE = "3a8d9fffb9de8e9cfb8b81d157cf6403ff0906009d2345057dfc15c1f473190d"
+PENDING_LOOK = "eae4feecbadefcd50a99ea7eb1698d81931b06b74977128a5e6706f55367b65f"
 
 
 if __name__ == "__main__":
@@ -34,6 +35,7 @@ if __name__ == "__main__":
     variant.add_argument("--head-spare", dest="pin", action="store_const", const=HEAD)
     variant.add_argument("--parent-watch", dest="pin", action="store_const", const=PARENT)
     variant.add_argument("--receive-spare", dest="pin", action="store_const", const=RECEIVE)
+    variant.add_argument("--pending-look", dest="pin", action="store_const", const=PENDING_LOOK)
     args = parser.parse_args()
     pin = args.pin or PIN
     if args.binary:

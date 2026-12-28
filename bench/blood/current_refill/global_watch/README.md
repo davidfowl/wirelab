@@ -1,5 +1,10 @@
 # Which idle connection can leave a shared listener?
 
+[Tracing worker messages](look_turn.md) found 222 of 695 hints
+went to a worker already holding the watch. [Keeping only one
+outstanding hint](pending_look.md) saved one send in 952 attempts.
+The separate one-second admission check still passed only 4/12.
+
 [Matching the actual seat](turnover_seat.md) showed Blood released it
 6–187 µs after observing EOF. All eight missed waits in that check
 were already late before anyone attempted the final suffix.

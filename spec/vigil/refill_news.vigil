@@ -1821,3 +1821,77 @@ scenario "the old worker cannot supply the guest's prefix" with carry_input
   spawn Report()
   spawn ReceiveVisit(receive_limit)
   expect violates saved_prefix
+
+-- #303. A slow visit offers the watch after publishing it. A Look
+-- carries no ownership. Other turns may intervene before reception.
+policy slow_hint_limit = 1
+policy quick_ns = 50000
+var slow_hints = 0
+var slow_free = 2
+var slow_turn = 1
+mutant extra_hint "charge another free worker for the pending notification"
+mutant no_refund "drop a refused notification without restoring free"
+mutant credit_newer "credit a different publication to this notification"
+
+proc SlowLook(cost, refused)
+  if cost <= quick_ns
+    done
+  tag = slow_turn
+  mark published_slow(tag)
+  slow_hints = 1
+  slow_free = slow_free - 1
+  yield
+  if refused == 1
+    if not broken no_refund
+      slow_free = slow_free + 1
+    slow_hints = 0
+    mark slow_refused(1)
+    done
+  -- An already counted worker receives. Only a matching turn
+  -- can count as taking the original publication.
+  slow_hints = 0
+  yield
+  if slow_turn == tag or broken credit_newer
+    mark same_publication(slow_turn)
+
+proc NextTurn()
+  slow_turn = slow_turn + 1
+  if slow_hints == slow_hint_limit and broken extra_hint
+    slow_hints = slow_hints + 1
+    slow_free = slow_free - 1
+
+always single_slow: slow_hints <= slow_hint_limit
+always credited_turn: not seen(same_publication, 2) or seen(published_slow, 2)
+finally slow_return: count(slow_refused) == 0 or slow_free == 2
+scenario "a second visit leaves the pending slow hint alone"
+  spawn Worker()
+  spawn Report()
+  spawn SlowLook(quick_ns + 1, 0)
+  spawn NextTurn()
+  expect holds
+
+scenario "a refused slow hint restores the worker count"
+  spawn Worker()
+  spawn Report()
+  spawn SlowLook(quick_ns + 1, 1)
+  expect holds
+
+scenario "a second pending hint would charge twice" with extra_hint
+  spawn Worker()
+  spawn Report()
+  spawn SlowLook(quick_ns + 1, 0)
+  spawn NextTurn()
+  expect violates single_slow
+
+scenario "a failed send must undo the debit" with no_refund
+  spawn Worker()
+  spawn Report()
+  spawn SlowLook(quick_ns + 1, 1)
+  expect violates slow_return
+
+scenario "a later publication cannot match the original offer" with credit_newer
+  spawn Worker()
+  spawn Report()
+  spawn SlowLook(quick_ns + 1, 0)
+  spawn NextTurn()
+  expect violates credited_turn
