@@ -11046,3 +11046,16 @@ of using `format!` twice. That [saved the same](../bench/rattle/date/),
 now does that. C# and Blood already did.
 
 Ask what makes the work slow before remembering its answer.
+
+## 817 · Can every request be late when p99 is under a millisecond?
+
+[Yes, if the clock starts at send](../bench/rattle/writer_reuse/).
+One blocked Rattle push callback held the only worker. One probe waited
+two seconds while 998 others became due behind it. In the second trial
+the send-to-reply p99 was 0.21 ms. The scheduled p99 was 2,017 ms.
+
+The piecewise API let that worker serve every probe on time. Taking away
+the space for one piece brought the stall back. Both native recordings
+preserve four failed trials each. Vigil distinguishes progress from
+eventual recovery. Lean checks when the first wait alone implies that
+every remaining target has already been missed.

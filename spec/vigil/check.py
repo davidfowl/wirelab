@@ -402,6 +402,14 @@ def writer_pressure():
         judge_writer(row["observations"])
 
 
+def writer_reuse():
+    """Four trials per native Rattle recording missed progress even though all connections recovered."""
+    # The live report fails for any missed progress. The historical check
+    # must preserve the four counterexamples and reject corrupted traces.
+    subprocess.run([sys.executable, "-B", "-m", "unittest", "bench.rattle.writer_reuse.test_report"],
+                   cwd=HERE.parents[1], check=True, timeout=60)
+
+
 def occupancy_memory():
     """All 64 refills returned to baseline without a surviving paused socket."""
     root = HERE.parents[1]
@@ -429,6 +437,6 @@ def pacing():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, occupancy_memory, pacing]:
+                  dial_release, continue_order, writer_pressure, producer_exit, writer_reuse, occupancy_memory, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

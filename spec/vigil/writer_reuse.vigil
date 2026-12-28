@@ -1,0 +1,82 @@
+-- #9. One reused probe socket. The driver verifies all 1,000 exchanges:
+-- warm is reply 1, first and last bound replies 2 through 1,000. Queue
+-- samples concern a separate stalled writer. Ticks give observation order.
+tick 1ms
+policy mode = "control"
+
+mutant skip "report a clean drain without probing recovery"
+mutant close "observe EOF before validating the last reply"
+mutant rush "release the stalled writer before the second queue sample"
+
+proc Observer()
+  mark warm
+  sleep 1ms
+  if mode != "control"
+    mark queued
+    sleep 1ms
+  if mode == "sole"
+    mark timeout
+    sleep 1ms
+  mark first
+  sleep 1ms
+  if broken close
+    mark eof
+    sleep 1ms
+  mark last
+  sleep 1ms
+  if not broken close
+    mark eof
+    sleep 1ms
+  if mode == "spare"
+    if broken rush
+      mark timeout
+      sleep 1ms
+    mark stillQueued
+    sleep 1ms
+    if not broken rush
+      mark timeout
+      sleep 1ms
+  if not broken skip
+    mark recovered
+    sleep 1ms
+  if mode != "control"
+    mark prefix
+    sleep 1ms
+  mark drained
+
+-- Do not exempt a sole worker blocked on output. Recovery can succeed even when
+-- no further probe finishes before the stalled writer expires.
+always progress: count(last) >= count(timeout)
+always probe: count(warm) >= count(first) and count(first) >= count(last) and count(last) >= count(eof)
+always pressure: mode == "control" or (count(warm) >= count(queued) and count(queued) >= count(first) and count(queued) >= count(timeout) and count(timeout) >= count(recovered))
+always schedule: if mode == "sole" then count(timeout) >= count(first) else count(eof) >= count(stillQueued) and count(stillQueued) >= count(timeout)
+always recovery: count(eof) >= count(recovered) and count(recovered) >= count(drained) and count(recovered) >= count(prefix) and (mode == "control" or count(prefix) >= count(drained))
+finally complete: count(warm) == 1 and count(drained) == 1
+finally samples: count(queued) == (if mode == "control" then 0 else 1) and count(stillQueued) == (if mode == "spare" then 1 else 0) and count(timeout) == count(queued) and count(prefix) == count(queued)
+
+scenario "reused probe without a stalled writer"
+  spawn Observer()
+  expect holds
+
+scenario "all probes finish while output remains queued"
+  let mode = "spare"
+  spawn Observer()
+  expect holds
+
+scenario "sole worker becomes available only after expiry"
+  let mode = "sole"
+  spawn Observer()
+  expect violates progress
+
+scenario "missing recovery" with skip
+  spawn Observer()
+  expect violates recovery
+
+scenario "early EOF" with close
+  spawn Observer()
+  expect violates probe
+
+scenario "expiry invalidates the queue evidence" with rush
+  let mode = "spare"
+  spawn Observer()
+  expect violates schedule
