@@ -10561,3 +10561,21 @@ All twelve recordings passed. They cover two orders of two retries with
 one pipelined successor. The [separate TLC check](../tests/server/segment_deadline/)
 still allows a stop after the final sample. [#387](https://github.com/davidfowl/wirelab/issues/387)
 adds evidence about the public API and leaves the shipping libraries unchanged.
+
+## 788 · Can an application change the server's memory result?
+
+The [task board experiment](../bench/deployment/footprint/board/) held
+the HTTP library and runtime settings constant. Building the response
+when a revision changes and indexing headers saved 221–226 allocated
+bytes per timed GET. With 1,000 connections after two replacements,
+the process used about 21 MiB of proportional resident memory instead
+of 34 MiB. The saving survived the last disconnect in all twelve pairs.
+
+A read-heavy benchmark hides the extra work at PUT. It also hides
+the requirement to leave a shared response untouched. We kept the
+experiment out of the sample. At 1,000 senders scheduled p99 rose 48%
+against paired controls. Of 10,925 late GETs, 5,328 had yet to start
+writing. Vigil checked that a delayed wave still kept its original
+target. Moving the target would erase part of the delay we need to
+understand. [#296](https://github.com/davidfowl/wirelab/issues/296)
+still needs a matched comparison with nginx.
