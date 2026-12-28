@@ -71,7 +71,7 @@ def traffic(root, proc, ids):
                cpu_ns=server, client_cpu_ns=sender)
     row.update(baseline.active.summarize(raw, PEERS, WAVES))
     row.update(paced.summarize(raw, PEERS, WAVES, delta))
-    return row
+    return row, raw
 
 
 def launch(root, arm, pins):
@@ -82,7 +82,7 @@ def launch(root, arm, pins):
             raise ValueError("server identity")
         turnover.repeated.seed(baseline.PORT, bytes(range(3)))
         with trace.record(proc, Path(work)) as path:
-            row = traffic(build, proc, ids)
+            row, _ = traffic(build, proc, ids)
             # Positive clock control only after the final drain. Never
             # induce collections during the traffic or before the warmup.
             left = clock()

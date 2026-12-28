@@ -9931,3 +9931,47 @@ With eight rooms and 1,000 active clients, the median paired rate
 was 65% above stock and 1.7% below pinned Hyper. The same adapter
 won five of twelve pairs against Hyper at both 100 and 1,000 clients.
 The shipping server is unchanged. #370.
+
+## 753 · Where was the request at the deadline?
+
+Of [34,910 late GETs](../bench/deployment/footprint/residency/progress/),
+22,414 had yet to begin the write on the Go driver. In 15 of 38
+missed waves no client had started writing. In seven others every
+handler had entered. Keep the whole deadline. It tells us what a
+client experienced, even when the HTTP library has yet to see a byte.
+
+We added a handler timestamp to the comparison host. The Go driver
+and managed HTTP library hashes stayed the same. [Lean](../bench/deployment/footprint/residency/progress/Bounds.lean)
+shows why the tenth handler needs ten writes to have started, even
+when requests change order. This let us bound the clock offset with
+anonymous ranks. The argument assumes one entry per exchange and a
+constant offset. Neither identifies time spent sending the reply.
+
+On 689a7e75, `admission_gap_reviewer` reproduced 1,152 wave classifications,
+2,304 Vigil endpoint checks and the reset control from a separate export.
+Changing 999 checked replies to zero left the last reply late, so the
+wave verdicts still passed. We now check the published totals separately.
+The original events were discarded. This replay cannot independently
+recount them. Keep the earlier ordinary latency regression open. #296.
+
+## 754 · Can the client finish before the server records its send return?
+
+[Yes, in at least 42 GETs](../bench/deployment/footprint/residency/reply/).
+One client checked the last byte at 63.94 ms while the server recorded
+the successful return at 72.22 ms. Either thread can run first after
+the kernel makes data available. A deadline on the return timestamp
+alone would not tell us when the client got its reply.
+
+Of 58,500 late GETs, 42,776 had yet to begin writing at 50 ms. For
+13,544 others the send had returned and the client had yet to record
+a complete status line. Keep the deadline and separate the two clocks.
+The [Lean proof](../bench/deployment/footprint/residency/reply/Reply.lean)
+assumes a constant offset and a correct pairing. Five classifications
+changed within the offset bounds and remain uncertain.
+
+On 1e806223, `admission_gap_reviewer` replayed 2,554 Vigil judgments
+and independently recounted the 1,152,000 timed requests. A duplicated
+witness escaped the grouped replay. It now fails a separate check.
+The first limited pilot ran out of memory formatting the timing log
+after drain. Both configurations were measured again with bounded
+formatting. This changes the diagnostic tooling only. #296 stays open.

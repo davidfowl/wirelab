@@ -1,0 +1,66 @@
+-- #296. One wave, one monotonic clock, one budget from its scheduled due time.
+-- These are maxima over the same requests. The last client to begin writing,
+-- the last handler to enter and the last client to check a reply can differ.
+-- A gap between two maxima is not the service time of a single request.
+tick 1ms
+policy period = 50ms
+policy release_delay = 1ms
+policy dispatch_delay = 4ms
+policy entry_delay = 5ms
+policy check_delay = 5ms
+
+mutant reset "record the scheduled origin only after releasing the wave"
+
+proc Wave()
+  if not broken reset
+    mark due(1)
+  sleep release_delay
+  mark release(1)
+  sleep dispatch_delay
+  if broken reset
+    mark due(1)
+  mark dispatched(1)
+  sleep entry_delay
+  mark entered(1)
+  sleep check_delay
+  mark checked(1)
+
+always ordering: count(due) >= count(release) and count(release) >= count(dispatched) and count(dispatched) >= count(entered) and count(entered) >= count(checked)
+finally one_wave: count(due) == 1 and count(checked) == 1 and seen(due, 1) and seen(release, 1) and seen(dispatched, 1) and seen(entered, 1) and seen(checked, 1)
+deadline dispatch: from due to dispatched within period
+deadline entry: from due to entered within period
+deadline complete: from due to checked within period
+
+scenario "every milestone fits the original period"
+  spawn Wave()
+  expect holds
+
+scenario "release alone exhausts the period"
+  let release_delay = 51ms
+  spawn Wave()
+  expect violates dispatch, entry, complete
+
+scenario "the last client starts writing late"
+  let dispatch_delay = 50ms
+  spawn Wave()
+  expect violates dispatch, entry, complete
+
+scenario "all clients started writing but the last handler enters late"
+  let entry_delay = 46ms
+  spawn Wave()
+  expect violates entry, complete
+
+scenario "all handlers entered but the last reply is checked late"
+  let check_delay = 41ms
+  spawn Wave()
+  expect violates complete
+
+scenario "the last check exactly meets the deadline"
+  let check_delay = 40ms
+  spawn Wave()
+  expect holds
+
+scenario "moving due past release hides the late start" with reset
+  let release_delay = 51ms
+  spawn Wave()
+  expect violates ordering
