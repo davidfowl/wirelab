@@ -11570,3 +11570,16 @@ wrong or vague before. Blood's async pool said the same for a cancelled request
 in the queue and one already with the peer. Rattle's async pool would have called
 a request unsent if its loop had died around it. And Rattle's blocking client
 took a connection that ended for a reply that broke the protocol.
+
+## 852 · What may a proxy pass on?
+
+Before anyone builds the proxy client, [PROXY.md](../spec/PROXY.md) decides all 43
+rules that the RFCs set for a proxy or tunnel. nginx, Go, Apache and Caddy were
+read at their pinned revisions, and 25 published advisories got the rule that
+prevents each. Three of them, in three products, are one mistake: write our
+fields, then remove what the client named.
+
+[Proxy.lean](../lean/Proxy.lean) states that and the other rules as functions,
+and eight altered rules fail. No code is proved, since there is none. One
+advisory, about a crash after an aborted request, has no rule yet and is left to
+the tests of failures.

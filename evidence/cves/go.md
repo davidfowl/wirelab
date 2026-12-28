@@ -84,7 +84,7 @@ Pinned at [`485eb19`](https://github.com/nodejs/llhttp/tree/485eb19ecd469c37e40e
 These concern a client, a proxy, form parsing or CGI. They are named so the next reader does not search for them again. The Go ids are from memory and not confirmed.
 
 - **Go, client only:** CVE-2023-29406, CVE-2023-45289, CVE-2024-45336, CVE-2025-4673.
-- **Go, reverse proxy:** CVE-2021-33197, CVE-2021-36221, CVE-2022-2880, CVE-2022-32148.
+- **Go, reverse proxy:** CVE-2021-33197, CVE-2021-36221, CVE-2022-2880, CVE-2022-32148. Since confirmed, and [each has a rule](../../spec/PROXY.md#which-published-mistakes-do-these-rules-prevent).
 - **Go, form and CGI handling:** CVE-2016-5386, CVE-2020-24553, CVE-2022-41725, CVE-2023-24536, CVE-2023-45290.
 - **Node.js, client and agent:** CVE-2018-12116, CVE-2026-48931, CVE-2026-105481, CVE-2026-123871, CVE-2026-144275. These are in the changelogs.
 

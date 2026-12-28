@@ -134,6 +134,7 @@ python -m unittest tests.server.admission.short_chunks.test_run
 python -u -m tests.server.admission.short_chunks.model
 lean lean/IdlePoll.lean
 bash evidence/check-handoff.sh
+python -B evidence/check-proxy.py
 bash evidence/check-reframe.sh
 bash evidence/check-metadata.sh
 lean -c lean/Frame.c lean/Frame.lean

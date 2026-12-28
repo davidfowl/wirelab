@@ -10,6 +10,7 @@ Follow [CONNECT through a proxy](../spec/CONNECT.md) from [policy and suffix own
 | --- | --- | --- |
 | [When is a listener ready?](../spec/SHUTDOWN.md#when-is-a-listener-ready) | [Pressure.Startup](Pressure.lean) | Ordinary and graceful caller roles, failed launch and a premature readiness witness. Native observations check the gate separately. |
 | [When can a listener reuse a slot?](../spec/CONNECTIONS.md#when-can-a-listener-reuse-a-slot) | [Pressure.Recovery](Pressure.lean) | Slot arithmetic and a possible refill schedule. The portable runner checks both release orders on live sockets. |
+| [What may a proxy pass on?](../spec/PROXY.md) | [Proxy](Proxy.lean) | None yet. [Altered rules](../evidence/check-proxy.py) fail. |
 | [When can a client send FIN after Upgrade?](../spec/UPGRADE-RELAY.md) | [EchoRelay](EchoRelay.lean) · [Relay](Relay.lean) | [Two proxies and three clients](../comparison/upgrade) |
 | [Can the last read finish too late?](../spec/SWITCH-FAILURE.md) | [SwitchDeadline](SwitchDeadline.lean) · [BloodSwitchClock](BloodSwitchClock.lean) | [Blood comparison and test clock](../evidence/check-switch-deadline.py) |
 | [Which claimant owns the transport?](../spec/RETIREMENT.md) | [Retirement](Retirement.lean) | [Extracted .NET 11 operands](../evidence/check-retirement.py) |
