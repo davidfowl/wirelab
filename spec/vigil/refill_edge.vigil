@@ -197,3 +197,58 @@ scenario "an aligned wake cannot retire a different owner on the first check"
   spawn Timer()
   spawn NewOldest()
   expect holds
+
+-- #303. One protected incumbent supplies the last suffix at 925 ms.
+-- The clock arm starts at the begin_close sample. Only a receive of
+-- zero counts as a peer EOF. Time passing alone cannot supply one.
+policy suffix_at = 925ms
+policy drain_budget = 100ms
+mutant early_timer "release before the drain clock is due"
+mutant invent_end "credit a zero read on the timer branch"
+mutant forget_end "forget which branch released the slot"
+
+proc Drain(held)
+  mark drain_wait(1)
+  sleep suffix_at
+  mark drain_arm(1)
+  if held == 1
+    if broken early_timer
+      mark drain_expired(1)
+    sleep drain_budget
+    mark drain_due(1)
+    if not broken early_timer
+      mark drain_expired(1)
+    if broken invent_end
+      mark read_zero(1)
+  else
+    if not broken forget_end
+      mark read_zero(1)
+  mark drain_free(1)
+  mark drain_verified(1)
+
+always sampled_expiry: count(drain_expired) <= count(drain_due)
+always distinct_end: count(read_zero) + count(drain_expired) <= 1
+always prior_end: count(drain_free) <= count(read_zero) + count(drain_expired)
+always slot_before_reply: count(drain_verified) <= count(drain_free)
+finally drain_complete: count(drain_wait) == count(drain_verified)
+deadline drain_admission: from drain_wait to drain_verified within target - 1ms
+
+scenario "prompt peer EOF leaves time for the new response"
+  spawn Drain(0)
+  expect holds
+
+scenario "a held peer can spend the whole remaining waiter budget"
+  spawn Drain(1)
+  expect violates drain_admission
+
+scenario "no expiry before the deadline" with early_timer
+  spawn Drain(1)
+  expect violates sampled_expiry, drain_admission
+
+scenario "timer release cannot claim a read" with invent_end
+  spawn Drain(1)
+  expect violates distinct_end, drain_admission
+
+scenario "every credited release needs a branch" with forget_end
+  spawn Drain(0)
+  expect violates prior_end

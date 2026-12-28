@@ -1,5 +1,10 @@
 # Which idle connection can leave a shared listener?
 
+[Recording the actual drain decision](release_clock.md) distinguished
+six prompt EOFs from six expirations. With a first possible suffix
+at 925 ms and all other slots protected, the full 100 ms drain
+alone puts the waiter past one second.
+
 [Trying one accept before polling again](vacant_probe.md) reached
 the waiter on all six marked runs. In four of five with observed
 EOF, the deadline had passed before the slot opened. One release

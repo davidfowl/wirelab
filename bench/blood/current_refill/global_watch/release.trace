@@ -1,0 +1,45 @@
+trace "watches 1 held"
+  expect violates drain_admission
+  drain_wait(1) 0
+  drain_arm(1) 926
+  drain_due(1) 1026
+  drain_expired(1) 1026
+  drain_free(1) 1026
+  drain_verified(1) 1026
+trace "watches 1 prompt"
+  expect holds
+  drain_wait(1) 0
+  drain_arm(1) 926
+  read_zero(1) 927
+  drain_free(1) 927
+  drain_verified(1) 927
+trace "watches 2 held"
+  expect violates drain_admission
+  drain_wait(1) 0
+  drain_arm(1) 927
+  drain_due(1) 1027
+  drain_expired(1) 1027
+  drain_free(1) 1027
+  drain_verified(1) 1028
+trace "watches 2 prompt"
+  expect holds
+  drain_wait(1) 0
+  drain_arm(1) 928
+  read_zero(1) 933
+  drain_free(1) 933
+  drain_verified(1) 935
+trace "watches 4 held"
+  expect violates drain_admission
+  drain_wait(1) 0
+  drain_arm(1) 927
+  drain_due(1) 1027
+  drain_expired(1) 1033
+  drain_free(1) 1033
+  drain_verified(1) 1036
+trace "watches 4 prompt"
+  expect holds
+  drain_wait(1) 0
+  drain_arm(1) 926
+  read_zero(1) 927
+  drain_free(1) 927
+  drain_verified(1) 927
