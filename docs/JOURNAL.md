@@ -9386,3 +9386,57 @@ and 38 of Vigil's failed because they look for models in their own
 folder. Lint and the [build order check](../evidence/check-blood-order.py)
 failed for the same reason. Nothing was wrong in a server. Vigil has left
 the workspace and is still checked by [its own script](../scripts/ci/vigil.sh).
+
+## 720 · Can C# save memory without spending more CPU on a small GET?
+
+For [this paced run](../bench/deployment/footprint/first_fill/writer/),
+yes. We combined the first read inside the session loop with an initial
+256-byte response rent. That left the input window alone. The two
+changes together saved about 105 allocated bytes per GET. End PSS was
+below both stock launches in all twelve comparisons. Paired CPU fell
+7.88% with four senders and 3.54% with 1,000.
+
+With 1,000 senders, p99 from the scheduled start rose 3.46%. One round
+reached 99.66 ms even with a lower write-to-reply p99 than both controls.
+We need both clocks. The small reply also never forced the new writer
+to grow. Keep the change experimental and measure that cost before
+changing the library. [#296](https://github.com/davidfowl/wirelab/issues/296)
+stays open.
+
+## 721 · How many places does one arrival need?
+
+With 24 idle owners, [the Blood listener](../bench/blood/current_refill/)
+closed three connections for one arrival. Refilling one place and
+checking the queue again saved two owners. Omitting that last check
+closed two. At eight places all three builds passed, even when every
+client had begun its next request. We need both sizes.
+
+Both guarded repeats at 512 places passed. They cannot explain the
+earlier ordering and busy reuse failures. The candidate stays out
+of the listener pending [#303](https://github.com/davidfowl/wirelab/issues/303).
+
+## 722 · Does a resumed Rattle upload repeat socket setup?
+
+[Both forced pauses](../bench/soak/rattle/worker_recovery/first_nodelay/)
+led to another TCP_NODELAY call when the upload was the first request.
+Moving one GET before that same upload removed both calls. All four
+starts returned the exact credit and served a successor. The extra
+call after the header varied. These traces count work and cannot
+price it or show that memory returned to the OS. Reapplying the
+setting can flush queued output. The listener is unchanged and
+[#257](https://github.com/davidfowl/wirelab/issues/257) remains open.
+
+## 723 · When does a smaller C# response buffer rent more memory?
+
+With a 78-byte head, one extra body byte took the writer from 4,352
+bytes rented at 4,018 to 8,448 at 4,019. At 8,115 the body stayed in
+its own slice and the writer needed just 256 bytes. Lean predicted
+the range under the measured pool sizes. All 112 observations matched
+on the two socket paths. These counts include reused arrays.
+
+In the [1 KiB comparison](../bench/deployment/footprint/first_fill/writer/growth/),
+the combined build used 9.52% less CPU per GET and 7.22% less end PSS
+in the median paired comparison with 1,000 senders. In the first
+round it used 10.56% more end PSS than the mean of the two controls.
+We required lower PSS than both controls every time. Keep the library
+unchanged and [#296](https://github.com/davidfowl/wirelab/issues/296) open.
