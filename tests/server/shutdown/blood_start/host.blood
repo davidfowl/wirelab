@@ -45,10 +45,18 @@ priv fn supervise(control: wire.Shutdown, token: std.tasks.CancelToken) -> bool 
     true
 }
 
+// #10. Let the supervising process restrict thread creation only after
+// Blood has sized its pool. The listener and runtime stay unmodified.
+priv fn launch() -> bool needs { std.sys.Stdio, std.tasks.Tasks } {
+    let limit = std.tasks.Tasks.carrier_limit()
+    std.sys.Stdio.write_out("capacity $limit\n") ?? ()
+    command() == "launch\n"
+}
+
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args.len() != 3 { return 2 }
+        if args.len() != 3 && args.len() != 4 { return 2 }
         let fd = std.num.parse_u32(args[0]) ?? 0
         if fd < 3 || fd > 2147483647 { return 2 }
         let count: Option<u16> = try std.num.parse_u16(args[1])
@@ -58,19 +66,33 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         let control = wire.Shutdown.with_startup(ms, .Some(5000))
         let options = wire.ServerOptions { port: 0, backlog: 0, workers, connections: workers, max_requests: 1 }
         let app = App {}
+        let phase = if args.len() == 4 { args[3] } else { "" }
+        if phase != "" && phase != "host" && phase != "listener" { return 2 }
+        let gate = std.sync.WaitFlag.new()
+        if phase == "host" && !launch() { return 2 }
         let ok = false
         let outcome = ""
         scope {
             let server = fork {
+                if phase == "listener" { let _ = gate.wait_cancel(.None) }
                 let listener = std.os.from_raw(fd.to_i32())
                 try wire.listen_on_gracefully(move listener, options, app, control, 5000)
+            }
+            if phase == "listener" {
+                if !launch() { control.stop() }
+                gate.notify_all()
             }
             ok = supervise(control, std.tasks.scope_token())
             if !ok { control.stop() }
             outcome = match std.tasks.Task.join_ok(move server) {
                 .Ok(.Drained) => "drained",
                 .Ok(.TimedOut) => "timeout",
-                .Err(e) => if e.kind is .TimedOut { "expired" } else if e.kind is .WouldBlock { "stopped" } else { "error" },
+                .Err(e) => match e.kind {
+                    .TimedOut => "expired",
+                    .WouldBlock => "stopped",
+                    .Invalid => if phase != "" { "invalid" } else { "error" },
+                    _ => "error",
+                },
             }
         }
         if !ok { return 2 }
@@ -78,6 +100,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         let draining = if control.wait_draining() { "true" } else { "false" }
         let calls = app.calls.load(std.sync.Ordering.Acquire)
         std.sys.Stdio.write_out("joined $prepared $draining $calls $outcome\n")?
+        if phase != "" && command() != "exit\n" { return 2 }
         0
     }
 }

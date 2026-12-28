@@ -1,0 +1,31 @@
+{
+  "revision": "ca6abbd39dac38d278b8829fdc7788c225ee4b32",
+  "language": "blood",
+  "roots": 2,
+  "files": {
+    "examples/blood/hello": "8f6c4479cd7644d0fde2aec2dc6b30c001026c0ccf8b0883471037ed274711e8",
+    "tests/library/blood/checks": "8713de82931688b7370a22a8bfe0152eb67a54fedb34c435077bcbcdc659ca1c",
+    "comparison/boundary/blood/store": "93f7fb37fbd142974ce66b3d69b8d0d286f4edb58549e9170a9f38dbc99a0876"
+  },
+  "serverChecks": {
+    "schedules": {
+      "server": 297,
+      "storage": 28,
+      "stream": 11,
+      "admission": 4,
+      "pressure": 10,
+      "shutdown": 24,
+      "requestBodies": 48,
+      "serverHandoffs": 3486
+    },
+    "inputs": {
+      "project.json": "ee5c7c889bdc82b9505a488c9dd17b91ec0bdf69660d9472161ae15966fe8c07",
+      "cases.json": "27c647ec5e39467b1d31912a9ab0228bd6a2524409b22290e556132667a1baf3",
+      "suite.py": "ca83923add0999f843bb5778f2b7a19246f74b5be6c461e8efc789cfa4221c57",
+      "run.py": "657abe55203569dfe4b99a1ddc5b26279fb6593505e57fb4463bc3dba9186c39",
+      "request_body.py": "c37b6259c3401bcd1f367bb00c26836d16fd7e85bdfa96f31365feeecd692efb",
+      "server_handoff.py": "26f3ef4252758d01c9ff7de90eddf3291ff8db36121dfd603a1d37a1aef24a93",
+      "shutdown.py": "cf186a43acfc78ff70007ba3fd395bba69863f2f8fb5af686978bf7a116b9fc1"
+    }
+  }
+}

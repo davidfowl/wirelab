@@ -31,7 +31,38 @@ Suppose a server binds its port, starts one worker and fails to start the second
 
 In [Rattle](../src/rattle/src/shutdown.rs) all workers are children. The caller keeps the deadlines of quiet connections and, in graceful mode, of the shutdown. It holds a mutex across launch. Each child reads the flag once and releases the mutex before doing any work. If a launch fails, the caller unlocks with the flag still false **before joining**. Reversing those two operations makes every earlier child wait for the caller while the caller waits for them.
 
-[Lean](../lean/Pressure.lean) specifies the two caller roles for arbitrary positive pool sizes. After any number of successful launches followed by failure, the modeled sequence unlocks false and joins exactly those children before returning the error. A prematurely true flag makes the error unreachable with nonreturning workers and no external stop. The sequence puts the caller first on success for presentation. [TLC](../tla/Startup.tla) explores competing callback orders for both modes and one to eight slots. With weak fairness on the finite startup steps it visited 8,226 distinct states, 31,353 generated, depth 24. Premature entry violates `Ready`, skipping joins violates `Joined` and holding the lock during joins deadlocks. Removing `Joined` lets the premature return pass in 14,714 distinct states. Neither model proves the executable or OS scheduler. Both describe an earlier pool, where the ordinary caller was also a worker. The launch gate they check is unchanged.
+### Does the calling thread count as a worker?
+
+For the public listeners, no. With one worker configured, the [ordinary
+listener](../src/rattle/src/lib.rs) starts one child and the caller manages
+waiting connections. The [graceful listener](../src/rattle/src/shutdown.rs)
+also starts one child and its caller monitors shutdown. The separate
+[protocol fixture](../src/rattle/src/fixture_server.rs) still counts the
+caller as a worker. It uses the earlier convention called `legacy` in the models.
+
+[Lean](../lean/Pressure.lean) checks all three roles for any positive
+worker count. The success theorem specifies the number of launches and
+the caller's role independently of the modeled launch loop. With the
+ordinary listener changed back to one fewer child, the theorem fails.
+After any prefix of successful launches followed by failure, the model
+unlocks false and joins exactly those children before reporting the
+error. This assumes mutual exclusion and runnable children.
+
+[TLC](../tla/Startup.tla) checked competing callback orders with one to
+eight workers and weak fairness on finite startup steps. It generated
+55,305 states, 14,242 distinct, depth 24. The controls show what each
+rule contributes.
+
+| Change | First failure | If the relevant rule is removed |
+|---|---|---|
+| Give the ordinary caller a worker slot | `Roles` at one configured worker and zero children | Passes in 10,436 distinct states |
+| Let a worker in before publication | `Ready` | |
+| Return before joining every child | `Joined` | Passes in 25,610 distinct states |
+| Join while holding the gate after the second launch fails | Deadlock with one child | |
+
+Neither model proves OS task retirement or file descriptor cleanup.
+[The live test](../tests/library/README.md#when-a-worker-cannot-start)
+checks those separately on Linux.
 
 ### Who owns a queued GET if C# startup fails?
 
@@ -116,6 +147,13 @@ With [`Shutdown.with_startup`](../src/blood/shutdown.blood), **all three tasks m
 One monotonic deadline starts after socket setup. Every worker leaf and the guard signals entry once. Only the last arrival can publish success. A single atomic decision prevents a late arrival from reversing failure. A waiter can expire the attempt even if the runtime [runs a fork inline](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/std/tasks.blood#L1987) before the coordinator gets to wait. The clock sample and the atomic decision are separate operations. Scheduling can delay publication after the sample.
 
 On failure the three readiness, preparation and drain waits return false. The generation skips poll registration and accepts nothing. The serving call still joins its tasks before releasing its descriptor. The supervisor must keep its own descriptor open to preserve the queue.
+
+**What if the OS refuses a thread?** The [Linux startup check](../tests/server/shutdown/blood_start/)
+observed two paths on a borrowed listener. A refusal at host launch gave
+an invalid-input error. A refusal after the outer task was launched
+led to startup expiry. Neither path entered accept. The failed process
+let go of its listener before exit and a replacement served the queued
+GET without asking the client to reconnect.
 
 **What remains unknown?** Blood 0.0.19 exposes [no recoverable task creation error](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/std/tasks.blood#L453-L480) on this fork. Entry says nothing about successful poll registration, dedicated OS threads or continued service. The deadline requires a runnable observer. A stalled runtime can delay both notification and join.
 
@@ -207,6 +245,19 @@ Neither establishes the clock at which every live connection retires.
 | [Loopback](../conformance/shutdown.py) | 24 schedules per public listener, including [three readers with different time left](READER-DEADLINES.md). Include completion and both timeout orders for application reads and trailer drains. Stop an empty listener, release or expire one of four active phases alongside two waiting slots, release or expire three paused producers together, then test three concurrent writes under three different reading schedules. Check response boundaries, the application counter, connection refusal and same-process restart on the same address. |
 
 The [Lean sample](../conformance/ShutdownAdapter.lean) uses an absolute clock, fresh exchange IDs and an admitted set. Neither its step laws nor the model's atomic actions have been proved against the implementation. The model omits phase failures and abstracts cancellation as immediate at expiry. A restart on the same binary leaves rollout, rollback and external resource ownership open.
+
+### Did the server take two seconds to stop?
+
+For `shutdown.stream.expire`, the two-second limit covers the observer's whole
+exchange from sending stop through reading the stop report. The server has one
+second of grace. Compare the unrounded elapsed time to the limit.
+
+On success or a stop overrun, `streamStop` records the draining reply, the start
+and end of the EOF check, and the stop reply in milliseconds since stop.
+If EOF was observed in time, the stream was already closed for reading.
+A late EOF observation alone cannot date the close. In the
+[delayed observer control](../tests/server/shutdown/stream), even the complete
+stop reply was waiting in the pipe over a second before the test read it.
 
 ## Can an early timer end grace?
 

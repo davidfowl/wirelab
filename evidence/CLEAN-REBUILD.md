@@ -11,6 +11,10 @@ A rebuild for [#11](https://github.com/davidfowl/wirelab/issues/11) on a machine
 - We ran the rest separately. Nine more commands failed. Seven fail again when run alone. Two passed.
 - Two build checks outside `verify.sh` also fail at this commit.
 
+A [later comparison of the three server builds](server_build/) checks
+the programs used by the public server suite at a different revision.
+The failures and review requirements below remain part of this record.
+
 ## Commit and machine
 
 Candidate: `44d991a80f10731147c328c7c340f3490e40db86`. All results are for this commit unless another is named. No tracked file was changed.

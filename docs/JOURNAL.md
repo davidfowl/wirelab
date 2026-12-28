@@ -11146,7 +11146,67 @@ waiting socket? Could a new client connect? A fourth client was still
 connecting when we abandoned its attempt. We cannot count it as a
 successful request or infer its eventual outcome.
 
-## 824 · Can a caller log in to a proxy and hear why it was refused?
+## 824 · Which executable passed?
+
+A server run starts the example for parsing, the store for pressure
+and the library harness for shutdown and handoff. Comparing just the
+example misses two of the three. We [compared the files we actually
+launch](../evidence/server_build/) in two builds per language. All six
+passed the same 3,908 schedules. Moving a split from one case to another
+kept the total green in a control. Checking each case count caught it.
+
+An extra .NET run lost the time window needed to tell the older reader's
+deadline from the shutdown grace period. The isolated repeat passed
+with the same library digest and deadlines. Matching bytes tells us
+which code ran. It cannot tell us whether the observer got enough CPU to distinguish two events.
+
+## 825 · Who closed the listener?
+
+A dead process always gives its descriptors back. Waiting for exit
+could make a broken cleanup path pass. We [paused the Blood host
+after join](../tests/server/shutdown/blood_start/) and checked for
+the listening socket while the process was still alive. Giving the
+host a spare copy made the check fail.
+
+Linux refused new threads in 24 trials. An early refusal produced an
+invalid-input error. A later one let the startup deadline expire.
+In both cases the supervisor retained the queue and a replacement
+served the original GET. The existing Vigil model checks what happens
+when a participant never arrives. It cannot tell us whether the OS
+refused a thread or who still holds a descriptor.
+
+## 826 · How many children does a one-worker server need?
+
+One in both public Rattle listeners. The caller looks after waiting
+connections. Our old ordinary startup model still gave the caller
+the first worker slot. At one worker that meant no thread to launch
+and no launch failure to observe. The protocol fixture still uses
+that convention, so [the models](../spec/SHUTDOWN.md#does-the-calling-thread-count-as-a-worker)
+now distinguish it. Removing the caller-role invariant let the old
+arrangement pass for the public listener too.
+
+Both public listeners recovered from a failed launch at every position
+in an eight-worker pool. The [live check](../tests/library/README.md#when-a-worker-cannot-start)
+also counts descriptors. A free port alone tells us nothing about a
+poll set or wakeup descriptor. Our first Vigil control grouped the
+observations into one step and missed an early process exit. Separating
+the observations made that mistake visible without assuming how fast
+the OS retires a thread.
+
+## 827 · Did the host miss the stop deadline?
+
+We got the same two-second failure twice on one .NET build. With the host
+paused, neither the stream nor the control pipe was readable at 2,102 ms.
+When we delayed the observer instead, the full stop reply was already
+waiting at 1,014 ms. Six [ordinary trials](../tests/server/shutdown/stream)
+and all 24 shutdown schedules passed. The limit stands.
+
+The failure in [entry 122](#122--a-zero-byte-read-and-a-failed-read) has
+no timestamps to distinguish those cases. More passing reruns cannot
+recover them. Future stop overruns retain the [EOF window](../spec/SHUTDOWN.md#did-the-server-take-two-seconds-to-stop)
+so we can see which part of the exchange consumed the time.
+
+## 828 · Can a caller log in to a proxy and hear why it was refused?
 
 Our clients could open a tunnel or a WebSocket, but not add a field to the
 request, and a refusal was only an error. [#395](https://github.com/davidfowl/wirelab/issues/395)
@@ -11163,7 +11223,7 @@ changed what they read. We could have taught them the new shape. Moving
 the new work into its own method left three of them untouched and made
 the code simpler too.
 
-## 825 · Why did a full room keep 19 replies when 21 fit?
+## 829 · Why did a full room keep 19 replies when 21 fit?
 
 A hosted run failed a test that had always passed here. We could have
 called it a slow machine. The cause was ours, in

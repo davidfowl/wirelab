@@ -4,6 +4,10 @@ Two executables for the same HTTP server had different SHA-256 digests. Both sen
 
 [How the compiler chooses a store](../README.md#which-blood-program-did-we-check) • [Early Hints contract](../../spec/EARLY-HINTS.md) • [Original observation](https://github.com/davidfowl/wirelab/issues/63)
 
+The [three-language server check](../server_build/) covers the public
+example, the library checks and the store under the `verify.sh` build
+sequence. This experiment separately checks the Early Hints host and its IR.
+
 ## Repeat the check
 
 Use Linux x86-64 with the [project tools](../../scripts/setup-toolchains.sh), Python 3.11 or newer, Git and tar. From the checkout root run

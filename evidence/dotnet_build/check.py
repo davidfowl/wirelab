@@ -10,6 +10,10 @@ import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+from evidence.server_build import coverage
+
 SCRIPT = ROOT / "scripts/build-dotnet.sh"
 PROJECTS = {"Http11": "src/csharp/Http11", "Checks": "tests/library/csharp",
             "Example": "examples/csharp", "Store": "comparison/boundary/csharp"}
@@ -128,52 +132,11 @@ def compare(work, revision):
                 differentWithoutMap=unmapped, differentWithChangedResponse=changed)
 
 
-PROFILES = {"server": ("Example", 297), "storage": ("Example", 28), "stream": ("Checks", 11),
-            "admission": ("Checks", 4), "pressure": ("Store", 10), "shutdown": ("Checks", 24)}
-PROBES = {"requestBodies": ("--request-body", 48), "serverHandoffs": ("--server-handoff", 3486)}
 NAME = ".NET 11"
-INPUTS = {"manifestSha256": "project.json", "vectorsSha256": "cases.json",
-          "suiteSha256": "suite.py", "observerSha256": "run.py",
-          "requestBodySha256": "request_body.py", "serverHandoffSha256": "server_handoff.py",
-          "shutdownSha256": "shutdown.py"}
-
-
-def command(name, *args):
-    return ["dotnet", str(Path(PROJECTS[name]) / OUTPUT / (name + ".dll")), *args]
 
 
 def validate(root, report):
-    kit = root / "conformance"
-    for key, file in INPUTS.items():
-        require(digest((kit / file).read_bytes()) == report[key], f"unexpected {file}")
-    cases = json.loads((kit / "cases.json").read_bytes())["cases"]
-    require(list(report["candidates"]) == [NAME] and report["required"] == sorted(PROFILES),
-            "wrong server selection")
-    require(report["failedProfiles"] == 0 and report["passedSchedules"] == sum(n for _, n in PROFILES.values()),
-            "incomplete server run")
-    counts = {}
-    for row in report["candidates"][NAME]:
-        profile = row["profile"]
-        if profile not in PROFILES:
-            require(row["status"] == "untested", f"unexpected profile {profile}")
-            continue
-        name, expected = PROFILES[profile]
-        args = ["--shutdown"] if profile == "shutdown" else []
-        require(row["command"] == command(name, *args), f"wrong {profile} binary")
-        require(profile not in counts and row["status"] == "passed" and not row["untested"]
-                and row["passedSchedules"] == expected, f"incomplete {profile}")
-        results = row["results"]
-        require([r["id"] for r in results] == [c["id"] for c in cases if c["id"].startswith(profile + ".")]
-                and all(r["passed"] is True and r["schedules"] > 0 for r in results)
-                and sum(r["schedules"] for r in results) == expected, f"missing {profile} cases")
-        counts[profile] = expected
-    require(counts.keys() == PROFILES.keys(), "missing server profile")
-    for key, (arg, expected) in PROBES.items():
-        probe = report[key][NAME]
-        require(probe["command"] == command("Checks", arg) and probe["status"] == "passed"
-                and probe["passedSchedules"] == expected, f"incomplete {key}")
-        counts[key] = expected
-    return {"schedules": counts, "inputs": {file: report[k] for k, file in INPUTS.items()}}
+    return coverage.validate(root, report, NAME)
 
 
 def gate(root, expected):
