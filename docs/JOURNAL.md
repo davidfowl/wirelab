@@ -10342,3 +10342,20 @@ about a fifth of its end PSS. One extra visit can delay a new home
 arrival. Its duration has no bound in this model. Keep the shipping
 worker unchanged and [#292](https://github.com/davidfowl/wirelab/issues/292)
 open.
+
+## 774 · Can a pause explain a deadline already missed?
+
+A C# wave that finished late overlapped a GC suspension. Stopping the
+comparison at the 50 ms deadline changed the answer. The suspension
+began at least 35.548 ms too late to explain the miss. Across six
+pairs, none of the 12 initial misses had a recorded suspension during
+its budget. The barrier then carried delays into 27 more waves.
+
+[The diagnostic replay](../bench/deployment/footprint/budget26/factors/progress/)
+separates requests waiting to write, waiting for handler entry and
+waiting for reply checks. Lean explains why the last two ranges must
+use opposite endpoints. Vigil matched both possible entry extremes,
+including missed deadlines. Keep the ordinary CPU and latency failures
+on [#296](https://github.com/davidfowl/wirelab/issues/296). Next
+measure when sender and server threads actually run during the first
+stall. A timestamp alone cannot distinguish work from waiting.
