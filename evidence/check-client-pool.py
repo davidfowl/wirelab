@@ -43,6 +43,11 @@ RESEND = """    let job = std.mem.replace<AsyncJob>(mut engine.seats[index].job,
     hang_up(mut engine, index)
     if LATE { engine.waiting.push_front(move job); return }
 """
+STREAMS, HELD, SINK = "content of every framing in a stream", "a download keeps its place to the end", "a destination that fails"
+SOURCE, UNTOUCHED = "a source that fails", "a source is read only on a good connection"
+LATER, LATE, LEFT = "a caller that answers later", "a caller that waits too long", "a download dropped while its caller waits"
+PROMPT = "content arrives promptly"
+MEMORY, STOPPED = "large streams in little memory", "a download given up in the middle"
 TIMER, WRAPPED, CANCEL = "a timer closes an idle connection", "a stream that hides its socket", "a cancelled request gives its place back"
 # A pool that forgets such a connection fails only if its last read leaves bytes behind.
 # With full-size turns that depends on the scheduler. With turns of 8 KiB something is
@@ -71,6 +76,12 @@ CHANGES = {
         ("wait on after a cancellation", CANCEL, "WaitAsync(options.WaitTimeout, cancellationToken)", "WaitAsync(options.WaitTimeout)"),
         ("free a place before an expired connection closes", CLOSING, "await CloseAsync(held);\n            Release();", "Release();\n            await CloseAsync(held);"),
         ("free a place before a returned connection closes", UNANSWERED, "if (held != null) await CloseAsync(held);\n        Release();", "Release();\n        if (held != null) await CloseAsync(held);"),
+        ("free the place before the content was read", HELD, "held ??= await OpenAsync(cancellationToken);", "held ??= await OpenAsync(cancellationToken);\n                if (destination != null) Release();"),
+        ("wait on for a stopped download", STOPPED, "DownloadAsync(request, destination, cancellationToken);", "DownloadAsync(request, destination);"),
+        ("hide a failed destination", SINK, "DownloadAsync(request, destination, cancellationToken);", "DownloadAsync(request, new MemoryStream(), cancellationToken);"),
+        ("read the source before there is a connection", UNTOUCHED, "held ??= await OpenAsync(cancellationToken);", "if (request.Upload is { } it) await it.Source.ReadExactlyAsync(new byte[1]);\n                held ??= await OpenAsync(cancellationToken);"),
+        ("keep a whole download in memory", MEMORY, ": await held.Connection.DownloadAsync(request, destination, cancellationToken);",
+         ": await held.Connection.SendAsync(request, cancellationToken);\n                    if (destination != null) await destination.WriteAsync(response.Body, cancellationToken);"),
     ]),
     "blood": ("src/blood/client_pool.blood", [
         ("open one too many", MAXIMUM, "if s.open < gate.options.max_connections {", "if s.open <= gate.options.max_connections {"),
@@ -79,15 +90,19 @@ CHANGES = {
         ("take the oldest first", NEWEST, "let last = try s.idle.pop_linear()\n    if move last is .Ok(item)", "let last = s.idle.try_remove(0)\n    if move last is .Some(item)"),
         ("never expire", IDLE, "+ gate.options.idle_timeout_ms * 1000000", "+ gate.options.idle_timeout_ms * 1000000000"),
         ("give up on a stale connection", STALE, "if client_open(mut old) { break move old }", "if client_open(mut old) || true { break move old }"),
-        ("send again after a failure", ONCE, "    let result = try ClientConnection.send(mut client, req)\n",
-         "    let result = try ClientConnection.send(mut client, req)\n    if result is .Err(_) || result is .Ok(.None) {\n        return_slot(pool.gate, .Held { client: move client })\n        return ClientPool.send(pool, req)\n    }\n"),
+        ("send again after a failure", ONCE, "    let result = try client_send(mut client, req, source, read, names, finish, streaming, observe, interim, write)\n",
+         "    let result = try client_send(mut client, req, source, read, names, finish, streaming, observe, interim, write)\n    if result is .Err(_) || result is .Ok(.None) {\n        return_slot(pool.gate, .Held { client: move client })\n        return ClientPool.send(pool, req)\n    }\n"),
         ("forget the waiting requests at close", CLOSE, "for i in 0..s.waiting.len_linear() { wake(s.waiting.view_linear()[i]) }", ""),
-        ("send again after a timeout", MUTE, "    let result = try ClientConnection.send(mut client, req)\n",
-         "    let result = try ClientConnection.send(mut client, req)\n    if result is .Err(_) || (client.used && result is .Ok(.None)) {\n        return_slot(pool.gate, .Held { client: move client })\n        return ClientPool.send(pool, req)\n    }\n"),
+        ("send again after a timeout", MUTE, "    let result = try client_send(mut client, req, source, read, names, finish, streaming, observe, interim, write)\n",
+         "    let result = try client_send(mut client, req, source, read, names, finish, streaming, observe, interim, write)\n    if result is .Err(_) || (client.used && result is .Ok(.None)) {\n        return_slot(pool.gate, .Held { client: move client })\n        return ClientPool.send(pool, req)\n    }\n"),
         ("serve the last waiter first", FAIR, "if s.waiting.view_linear()[i].slot is .Some(_) { continue }", "if i + 1 < s.waiting.len_linear() { continue }"),
         ("free a place before an expired connection closes", SPARE, "close_client(move item)\n        return_slot(gate, .Empty)", "return_slot(gate, .Empty)\n        close_client(move item)"),
         ("free a place before a stale connection closes", CLOSING, "                ClientConnection.close(move old) ?? ()\n", "                return_slot(pool.gate, .Empty)\n                ClientConnection.close(move old) ?? ()\n"),
         ("reuse a connection without a look after a refusal", REFUSED, "if client_open(mut old) { break move old }", "if client_open(mut old) || true { break move old }"),
+        ("free the place before the content was read", HELD, "    client.used = false\n", "    client.used = false\n    if streaming { return_slot(pool.gate, .Empty) }\n"),
+        ("hide a failed destination", SINK, "observe, interim, write)\n", "observe, interim, |data: [u8]| -> bool { let _ = write(data); true })\n"),
+        ("forget the length of an upload", STREAMS, "pool_exchange(pool, req, .Some(Stream { length }), read", "pool_exchange(pool, req, .Some(Stream {}), read"),
+        ("forget the trailers", STREAMS, "pool_exchange(pool, req, source, read, names, finish, true, true", "pool_exchange(pool, req, source, read, [], finish, true, true"),
     ]),
     "rust": ("src/rattle/src/client_pool.rs", [
         ("open one too many", MAXIMUM, "if state.open < limit {", "if state.open <= limit {"),
@@ -105,6 +120,16 @@ CHANGES = {
          "state = self.state.lock().unwrap();\n        self.release(&mut state, count);\n        drop(state);\n        drop(old);\n        state = self.state.lock().unwrap();"),
         ("free a place before a returned connection closes", UNANSWERED, "drop(state);\n            drop(held);\n            state = pool.state.lock().unwrap();",
          "pool.release(&mut state, 1);\n            drop(state);\n            drop(held);\n            return;"),
+        ("free the place before the content was read", HELD, "held.offered.store(false, Ordering::Release);", "held.offered.store(false, Ordering::Release);\n            self.release(&mut self.state.lock().unwrap(), 1);"),
+        ("hide a failed destination", SINK, "client.download(request, sink)", "client.download(request, &mut io::sink())"),
+        ("take a failed source for its end", SOURCE, "client.upload(request, ClientUpload { source: &mut *upload.source,",
+         "struct Quiet<'a>(&'a mut (dyn Read + Send));\n            impl Read for Quiet<'_> { fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> { Ok(self.0.read(dst).unwrap_or(0)) } }\n            client.upload(request, ClientUpload { source: &mut Quiet(&mut *upload.source),"),
+        ("forget the trailers", STREAMS, "Some(it) => Some(ClientTrailers { names: it.names, read: &mut *it.read }),", "Some(_) => None,"),
+        ("forget the length of an upload", STREAMS, "length: upload.length, trailers", "length: None, trailers"),
+        ("read the source before there is a connection", UNTOUCHED, "mut upload: ClientUpload<'_>, sink: &mut dyn Write) -> Result<ClientDownload, ClientPoolError> {\n        self.exchange(|client| {",
+         "mut upload: ClientUpload<'_>, sink: &mut dyn Write) -> Result<ClientDownload, ClientPoolError> {\n        self.exchange(|client| {\n            let _ = upload.source.read(&mut [0]);"),
+        ("keep a whole download in memory", MEMORY, "self.exchange(|client| client.download(request, sink))",
+         "self.exchange(|client| { let mut all = Vec::new(); let reply = client.download(request, &mut all)?; sink.write_all(&all)?; Ok(reply) })"),
     ]),
     "rust-async": ("src/rattle/src/async_pool.rs", [
         ("open one too many", MAXIMUM, "self.open >= self.options.max_connections { return; }", "self.open > self.options.max_connections { return; }"),
@@ -125,6 +150,15 @@ CHANGES = {
         ("keep a connection with bytes left over", EXTRA, "work.reply.kept.len()) == 1", "0) == 1"),
         ("give up on an upload that has to wait", LARGE, "Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,\n                Err(error) => work.write_error", "Err(error) => work.write_error"),
         (FORGET, LARGE, "self.again.push(token);", ""),
+        ("lose the call to resume", LATER, "if work.job.ticket.resumed.swap(false, Ordering::AcqRel) {", "if work.job.ticket.resumed.swap(false, Ordering::AcqRel) && work.sent == 0 {"),
+        ("read on while the caller waits", LATER, "Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),", "Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(true),"),
+        ("hide a failed destination", SINK, "return Ok(false),\n                Err(error) => return Err(error),", "return Ok(false),\n                Err(_) => break,"),
+        ("deliver only with the next bytes", PROMPT, "Some(complete) => match work.deliver() {", "Some(complete) => match if complete { work.deliver() } else { Ok(true) } {"),
+        ("hide a failed source", SOURCE, "other => break other?,", "Err(e) if e.kind() != io::ErrorKind::WouldBlock => break 0,\n                other => break other?,"),
+        ("forget the content still to deliver", LATER, " || work.undelivered() { return; }", " { return; }"),
+        ("count a pause as progress", LATE, "if due(deadline, now) { self.fail(", "if due(deadline, now) && work.job.streams.is_none() { self.fail("),
+        ("keep a whole download in memory", MEMORY, "while self.reply.given < self.reply.body.len() {", "if !self.reply.complete() { return Ok(true); }\n        while self.reply.given < self.reply.body.len() {"),
+        ("forget the length of an upload", STREAMS, "chunked: length.is_none(), left", "chunked: true, left"),
     ]),
     "blood-async": ("src/blood/async_pool.blood", [
         ("open one too many", MAXIMUM, "engine.open >= pool.options.max_connections", "engine.open > pool.options.max_connections"),
@@ -143,6 +177,14 @@ CHANGES = {
         ("keep a connection with bytes left over", EXTRA, "reply.msg.close, reply.kept.len())", "reply.msg.close, 0)"),
         ("give up on an upload that has to wait", LARGE, "                if error.kind is .WouldBlock { break }\n", ""),
         (FORGET, LARGE, "            engine.again.push(engine.seats.view_linear()[index].turn * 4294967296 + index)\n", ""),
+        ("lose the call to resume", LATER, ".Resume(tag) => async_resume(mut engine, tag),", ".Resume(_) => {},"),
+        ("read on while the caller waits", LATER, "engine.seats[index].sink_waits = flow == .Later", "engine.seats[index].sink_waits = false"),
+        ("hide a failed source", SOURCE, "if flow == .Stop || n > window", "if n > window"),
+        ("hide a failed destination", SINK, "if flow == .Stop { return async_fail(mut engine, index, .None, done) }\n            engine.seats[index].sink", "engine.seats[index].sink"),
+        ("forget the content still to deliver", STREAMS, "!still_writing(seat) && !has_content(seat) }", "!still_writing(seat) }"),
+        ("keep a whole download in memory", MEMORY, "{ seat.job.download && seat.reply.body.len() != 0 }", "{ seat.job.download && seat.reply.body.len() != 0 && (seat.reply.stage == .Done || seat.reply.stage == .Head) }"),
+        ("take a source that waits for its end", LATER, "if flow == .Later { return .Later }", ""),
+        ("forget the size of a chunk's frame", STREAMS, "        job.source.ended = job.source.left == 0\n", "        job.source.ended = false\n"),
     ]),
 }
 

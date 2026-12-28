@@ -33,7 +33,27 @@ The peer can go silent, end the connection or reset it, and the caller can give 
 
 [The test](../tests/library/client_interrupt.py) stops four replies after every byte, an upload at five points and `100 Continue` after every byte. It does this on connections that were used before, 48 at a time, and then fills the whole pool again. That makes 760 to 1,015 interruptions for each of the five clients. Rattle's blocking client cannot be cancelled. The async pools refuse `Expect`. [29 altered clients](../evidence/check-client-interrupt.py) fail it. [client_places.vigil](vigil/client_places.vigil) states who holds the place and when.
 
-**Not tested:** a real network that loses packets, other operating systems, TLS, and streamed bodies.
+**Not tested:** a real network that loses packets, other operating systems, TLS, and streamed bodies at every byte.
+
+## How does it stream?
+
+All five pools can read an upload from a source and write a reply to a destination.
+
+| | C# | Blood | Rattle |
+|---|---|---|---|
+| Download | `DownloadAsync(request, destination)` | `download(req, write)` | `download(&request, sink)` |
+| Upload | `ClientRequest.Upload` with either call | `upload(req, length, read, write)` | `upload(&request, upload, sink)` |
+| Async pool | The same calls | `start_streaming` and `run_streaming` | `stream(&request, streams)` |
+| "Not now" in the async pool | An awaited read or write | `ClientFlow.Later`, then `resume(tag)` | `WouldBlock`, then `ClientResume::resume` |
+
+- **The place stays taken** until the caller has the last byte. A slow source or destination keeps a connection from others, and its time counts against the exchange deadline.
+- **A failure closes the connection**, then frees its place. This holds for a source, a destination and a cancelled call. After a failed source the origin never sees a complete request.
+- **The source is read once**, and only after a connection accepted the request. So a stale connection costs none of it.
+- **A failed download can leave a prefix.** Publish the destination only after the call succeeds.
+- **A slow caller holds up nobody else.** In the async pools of Blood and Rattle one loop calls every source and destination, so they must not block. One that has to wait says so and resumes later. Until then the client reads no more from that connection, so the peer has to wait as well. [client_resume.vigil](vigil/client_resume.vigil) shows that a resume at the same moment is not lost.
+- **Memory stays small.** In our runs a 16 MiB stream raised it by at most 0.7 MiB in C# and 0.2 MiB in Blood and Rattle. The test allows 4 MiB. 16 MiB is also the largest content our clients take.
+
+[client_streams.vigil](vigil/client_streams.vigil) states who holds the place. [Altered pools](../evidence/check-client-pool.py) free it early, hold a whole reply in memory, hide a failed source or destination, read the source too soon, or lose a resume, and the test fails each.
 
 ## Where do they differ?
 
@@ -78,7 +98,7 @@ No test holds a close open here, as the tests do for the others. The loop closes
 
 ## What does it leave out?
 
-More than one origin, DNS, redirects, retries, TLS, pipelines and streamed bodies. Use a connection of your own for a stream or a pipeline.
+More than one origin, DNS, redirects, retries, TLS and pipelines. Use a connection of your own for a pipeline. The async pools of Blood and Rattle also have no `Expect`, no interim replies and no upload trailers.
 
 The number of waiting requests has no limit of its own. Each waits for at most the wait limit, and the caller bounds how many it starts. A waiting request costs least in the pools that hold no thread for it. The number matters most in the blocking Blood pool, where waiting requests hold runtime threads and a large body needs one more. With 300 callers and two connections, some 4 MB uploads ran into their exchange timeout. With 240 all succeeded.
 

@@ -9,7 +9,7 @@ use crate::message::{self, Chunks, Head};
 use crate::outbound;
 use crate::policy::Mode;
 use crate::shutdown::{os_error, unread};
-use crate::{line_table, Fields};
+use crate::{line_table, ClientUpload, Fields};
 use std::collections::VecDeque;
 use std::fs::File;
 use std::future::Future;
@@ -44,6 +44,9 @@ const EVENTS: usize = 64;
 const SCRATCH: usize = 64 * 1024;
 // Reads from one connection before the others get their turn.
 const TURNS: usize = 8;
+// Parts of one upload before the others get their turn, and the size of one.
+const PARTS: usize = 64;
+const PART: usize = 8192;
 
 // ---- What a caller holds ----
 
@@ -60,6 +63,38 @@ pub struct AsyncClientPool {
 pub struct ClientExchange {
     ticket: Arc<Ticket>,
     shared: Option<Arc<Shared>>,
+}
+
+/// Where a request gets its content, and where that of its reply goes. The
+/// pool's only thread calls both, so they must not block or panic. When one has
+/// nothing to do yet it returns `WouldBlock`, and is asked again after
+/// `ClientResume::resume`. Any other error ends the exchange and closes its
+/// connection. The waiting counts against the timeouts.
+#[derive(Default)]
+pub struct ClientStreams {
+    /// Read once, from the moment the request has a connection.
+    pub source: Option<Box<dyn Read + Send>>,
+    /// The size of the upload. Without one it ends with the source.
+    pub length: Option<usize>,
+    /// Takes the content instead of `ClientReply::body`. A failure can leave a
+    /// prefix, so publish it only after the exchange returned its reply.
+    pub sink: Option<Box<dyn Write + Send>>,
+}
+
+/// Lets a waiting source or sink go on, from any thread. One call too many does
+/// no harm.
+#[derive(Clone)]
+pub struct ClientResume {
+    ticket: Arc<Ticket>,
+    shared: Option<Arc<Shared>>,
+}
+
+impl ClientResume {
+    pub fn resume(&self) {
+        let Some(shared) = &self.shared else { return; };
+        self.ticket.resumed.store(true, Ordering::Release);
+        shared.tell(|inbox| inbox.resumed = true);
+    }
 }
 
 /// A complete reply. Unlike a Response it can hold no server callbacks, so
@@ -81,6 +116,8 @@ struct Inbox {
     jobs: Vec<Job>,
     // Some exchange was dropped before its end.
     gone: bool,
+    // Some source or sink can go on.
+    resumed: bool,
     closing: bool,
     // The loop is about to sleep, or sleeps, and needs the bell.
     asleep: bool,
@@ -89,6 +126,7 @@ struct Inbox {
 
 struct Ticket {
     gone: AtomicBool,
+    resumed: AtomicBool,
     cell: Mutex<Cell>,
 }
 
@@ -104,6 +142,64 @@ struct Job {
     head: usize,
     close: bool,
     since: Instant,
+    streams: Option<Box<Streams>>,
+}
+
+struct Streams {
+    source: Option<Box<dyn Read + Send>>,
+    sink: Option<Box<dyn Write + Send>>,
+    chunked: bool,
+    left: usize,
+    overhead: usize,
+    // What was read last, framed, and how much of it is out.
+    part: Vec<u8>,
+    sent: usize,
+}
+
+impl Streams {
+    fn writing(&self) -> bool { self.source.is_some() || self.sent < self.part.len() }
+
+    // Read and frame the next part, as ClientUpload::send does.
+    fn fill(&mut self) -> io::Result<()> {
+        const PREFIX: usize = 4 + 2;
+        let Some(source) = self.source.as_mut() else { return Ok(()); };
+        let window = outbound::source_window(self.chunked, self.left, PART);
+        let mut bytes = [0u8; PREFIX + PART + 2];
+        let n = loop {
+            match source.read(&mut bytes[PREFIX..PREFIX + window]) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                other => break other?,
+            }
+        };
+        if n > window || n > self.left { return Err(io::ErrorKind::InvalidData.into()); }
+        self.part.clear();
+        self.sent = 0;
+        if n == 0 {
+            // RFC 9112 §§6.3, 7.1 and 8. Never terminate a failed upload.
+            if !self.chunked { return Err(io::ErrorKind::UnexpectedEof.into()); }
+            self.part.extend_from_slice(b"0\r\n\r\n");
+            self.source = None;
+            return Ok(());
+        }
+        let (mut start, mut end) = (PREFIX, PREFIX + n);
+        if self.chunked {
+            start = PREFIX - 2;
+            let mut size = n;
+            while size > 0 {
+                start -= 1;
+                bytes[start] = b"0123456789abcdef"[size % 16];
+                size /= 16;
+            }
+            self.overhead = self.overhead.checked_sub(PREFIX - start + 2).ok_or(io::ErrorKind::InvalidData)?;
+            bytes[PREFIX - 2..PREFIX].copy_from_slice(b"\r\n");
+            bytes[end..end + 2].copy_from_slice(b"\r\n");
+            end += 2;
+        }
+        self.part.extend_from_slice(&bytes[start..end]);
+        self.left -= n;
+        if !self.chunked && self.left == 0 { self.source = None; }
+        Ok(())
+    }
 }
 
 impl Ticket {
@@ -148,12 +244,12 @@ impl AsyncClientPool {
         let bell = own(linux::eventfd2(0, CLOEXEC | NONBLOCK))?;
         watch(&set, bell.as_raw_fd(), BELL, EPOLLIN | EPOLLET)?;
         let shared = Arc::new(Shared {
-            inbox: Mutex::new(Inbox { jobs: Vec::new(), gone: false, closing: false, asleep: false, ended: false }),
+            inbox: Mutex::new(Inbox { jobs: Vec::new(), gone: false, resumed: false, closing: false, asleep: false, ended: false }),
             bell: File::from(bell), ended: Condvar::new(),
         });
         let mut engine = Engine {
             shared: shared.clone(), set, address, connect_timeout, options,
-            seats: Vec::new(), vacant: Vec::new(), idle: Vec::new(), again: Vec::new(), open: 0,
+            seats: Vec::new(), vacant: Vec::new(), idle: Vec::new(), again: Vec::new(), go: Vec::new(), open: 0,
             waiting: VecDeque::new(), soonest: None, closing: false, woken: Vec::new(),
         };
         std::thread::Builder::new().spawn(move || engine.run())?;
@@ -163,16 +259,31 @@ impl AsyncClientPool {
     /// Start a request and return at once. The body is copied. A request the
     /// client refuses fails here and never takes a connection. That includes
     /// `expect_continue` and `interim`, which this pool does not offer.
-    pub fn send(&self, request: &ClientRequest<'_>) -> ClientExchange {
-        let ticket = Arc::new(Ticket { gone: AtomicBool::new(false), cell: Mutex::new(Cell { result: None, waker: None }) });
+    pub fn send(&self, request: &ClientRequest<'_>) -> ClientExchange { self.stream(request, ClientStreams::default()) }
+
+    /// The same for a request that streams its content, its reply or both.
+    /// Trailers for the upload are not offered here.
+    pub fn stream(&self, request: &ClientRequest<'_>, mut streams: ClientStreams) -> ClientExchange {
+        let ticket = Arc::new(Ticket { gone: AtomicBool::new(false), resumed: AtomicBool::new(false), cell: Mutex::new(Cell { result: None, waker: None }) });
         let mut bytes = Vec::new();
-        if request.expect_continue || request.interim.is_some() || request.encode_into(&mut bytes, &self.authority, None, self.max_body).is_none() {
+        let encoded = {
+            let upload = streams.source.as_mut().map(|source| ClientUpload { source: &mut **source, length: streams.length, trailers: None });
+            request.encode_into(&mut bytes, &self.authority, upload.as_ref(), self.max_body)
+        };
+        if request.expect_continue || request.interim.is_some() || encoded.is_none() {
             ticket.finish(Err(ClientPoolError::Failed(io::ErrorKind::InvalidInput.into())));
             return ClientExchange { ticket, shared: None };
         }
         let head = bytes.len();
         bytes.extend_from_slice(request.body);
-        let job = Job { ticket: ticket.clone(), bytes, head, close: request.close, since: Instant::now() };
+        let ClientStreams { source, length, sink } = streams;
+        let streams = if source.is_none() && sink.is_none() { None } else {
+            Some(Box::new(Streams {
+                source: source.filter(|_| length != Some(0)), sink, chunked: length.is_none(), left: length.unwrap_or(self.max_body),
+                overhead: message::CHUNK_OVERHEAD - b"0\r\n\r\n".len(), part: Vec::new(), sent: 0,
+            }))
+        };
+        let job = Job { ticket: ticket.clone(), bytes, head, close: request.close, since: Instant::now(), streams };
         let mut late = None;
         self.shared.tell(|inbox| if inbox.closing { late = Some(job); } else { inbox.jobs.push(job); });
         drop(late);
@@ -192,6 +303,11 @@ impl AsyncClientPool {
 
 impl Drop for AsyncClientPool {
     fn drop(&mut self) { self.close(); }
+}
+
+impl ClientExchange {
+    /// For the source and the sink of this request. Take it before you await.
+    pub fn resumer(&self) -> ClientResume { ClientResume { ticket: self.ticket.clone(), shared: self.shared.clone() } }
 }
 
 impl Future for ClientExchange {
@@ -256,6 +372,8 @@ struct Engine {
     idle: Vec<(usize, Instant)>,
     // Connections that had more to read when their turn ended.
     again: Vec<u64>,
+    // Connections whose source or sink may have more to do.
+    go: Vec<u64>,
     open: usize,
     // First come, first served.
     waiting: VecDeque<Job>,
@@ -354,10 +472,12 @@ impl Engine {
             }
             for waker in self.woken.drain(..) { waker.wake(); }
             if self.closing && self.open == 0 { return; }
-            let wait = if news || !self.again.is_empty() { 0 } else { self.sleep(now) };
+            let wait = if news || !self.again.is_empty() || !self.go.is_empty() { 0 } else { self.sleep(now) };
             let count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entries, EVENTS as u32, wait);
             let now = Instant::now();
             for token in std::mem::take(&mut self.again) { self.ready(token, EPOLLIN, now, &mut scratch); }
+            // The event may be long past, so look for everything.
+            for token in std::mem::take(&mut self.go) { self.ready(token, EPOLLIN | EPOLLOUT | EPOLLRDHUP, now, &mut scratch); }
             for entry in entries.chunks_exact(12).take(usize::try_from(count).unwrap_or(0)) {
                 let &[a, b, c, d, e, f, g, h, i, j, k, l] = entry else { continue; };
                 let token = u64::from_le_bytes([e, f, g, h, i, j, k, l]);
@@ -383,13 +503,14 @@ impl Engine {
     // Take what callers left. Returns whether there was anything. Otherwise
     // the next one rings the bell.
     fn collect(&mut self) -> bool {
-        let (jobs, gone, closing) = {
+        let (jobs, gone, resumed, closing) = {
             let mut inbox = self.shared.inbox.lock().unwrap();
             let gone = std::mem::replace(&mut inbox.gone, false);
-            let news = gone || !inbox.jobs.is_empty() || (inbox.closing && !self.closing);
+            let resumed = std::mem::replace(&mut inbox.resumed, false);
+            let news = gone || resumed || !inbox.jobs.is_empty() || (inbox.closing && !self.closing);
             inbox.asleep = !news;
             if !news { return false; }
-            (std::mem::take(&mut inbox.jobs), gone, inbox.closing)
+            (std::mem::take(&mut inbox.jobs), gone, resumed, inbox.closing)
         };
         self.waiting.extend(jobs);
         if gone {
@@ -398,6 +519,12 @@ impl Engine {
                 let lost = self.seats[index].link.as_ref().and_then(|link| link.work.as_ref())
                     .is_some_and(|work| work.job.ticket.gone.load(Ordering::Acquire));
                 if lost { self.hang_up(index); }
+            }
+        }
+        if resumed {
+            for (index, seat) in self.seats.iter().enumerate() {
+                let Some(work) = seat.link.as_ref().and_then(|link| link.work.as_ref()) else { continue; };
+                if work.job.ticket.resumed.swap(false, Ordering::AcqRel) { self.go.push(u64::from(seat.turn) << 32 | index as u64); }
             }
         }
         if closing && !self.closing {
@@ -483,13 +610,34 @@ impl Engine {
     }
 
     fn write(&mut self, index: usize, now: Instant) {
+        let token = u64::from(self.seats[index].turn) << 32 | index as u64;
         let Some(link) = self.seats[index].link.as_mut() else { return; };
         let Some(work) = link.work.as_mut() else { return; };
         let before = work.sent;
+        let mut parts = 0;
         while work.writing() {
-            match link.socket.write(&work.job.bytes[work.sent..]) {
+            let whole = work.sent == work.job.bytes.len();
+            let rest = match work.job.streams.as_mut().filter(|_| whole) {
+                None => &work.job.bytes[work.sent..],
+                Some(streams) => {
+                    if streams.sent == streams.part.len() {
+                        if parts == PARTS { self.go.push(token); break; }
+                        parts += 1;
+                        match streams.fill() {
+                            Ok(()) => {}
+                            Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                            Err(error) => return self.fail(index, error),
+                        }
+                    }
+                    &streams.part[streams.sent..]
+                }
+            };
+            match link.socket.write(rest) {
                 Ok(0) => work.write_error = Some(io::ErrorKind::WriteZero.into()),
-                Ok(count) => work.sent += count,
+                Ok(count) => match work.job.streams.as_mut().filter(|_| whole) {
+                    None => work.sent += count,
+                    Some(streams) => streams.sent += count,
+                },
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                 Err(error) => work.write_error = Some(error),
@@ -550,6 +698,13 @@ impl Engine {
         let Some(link) = self.seats[index].link.as_mut() else { return; };
         let Some(work) = link.work.as_mut() else { return; };
         for _ in 0..TURNS {
+            // Read more only once the caller took everything so far.
+            match work.deliver() {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(error) => return self.fail(index, error),
+            }
+            if work.job.streams.is_some() && work.reply.complete() { return self.settle(index, now); }
             let count = match link.socket.read(scratch) {
                 Ok(count) => count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -572,8 +727,12 @@ impl Engine {
             match step {
                 None if count == 0 => return self.fail(index, io::ErrorKind::UnexpectedEof.into()),
                 None => return self.fail(index, io::ErrorKind::InvalidData.into()),
-                Some(true) => return self.settle(index, now),
-                Some(false) => {}
+                Some(complete) => match work.deliver() {
+                    Ok(_) if complete => return self.settle(index, now),
+                    Ok(true) => {}
+                    Ok(false) => return,
+                    Err(error) => return self.fail(index, error),
+                },
             }
             // A short read emptied the socket. What comes later is a new
             // event, but an end reported with these bytes is not.
@@ -586,7 +745,7 @@ impl Engine {
     fn settle(&mut self, index: usize, now: Instant) {
         let Some(link) = self.seats[index].link.as_mut() else { return; };
         let Some(work) = link.work.as_mut() else { return; };
-        if !work.reply.complete() || work.writing() { return; }
+        if !work.reply.complete() || work.writing() || work.undelivered() { return; }
         if !work.stopped {
             if let Some(error) = work.write_error.take() { return self.fail(index, error); }
         }
@@ -625,7 +784,32 @@ impl Engine {
 }
 
 impl Work {
-    fn writing(&self) -> bool { !self.stopped && self.write_error.is_none() && self.sent < self.job.bytes.len() }
+    fn writing(&self) -> bool {
+        !self.stopped && self.write_error.is_none()
+            && (self.sent < self.job.bytes.len() || self.job.streams.as_ref().is_some_and(|streams| streams.writing()))
+    }
+
+    fn undelivered(&self) -> bool {
+        !self.reply.body.is_empty() && self.job.streams.as_ref().is_some_and(|streams| streams.sink.is_some())
+    }
+
+    // Hand the content so far to the sink. False if the sink has to wait.
+    fn deliver(&mut self) -> io::Result<bool> {
+        let Some(sink) = self.job.streams.as_mut().and_then(|streams| streams.sink.as_mut()) else { return Ok(true); };
+        while self.reply.given < self.reply.body.len() {
+            match sink.write(&self.reply.body[self.reply.given..]) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(count) => self.reply.given += count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+        self.reply.taken += self.reply.body.len();
+        self.reply.body.clear();
+        self.reply.given = 0;
+        Ok(true)
+    }
 }
 
 // ---- A reply that arrives in pieces ----
@@ -643,6 +827,9 @@ struct Reply {
     refused: bool,
     head: Option<Head>,
     body: Vec<u8>,
+    // For a sink, how much of the body it has, and how much it had before that.
+    given: usize,
+    taken: usize,
     trailers: Fields,
 }
 
@@ -712,7 +899,7 @@ impl Scan {
 impl Reply {
     fn new(interim: usize) -> Self {
         Self { kept: Vec::new(), stage: Stage::Head(Scan::new(Ends::Blank)), interim, limit: message::MAX_BODY,
-               refused: false, head: None, body: Vec::new(), trailers: Vec::new() }
+               refused: false, head: None, body: Vec::new(), given: 0, taken: 0, trailers: Vec::new() }
     }
 
     fn complete(&self) -> bool { matches!(self.stage, Stage::Done) }
@@ -760,7 +947,7 @@ impl Reply {
                     if count < left { self.stage = Stage::Fixed(left - count); return Some(at); }
                 }
                 Stage::Eof => {
-                    if rest.len() > self.limit - self.body.len() { return None; }
+                    if rest.len() > self.limit - self.taken - self.body.len() { return None; }
                     self.body.extend_from_slice(rest);
                     self.stage = Stage::Eof;
                     return Some(data.len());

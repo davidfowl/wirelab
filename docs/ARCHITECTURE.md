@@ -418,6 +418,7 @@ What we can say about speed:
   - C# peaks at 47 MiB with this repository's settings, **behind** Go at 13. Built with Native AOT and a small first GC generation it peaks at [9.8, **ahead of** Go](../bench/clients/memory#how-small-can-it-get).
 - [Our client pools beside others](../bench/clients/pool), small GETs from up to 64 callers.
   - Blood and Rattle each have [a pool whose waiting requests hold no thread](../spec/CLIENT-POOL.md#how-does-a-request-wait-without-a-thread), beside the blocking one. C# never held one.
+  - All of them [stream uploads and replies](../spec/CLIENT-POOL.md#how-does-it-stream), **the same as** Go, `HttpClient` and hyper. They are **behind** on size: ours stop at 16 MiB, even for a stream.
   - With a connection for each of 64 callers, CPU µs per request: Blood async 7, Rattle async 9, Rattle blocking 15, hyper 16, `HttpClient` 17, C# 19, Blood blocking 23, Go 30. All of ours are **ahead of** Go, and the two async pools **ahead of** hyper. Blood async calls back on its own loop, which [spares it a step the others take](../bench/clients/pool).
   - With 1,000 requests waiting, C# peaks at 90 MiB, **ahead of** `HttpClient` at 112 and **behind** Go at 54. With Native AOT and a small first GC generation it takes [25, **ahead of** both](../bench/clients/pool#what-does-a-waiting-request-hold-in-c). Blood and Rattle async take 4.
   - With 64 callers on 8 connections: Blood async 9, Rattle async 13, hyper 20, `HttpClient` 24, C# 25, Go 28, Rattle blocking 30, Blood blocking 38. The two blocking pools are **behind** Go on CPU.

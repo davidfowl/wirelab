@@ -5,7 +5,7 @@ pub use endpoints::{BorrowedRequest, EndpointBody, Endpoints};
 use endpoints::{Capture, Matched};
 pub(crate) mod connection;
 pub(crate) mod async_pool;
-pub use async_pool::{AsyncClientPool, ClientExchange, ClientReply};
+pub use async_pool::{AsyncClientPool, ClientExchange, ClientReply, ClientResume, ClientStreams};
 pub(crate) mod client_pool;
 pub use client_pool::{ClientPool, ClientPoolError, ClientPoolOptions};
 pub(crate) mod duplex;

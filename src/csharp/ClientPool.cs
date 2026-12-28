@@ -74,10 +74,23 @@ public sealed class ClientPool : IAsyncDisposable
     /// <summary>Send one request and return its complete response. <see cref="ClientPoolFullException"/>
     /// and an <see cref="ObjectDisposedException"/> from this pool mean that nothing was sent.
     /// After any other failure the origin may have acted on the request.</summary>
-    public async ValueTask<ClientResponse> SendAsync(ClientRequest request, CancellationToken cancellationToken = default)
+    /// <remarks>An upload is read once, and only after the request has a connection.</remarks>
+    public ValueTask<ClientResponse> SendAsync(ClientRequest request, CancellationToken cancellationToken = default) =>
+        SendCoreAsync(request, null, cancellationToken);
+
+    /// <summary>Send one request and write the content of its response to a stream of the caller, as
+    /// <see cref="ClientConnection.DownloadAsync"/> does. The connection stays in use until the
+    /// whole response was written, so a slow destination keeps its place.</summary>
+    public ValueTask<ClientResponse> DownloadAsync(ClientRequest request, Stream destination, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (!destination.CanWrite) throw new ArgumentException("Expected a writable destination", nameof(destination));
+        return SendCoreAsync(request, destination, cancellationToken);
+    }
+
+    async ValueTask<ClientResponse> SendCoreAsync(ClientRequest request, Stream? destination, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Upload != null) throw new ArgumentException("The pool sends buffered bodies only", nameof(request));
         var held = await TakeAsync(cancellationToken);
         // This request now owns one place. Every way out gives it back.
         try
@@ -92,7 +105,9 @@ public sealed class ClientPool : IAsyncDisposable
                 held ??= await OpenAsync(cancellationToken);
                 try
                 {
-                    var response = await held.Connection.SendAsync(request, cancellationToken);
+                    var response = destination == null
+                        ? await held.Connection.SendAsync(request, cancellationToken)
+                        : await held.Connection.DownloadAsync(request, destination, cancellationToken);
                     held.Answered = true;
                     return response;
                 }

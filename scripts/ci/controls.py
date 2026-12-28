@@ -79,7 +79,7 @@ PIECES = {
 }
 # Seconds, for the checks over a minute. Only the split between jobs uses them, so they may be rough.
 SLOW = {
-    "evidence/check-client-pool.py": 976,
+    "evidence/check-client-pool.py": 1400,
     "evidence/check-client-reuse.py": 944,
     "evidence/check-slow-requests.py blood": 900,
     "evidence/check-slow-requests.py rattle": 900,
