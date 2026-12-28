@@ -1,5 +1,9 @@
 # Which server passed the suite?
 
+[**f6bc52f2**](f6bc52f2/) passed the same 3,908 schedules on two builds
+of each server after the queue, handoff and C# writer changes. The records
+below describe the previous revision.
+
 **All six builds passed 3,908 schedules each at `ca6abbd3`.** The
 artifacts matched within each language. One [additional .NET run](#one-inconclusive-net-shutdown)
 was inconclusive. [Independent release review](https://github.com/davidfowl/wirelab/issues/11)

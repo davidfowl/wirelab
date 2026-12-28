@@ -11277,3 +11277,16 @@ by 1,000 paused writes](../bench/dotnet/borrowed-chunks/) from 8,192,000
 to 16,000 bytes. The suffix still uses the same CRLF after the payload.
 Managed allocation stayed at 337 B per request in the inline benchmark.
 The fixed-length GET workload never takes this path.
+
+## 833 · Which build should a second machine compare?
+
+Use [f6bc52f2](../evidence/server_build/f6bc52f2/). All three servers
+produced matching files in two separate builds. All six passed 3,908
+schedules each. We ran them one at a time after compilation. The previous
+inconclusive shutdown remains in the [earlier record](../evidence/server_build/).
+Lean checked selected error paths on the same DLL that served the tests.
+
+The Rattle handler now includes a handshake adapter. We regenerated
+the build plan for each tree and checked that both the handler and
+adapter were inputs to its theorem. The compiler and standard library
+were cached. A second host still needs to reproduce the outputs.

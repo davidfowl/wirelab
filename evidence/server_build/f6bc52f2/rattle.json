@@ -1,0 +1,31 @@
+{
+  "revision": "f6bc52f296b26f72d5aed3e9e9e2e5a3407ba695",
+  "language": "rattle",
+  "roots": 2,
+  "files": {
+    "src/rattle/bazel-bin/hello": "58eb918625588c92e6edeccae2122301141efceb90223a6cf07b6c0005d02d2f",
+    "src/rattle/bazel-bin/handler_checks": "9d098952486f568b7d2cf2ce850ebb87c3c8224937c6ebe98a9a9ba120c70d15",
+    "src/rattle/bazel-bin/store": "0cd59bb88b1cc568e4c722c11fd05ea171d7de8ac52ccd7cbec1abeec85328e0"
+  },
+  "serverChecks": {
+    "schedules": {
+      "server": 297,
+      "storage": 28,
+      "stream": 11,
+      "admission": 4,
+      "pressure": 10,
+      "shutdown": 24,
+      "requestBodies": 48,
+      "serverHandoffs": 3486
+    },
+    "inputs": {
+      "project.json": "ee5c7c889bdc82b9505a488c9dd17b91ec0bdf69660d9472161ae15966fe8c07",
+      "cases.json": "27c647ec5e39467b1d31912a9ab0228bd6a2524409b22290e556132667a1baf3",
+      "suite.py": "ca83923add0999f843bb5778f2b7a19246f74b5be6c461e8efc789cfa4221c57",
+      "run.py": "657abe55203569dfe4b99a1ddc5b26279fb6593505e57fb4463bc3dba9186c39",
+      "request_body.py": "c37b6259c3401bcd1f367bb00c26836d16fd7e85bdfa96f31365feeecd692efb",
+      "server_handoff.py": "26f3ef4252758d01c9ff7de90eddf3291ff8db36121dfd603a1d37a1aef24a93",
+      "shutdown.py": "fba34898e2b8c887cd869ef32823fe31ac03457b7edba927fded6b20ccd24155"
+    }
+  }
+}
