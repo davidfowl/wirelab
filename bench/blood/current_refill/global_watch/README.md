@@ -1126,3 +1126,5 @@ vigil/bin/vigil mutants vigil/models/refill_news.vigil
 - [Correlating worker and client clocks](service.md) showed that
   three marked misses would still be late with zero time from
   worker notification to output start on the observed schedules.
+- [Matching the previous occupant to the waiter](turnover.md)
+  measured 3.4–9.7 µs from vacancy to the successful accept call.
