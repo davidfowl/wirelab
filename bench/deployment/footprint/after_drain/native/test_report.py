@@ -40,3 +40,29 @@ class Replay(unittest.TestCase):
         self.assertEqual([1, 3, 2], predicted)
         for mask, discrepancies in (("0111", (0, 0)), ("1101", (1, 1))):
             self.assertEqual(indexed.compare({"empty": {"mask": mask}}, predicted), discrepancies)
+
+    def test_archived_survivors(self):
+        # Recorded results only. Fresh runs report disagreements with the
+        # hypothesis and do not assume the same schedule or GC behavior.
+        for row in report.read(report.HERE / "indexed.jsonl")[1:]:
+            last = indexed.latest(row["empty"]["visits"])
+            self.assertEqual(len(last), min(row["slots"], 1001))
+            residual = int(row["engine"] == "jit")
+            if row["arm"] == "stock":
+                self.assertEqual(indexed.compare(row, last), (0, 0))
+            else:
+                self.assertEqual(row["empty"]["mask"], row["stopped"]["mask"])
+                self.assertEqual(indexed.compare(row, last), (len(last) - residual, 0))
+            self.assertEqual(row["stopped"]["alive"], residual)
+
+    def test_probe_control_and_budget(self):
+        for row in self.rows:
+            if not row["peers"]:
+                continue
+            targets = row["empty"]["alive"]
+            if row["arm"] == "stock":
+                self.assertEqual(targets, min(row["slots"], 1 + row["peers"] * row["groups"]))
+            elif row["engine"] == "native":
+                self.assertEqual(targets, 0)
+            else:
+                self.assertLessEqual(targets, 1)
