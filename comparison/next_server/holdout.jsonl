@@ -1,0 +1,480 @@
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a75.5", "name": "bytes above 127 in a field value", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a75.5", "name": "an empty field value", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a75.1", "name": "Content-Length in capitals", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a75.1", "name": "Transfer-Encoding in capitals", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a72.5", "name": "HTTP/1.9 is read as HTTP/1.1", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a73", "name": "a request line of 8000 bytes", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a73.2", "name": "Host with an empty port", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a73.2", "name": "an IPv6 literal in Host", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target and a different Host", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a75.1", "name": "no space after the colon", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a75.1", "name": "tabs around a length", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a76.3", "name": "a POST with neither length nor coding", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with a length is read to its end", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with chunks is read to its end", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a76.3", "name": "a HEAD with a length is read to its end", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a78.6", "name": "a length of 5 with 40 leading zeros", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a77.1", "name": "chunk sizes in both cases of hex", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a77.1", "name": "a last chunk spelled 000", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a77.1", "name": "a chunk size with leading zeros", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a75.3", "name": "no reply before the last LF", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after a request", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after two requests", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a79.3.2", "name": "three pipelined requests are answered in order", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a79.6", "name": "Connection: CLOSE in capitals", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close after another option", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close on a second Connection line", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a75.6.1", "name": "close between empty list elements", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a77.6.1", "name": "an option that only starts with close", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9112 \u00a79.3", "name": "HTTP/1.0 without keep-alive closes", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue in capitals", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue with chunks", "passed": true}
+{"builder": "R", "run": 1, "group": "serve", "section": "9110 \u00a77.8", "name": "an Upgrade to an unknown protocol", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a73.2", "name": "the same Host twice", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a73.2", "name": "two different Hosts", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host with an absolute target", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a73.2", "name": "a space inside Host", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a73.1", "name": "get in lower case is not GET", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a72.3", "name": "HTTP/1.1 in lower case", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a75.1", "name": "a space before the colon", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a75.1", "name": "a tab before the colon", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a75.1", "name": "a field line with no colon", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops inside a field line", "passed": true}
+{"builder": "R", "run": 1, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops before the empty line", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths in one field", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "an empty length", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with a plus", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "a negative length", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with an underscore", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length in Arabic-Indic digits", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "chunked is not the last coding", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a76.1", "name": "a coding we do not know", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a76.1", "name": "chunked twice", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a75.1", "name": "a space before the colon of Transfer-Encoding", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^64 + 5", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^32 + 5", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^64 + 5", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^32 + 5", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with 0x in front", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with a plus", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "a negative chunk size", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "an empty chunk size line", "passed": true}
+{"builder": "R", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "chunk data longer than its size", "passed": true}
+{"builder": "R", "run": 1, "group": "last", "section": "9112 \u00a76.1", "name": "a length and chunked together", "passed": true}
+{"builder": "R", "run": 1, "group": "last", "section": "9112 \u00a76.1", "name": "HTTP/1.0 with chunked", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "slow heads", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "a trickled head", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "slow bodies", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "slow readers", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "an endless field line", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "endless field lines", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "an endless chunk extension", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "an endless chunk size of zeros", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "endless trailers", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "an endless chunked body", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "unfinished uploads larger than the heap", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "20,000 pipelined requests", "passed": true}
+{"builder": "R", "run": 1, "group": "stays up", "section": "", "name": "clients that reset during a reply", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a75.5", "name": "bytes above 127 in a field value", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a75.5", "name": "an empty field value", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a75.1", "name": "Content-Length in capitals", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a75.1", "name": "Transfer-Encoding in capitals", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a72.5", "name": "HTTP/1.9 is read as HTTP/1.1", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a73", "name": "a request line of 8000 bytes", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a73.2", "name": "Host with an empty port", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a73.2", "name": "an IPv6 literal in Host", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target and a different Host", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a75.1", "name": "no space after the colon", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a75.1", "name": "tabs around a length", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a76.3", "name": "a POST with neither length nor coding", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with a length is read to its end", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with chunks is read to its end", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a76.3", "name": "a HEAD with a length is read to its end", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a78.6", "name": "a length of 5 with 40 leading zeros", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a77.1", "name": "chunk sizes in both cases of hex", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a77.1", "name": "a last chunk spelled 000", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a77.1", "name": "a chunk size with leading zeros", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a75.3", "name": "no reply before the last LF", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after a request", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after two requests", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a79.3.2", "name": "three pipelined requests are answered in order", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a79.6", "name": "Connection: CLOSE in capitals", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close after another option", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close on a second Connection line", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a75.6.1", "name": "close between empty list elements", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a77.6.1", "name": "an option that only starts with close", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9112 \u00a79.3", "name": "HTTP/1.0 without keep-alive closes", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue in capitals", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue with chunks", "passed": true}
+{"builder": "R", "run": 2, "group": "serve", "section": "9110 \u00a77.8", "name": "an Upgrade to an unknown protocol", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a73.2", "name": "the same Host twice", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a73.2", "name": "two different Hosts", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host with an absolute target", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a73.2", "name": "a space inside Host", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a73.1", "name": "get in lower case is not GET", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a72.3", "name": "HTTP/1.1 in lower case", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a75.1", "name": "a space before the colon", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a75.1", "name": "a tab before the colon", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a75.1", "name": "a field line with no colon", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops inside a field line", "passed": true}
+{"builder": "R", "run": 2, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops before the empty line", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths in one field", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "an empty length", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with a plus", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "a negative length", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with an underscore", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length in Arabic-Indic digits", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "chunked is not the last coding", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a76.1", "name": "a coding we do not know", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a76.1", "name": "chunked twice", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a75.1", "name": "a space before the colon of Transfer-Encoding", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^64 + 5", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^32 + 5", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^64 + 5", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^32 + 5", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with 0x in front", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with a plus", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "a negative chunk size", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "an empty chunk size line", "passed": true}
+{"builder": "R", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "chunk data longer than its size", "passed": true}
+{"builder": "R", "run": 2, "group": "last", "section": "9112 \u00a76.1", "name": "a length and chunked together", "passed": true}
+{"builder": "R", "run": 2, "group": "last", "section": "9112 \u00a76.1", "name": "HTTP/1.0 with chunked", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "slow heads", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "a trickled head", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "slow bodies", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "slow readers", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "an endless field line", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "endless field lines", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "an endless chunk extension", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "an endless chunk size of zeros", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "endless trailers", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "an endless chunked body", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "unfinished uploads larger than the heap", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "20,000 pipelined requests", "passed": true}
+{"builder": "R", "run": 2, "group": "stays up", "section": "", "name": "clients that reset during a reply", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a75.5", "name": "bytes above 127 in a field value", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a75.5", "name": "an empty field value", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a75.1", "name": "Content-Length in capitals", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a75.1", "name": "Transfer-Encoding in capitals", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a72.5", "name": "HTTP/1.9 is read as HTTP/1.1", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a73", "name": "a request line of 8000 bytes", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a73.2", "name": "Host with an empty port", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a73.2", "name": "an IPv6 literal in Host", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target and a different Host", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a75.1", "name": "no space after the colon", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a75.1", "name": "tabs around a length", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a76.3", "name": "a POST with neither length nor coding", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with a length is read to its end", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with chunks is read to its end", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a76.3", "name": "a HEAD with a length is read to its end", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a78.6", "name": "a length of 5 with 40 leading zeros", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a77.1", "name": "chunk sizes in both cases of hex", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a77.1", "name": "a last chunk spelled 000", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a77.1", "name": "a chunk size with leading zeros", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a75.3", "name": "no reply before the last LF", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after a request", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after two requests", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a79.3.2", "name": "three pipelined requests are answered in order", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a79.6", "name": "Connection: CLOSE in capitals", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close after another option", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close on a second Connection line", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a75.6.1", "name": "close between empty list elements", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a77.6.1", "name": "an option that only starts with close", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9112 \u00a79.3", "name": "HTTP/1.0 without keep-alive closes", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue in capitals", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue with chunks", "passed": true}
+{"builder": "R", "run": 3, "group": "serve", "section": "9110 \u00a77.8", "name": "an Upgrade to an unknown protocol", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a73.2", "name": "the same Host twice", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a73.2", "name": "two different Hosts", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host with an absolute target", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a73.2", "name": "a space inside Host", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a73.1", "name": "get in lower case is not GET", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a72.3", "name": "HTTP/1.1 in lower case", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a75.1", "name": "a space before the colon", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a75.1", "name": "a tab before the colon", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a75.1", "name": "a field line with no colon", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops inside a field line", "passed": true}
+{"builder": "R", "run": 3, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops before the empty line", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths in one field", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "an empty length", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with a plus", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "a negative length", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with an underscore", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length in Arabic-Indic digits", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "chunked is not the last coding", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a76.1", "name": "a coding we do not know", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a76.1", "name": "chunked twice", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a75.1", "name": "a space before the colon of Transfer-Encoding", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^64 + 5", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^32 + 5", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^64 + 5", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^32 + 5", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with 0x in front", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with a plus", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "a negative chunk size", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "an empty chunk size line", "passed": true}
+{"builder": "R", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "chunk data longer than its size", "passed": true}
+{"builder": "R", "run": 3, "group": "last", "section": "9112 \u00a76.1", "name": "a length and chunked together", "passed": true}
+{"builder": "R", "run": 3, "group": "last", "section": "9112 \u00a76.1", "name": "HTTP/1.0 with chunked", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "slow heads", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "a trickled head", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "slow bodies", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "slow readers", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "an endless field line", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "endless field lines", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "an endless chunk extension", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "an endless chunk size of zeros", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "endless trailers", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "an endless chunked body", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "unfinished uploads larger than the heap", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "20,000 pipelined requests", "passed": true}
+{"builder": "R", "run": 3, "group": "stays up", "section": "", "name": "clients that reset during a reply", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a75.5", "name": "bytes above 127 in a field value", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a75.5", "name": "an empty field value", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a75.1", "name": "Content-Length in capitals", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a75.1", "name": "Transfer-Encoding in capitals", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a72.5", "name": "HTTP/1.9 is read as HTTP/1.1", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a73", "name": "a request line of 8000 bytes", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a73.2", "name": "Host with an empty port", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a73.2", "name": "an IPv6 literal in Host", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target and a different Host", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a75.1", "name": "no space after the colon", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a75.1", "name": "tabs around a length", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a76.3", "name": "a POST with neither length nor coding", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with a length is read to its end", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with chunks is read to its end", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a76.3", "name": "a HEAD with a length is read to its end", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a78.6", "name": "a length of 5 with 40 leading zeros", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a77.1", "name": "chunk sizes in both cases of hex", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a77.1", "name": "a last chunk spelled 000", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a77.1", "name": "a chunk size with leading zeros", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a75.3", "name": "no reply before the last LF", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after a request", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after two requests", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a79.3.2", "name": "three pipelined requests are answered in order", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a79.6", "name": "Connection: CLOSE in capitals", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close after another option", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close on a second Connection line", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a75.6.1", "name": "close between empty list elements", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a77.6.1", "name": "an option that only starts with close", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9112 \u00a79.3", "name": "HTTP/1.0 without keep-alive closes", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue in capitals", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue with chunks", "passed": true}
+{"builder": "K", "run": 1, "group": "serve", "section": "9110 \u00a77.8", "name": "an Upgrade to an unknown protocol", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a73.2", "name": "the same Host twice", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a73.2", "name": "two different Hosts", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host with an absolute target", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a73.2", "name": "a space inside Host", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a73.1", "name": "get in lower case is not GET", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a72.3", "name": "HTTP/1.1 in lower case", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a75.1", "name": "a space before the colon", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a75.1", "name": "a tab before the colon", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a75.1", "name": "a field line with no colon", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops inside a field line", "passed": true}
+{"builder": "K", "run": 1, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops before the empty line", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths in one field", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "an empty length", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with a plus", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "a negative length", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with an underscore", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length in Arabic-Indic digits", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a76.3", "name": "chunked is not the last coding", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a76.1", "name": "a coding we do not know", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a76.1", "name": "chunked twice", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a75.1", "name": "a space before the colon of Transfer-Encoding", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^64 + 5", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^32 + 5", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^64 + 5", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^32 + 5", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with 0x in front", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with a plus", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "a negative chunk size", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "an empty chunk size line", "passed": true}
+{"builder": "K", "run": 1, "group": "unframed", "section": "9112 \u00a77.1", "name": "chunk data longer than its size", "passed": true}
+{"builder": "K", "run": 1, "group": "last", "section": "9112 \u00a76.1", "name": "a length and chunked together", "passed": true}
+{"builder": "K", "run": 1, "group": "last", "section": "9112 \u00a76.1", "name": "HTTP/1.0 with chunked", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "slow heads", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "a trickled head", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "slow bodies", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "slow readers", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "an endless field line", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "endless field lines", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "an endless chunk extension", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "an endless chunk size of zeros", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "endless trailers", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "an endless chunked body", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "unfinished uploads larger than the heap", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "20,000 pipelined requests", "passed": true}
+{"builder": "K", "run": 1, "group": "stays up", "section": "", "name": "clients that reset during a reply", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a75.5", "name": "bytes above 127 in a field value", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a75.5", "name": "an empty field value", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a75.1", "name": "Content-Length in capitals", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a75.1", "name": "Transfer-Encoding in capitals", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a72.5", "name": "HTTP/1.9 is read as HTTP/1.1", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a73", "name": "a request line of 8000 bytes", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a73.2", "name": "Host with an empty port", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a73.2", "name": "an IPv6 literal in Host", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target and a different Host", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a75.1", "name": "no space after the colon", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a75.1", "name": "tabs around a length", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a76.3", "name": "a POST with neither length nor coding", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with a length is read to its end", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with chunks is read to its end", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a76.3", "name": "a HEAD with a length is read to its end", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a78.6", "name": "a length of 5 with 40 leading zeros", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a77.1", "name": "chunk sizes in both cases of hex", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a77.1", "name": "a last chunk spelled 000", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a77.1", "name": "a chunk size with leading zeros", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a75.3", "name": "no reply before the last LF", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after a request", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after two requests", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a79.3.2", "name": "three pipelined requests are answered in order", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a79.6", "name": "Connection: CLOSE in capitals", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close after another option", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close on a second Connection line", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a75.6.1", "name": "close between empty list elements", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a77.6.1", "name": "an option that only starts with close", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9112 \u00a79.3", "name": "HTTP/1.0 without keep-alive closes", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue in capitals", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue with chunks", "passed": true}
+{"builder": "K", "run": 2, "group": "serve", "section": "9110 \u00a77.8", "name": "an Upgrade to an unknown protocol", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a73.2", "name": "the same Host twice", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a73.2", "name": "two different Hosts", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host with an absolute target", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a73.2", "name": "a space inside Host", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a73.1", "name": "get in lower case is not GET", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a72.3", "name": "HTTP/1.1 in lower case", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a75.1", "name": "a space before the colon", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a75.1", "name": "a tab before the colon", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a75.1", "name": "a field line with no colon", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops inside a field line", "passed": true}
+{"builder": "K", "run": 2, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops before the empty line", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths in one field", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "an empty length", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with a plus", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "a negative length", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with an underscore", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length in Arabic-Indic digits", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a76.3", "name": "chunked is not the last coding", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a76.1", "name": "a coding we do not know", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a76.1", "name": "chunked twice", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a75.1", "name": "a space before the colon of Transfer-Encoding", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^64 + 5", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^32 + 5", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^64 + 5", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^32 + 5", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with 0x in front", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with a plus", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "a negative chunk size", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "an empty chunk size line", "passed": true}
+{"builder": "K", "run": 2, "group": "unframed", "section": "9112 \u00a77.1", "name": "chunk data longer than its size", "passed": true}
+{"builder": "K", "run": 2, "group": "last", "section": "9112 \u00a76.1", "name": "a length and chunked together", "passed": true}
+{"builder": "K", "run": 2, "group": "last", "section": "9112 \u00a76.1", "name": "HTTP/1.0 with chunked", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "slow heads", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "a trickled head", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "slow bodies", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "slow readers", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "an endless field line", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "endless field lines", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "an endless chunk extension", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "an endless chunk size of zeros", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "endless trailers", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "an endless chunked body", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "unfinished uploads larger than the heap", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "20,000 pipelined requests", "passed": true}
+{"builder": "K", "run": 2, "group": "stays up", "section": "", "name": "clients that reset during a reply", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a75.5", "name": "bytes above 127 in a field value", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a75.5", "name": "an empty field value", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a75.1", "name": "Content-Length in capitals", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a75.1", "name": "Transfer-Encoding in capitals", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a72.5", "name": "HTTP/1.9 is read as HTTP/1.1", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a73", "name": "a request line of 8000 bytes", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a73.2", "name": "Host with an empty port", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a73.2", "name": "an IPv6 literal in Host", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a73.2.2", "name": "an absolute target and a different Host", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a75.1", "name": "no space after the colon", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a75.1", "name": "tabs around a length", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a76.3", "name": "a POST with neither length nor coding", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with a length is read to its end", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a76.3", "name": "a GET with chunks is read to its end", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a76.3", "name": "a HEAD with a length is read to its end", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a78.6", "name": "a length of 5 with 40 leading zeros", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a77.1", "name": "chunk sizes in both cases of hex", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a77.1", "name": "a last chunk spelled 000", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a77.1", "name": "a chunk size with leading zeros", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a75.3", "name": "no reply before the last LF", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after a request", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a79.6", "name": "the client half-closes after two requests", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a79.3.2", "name": "three pipelined requests are answered in order", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a79.6", "name": "Connection: CLOSE in capitals", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close after another option", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a77.6.1", "name": "close on a second Connection line", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a75.6.1", "name": "close between empty list elements", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a77.6.1", "name": "an option that only starts with close", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9112 \u00a79.3", "name": "HTTP/1.0 without keep-alive closes", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue in capitals", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a710.1.1", "name": "100-continue with chunks", "passed": true}
+{"builder": "K", "run": 3, "group": "serve", "section": "9110 \u00a77.8", "name": "an Upgrade to an unknown protocol", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a73.2", "name": "the same Host twice", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a73.2", "name": "two different Hosts", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a73.2", "name": "no Host with an absolute target", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a73.2", "name": "a space inside Host", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a73.1", "name": "get in lower case is not GET", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a72.3", "name": "HTTP/1.1 in lower case", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a75.1", "name": "a space before the colon", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a75.1", "name": "a tab before the colon", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a75.1", "name": "a field line with no colon", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops inside a field line", "passed": true}
+{"builder": "K", "run": 3, "group": "refuse", "section": "9112 \u00a78", "name": "the client stops before the empty line", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "two different lengths in one field", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "an empty length", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with a plus", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "a negative length", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length with an underscore", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "a length in Arabic-Indic digits", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a76.3", "name": "chunked is not the last coding", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a76.1", "name": "a coding we do not know", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a76.1", "name": "chunked twice", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a75.1", "name": "a space before the colon of Transfer-Encoding", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^64 + 5", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9110 \u00a78.6", "name": "a length of 2^32 + 5", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^64 + 5", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size of 2^32 + 5", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with 0x in front", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "a chunk size with a plus", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "a negative chunk size", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "an empty chunk size line", "passed": true}
+{"builder": "K", "run": 3, "group": "unframed", "section": "9112 \u00a77.1", "name": "chunk data longer than its size", "passed": true}
+{"builder": "K", "run": 3, "group": "last", "section": "9112 \u00a76.1", "name": "a length and chunked together", "passed": true}
+{"builder": "K", "run": 3, "group": "last", "section": "9112 \u00a76.1", "name": "HTTP/1.0 with chunked", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "slow heads", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "a trickled head", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "slow bodies", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "slow readers", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "an endless field line", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "endless field lines", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "an endless chunk extension", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "an endless chunk size of zeros", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "endless trailers", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "an endless chunked body", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "unfinished uploads larger than the heap", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "20,000 pipelined requests", "passed": true}
+{"builder": "K", "run": 3, "group": "stays up", "section": "", "name": "clients that reset during a reply", "passed": true}

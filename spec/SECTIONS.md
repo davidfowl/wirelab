@@ -16,7 +16,8 @@ requires an appropriate 4xx for an oversized request field or field set
 that the server will not process. A header or trailer section past 100
 lines or 65,536 octets gets 431 from every server, as
 [RFC 6585 §5](https://www.rfc-editor.org/rfc/rfc6585#section-5) describes. A single
-line past 8,192 octets gets 400. The three once disagreed here, and the
+field line past 8,192 octets gets 400. A longer request line has
+[its own answers](START-LINES.md), 414 among them. The three once disagreed here, and the
 fixture test accepted either code, so nothing showed it
 ([#109](https://github.com/davidfowl/wirelab/issues/109)). Both codes are sent
 before committing a response. An already committed

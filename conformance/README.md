@@ -6,6 +6,24 @@ For a selector you can already call, [check all 48 framing decisions](#check-a-f
 
 This is a starter suite. It checks 71 behaviors across eleven network profiles. [Request bodies](#stream-a-request-into-a-handler), [source cursor](#how-far-can-a-client-read-from-an-upload), [download](#stream-a-reply), [reader](#control-the-last-read), [client handoff](#transfer-a-client-connection) and [server handoff](#transfer-a-server-connection) checks run separately. It does not certify general HTTP conformance or establish production readiness.
 
+## Start a new server
+
+Read these first, in this order. The first four are rules. The others show
+what goes wrong when clients are slow or many. Skip the evidence and the
+history until you need them.
+
+1. [What a strict server refuses](../spec/FRAMING.md#what-about-values-that-almost-parse), then [request lines](../spec/START-LINES.md) and [targets](../spec/TARGETS.md).
+2. [Limits on a head and on trailers](../spec/SECTIONS.md).
+3. [Where the RFCs leave a choice](../spec/DECISIONS.md), and [what we leave out](../spec/NOT-SUPPORTED.md). These are our choices. Yours may differ.
+4. [Refuse at the bad byte, then close in stages](../spec/TEARDOWN.md).
+5. [Who waits for a quiet connection](../spec/CONNECTIONS.md), with [slow.vigil](../vigil/models/slow.vigil) and [ninth.vigil](../vigil/models/ninth.vigil).
+6. [Take the whole charge for an upload at once](../vigil/models/credit.vigil). Uploads that each hold a part wait for one another.
+
+Then run the `server` and `storage` profiles below. Load-test on your own:
+in [our trial with two new servers](https://github.com/davidfowl/wirelab/tree/main/comparison/next_server)
+both passed these profiles at once, and their own load tests found the
+mistakes that were left.
+
 ## 1. Choose a profile
 
 From the root of the repository or extracted kit, replace the executable after `--` with your own program and any fixed arguments. Run the observer controls first.

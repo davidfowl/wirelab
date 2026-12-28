@@ -1,0 +1,2 @@
+#!/bin/sh
+cd "$(dirname "$0")" && rm -rf classes && mkdir classes && javac --release 21 -Xlint:all -d classes src/*.java
