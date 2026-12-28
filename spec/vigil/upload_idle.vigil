@@ -1,0 +1,103 @@
+-- #296. The driver observes all peers drained after wave two. The three
+-- due marks are calculated from that instant. They constrain the earliest
+-- observation, never how late the driver may run. Balances are samples of
+-- public credit in bytes, not continuous observations or resident pages.
+tick 1ms
+policy clients = 8
+policy upload = 16777216
+policy first_at = 1s
+policy middle_at = 5s
+policy last_at = 15s
+policy delay_after_first = 0ms
+
+chan checkpoint
+mutant rush "resume without waiting for the last observation"
+mutant partial "a byte is still charged at the middle sample"
+mutant omit "skip the five-second sample"
+mutant undercharge "one upload does not reserve its body"
+mutant leak "keep one upload charged after the third wave"
+
+proc Targets()
+  sleep first_at
+  mark first_due(clients * upload)
+  send checkpoint <- 1
+  sleep middle_at - first_at
+  mark middle_due(clients * upload)
+  send checkpoint <- 2
+  sleep last_at - middle_at
+  mark last_due(clients * upload)
+  send checkpoint <- 3
+
+proc Driver()
+  capacity = clients * upload
+  mark drained(capacity)
+  spawn Targets()
+  for i in 1..3
+    wait sample_due
+      owner driver
+      holds nothing
+      on recv checkpoint as point
+        if point == 1
+          mark first(capacity)
+          sleep delay_after_first
+        if point == 2
+          if not broken omit
+            mark middle(if broken partial then capacity - 1 else capacity)
+          if broken rush
+            mark resumed(capacity)
+        if point == 3
+          mark last(capacity)
+      forever "the driver never samples ahead of its absolute target"
+  if not broken rush
+    mark resumed(capacity)
+  -- The next two observations follow the eight grants and final release.
+  mark occupied(if broken undercharge then upload else 0)
+  mark recovered(if broken leak then capacity - upload else capacity)
+
+deadline one: from drained to first_due exactly first_at
+deadline five: from drained to middle_due exactly middle_at
+deadline fifteen: from drained to last_due exactly last_at
+always samples: count(first_due) >= count(first) and count(middle_due) >= count(middle) and count(last_due) >= count(last)
+always restart: count(last_due) >= count(resumed) and count(last) >= count(resumed)
+always order: count(drained) >= count(first) and count(first) >= count(middle) and count(middle) >= count(last) and count(resumed) >= count(occupied) and count(occupied) >= count(recovered)
+finally once: count(drained) == 1 and count(first) == 1 and count(middle) == 1 and count(last) == 1 and count(resumed) == 1 and count(occupied) == 1 and count(recovered) == 1
+finally targets: count(first_due) == 1 and count(middle_due) == 1 and count(last_due) == 1
+finally full: seen(drained, clients * upload) and seen(first, clients * upload) and seen(middle, clients * upload) and seen(last, clients * upload) and seen(resumed, clients * upload)
+finally charged: seen(occupied, 0)
+finally restored: seen(recovered, clients * upload)
+
+scenario "restart at the last sample"
+  horizon 30s
+  spawn Driver()
+  expect holds
+
+scenario "a delayed driver observes both remaining checkpoints late"
+  horizon 30s
+  let delay_after_first = 20s
+  spawn Driver()
+  expect holds
+
+scenario "restart after five seconds" with rush
+  horizon 30s
+  spawn Driver()
+  expect violates restart
+
+scenario "missing one byte of free credit" with partial
+  horizon 30s
+  spawn Driver()
+  expect violates full
+
+scenario "missing the middle observation" with omit
+  horizon 30s
+  spawn Driver()
+  expect violates order, once, full
+
+scenario "seven charges for eight uploads" with undercharge
+  horizon 30s
+  spawn Driver()
+  expect violates charged
+
+scenario "third wave balance falls short" with leak
+  horizon 30s
+  spawn Driver()
+  expect violates restored

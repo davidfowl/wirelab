@@ -1,0 +1,72 @@
+name: Checks of the checks
+
+on:
+  schedule:
+    - cron: '41 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: controls
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  controls:
+    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    name: Part ${{ matrix.part }} of 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Find the scratch folder
+        id: prepare
+        run: |
+          python3 -B -m unittest scripts.ci.test_controls
+          echo "scratch=$(realpath -m ../scratch)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache compiler archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.prepare.outputs.scratch }}/dotnet-sdk-11.0.101-linux-x64.tar.gz
+            ${{ steps.prepare.outputs.scratch }}/blood-0.0.19-linux-x86_64.tar.gz
+            ${{ steps.prepare.outputs.scratch }}/lean-4.19.0.tar.zst
+            ${{ steps.prepare.outputs.scratch }}/tla2tools.jar
+          key: wirelab-linux-x64-controls-dotnet-11.0.101-blood-0.0.19-lean-4.19.0-tlc-1.7.4
+
+      - name: Install the pinned compilers
+        run: |
+          scripts/setup-dotnet.sh
+          # env.sh points both homes here, as scripts/setup-toolchains.sh leaves them.
+          ln -s "${RUSTUP_HOME:-$HOME/.rustup}" ../.tools/rustup
+          ln -s "${CARGO_HOME:-$HOME/.cargo}" ../.tools/cargo
+          for tool in blood lean tlc; do scripts/ci/tools.sh "$tool"; done
+          rustc --version
+
+      - name: Run this part
+        run: |
+          source env.sh
+          python3 -B -u -m scripts.ci.controls --part ${{ matrix.part }}/4 --build --logs "$RUNNER_TEMP/controls"
+
+      - name: Keep the logs
+        if: "!cancelled()"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: controls-${{ matrix.part }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/controls
+          if-no-files-found: warn
+          retention-days: 14

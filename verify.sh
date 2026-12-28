@@ -25,7 +25,7 @@ python -m unittest bench.scale.test_c17
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
 python -m bench.history.report
 # The recorder refuses a soak workload that nobody reviewed. It reads the commit, not uncommitted edits.
-python -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast
+python -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast bench.soak.dashboard.test_controls
 python -m unittest bench.csharp.runtime_async.test_report
 python -B -m unittest bench.deployment.smallest.test_smallest
 python -B -m unittest bench.csharp.continuations.test_continuations

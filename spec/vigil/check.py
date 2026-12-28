@@ -178,6 +178,72 @@ def park():
         assert not ok and f"violates {rule}" in text, text
 
 
+def upload_idle():
+    """Eight upload restarts waited for three full-credit observations."""
+    import json
+    import runpy
+
+    folder = HERE.parents[1] / "bench/deployment/footprint/credit/idle"
+    render = runpy.run_path(str(folder / "orders.py"))["render"]
+    model = HERE / "upload_idle.vigil"
+    for filename in ("trials.jsonl", "pool.jsonl"):
+        with (folder / filename).open() as source:
+            next(source)
+            rows = list(map(json.loads, source))
+        assert len(rows) == 4
+        ok, text = judge_text(model, render(rows))
+        assert ok and count(text, "every property holds") == 4, text
+
+    full = 128 << 20
+    names = ("drained", "first", "middle", "last", "resumed", "occupied", "recovered")
+    ticks = (0, 1, 5, 15, 15, 16, 17)
+    exact = [[name, 0 if name == "occupied" else full, t * 10**9] for name, t in zip(names, ticks)]
+    trace = render([dict(idle=exact)])
+    ok, text = judge_text(model, trace)
+    assert ok and "every property holds" in text, text
+    for mark, value, ns in exact[1:5]:
+        on_time = f"{mark}({value}) {ns}"
+        early = trace.replace(on_time, f"{mark}({value}) {ns - 1}")
+        ok, text = judge_text(model, early)
+        rule = "restart" if mark == "resumed" else "samples"
+        assert not ok and f"violates {rule}" in text, text
+    for mark, value, ns in exact:
+        altered = trace.replace(f"{mark}({value}) {ns}", f"{mark}({value + 1}) {ns}")
+        ok, text = judge_text(model, altered)
+        assert not ok and "violates" in text, text
+
+
+def body_credit():
+    """Eight concurrent uploads exhaust the budget and return it in all 128 waves."""
+    import json
+    import runpy
+    from copy import deepcopy
+
+    folder = HERE.parents[1] / "bench/deployment/footprint/credit"
+    render = runpy.run_path(str(folder / "orders.py"))["render"]
+    model = HERE / "body_credit.vigil"
+    for filename in ("trials.jsonl", "lifetime.jsonl"):
+        with (folder / filename).open() as source:
+            next(source)
+            groups = [g for row in map(json.loads, source) for g in row["waves"]]
+        assert len(groups) == 64
+        ok, text = judge_text(model, render(groups))
+        assert ok and count(text, "every property holds") == 64, text
+
+    for size in (1 << 20, 16 << 20):
+        sample = next(g for g in groups if g["size"] == size)
+        for index, item, rule in ((8, -1, "charge"), (9, -1, "occupied"), (10, 1, "refusal"),
+                                  (11, 1, "occupied"), (12, 1, "replies"), (13, -1, "budget")):
+            altered = deepcopy(sample)
+            altered["marks"][index][item] += 1
+            ok, text = judge_text(model, render([altered]))
+            assert not ok and f"violates {rule}" in text, text
+        late = deepcopy(sample)
+        late["marks"].append(late["marks"].pop(10))
+        ok, text = judge_text(model, render([late]))
+        assert not ok and "violates order" in text, text
+
+
 def dial_release():
     """Every warmup waits for both the dial-start target and permission."""
     import json
@@ -269,6 +335,7 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, dial_release, continue_order, pacing]:
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, upload_idle,
+                  dial_release, continue_order, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

@@ -70,6 +70,30 @@ python3 -B -m scripts.ci.admission tlc
 scripts/ci/vigil.sh
 ```
 
+## Controls every night
+
+[Checks of the checks](https://github.com/davidfowl/wirelab/actions/workflows/controls.yml)
+runs at 01:41 UTC and by hand. A control breaks a server on purpose and
+expects a test to notice. Each of the [four jobs](../.github/workflows/controls.yml)
+builds the servers and takes a share of the `evidence/` lines in
+`verify.sh`. A line added there runs here too. A failure does not stop
+the rest, and the run page names it. The logs are kept for 14 days.
+
+It is not a full `verify.sh`. The [runner](../scripts/ci/controls.py)
+holds a table of what it leaves out, with the reason, and prints it on
+every run. Those are the controls that alter Rattle and need its own
+compiler. Other Rattle programs are built with rustc and prove nothing about
+the native build. Lines of `verify.sh` outside `evidence/*.py`, such as
+the models and proofs, do not run here either. The
+[dashboard](https://github.com/davidfowl/wirelab/tree/soak-history#controls)
+shows the latest result.
+
+```sh
+source env.sh
+python3 -B -m scripts.ci.controls --list --part 1/4
+python3 -B -m scripts.ci.controls --build --part 1/4
+```
+
 ## Run the C17 server
 
 On Linux, build the [C library and example](../src/c) with a C17 compiler,

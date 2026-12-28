@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 
-from . import fast
+from . import controls, fast
 from .record import collect
 from .report import build
 
@@ -12,4 +12,5 @@ args = parser.parse_args()
 if args.collect:
     collect(args.history / "runs")
     fast.collect(args.history / "checks")
+    controls.collect(args.history / "controls")
 print(build(args.history))

@@ -10763,3 +10763,52 @@ are fixed, and the test now fails on the old build for each.
 
 A test that passes on the broken build was worth more here than the fix.
 Over ten minutes the peak is 79 MB, down by 30% and still over its limit. #4.
+
+## 799 · Did returning credit return the pages?
+
+The [C# upload experiment](../bench/deployment/footprint/credit/)
+filled the body budget before sending content. Eight handlers then
+waited together. A one-byte upload got 503 and a health GET got 200
+before the gate opened. All 128 waves restored the full balance.
+Vigil checked that order. Lean checked the observed debits and refund.
+
+The large chunked case ended at a median 333 MiB PSS with all
+128 MiB of credit free. In a separate build, a full collection
+cleared the remaining weak targets for all 512 application arrays.
+For the large chunked case in that build, median managed heap fell
+from 239 to 10 MiB. PSS was still 275 MiB. This leaves a question
+for #296. How much of that footprint serves the next wave without
+new allocation, and how much goes back to the system during idle?
+
+## 800 · Does a high idle footprint buy reuse?
+
+After two waves of eight 16 MiB requests, [four C# processes](../bench/deployment/footprint/credit/idle/)
+gave up only 4 to 32 KiB of PSS between one and fifteen seconds of
+quiet. No collection ran during the pause. In separate observer runs
+the next chunked wave rented 127.5 MiB of large byte arrays, but only
+10.125 and 13 MiB of that volume was reused. Most returns were dropped
+while serving the waves. None were trimmed during the pause.
+
+A process can keep pages even when the pool gives up the arrays.
+The counts tell us how much volume was reused. They cannot establish
+which objects or pages survived between waves. #296 remains open.
+
+## 801 · When do the controls run?
+
+Only when somebody had four hours. [A control breaks a server on
+purpose](../evidence/altered.py) and expects a test to notice, and entry
+770 found several that no longer broke anything. The quick check for moved
+text finds the ones whose text is gone. It cannot tell whether a control
+still catches its mistake.
+
+[Four jobs](guide.md#controls-every-night) now run them every night. The
+list is read from `verify.sh`, so it cannot fall behind it. A trial of all
+126 lines on one machine found no stale control. Of the 32 that failed,
+30 wanted a program or a compiler the trial had not built. The soak
+control failed beside two other jobs and passed alone, so the jobs do not share
+a machine. The slow request control passed 30 minutes, so it now runs
+in two pieces.
+
+Twenty lines need the native Rattle compiler and stay out, and so does
+the Rattle half of two more. Each run lists them. The parts of `verify.sh`
+outside `evidence/*.py` do not run at night yet. #371.
