@@ -55,7 +55,7 @@ class Replay(unittest.TestCase):
             with Path(__file__).with_name(f"c17-{name}.csv").open(newline="") as stream:
                 return list(csv.DictReader(stream))
 
-        for name in ("sendmsg", "watch", "handoff", "window"):
+        for name in ("sendmsg", "watch", "handoff", "window", "window-long"):
             with self.subTest(name=name):
                 summarize(rows(name), 5, NAMES, CASES)
         for name, servers in [
