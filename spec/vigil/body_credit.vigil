@@ -1,0 +1,79 @@
+-- #296. One observer, eight concurrent uploads at the configured limit. After each complete
+-- 100 Continue it samples the public budget before sending the next head.
+-- One tick separates observations. No inference about time, workers or
+-- when the runtime returns memory to the operating system.
+tick 1ms
+policy clients = 8
+policy upload = 1048576
+policy probe = 1
+
+mutant missing "grant the last request without charging it"
+mutant early "return one charge while all eight handlers still wait"
+mutant leak "leave one charge outstanding after all replies"
+mutant wait_for_release "defer the extra request until the handlers finish"
+
+proc Wave()
+  capacity = clients * upload
+  reserved = 0
+  mark initial(capacity)
+  sleep 1ms
+  for id in 1..clients
+    if not broken missing or id < clients
+      reserved = reserved + upload
+    mark admitted(id, capacity - reserved)
+    sleep 1ms
+  if broken early
+    reserved = reserved - upload
+  available = capacity - reserved
+  mark held(available)
+  sleep 1ms
+  if not broken wait_for_release
+    mark refused(if available < probe then 503 else 200, available)
+    sleep 1ms
+  -- The health GET takes no body credit.
+  mark health(200, available)
+  sleep 1ms
+  mark completed(clients)
+  sleep 1ms
+  released = if broken leak then reserved - upload else reserved
+  available = available + released
+  mark returned(available)
+  if broken wait_for_release
+    sleep 1ms
+    mark refused(200, available)
+
+-- The prefix count is the expected ordinal. Checking only the last
+-- balance would miss a duplicated admission or a charge taken too late.
+always charge: count(admitted) == 0 or seen(admitted, count(admitted), (clients - count(admitted)) * upload)
+always admission: count(initial) * clients >= count(admitted) and count(admitted) >= clients * count(held)
+always order: count(held) >= count(refused) and count(refused) >= count(health) and count(health) >= count(completed) and count(completed) >= count(returned)
+finally once: count(initial) == 1 and count(admitted) == clients and count(held) == 1 and count(refused) == 1 and count(health) == 1 and count(completed) == 1 and count(returned) == 1
+finally budget: seen(initial, clients * upload) and seen(returned, clients * upload)
+finally occupied: seen(held, 0) and seen(health, 200, 0)
+finally refusal: seen(refused, 503, 0)
+finally replies: seen(completed, clients)
+
+scenario "eight 1 MiB uploads"
+  spawn Wave()
+  expect holds
+
+scenario "eight 16 MiB uploads"
+  let upload = 16777216
+  spawn Wave()
+  expect holds
+
+scenario "one missing charge" with missing
+  spawn Wave()
+  expect violates charge, occupied, refusal
+
+scenario "credit returned while still in use" with early
+  spawn Wave()
+  expect violates occupied, refusal
+
+scenario "one charge never returned" with leak
+  spawn Wave()
+  expect violates budget
+
+scenario "the extra request waits instead of receiving 503" with wait_for_release
+  spawn Wave()
+  expect violates order, refusal

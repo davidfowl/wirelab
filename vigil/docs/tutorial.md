@@ -148,7 +148,7 @@ ok   one spare place, same workers
      admitted: worst case 0ms of 10ms allowed
 ```
 
-`dispatched` never moves. The wait is outside the listener, and five more workers leave it where it was. With the measured sizes (`-D places=8 -D workers=8 -D owners=8 -D rounds=41`) the model's wait is 1,221 ms without a spare place and 0 ms with one. The [Blood measurement](../../tests/server/admission/handover/window/first_accept/README.md) found over a second and under 7 ms.
+`dispatched` never moves. The wait is outside the listener, and five more workers leave it where it was. With the measured sizes (`-D places=8 -D workers=8 -D owners=8 -D rounds=41`) the model's wait is 1,221 ms without a spare place and 0 ms with one. The [Blood measurement](https://github.com/davidfowl/wirelab/blob/main/tests/server/admission/handover/window/first_accept/README.md) found over a second and under 7 ms.
 
 [continue.vigil](../models/continue.vigil) has a server that reads the body before granting `100 Continue`.
 

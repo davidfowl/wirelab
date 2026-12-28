@@ -1311,6 +1311,7 @@ impl ServerProtocol {
         let mut upload = idle.and_then(|(slot, _)| slot.upload());
         let mut timers = idle.map_or_else(Timers::default, |(slot, _)| slot.timers.take());
         for index in served..self.options.max_requests {
+            if let Some((slot, _)) = idle { slot.freed(); }
             let mut armed = std::mem::take(&mut timers);
             let mut upload = upload.take().map(|it| *it);
             if let (Some(slot), None) = (worker, &upload) { slot.phase(false)?; }

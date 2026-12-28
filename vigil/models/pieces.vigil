@@ -2,7 +2,7 @@
 --
 -- A handler makes its reply one piece at a time. The listener asks for the
 -- next piece once the client has room for it, and the reply waits for that
--- room without a worker (spec/CONNECTIONS.md, #291). One deadline covers all
+-- room without a worker (WireLab, spec/CONNECTIONS.md, WireLab #291). One deadline covers all
 -- the pieces. Memory holds one piece for each reply, however long it is.
 --
 -- The model gives the worker back after every piece. Blood and Rattle keep it

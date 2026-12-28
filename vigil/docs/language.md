@@ -88,7 +88,7 @@ Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for
 `a` and `b` are marks. A deadline pairs each `a` with the first later `b` that has the same arguments. Because a mark belongs to the process that ran it, a deadline between two marks of one process is on one clock, and one between a server mark and a client mark visibly crosses two.
 
 Use `exactly` for a scheduled target and `within` for work that may finish early.
-In [pacing](../../spec/vigil/pacing.vigil) the next target is exactly 50 ms from the
+In [pacing](https://github.com/davidfowl/wirelab/blob/main/spec/vigil/pacing.vigil) the next target is exactly 50 ms from the
 previous one. A reply checked after 25 ms is fine. Moving the target to
 25 ms is a failure. A pending pair may still finish on its target tick.
 An unfinished pair fails at the end of the run. Add a count property

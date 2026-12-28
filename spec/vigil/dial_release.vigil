@@ -1,0 +1,82 @@
+-- #296. One Go client clock, origin at the start of dialing. The target
+-- is a calculated instant. Release is permission to begin the warmup loop,
+-- not an observation of a request reaching the server.
+tick 1ms
+policy peers = 1000
+policy earliest = 3s
+policy dialing = 1s
+policy permission_wait = 1s
+policy slippage = 0ms
+
+mutant rush "start on permission alone"
+mutant bypass "start at the target without permission"
+mutant shifted "measure the delay from the end of dialing"
+
+var due = false
+var allowed = false
+
+proc Clock()
+  sleep earliest
+  if broken shifted
+    sleep dialing
+  mark target(peers)
+  due = true
+
+proc Client()
+  mark origin(peers)
+  spawn Clock()
+  spawn Warm()
+  sleep dialing
+  mark connected(peers)
+  sleep permission_wait
+  mark permit(peers)
+  allowed = true
+
+proc Warm()
+  wait both
+    owner driver
+    holds nothing
+    on when (due or broken rush) and (allowed or broken bypass)
+      sleep slippage
+      mark release(peers)
+    forever "both the absolute target and the supervisor's permission are required"
+
+deadline fixed: from origin to target exactly earliest
+always connected_first: count(origin) >= count(connected) and count(connected) >= count(permit)
+always after_target: count(target) >= count(release)
+always after_permit: count(permit) >= count(release)
+finally once: count(origin) == 1 and count(connected) == 1 and count(permit) == 1 and count(target) == 1 and count(release) == 1
+finally cohort: seen(origin, peers) and seen(connected, peers) and seen(permit, peers) and seen(target, peers) and seen(release, peers)
+
+scenario "permission first"
+  spawn Client()
+  expect holds
+
+scenario "target first"
+  let permission_wait = 3s
+  spawn Client()
+  expect holds
+
+scenario "target and permission coincide"
+  let permission_wait = 2s
+  spawn Client()
+  expect holds
+
+scenario "slow dialing and a late wakeup"
+  let dialing = 4s
+  let slippage = 20ms
+  spawn Client()
+  expect holds
+
+scenario "early permission alone does not suffice" with rush
+  spawn Client()
+  expect violates after_target
+
+scenario "the timer alone does not suffice" with bypass
+  let permission_wait = 3s
+  spawn Client()
+  expect violates after_permit
+
+scenario "the dial start anchors the target" with shifted
+  spawn Client()
+  expect violates fixed

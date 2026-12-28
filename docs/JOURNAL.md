@@ -10656,7 +10656,131 @@ pass. `vigil/check.sh` passes with `spec/vigil` moved away. Every
 scenario, proof and recorded run that was checked before is still
 checked. #388.
 
-## 793 · When do the controls run?
+## 793 · How much CPU goes to a connection before its first GET?
+
+We held the driver until the server owned all 1,000 sockets. In the
+[task board experiment](../bench/deployment/footprint/board/nginx/phases/)
+both .NET 11 Native AOT builds spent more CPU than nginx during
+setup and close in every round. The cached board saved 21.71 µs
+per connection in the 16 paced reads but spent an extra 32.18 µs in
+setup and 15.33 µs in close. The new pause changes the workload.
+
+This narrows what to measure next. It cannot say which operation
+caused the gap. Lean checks how the CPU charges add up and Vigil
+checks the recorded deadlines. Neither can tell us why two runs of
+the same build differed. The cached board also missed the memory
+target in round four. Keep the original and leave #296 open.
+
+## 794 · Can clearing fewer bytes make the server use more memory?
+
+On an immediate EOF the [small first read](../bench/deployment/footprint/board/drain/)
+cut the requested capacity returned for clearing from 8,192 to 256
+bytes. A single late byte reversed the saving. We then needed two
+rentals totalling 8,448 bytes. Lean checked byte counts on 24 successful
+drains. Vigil checked when the listener returned the arrays, including
+eight cancelled reads. A correct total alone would miss an early return.
+
+Close CPU fell 10.94% in the paired comparison. Final open PSS rose
+1.99% and timed CPU rose 1.25%. The experiment failed the original
+gates. An initial late-input run stopped at a client shutdown error.
+The next 28,800 connections completed, leaving its cause unresolved.
+Keep the original listener. The next measurement should isolate the
+cost of accepting and parking sockets before any HTTP bytes arrive.
+
+A reviewer reproduced the listener checks, then changed the recorded
+return from reader 1 to reader 2. Vigil accepted it because the first
+model counted events and checked their order. The new reader rule
+rejects that trace. The fixture still checks array identity in C#.
+
+## 795 · How can a measurement change who waits?
+
+We stopped the [task board](../bench/deployment/footprint/board/park/)
+at several points before receiving any HTTP bytes. In 47 of 48 groups
+the first interval cost the most CPU. In every group the last interval
+allocated the most. Agent `drain_repro` independently replayed the
+archive at eafd6d40 and checked that Vigil rejects a premature release
+and a count of 999. The timing runs were not independently repeated.
+
+The pauses changed the arrivals. Dialing 1,000 peers took over a second
+in 18 of 48 groups without intermediate pauses and only two with them.
+A [separate run](../bench/deployment/footprint/board/park/backlog/)
+kept the server binary fixed and changed the listen backlog. At 128,
+22 of 36 groups took over a second. At 1,024, none of 18 did.
+
+Faster connection establishment also changed when HTTP traffic began.
+The larger queue missed more HTTP deadlines. Most of those requests
+had yet to start writing. Keep the default and test a common release
+time before attributing that difference to the server. #296 stays open.
+
+## 796 · Which clients had even started dialing?
+
+In the [common warmup run](../bench/deployment/footprint/board/park/backlog/release/)
+we timed each of 54,000 calls. At backlog 128, one second into
+each group, 96 calls were active across the 36 groups and 6,377
+were still waiting to start. Four workers opened the sockets.
+Lean proves that when all four are busy, a later dial with positive
+duration must wait for at least one to finish. The replay checks
+that the recorded intervals obey the four-worker bound.
+
+Vigil checked that the driver waited for both permission and the
+three-second target. It caught three ways of getting that wrong.
+We still saw 20 late HTTP waves on one control and none on its
+identical repeat. Neither a common earliest start nor a faster
+connection wave settles how much time the server needs per GET.
+Keep the default and #296 open.
+
+## 797 · How can a correct echo hide a premature upload?
+
+The [100 Continue probe](../spec/vigil/continue/) can send a body
+after reading only the status line in a controlled replay. It still
+gets the right echo. The new Vigil scenario puts the grant at the
+empty line ending the interim response. The partial read now places
+the first body write before the grant, which violates the waiting
+client's rule. TLC allowed the same mistake when we removed just
+the Granted invariant from ContinuePipeline.
+
+All 138 waiting exchanges and 150 no-Expect controls passed on the
+fixture and example for C#, Blood and native Rattle. We select the
+scenario from the request. Selecting it from the reply could let a
+missing grant pass as a no-Expect control. The marks establish order
+at the client. Checking the worker's deadline still needs a server
+observation.
+
+## 798 · Why did memory come back in the test and not in the soak?
+
+This morning's rule returned Rattle's large blocks once uploads had
+stopped for half a second. The test did exactly that: a burst, then small
+requests. The first full [mixed soak](../bench/soak/rattle/worker_recovery/ceiling#what-did-ten-minutes-of-mixed-traffic-show)
+never stopped uploading. All 4.6 million replies were right, and memory
+peaked at 113 MB against a limit of 67. New uploads kept moving the time.
+
+We changed the rule and wrote a test for steady uploads. The old build
+passed it. A trace of the calls that return memory showed why: a worker
+stays with its client while others are free, and it only noted a large
+message when it left. So the time never moved, and for the same reason
+one client could hold the memory by going on with small requests. Both
+are fixed, and the test now fails on the old build for each.
+
+A test that passes on the broken build was worth more here than the fix.
+Over ten minutes the peak is 79 MB, down by 30% and still over its limit. #4.
+
+## 799 · Did returning credit return the pages?
+
+The [C# upload experiment](../bench/deployment/footprint/credit/)
+filled the body budget before sending content. Eight handlers then
+waited together. A one-byte upload got 503 and a health GET got 200
+before the gate opened. All 128 waves restored the full balance.
+Vigil checked that order. Lean checked the observed debits and refund.
+
+The large chunked case ended at a median 333 MiB PSS with all
+128 MiB of credit free. In a separate build, a full collection
+cleared the remaining weak targets for all 512 application arrays.
+For the large chunked case in that build, median managed heap fell
+from 239 to 10 MiB. PSS was still 275 MiB. This leaves a question
+for #296. How much of that footprint serves the next wave without
+new allocation, and how much goes back to the system during idle?
+
+## 800 · When do the controls run?
 
 Only when somebody had four hours. [A control breaks a server on
 purpose](../evidence/altered.py) and expects a test to notice, and entry

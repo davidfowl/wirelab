@@ -180,7 +180,8 @@ pub(super) struct Room {
     probed: AtomicU64,
     // Bytes of replies that wait here for their client.
     unsent: AtomicU64,
-    // When a worker last let go of a large message, or 0 (#257).
+    // When a worker first let go of a large message since the keeper last
+    // returned such memory, or 0 (#257).
     large: AtomicU64,
     inside: Mutex<Inside>,
     changed: Condvar,
@@ -232,7 +233,7 @@ pub struct Slot<'a> {
 
 impl Drop for Slot<'_> {
     // The session has ended, so what it held is free.
-    fn drop(&mut self) { if self.large.get() { self.room.let_go(); } }
+    fn drop(&mut self) { self.freed(); }
 }
 
 // One word holds the claim, so nobody can see a new owner with an old time.
@@ -325,6 +326,10 @@ impl Slot<'_> {
 
     /// Note a message whose memory the allocator keeps once it is free.
     pub(super) fn handles(&self, bytes: usize) { if bytes >= LARGE_BYTES { self.large.set(true); } }
+
+    /// The last message is gone. A worker can stay with its client for many
+    /// requests, so do not wait for the end of the visit.
+    pub(super) fn freed(&self) { if self.large.replace(false) { self.room.let_go(); } }
 
     /// The memory of a finished head, for the next one.
     pub(super) fn recycle(&self, mut head: Vec<u8>) {
@@ -1001,20 +1006,23 @@ impl Room {
 
     fn let_go(&self) {
         // The keeper sleeps until its next deadline, so tell it of the first.
-        if self.large.swap(self.now(), ORDER) == 0 { self.notify(); }
+        // Later ones must not move the time. Steady uploads would then keep
+        // every block that was ever freed (#4).
+        if self.large.compare_exchange(0, self.now(), ORDER, ORDER).is_ok() { self.notify(); }
     }
 
     // Freed large blocks stay with the process for the next request, up to
-    // about 400 MiB. Once such requests stop, return the memory (#257). Any
-    // thread may do so. This one serves nobody and holds no lock here.
-    // Returns when to look again.
+    // about 400 MiB. Return them now and then (#257). Any thread may do so.
+    // This one serves nobody and holds no lock here. Returns when to look
+    // again.
     fn give_back(&self) -> u64 {
-        let last = self.large.load(ORDER);
-        if last == 0 { return NEVER; }
-        let due = last.saturating_add(LARGE_REST_NANOS);
+        let first = self.large.load(ORDER);
+        if first == 0 { return NEVER; }
+        let due = first.saturating_add(LARGE_REST_NANOS);
         if self.now() < due { return due; }
-        // A worker that lets go from here on sees 0 and tells us again.
-        if self.large.compare_exchange(last, 0, ORDER, ORDER).is_err() { return last; }
+        // Clear the time before the blocks go. A worker that lets go from
+        // here on sees 0 and tells us again.
+        self.large.store(0, ORDER);
         #[cfg(feature = "contracts")]
         std::alloc::release_kept();
         NEVER
@@ -1485,7 +1493,7 @@ fn a_waiting_connection_keeps_the_timeouts_it_has() {
 
 #[cfg(test)]
 #[test]
-fn large_blocks_go_back_after_a_rest() {
+fn large_blocks_go_back_now_and_then() {
     let options = super::ServerOptions::default();
     let server = super::Server::bind("127.0.0.1:0", options).unwrap();
     let room = Room::new(server.rules(), false).unwrap();
@@ -1493,15 +1501,23 @@ fn large_blocks_go_back_after_a_rest() {
     let visit = |bytes| room.script(&server.listener, 1, None).handles(bytes);
     visit(LARGE_BYTES - 1);
     assert_eq!((room.give_back(), news()), (NEVER, false));
-    // Only the first tells the keeper. It looks at the latest.
+    // Only the first tells the keeper and sets the time.
     visit(LARGE_BYTES);
     let first = room.give_back();
     assert!(first != NEVER && news());
     visit(LARGE_BYTES);
     let due = room.give_back();
-    assert!(due > first && !news());
+    assert!(due == first && !news());
     std::thread::sleep(Duration::from_nanos(due.saturating_sub(room.now())));
     assert_eq!((room.give_back(), room.large.load(ORDER)), (NEVER, 0));
-    visit(LARGE_BYTES);
-    assert!(room.give_back() != NEVER && news());
+    // A visit can go on after the message has gone.
+    let slot = room.script(&server.listener, 1, None);
+    slot.handles(LARGE_BYTES);
+    assert_eq!(room.give_back(), NEVER);
+    slot.freed();
+    let due = room.give_back();
+    assert!(due != NEVER && news());
+    slot.freed();
+    drop(slot);
+    assert!(room.give_back() == due && !news());
 }

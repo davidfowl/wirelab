@@ -50,14 +50,32 @@ def difference(end, start):
     return [b - a for a, b in zip(start, end, strict=True)]
 
 
-def measure(root, arm, pins):
+def original(root, proc, ids, sample, readings):
+    samples = []
+    read_clock = base.process_clock
+
+    def server_clock():
+        samples.append(readings())
+        return sum(samples[-1])
+
+    # Supply the sum for the server only. Keep the driver clock separate.
+    def clock(pid):
+        return server_clock if pid == proc.pid else read_clock(pid)
+
+    with patch.object(base, "process_clock", clock):
+        group = native.cycle(root, proc, ids, sample, PEERS, False, False)
+    first, last, closing, drained = samples
+    return dict(group, process_cpu_ns=difference(last, first),
+                process_close_ns=difference(drained, closing))
+
+
+def measure(root, arm, pins, cycle=original):
     name = "nginx" if arm == "nginx" else run.key(arm, False)
     with application(root, arm) as (proc, ids):
         require(len(ids) == (3 if arm == "nginx" else 1) and next(iter(ids)) == proc.pid,
                 "unexpected worker count or master")
         require(all(base.digest(Path(f"/proc/{pid}/exe")) == pins[name] for pid in ids), "executable")
         clocks = [base.process_clock(pid) for pid in ids]
-        read_clock = base.process_clock
 
         def readings():
             return [c() for c in clocks]
@@ -82,25 +100,14 @@ def measure(root, arm, pins):
         cycles = []
         start = readings()
         for _ in range(run.GROUPS):
-            samples, ownership = [], []
-
-            def server_clock():
-                samples.append(readings())
-                return sum(samples[-1])
-
-            # Supply the sum for the server only. Keep the driver clock separate.
-            def clock(pid):
-                return server_clock if pid == proc.pid else read_clock(pid)
-
+            ownership = []
             before = pace.throttling()
-            with patch.object(base, "process_clock", clock):
-                group = native.cycle(root, proc, ids, sample, PEERS, False, False)
+            group = cycle(root, proc, ids, sample, readings)
             delta = pace.throttling()
             delta.subtract(before)
-            first, last, closing, drained = samples
-            require(len(ownership) == 2 and ownership[0] == ownership[1], "connections moved")
-            cycles.append(dict(group, process_cpu_ns=difference(last, first),
-                               process_close_ns=difference(drained, closing), sockets=ownership[0],
+            require(len(ownership) == (2 if cycle is original else 4)
+                    and all(x == ownership[0] for x in ownership), "connections moved")
+            cycles.append(dict(group, sockets=ownership[0],
                                cgroup=dict(delta), senders=PEERS, interval_ns=pace.clocks.INTERVAL_NS,
                                server_cpus=sorted(pace.SERVER), driver_cpus=sorted(pace.DRIVER)))
         cpu = difference(readings(), start)
@@ -113,7 +120,7 @@ def measure(root, arm, pins):
                 total_cpu_ns=sum(cpu), process_cpu_ns=cpu, cycles=cycles, quiet_ns=quiet, empty=empty)
 
 
-def capture(root):
+def capture(root, cycle=original):
     require(__debug__ and os.sched_getaffinity(0) == SERVER
             and os.getenv("DOTNET_PROCESSOR_COUNT") == "2", "server processors")
     require(not any(k.upper().startswith(("DOTNET_GC", "COMPLUS_", "MALLOC_", "LD_PRELOAD",
@@ -128,7 +135,7 @@ def capture(root):
             row = dict(batch=batch, arm=arm)
             try:
                 quota()
-                row.update(measure(root, arm, pins))
+                row.update(measure(root, arm, pins, cycle))
                 quota()
             except Exception as error:
                 print(json.dumps(dict(row, failed=type(error).__name__)), file=log, flush=True)

@@ -4,9 +4,9 @@
 -- its client holds no worker, but it holds memory, and that has a limit. The
 -- third reply goes past it. HTTP allows the server to close any of them.
 -- Which one is a local decision: the reply that has waited longest is ended
--- (spec/CONNECTIONS.md#what-if-the-client-reads-slowly). Reversing the choice
+-- (WireLab, spec/CONNECTIONS.md#what-if-the-client-reads-slowly). Reversing the choice
 -- leaves the same number of survivors, so a count cannot see it
--- (tests/server/slow_replies).
+-- (WireLab, tests/server/slow_replies).
 --
 -- A fourth client then asks and takes its reply at once. One worker is enough
 -- for it, because the slow ones hold none.

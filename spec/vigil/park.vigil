@@ -1,0 +1,65 @@
+-- #296. One supervisor observing one cohort. Ticks give the order of
+-- observations, not elapsed time. In particular, dialed is read before
+-- accepted. The listener can enter Serve before the client reports.
+tick 1ms
+policy peers = 1000
+policy staged = false
+mutant early "release the first GET before observing all pending reads"
+mutant short "mistake a partial cohort for all parked connections"
+mutant omit "skip the no-op barrier"
+
+proc Observe()
+  mark dialed(peers)
+  sleep 1ms
+  if staged
+    mark accepted(peers)
+    sleep 1ms
+    if not broken omit
+      mark empty(peers)
+      sleep 1ms
+    -- idle.Take and NoDelay, then the socket wrapper.
+    mark admitted(peers)
+    sleep 1ms
+    mark opened(peers)
+    sleep 1ms
+  if broken early
+    mark warm(peers)
+    sleep 1ms
+  -- Pending zero-byte receives. Warm releases the clients and checked
+  -- observes the driver's successful verification of all first replies.
+  mark parked(if broken short then peers - 1 else peers)
+  sleep 1ms
+  if not broken early
+    mark warm(peers)
+    sleep 1ms
+  mark checked(peers)
+
+always order: count(dialed) >= count(parked) and count(parked) >= count(warm) and count(warm) >= count(checked)
+always steps: not staged or (count(dialed) >= count(accepted) and count(accepted) >= count(empty) and count(empty) >= count(admitted) and count(admitted) >= count(opened) and count(opened) >= count(parked))
+finally once: count(dialed) == 1 and count(parked) == 1 and count(warm) == 1 and count(checked) == 1
+finally barriers: count(accepted) == (if staged then 1 else 0) and count(accepted) == count(empty) and count(empty) == count(admitted) and count(admitted) == count(opened)
+finally size: seen(dialed, peers) and seen(parked, peers) and seen(warm, peers) and seen(checked, peers)
+finally full_steps: not staged or (seen(accepted, peers) and seen(empty, peers) and seen(admitted, peers) and seen(opened, peers))
+
+scenario "dial, park and verify the first GET"
+  spawn Observe()
+  expect holds
+
+scenario "observe each extra barrier"
+  let staged = true
+  spawn Observe()
+  expect holds
+
+scenario "release before the pending reads" with early
+  spawn Observe()
+  expect violates order
+
+scenario "one reader is missing" with short
+  let staged = true
+  spawn Observe()
+  expect violates size
+
+scenario "admit without the no-op observation" with omit
+  let staged = true
+  spawn Observe()
+  expect violates steps, barriers, full_steps

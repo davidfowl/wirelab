@@ -2,9 +2,11 @@
 --
 -- Rattle's allocator keeps freed large blocks for the next request. After a
 -- burst of uploads the process held twice its upload limit, for as long as it
--- ran (#257). A worker that lets go of a large message now leaves the time.
--- The keeper, a thread that serves nobody, returns the blocks once no worker
--- has done so for a while (src/rattle/src/room.rs, `let_go` and `give_back`).
+-- ran (#257). A worker that lets go of a large message now leaves the time,
+-- unless one is there. The keeper, a thread that serves nobody, returns the
+-- blocks a while after it (src/rattle/src/room.rs, `let_go` and `give_back`).
+-- The first version looked at the last such message. Steady uploads then kept
+-- every block that was ever freed (#4).
 
 tick 100ms
 
@@ -14,18 +16,22 @@ policy block   = 4              -- MiB of one upload
 
 pool worker = workers
 chan news
-var stamp = 0                   -- when a worker last let go, or 0
+var stamp = 0                   -- when a worker first let go, or 0
 var used = 0                    -- MiB in messages being served
-var let_go = 0                  -- the same, never cleared
+var since = 0                   -- when the process began to keep a block
+var returned = 0                -- when the keeper last returned them
 var too_soon = false
 var kept = 0                    -- MiB of freed blocks that the process keeps
 
 mutant marks_first   "a worker leaves the time before it frees the message"
-mutant overwrites    "the keeper clears the time without looking for a newer one"
+mutant clears_last   "the keeper returns the blocks before it clears the time"
 mutant tells_nobody  "a worker leaves the time and the keeper sleeps on"
-mutant at_once       "the keeper does not wait for a pause"
+mutant at_once       "the keeper does not wait"
+mutant looks_at_last "every large message moves the time"
+mutant after_visit   "a worker leaves the time only when it leaves the client"
 
-proc Upload(id, start, time)
+-- A freed block serves only messages of about its size.
+proc Upload(start, time, reuses, stays)
   sleep start
   wait a_worker
     owner listener
@@ -35,39 +41,51 @@ proc Upload(id, start, time)
   if broken marks_first
     spawn Mark()
   -- The process takes what it kept before it asks for more.
-  kept = max(0, kept - block)
+  if reuses
+    kept = max(0, kept - block)
   used = used + block
   sleep time
   used = used - block
+  if kept == 0
+    since = now
   kept = kept + block
-  if not broken marks_first
+  if not broken marks_first and not broken after_visit
+    spawn Mark()
+  -- A worker may stay while its client sends small requests.
+  sleep stays
+  if broken after_visit
     spawn Mark()
   give worker
 
 proc Mark()
   first = stamp == 0
-  stamp = now
-  let_go = now
+  if first or broken looks_at_last
+    stamp = now
   if first and not broken tells_nobody
     send news <- 1
 
 proc Keeper() daemon
   loop
-    last = stamp
-    if last != 0 and (now >= last + rest or broken at_once)
-      yield
-      if stamp == last or broken overwrites
+    first = stamp
+    if first != 0 and (now >= first + rest or broken at_once)
+      if returned > 0 and now < returned + rest
+        too_soon = true
+      returned = now
+      if broken clears_last
+        kept = 0
+        yield
         stamp = 0
-        if kept > 0 and now < let_go + rest
-          too_soon = true
+      else
+        stamp = 0
+        yield
         kept = 0
     else
-      if last != 0
+      if first != 0
         wait the_rest
           owner keeper
           holds nothing
           on recv news as _
-          within last + rest - now
+          within first + rest - now
       else
         wait a_large_message
           owner keeper
@@ -75,46 +93,76 @@ proc Keeper() daemon
           on recv news as _
           forever "nothing to return"
 
-finally nothing_kept: kept == 0
-always  after_a_rest: not too_soon
+finally nothing_kept:  kept == 0
+always  not_for_long:  kept == 0 or now <= since + rest + 100ms
+always  now_and_then:  not too_soon
 
 scenario "a burst, then nothing"
   spawn Keeper()
-  spawn Upload(1, 100ms, 200ms)
-  spawn Upload(2, 100ms, 2s)
+  spawn Upload(100ms, 200ms, true, 0ms)
+  spawn Upload(100ms, 2s, true, 0ms)
   expect holds
 
-scenario "another upload ends while the keeper is about to look"
+scenario "a burst, then steady uploads of another size"
+  let workers = 3
   spawn Keeper()
-  spawn Upload(1, 0ms, 200ms)
-  spawn Upload(2, 400ms, 300ms)
-  spawn Upload(3, 900ms, 300ms)
+  spawn Upload(0ms, 200ms, true, 0ms)
+  spawn Upload(300ms, 200ms, false, 0ms)
+  spawn Upload(600ms, 200ms, false, 0ms)
+  spawn Upload(900ms, 200ms, false, 0ms)
+  expect holds
+
+scenario "another upload ends while the keeper returns the blocks"
+  spawn Keeper()
+  spawn Upload(0ms, 200ms, true, 0ms)
+  spawn Upload(400ms, 300ms, true, 0ms)
+  spawn Upload(900ms, 300ms, true, 0ms)
+  expect holds
+
+scenario "a worker stays with its client"
+  spawn Keeper()
+  spawn Upload(0ms, 200ms, true, 2s)
   expect holds
 
 scenario "one worker for everything"
   let workers = 1
   spawn Keeper()
-  spawn Upload(1, 0ms, 200ms)
-  spawn Upload(2, 100ms, 600ms)
+  spawn Upload(0ms, 200ms, true, 0ms)
+  spawn Upload(100ms, 600ms, true, 0ms)
   expect holds
 
 scenario "the time is left before the memory is free" with marks_first
   spawn Keeper()
-  spawn Upload(1, 100ms, 2s)
+  spawn Upload(100ms, 2s, true, 0ms)
   expect violates nothing_kept
 
-scenario "a newer time is lost" with overwrites
+scenario "a block freed in between is forgotten" with clears_last
   spawn Keeper()
-  spawn Upload(1, 0ms, 200ms)
-  spawn Upload(2, 400ms, 300ms)
-  expect violates after_a_rest
+  spawn Upload(0ms, 200ms, true, 0ms)
+  spawn Upload(400ms, 300ms, true, 0ms)
+  expect violates nothing_kept
 
 scenario "nobody wakes the keeper" with tells_nobody
   spawn Keeper()
-  spawn Upload(1, 100ms, 200ms)
+  spawn Upload(100ms, 200ms, true, 0ms)
   expect violates nothing_kept
 
 scenario "the keeper does not wait" with at_once
   spawn Keeper()
-  spawn Upload(1, 100ms, 200ms)
-  expect violates after_a_rest
+  spawn Upload(100ms, 200ms, true, 0ms)
+  spawn Upload(100ms, 400ms, true, 0ms)
+  expect violates now_and_then
+
+scenario "steady uploads keep the blocks of a burst" with looks_at_last
+  let workers = 3
+  spawn Keeper()
+  spawn Upload(0ms, 200ms, true, 0ms)
+  spawn Upload(300ms, 200ms, false, 0ms)
+  spawn Upload(600ms, 200ms, false, 0ms)
+  spawn Upload(900ms, 200ms, false, 0ms)
+  expect violates not_for_long
+
+scenario "the visit goes on and nobody hears of the upload" with after_visit
+  spawn Keeper()
+  spawn Upload(0ms, 200ms, true, 2s)
+  expect violates not_for_long

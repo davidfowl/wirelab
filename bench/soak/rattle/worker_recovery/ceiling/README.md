@@ -19,7 +19,7 @@ It levels off at up to about twice what the uploads held. The default budget of 
 
 ## What changed?
 
-A worker that has handled a message of 256 KiB or more leaves the time when its visit ends. The keeper, the thread that serves nobody, returns the cache 500 ms after the last such time. No worker is away for it, so it also works with one worker, and small requests may go on meanwhile. [Earlier trials](../keep_one/) cleaned up in the workers. They had to keep one back and did nothing with a pool of one.
+A worker that has handled a message of 256 KiB or more leaves the time when its visit ends. The keeper, the thread that serves nobody, returns the cache 500 ms after the last such time. This is the first version, 5e515661. [The rule changed later](#what-did-ten-minutes-of-mixed-traffic-show). No worker is away for it, so it also works with one worker, and small requests may go on meanwhile. [Earlier trials](../keep_one/) cleaned up in the workers. They had to keep one back and did nothing with a pool of one.
 
 | 200 waves | Before, after 1.5 s of rest | After |
 |---|---:|---:|
@@ -50,3 +50,24 @@ The limit for the highest reading is 67.3 MB. The old build went over it in thre
 **It levels off, with 64 workers near 20 MB.** The new build still rose in its twelfth period, so we ran it for 60. With fixed lengths it rested at 18.7 MB after 20 periods and 19.8 after 60. With chunks it was 12.2 and 12.6. What remains fits memory below 256 KiB that each worker keeps for itself, about 0.2 to 0.3 MB per worker. We have not traced it. A server with 64 workers therefore misses the 6 MiB limit above, which we set and tested with 8.
 
 **One reading went over.** In the run of 60 periods the highest reading with fixed lengths was 68.6 MB, 2% over its limit. The 10% growth check still fails too, because the first period rests at 5 to 7 MB. These runs last minutes and use one machine.
+
+## What did ten minutes of mixed traffic show?
+
+Native Rattle had never run the [mixed soak](../../../README.md#workload) in full. At 4a98b299 it served 4,638,881 requests in 20 periods of 30 seconds with no wrong or missing reply. Its slowest small GET took 47 ms, the whole budget came back after each period and it stopped cleanly. Resting memory grew within its 10% limit. **Peak memory missed its limit**, at 112,920 KiB against 67,288.
+
+The first version of the rule had two gaps.
+
+* It counted from the last large message. While new clients kept uploading there was always a recent one, so nothing went back.
+* It noted a large message when the worker left the client. With few clients a worker stays, so a client that uploaded and went on with small requests held the memory for as long as it went on.
+
+Now the first large message since the last return sets the time, and a worker notes it when that message is gone. The [test](../../../../../tests/library/large_messages.py) covers both. At rest, with 3.2 MB before the uploads:
+
+| While this goes on | First version | Now |
+|---|---:|---:|
+| Nothing large | 4.9 to 5.2 MB | 5.4 to 5.7 |
+| New clients that upload 300 KB | 26.7 to 31.7 | 6.0 |
+| Four clients that uploaded and stay | 16.4 to 19.5 | 5.7 |
+
+In two pairs of 50 seconds of the mixed soak the peak fell from 100 and 109 MB to 75 and 77. A full run of ten minutes at ebab0e5f got 4,759,591 correct replies and peaked at 79,168 KiB instead of 112,920. That is still over the limit of 67,284. About 44 MB of it is there at rest too, in blocks below 256 KiB that the 64 workers keep, near 0.7 MB each. The limit allows 0.5. [Cleaning up in idle workers](../idle_return/) reduces those and has costs of its own.
+
+**What it costs.** Uploads sent back to back are the worst case. With 300 KB and 4 MiB from one client or eight, CPU per upload was 0.98 to 1.03 of the first version at the median of six pairs. Returning the memory after 100 ms instead of 500 cost 1.08 with eight clients at 4 MiB and lowered the mixed peak no further.

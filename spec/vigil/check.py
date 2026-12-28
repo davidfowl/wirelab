@@ -131,6 +131,168 @@ def idle_race():
     assert 'caught by   proof parked_destination_is_empty: after input "report", "miss", "rearm"' in text
 
 
+def drain_window():
+    """Each C# drain lease is returned once after its last read settles."""
+    model = HERE / "drain_window.vigil"
+    path = HERE / "traces/drain_window.trace"
+    ok, text = judge(model, path, "ms")
+    assert ok and count(text, "every property holds") == 32, text
+    for build in ("stock", "small"):
+        for transport in ("watched", "portable"):
+            for outcome, sizes in (("EOF", (0, 255, 256, 257, 8193, 16385)), ("abort", (0, 257))):
+                for size in sizes:
+                    assert f"   {build} {transport} {size} {outcome}: every property holds" in text
+    # Keep the counts and order, change only the reader on the last mark.
+    ok, text = judge_text(model, 'trace "different reader"\n  from scenario 1 seed 0\n  rent(1) 0\n  eof(1) 1\n  freed(2) 2\n')
+    assert not ok and "violates reader" in text, text
+    # A balanced final count still allows an overlap or an early release.
+    for scenario, events, rule in (
+        (3, "first positive rent returned eof freed", "separate"),
+        (2, "rent freed cancelled", "ownership"),
+        (1, "rent eof", "released"),
+    ):
+        marks = "".join(f"  {mark}(1) {i}\n" for i, mark in enumerate(events.split()))
+        ok, text = judge_text(model, f'trace "wrong"\n  from scenario {scenario} seed 0\n' + marks)
+        assert not ok and f"violates {rule}" in text, text
+
+
+def park():
+    """All 48 cohorts waited for the observed parked count before warmup."""
+    model = HERE / "park.vigil"
+    ok, text = judge(model, HERE / "traces/park.trace", "ms")
+    assert ok and count(text, "every property holds") == 48, text
+    for arm in ("watch", "net", "watchSteps", "netSteps"):
+        for batch in range(1, 5):
+            for group in range(1, 4):
+                assert f"   {arm} batch {batch} group {group}: every property holds" in text
+    for scenario, events, rule in (
+        (1, "dialed warm parked checked", "order"),
+        (1, "dialed parked checked", "once"),
+        (1, "dialed dialed parked warm checked", "once"),
+        (1, "dialed short warm checked", "size"),
+        (2, "dialed accepted admitted empty opened parked warm checked", "steps"),
+    ):
+        marks = "".join(f"  {mark}(1000) {i}\n" for i, mark in enumerate(events.split()))
+        marks = marks.replace("short(1000)", "parked(999)")
+        ok, text = judge_text(model, f'trace "wrong"\n  from scenario {scenario} seed 0\n' + marks)
+        assert not ok and f"violates {rule}" in text, text
+
+
+def body_credit():
+    """Eight concurrent uploads exhaust the budget and return it in all 128 waves."""
+    import json
+    import runpy
+    from copy import deepcopy
+
+    folder = HERE.parents[1] / "bench/deployment/footprint/credit"
+    render = runpy.run_path(str(folder / "orders.py"))["render"]
+    model = HERE / "body_credit.vigil"
+    for filename in ("trials.jsonl", "lifetime.jsonl"):
+        with (folder / filename).open() as source:
+            next(source)
+            groups = [g for row in map(json.loads, source) for g in row["waves"]]
+        assert len(groups) == 64
+        ok, text = judge_text(model, render(groups))
+        assert ok and count(text, "every property holds") == 64, text
+
+    for size in (1 << 20, 16 << 20):
+        sample = next(g for g in groups if g["size"] == size)
+        for index, item, rule in ((8, -1, "charge"), (9, -1, "occupied"), (10, 1, "refusal"),
+                                  (11, 1, "occupied"), (12, 1, "replies"), (13, -1, "budget")):
+            altered = deepcopy(sample)
+            altered["marks"][index][item] += 1
+            ok, text = judge_text(model, render([altered]))
+            assert not ok and f"violates {rule}" in text, text
+        late = deepcopy(sample)
+        late["marks"].append(late["marks"].pop(10))
+        ok, text = judge_text(model, render([late]))
+        assert not ok and "violates order" in text, text
+
+
+def dial_release():
+    """Every warmup waits for both the dial-start target and permission."""
+    import json
+    import runpy
+
+    folder = HERE.parents[1] / "bench/deployment/footprint/board/park/backlog/release"
+    render = runpy.run_path(str(folder / "orders.py"))["render"]
+    model = HERE / "dial_release.vigil"
+    with (folder / "trials.jsonl").open() as source:
+        next(source)  # artifact hashes
+        groups = [g for row in map(json.loads, source) for g in row["cycles"]]
+    assert len(groups) == 54 and all(len(g["dials"]) == 1000 for g in groups)
+    ok, text = judge_text(model, render(groups))
+    assert ok and count(text, "every property holds") == 54, text
+
+    target = 3_000_000_000
+
+    def trial(dial, permit, release):
+        return render([dict(dial_ns=dial, permit_ns=permit, released_ns=release, dials=[None] * 1000)])
+
+    for gap in (-1, 0, 1):
+        permit = target + gap
+        ok, text = judge_text(model, trial(1, permit, max(target, permit)))
+        assert ok and "every property holds" in text, text
+    late = trial(1, target, target + 7)
+    assert "release(1000) 3000000007" in late
+    for trace, rule in (
+        (trial(1, 2, target - 1), "after_target"),
+        (trial(1, target + 1, target), "after_permit"),
+        (trial(2, 1, target), "connected_first"),
+        (late.replace("release(1000)", "release(999)"), "cohort"),
+        (late.replace("target(1000) 3000000000", "target(1000) 2999999999"), "fixed"),
+    ):
+        ok, text = judge_text(model, trace)
+        assert not ok and f"violates {rule}" in text, text
+
+
+def continue_order():
+    """Six programs answer 138 waiting uploads and 150 controls in order."""
+    from itertools import permutations
+
+    model = HERE / "continue_order.vigil"
+    archive = HERE / "continue" / "runs.trace"
+    # Independently enumerate the wire sizes and cuts. The scenario belongs
+    # to the request. A missing grant must never turn into a no-Expect run.
+    expected = []
+    for language in ("csharp", "blood", "rattle"):
+        for app in ("fixture", "hello"):
+            for encoding, size in (("fixed", 3), ("chunked", 18)):
+                name = f"{language} {app} {encoding}"
+                expected.append((f"{name} single write", 2))
+                for wait in (False, True):
+                    expected.extend((f"{name} expect={wait} cut={i}", 1 if wait else 2)
+                                    for i in range(size + 1))
+
+    blocks = archive.read_text().removeprefix('trace "').split('\ntrace "')
+    for block, (name, scenario) in zip(blocks, expected, strict=True):
+        label, source, outcome, *events = block.splitlines()
+        assert (label, source, outcome) == (name + '"', f"  from scenario {scenario} seed 0", "  expect holds")
+        # Vigil groups equal timestamps. Keep a separate tick for each action.
+        assert len(events) == (4 if scenario == 1 else 3)
+        assert all(event.endswith(f" {i}") for i, event in enumerate(events)), name
+    ok, text = judge(model, archive, "ms")
+    assert ok and count(text, "every property holds") == 288, text
+
+    # Challenge the order independently of the recorder. Each scenario
+    # admits only one permutation across zero, one or two grants.
+    trials = []
+    valid = []
+    for scenario, allowed in ((1, "head grant body echo"), (2, "head body echo")):
+        for grants in range(3):
+            marks = ["head", "body", "echo"] + ["grant"] * grants
+            for events in sorted(set(permutations(marks))):
+                name = f"order {len(valid)}"
+                valid.append(" ".join(events) == allowed)
+                trials.extend([f'trace "{name}"', f"  from scenario {scenario} seed 0"])
+                trials.extend(f"  {event}(1) {i}" for i, event in enumerate(events))
+    ok, text = judge_text(model, "\n".join(trials) + "\n")
+    assert not ok and len(valid) == 180 and sum(valid) == 2
+    for i, accepted in enumerate(valid):
+        result = f"ok   order {i}: every property holds" if accepted else f"FAIL order {i}: violates"
+        assert result in text, result
+
+
 def pacing():
     """A half-period target used to pass the pacing upper bound."""
     ok, text = judge_text(HERE / "pacing.vigil", 'trace "early"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n')
@@ -138,6 +300,7 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, pacing]:
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit,
+                  dial_release, continue_order, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

@@ -2,9 +2,9 @@
 --
 -- The listener admits upload bytes against a credit. An upload that does not
 -- fit is refused at once with 503. It never waits for credit
--- (spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit). Finishing an
+-- (WireLab, spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit). Finishing an
 -- upload returns its credit at once. The pages it used may stay resident until
--- the allocator gives them back (bench/soak/rattle/worker_recovery). Between
+-- the allocator gives them back (WireLab, bench/soak/rattle/worker_recovery). Between
 -- those two moments the server is ready to admit another upload while the
 -- process is still as large as before.
 --

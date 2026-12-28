@@ -4,7 +4,7 @@
 -- the read, reports the failure and closes. An observer on the client side
 -- sees the report and EOF. The old test timed the whole path on the
 -- observer's clock, so a late server timer and a paused observer looked the
--- same (tests/server/shutdown/reader_clock, issue #277).
+-- same (WireLab, tests/server/shutdown/reader_clock, WireLab issue #277).
 --
 -- Each deadline below names the two events it spans, so each belongs to one
 -- clock or says that it crosses two. `vigil judge` applies the same three
