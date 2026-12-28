@@ -1,0 +1,63 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -813,4 +813,7 @@
+         let mut enabled = index == 1 && self.group.as_ref().is_some_and(|g| g.help);
+         let trace = enabled && std::env::var_os("WIRELAB_HELP_TRACE").is_some();
++        let marks = std::env::var_os("WIRELAB_PROBE_TRACE").is_some();
++        let direct = enabled && std::env::var_os("WIRELAB_NO_PROBE").is_none();
++        let mut earned = false;
+         let mut neighbor = None;
+         let mut local_turn = false;
+@@ -826,4 +829,9 @@
+                     // decision for both sides of this registration.
+                     let local_wait = !(enabled && !local_turn && neighbor.is_some());
++                    // One successful home or neighboring guest take
++                    // earns one nonblocking home check. Never count this
++                    // immediate probe as a spare worker. Consume the
++                    // opportunity even if no event is returned.
++                    let quick = std::mem::take(&mut earned) && !local_wait;
+                     if local_wait { self.free.fetch_add(1, ORDER); }
+                     let mut owner = self;
+@@ -837,5 +845,5 @@
+                             if let Some(other) = &neighbor {
+                                 timeout = 0;
+-                                if self.prefer_neighbor(other) { owner = other; borrowed = true; }
++                                if !quick && self.prefer_neighbor(other) { owner = other; borrowed = true; }
+                             }
+                         }
+@@ -844,7 +852,20 @@
+                     let count = linux::epoll_wait(owner.set.as_raw_fd() as u32, &mut entry, 1, timeout);
+                     if local_wait { self.free.fetch_sub(1, ORDER); }
+-                    if count != 1 { continue; }
+                     let [_, _, _, _, a, b, c, d, e, f, g, h] = entry;
+                     let data = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
++                    let guest = if count == 1 && data != LISTENER && data != BELL {
++                        owner.take(data)
++                    } else { None };
++                    if marks {
++                        let path = if local_wait { "wait" } else if quick { "probe" }
++                            else if borrowed { "neighbor" } else { "home" };
++                        let outcome = if count == 0 { "empty" } else if count != 1 { "error" }
++                            else if data == LISTENER { "listen" } else if data == BELL { "bell" }
++                            else if guest.is_some() { "guest" } else { "stale" };
++                        eprintln!("poll {} {} {} {} {}", self.set.as_raw_fd(), index,
++                                  owner.set.as_raw_fd(), path, outcome);
++                    }
++                    if count != 1 { continue; }
++                    earned = direct && guest.is_some();
+                     if borrowed {
+                         if data == BELL { enabled = false; continue; }
+@@ -854,5 +875,5 @@
+                             continue;
+                         }
+-                        let Some(guest) = owner.take(data) else { continue; };
++                        let Some(guest) = guest else { continue; };
+                         let (promoted, seated) = owner.visit(2, listener, guest, serve);
+                         if trace {
+@@ -879,5 +900,5 @@
+                         }
+                         guest
+-                    } else { self.take(data) };
++                    } else { guest };
+                     let Some(guest) = found else { continue; };
+                     guest
