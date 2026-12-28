@@ -1,0 +1,220 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 570" width="960" height="570">
+<title>Quiet RSS in matched upload trials with rotating sockets</title>
+<desc>Each panel pairs one ordinary start with one staged start over twelve periods.</desc>
+<rect width="960" height="570" fill="white"/>
+<g font-family="sans-serif">
+<text x="28" y="34" text-anchor="start" font-size="22" font-weight="600" fill="#142e46">Quiet resident memory (MiB)</text>
+<text x="28" y="57" text-anchor="start" font-size="14" font-weight="400" fill="#485e73">24 uploads of 4 MiB and 84 checked GETs per period</text>
+<text x="690" y="34" text-anchor="start" font-size="16" font-weight="600" fill="#10628b">●  Ordinary</text>
+<text x="820" y="34" text-anchor="start" font-size="16" font-weight="600" fill="#b14817">■  Staged</text>
+<text x="64" y="92" text-anchor="start" font-size="17" font-weight="600" fill="#142e46">Fixed · ordinary first</text>
+<text x="52" y="260.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M64 255.0h374" stroke="#d6e0e8"/>
+<text x="52" y="232.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">16</text>
+<path d="M64 227.0h374" stroke="#d6e0e8"/>
+<text x="52" y="204.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">32</text>
+<path d="M64 199.0h374" stroke="#d6e0e8"/>
+<text x="52" y="176.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M64 171.0h374" stroke="#d6e0e8"/>
+<text x="52" y="148.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">64</text>
+<path d="M64 143.0h374" stroke="#d6e0e8"/>
+<text x="52" y="120.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">80</text>
+<path d="M64 115.0h374" stroke="#d6e0e8"/>
+<path d="M251 115v140" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="64" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="98" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="132" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="166" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="200" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="234" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="268" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="302" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="336" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="370" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="404" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="438" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<polyline points="64,191.6 98,168.87 132,154.19 166,140.05 200,137.13 234,129.13 268,122.62 302,121.71 336,119.46 370,117.58 404,115.96 438,115.09" fill="none" stroke="#10628b" stroke-width="2.5"/>
+<circle cx="64" cy="191.6" r="4" fill="#10628b"/>
+<circle cx="98" cy="168.87" r="4" fill="#10628b"/>
+<circle cx="132" cy="154.19" r="4" fill="#10628b"/>
+<circle cx="166" cy="140.05" r="4" fill="#10628b"/>
+<circle cx="200" cy="137.13" r="4" fill="#10628b"/>
+<circle cx="234" cy="129.13" r="4" fill="#10628b"/>
+<circle cx="268" cy="122.62" r="4" fill="#10628b"/>
+<circle cx="302" cy="121.71" r="4" fill="#10628b"/>
+<circle cx="336" cy="119.46" r="4" fill="#10628b"/>
+<circle cx="370" cy="117.58" r="4" fill="#10628b"/>
+<circle cx="404" cy="115.96" r="4" fill="#10628b"/>
+<circle cx="438" cy="115.09" r="4" fill="#10628b"/>
+<polyline points="64,199.67 98,191.87 132,191.46 166,190.93 200,190.76 234,190.5 268,190.49 302,189.31 336,189.01 370,188.79 404,188.46 438,188.38" fill="none" stroke="#b14817" stroke-width="2.5"/>
+<rect x="61" y="196.67" width="6" height="6" fill="#b14817"/>
+<rect x="95" y="188.87" width="6" height="6" fill="#b14817"/>
+<rect x="129" y="188.46" width="6" height="6" fill="#b14817"/>
+<rect x="163" y="187.93" width="6" height="6" fill="#b14817"/>
+<rect x="197" y="187.76" width="6" height="6" fill="#b14817"/>
+<rect x="231" y="187.50" width="6" height="6" fill="#b14817"/>
+<rect x="265" y="187.49" width="6" height="6" fill="#b14817"/>
+<rect x="299" y="186.31" width="6" height="6" fill="#b14817"/>
+<rect x="333" y="186.01" width="6" height="6" fill="#b14817"/>
+<rect x="367" y="185.79" width="6" height="6" fill="#b14817"/>
+<rect x="401" y="185.46" width="6" height="6" fill="#b14817"/>
+<rect x="435" y="185.38" width="6" height="6" fill="#b14817"/>
+<text x="534" y="92" text-anchor="start" font-size="17" font-weight="600" fill="#142e46">Fixed · staged first</text>
+<text x="522" y="260.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M534 255.0h374" stroke="#d6e0e8"/>
+<text x="522" y="232.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">16</text>
+<path d="M534 227.0h374" stroke="#d6e0e8"/>
+<text x="522" y="204.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">32</text>
+<path d="M534 199.0h374" stroke="#d6e0e8"/>
+<text x="522" y="176.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M534 171.0h374" stroke="#d6e0e8"/>
+<text x="522" y="148.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">64</text>
+<path d="M534 143.0h374" stroke="#d6e0e8"/>
+<text x="522" y="120.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">80</text>
+<path d="M534 115.0h374" stroke="#d6e0e8"/>
+<path d="M721 115v140" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="534" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="568" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="602" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="636" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="670" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="704" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="738" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="772" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="806" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="840" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="874" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="908" y="277" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<polyline points="534,199.51 568,191.72 602,191.27 636,191.11 670,191.1 704,190.44 738,190.3 772,190.16 806,190.09 840,189.94 874,189.94 908,189.39" fill="none" stroke="#b14817" stroke-width="2.5"/>
+<rect x="531" y="196.51" width="6" height="6" fill="#b14817"/>
+<rect x="565" y="188.72" width="6" height="6" fill="#b14817"/>
+<rect x="599" y="188.27" width="6" height="6" fill="#b14817"/>
+<rect x="633" y="188.11" width="6" height="6" fill="#b14817"/>
+<rect x="667" y="188.10" width="6" height="6" fill="#b14817"/>
+<rect x="701" y="187.44" width="6" height="6" fill="#b14817"/>
+<rect x="735" y="187.30" width="6" height="6" fill="#b14817"/>
+<rect x="769" y="187.16" width="6" height="6" fill="#b14817"/>
+<rect x="803" y="187.09" width="6" height="6" fill="#b14817"/>
+<rect x="837" y="186.94" width="6" height="6" fill="#b14817"/>
+<rect x="871" y="186.94" width="6" height="6" fill="#b14817"/>
+<rect x="905" y="186.39" width="6" height="6" fill="#b14817"/>
+<polyline points="534,193.64 568,156.67 602,141.39 636,133.31 670,132.38 704,128.88 738,123.91 772,123.0 806,121.43 840,121.34 874,120.55 908,119.71" fill="none" stroke="#10628b" stroke-width="2.5"/>
+<circle cx="534" cy="193.64" r="4" fill="#10628b"/>
+<circle cx="568" cy="156.67" r="4" fill="#10628b"/>
+<circle cx="602" cy="141.39" r="4" fill="#10628b"/>
+<circle cx="636" cy="133.31" r="4" fill="#10628b"/>
+<circle cx="670" cy="132.38" r="4" fill="#10628b"/>
+<circle cx="704" cy="128.88" r="4" fill="#10628b"/>
+<circle cx="738" cy="123.91" r="4" fill="#10628b"/>
+<circle cx="772" cy="123.0" r="4" fill="#10628b"/>
+<circle cx="806" cy="121.43" r="4" fill="#10628b"/>
+<circle cx="840" cy="121.34" r="4" fill="#10628b"/>
+<circle cx="874" cy="120.55" r="4" fill="#10628b"/>
+<circle cx="908" cy="119.71" r="4" fill="#10628b"/>
+<text x="64" y="316" text-anchor="start" font-size="17" font-weight="600" fill="#142e46">Chunked control · ordinary first</text>
+<text x="52" y="484.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M64 479.0h374" stroke="#d6e0e8"/>
+<text x="52" y="456.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">16</text>
+<path d="M64 451.0h374" stroke="#d6e0e8"/>
+<text x="52" y="428.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">32</text>
+<path d="M64 423.0h374" stroke="#d6e0e8"/>
+<text x="52" y="400.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M64 395.0h374" stroke="#d6e0e8"/>
+<text x="52" y="372.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">64</text>
+<path d="M64 367.0h374" stroke="#d6e0e8"/>
+<text x="52" y="344.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">80</text>
+<path d="M64 339.0h374" stroke="#d6e0e8"/>
+<path d="M251 339v140" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="64" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="98" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="132" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="166" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="200" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="234" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="268" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="302" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="336" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="370" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="404" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="438" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<polyline points="64,429.59 98,413.46 132,404.99 166,396.32 200,390.56 234,388.81 268,385.31 302,383.97 336,383.11 370,371.74 404,371.29 438,371.29" fill="none" stroke="#10628b" stroke-width="2.5"/>
+<circle cx="64" cy="429.59" r="4" fill="#10628b"/>
+<circle cx="98" cy="413.46" r="4" fill="#10628b"/>
+<circle cx="132" cy="404.99" r="4" fill="#10628b"/>
+<circle cx="166" cy="396.32" r="4" fill="#10628b"/>
+<circle cx="200" cy="390.56" r="4" fill="#10628b"/>
+<circle cx="234" cy="388.81" r="4" fill="#10628b"/>
+<circle cx="268" cy="385.31" r="4" fill="#10628b"/>
+<circle cx="302" cy="383.97" r="4" fill="#10628b"/>
+<circle cx="336" cy="383.11" r="4" fill="#10628b"/>
+<circle cx="370" cy="371.74" r="4" fill="#10628b"/>
+<circle cx="404" cy="371.29" r="4" fill="#10628b"/>
+<circle cx="438" cy="371.29" r="4" fill="#10628b"/>
+<polyline points="64,422.67 98,407.91 132,404.09 166,393.54 200,390.82 234,385.1 268,380.71 302,380.25 336,379.8 370,374.12 404,371.48 438,371.48" fill="none" stroke="#b14817" stroke-width="2.5"/>
+<rect x="61" y="419.67" width="6" height="6" fill="#b14817"/>
+<rect x="95" y="404.91" width="6" height="6" fill="#b14817"/>
+<rect x="129" y="401.09" width="6" height="6" fill="#b14817"/>
+<rect x="163" y="390.54" width="6" height="6" fill="#b14817"/>
+<rect x="197" y="387.82" width="6" height="6" fill="#b14817"/>
+<rect x="231" y="382.10" width="6" height="6" fill="#b14817"/>
+<rect x="265" y="377.71" width="6" height="6" fill="#b14817"/>
+<rect x="299" y="377.25" width="6" height="6" fill="#b14817"/>
+<rect x="333" y="376.80" width="6" height="6" fill="#b14817"/>
+<rect x="367" y="371.12" width="6" height="6" fill="#b14817"/>
+<rect x="401" y="368.48" width="6" height="6" fill="#b14817"/>
+<rect x="435" y="368.48" width="6" height="6" fill="#b14817"/>
+<text x="534" y="316" text-anchor="start" font-size="17" font-weight="600" fill="#142e46">Chunked control · staged first</text>
+<text x="522" y="484.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">0</text>
+<path d="M534 479.0h374" stroke="#d6e0e8"/>
+<text x="522" y="456.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">16</text>
+<path d="M534 451.0h374" stroke="#d6e0e8"/>
+<text x="522" y="428.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">32</text>
+<path d="M534 423.0h374" stroke="#d6e0e8"/>
+<text x="522" y="400.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">48</text>
+<path d="M534 395.0h374" stroke="#d6e0e8"/>
+<text x="522" y="372.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">64</text>
+<path d="M534 367.0h374" stroke="#d6e0e8"/>
+<text x="522" y="344.0" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">80</text>
+<path d="M534 339.0h374" stroke="#d6e0e8"/>
+<path d="M721 339v140" stroke="#485e73" stroke-dasharray="4 4"/>
+<text x="534" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">1</text>
+<text x="568" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">2</text>
+<text x="602" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">3</text>
+<text x="636" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">4</text>
+<text x="670" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">5</text>
+<text x="704" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">6</text>
+<text x="738" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">7</text>
+<text x="772" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">8</text>
+<text x="806" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">9</text>
+<text x="840" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">10</text>
+<text x="874" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">11</text>
+<text x="908" y="501" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">12</text>
+<polyline points="534,432.28 568,419.52 602,410.31 636,398.79 670,393.49 704,389.54 738,388.99 772,382.87 806,382.42 840,381.53 874,381.52 908,378.03" fill="none" stroke="#b14817" stroke-width="2.5"/>
+<rect x="531" y="429.28" width="6" height="6" fill="#b14817"/>
+<rect x="565" y="416.52" width="6" height="6" fill="#b14817"/>
+<rect x="599" y="407.31" width="6" height="6" fill="#b14817"/>
+<rect x="633" y="395.79" width="6" height="6" fill="#b14817"/>
+<rect x="667" y="390.49" width="6" height="6" fill="#b14817"/>
+<rect x="701" y="386.54" width="6" height="6" fill="#b14817"/>
+<rect x="735" y="385.99" width="6" height="6" fill="#b14817"/>
+<rect x="769" y="379.87" width="6" height="6" fill="#b14817"/>
+<rect x="803" y="379.42" width="6" height="6" fill="#b14817"/>
+<rect x="837" y="378.53" width="6" height="6" fill="#b14817"/>
+<rect x="871" y="378.52" width="6" height="6" fill="#b14817"/>
+<rect x="905" y="375.03" width="6" height="6" fill="#b14817"/>
+<polyline points="534,424.34 568,419.32 602,403.36 636,402.46 670,396.72 704,395.83 738,394.92 772,384.42 806,378.98 840,377.66 874,377.64 908,374.55" fill="none" stroke="#10628b" stroke-width="2.5"/>
+<circle cx="534" cy="424.34" r="4" fill="#10628b"/>
+<circle cx="568" cy="419.32" r="4" fill="#10628b"/>
+<circle cx="602" cy="403.36" r="4" fill="#10628b"/>
+<circle cx="636" cy="402.46" r="4" fill="#10628b"/>
+<circle cx="670" cy="396.72" r="4" fill="#10628b"/>
+<circle cx="704" cy="395.83" r="4" fill="#10628b"/>
+<circle cx="738" cy="394.92" r="4" fill="#10628b"/>
+<circle cx="772" cy="384.42" r="4" fill="#10628b"/>
+<circle cx="806" cy="378.98" r="4" fill="#10628b"/>
+<circle cx="840" cy="377.66" r="4" fill="#10628b"/>
+<circle cx="874" cy="377.64" r="4" fill="#10628b"/>
+<circle cx="908" cy="374.55" r="4" fill="#10628b"/>
+<text x="480" y="548" text-anchor="middle" font-size="15" font-weight="400" fill="#485e73">Period within a process   ·   Dashed lines separate six-period windows</text>
+</g>
+</svg>
