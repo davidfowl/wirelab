@@ -33,7 +33,9 @@ This is a source comparison. No Rattle or C# binary changed.
 
 The [native test](test_recheck.py) keeps the six original schedules
 and uses a real loopback peer. In a seventh schedule it sends one
-byte after a full scan and checks delivery before grading dispatch.
+byte after a full scan. The tightened fixture requires an actual
+readable result without a poll error and reads back `G` on the
+dispatched peer. Substituting `Z` fails even though it is readable.
 That forces a byte between polls without relying on a lock delay.
 The original one-poll path and moving the second poll before the
 scan both failed the dispatch assertion. This exercises extracted
@@ -75,6 +77,55 @@ That first attempt was earlier than in every traced miss in the
 idle retirement. These split requests keep seats busy. A passing
 order cannot show that the new poll improved the deadline.
 
+## Independent order
+
+The [reverse order](recheck-split-reverse.jsonl.gz) missed five of
+12 waits. An independent archive of 4b83e2a0 reproduced the example
+digest, original native readiness test and TLC checks. The author
+then added exact byte readback after review. The adapter is unchanged.
+
+| Watches | Passes | Worst wait ms | Server CPU ms | Client CPU ms | Peak KiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2 | 1017.668 | 51.11 | 71.65 | 2684 |
+| 2 | 3 | 1031.684 | 67.65 | 74.07 | 2814 |
+| 4 | 2 | 1098.122 | 126.23 | 101.42 | 3132 |
+
+Both traced misses were on one watch. The earliest final writes
+started at 1015.016 and 1009.694 ms, followed by 2.653 and 4.681 ms
+until waiter verification. The measured sleeps alone did not force
+either miss. The other three misses were untraced. The fastest run
+gave its first finisher a 244 ms head start. Keep the gate open.
+These are confined loopback tests of the inherited listener with
+the [same coverage limits](README.md#what-happens-to-busy-clients).
+
+## How much could faster admission alone recover?
+
+The [offline audit](test_split_history.py) and an independent tally
+agree on 19 saved orders from ten disposable builds, including both
+orders here. The paced build has one order. Of 228 launches, 101
+missed. The 55 untraced misses among 114 plain launches cannot be
+partitioned. Among 114 traced launches, 46 missed.
+
+* In **39 of 46**, all eight clients first attempted their final
+  suffix at or after one second. With these attempts held fixed,
+  even instant service from that point cannot pass. Earlier server
+  exchanges, scheduling and the clients' pauses all affect the attempts.
+* In four more, some client attempted the suffix in time but no
+  client had verified an announced closing reply by the deadline.
+* In the last three, a client had already verified a closing reply.
+  All three used four watches. The [vacancy run](natural_vacancy.md#independent-reverse-order)
+  had the largest remaining margin at 1.974 ms. The waiter finished
+  at 1001.886 ms.
+
+The seven timely-attempt misses include eleven announced closes.
+Three launches had more than one. A closing reply alone cannot
+identify which seat the waiter used or when it became available.
+Read the [server turnover measurements](turnover.md) separately.
+The 19 orders share code and a machine and were collected at different
+times. These counts describe the retained cases only. The next
+place to look is accumulated delay across the 39 exchanges before
+the final suffix. Keep the same one-second limit throughout.
+
 ## Repeat
 
 Use the [previous commands](natural_vacancy.md#repeat) with a fresh
@@ -86,6 +137,7 @@ The gate requires example
 Keep the same CPU binding, native tools, order and thresholds.
 
 ```bash
-python -B -m unittest "$m.test_recheck"
+python -B -m unittest "$m.test_recheck" "$m.test_split_history"
 python -B -m "$m.vacancy_gate" --recheck --split "$d/recheck-split.jsonl.gz"
+python -B -m "$m.vacancy_gate" --recheck --split "$d/recheck-split-reverse.jsonl.gz" --reverse
 ```

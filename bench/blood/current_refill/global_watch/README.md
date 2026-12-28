@@ -1,6 +1,8 @@
 # Which idle connection can leave a shared listener?
 [Check input again](recheck.md) between a full scan and idle close.
-The native fixture distinguishes both poll placements.
+The native fixture distinguishes both poll placements. The split
+gate passed 12/12 then 7/12. In [39 of 46 traced misses](recheck.md#how-much-could-faster-admission-alone-recover)
+across ten builds, no final suffix had been attempted in time.
 
 [A natural vacancy](natural_vacancy.md) during the final poll can spare
 the elected guest. The split deadline remains open.
