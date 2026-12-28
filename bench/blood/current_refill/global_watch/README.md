@@ -1,5 +1,9 @@
 # Which idle connection can leave a shared listener?
 
+[Sharing four queue places](shared_guest.md) let a free worker
+serve three guests behind a stalled visit. One room could still
+take all four places in the socket fixture.
+
 [Four guests per transfer](four_guests.md) put more work on helpers
 in both orders. Peak overlap rose in one and fell in the other.
 

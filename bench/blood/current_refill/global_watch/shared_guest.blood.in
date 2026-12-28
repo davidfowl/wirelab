@@ -1,0 +1,41 @@
+priv linear struct Transfer { part: u64, guest: Guest }
+
+priv fn discard_transfer(move item: Transfer) needs { std.sys.Net } {
+    let Transfer { guest, .. } = move item
+    drop_guest(move guest)
+}
+
+priv fn restore_guest(mut state: Watch, move item: Transfer) {
+    let Transfer { guest, .. } = move item
+    state.due.push_linear(move guest)
+}
+
+priv fn fan(mut state: Watch, hints: std.sync.Channel<Transfer>, part: u64, count: u64) {
+    let limit = count * 4
+    for offset in 0..limit {
+        let .Some(guest) = pop_due(mut state) else { return }
+        let job = Transfer { part, guest: move guest }
+        match move hints.try_send(move job) {
+            .Ok(_) => {},
+            .Err(.Full { item }) => {
+                restore_guest(mut state, move item)
+                return
+            },
+            .Err(.Closed { item }) => {
+                restore_guest(mut state, move item)
+                return
+            },
+        }
+    }
+}
+
+priv fn helper<H: ?Discard + Handler + std.Shareable>(a: Acceptor, b: Acceptor, c: Acceptor, d: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, hints: std.sync.Channel<Transfer>) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+    while !std.tasks.scope_cancelled() {
+        let .Ok(item) = try hints.recv() else { return }
+        let Transfer { part, guest } = move item
+        if part == 0 { visit_guest(a, options, app, control, budget, move guest) }
+        else if part == 1 { visit_guest(b, options, app, control, budget, move guest) }
+        else if part == 2 { visit_guest(c, options, app, control, budget, move guest) }
+        else { visit_guest(d, options, app, control, budget, move guest) }
+    }
+}

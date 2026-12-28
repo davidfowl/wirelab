@@ -1667,3 +1667,48 @@ scenario "the old borrow count exceeds eight visits" with take_nine
   spawn OfferPacket()
   spawn VisitPacket()
   expect violates packet_quota
+
+-- Hold one visit open, then run the second helper until it
+-- has exhausted the prefilled channel, as in the native fixture.
+policy shared_places = 4
+var shared_waiting = 0
+var shared_held = 0
+var shared_complete = 0
+mutant private_batch "take all four into one stalled call"
+mutant forget_full "drop the fifth ready guest on refusal"
+
+proc SharedStall()
+  shared_waiting = shared_places
+  if not broken forget_full
+    mark back_on_stack(1)
+  shared_held = if broken private_batch then shared_places else 1
+  shared_waiting = shared_waiting - shared_held
+  mark visit_held(1)
+  yield
+  for i in 1..shared_places
+    if shared_waiting > 0
+      shared_waiting = shared_waiting - 1
+      shared_complete = shared_complete + 1
+      yield
+
+always shared_return: count(visit_held) == count(back_on_stack)
+always shared_conserved: count(visit_held) == 0 or shared_waiting + shared_held + shared_complete == shared_places
+finally shared_available: count(visit_held) == 0 or shared_complete == shared_places - 1
+
+scenario "another helper can finish the other three visits"
+  spawn Worker()
+  spawn Report()
+  spawn SharedStall()
+  expect holds
+
+scenario "a private packet strands three visits" with private_batch
+  spawn Worker()
+  spawn Report()
+  spawn SharedStall()
+  expect violates shared_available
+
+scenario "restore a refused guest before returning" with forget_full
+  spawn Worker()
+  spawn Report()
+  spawn SharedStall()
+  expect violates shared_return
