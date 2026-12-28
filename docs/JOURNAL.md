@@ -9803,3 +9803,13 @@ still used 120 bytes per suspended JIT read against 104 in stock.
 Paired Native AOT CPU fell 12.34%, within the variation between identical
 builds. Open memory beat both controls in three of six rounds, empty
 memory in four. Keep the shipping reader and #296 open.
+
+## 747 · Why does Rattle spend more CPU than Blood on a small reply?
+
+We have [half an answer](../bench/scale/README.md#rattle-keeps-its-socket-timeouts).
+With many connections open, Rattle set two timeouts per request that the
+socket already had. Now they stay with the connection, and CPU fell 11%
+with 100 open and 6% with 1,000. With four connections nothing changed.
+There each worker sleeps and wakes once per request. Leaving the client
+sooner, as Blood does, doubled the CPU, because every request then woke
+another worker. #367.

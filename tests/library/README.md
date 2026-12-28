@@ -736,6 +736,12 @@ marker means the server requested write shutdown. It cannot date a packet
 on the wire. The actual server uses a monotonic clock. The observer does
 not directly see the post-read sample. [Proof and limitations](../../evidence/REFILL.md#does-the-listener-use-the-checked-read).
 
+A socket keeps its timeout when another worker takes the connection, so
+that worker need not set it again
+([#367](https://github.com/davidfowl/wirelab/issues/367)). The trace follows
+the timeout that the socket really has. A new request must not start with one
+that a body or a shortened wait left behind.
+
 ```sh
 source env.sh
 python evidence/check-head-timeline.py
