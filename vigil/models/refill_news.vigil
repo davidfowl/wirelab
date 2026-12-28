@@ -916,3 +916,77 @@ scenario "the third send must go to helper one" with repeat_fan
   spawn Report()
   spawn SendThree(24)
   expect violates fan_destination
+
+-- One protected retirement after oldest selection and confirmation.
+-- A rival publishes a zero before it increments the shared epoch.
+var open_elsewhere = 0
+var rival_epoch = 0
+var sampled_full = 1
+mutant before_poll "keep the old full snapshot through the final poll"
+mutant epoch_only "wait for the history increment before noticing a vacancy"
+mutant skip_input "retire despite readable input"
+
+proc NaturalDeparture()
+  open_elsewhere = 1
+  yield
+  rival_epoch = 1
+
+proc FinalPoll(readable)
+  sampled_full = 1 - open_elsewhere
+  yield
+  if readable == 1
+    mark returned_byte(1)
+    if not broken skip_input
+      mark called_again(1)
+      done
+  if open_elsewhere == 1
+    mark published_zero(1)
+  if broken before_poll
+    if sampled_full == 1
+      mark gave_up(1)
+      done
+  if broken epoch_only
+    if rival_epoch == 0
+      mark gave_up(1)
+      done
+  if open_elsewhere == 0
+    mark gave_up(1)
+  else
+    mark seated_again(1)
+
+finally no_extra_close: count(published_zero) == 0 or count(seated_again) == 1
+finally final_input_wins: count(returned_byte) == 0 or count(called_again) == 1
+
+scenario "a vacancy at the decision spares the idle guest"
+  spawn Worker()
+  spawn Report()
+  spawn FinalPoll(0)
+  spawn NaturalDeparture()
+  expect holds
+
+scenario "returning input goes to a worker even with a free seat"
+  spawn Worker()
+  spawn Report()
+  spawn FinalPoll(1)
+  spawn NaturalDeparture()
+  expect holds
+
+scenario "a stale full sample can retire an extra guest" with before_poll
+  spawn Worker()
+  spawn Report()
+  spawn FinalPoll(0)
+  spawn NaturalDeparture()
+  expect violates no_extra_close
+
+scenario "the epoch can lag the vacancy" with epoch_only
+  spawn Worker()
+  spawn Report()
+  spawn FinalPoll(0)
+  spawn NaturalDeparture()
+  expect violates no_extra_close
+
+scenario "a readable guest cannot be retired" with skip_input
+  spawn Worker()
+  spawn Report()
+  spawn FinalPoll(1)
+  expect violates final_input_wins

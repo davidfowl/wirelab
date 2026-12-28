@@ -1,4 +1,7 @@
 # Which idle connection can leave a shared listener?
+[A natural vacancy](natural_vacancy.md) during the final poll can spare
+the elected guest. The split deadline remains open.
+
 [Direct offers](fanout.md) reached all four helpers, but none took
 a guest in the staged burst. The [watchdog comparison](guard_stamp.md)
 saw the local worker take an empty queue before each recorded miss.
