@@ -11238,7 +11238,60 @@ that they overlap, the old rule kept 10 of 21 replies in Blood.
 and a second one that we might have made in the fix: lowering the count
 after the lock is given back.
 
-## 830 · Was it only the slow machine?
+## 830 · What can the next listener spend?
+
+A C# listener stopped, eight clients saw EOF, and 512 KiB of uploads
+still belonged to handlers that ignored cancellation. We changed a
+temporary build to return those bytes at shutdown. All 18 existing
+body budget checks passed it. The [new restart check](../tests/library/README.md#upload-credit-across-restarts)
+caught it on the first expiry.
+
+The unchanged server kept the charge through 16 replacements. While
+the old handlers waited, each replacement refused an upload and served
+a GET. All 128 old handlers checked their bytes before returning. The
+last listener served eight full uploads and drained. [Vigil](../spec/vigil/generation_credit.vigil)
+checked the order and balances in the recorded run. A refund between
+samples could escape this check. The balance measures admission capacity,
+not how much memory the process has returned to the OS.
+
+## 831 · Can 208 replies hide a client that made no progress?
+
+Yes. In one period we gave a second client the ten replies owed to the
+first. The nightly workload still passed because the per-client check
+only ran when we asked for extra resource columns. [The regression](../bench/soak/progress/)
+keeps both the CSV format and totals unchanged. A client missing from
+the count now fails the run too.
+
+All 20 steady clients made progress in each of two short periods on
+each native server. Admission capacity recovered in every period.
+Process memory told a different story. Quiet RSS grew 39.41% on C# and
+18.11% on Rattle, both over the 10% limit. Blood grew 5.96%. We kept
+the failed run. Two periods cannot establish a leak.
+
+## 832 · Why did three bytes hold 8 KiB?
+
+The C# writer borrowed an application's payload but rented a full line
+buffer to send `b\r\n` before it. Eight hex digits and CRLF cover every
+supported chunk size. Asking the pool for ten bytes reduced [capacity held
+by 1,000 paused writes](../bench/dotnet/borrowed-chunks/) from 8,192,000
+to 16,000 bytes. The suffix still uses the same CRLF after the payload.
+Managed allocation stayed at 337 B per request in the inline benchmark.
+The fixed-length GET workload never takes this path.
+
+## 833 · Which build should a second machine compare?
+
+Use [f6bc52f2](../evidence/server_build/f6bc52f2/). All three servers
+produced matching files in two separate builds. All six passed 3,908
+schedules each. We ran them one at a time after compilation. The previous
+inconclusive shutdown remains in the [earlier record](../evidence/server_build/).
+Lean checked selected error paths on the same DLL that served the tests.
+
+The Rattle handler now includes a handshake adapter. We regenerated
+the build plan for each tree and checked that both the handler and
+adapter were inputs to its theorem. The compiler and standard library
+were cached. A second host still needs to reproduce the outputs.
+
+## 834 · Was it only the slow machine?
 
 The first complete hosted runs of our controls left three failures, and
 "a slow machine" would have explained each. Only one was that: a test that

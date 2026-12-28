@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using Http11;
 
@@ -6,17 +7,21 @@ sealed class AsyncResponseChecks(byte[] input, bool pause = false) : TestConnect
     static readonly TimeSpan TimeoutLimit = TimeSpan.FromSeconds(5);
     readonly TaskCompletionSource blocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    ReadOnlyMemory<byte> pausedBytes;
+    bool reusedSuffix;
     int writes, requests;
 
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token = default)
     {
         if (++writes == 2 && pause)
         {
+            pausedBytes = bytes;
             var snapshot = bytes.ToArray();
             blocked.SetResult();
             await release.Task;
             if (!bytes.Span.SequenceEqual(snapshot)) throw new InvalidDataException("Write lease expired early");
         }
+        if (pause && writes == 4) reusedSuffix = bytes.Equals(pausedBytes[^2..]);
         await base.WriteAsync(bytes, token);
     }
 
@@ -73,6 +78,71 @@ sealed class AsyncResponseChecks(byte[] input, bool pause = false) : TestConnect
             throw new InvalidDataException(wire);
         }
         throw new InvalidDataException("Accepted a failed producer");
+    }
+
+    // Count actual distinct pool arrays while all transports still own the size line.
+    public static async Task MeasurePrefixes()
+    {
+        byte[] input = "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8.ToArray();
+        byte[] payload = "abcdefghijk"u8.ToArray();
+        var reply = HttpResponse.Stream((body, _) => body.WriteAsync(payload));
+        var peers = Enumerable.Range(0, 1000).Select(_ => new AsyncResponseChecks(input, pause: true)).ToArray();
+        var sessions = peers.Select(peer => peer.Serve(reply)).ToArray();
+        var arrays = new HashSet<byte[]>();
+        try
+        {
+            await Task.WhenAll(peers.Select(peer => peer.blocked.Task)).WaitAsync(TimeoutLimit);
+            foreach (var peer in peers)
+            {
+                var prefix = peer.pausedBytes;
+                if (!prefix.Span.SequenceEqual("b\r\n"u8) ||
+                    !MemoryMarshal.TryGetArray(prefix, out var line) || !arrays.Add(line.Array))
+                    throw new InvalidDataException("Missing or shared prefix");
+            }
+            if (sessions.Any(task => task.IsCompleted)) throw new InvalidDataException("Missing backpressure");
+            Console.WriteLine($"{arrays.Count} held prefixes, {arrays.Sum(a => a.Length)} bytes of array capacity");
+        }
+        finally
+        {
+            foreach (var peer in peers) peer.release.TrySetResult();
+            await Task.WhenAll(sessions).WaitAsync(TimeoutLimit);
+        }
+        const string expected = "Connection: close\r\nTransfer-Encoding: chunked\r\n\r\nb\r\nabcdefghijk\r\n0\r\n\r\n";
+        foreach (var peer in peers)
+        {
+            if (!peer.reusedSuffix || !ResponseWriterChecks.Reply(peer.output.WrittenSpan, false, expected).IsEmpty)
+                throw new InvalidDataException("Incorrect borrowed chunk");
+            peer.Dispose();
+        }
+    }
+
+    // #296. RFC 9112 §7.1. The first borrowed chunk needs only a size
+    // line. Its CRLF frames the payload again before a generated chunk grows the buffer.
+    static async Task BorrowedPrefix(bool cancel)
+    {
+        using var stream = new AsyncResponseChecks("GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"u8.ToArray(), pause: true);
+        using var stop = new CancellationTokenSource();
+        var run = stream.Serve(HttpResponse.Stream(async (body, _) =>
+        {
+            await body.WriteAsync("abcdefghijk"u8.ToArray());
+            await body.WriteAsync(16, bytes => { bytes.Fill((byte)'x'); return bytes.Length; });
+            await body.WriteAsync("!"u8.ToArray());
+        }), stop.Token);
+        await stream.blocked.Task.WaitAsync(TimeoutLimit);
+        if (cancel) stop.Cancel();
+        var prefix = stream.pausedBytes;
+        bool held = !run.IsCompleted && stream.writes == 2 && prefix.Span.SequenceEqual("b\r\n"u8);
+        int capacity = MemoryMarshal.TryGetArray(prefix, out var line) ? line.Array.Length : 0;
+        stream.release.SetResult();
+        try { await run.WaitAsync(TimeoutLimit); }
+        catch (OperationCanceledException) when (cancel) { }
+        if (!held || capacity is < 3 or > 16)
+            throw new InvalidDataException($"Expected a pending three-byte size line in at most 16 bytes, got {capacity}");
+        const string head = "Connection: close\r\nTransfer-Encoding: chunked\r\n\r\n";
+        const string chunks = "b\r\nabcdefghijk\r\n10\r\nxxxxxxxxxxxxxxxx\r\n1\r\n!\r\n0\r\n\r\n";
+        if (run.IsCompletedSuccessfully == cancel || stream.reusedSuffix == cancel ||
+            !ResponseWriterChecks.Reply(stream.output.WrittenSpan, false, cancel ? head : head + chunks).IsEmpty)
+            throw new InvalidDataException("Unexpected borrowed chunk suffix or response");
     }
 
     static async Task Pause(bool cancel, bool overlap, bool abandoned)
@@ -132,6 +202,8 @@ sealed class AsyncResponseChecks(byte[] input, bool pause = false) : TestConnect
             await body.WriteAsync("ab"u8.ToArray());
             throw new Exception("producer failed");
         }, "2\r\nab\r\n");
+        await BorrowedPrefix(false);
+        await BorrowedPrefix(true);
         await Pause(false, false, false);
         await Pause(true, false, false);
         await Pause(false, true, false);

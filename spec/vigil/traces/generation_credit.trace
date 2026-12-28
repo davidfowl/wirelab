@@ -1,0 +1,88 @@
+-- .NET 11.0.1 on Linux x86-64. Ordinal observations only.
+-- Checks.dll SHA-256 0735746179813cf899453ab9eb5d7c46571fe3d875807817ee7e770e644cc92f
+-- Http11.dll SHA-256 69ec8f3e7a3b28ed95bec8f6ce28a2f5ea93f15ebad862d484734a97118ad1c1
+
+trace "generation credit"
+  from scenario 1 seed 0
+  expect holds
+  held(1, 0) 1
+  expired(1, 8, 8, 0) 2
+  refused(1, 503, 0) 3
+  health(1, 200, 0) 4
+  recovered(1, 524288) 5
+  held(2, 0) 6
+  expired(2, 8, 8, 0) 7
+  refused(2, 503, 0) 8
+  health(2, 200, 0) 9
+  recovered(2, 524288) 10
+  held(3, 0) 11
+  expired(3, 8, 8, 0) 12
+  refused(3, 503, 0) 13
+  health(3, 200, 0) 14
+  recovered(3, 524288) 15
+  held(4, 0) 16
+  expired(4, 8, 8, 0) 17
+  refused(4, 503, 0) 18
+  health(4, 200, 0) 19
+  recovered(4, 524288) 20
+  held(5, 0) 21
+  expired(5, 8, 8, 0) 22
+  refused(5, 503, 0) 23
+  health(5, 200, 0) 24
+  recovered(5, 524288) 25
+  held(6, 0) 26
+  expired(6, 8, 8, 0) 27
+  refused(6, 503, 0) 28
+  health(6, 200, 0) 29
+  recovered(6, 524288) 30
+  held(7, 0) 31
+  expired(7, 8, 8, 0) 32
+  refused(7, 503, 0) 33
+  health(7, 200, 0) 34
+  recovered(7, 524288) 35
+  held(8, 0) 36
+  expired(8, 8, 8, 0) 37
+  refused(8, 503, 0) 38
+  health(8, 200, 0) 39
+  recovered(8, 524288) 40
+  held(9, 0) 41
+  expired(9, 8, 8, 0) 42
+  refused(9, 503, 0) 43
+  health(9, 200, 0) 44
+  recovered(9, 524288) 45
+  held(10, 0) 46
+  expired(10, 8, 8, 0) 47
+  refused(10, 503, 0) 48
+  health(10, 200, 0) 49
+  recovered(10, 524288) 50
+  held(11, 0) 51
+  expired(11, 8, 8, 0) 52
+  refused(11, 503, 0) 53
+  health(11, 200, 0) 54
+  recovered(11, 524288) 55
+  held(12, 0) 56
+  expired(12, 8, 8, 0) 57
+  refused(12, 503, 0) 58
+  health(12, 200, 0) 59
+  recovered(12, 524288) 60
+  held(13, 0) 61
+  expired(13, 8, 8, 0) 62
+  refused(13, 503, 0) 63
+  health(13, 200, 0) 64
+  recovered(13, 524288) 65
+  held(14, 0) 66
+  expired(14, 8, 8, 0) 67
+  refused(14, 503, 0) 68
+  health(14, 200, 0) 69
+  recovered(14, 524288) 70
+  held(15, 0) 71
+  expired(15, 8, 8, 0) 72
+  refused(15, 503, 0) 73
+  health(15, 200, 0) 74
+  recovered(15, 524288) 75
+  held(16, 0) 76
+  expired(16, 8, 8, 0) 77
+  refused(16, 503, 0) 78
+  health(16, 200, 0) 79
+  recovered(16, 524288) 80
+  drained(8, 524288) 81

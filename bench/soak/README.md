@@ -70,6 +70,17 @@ A request failed when it waited past the host's two-second deadline and the serv
 | 8 | Reset in the middle of an upload or a download |
 | 16 | Upload 4 MiB each at the same moment, half of them in chunks, 64 MiB against a 32 MiB budget |
 
+Each of the 20 steady clients must complete at least one checked request
+in **every** period. A burst success or a refused upload cannot count for
+a steady client. A client can reconnect. The check therefore says nothing
+about progress on any one connection. [Two controls](progress/) show why
+the total alone cannot establish this.
+
+This requirement applies with and without `--resources`. That flag adds
+the steady minimum and maximum to the local CSV. The nightly CSV retains
+its original columns. The job verdict also covers individual client
+progress. Older passes cannot establish this from their CSV alone.
+
 Each lane has a worker, so a slow reply never means waiting for a free one. [The limits](https://github.com/davidfowl/wirelab/issues/42) were posted before the long run. One of them changed after the first trials, and the issue says why.
 
 ## Ten minutes each at e4979c5

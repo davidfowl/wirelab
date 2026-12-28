@@ -588,6 +588,41 @@ The last eight checks force both orders of completion. In six, the host cancels 
 
 Seven altered builds must each fail with the message their change should cause. They give each server its own budget, lose a charge, return it twice, forget a running handler, forget a running Early Hints continuation, forget a running producer and decide on an old balance. The last one relies on scheduling, helped by a delay added to that build. Passing samples cannot prove every interleaving. The model in [Admission.tla](../../tla/Admission.tla) covers the abstract counter.
 
+### Upload credit across restarts
+
+The [listener test](csharp/GenerationCreditChecks.cs) restarts on the same
+host-owned socket with one 512 KiB budget. Eight concurrent 64 KiB uploads
+fill it. Their handlers ignore cancellation and keep their bodies past the
+150 ms grace period. The host must report `TimedOut`, cancel every token
+and close all eight sockets without a reply.
+
+Each replacement must refuse another upload with 503 before sending 100
+Continue and still serve a health GET. Only then do the old handlers check
+all their bytes and return. Every generation and slot has its own byte
+pattern. After 16 expiries a final wave must receive all eight replies and
+the listener must report `Drained`. Each generation has a ten-second test
+watchdog. The check runs in `listener-stop`. To save and judge its marks
+separately, run from the repository root with Vigil built
+
+```sh
+dotnet build tests/library/csharp -c Release
+dll=tests/library/csharp/bin/Release/net11.0/Checks.dll
+dotnet "$dll" generation-credit > /tmp/generation_credit.trace
+vigil/bin/vigil judge spec/vigil/generation_credit.vigil /tmp/generation_credit.trace --unit ms
+```
+
+[The recorded run](../../spec/vigil/traces/generation_credit.trace) used
+SDK 11.0.101 and server sources at [49c83c87](https://github.com/davidfowl/wirelab/tree/49c83c87/src/csharp).
+Ticks order observations. They do not measure elapsed time or process memory.
+
+**What did the older tests miss?** In a disposable copy of
+[Server.cs](../../src/csharp/Server.cs), change
+`reservation.Release(PendingApplication)` to
+`reservation.Release(draining.IsCancellationRequested ? null : PendingApplication)`.
+Rebuild and run both `body-budget` and `generation-credit` on that copy.
+All 18 budget checks passed the altered build. The new check failed at
+the first expiry with 524,288 bytes free while every handler still held its body.
+
 ## One request body budget for several Blood servers
 
 Build the Blood test program, then run `python -m tests.library.body_budget Blood`. The [driver](body_budget.py) starts [six servers in one process](blood/body_budget.blood). Four share four bytes and two keep their own. It follows the C# schedules above, and also checks that a streaming body takes no charge. It does not cover a handler that outlives its deadline, because Blood runs the handler on the connection's own worker.

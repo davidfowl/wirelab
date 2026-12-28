@@ -246,6 +246,25 @@ def body_credit():
         assert not ok and "violates order" in text, text
 
 
+def generation_credit():
+    """Sixteen expired C# listeners keep their charges until handler exit."""
+    model = HERE / "generation_credit.vigil"
+    trace = (HERE / "traces/generation_credit.trace").read_text()
+    ok, text = judge_text(model, trace, "ms")
+    assert ok and "every property holds" in text, text
+
+    # A recovered final balance hides an early refund or an admission
+    # against the wrong budget in a single intermediate generation.
+    for old, new, rule in [
+        ("expired(8, 8, 8, 0)", "expired(8, 8, 8, 65536)", "expiry"),
+        ("refused(8, 503, 0)", "refused(8, 100, 0)", "refusal"),
+        ("recovered(8, 524288)", "recovered(8, 458752)", "refund"),
+    ]:
+        assert trace.count(old) == 1, old
+        ok, text = judge_text(model, trace.replace(old, new), "ms")
+        assert not ok and f"violates {rule}" in text, text
+
+
 def dial_release():
     """Every warmup waits for both the dial-start target and permission."""
     import json
@@ -550,7 +569,7 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, upload_idle,
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, writer_reuse, occupancy_memory, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

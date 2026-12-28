@@ -15,6 +15,8 @@ This standalone project pins BenchmarkDotNet 0.16.0-preview.2 because 0.15.8 fai
 
 [Request header capacity](header_capacity) compares list growth with counting already buffered field lines. The [two-byte follow-up](header_capacity/single) saved about 47 bytes per GET on sockets. Four-client latency kept it out of the server.
 
+[Borrowed chunks](borrowed-chunks) measures how much pooled storage 1,000 paused writers hold and times the same code with immediate writes.
+
 ## What counts as one operation?
 
 One invocation serves a connection with 64 serial HTTP/1.1 requests. The last response closes the connection. `OperationsPerInvoke` is 64, so **Mean** is elapsed time per request and **Allocated** is managed bytes per request from `MemoryDiagnoser`. Neither measures resident memory or CPU time. The [loopback comparison](../csharp/scans#what-happened-on-a-socket) measures server CPU, process memory and client latency separately.
