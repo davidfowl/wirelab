@@ -23,7 +23,7 @@ def build(tree):
     text = server.read_text()
     start = text.index("                    closing.CancelAfter(settings.DrainTimeout);")
     drain = text[start:text.index("\n                }", start)]
-    if drain.count("ArrayPool<byte>.Shared.") != 2 or drain.count("stream.ReadAsync(") != 2:
+    if drain.count("ArrayPool<byte>.Shared.") != 2 or drain.count(".ReadAsync(") != 2:
         raise ValueError("review window instrumentation")
     edit(server, drain, "                    Probe.Transport(stream);\n" +
          drain.replace("ArrayPool<byte>.Shared.", "Probe."))
