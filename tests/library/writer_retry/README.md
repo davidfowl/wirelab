@@ -23,6 +23,10 @@ The [native fixture](../../../src/rattle/checks/server_handoff.rs) inspects
 the exact errors and bytes, flushes, vector calls and every outcome
 counter. It snapshots transport calls and write timeout updates around
 both retries. Checking bytes alone would miss a call that wrote nothing.
+The fixture pairs each result with whether the slice passed to the
+writer was empty. It compares the observed order with the scheduled one
+before emitting marks. Otherwise two identical runs with different
+labels could appear to cover both orders.
 
 ## Replay
 
@@ -40,9 +44,10 @@ python -B -m tests.library.writer_retry.check
 Vigil CI judges the [recorded marks](../../../vigil/traces/writer_retry.trace).
 The last command checks the executable against its adjacent native verdict,
 runs the schedules again, judges fresh observations and compares them
-with the recorded marks. To challenge the
-check, remove only the failed-state guard in a disposable sibling checkout
-so both builds see the same pinned tools.
+with the recorded marks.
+
+To challenge the check, remove only the failed-state guard in a
+disposable sibling checkout so both builds see the same pinned tools.
 
 ```sh
 control=$(mktemp -d "$PWD/../writer-control.XXXXXXXX")
@@ -93,8 +98,8 @@ the full repository verification.
 | --- | --- | --- | --- |
 | Previous | Present | 261 vector schedules passed | `d8956b396ea8cd08` |
 | Previous | Removed | 261 vector schedules passed | `b8d82a4caaca06f7` |
-| Both orders | Present | 263 vector schedules passed, four traces judged | `d87f14985ea0a058` |
-| Both orders | Removed | Both retries succeeded after zero, extra output attempted, assertion failed | `6b752ee78e4cb2bc` |
+| Both orders | Present | 263 vector schedules passed, four traces judged | `4bcdd693c31c11bc` |
+| Both orders | Removed | Both retries succeeded after zero, extra output attempted, assertion failed | `a389753d078af161` |
 
 All four runs first passed five custom transport checks and 20 write
 budget checks. The altered build stops at the empty retry assertion

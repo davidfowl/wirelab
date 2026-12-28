@@ -24,6 +24,12 @@ class Replay(TestCase):
         with self.assertRaisesRegex(ValueError, "order"):
             judge(marks.replace("data(0) 1", "empty(0) 1").replace("empty(0) 2", "data(0) 2"))
 
+    def test_repeated_retry_order(self):
+        # Leave the intended order in the exchange summary unchanged.
+        output = SAMPLE.replace("writer-retry zero data", "writer-retry zero empty")
+        with self.assertRaisesRegex(ValueError, "missing or reordered"):
+            render(output)
+
     def test_incomplete_or_duplicate(self):
         for text in (SAMPLE.splitlines()[0], SAMPLE * 2, SAMPLE.replace("zero", "late"),
                      SAMPLE.replace("0 0 1 0", "0 0 1 1"), SAMPLE.replace("0 0 1 0", "0 0 0 0")):

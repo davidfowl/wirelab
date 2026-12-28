@@ -392,14 +392,20 @@ fn retry_after_failure(out: &mut http11::ResponseBody<'_>, events: &Mutex<Observ
         (log.output_calls, log.waits.len())
     };
     let before = activity();
-    let mut attempt = |bytes: &[u8]| out.write(bytes).err().map(|e| e.kind());
-    let (empty, data) = if data_first {
-        let data = attempt(b"again");
-        (attempt(b""), data)
+    // Record the argument of each actual write. A schedule label alone
+    // cannot tell us if both tests accidentally ran the same order.
+    let mut attempt = |bytes: &[u8]| (bytes.is_empty(), out.write(bytes).err().map(|e| e.kind()));
+    let attempts = if data_first {
+        [attempt(b"again"), attempt(b"")]
     } else {
-        (attempt(b""), attempt(b"again"))
+        [attempt(b""), attempt(b"again")]
     };
-    let order = if data_first { "data" } else { "empty" };
+    let (order, empty, data) = match attempts {
+        [(true, empty), (false, data)] => ("empty", empty, data),
+        [(false, data), (true, empty)] => ("data", empty, data),
+        _ => panic!("expected one empty retry and one data retry"),
+    };
+    assert_eq!(order == "data", data_first, "wrong retry order");
     let extra = activity() != before;
     let code = match first { WriteZero => 1, TimedOut => 2, _ => panic!("unexpected error {first:?}") };
     println!("writer-retry {fault} {order} {code} {} {} {}", u8::from(empty.is_none()),

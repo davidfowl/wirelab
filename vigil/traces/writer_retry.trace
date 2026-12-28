@@ -1,5 +1,5 @@
 -- Ordinal marks from handler_checks --server-write-budget. No elapsed times.
--- Native Rattle SHA-256 d87f14985ea0a0584cb578a985ce4e40a6fe142c4e093a786a901ec59df4b3e4
+-- Native Rattle SHA-256 4bcdd693c31c11bc954e32fe7844c1585e57766cd4d36ae9d619b937ce21a807
 
 trace "Rattle zero empty first"
   from scenario 1 seed 0
