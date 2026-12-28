@@ -110,6 +110,7 @@ array affect the run. One stock launch accounts for half its misses.
 Keep the [ordinary persistent p99 regression](../limit/) visible.
 This diagnostic cannot select a GC default. To separate post-entry time
 further we need observations of response writes and client reads.
+The [paired reply measurement](../reply/) adds both observations.
 
 ## Reproduce
 

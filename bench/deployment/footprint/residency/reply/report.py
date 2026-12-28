@@ -25,7 +25,13 @@ def check(row):
     require(all(type(row[k]) is int and row[k] > 0 for k in ("cpu_ns", "client_cpu_ns")), "CPU time")
     require(len(row["groups"]) == WAVES, "incomplete trial")
     waves = list(previous.paced.timeline(row))
+    # The archive has no peer identifiers. Refuse to count indistinguishable
+    # witnesses twice even if two sockets could theoretically tie on all stamps.
+    seen_reversals = set()
     for wave, item in row["reversals"]:
+        key = (wave, *item)
+        require(key not in seen_reversals, "indistinguishable reversal")
+        seen_reversals.add(key)
         require(type(wave) is int and 0 <= wave < WAVES and all(type(x) is int for x in item),
                 "reversal shape")
         w, s, e, r, f = item

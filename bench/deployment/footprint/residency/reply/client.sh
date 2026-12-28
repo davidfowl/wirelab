@@ -13,4 +13,8 @@ cp "$here/status_test.go.in" "$src/status_test.go"
 export WIRELAB_PERIOD=50ms
 WIRELAB_SENDERS=3 go test -run '^TestBarrier$' "$src"/*.go
 WIRELAB_SENDERS=1 go test -skip '^TestBarrier$' "$src"/*.go
+# Keep the original flags for historical comparisons and emit a second
+# executable whose identity is independent of the temporary source path.
+sha256sum "$src/main.go" | cut -d" " -f1 > "$out/client-source.sha256"
+go build -trimpath -o "$out/client-trimmed" "$src/main.go"
 go build -o "$out/client" "$src/main.go"

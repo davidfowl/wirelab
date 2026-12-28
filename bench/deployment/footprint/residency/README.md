@@ -32,6 +32,8 @@ A [separate diagnostic run](pauses/) checks when GC suspensions
 coincide with missed deadlines.
 The [next experiment](progress/) counts how many requests had reached
 the application at each deadline.
+The [reply trial](reply/) follows each GET through the server socket
+and the client status-line read.
 
 ## Ordinary processes
 

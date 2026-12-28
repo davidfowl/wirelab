@@ -67,6 +67,11 @@ class Trial(TestCase):
         item[2] = row["origin"][1] + item[4]
         self.assertRaisesRegex(ValueError, "definite reversal", report.summary, row)
 
+    def test_duplicate_reversal(self):
+        row = next(r for r in self.rows if len(r["reversals"]) > 1)
+        row["reversals"][1] = row["reversals"][0]
+        self.assertRaisesRegex(ValueError, "indistinguishable reversal", report.summary, row)
+
     def test_changed_bucket_size(self):
         row = self.rows[0]
         row["groups"][0][0][0] += 1
