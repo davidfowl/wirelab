@@ -10,6 +10,7 @@ RECHECK = "764d545f9ee6bf5731cbb5e61901850356c55062fc05b6c655339af7d97d31a0"
 MIRROR = "4c1cef7f62670e69469965dbc1a05d0474ab86c39b6339e61019d85dae574879"
 DRAIN = "849938429b37069c016a53bfd91249369498f43052ba67773d82f66e17bc5372"
 PARK = "d07496702a637974770f5a9d75ee56008dafb94df9bdcbc05840620a1161f9b6"
+OCCUPANCY = "e67b13b1c6f4a491329c2af3cb0bbac9ce9aa66826f6de5e0bbd97a9bae6292a"
 
 
 if __name__ == "__main__":
@@ -22,6 +23,7 @@ if __name__ == "__main__":
     variant.add_argument("--prefix-mirror", dest="pin", action="store_const", const=MIRROR)
     variant.add_argument("--drain-scratch", dest="pin", action="store_const", const=DRAIN)
     variant.add_argument("--guard-park", dest="pin", action="store_const", const=PARK)
+    variant.add_argument("--occupancy", dest="pin", action="store_const", const=OCCUPANCY)
     args = parser.parse_args()
     pin = args.pin or PIN
     if args.binary:

@@ -1239,3 +1239,43 @@ scenario "an unrelated client copy can hide closure" with retain_peer
   spawn Report()
   spawn ClientRelease()
   expect violates sole_owner
+
+-- A vacancy moves from B to A. The scan sees A occupied before
+-- publication and must hold that lock through the read of B.
+var held_a = 0
+var free_a = 0
+var free_b = 1
+mutant loose_scan "unlock A before reading B"
+
+proc CountRooms()
+  if free_a == 1
+    done
+  if not broken loose_scan
+    held_a = 1
+  yield
+  if free_b == 0
+    mark false_full(1)
+  held_a = 0
+
+proc ShiftRoom()
+  if held_a == 1
+    done
+  free_a = 1
+  yield
+  free_b = 0
+
+finally moving_hole: count(false_full) == 0
+
+scenario "the listener always has at least one spare seat"
+  spawn Worker()
+  spawn Report()
+  spawn CountRooms()
+  spawn ShiftRoom()
+  expect holds
+
+scenario "two accurate counters can describe different moments" with loose_scan
+  spawn Worker()
+  spawn Report()
+  spawn CountRooms()
+  spawn ShiftRoom()
+  expect violates moving_hole
