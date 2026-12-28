@@ -71,7 +71,8 @@ jobs:
           source env.sh
           # verify.sh runs as root in a container. Some tests attach strace, take a private
           # loopback or lower a thread limit that counts everything else this user runs.
-          sudo -E env "PATH=$PATH" "HOME=$HOME" python3 -B -u -m scripts.ci.controls ${{ matrix.rest }} --part ${{ matrix.part }}/${{ matrix.of }} --build --logs "$RUNNER_TEMP/controls"
+          # .NET refuses the runtime directory of the user who called sudo.
+          sudo -E env -u XDG_RUNTIME_DIR "PATH=$PATH" "HOME=$HOME" python3 -B -u -m scripts.ci.controls ${{ matrix.rest }} --part ${{ matrix.part }}/${{ matrix.of }} --build --logs "$RUNNER_TEMP/controls"
 
       - name: Keep the logs
         if: "!cancelled()"
