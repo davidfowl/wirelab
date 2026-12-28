@@ -8,6 +8,10 @@ the direct reader and passed both combined checks. Dropping just one
 batch moves the total anywhere from −4.83% to +3.23%. Keep the reader
 for the memory savings. The CPU question remains open.
 
+The [same binaries on separate CPU pairs](separate/) reversed the
+first-group result. The server saw two CPUs in that run. The pooled
+CPU saving survived removing any one batch there.
+
 ## Where did the CPU go?
 
 Each percentage compares shipping server CPU with the mean of two

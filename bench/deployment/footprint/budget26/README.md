@@ -26,6 +26,63 @@ library and collector effects and repeats the one setting that passed
 initially. The fresh comparison missed both latency targets for
 scheduled p99.
 
+## What fills the smallest measured footprint?
+
+With 1,000 connections, **the experimental build used less anonymous
+memory than nginx in all 12 paced comparisons**. It still used more
+total memory in all 12. File-backed pages more than offset the saving.
+This narrows the next question to which files stay resident and which
+pages are shared. The counters cannot attribute that cost to a particular
+library or to the runtime.
+
+For each [paced trial](paced/trials.jsonl), subtract the four-worker
+nginx process group from the combined C# experiment in the same batch.
+The table uses KiB. Sort the six gaps by total PSS and average the
+middle two. Keep the components from those same batches. Linux rounds
+the counters separately for each process, leaving a small remainder.
+
+| Senders | Batches | Total gap | Anonymous | File-backed | Shared memory | Rounding remainder |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 4 | 6, 3 | +199.5 | −1,379 | +1,587 | 0 | −8.5 |
+| 1,000 | 6, 2 | +180 | −1,385 | +1,572 | 0 | −7 |
+
+The [paced experiment](paced/) changed the application, the library
+and the Gen 0 budget. Scheduled p99 rose 18.86% against the two C#
+controls at 1,000 senders. With the [shipping application and defaults](../idle/prompt/)
+the total gap was 7.12 MiB and anonymous memory was higher than nginx.
+The smaller experiment cannot stand in for the shipping result.
+
+The [turnover trial](factors/trials.jsonl) used three successive groups
+of 1,000 peers. Among eight configurations, the lowest median changed
+hands twice. Each row uses the two middle launches of four, ranked by
+total PSS, breaking ties by batch. All amounts are KiB. Shared memory
+was zero for these samples.
+
+| Checkpoint | Lowest median | Batches | Total | Anonymous | File-backed |
+| --- | --- | --- | ---: | ---: | ---: |
+| First group | combined2 | 1, 3 | 9,034 | 6,528 | 2,506 |
+| Second group | projected2 | 1, 3 | 13,548 | 11,044 | 2,504 |
+| Third group | stock2 | 2, 4 | 14,668 | 12,128 | 2,540 |
+| After drain | stock2 | 2, 4 | 14,300 | 11,756 | 2,544 |
+
+All three used a 2 MiB Gen 0 budget. The combined changes missed
+scheduled p99 by 27.62%. The application-only and stock variants with
+that budget missed timed CPU by 8.70% and 1.67% respectively in the
+[original comparison](factors/#what-passed-the-first-comparison).
+These are the smallest medians in that test at each checkpoint.
+They establish neither a runtime minimum nor a safe peak memory budget.
+Anonymous pages can include stacks, native data and GC segments.
+Only the separate probes recorded GC activity.
+
+Replay the [page accounting](pages.py) and its controls from the root.
+The report reuses both studies’ checks on identities, workload and
+memory counters and excludes the instrumented launches from the totals.
+
+```bash
+python -B -m bench.deployment.footprint.budget26.pages
+python -B -m unittest bench.deployment.footprint.budget26.test_pages
+```
+
 ## Native AOT versus shared JIT
 
 [Eight alternating pairs](compare.jsonl) used the new deployment

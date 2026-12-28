@@ -10873,3 +10873,18 @@ the result. The first group of 1,000 connections still cost more in
 both halves. Memory after the third group was lower than both controls
 in all six batches. Keep the zero-byte wait and the separate first-group
 results. #296 stays open.
+
+## 806 · Does the first group cost more when the driver has its own CPUs?
+
+[Separate CPU pairs](../bench/deployment/footprint/idle/prompt/jit/separate/)
+reversed the first-group JIT result from +1.58% to −18.36% server CPU
+with the same binaries. This also changed how many CPUs the runtimes
+saw. We cannot assign the change to contention alone. The overall
+saving survived every single batch omission on separate pairs. It did
+not on shared CPUs. Lean checks the arithmetic on the recorded batches.
+
+[Native AOT page accounting](../bench/deployment/footprint/budget26/#what-fills-the-smallest-measured-footprint)
+also changed where we would look next. The experimental store had
+less anonymous memory than nginx in all 12 paced pairs, but its
+file-backed pages erased that advantage. Shipping still had more
+anonymous memory. Keep the latency misses and the open memory target.
