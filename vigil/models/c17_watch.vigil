@@ -1,0 +1,120 @@
+-- C17: who waits in epoll when a handler blocks?
+-- Two workers stand for the one handling a request and one spare.
+-- A single ready event, a spare already asleep and prompt scheduling.
+-- Each test begins when the first worker takes the first event. The second
+-- event is ready at that tick. This models the policy, not Linux latency.
+
+tick 1ms
+
+policy interval = 1ms
+policy sweep = 20ms
+policy quiet = 4ms
+policy large = 262144
+policy parallel = 20ms
+policy idle_for = 0ms
+policy size = 0
+policy blocked = 30ms
+
+mutant no_offer "the accept loop never alerts a spare"
+mutant lost_wake "a worker forgets to wake the accept loop after a quiet spell"
+mutant no_broadcast "a large reply waits for the accept loop to wake a spare"
+mutant never_shrink "all workers keep polling after the burst"
+
+chan ready
+chan offer
+chan wake
+var watching = 0
+var served = 0
+var burst = 0
+
+proc Caller
+  mark queued(1)
+  send ready <- 1
+  sleep blocked + 2ms
+
+proc Guard daemon
+  if idle_for >= quiet
+    wait quiet_poll
+      owner acceptor
+      holds nothing
+      on recv wake as notice
+      within sweep
+  for check in 1..32
+    sleep interval
+    if now >= parallel and not broken never_shrink
+      burst = 0
+    if watching == 0 and not broken no_offer
+      send offer <- 1
+
+proc Worker(first) daemon
+  if first
+    if idle_for >= quiet and not broken lost_wake
+      send wake <- 1
+    if size >= large
+      burst = 1
+      if not broken no_broadcast
+        send offer <- 1
+    sleep blocked
+  else
+    wait spare
+      owner acceptor
+      holds nothing
+      on recv offer as notice
+      forever "the spare can sleep while the current worker keeps up"
+  if watching == 0 or burst == 1
+    watching = watching + 1
+    wait event
+      owner listener
+      holds nothing
+      on recv ready as id
+        served = served + 1
+        mark answered(id)
+      forever "the next client need never arrive"
+
+deadline prompt: from queued to answered within 2ms
+finally once: served == 1
+finally shrink: burst == 0
+
+proc Start
+  spawn Worker(true)
+  spawn Worker(false)
+  spawn Guard
+  spawn Caller
+
+scenario "a spare answers before the first handler returns"
+  spawn Start
+  expect holds
+
+scenario "without an offer the first worker answers late" with no_offer
+  spawn Start
+  expect violates prompt
+
+scenario "the worker wakes the guard after quiet"
+  let idle_for = 4ms
+  spawn Start
+  expect holds
+
+scenario "the next sweep is too late" with lost_wake
+  let idle_for = 4ms
+  spawn Start
+  expect violates prompt
+
+scenario "at the size threshold a spare starts even without a guard offer" with no_offer
+  let size = 262144
+  spawn Start
+  expect holds
+
+scenario "without either signal the spare sleeps through the transfer" with no_offer, no_broadcast
+  let size = 262144
+  spawn Start
+  expect violates prompt
+
+scenario "the parallel window must end" with never_shrink
+  let size = 262144
+  spawn Start
+  expect violates shrink
+
+scenario "one byte below the threshold relies on the guard" with no_offer
+  let size = 262143
+  spawn Start
+  expect violates prompt
