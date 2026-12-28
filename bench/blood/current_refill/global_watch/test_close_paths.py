@@ -37,8 +37,7 @@ def classify(row):
     return (phase, any(c[0] == first for c in closes), len(closes))
 
 
-def audit():
-    counts = Counter()
+def orders():
     pins = dict(history.PINS, mirror=vacancy_gate.MIRROR, drain=vacancy_gate.DRAIN, park=vacancy_gate.PARK)
     for arm, pin in pins.items():
         for reverse in ((False,) if arm == "paced" else (False, True)):
@@ -48,15 +47,21 @@ def audit():
                     row = json.loads(line)
                     require((row["name"], row["sha256"], "trace" in row) == (name, pin, traced), "arm")
                     require(row["passed"] is (round(row["waiter_ms"] * dispatch.MS) < dispatch.LIMIT), "deadline")
-                    if row["passed"]:
-                        if traced:
-                            require(dispatch.path(row["trace"])["elapsed"] == round(row["waiter_ms"] * dispatch.MS),
-                                    "waiter duration")
-                        counts["pass"] += 1
-                    elif not traced:
-                        counts["untraced"] += 1
-                    else:
-                        counts[classify(row)] += 1
+                    yield row, traced
+
+
+def audit():
+    counts = Counter()
+    for row, traced in orders():
+        if row["passed"]:
+            if traced:
+                require(dispatch.path(row["trace"])["elapsed"] == round(row["waiter_ms"] * dispatch.MS),
+                        "waiter duration")
+            counts["pass"] += 1
+        elif not traced:
+            counts["untraced"] += 1
+        else:
+            counts[classify(row)] += 1
     return counts
 
 

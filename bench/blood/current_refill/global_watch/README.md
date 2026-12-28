@@ -1,5 +1,9 @@
 # Which idle connection can leave a shared listener?
 
+[Separate client processes](client_process.md) still missed four
+of six waits, as did the original threads. Reconnects can already
+have completed before a second client sends its final request.
+
 [Parking the watchdog](guard_park.md) removed four timers on an
 empty turn. Fourteen of 24 admission waits still missed. In six
 of seven traced misses every final send attempt came too late.

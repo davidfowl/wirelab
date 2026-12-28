@@ -1199,3 +1199,43 @@ scenario "the first zero can predate a new publication" with trust_zero
   spawn GuardPark()
   spawn SetAside()
   expect violates guard_not_stranded
+
+-- #303 diagnostic only. Follow one original client endpoint after
+-- fork. The parent gets a ready message from every sibling before
+-- dropping its copy and releasing this endpoint's owner.
+var parent_copy = 1
+var sibling_copy = 1
+mutant release_ahead "release an incumbent before the parent closes its copy"
+mutant retain_peer "let another process hold an unrelated endpoint"
+
+proc ClientRelease()
+  if not broken retain_peer
+    sibling_copy = 0
+  mark ready_child(1)
+  if not broken release_ahead
+    parent_copy = 0
+  mark go_child(1)
+  yield
+  mark owner_finished(1)
+  if broken release_ahead
+    parent_copy = 0
+
+always sole_owner: count(go_child) == 0 or (parent_copy == 0 and sibling_copy == 0)
+
+scenario "the last socket reference belongs to the client doing the work"
+  spawn Worker()
+  spawn Report()
+  spawn ClientRelease()
+  expect holds
+
+scenario "a parent copy can hide closure" with release_ahead
+  spawn Worker()
+  spawn Report()
+  spawn ClientRelease()
+  expect violates sole_owner
+
+scenario "an unrelated client copy can hide closure" with retain_peer
+  spawn Worker()
+  spawn Report()
+  spawn ClientRelease()
+  expect violates sole_owner
