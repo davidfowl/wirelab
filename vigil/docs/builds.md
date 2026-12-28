@@ -72,7 +72,24 @@ ok   stop 1: every property holds
 | `violates conformance` | No run fits. The build did something this scenario cannot, or a mark means something else in the build than in the model. |
 | `not decided` | The search passed its limit. That is a failure, never a match. |
 
-**What it does not show.** It compares what was observed. What the recorder could not see is taken to have gone as the model allows, so `holds on it` is a statement about the model's runs that fit, not an observation of the build's insides. Order and content are compared and time is not. One recording is one run. And the model may simply be wrong: the first real recordings replayed showed a model that reported it had stopped in the same step as ending the work, which no server does. The model was corrected.
+Two more lines sharpen a replay.
+
+```
+trace "stop 3"
+  from scenario 2 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
+  stamped within 1ms
+  ...
+  told(2) 1200300
+  cut(2) 1200500
+  saw free(worker) == 2 1201000
+```
+
+`stamped within D` says a stamp is written up to `D` after what it records. Two entries nearer than that do not say which came first, and the replay tries both orders. Entries `D` or more apart keep their order. Take the figure from what is known of the recorders, such as two processes each stamping after a system call. A figure chosen because it makes a trace pass shows nothing.
+
+`saw EXPR TIME` is something the recorder observed of the state: an expression the model's state must satisfy at that point in the run. It rules runs in or out, so it can settle what marks left open. A server that logs how many requests it has in hand can be held to the model's count, and `not settled by these marks` then has a remedy that is not a new mark.
+
+**What it does not show.** It compares what was observed. What the recorder could not see is taken to have gone as the model allows, so `holds on it` is a statement about the model's runs that fit, not an observation of the build's insides. Order and content are compared and time is not, beyond what `stamped within` says about order. One recording is one run. And the model may simply be wrong: the first real recordings replayed showed a model that reported it had stopped in the same step as ending the work, which no server does. The model was corrected.
 
 ## Where is it used?
 

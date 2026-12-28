@@ -11682,3 +11682,21 @@ four servers meet it. Three deliberate breaks each failed a test.
 Monitors, of which these forms would be instances, are still open in
 #421.
 
+## 859 · Which of two stamps came first?
+
+The replay of entry 856 took a recording as one order. Two Rattle stops
+were refused over marks 196 and 653 µs apart that two processes had
+stamped. A trace can now say
+[`stamped within 1ms`](../vigil/docs/builds.md#is-a-recording-a-run-of-the-model-at-all):
+a stamp is written up to that long after what it records, so entries
+nearer than that are tried in either order. With it all five Rattle
+stops are runs of the shutdown scenario. C# stays at none, since 3.7 ms
+is an order under any such figure. The 1 ms is round, not measured, and
+the pinned counts are the strict ones.
+
+A trace can also carry what its recorder saw of the state, as
+`saw free(worker) == 2`. The model's state must agree there. That rules
+runs in or out, so it settles a property the marks left open without a
+new mark. No host records such a line yet. Four deliberate breaks each
+failed a test. #422.
+
