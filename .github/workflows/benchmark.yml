@@ -8,7 +8,7 @@ on:
       what:
         description: What to run
         type: choice
-        options: [compare, sendfile, profile, alignment, soak]
+        options: [compare, sendfile, profile, soak]
         default: compare
       hours:
         description: Hours of mixed traffic for soak, up to 5
@@ -33,7 +33,7 @@ env:
 
 jobs:
   rattle:
-    if: github.ref == 'refs/heads/main' && inputs.what != 'alignment'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     name: Native Rattle
@@ -171,7 +171,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3, 4, 5, 6, 7, 8]
+        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     name: Profile, machine ${{ matrix.machine }}
     steps:
       - *checkout
@@ -186,23 +186,6 @@ jobs:
           rustc --edition=2024 --cap-lints allow -O --extern "http11=$RUNNER_TEMP/libhttp11.rlib" src/rattle/examples/store.rs -o "$RUNNER_TEMP/store"
           sudo python3 -B -m bench.scale.profile native src/rattle/bazel-bin/store 18931
           sudo python3 -B -m bench.scale.profile rustc "$RUNNER_TEMP/store" 18932
-
-  # Does it matter where in memory a large reply starts? Needs no server.
-  alignment:
-    if: github.ref == 'refs/heads/main' && inputs.what == 'alignment'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    name: Body address, machine ${{ matrix.machine }}
-    steps:
-      - *checkout
-      - run: |
-          lscpu | grep 'Model name'
-          uname -r
-          python3 -B -m bench.scale.alignment
 
   soak:
     needs: rattle
