@@ -12,7 +12,7 @@ PIN = "f420955de97783398350f26d0c517f8c84f901a1075125b4cc855cf650e187ce"
 
 def replay(row):
     accepted, served, projected = {}, {}, []
-    offered = {}
+    offered, visits = {}, []
     for line in row["marks"]:
         kind, *fields = line.split()
         part, serial, *args = map(int, fields)
@@ -23,7 +23,8 @@ def replay(row):
             if sent:
                 accepted[part, serial, offset] = seat
             projected.append(line.rsplit(" ", 1)[0])
-        elif kind == "direct":
+            continue
+        if kind == "direct":
             offset, worker, sent, start, seat, finish = args
             served[part, serial, offset] = seat
             # The inbox is now empty of this transfer. Zero is a
@@ -31,7 +32,17 @@ def replay(row):
             projected.append(f"visit {part} {serial} {offset} {worker} {sent} {start} 0 0 {seat} {finish}")
         else:
             require(kind == "visit" and len(args) == 8 and args[5] > 0, "borrow attempt")
+            offset, worker, sent, start, _, _, seat, finish = args
             projected.append(line)
+        visits.append((start, worker, (part, serial, offset)))
+    # One worker finishes a packet before receiving another. Even
+    # disjoint intervals cannot interleave two packets on that worker.
+    current, finished = {}, set()
+    for _, worker, key in sorted(visits):
+        if worker in current and current[worker] != key:
+            finished.add(current[worker])
+        require(key not in finished, "interleaved packets")
+        current[worker] = key
     require(accepted == served, "unmatched guest")
     removed = set()
     for key, seat in sorted(offered.items()):

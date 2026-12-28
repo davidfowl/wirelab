@@ -70,7 +70,7 @@ worker taking three guests. Copying, dropping, reversing and serving
 under the lock all fail. The witness allows the third visit to finish
 first. [Native checks](test_pair.py) extract the actual take and
 `pop_due`, substitute tags for sockets and reject a missing or reversed
-take. [Vigil](../../../../vigil/models/refill_news.vigil) checks the
+take. [Vigil](../../../../spec/vigil/refill_news.vigil) checks the
 hint budget and partner service. This is bounded model evidence.
 Nothing proves shutdown, timing, compiled equivalence or fairness.
 

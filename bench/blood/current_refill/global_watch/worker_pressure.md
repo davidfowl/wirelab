@@ -150,7 +150,7 @@ unlock, reopening an absent socket and retaining an open poller.
 A separate witness reaches release after the workers finish.
 [The placement check](test_worker_model.py) checks lock order,
 final cleanup and the later table recheck. Run it with
-`python -B -m unittest "$m.test_worker_model"`. [Vigil](../../../../vigil/models/refill_news.vigil)
+`python -B -m unittest "$m.test_worker_model"`. [Vigil](../../../../spec/vigil/refill_news.vigil)
 models serialized samples and release. The successful-setup
 [Lean bound](Pressure.lean) applies to the worker registrations
 separately by indexing checks by acceptor, assuming one socket

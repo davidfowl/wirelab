@@ -51,7 +51,7 @@ not track aliases or prove ownership in arbitrary future code.
 local seat, two lifetimes and one fixed rival. [Eight mutations and
 four witnesses](test_prefix_mirror_model.py) cover reuse, stale idle
 stamps, prefix transitions and publication before the epoch update.
-[Vigil](../../../../vigil/models/refill_news.vigil) checked 40 states
+[Vigil](../../../../spec/vigil/refill_news.vigil) checked 40 states
 and caught two publication mistakes. No build marks were judged.
 None of these checks proves a latency bound.
 

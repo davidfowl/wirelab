@@ -387,7 +387,7 @@ successful retirements. It cannot make a partial request idle.
 [Scan.lean](../../../tests/server/admission/handover/window/watch/batch/qualification/parked/cadence/Scan.lean)
 proves the spacing and a conditional budget. Fourteen native clock
 samples checked the same helper, including earlier and later controls.
-[Vigil](../../../vigil/models/refill_spacing.vigil) uses a fixed
+[Vigil](../../../spec/vigil/refill_spacing.vigil) uses a fixed
 100 ms first wait, eight quiet incumbents, no other releases, no
 scheduler lag and zero processing time. The eighth turn ends at
 850 ms. Adding the extra delay fails at 1,200 ms. Both schedules
@@ -411,8 +411,8 @@ python -B -m "$m.handlers" "$out/old/blood" build
 python -B -m "$m.spacing" build "$out/blood"
 python -B -m unittest "$m.test_window" "$m.test_split" "$m.test_spacing"
 python -B -m tests.server.admission.handover.window.watch.batch.qualification.parked.cadence.boundary
-vigil/bin/vigil check vigil/models/refill_spacing.vigil
-vigil/bin/vigil mutants vigil/models/refill_spacing.vigil
+vigil/bin/vigil check spec/vigil/refill_spacing.vigil
+vigil/bin/vigil mutants spec/vigil/refill_spacing.vigil
 # Use an exclusive loopback for each command below. Preserve nonzero exits.
 taskset -c 0,1 python -B -m "$m.listener" "$out/blood/integrated"
 taskset -c 0,1 python -B -m "$m.gates" "$out/blood/integrated" --integrated
@@ -469,7 +469,7 @@ never overshoots protection for a still-protected incumbent. It proves
 the conditional timing budget assuming a fresh notice, unchanged
 incumbent, stable demand and less than 25 ms of skew on each side.
 [Native boundary checks](edge_boundary.py) extracted both functions
-and checked 14 ages. [Vigil](../../../vigil/models/refill_edge.vigil)
+and checked 14 ages. [Vigil](../../../spec/vigil/refill_edge.vigil)
 checked quiet and returning owners in 6 and 9 states, with clocks
 starting together. An extra poll missed the deadline in both.
 Skipping confirmation passed the quiet case but failed the return.
@@ -530,8 +530,8 @@ p=bench/blood/current_refill
 python -B -m unittest "$m.test_edge" "$m.test_split" "$m.test_spacing" "$m.test_window" "$m.test_replay"
 python -B -m "$m.edge_boundary"
 python -B -m "$m.edge_model"
-vigil/bin/vigil check vigil/models/refill_edge.vigil
-vigil/bin/vigil mutants vigil/models/refill_edge.vigil
+vigil/bin/vigil check spec/vigil/refill_edge.vigil
+vigil/bin/vigil mutants spec/vigil/refill_edge.vigil
 python -B -m "$m.dispatch" "$p/dispatch-forward.jsonl.gz"
 # Each following replay exits 1 for a retained miss.
 python -B -m "$m.dispatch" "$p/dispatch-reverse.jsonl.gz" --reverse
@@ -622,7 +622,7 @@ either comparison or the final recheck permits stale commitment.
 Even the corrected rule fails a stronger same-owner requirement.
 A peer can become active and the next eligible peer become oldest
 without a departure or handover. It also assumes no stamp wrap
-or reuse. [Vigil](../../../vigil/models/refill_edge.vigil) caught
+or reuse. [Vigil](../../../spec/vigil/refill_edge.vigil) caught
 the stale-notice mutant only in the delayed scenario, with a stable
 incumbent after handover and no further scheduling lag.
 
@@ -697,7 +697,7 @@ through a final comparison and the minimum restarted deadline for
 natural number clocks. It assumes distinguishable stamps without wrap.
 [TLC](Notice.tla) checked 46 distinct states with at most one change
 per field. A scan without the locked check still permits substitution.
-Only the new [Vigil scenario](../../../vigil/models/refill_edge.vigil)
+Only the new [Vigil scenario](../../../spec/vigil/refill_edge.vigil)
 caught the substitution mutant. It assumes timely scheduling. None of
 these models establishes a wall-clock bound on the native listener.
 
@@ -723,8 +723,8 @@ python -B -m "$m.switch_check" "$p/switch-first.jsonl"
 python -B -m "$m.switch_check" "$p/switch-reverse.jsonl" --reverse
 python -B -m "$m.edge_check" "$p/stable.jsonl.gz" --stable
 python -B -m "$m.edge_model"
-vigil/bin/vigil check vigil/models/refill_edge.vigil
-vigil/bin/vigil mutants vigil/models/refill_edge.vigil
+vigil/bin/vigil check spec/vigil/refill_edge.vigil
+vigil/bin/vigil mutants spec/vigil/refill_edge.vigil
 
 out=$(mktemp -d)
 python -B -m "$m.switch_build" "$out/blood"
@@ -851,7 +851,7 @@ not measure the combined admission trial. The [first launch attempt](queue-start
 asked for 536 slots because the active helper added 24 spares to
 512. All 18 startups failed. The full control now passes exactly 512.
 
-[Partition.tla](Partition.tla) and [Vigil](../../../vigil/models/refill_edge.vigil)
+[Partition.tla](Partition.tla) and [Vigil](../../../spec/vigil/refill_edge.vigil)
 isolate the selection mistake. Even granting one atomic decision for
 one waiter, choosing locally can retire the wrong peer. Both watches
 are full, with stable eligible representatives and no returning bytes.
@@ -894,8 +894,8 @@ python -B -m "$m.queue_trial" "$p/queue-reverse.jsonl" --reverse
 python -B -m "$m.queue_full" "$p/queue-full.jsonl"
 python -B -m "$m.edge_model"
 python -B tla/check-watch.py
-vigil/bin/vigil check vigil/models/refill_edge.vigil
-vigil/bin/vigil mutants vigil/models/refill_edge.vigil
+vigil/bin/vigil check spec/vigil/refill_edge.vigil
+vigil/bin/vigil mutants spec/vigil/refill_edge.vigil
 ```
 
 For another capture, use a fresh directory on Linux. The stored runs

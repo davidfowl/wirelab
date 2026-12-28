@@ -160,7 +160,7 @@ cannot tell whether the same worker served both visits. A [native
 fixture](test_date_wire.py) uses both emitted cache transfers across
 three visits with a synthetic clock. A worker discarding its cache
 after every visit fails the format count. This fixture omits scheduling.
-[Vigil](../../../../vigil/models/refill_news.vigil) checked a parked
+[Vigil](../../../../spec/vigil/refill_news.vigil) checked a parked
 reply, a later visit and a clock reversal, detecting a borrowed line
 and a stale later date. These are model checks without build marks.
 
@@ -224,6 +224,6 @@ python -B -m "$w.public" --calendar --reverse --split "$d/date-split-reverse.jso
 python -B -m "$w.scale" "$d/date-scale.jsonl" --sha256 "$pin" --pair "$d/date-scale-reverse.jsonl"
 python -B -m "$w.demand" "$d/date-demand.jsonl" --calendar --pair "$d/date-demand-reverse.jsonl"
 python -B -m "$w.offer" "$d/date-hot.jsonl" --calendar --pair "$d/date-hot-reverse.jsonl"
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 ```

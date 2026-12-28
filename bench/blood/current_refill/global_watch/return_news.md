@@ -67,7 +67,7 @@ retaining a consumed report. A witness admits a stale turn even after
 all bytes were consumed. [Lean](ReturnNews.lean) bounds such extra
 turns by reports plus the initial bit. [The tests](test_return_news.py)
 check actual placement and preservation of body reads.
-[Vigil](../../../../vigil/models/refill_news.vigil) checks the single-report
+[Vigil](../../../../spec/vigil/refill_news.vigil) checks the single-report
 race and two errors. These results do not prove fairness, channel
 delivery, compiled equivalence or elapsed time.
 

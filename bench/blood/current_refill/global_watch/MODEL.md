@@ -88,7 +88,7 @@ The [native test](test_turn.py) reserves, publishes a vacancy on the
 second watch without a clock advance, then tries the actual gate
 before and after release. The unguarded control fails during the
 reservation. This tests the predicate in isolation. The Vigil
-`steal` mutant in [refill_edge](../../../../vigil/models/refill_edge.vigil)
+`steal` mutant in [refill_edge](../../../../spec/vigil/refill_edge.vigil)
 loses the same waiter. There are no native marks.
 
 The model collapses retirement and successful refill. Native code
@@ -112,7 +112,7 @@ excludes an idle seat with unread data when all reports have arrived.
 
 TLC explored 90 distinct states with up to two arrivals. Both clearing
 a concurrent notification without retry and ignoring it when seating
-left an unread unit behind. [Vigil](../../../../vigil/models/refill_news.vigil)
+left an unread unit behind. [Vigil](../../../../spec/vigil/refill_news.vigil)
 checks the one-report case and both mistakes. Its second scenario
 checks a stable protected seat after a scan at 900 ms. The native
 [clock test](test_public.py) exercises the generated election at

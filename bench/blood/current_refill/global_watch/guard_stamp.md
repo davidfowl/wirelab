@@ -87,7 +87,7 @@ sequentially consistent atomic stamps. It preserves the alternative
 offer CAS outside the mutex. It found a successful same-tick
 republication, valid later retry and refusals following both kinds
 of refresh. [Five mutations](test_guard_stamp_model.py) failed,
-including a CAS outside the mutex. [Vigil](../../../../vigil/models/refill_news.vigil)
+including a CAS outside the mutex. [Vigil](../../../../spec/vigil/refill_news.vigil)
 checks a refresh racing the watchdog with no worker free to offer
 to. Both unconditional transfer and erasing a fresh stamp fail.
 No judged marks, fairness, wake delivery or shutdown claim.
@@ -105,8 +105,8 @@ python -B -m "$m.guard_stamp" "$out/guarded-stamp"
 python -B -m "$m.guard_stamp" "$out/prior-stamp" --prior --marked
 python -B -m "$m.guard_stamp" "$out/stamp-marks" --marked
 python -B -m unittest "$m.test_guard_stamp" "$m.test_guard_stamp_model" "$m.test_receipts"
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 for task in full skew; do
   taskset -c 0,1 python -B -m "$m.$task" "$out/$task.jsonl" --sha256 "$pin" --capture "$out/guarded-stamp"
 done

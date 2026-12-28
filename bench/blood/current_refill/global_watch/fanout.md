@@ -88,7 +88,7 @@ compiler's live_view check. Pass borrowed channels individually.
 [TLC](Fanout.tla) checked 5,192 states, one publication each from
 rooms zero and three, with competing sends, consumption and ordered
 closure. The [controls](test_fanout_model.py) catch eight mistakes.
-[Vigil](../../../../vigil/models/refill_news.vigil) checks the three
+[Vigil](../../../../spec/vigil/refill_news.vigil) checks the three
 offers from room three racing room zero. The first early-stop mutant
 also skipped local service and failed two properties. The isolated
 mutant still serves its guest, so only the missing send fails. No
@@ -110,8 +110,8 @@ pin=42800eef59fa9245a521fcf5a41965dd4f5a3e885fe8f5a8bb62c39fd219bb6b
 python -B -m "$m.fanout" "$out/fanout"
 python -B -m "$m.fanout" "$out/fan-marks" --marked
 python -B -m unittest "$m.test_fanout" "$m.test_fanout_model" "$m.test_floating"
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 for task in full skew; do
   taskset -c 0,1 python -B -m "$m.$task" "$out/$task.jsonl" --sha256 "$pin" --capture "$out/fanout"
 done

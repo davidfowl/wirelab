@@ -80,7 +80,7 @@ one nonempty prefix. Take and return are exclusive for a guest.
 An early clear loses the saved tag. A dirty spare changes a future
 tag. A separate witness reaches four completed visits. The model
 assumes the existing table lock, successful copies and a spare large
-enough to lend. [Vigil](../../../../vigil/models/refill_news.vigil)
+enough to lend. [Vigil](../../../../spec/vigil/refill_news.vigil)
 checks the GET then P example, including those two controls and an
 oversized allocation. Neither model gives a time bound or a trace
 judgment on the full server.
@@ -107,6 +107,6 @@ done
 taskset -c 0,1 python -B -m "$m.public" --partial --binary "$out/example"
 taskset -c 0,1 python -B -m "$m.public" --partial --binary "$out/example" --split "$out/split.jsonl.gz"
 python -B -m "$m.public" --partial --split "$out/split.jsonl.gz"
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 ```

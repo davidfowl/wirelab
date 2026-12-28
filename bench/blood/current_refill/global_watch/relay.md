@@ -83,7 +83,7 @@ roles after the initial message, 15 remaining guests and one possible
 new batch of 31. It caught six [controls](test_relay_model.py) and
 found a schedule holding guests 15 and 46 across batches. It assumes
 serialized pops, models send refusal as a choice and does not assign
-different physical workers to the two roles. [Vigil](../../../../vigil/models/refill_news.vigil)
+different physical workers to the two roles. [Vigil](../../../../spec/vigil/refill_news.vigil)
 checked a local drain during the first relay and a refused send.
 Its four mutants lost the guest, counted before removal, repeated an
 offer or changed rooms. No fairness, deadline or shutdown guarantee.
@@ -110,8 +110,8 @@ for task in heads interleave; do
 done
 python -B -m "$m.relay_marks" "$d/relay-marks.json"
 python -B -m unittest "$m.test_relay" "$m.test_relay_model"
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 ```
 
 Use the original [floating control](floating.py) for a future

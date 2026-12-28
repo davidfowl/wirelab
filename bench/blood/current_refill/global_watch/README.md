@@ -109,7 +109,7 @@ the budget grant to the owner, the replacement still waits one ns
 before its own deadline and can leave at 300,000,001 ns.
 
 See [Lean and TLC](MODEL.md) for the election and its assumptions.
-[Vigil](../../../../vigil/models/refill_edge.vigil) checks that a sibling
+[Vigil](../../../../spec/vigil/refill_edge.vigil) checks that a sibling
 vacancy is used and a loaded watch defers at most once under exact timer
 dispatch. The mutants close unnecessarily or defer twice. These are
 bounded models without native marks. Readiness can change after a poll.
@@ -559,8 +559,8 @@ Run the new controls with the pinned TLC jar in `TLC_JAR`.
 
 ```bash
 python -B -m unittest "$m.test_public"
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 ```
 
 ### What is built for a request that has not arrived?
@@ -803,7 +803,7 @@ origin. The argument bounds neither descheduling nor I/O.
 one change of oldest with a 50 ms timer in 25 ms ticks. It checks
 identity and grace, with no liveness or fairness claim. Shortening
 the interval or inheriting a notice fails. The
-[Vigil scenario](../../../../vigil/models/refill_edge.vigil) checks
+[Vigil scenario](../../../../spec/vigil/refill_edge.vigil) checks
 a change halfway through the wait. The native extracted rule checks
 busy, protected, early, changed and due observations, including
 a deliberately broken zero grace. The models are separate checks.
@@ -850,8 +850,8 @@ taskset -c 0,1 python -B -m "$m.public" --aligned --binary "$out/blood-aligned"
 taskset -c 0,1 python -B -m "$m.public" --aligned --binary "$out/blood-aligned" --split "$out/split.jsonl.gz"
 python -B -m "$m.public" --aligned --split "$out/split.jsonl.gz"
 python -B -m unittest "$m.test_decision" "$m.test_public"
-vigil/bin/vigil check vigil/models/refill_edge.vigil
-vigil/bin/vigil mutants vigil/models/refill_edge.vigil
+vigil/bin/vigil check spec/vigil/refill_edge.vigil
+vigil/bin/vigil mutants spec/vigil/refill_edge.vigil
 ```
 
 ## Can ready events share one lock?
@@ -910,7 +910,7 @@ passed. Forward indexing and allowing 17 events both failed.
 distinctness for natural counts. [TLC](Group.tla) checked 41 states
 for 17 events with one worker returning at a group boundary. Forgetting
 the last notification or extending the lock fails. The
-[Vigil model](../../../../vigil/models/refill_news.vigil) needs a
+[Vigil model](../../../../spec/vigil/refill_news.vigil) needs a
 yield before the unlock to observe the transient overrun. Without it
 the final count alone missed the mutant. These checks assume one
 watch and no index overflow. They give no time bound. The worker
@@ -934,8 +934,8 @@ python -B -m "$m.scale" "$out/batch-scale.jsonl" --sha256 "$pin" --pair "$out/ba
 python -B -m "$m.offer" "$out/batch-hot.jsonl" --batch --pair "$out/batch-hot-reverse.jsonl"
 python -B -m unittest "$m.test_group" "$m.test_demand"
 lean -DwarningAsError=true bench/blood/current_refill/global_watch/Group.lean
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 ```
 
 ## Can one room use workers from the whole listener?
@@ -1021,7 +1021,7 @@ conservation on a stable stack of distinct jobs under serialized pops.
 [TLC](Floating.tla) explored 73 states with two helpers, one retake
 and one republication. Copy, old payload, wrong room and serving while
 holding the lock all failed. An extra reachability check found a stale
-hint serving the second job. [Vigil](../../../../vigil/models/refill_news.vigil)
+hint serving the second job. [Vigil](../../../../spec/vigil/refill_news.vigil)
 checks the publish order and last-job race at the stated bounds. The
 [native tests](test_floating.py) extract the mutex and pop using tagged
 guests in place of sockets, including the empty and absent watch. They
@@ -1046,8 +1046,8 @@ python -B -m "$m.floating_trial" "$out/floating-hot-miss.jsonl" --reverse
 python -B -m "$m.floating_trial" "$out/floating-hot.jsonl" --pair "$out/floating-hot-repeat.jsonl"
 python -B -m unittest "$m.test_floating"
 lean -DwarningAsError=true bench/blood/current_refill/global_watch/Floating.lean
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 ```
 
 ### Reuse a registration, never a queue observation
@@ -1118,7 +1118,7 @@ changes the epoch or prevents a reservation. [TLC](Pressure.tla)
 checks 59 states with at most two rival accepts, plus stale, edge,
 ignored epoch and refill controls. This assumes current level
 observations, a fixed listener, serialized rival publication, no
-unobserved withdrawals and no epoch wrap. [Vigil](../../../../vigil/models/refill_news.vigil)
+unobserved withdrawals and no epoch wrap. [Vigil](../../../../spec/vigil/refill_news.vigil)
 models two observations. The [native fixture](test_pressure_native.py)
 observes two real connections in turn and catches both altered
 probes. The [placement test](test_pressure.py) checks the generated
@@ -1142,8 +1142,8 @@ taskset -c 0,1 python -B -m "$m.public" --pressure --binary "$out/blood-pressure
 taskset -c 0,1 python -B -m "$m.public" --pressure --binary "$out/blood-pressure" --split "$out/split.jsonl.gz"
 python -B -m "$m.public" --pressure --split "$out/split.jsonl.gz"
 python -B -m unittest "$m.test_pressure" "$m.test_pressure_native"
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 ```
 
 ### What still costs time?

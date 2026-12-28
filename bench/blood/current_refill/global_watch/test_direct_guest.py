@@ -106,6 +106,10 @@ class Direct(unittest.TestCase):
         with redirect_stdout(StringIO()) as log:
             self.assertEqual(direct_marks.replay(row), 1)
             self.assertIn("complete visits 4 peak for one publication 1", log.getvalue())
+        review = json.loads((HERE/"direct-marks-review.json").read_text())
+        with redirect_stdout(StringIO()) as log:
+            self.assertEqual(direct_marks.replay(review), 1)
+            self.assertIn("complete visits 8 peak for one publication 1", log.getvalue())
         marks = ["send 3 9 2 0 1 1 5", "send 3 9 2 1 2 1 4",
                  "direct 3 9 0 3 1 3 5 8", "direct 3 9 1 0 2 4 4 10"]
 
@@ -123,3 +127,10 @@ class Direct(unittest.TestCase):
             check(["send 0 1 2 0 1 0 3", "send 0 1 2 1 2 0 4"])
         with self.assertRaisesRegex(ValueError, "already transferred"):
             check(marks + ["send 3 9 3 2 3 0 4"])
+        with self.assertRaisesRegex(ValueError, "attempt sequence"):
+            check(marks + ["visit 3 9 0 3 1 9 2 2 3 10"])
+        # Disjoint visits, but the worker cannot resume a prior packet.
+        with self.assertRaisesRegex(ValueError, "interleaved packets"):
+            check(["send 0 1 1 0 1 1 1", "send 0 2 1 0 2 1 2",
+                   "direct 0 1 0 0 1 3 1 4", "direct 0 2 0 0 2 5 2 6",
+                   "visit 0 1 0 0 1 7 1 1 3 8"])

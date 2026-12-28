@@ -62,7 +62,7 @@ four rooms with two seats apiece. Ignoring zero failed.
 a single confirmed reservation, two seats, one departure and one
 waiting client. [Seven mutations](test_natural_vacancy_model.py)
 failed. TLC found either acceptor could win after a departure
-between the decision and the physical close. [Vigil](../../../../vigil/models/refill_news.vigil)
+between the decision and the physical close. [Vigil](../../../../spec/vigil/refill_news.vigil)
 checks the final decision, including an epoch lag, missing input
 and an early sample. These are scenarios without judged marks.
 The models omit fairness, time bounds and repeated reservations.
@@ -120,8 +120,8 @@ pin=b554ee9988c0bb2f525ef652aa42ee87ea9f376ffb6b39f3dd88a6a1daaeb456
 python -B -m "$m.natural_vacancy" "$out/store"
 python -B -m "$m.natural_vacancy" "$out/example" --example
 python -B -m unittest "$m.test_natural_vacancy" "$m.test_natural_vacancy_model" "$m.test_turn"
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 for task in full skew; do
   taskset -c 0,1 python -B -m "$m.$task" "$out/$task.jsonl" --sha256 "$pin" --capture "$out/store"
 done

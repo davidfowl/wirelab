@@ -64,7 +64,7 @@ It cannot establish what happened in the marked run. The
 local worker can hold different guests, and catch eight mistakes.
 Model a distinct nonzero refresh. Omit the simultaneous offer CAS,
 wake delivery, polling, shutdown and repeated turns. The
-[Vigil scenarios](../../../../vigil/models/refill_news.vigil) isolate
+[Vigil scenarios](../../../../spec/vigil/refill_news.vigil) isolate
 the no-watchdog case. Both making a partial pop visible and copying a
 guest fail. No build marks judged against those scenarios.
 
@@ -99,8 +99,8 @@ pin=e8d8b0a6824b9999c0e2e489873c5a0b4914fdda208773c2c9a7c58baf4d41ec
 python -B -m "$m.local_pop" "$out/local-pop"
 python -B -m "$m.local_pop" "$out/local-marks" --marked
 python -B -m unittest "$m.test_local_pop" "$m.test_local_pop_model" "$m.test_receipts" "$m.test_relay_route"
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 for task in full skew; do
   taskset -c 0,1 python -B -m "$m.$task" "$out/$task.jsonl" --sha256 "$pin" --capture "$out/local-pop"
 done

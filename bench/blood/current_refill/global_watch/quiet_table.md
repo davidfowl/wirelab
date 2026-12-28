@@ -54,7 +54,7 @@ timerless poll with two candidates and one sticky wake. All five
 [mutants](test_quiet_model.py) failed. It assumes serialized table
 access, coherent waiting flags and a sticky bell. A pending ring
 counts as coverage. There is no fairness or deadline proof.
-[Vigil](../../../../vigil/models/refill_news.vigil) checked one
+[Vigil](../../../../spec/vigil/refill_news.vigil) checked one
 snapshot against idle and partial returns and caught three mistakes.
 These schedules are model checked. No build marks were judged.
 

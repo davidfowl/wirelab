@@ -81,7 +81,7 @@ The socket trace is a separate observation, with the miss above.
 with one publication per room, ordered closure, successful first pops
 and maximal continuation. All [six mistakes](test_relay_route_model.py)
 failed. A full inbox can refuse an offer even with three other entries
-free. [Vigil](../../../../vigil/models/refill_news.vigil) checked the
+free. [Vigil](../../../../spec/vigil/refill_news.vigil) checked the
 wrap from three to zero against a competing donor and caught three
 mistakes. These scenarios have no judged build marks. Neither model
 establishes fairness, shutdown completion or worker utilization.
@@ -110,6 +110,6 @@ python -B -m "$m.route_marks" "$d/route-marks.json"
 python -B -m "$m.route_marks" "$d/route-marks-review.json"
 python -B -m "$m.relay_marks" "$d/relay-marks-review.json"
 python -B -m unittest "$m.test_relay_route" "$m.test_relay_route_model" "$m.test_relay"
-vigil/bin/vigil check vigil/models/refill_news.vigil
-vigil/bin/vigil mutants vigil/models/refill_news.vigil
+vigil/bin/vigil check spec/vigil/refill_news.vigil
+vigil/bin/vigil mutants spec/vigil/refill_news.vigil
 ```

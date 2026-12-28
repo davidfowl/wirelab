@@ -48,7 +48,7 @@ departure with the two samples and close over 26 distinct states. Omitting the s
 fails. Two witnesses cover late dispatch and a possible arrival
 after the last quiet poll. The model assumes persistent readiness
 and one reserved owner. It checks neither fairness nor elapsed time.
-[Vigil](../../../../vigil/models/refill_news.vigil) catches the
+[Vigil](../../../../spec/vigil/refill_news.vigil) catches the
 first-poll-only mutant over 80 states. No build marks were judged.
 
 ## First order
