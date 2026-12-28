@@ -1,0 +1,27 @@
+--- a/src/rattle/src/date.rs
++++ b/src/rattle/src/date.rs
+@@ -47,9 +47,23 @@
+     ))
+ }
+
++thread_local! {
++    static LAST: std::cell::Cell<Option<(u64, [u8; 29])>> = const { std::cell::Cell::new(None) };
++}
++
++fn rendered(seconds: u64) -> Option<[u8; 29]> {
++    if let Some((old, bytes)) = LAST.get() {
++        if old == seconds { return Some(bytes); }
++    }
++    let bytes = imf(seconds)?.as_bytes().try_into().ok()?;
++    LAST.set(Some((seconds, bytes)));
++    Some(bytes)
++}
++
+ pub fn start(status: &str) -> Option<String> {
+     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+-    Some(format!("HTTP/1.1 {}\r\nDate: {}\r\n", status, imf(seconds)?))
++    let bytes = rendered(seconds)?;
++    Some(format!("HTTP/1.1 {}\r\nDate: {}\r\n", status, std::str::from_utf8(&bytes).ok()?))
+ }
+
+ pub fn reject<W: Write>(out: &mut W, status: &str) -> Option<()> {

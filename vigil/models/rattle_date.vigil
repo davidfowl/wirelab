@@ -1,0 +1,81 @@
+-- One ordinary worker, one Date lookup. Values are UTC seconds.
+-- Field bytes are abstracted by the second they represent.
+tick 1ms
+policy end = 253402300800
+
+mutant older "accept an earlier sample as a hit"
+mutant stale "keep the previous rendering on a clock error"
+mutant cold "run the formatter on a cache hit"
+mutant skip "skip the clock on a warm entry"
+mutant seed "treat the empty entry as an epoch hit"
+
+proc Reply(warm, old, available, sample, calls)
+  mark expected(calls)
+  if available and sample < end
+    mark valid(1)
+  if warm and broken skip
+    mark sent(old)
+    done
+  mark read(sample)
+  if not available
+    if broken stale and warm
+      mark sent(old)
+    done
+  if warm and (old == sample or (broken older and old > sample)) and not broken cold
+    mark sent(old)
+    done
+  if broken seed and not warm and sample == 0
+    mark sent(0)
+    done
+  mark format(sample)
+  if sample < end
+    mark sent(sample)
+
+finally sampled: count(read) == 1
+finally present: count(sent) == count(valid)
+finally work: seen(expected, count(format))
+finally correct: count(sent) == 0 or (seen(read, 0) == seen(sent, 0) and seen(read, 1) == seen(sent, 1) and seen(read, 2) == seen(sent, 2))
+
+scenario "epoch is a cold start"
+  spawn Reply(false, 0, true, 0, 1)
+  expect holds
+
+scenario "a second status at the same second"
+  spawn Reply(true, 1, true, 1, 0)
+  expect holds
+
+scenario "tick"
+  spawn Reply(true, 1, true, 2, 1)
+  expect holds
+
+scenario "rollback"
+  spawn Reply(true, 2, true, 1, 1)
+  expect holds
+
+scenario "pre-epoch clock error"
+  spawn Reply(true, 1, false, 0, 0)
+  expect holds
+
+scenario "year 10000 fails at formatter"
+  spawn Reply(true, 1, true, 253402300800, 1)
+  expect holds
+
+scenario "rollback returns old rendering" with older
+  spawn Reply(true, 2, true, 1, 1)
+  expect violates correct, work
+
+scenario "error reuses previous value" with stale
+  spawn Reply(true, 1, false, 0, 0)
+  expect violates correct, present
+
+scenario "needless work" with cold
+  spawn Reply(true, 1, true, 1, 0)
+  expect violates work
+
+scenario "elapsed time unknown on hits" with skip
+  spawn Reply(true, 1, true, 1, 0)
+  expect violates sampled, correct
+
+scenario "fake epoch entry" with seed
+  spawn Reply(false, 0, true, 0, 1)
+  expect violates work

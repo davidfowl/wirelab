@@ -1,0 +1,123 @@
+--- a/src/rattle/src/date.rs
++++ b/src/rattle/src/date.rs
+@@ -47,6 +47,24 @@
+     ))
+ }
+
++pub type Cache = std::cell::Cell<Option<(u64, [u8; 29])>>;
++
++fn rendered(seconds: u64, entry: &Cache) -> Option<[u8; 29]> {
++    if let Some((old, bytes)) = entry.get() {
++        if old == seconds { return Some(bytes); }
++    }
++    let bytes = imf(seconds)?.as_bytes().try_into().ok()?;
++    entry.set(Some((seconds, bytes)));
++    Some(bytes)
++}
++
++pub fn cached(status: &str, cache: Option<&Cache>) -> Option<String> {
++    let Some(entry) = cache else { return start(status); };
++    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
++    let bytes = rendered(seconds, entry)?;
++    Some(format!("HTTP/1.1 {}\r\nDate: {}\r\n", status, std::str::from_utf8(&bytes).ok()?))
++}
++
+ pub fn start(status: &str) -> Option<String> {
+     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+     Some(format!("HTTP/1.1 {}\r\nDate: {}\r\n", status, imf(seconds)?))
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -241,6 +241,7 @@
+
+ /// The connection a worker is serving, as its session sees it.
+ pub struct Slot<'a> {
++    pub(super) date: Option<&'a crate::date::Cache>,
+     room: &'a Room,
+     index: usize,
+     queue: &'a TcpListener,
+@@ -649,7 +650,7 @@
+     /// A slot for a scripted transport, with `free` other workers.
+     pub(super) fn script<'a>(&'a self, queue: &'a TcpListener, free: u64, budget: Option<Budget>) -> Slot<'a> {
+         self.free.store(free, ORDER);
+-        Slot { room: self, index: 0, queue, began: self.now(), since: Cell::new(1), used: Cell::new(0),
++        Slot { date: None, room: self, index: 0, queue, began: self.now(), since: Cell::new(1), used: Cell::new(0),
+                budget: Cell::new(budget), kept: Cell::new(Vec::new()), upload: Cell::new(None),
+                timers: Cell::default(), late: false, leaving: Cell::new(false), large: Cell::new(false) }
+     }
+@@ -670,7 +671,7 @@
+             late = true;
+         }
+         Slot {
+-            room, index, queue, began: self.began, since: Cell::new(self.since),
++            date: None, room, index, queue, began: self.began, since: Cell::new(self.since),
+             used: Cell::new(self.used), budget: Cell::new(budget),
+             kept: Cell::new(std::mem::take(&mut self.kept)), upload: Cell::new(self.upload.take()),
+             timers: Cell::new(std::mem::take(&mut self.timers)), late, leaving: Cell::new(false), large: Cell::new(false),
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -815,7 +815,7 @@
+     }
+
+     fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool, legacy: bool,
+-                protocol: Option<&str>) -> Option<Envelope> {
++                protocol: Option<&str>, cache: Option<&date::Cache>) -> Option<Envelope> {
+         if self.stream.is_some() && !self.body.is_empty() { return None; }
+         let length = match &self.stream {
+             Some(Content::Stream(length, _)) => *length,
+@@ -840,9 +840,9 @@
+             return None;
+         }
+         let mut head = if self.status == 200 {
+-            date::start("200 OK")
++            date::cached("200 OK", cache)
+         } else {
+-            date::start(&format!("{} ", self.status))
++            date::cached(&format!("{} ", self.status), cache)
+         }?.into_bytes();
+         if static_text {
+             // The immutable line counts toward the same slot and final
+@@ -1129,14 +1129,18 @@
+         let mut room = Room::new(self.rules(), false)?;
+         room.vacant = self.vacant.clone();
+         let room = room.register(self.group.clone());
+-        let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
+-            &|| Some(self.listener.accept()),
+-            &|owner, worker, mut guest| {
+-                let slot = guest.slot(owner, worker, &self.listener);
+-                let (socket, record) = guest.split();
+-                let socket = serve(Visit { socket, slot: Some(&slot) }).1?;
+-                Some(record.join(socket, &slot))
+-            });
++        let run = |index: usize| {
++            let cache = date::Cache::new(None);
++            room.work(index, &self.listener, &self.addresses, false,
++                &|| Some(self.listener.accept()),
++                &|owner, worker, mut guest| {
++                    let mut slot = guest.slot(owner, worker, &self.listener);
++                    slot.date = Some(&cache);
++                    let (socket, record) = guest.split();
++                    let socket = serve(Visit { socket, slot: Some(&slot) }).1?;
++                    Some(record.join(socket, &slot))
++                });
++        };
+         phase::start_workers(self.protocol.options.workers, || Ok(std::thread::Builder::new()), run, || {
+             if let Err(error) = room.open(&self.listener) { room.ring(); return Err(error); }
+             let report = |outcome| self.protocol.report(outcome);
+@@ -1584,7 +1588,7 @@
+                     let close = close || worker.is_some_and(|slot| slot.stopping());
+                     // Check the whole head before any byte of it is sent.
+                     let Some(envelope) = response.envelope(close, false, nominated, h.willing, h.legacy,
+-                                                            self.options.upgrade_protocol.as_deref()) else {
++                                                            self.options.upgrade_protocol.as_deref(), idle.and_then(|(slot, _)| slot.date)) else {
+                         return self.reject(reader.get_mut(), "500 Internal Server Error");
+                     };
+                     let Some(Content::Duplex(produce)) = response.stream else { return None; };
+@@ -1673,7 +1677,7 @@
+                     || reader.buffer().is_empty() && !ready(reader.get_ref(), 0))
+             });
+             let mut envelope = response.envelope(close, head_only, nominated, h.willing, h.legacy,
+-                                                 self.options.upgrade_protocol.as_deref());
++                                                 self.options.upgrade_protocol.as_deref(), idle.and_then(|(slot, _)| slot.date));
+             // Nothing has been sent yet, so a failure can still be a 500.
+             if envelope.as_mut().is_some_and(|it| response.turn(it).is_err()) { envelope = None; }
+             let Some(envelope) = envelope else {
