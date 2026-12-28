@@ -9975,3 +9975,23 @@ witness escaped the grouped replay. It now fails a separate check.
 The first limited pilot ran out of memory formatting the timing log
 after drain. Both configurations were measured again with bounded
 formatting. This changes the diagnostic tooling only. #296 stays open.
+
+## 755 · What happens when all the busy clients land in one room?
+
+With eight request workers, four independent poll sets leave only
+two workers eligible when one room holds all the busy clients. In
+[the native Rattle comparison](../bench/scale/rattle_active_skew/)
+we warmed 1,000 sockets and kept 100 active. We checked their poll
+sets before and after timing and reused all 1,000 at the end.
+
+Concentrating the requests on one room lost all 16 pairs against
+spreading them over four. The paired median rate fell 26% and
+exchange p99 rose 74%, with server CPU per reply almost unchanged.
+Two rooms helped compared with eight under concentrated demand,
+but reached only 78% of pinned Hyper's rate. With work spread over
+four rooms Rattle split the wins with Hyper, eight each.
+
+The next question is whether workers can share ready work while
+one poll set keeps responsibility for each connection. The measurements
+do not establish which workers actually ran or whether a socket moved
+between the two samples. The production code did not change. #373.
