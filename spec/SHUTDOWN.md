@@ -117,6 +117,13 @@ One monotonic deadline starts after socket setup. Every worker leaf and the guar
 
 On failure the three readiness, preparation and drain waits return false. The generation skips poll registration and accepts nothing. The serving call still joins its tasks before releasing its descriptor. The supervisor must keep its own descriptor open to preserve the queue.
 
+**What if the OS refuses a thread?** The [Linux startup check](../tests/server/shutdown/blood_start/)
+observed two paths on a borrowed listener. A refusal at host launch gave
+an invalid-input error. A refusal after the outer task was launched
+led to startup expiry. Neither path entered accept. The failed process
+let go of its listener before exit and a replacement served the queued
+GET without asking the client to reconnect.
+
 **What remains unknown?** Blood 0.0.19 exposes [no recoverable task creation error](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/std/tasks.blood#L453-L480) on this fork. Entry says nothing about successful poll registration, dedicated OS threads or continued service. The deadline requires a runnable observer. A stalled runtime can delay both notification and join.
 
 The [Vigil model](vigil/blood_start.vigil) explores two workers, a guard, one queued GET and a four-tick deadline. It treats the last clock check and decision as one step. Six schedules include a tie at expiry. The checks reject dropping the guard, allowing the tie, reversing failure and taking the GET after failure. This is a bounded model without a recorded runtime trace.

@@ -11159,3 +11159,18 @@ An extra .NET run lost the time window needed to tell the older reader's
 deadline from the shutdown grace period. The isolated repeat passed
 with the same library digest and deadlines. Matching bytes tells us
 which code ran. It cannot tell us whether the observer got enough CPU to distinguish two events.
+
+## 825 · Who closed the listener?
+
+A dead process always gives its descriptors back. Waiting for exit
+could make a broken cleanup path pass. We [paused the Blood host
+after join](../tests/server/shutdown/blood_start/) and checked for
+the listening socket while the process was still alive. Giving the
+host a spare copy made the check fail.
+
+Linux refused new threads in 24 trials. An early refusal produced an
+invalid-input error. A later one let the startup deadline expire.
+In both cases the supervisor retained the queue and a replacement
+served the original GET. The existing Vigil model checks what happens
+when a participant never arrives. It cannot tell us whether the OS
+refused a thread or who still holds a descriptor.
