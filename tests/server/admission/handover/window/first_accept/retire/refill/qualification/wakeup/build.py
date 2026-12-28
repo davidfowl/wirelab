@@ -4,12 +4,12 @@ from pathlib import Path
 import subprocess
 import sys
 
-from ..production import CANDIDATE, ROOT, probe, watcher
+from ..production import CANDIDATES, ROOT, probe, watcher
 from ..poll.instrument import record, with_output
 
 
 def wakeup(source):
-    if sha256(source.encode()).hexdigest() != CANDIDATE:
+    if sha256(source.encode()).hexdigest() not in CANDIDATES.values():
         raise ValueError("different preimage")
     change = probe.change
     source = change(source, "    noticed: bool = false,", """    noticed: bool = false,

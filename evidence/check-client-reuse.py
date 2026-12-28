@@ -40,6 +40,11 @@ CHANGES = {
         "take a tunnel for a refusal": (CS + "SwitchReader.cs", 'if (RefusalLimit != null && status >= 200 && !(connect && status < 300))', 'if (RefusalLimit != null && status >= 200)', SHAKE, "csharp, connect: b''"),
         "report a refusal without its body": (CS + "SwitchReader.cs", 'throw new SwitchRefused(await CompleteClientReplyAsync(status, mode, size));', 'throw new SwitchRefused(new(status, responseFields!, default, []));', SHAKE, 'csharp, upgrade, a login challenge'),
         "keep a refused connection": (CS + "ClientHandoff.cs", 'else if (Volatile.Read(ref state) == Busy) await RetireAsync();', 'else if (Volatile.Read(ref state) == Busy) Volatile.Write(ref state, Ready);', SHAKE, 'csharp, upgrade, 97 fields'),
+        "refuse every HTTP/1.0 reply": (CS + "StartLine.cs", 's.StartsWith("HTTP/1.0 ", StringComparison.Ordinal)', "false", SHAKE, "csharp, connect: b''"),
+        "send again after an HTTP/1.0 reply": (CS + "Response.cs", " || LegacyReply(start));", ");", HOLD, "after an HTTP/1.0 reply"),
+        "take an interim reply in HTTP/1.0": (CS + "StartLine.cs", "if (n<200 && LegacyReply(s))", "if (n<0)", SHARED, "an interim reply in HTTP/1.0"),
+        "take a switch in HTTP/1.0": (CS + "StartLine.cs", "if (n<200 && LegacyReply(s))", "if (n<0)", SHAKE, "the client sent more"),
+        "take chunks in an HTTP/1.0 reply": (CS + "Response.cs", "if (LegacyReply(start)) throw", "if (false) throw", SHARED, "a reply in HTTP/1.0 with Transfer-Encoding"),
     },
     "blood": {
         "send without looking": (BL + "connection.blood", "if !client_open(mut client) || ms == 0", "if !client.ready || ms == 0", REUSE, UNASKED),
@@ -64,6 +69,11 @@ CHANGES = {
         "miscount the fields of a handshake": (BL + "client_handoff.blood", '(if tunnel { 1 } else { 3 })', '1', SHAKE, 'blood, one field too many'),
         "take a tunnel for a refusal": (BL + "handoff.blood", 'if explain && status >= 200 && !(offer.len == 0 && status < 300) {', 'if explain && status >= 200 {', SHAKE, "blood, connect: b''"),
         "report a refusal without its body": (BL + "handoff.blood", 'if body_to(peer, mut rx, mut reply, mut body, until, false, |_data: [u8]| -> bool { true })? != 0 || ', 'if ', SHAKE, 'blood, upgrade, a login challenge'),
+        "refuse every HTTP/1.0 reply": (BL + "head.blood", "    d.len >= 9 && std.bytes.eq(d[0..9]", "    d.len > 99999 && std.bytes.eq(d[0..9]", SHAKE, "blood, connect: b''"),
+        "send again after an HTTP/1.0 reply": (BL + "head.blood", "        msg.close = true\n    }\n    let coding", "    }\n    let coding", HOLD, "after an HTTP/1.0 reply"),
+        "take an interim reply in HTTP/1.0": (BL + "head.blood", "    if n < 200 && legacy_reply(d) { return 0 }\n", "", SHARED, "an interim reply in HTTP/1.0"),
+        "take a switch in HTTP/1.0": (BL + "head.blood", "    if n < 200 && legacy_reply(d) { return 0 }\n", "", SHAKE, "the client sent more"),
+        "take chunks in an HTTP/1.0 reply": (BL + "head.blood", "        if msg.coded { return 0 }\n        // RFC 9112 §9.3", "        // RFC 9112 §9.3", SHARED, "a reply in HTTP/1.0 with Transfer-Encoding"),
     },
     "rattle": {
         "never look": (RS + "connection.rs", "{ shutdown::unread(self, 0) }", "{ Ok(false) }", REUSE, UNASKED),
@@ -85,6 +95,11 @@ CHANGES = {
         "miscount the fields of a handshake": (RS + "client_handoff.rs", 'if offer.is_some() { 3 } else { 1 }', '1', SHAKE, 'rattle, one field too many'),
         "take a tunnel for a refusal": (RS + "client_handoff.rs", 'if explain && h.status >= 200 && !(tunnel && h.status < 300)', 'if explain && h.status >= 200', SHAKE, "rattle, connect: b'refused 200"),
         "report a refusal without its body": (RS + "connection.rs", '    let reply = finish(reader, h, &mut out)?;\n    Some(Response { status: reply.status, headers: reply.headers, body, trailers: reply.trailers,', '    let _ = (reader, &mut out);\n    Some(Response { status: h.status, headers: h.fields, body, trailers: Vec::new(),', SHAKE, 'rattle, upgrade, a login challenge'),
+        "refuse every HTTP/1.0 reply": (RS + "message.rs", "if response_to.is_none() { last } else { first.as_bytes() } ==", "if response_to.is_none() { last } else { b\"\" } ==", SHAKE, "rattle, connect: b''"),
+        "send again after an HTTP/1.0 reply": (RS + "message.rs", "(legacy && !matches!(role, Role::Handoff))", "(legacy && response_to.is_none())", HOLD, "after an HTTP/1.0 reply"),
+        "take HTTP/1.0 for close on a tunnel": (RS + "message.rs", "(legacy && !matches!(role, Role::Handoff))", "legacy", SHAKE, "rattle, connect: b''"),
+        "take an interim reply in HTTP/1.0": (RS + "message.rs", "        if legacy && status < 200 { return None; }\n", "", SHARED, "an interim reply in HTTP/1.0"),
+        "take chunks in an HTTP/1.0 reply": (RS + "message.rs", "if legacy { return None; }\n                // RFC 9110 §5.6.1", "if legacy && response_to.is_none() { return None; }\n                // RFC 9110 §5.6.1", SHARED, "a reply in HTTP/1.0 with Transfer-Encoding"),
     },
 }
 RUSTC = ["rustc", "--edition=2024", "-A", "dead_code", "-O"]
@@ -129,7 +144,7 @@ with socket.create_server(("127.0.0.1", 0)) as listener:
         test.run(name, checks)
     elif module == "client_handshake":
         from tests.library import client_handshake as test
-        for part in (test.sent, test.local, test.refused, test.broken): part(name, listener, checks)
+        for part in (test.sent, test.local, test.refused, test.older, test.broken): part(name, listener, checks)
     else:
         from tests.library import client_framing as test
         test.check(listener, name, command)

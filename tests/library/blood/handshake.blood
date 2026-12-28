@@ -1,6 +1,7 @@
 namespace checks
 
-// One handshake for tests/library/client_handshake.py. It reports what the caller sees.
+// One handshake for tests/library/client_handshake.py, and requests through a forward proxy
+// for comparison/forward_proxies. They report what the caller sees.
 priv fn handshake_fields(mut out: std.bytes.Bytes, fields: Vec<wire.Field>) {
     for i in 0..fields.len() {
         out.push_bytes(fields[i].name.view_of())
@@ -52,6 +53,32 @@ priv fn handshake_probe(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Net
             }
             out.push_bytes(answer.view_of())
         },
+    }
+    std.sys.Stdio.write_out(out.view_of())?
+    0
+}
+
+// One request to each authority in turn, on one connection to the proxy.
+priv fn proxied_probe(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    let .Some(port) = wire.port_number(args[1]) else { return 2 }
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let client = wire.ClientConnection.new(move peer, "proxy.test", wire.ClientOptions {})
+    defer { wire.ClientConnection.close(move client) ?? () }
+    let out = std.bytes.Bytes.new()
+    for i in 7..args.len() {
+        let request = wire.ClientRequest { method: args[2].clone(), target: args[3].clone(), forward_authority: .Some(args[i].clone()) }
+        request.body.push_str(args[4])
+        if args[5] != "" {
+            let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+            field.name.push_str(args[5])
+            field.value.push_str(args[6])
+            request.headers.push(move field)
+        }
+        let .Some(reply) = wire.ClientConnection.send(mut client, request)? else { return 1 }
+        out.push_str("${reply.status} ${reply.body.len()}\n")
+        handshake_fields(mut out, reply.headers)
+        out.push_bytes(reply.body.view_of())
+        if !wire.ClientConnection.can_send(client) { break }
     }
     std.sys.Stdio.write_out(out.view_of())?
     0

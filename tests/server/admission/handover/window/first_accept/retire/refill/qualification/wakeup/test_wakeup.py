@@ -16,8 +16,10 @@ class Arrival(TestCase):
     def test_program(self):
         original = build.watcher((build.ROOT/"src/blood/room.blood").read_text())
         source = build.wakeup(original)
-        self.assertEqual(sha256(source.encode()).hexdigest(),
-                         "159ed45f1dc8c3f2b101982f74831cc966a5d584a65899337174381d67f4e0f4")
+        # The first is the recorded watcher, the second starts from the source after #396.
+        self.assertIn(sha256(source.encode()).hexdigest(),
+                      ("159ed45f1dc8c3f2b101982f74831cc966a5d584a65899337174381d67f4e0f4",
+                       "0ffc61ec678b598d6877fb29f4e525a9f6e7590c8240073a4205c0d75b4326a8"))
         for rule in ("give_up", "longest", "protected_wait", "following_scan", "retirement_budget", "accept_some"):
             self.assertEqual(function(source, rule), function(original, rule))
         with self.assertRaisesRegex(ValueError, "preimage"):

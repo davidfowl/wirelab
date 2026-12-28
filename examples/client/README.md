@@ -110,6 +110,8 @@ Keep the setting off unless you have a [known proxy that marks successful tunnel
 
 A malformed destination leaves the previous authority usable. Blood returns the original client in `Invalid`. Once the attempt starts, the old client is spent even if the proxy refuses. After success, read and write only through the new owner.
 
+A proxy with a login answers 407. Send `Proxy-Authorization` as a header of the request, or [of the handshake](#adding-fields-to-a-handshake). We tried [Squid, Apache and Tinyproxy](../../comparison/forward_proxies).
+
 ## Adding fields to a handshake
 
 A WebSocket opening needs `Sec-WebSocket-Key`. A proxy with a login needs `Proxy-Authorization`. Make a handshake, add your fields to its `headers`, and read what came back. It is either the open stream or **the peer's whole refusal**, with its status, fields, body and trailers.

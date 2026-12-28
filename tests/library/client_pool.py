@@ -250,6 +250,7 @@ def once(command):
 def retired(command):
     """A connection that its client will not use again leaves the pool, and a waiting request gets its place."""
     for reply, said in ((OK.replace(b"\r\n\r\n", b"\r\nConnection: close\r\n\r\n"), "/1 200"),
+                        (OK.replace(b"/1.1", b"/1.0"), "/1 200"),
                         (OK.replace(b": 2", b": 2x"), "/1 failed")):
         with Bench(command, wait=60000) as bench:  # The wait is longer than TIMEOUT, so only a wakeup passes.
             bench.tell("send /1")

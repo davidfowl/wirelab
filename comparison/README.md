@@ -10,6 +10,7 @@ The standalone HTTP/1.1 servers and clients live in [src](../src). This director
 - [CVE tests](cve) sends our tests for published CVEs to nginx, Kestrel, Go and Node.
 - [Conformance kit](kit) runs the server side of our kit against Go, Node, nginx and Kestrel and explains the first difference on each schedule.
 - [Kestrel](kestrel) hosts the ASP.NET Core comparison server and .NET HTTP client.
+- [Forward proxies](forward_proxies) sends our clients through Squid, Apache and Tinyproxy, open and with a login.
 - [Reverse proxies](proxies) puts nginx, HAProxy, Apache and Go in front of our servers and tries to smuggle requests past them.
 - [Blood HTTP](blood-http) exercises the packaged library.
 - [Blood framing](blood-frame) implements the original restricted grammar for the [boundary regression](../tests/regression.py).

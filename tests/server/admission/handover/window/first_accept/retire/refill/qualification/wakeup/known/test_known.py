@@ -17,8 +17,10 @@ class Known(TestCase):
     def test_source(self):
         original = (build.trial.ROOT/"src/blood/room.blood").read_text()
         source = build.checked(build.trial.wakeup(build.trial.watcher(original)))
-        self.assertEqual(sha256(source.encode()).hexdigest(),
-                         "5be96ae563665e71aa72a51ff6a52248d7935fdafc9b3d20c7ebcd2414fce252")
+        # The first is the recorded watcher, the second starts from the source after #396.
+        self.assertIn(sha256(source.encode()).hexdigest(),
+                      ("5be96ae563665e71aa72a51ff6a52248d7935fdafc9b3d20c7ebcd2414fce252",
+                       "1144a964952b0746e18e5e45ed046d90faeab6b8e743712c75b138ced8ce2c21"))
         self.assertIn(build.DECIDE, source)
 
     def test_results(self):

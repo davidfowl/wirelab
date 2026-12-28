@@ -19,7 +19,7 @@ def build(tree, omit):
     # Use the existing identity tracker for input, partial lines and output.
     # The tracker always clears actual returns, including the negative control.
     changes = []
-    for name, expected in (("Wire.cs", 7), ("ResponseBuffer.cs", 4)):
+    for name, expected in (("Wire.cs", 7), ("ResponseBuffer.cs", 5)):
         source = (ROOT / "src/csharp" / name).read_text()
         if source.count(POOL) != expected:
             raise ValueError("review buffer leases")

@@ -1,0 +1,118 @@
+proxy,client,case,result
+Squid,C#,GET,2 on one connection
+Squid,C#,HEAD,2 on one connection
+Squid,C#,POST,2 on one connection
+Squid,C#,OPTIONS *,"2 on one connection, the proxy sent / to the origin"
+Squid,C#,origin's own login,2 on one connection
+Squid,C#,CONNECT,open
+Squid,Blood,GET,2 on one connection
+Squid,Blood,HEAD,2 on one connection
+Squid,Blood,POST,2 on one connection
+Squid,Blood,OPTIONS *,"2 on one connection, the proxy sent / to the origin"
+Squid,Blood,origin's own login,2 on one connection
+Squid,Blood,CONNECT,open
+Squid,Rattle,GET,2 on one connection
+Squid,Rattle,HEAD,2 on one connection
+Squid,Rattle,POST,2 on one connection
+Squid,Rattle,OPTIONS *,"2 on one connection, the proxy sent / to the origin"
+Squid,Rattle,origin's own login,2 on one connection
+Squid,Rattle,CONNECT,open
+Squid,C#,GET without login,"407, 2 on one connection"
+Squid,C#,GET with a wrong login,"407, 2 on one connection"
+Squid,C#,POST without login,"407, 2 on one connection"
+Squid,C#,GET with login,2 on one connection
+Squid,C#,POST with login,2 on one connection
+Squid,C#,CONNECT without login,407 with its fields
+Squid,C#,CONNECT with login,open
+Squid,Blood,GET without login,"407, 2 on one connection"
+Squid,Blood,GET with a wrong login,"407, 2 on one connection"
+Squid,Blood,POST without login,"407, 2 on one connection"
+Squid,Blood,GET with login,2 on one connection
+Squid,Blood,POST with login,2 on one connection
+Squid,Blood,CONNECT without login,407 with its fields
+Squid,Blood,CONNECT with login,open
+Squid,Rattle,GET without login,"407, 2 on one connection"
+Squid,Rattle,GET with a wrong login,"407, 2 on one connection"
+Squid,Rattle,POST without login,"407, 2 on one connection"
+Squid,Rattle,GET with login,2 on one connection
+Squid,Rattle,POST with login,2 on one connection
+Squid,Rattle,CONNECT without login,407 with its fields
+Squid,Rattle,CONNECT with login,open
+Apache,C#,GET,2 on one connection
+Apache,C#,HEAD,2 on one connection
+Apache,C#,POST,2 on one connection
+Apache,C#,OPTIONS *,"2 on one connection, the proxy sent / to the origin"
+Apache,C#,origin's own login,2 on one connection
+Apache,C#,CONNECT,open
+Apache,Blood,GET,2 on one connection
+Apache,Blood,HEAD,2 on one connection
+Apache,Blood,POST,2 on one connection
+Apache,Blood,OPTIONS *,"2 on one connection, the proxy sent / to the origin"
+Apache,Blood,origin's own login,2 on one connection
+Apache,Blood,CONNECT,open
+Apache,Rattle,GET,2 on one connection
+Apache,Rattle,HEAD,2 on one connection
+Apache,Rattle,POST,2 on one connection
+Apache,Rattle,OPTIONS *,"2 on one connection, the proxy sent / to the origin"
+Apache,Rattle,origin's own login,2 on one connection
+Apache,Rattle,CONNECT,open
+Apache,C#,GET without login,"407, 2 on one connection"
+Apache,C#,GET with a wrong login,"407, 2 on one connection"
+Apache,C#,POST without login,"407, 2 on one connection"
+Apache,C#,GET with login,2 on one connection
+Apache,C#,POST with login,2 on one connection
+Apache,C#,CONNECT without login,407 with its fields
+Apache,C#,CONNECT with login,open
+Apache,Blood,GET without login,"407, 2 on one connection"
+Apache,Blood,GET with a wrong login,"407, 2 on one connection"
+Apache,Blood,POST without login,"407, 2 on one connection"
+Apache,Blood,GET with login,2 on one connection
+Apache,Blood,POST with login,2 on one connection
+Apache,Blood,CONNECT without login,407 with its fields
+Apache,Blood,CONNECT with login,open
+Apache,Rattle,GET without login,"407, 2 on one connection"
+Apache,Rattle,GET with a wrong login,"407, 2 on one connection"
+Apache,Rattle,POST without login,"407, 2 on one connection"
+Apache,Rattle,GET with login,2 on one connection
+Apache,Rattle,POST with login,2 on one connection
+Apache,Rattle,CONNECT without login,407 with its fields
+Apache,Rattle,CONNECT with login,open
+Tinyproxy,C#,GET,1 on one connection
+Tinyproxy,C#,HEAD,1 on one connection
+Tinyproxy,C#,POST,1 on one connection
+Tinyproxy,C#,OPTIONS *,"1 on one connection, the proxy sent / to the origin"
+Tinyproxy,C#,origin's own login,1 on one connection
+Tinyproxy,C#,CONNECT,open
+Tinyproxy,Blood,GET,1 on one connection
+Tinyproxy,Blood,HEAD,1 on one connection
+Tinyproxy,Blood,POST,1 on one connection
+Tinyproxy,Blood,OPTIONS *,"1 on one connection, the proxy sent / to the origin"
+Tinyproxy,Blood,origin's own login,1 on one connection
+Tinyproxy,Blood,CONNECT,open
+Tinyproxy,Rattle,GET,1 on one connection
+Tinyproxy,Rattle,HEAD,1 on one connection
+Tinyproxy,Rattle,POST,1 on one connection
+Tinyproxy,Rattle,OPTIONS *,"1 on one connection, the proxy sent / to the origin"
+Tinyproxy,Rattle,origin's own login,1 on one connection
+Tinyproxy,Rattle,CONNECT,open
+Tinyproxy,C#,GET without login,"407, 1 on one connection"
+Tinyproxy,C#,GET with a wrong login,"401, 1 on one connection"
+Tinyproxy,C#,POST without login,"the proxy reset the connection, no reply reported"
+Tinyproxy,C#,GET with login,1 on one connection
+Tinyproxy,C#,POST with login,1 on one connection
+Tinyproxy,C#,CONNECT without login,407 with its fields
+Tinyproxy,C#,CONNECT with login,open
+Tinyproxy,Blood,GET without login,"407, 1 on one connection"
+Tinyproxy,Blood,GET with a wrong login,"401, 1 on one connection"
+Tinyproxy,Blood,POST without login,"the proxy reset the connection, no reply reported"
+Tinyproxy,Blood,GET with login,1 on one connection
+Tinyproxy,Blood,POST with login,1 on one connection
+Tinyproxy,Blood,CONNECT without login,407 with its fields
+Tinyproxy,Blood,CONNECT with login,open
+Tinyproxy,Rattle,GET without login,"407, 1 on one connection"
+Tinyproxy,Rattle,GET with a wrong login,"401, 1 on one connection"
+Tinyproxy,Rattle,POST without login,"the proxy reset the connection, no reply reported"
+Tinyproxy,Rattle,GET with login,1 on one connection
+Tinyproxy,Rattle,POST with login,1 on one connection
+Tinyproxy,Rattle,CONNECT without login,407 with its fields
+Tinyproxy,Rattle,CONNECT with login,open
