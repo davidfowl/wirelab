@@ -1,0 +1,102 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1071,2 +1071,3 @@
+ pub struct Server {
++    group: Option<Arc<room::Group>>,
+     vacant: Option<Arc<std::sync::atomic::AtomicU64>>,
+@@ -1087,3 +1088,3 @@
+         let addresses = Arc::new(phase::AddressLimit::new(protocol.options.max_connections_per_address));
+-        Self { listener, addresses, protocol, vacant: None }
++        Self { listener, addresses, protocol, group: None, vacant: None }
+     }
+@@ -1091,2 +1092,3 @@
+     pub fn with_rooms(mut self, count: usize) -> Self {
++        self.group = Some(Arc::new(room::Group::new()));
+         let slots = self.protocol.options.max_connections * count;
+@@ -1127,2 +1129,3 @@
+         room.vacant = self.vacant.clone();
++        let room = room.register(self.group.clone());
+         let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -154,3 +154,15 @@
+
++pub(super) struct Group {
++    origin: Instant,
++    rooms: Mutex<Vec<std::sync::Weak<Room>>>,
++}
++
++impl Group {
++    pub(super) fn new() -> Self {
++        Self { origin: Instant::now(), rooms: Mutex::new(Vec::new()) }
++    }
++}
++
+ pub(super) struct Room {
++    group: Option<Arc<Group>>,
+     set: OwnedFd,
+@@ -672,3 +684,3 @@
+             preparable, preparing: AtomicBool::new(false), accepting: AtomicU64::new(0),
+-            set, bell, opened: Instant::now(), rules,
++            group: None, set, bell, opened: Instant::now(), rules,
+             free: AtomicU64::new(0), open: AtomicU64::new(0), vacant: None, holding: AtomicU64::new(0),
+@@ -733,5 +745,5 @@
+                         // accept can still be between the syscall and open/held.
+-                        if self.preparable { self.accepting.fetch_add(1, ORDER); }
++                        if self.preparable || self.group.is_some() { self.accepting.fetch_add(1, ORDER); }
+                         let guest = self.admit(listener, addresses, second, accept);
+-                        if self.preparable {
++                        if self.preparable || self.group.is_some() {
+                             self.accepting.fetch_sub(1, ORDER);
+@@ -758,2 +770,43 @@
+
++    pub(super) fn register(mut self, group: Option<Arc<Group>>) -> Arc<Self> {
++        self.group = group.clone();
++        if let Some(shared) = &group { self.opened = shared.origin; }
++        let room = Arc::new(self);
++        if let Some(shared) = group {
++            shared.rooms.lock().unwrap().push(Arc::downgrade(&room));
++        }
++        room
++    }
++
++    // Only under pressure. Never wait on another room while holding this
++    // room. Recheck the local candidate for unread bytes in make_room.
++    fn route(&self, inside: &mut Inside, listener: &TcpListener, now: u64) -> Option<u64> {
++        let group = self.group.as_ref()?;
++        let retry = Some(now + MILLI);
++        let Ok(entries) = group.rooms.try_lock() else { return retry; };
++        let rooms: Vec<_> = entries.iter().filter_map(|entry| entry.upgrade())
++            .filter(|room| self.set.as_raw_fd() != room.set.as_raw_fd()).collect();
++        let mut locks = Vec::new();
++        for room in &rooms {
++            let Ok(other) = room.inside.try_lock() else { return retry; };
++            locks.push(other);
++        }
++        let oldest = |table: &Inside| table.seats.iter().filter_map(|seat| seat.guest.as_ref())
++            .filter(|guest| !guest.closing)
++            .map(|guest| guest.since).min().unwrap_or(NEVER);
++        let local = oldest(inside);
++        let Some((index, first)) = locks.iter().enumerate().map(|(i, other)| (i, oldest(other)))
++            .min_by_key(|pair| pair.1) else { return None; };
++        if first >= local { return None; }
++        let target = &rooms[index];
++        let other = &mut locks[index];
++        if other.held.is_some() || target.accepting.load(ORDER) != 0 { return retry; }
++        other.held = inside.held.take();
++        target.holding.store(1, ORDER);
++        self.holding.store(0, ORDER);
++        target.tell(other);
++        self.expect(listener);
++        Some(NEVER)
++    }
++
+     fn spare(&self) -> bool {
+@@ -780,2 +833,3 @@
+                 let mut inside = self.inside.lock().unwrap();
++                if inside.held.is_some() { return last; }
+                 // A sibling has room. Leave this peer in the common queue
+@@ -1086,2 +1140,3 @@
+         if now < grace { return grace; }
++        if let Some(next) = self.route(inside, listener, now) { return next; }
+         let need = patience(self.moved.load(ORDER), now) * MILLI;

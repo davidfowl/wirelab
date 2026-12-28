@@ -44,13 +44,13 @@ def plan():
             yield arm, waiting
 
 
-def capture(path, folder):
+def capture(path, folder, oldest=False):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "CPUs 0 and 1")
-    bins = {k: folder/k for k in ("stock", "sibling")}
+    bins = {k: folder/k for k in ("stock", program("one", oldest=oldest))}
     verify(bins)
     with path.open("x") as stream:
         for arm, waiting in plan():
-            name = program(arm)
+            name = program(arm, oldest=oldest)
             row = dict(arm=arm, sha256=PINS[name], slots=512, waiting=waiting)
             try:
                 row.update(trial(bins[name], arm, waiting))
@@ -60,12 +60,12 @@ def capture(path, folder):
     verify(bins)
 
 
-def replay(lines):
+def replay(lines, oldest=False):
     failed = False
     for line, (arm, waiting) in zip(lines, plan(), strict=True):
         row = json.loads(line)
         require((row["arm"], row["slots"], row["waiting"], row["sha256"]) ==
-                (arm, 512, waiting, PINS[program(arm)]), "case")
+                (arm, 512, waiting, PINS[program(arm, oldest=oldest)]), "case")
         if "failure" in row:
             print(arm, waiting, row["failure"])
             failed = True
@@ -86,8 +86,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     parser.add_argument("--capture", type=Path)
+    parser.add_argument("--oldest", action="store_true")
     args = parser.parse_args()
     if args.capture:
-        capture(args.path, args.capture.resolve())
+        capture(args.path, args.capture.resolve(), args.oldest)
     with args.path.open() as stream:
-        raise SystemExit(replay(stream))
+        raise SystemExit(replay(stream, args.oldest))

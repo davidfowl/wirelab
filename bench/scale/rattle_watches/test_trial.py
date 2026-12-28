@@ -59,3 +59,30 @@ class Replay(unittest.TestCase):
         full.sockets(dict(row, closed=[0]), 512, 1)
         with redirect_stdout(StringIO()):
             self.assertEqual(full.replay(lines), 1)
+
+    def test_distinct_adapters(self):
+        with self.assertRaisesRegex(ValueError, "binary"):
+            trial.read(self.lines, oldest=True)
+
+    def test_partial_group_has_no_paired_win(self):
+        from .pairs import ratios
+        groups = trial.read(self.lines)
+        groups[1000, "four"][1]["status"] = "wave failed"
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            ratios(groups, 1000, "four", "Hyper")
+
+    def test_unpaired_rounds(self):
+        from .pairs import ratios
+        groups = trial.read(self.lines)
+        groups[1000, "four"].reverse()
+        with self.assertRaisesRegex(ValueError, "round"):
+            ratios(groups, 1000, "four", "stock")
+
+    def test_first_owner_on_the_same_schedule(self):
+        lines = (HERE / "oldest-full.jsonl").read_text().splitlines()
+        row = next(x for x in map(json.loads, lines) if x["arm"] == "four" and x["waiting"] == 1)
+        self.assertEqual(row["sha256"], trial.PINS["oldest"])
+        full.sockets(row, 512, 1)
+        self.assertEqual(row["closed"], [0])
+        with self.assertRaisesRegex(ValueError, "wrong set"):
+            full.sockets(dict(row, closed=[1]), 512, 1)
