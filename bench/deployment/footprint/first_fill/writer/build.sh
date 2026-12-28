@@ -18,6 +18,7 @@ for arm in stock inline; do
         -p:CppCompilerAndLinker=g++ -p:ServerGarbageCollection=true)
     "${publish[@]}" -o "$tree/ordinary"
     cp "$tree/ordinary/Store" "$out/$arm/Store"
+    python -B -m "$m.inputs" "$tree" "$out/$arm"
     (cd "$tree" && git apply -) < "$d/../counters.patch"
     (cd "$tree" && git apply --unidiff-zero -) < "$d/../conserve/config.patch"
     "${publish[@]}" -o "$tree/counters"
