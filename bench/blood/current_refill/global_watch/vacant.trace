@@ -1,0 +1,24 @@
+trace "vacant.jsonl watches 1"
+  expect violates admission
+  waiting(1) 0
+  suffix(1) 998
+  peer_eof(1) 1002
+  released(8) 1002
+  assigned(8) 1002
+  verified(1) 1002
+trace "vacant.jsonl watches 2"
+  expect holds
+  waiting(1) 0
+  suffix(1) 994
+  peer_eof(1) 996
+  released(4) 996
+  assigned(4) 997
+  verified(1) 997
+trace "vacant.jsonl watches 4"
+  expect violates admission
+  waiting(1) 0
+  suffix(1) 1019
+  peer_eof(1) 1022
+  released(1) 1022
+  assigned(1) 1022
+  verified(1) 1023

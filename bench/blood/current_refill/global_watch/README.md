@@ -1,5 +1,10 @@
 # Which idle connection can leave a shared listener?
 
+[Trying one accept before polling again](vacant_probe.md) reached
+the waiter on all six marked runs. In four of five with observed
+EOF, the deadline had passed before the slot opened. One release
+had no EOF mark. The separate split check missed all twelve waits.
+
 [Tracing worker messages](look_turn.md) found 222 of 695 hints
 went to a worker already holding the watch. [Keeping only one
 outstanding hint](pending_look.md) saved one send in 952 attempts.

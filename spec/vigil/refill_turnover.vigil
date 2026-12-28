@@ -44,3 +44,56 @@ scenario "a closing peer still occupies its seat" with premature
 scenario "the deadline has no tolerance for rounding" with equality
   spawn Handover()
   expect violates admission
+
+-- A watch saw a full room on its previous turn. There is now one vacancy.
+-- Model the choice after all lifecycle and balance checks have passed.
+policy probe_limit = 1
+mutant spend_two "try a second seat in the same speculative turn"
+mutant take_reserved "take the queued peer during an idle election"
+mutant no_listener "leave an empty accept without a poll or retry"
+
+proc Refill(held, arrives)
+  mark probed(1)
+  if broken spend_two
+    mark probed(1)
+  if held == 1
+    mark veto(1)
+  if (held == 0 or broken take_reserved) and arrives == 1
+    mark filled(1)
+    done
+  if not broken no_listener
+    mark listening(1)
+
+always bounded_probe: count(probed) <= probe_limit
+always respect_gate: count(veto) == 0 or count(filled) == 0
+finally renewed: count(probed) == 0 or count(filled) + count(listening) == 1
+
+scenario "the queued peer takes the new vacancy before the next poll"
+  spawn Handover()
+  spawn Refill(0, 1)
+  expect holds
+
+scenario "the reservation still protects its queued peer"
+  spawn Handover()
+  spawn Refill(1, 1)
+  expect holds
+
+scenario "an empty queue still needs a listener"
+  spawn Handover()
+  spawn Refill(0, 0)
+  expect holds
+
+scenario "a vacancy is not a new batch" with spend_two
+  spawn Handover()
+  spawn Refill(0, 1)
+  expect violates bounded_probe
+
+scenario "a different watch cannot take the elected arrival" with take_reserved
+  spawn Handover()
+  spawn Refill(1, 1)
+  expect violates respect_gate
+
+scenario "an empty accept must leave a route for arrivals" with no_listener
+  spawn Handover()
+  spawn Refill(0, 0)
+  expect violates renewed
