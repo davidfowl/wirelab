@@ -9586,7 +9586,38 @@ time it was steady, and all three are level with it on throughput.
 C# still spends less CPU in every round, and Rattle about a quarter more.
 A lead in five rounds out of five can still be a slow neighbour. #292.
 
-## 736 · Why does Rattle spend more CPU than Blood on a small reply?
+## 736 · Why did memory stay high after the last upload?
+
+In a [native Rattle repeat](../bench/soak/rattle/worker_recovery/stage_owners/),
+seven simultaneous 4 MiB reservations became eight, then seven again.
+Ordinary resident pages rose by 3,812 KiB and stayed there. Each wave
+ended with zero owners and the full 32 MiB credit. The measurements
+cannot identify the retained pages.
+
+[Guarded idle cleanup](../bench/soak/rattle/worker_recovery/stage_owners/guard/)
+cut final quiet RSS on fixed uploads from about 37 MiB to 2–4 MiB.
+Both independent repeats still exceeded 10% growth. Both guarded
+mixed peaks exceeded the plan. Keep the listener unchanged and #257
+open. Cleanup after an idle interval cannot control an earlier peak.
+
+## 737 · What changes when the first byte arrives?
+
+[Two C# reader experiments](../bench/deployment/footprint/first_fill/writer/reconnect/frames/)
+explain why a smaller wait can cost more. Moving the idle EOF decision
+to the caller saved eight bytes on the first suspension but added a
+64-byte wrapper on a required refill. The larger cost was the partial
+line. Saving the G of GET held two 8 KiB arrays per peer. Starting
+the second rental at 256 bytes saved 7.57 MiB across 1,000 peers until
+the line grew. The Lean prefix proof passed. The existing compiled
+reader check stopped, and the CPU result reversed with launch order.
+
+We also saw two idle peers holding input arrays in one snapshot per
+build in the rental comparison. The other eight idle snapshots across
+both experiments were empty. All 56,000 replies passed. The [idle
+gate](../bench/deployment/footprint/first_fill/writer/reconnect/frames/report.py)
+still fails. Keep the shipping reader and #296 open.
+
+## 738 · Why does Rattle spend more CPU than Blood on a small reply?
 
 We have [half an answer](../bench/scale/README.md#rattle-keeps-its-socket-timeouts).
 With many connections open, Rattle set two timeouts per request that the
