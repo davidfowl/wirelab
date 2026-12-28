@@ -9508,3 +9508,17 @@ the fourth server to the same four [Vigil schedules](../vigil/models/reuse.vigil
 for [#362](https://github.com/davidfowl/wirelab/issues/362). One write
 on the client still tells us nothing certain about how many reads the
 server made.
+
+## 730 · How long did the driver wait to issue a GET?
+
+During [144 native Rattle upload waves](../bench/soak/rattle/worker_recovery/current_bursts/),
+2,875 of 2,880 small GETs waited longer for the driver to start them
+than to finish the exchange. The longest took 170.942 ms, of which
+164.263 ms elapsed before dispatch. Keep both clocks and try a
+separate GET process before attributing the delay to the server.
+
+All 5,184 operations passed and every wave restored 32 MiB of credit.
+Quiet RSS grew after every period in all four starts. All four missed
+the 10% cold growth limit. Both fixed-length runs also exceeded the
+peak and full growth limits. Lean agreed with all eight growth checks.
+Keep [#257](https://github.com/davidfowl/wirelab/issues/257) open.
