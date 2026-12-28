@@ -52,19 +52,23 @@ def candidate(src, first=False):
     return src + "\n" + (directory if first else fix(directory))
 
 
-def build(out, check=False, first=False, balanced=False, delayed=False, small=False, native_read=False):
+def build(out, *, check=False, first=False, balanced=False, delayed=False,
+          small=False, native_read=False, guarded=False):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         files = subprocess.check_output(["git", "archive", spacing.BASE, "*.blood"], cwd=spacing.ROOT)
         subprocess.run(["tar", "-xC", root], input=files, check=True)
         room = root / "src/blood/room.blood"
         text = candidate(room.read_text(), first)
-        if balanced or delayed or small or native_read:
+        if balanced or delayed or small or native_read or guarded:
             from .balance import balance
             text = balance(text)
         if delayed:
             from .lazy import lazy
             text = lazy(text)
+        if guarded:
+            from .reservation import guard
+            text = guard(text)
         room.write_text(text)
         idle = root / "src/blood/idle.blood"
         text = change(idle.read_text(), "let observed = listener.room.table.with { table => table.departures }",
@@ -100,6 +104,9 @@ if __name__ == "__main__":
     variant.add_argument("--balanced", action="store_true")
     variant.add_argument("--delayed", action="store_true")
     variant.add_argument("--small", action="store_true")
+    variant.add_argument("--guarded", action="store_true")
     variant.add_argument("--probe-libc", action="store_true", help="negative control, expect .Ffi rejection")
     args = parser.parse_args()
-    build(args.out.resolve(), args.check or args.probe_libc, args.first, args.balanced, args.delayed, args.small, args.probe_libc)
+    build(args.out.resolve(), check=args.check or args.probe_libc, first=args.first,
+          balanced=args.balanced, delayed=args.delayed, small=args.small,
+          native_read=args.probe_libc, guarded=args.guarded)

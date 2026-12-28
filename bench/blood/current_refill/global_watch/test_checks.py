@@ -64,9 +64,10 @@ class Checks(unittest.TestCase):
     def test_bounded_variants(self):
         samples = []
         for name, pin, directions in (
-            ("balanced", "646b95a3329e672c9863caa0d79e9d857ee78cf974eac187c23c4935ea338d3b", (False,)),
+            ("balanced", "646b95a3329e672c9863caa0d79e9d857ee78cf974eac187c23c4935ea338d3b", (False, True)),
             ("delayed", "ed1740eb98a6c2a58303b71b8d39368897952c6f8306eb855f070289b41313e5", (False, True)),
             ("small", "4b15c6452a0141f76af07b953414a00d64f736a7ce5c1a8c6658984abbcd5dd6", (False, True)),
+            ("guarded", "8441c0f6749a250b670dde0af957c5645e9aac6c3956f342fa042ba623d38f8c", (False, True)),
         ):
             self.assertEqual(score(skew.replay, rows(name+"-skew.jsonl"), pin), 0)
             for reverse in directions:
@@ -74,7 +75,7 @@ class Checks(unittest.TestCase):
                 records = rows(name+"-full"+suffix+".jsonl")
                 self.assertEqual(score(full.replay, records, pin, reverse), 0)
                 samples.extend(records)
-        self.assertEqual(model.ranks(samples), [True]*60)
+        self.assertEqual(model.ranks(samples), [True]*96)
 
     def test_call_summary(self):
         from .calls import summary

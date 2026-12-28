@@ -1,0 +1,72 @@
+{"arm": "one", "clients": 100, "wall_us": 111830, "group_us": 119259, "children_us": 89899, "periods": 1, "throttled": 0}
+{"arm": "Hyper", "clients": 100, "wall_us": 188685, "group_us": 95078, "children_us": 70717, "periods": 2, "throttled": 0}
+{"arm": "four", "clients": 100, "wall_us": 94343, "group_us": 106113, "children_us": 84885, "periods": 1, "throttled": 0}
+{"arm": "two", "clients": 100, "wall_us": 95522, "group_us": 87889, "children_us": 66680, "periods": 0, "throttled": 0}
+{"arm": "nginx x4", "clients": 100, "wall_us": 176078, "group_us": 114832, "children_us": 88062, "periods": 2, "throttled": 0}
+{"arm": "shipping", "clients": 100, "wall_us": 197220, "group_us": 97512, "children_us": 72038, "periods": 2, "throttled": 0}
+{"arm": "one", "clients": 1000, "wall_us": 575483, "group_us": 788326, "children_us": 675416, "periods": 6, "throttled": 0}
+{"arm": "Hyper", "clients": 1000, "wall_us": 1080420, "group_us": 1356892, "children_us": 1258172, "periods": 11, "throttled": 0}
+{"arm": "four", "clients": 1000, "wall_us": 504154, "group_us": 714076, "children_us": 621857, "periods": 5, "throttled": 0}
+{"arm": "two", "clients": 1000, "wall_us": 503508, "group_us": 699178, "children_us": 609412, "periods": 5, "throttled": 0}
+{"arm": "nginx x4", "clients": 1000, "wall_us": 601289, "group_us": 942755, "children_us": 869621, "periods": 6, "throttled": 0}
+{"arm": "shipping", "clients": 1000, "wall_us": 775322, "group_us": 1060492, "children_us": 899455, "periods": 8, "throttled": 0}
+{"arm": "Hyper", "clients": 1000, "wall_us": 631505, "group_us": 764816, "children_us": 698716, "periods": 6, "throttled": 0}
+{"arm": "two", "clients": 1000, "wall_us": 493649, "group_us": 694287, "children_us": 605016, "periods": 5, "throttled": 0}
+{"arm": "one", "clients": 1000, "wall_us": 543110, "group_us": 891470, "children_us": 676932, "periods": 5, "throttled": 0}
+{"arm": "shipping", "clients": 1000, "wall_us": 742437, "group_us": 864614, "children_us": 762921, "periods": 8, "throttled": 0}
+{"arm": "four", "clients": 1000, "wall_us": 490703, "group_us": 757632, "children_us": 661029, "periods": 5, "throttled": 0}
+{"arm": "nginx x4", "clients": 1000, "wall_us": 503718, "group_us": 828813, "children_us": 683835, "periods": 5, "throttled": 0}
+{"arm": "Hyper", "clients": 100, "wall_us": 179370, "group_us": 75159, "children_us": 55236, "periods": 2, "throttled": 0}
+{"arm": "two", "clients": 100, "wall_us": 94225, "group_us": 82490, "children_us": 60179, "periods": 1, "throttled": 0}
+{"arm": "one", "clients": 100, "wall_us": 97280, "group_us": 86031, "children_us": 65630, "periods": 1, "throttled": 0}
+{"arm": "shipping", "clients": 100, "wall_us": 191277, "group_us": 85287, "children_us": 63591, "periods": 1, "throttled": 0}
+{"arm": "four", "clients": 100, "wall_us": 83852, "group_us": 85643, "children_us": 64093, "periods": 1, "throttled": 0}
+{"arm": "nginx x4", "clients": 100, "wall_us": 243576, "group_us": 181952, "children_us": 138231, "periods": 3, "throttled": 0}
+{"arm": "two", "clients": 100, "wall_us": 99737, "group_us": 104390, "children_us": 79412, "periods": 1, "throttled": 0}
+{"arm": "shipping", "clients": 100, "wall_us": 198035, "group_us": 96387, "children_us": 72490, "periods": 2, "throttled": 0}
+{"arm": "Hyper", "clients": 100, "wall_us": 178782, "group_us": 85305, "children_us": 64182, "periods": 2, "throttled": 0}
+{"arm": "nginx x4", "clients": 100, "wall_us": 173507, "group_us": 112048, "children_us": 90025, "periods": 1, "throttled": 0}
+{"arm": "one", "clients": 100, "wall_us": 81296, "group_us": 72690, "children_us": 50522, "periods": 1, "throttled": 0}
+{"arm": "four", "clients": 100, "wall_us": 94290, "group_us": 85662, "children_us": 63419, "periods": 1, "throttled": 0}
+{"arm": "two", "clients": 1000, "wall_us": 461827, "group_us": 660466, "children_us": 571542, "periods": 5, "throttled": 0}
+{"arm": "shipping", "clients": 1000, "wall_us": 621015, "group_us": 719758, "children_us": 629864, "periods": 6, "throttled": 0}
+{"arm": "Hyper", "clients": 1000, "wall_us": 910708, "group_us": 1024923, "children_us": 922353, "periods": 9, "throttled": 0}
+{"arm": "nginx x4", "clients": 1000, "wall_us": 510138, "group_us": 746234, "children_us": 682247, "periods": 5, "throttled": 0}
+{"arm": "one", "clients": 1000, "wall_us": 519188, "group_us": 714448, "children_us": 626078, "periods": 5, "throttled": 0}
+{"arm": "four", "clients": 1000, "wall_us": 547990, "group_us": 860279, "children_us": 762757, "periods": 6, "throttled": 0}
+{"arm": "four", "clients": 1000, "wall_us": 470731, "group_us": 660130, "children_us": 575886, "periods": 5, "throttled": 0}
+{"arm": "one", "clients": 1000, "wall_us": 506399, "group_us": 691378, "children_us": 611879, "periods": 5, "throttled": 0}
+{"arm": "nginx x4", "clients": 1000, "wall_us": 468939, "group_us": 655354, "children_us": 597621, "periods": 5, "throttled": 0}
+{"arm": "Hyper", "clients": 1000, "wall_us": 800706, "group_us": 1146727, "children_us": 943192, "periods": 8, "throttled": 0}
+{"arm": "shipping", "clients": 1000, "wall_us": 748141, "group_us": 841939, "children_us": 740505, "periods": 7, "throttled": 0}
+{"arm": "two", "clients": 1000, "wall_us": 493184, "group_us": 671395, "children_us": 543775, "periods": 5, "throttled": 0}
+{"arm": "four", "clients": 100, "wall_us": 104284, "group_us": 157911, "children_us": 81151, "periods": 1, "throttled": 0}
+{"arm": "one", "clients": 100, "wall_us": 94456, "group_us": 84139, "children_us": 60778, "periods": 1, "throttled": 0}
+{"arm": "nginx x4", "clients": 100, "wall_us": 177341, "group_us": 95668, "children_us": 75733, "periods": 2, "throttled": 0}
+{"arm": "Hyper", "clients": 100, "wall_us": 198944, "group_us": 148325, "children_us": 63716, "periods": 2, "throttled": 0}
+{"arm": "shipping", "clients": 100, "wall_us": 334707, "group_us": 287937, "children_us": 160724, "periods": 3, "throttled": 0}
+{"arm": "two", "clients": 100, "wall_us": 105106, "group_us": 109776, "children_us": 82617, "periods": 1, "throttled": 0}
+{"arm": "nginx x4", "clients": 100, "wall_us": 182723, "group_us": 125092, "children_us": 101340, "periods": 2, "throttled": 0}
+{"arm": "four", "clients": 100, "wall_us": 91807, "group_us": 114386, "children_us": 91219, "periods": 1, "throttled": 0}
+{"arm": "shipping", "clients": 100, "wall_us": 202653, "group_us": 105301, "children_us": 80014, "periods": 2, "throttled": 0}
+{"arm": "one", "clients": 100, "wall_us": 120384, "group_us": 112462, "children_us": 91093, "periods": 1, "throttled": 0}
+{"arm": "two", "clients": 100, "wall_us": 93177, "group_us": 84910, "children_us": 62971, "periods": 1, "throttled": 0}
+{"arm": "Hyper", "clients": 100, "wall_us": 194466, "group_us": 92567, "children_us": 74205, "periods": 2, "throttled": 0}
+{"arm": "nginx x4", "clients": 1000, "wall_us": 558730, "group_us": 845944, "children_us": 722979, "periods": 6, "throttled": 0}
+{"arm": "four", "clients": 1000, "wall_us": 656638, "group_us": 1066584, "children_us": 890452, "periods": 6, "throttled": 0}
+{"arm": "shipping", "clients": 1000, "wall_us": 645498, "group_us": 820965, "children_us": 687100, "periods": 7, "throttled": 0}
+{"arm": "one", "clients": 1000, "wall_us": 483639, "group_us": 690029, "children_us": 604478, "periods": 5, "throttled": 0}
+{"arm": "two", "clients": 1000, "wall_us": 480454, "group_us": 697586, "children_us": 583691, "periods": 4, "throttled": 0}
+{"arm": "Hyper", "clients": 1000, "wall_us": 792412, "group_us": 1106684, "children_us": 906724, "periods": 8, "throttled": 0}
+{"arm": "shipping", "clients": 1000, "wall_us": 684228, "group_us": 792117, "children_us": 694504, "periods": 7, "throttled": 0}
+{"arm": "nginx x4", "clients": 1000, "wall_us": 515742, "group_us": 797415, "children_us": 735984, "periods": 5, "throttled": 0}
+{"arm": "two", "clients": 1000, "wall_us": 570897, "group_us": 833493, "children_us": 715228, "periods": 6, "throttled": 0}
+{"arm": "four", "clients": 1000, "wall_us": 645502, "group_us": 1090858, "children_us": 762129, "periods": 7, "throttled": 0}
+{"arm": "Hyper", "clients": 1000, "wall_us": 595476, "group_us": 673747, "children_us": 603326, "periods": 6, "throttled": 0}
+{"arm": "one", "clients": 1000, "wall_us": 506544, "group_us": 650231, "children_us": 569177, "periods": 5, "throttled": 0}
+{"arm": "shipping", "clients": 100, "wall_us": 201982, "group_us": 92217, "children_us": 64371, "periods": 2, "throttled": 0}
+{"arm": "nginx x4", "clients": 100, "wall_us": 178183, "group_us": 107462, "children_us": 85390, "periods": 2, "throttled": 0}
+{"arm": "two", "clients": 100, "wall_us": 90604, "group_us": 81738, "children_us": 59821, "periods": 0, "throttled": 0}
+{"arm": "four", "clients": 100, "wall_us": 107536, "group_us": 83664, "children_us": 60659, "periods": 1, "throttled": 0}
+{"arm": "Hyper", "clients": 100, "wall_us": 285603, "group_us": 198618, "children_us": 133671, "periods": 2, "throttled": 0}
+{"arm": "one", "clients": 100, "wall_us": 120912, "group_us": 115776, "children_us": 89641, "periods": 2, "throttled": 0}

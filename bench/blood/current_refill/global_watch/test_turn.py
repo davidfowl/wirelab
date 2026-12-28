@@ -74,12 +74,12 @@ def extract(source):
     return "\n".join(parts)
 
 
-def run(source):
+def run(source, extra=""):
     with TemporaryDirectory() as tmp:
         dest = Path(tmp)
         package = spacing.ROOT / "src/blood/package.blood"
         (dest / "package.blood").write_bytes(package.read_bytes())
-        (dest / "turn.blood").write_text(extract(source))
+        (dest / "turn.blood").write_text(extract(source) + extra)
         result = subprocess.run(["blood", "test", "--engine", "native", "--release"],
                                 cwd=tmp, text=True, capture_output=True, timeout=90)
         return result.returncode, result.stdout + result.stderr
@@ -105,3 +105,34 @@ class Confirmation(unittest.TestCase):
         status, log = run(fix(self.source))
         self.assertEqual(status, 0, log)
         self.assertIn("executed=2 passed=2 failed=0", log)
+
+    def test_last_waiter(self):
+        from .fixed import fix
+        from .reservation import guard
+        source = fix(self.source)
+        result = guard("listener.room.table.with { table => try table.vacant.pop() }")
+        extra = "\n" + boundary.function(source, "finish_turn") + "\n" + boundary.function(result, "may_take")
+        extra += """
+priv fn vacant(dir: view Directory) {
+    assert may_take(dir)
+    stable(dir)
+    // A worker leaves during the other watch's last poll.
+    publish_in(dir, 1, 1, 0, 0)
+    assert !may_take(dir)
+    finish_turn(dir, false)
+    assert may_take(dir)
+}
+
+test "last waiter" {
+    let group = directory(2, 2)
+    defer close_directory(move group)
+    group.with { dir => vacant(dir) }
+}
+"""
+        status, log = run(source, extra)
+        self.assertEqual(status, 0, log)
+        self.assertIn("executed=3 passed=3 failed=0", log)
+        status, log = run(source, extra.replace("!turn.reserved", "true"))
+        self.assertEqual(status, 1, log)
+        self.assertIn("executed=3 passed=2 failed=1", log)
+        self.assertIn("assertion_failed in wire:vacant", log)

@@ -1,4 +1,10 @@
 # Which idle connection can leave a shared listener?
+The [guarded build](#can-another-watch-take-the-last-waiter-during-retirement)
+passed 24 full and eight skew cases. Its two-watch configuration led
+pinned Hyper in five of six pairs at 1,000 active clients with builds
+idle. Hyper led in five of six at 100. Keep this experiment off the
+production path. The [Rattle comparison](#does-overlapping-waits-help-in-rattle)
+shows why a single waiting client per room limits burst admission.
 
 [The first four-watch trial](../#what-broke-under-pressure) chose the
 oldest local connection even when an older one was on a different watch.
@@ -300,4 +306,106 @@ for Rattle. Pass a checkout containing the pinned Git object.
 ```bash
 git fetch origin wirelab-rattle-watches
 python -B -m "$m.burst" .
+```
+
+### Does overlapping waits help in Rattle?
+
+[Compare](compare.py) four watches with eight workers, 512 occupied
+places, 65 new clients and the same application checks. The matched
+[Rattle experiment](https://github.com/davidfowl/wirelab/tree/ef013826931cf46df4fee5798d771a139c425b5f/bench/scale/rattle_watches)
+keeps the original reader. One version holds a single waiter per
+room. The next allows 16 waiting and 16 assigned to drains per room.
+
+| Arm | Start spread ms | Last send ms | Worst elapsed ms | Late | Server CPU ms |
+|---|---:|---:|---:|---:|---:|
+| Blood balanced | 2.52 | 2.56 | 273.65 | 0 | 12.83 |
+| Blood independent rebuild | 4.50 | 4.63 | 291.19 | 0 | 25.75 |
+| Rattle single waiter | 4.14 | 4.18 | 3,784.13 | 48 | 102.17 |
+| Rattle overlap | 20.53 | 20.96 | 359.06 | 0 | 90.12 |
+| Rattle independent repeat | 16.28 | 16.70 | 270.69 | 0 | 14.26 |
+
+All rows retired clients 0–64 and verified 512 live connections.
+Rattle improved despite a wider client start spread. The CPU variation
+precludes an efficiency claim. A later queue cap review and the costs
+of accepted but unserved sockets remain separate from this first trial.
+Run `python -B -m "$m.compare" .` after fetching the Rattle branch.
+It returns 1 for the original Rattle miss. The independent balanced
+Blood run also passed every smaller case, with 404.701 ms worst
+across all watch counts.
+
+## Can another watch take the last waiter during retirement?
+
+Local policy for #303. A natural departure on a different watch must
+not let that watch consume the waiter after election and before the
+owner detaches. The balanced trial left this as the Join assumption
+in [Election](Election.tla). Test the actual reservation gate and
+its negation with a vacancy during the reservation. Require the same
+full, skew and throughput checks.
+
+Build with `--guarded`. The digest was
+`8441c0f6749a250b670dde0af957c5645e9aac6c3956f342fa042ba623d38f8c`
+in both builds. [The gate](reservation.py) is shared with election
+and only checked when an acceptor has room. Its unguarded mutant
+fails the [native test](test_turn.py) during the last poll. The
+[model notes](MODEL.md#a-natural-vacancy-during-a-reservation) spell
+out which transitions are covered. An independent review identified
+this risk. The socket tests passed even on the earlier variant.
+
+[Forward](guarded-full.jsonl) and [independent reverse](guarded-full-reverse.jsonl)
+passed 24 full cases. The 65-arrival four-watch cases took 270.594
+and 679.487 ms. Every case checked the expected closure identities
+and 512 replies on the remaining connections. All eight [vacancy
+and partial-head cases](guarded-skew.jsonl) passed too.
+
+### Guarded throughput
+
+The [forward](guarded-scale.jsonl) and [independent reverse](guarded-scale-reverse.jsonl)
+comparison exits 1. At 100 clients, two watches won one pair in each
+direction. At 1,000 they won two of three in both directions and
+delivered 98,205 / 133,684 checked GET/s against 42,891 / 105,471
+for Hyper. The paired ratios were 2.29 and 1.001. Server CPU was
+9.97 / 9.75 µs per GET against 23.51 / 10.16. In forward order
+shipping Blood used 9.43 µs with exchange p99 of 12.32 ms against
+14.90 for two watches. The historical control still fails.
+
+The timing lock excluded other benchmark runs. A native Rattle build
+and Java model work were observed during forward timing. Hyper's
+dispatch p99 reached 38.74 ms at 1,000. Do not use this pair to
+estimate a speedup. Keep both files. Run one additional pair with
+the same binary hashes, sizes, CPU placement, Latin square, driver
+and scoring, after the other builds, models and tests finish. Record
+both orders regardless of outcome. This does not isolate external
+host activity or the client.
+
+With the other builds and tests idle, **two watches beat Hyper on
+median throughput at 1,000 clients in each order and in five of six
+pairs**. At 100 they won one of six. The original decision still
+returns 1. Do not choose a different configuration per row.
+
+| Clients | Two watches GET/s | Hyper GET/s | nginx ×4 GET/s | Shipping Blood GET/s |
+|---|---:|---:|---:|---:|
+| 100 | 125,721 / 106,509 | 144,425 / 119,854 | 105,923 / 105,629 | 75,000 / 85,791 |
+| 1,000 | 129,641 / 144,567 | 129,048 / 99,099 | 109,040 / 120,970 | 90,049 / 81,697 |
+
+At 1,000, Blood spent 9.61 / 9.67 µs CPU per GET against Hyper's
+10.51 / 13.80. Blood exchange p99 was 9.09 / 9.57 ms and dispatch
+p99 7.03 / 7.81. Hyper exchange was 19.86 / 15.04 and dispatch
+20.59 / 10.47. At 100, Blood spent 8.91 / 9.61 µs against 8.72 /
+9.36. [Forward](quiet.jsonl) and [reverse](quiet-reverse.jsonl)
+both share four CPUs with the driver. The narrow first-order lead,
+the dispatch differences and the low round count limit this result
+to the measured workload. nginx serves a file. No sustained trial
+or production qualification is implied.
+
+[CPU counters](quiet-cpu.jsonl) sampled around each whole launch
+recorded zero throttled periods in 136 / 135 cgroup periods. Group
+CPU includes other work. Reaped child time includes the client,
+startup and teardown and can omit descendants. Use the server clock
+in the individual trials for CPU per GET. [Run](quiet.py) on Linux
+with cgroup v2 after the other builds finish, using the pinned
+`--guarded` binary and the [scale setup](SCALE.md).
+
+```bash
+taskset -c 0-3 python -B -m "$m.quiet" "$out" --capture "$out" "$nginx" "$hyper" "$candidate"
+python -B -m "$m.quiet" "$out"
 ```

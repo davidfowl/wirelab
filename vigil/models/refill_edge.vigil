@@ -148,3 +148,27 @@ deadline retry: from ready_to_accept to attempt within delay_once
 scenario "a watch four seats ahead still attempts the next accept"
   spawn LoadedWatch()
   expect holds
+
+-- The first watch has reserved the last waiter and is about to poll.
+-- A place opens on the other watch. Both can run immediately.
+mutant steal "spend the reserved waiter before the owner finishes"
+var reserved_now = 1
+var demand = 1
+
+proc NaturalVacancy()
+  if reserved_now == 0 or broken steal
+    if demand == 1
+      demand = 0
+
+proc OwnerPoll()
+  if demand == 0
+    mark lost_waiter(1)
+  demand = 0
+  reserved_now = 0
+
+always keep_waiter: count(lost_waiter) == 0
+
+scenario "a vacancy opens while another watch owns the decision"
+  spawn NaturalVacancy()
+  spawn OwnerPoll()
+  expect holds

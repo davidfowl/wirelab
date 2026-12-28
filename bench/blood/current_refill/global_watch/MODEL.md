@@ -71,3 +71,30 @@ incumbent, one last slot and a single accepting watch. It assumes the
 table lock excludes worker transitions during installation, the other
 partitions are stable and the accept succeeds. It does not measure
 whether a warmed partition has already filled once.
+
+### A natural vacancy during a reservation
+
+The [guarded adapter](reservation.py) enforces the exclusion in
+`Join` through the owner's last input poll and publication of a
+vacancy. An acceptor must have a vacant slot before trying the
+shared gate. If the owner reserved first, the other watch leaves
+the slot and queue alone. If the other watch got there first, its
+vacancy remains published as zero from before the pop until after
+the fill generation changes. No full election with the previous
+generation can succeed. All normal and pressure accepts in this
+adapter use the same `accept_some` function.
+
+The [native test](test_turn.py) reserves, publishes a vacancy on the
+second watch without a clock advance, then tries the actual gate
+before and after release. The unguarded control fails during the
+reservation. This tests the predicate in isolation. The Vigil
+`steal` mutant in [refill_edge](../../../../vigil/models/refill_edge.vigil)
+loses the same waiter. There are no native marks.
+
+The model collapses retirement and successful refill. Native code
+releases the gate after the final poll and vacancy publication.
+Any participating watch can then accept. The argument assumes one
+active acceptor per partition, all acceptors use this gate, accurate
+publication, no cancellation of queued demand and no clock or counter
+wrap. It does not guarantee wakeup fairness, a bound on repeat polls
+during a stalled reservation, or successful refill.
