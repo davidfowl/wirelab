@@ -31,3 +31,9 @@ and legacy counts. The structural comparison assumes the compiler's
 symbol mapping and manifest. It covers the selected blocks before
 optimization. It cannot establish that the executable implements every
 IR instruction or that a client received a hint.
+
+Reviewer `memory_direction` independently checked eaa9997f. Moving the
+field only in the secondary setter failed even though the primary
+definition and the shard lengths were unchanged. A synthetic write
+clearing the flag after the checked prefix still passed extraction.
+The proof assumes the flag survives until the caller reads it.

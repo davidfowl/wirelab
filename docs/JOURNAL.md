@@ -9536,3 +9536,14 @@ the 10% ceiling. In both runs most of the increase came between periods
 one and two. A stalled upload can also reserve the full 4 MiB after
 delivering just 256 KiB. Keep the patch experimental and
 [#257](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 732 · Which flag did the Blood Early Hints proof read?
+
+The [103 host](../tests/server/hints/) passed its socket tests while
+the admission proof stopped before Lean. The compiler put the flag
+at byte 226 of Response. The check still expected 130. We now match
+the setter and the reader against one pinned layout in every exported
+copy. Reviewer `memory_direction` reproduced the Lean check and rejected
+a stale offset in the secondary setter alone. A later write outside
+the checked prefix still escapes this comparison. [#366](https://github.com/davidfowl/wirelab/issues/366)
+changes only the verification of the host.

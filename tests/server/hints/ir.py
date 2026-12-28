@@ -28,7 +28,7 @@ def refusal_pointer(body, block):
 
 # Response.early_hints writes the 103 status and then sets res.hints.
 # Check the pinned layout on both sides, even if a compiler moves them
-# together. Every exported copy must have the same entry block.
+# together. Every exported copy must have the same entry block prefix.
 HINT_OFFSET = 226
 
 
