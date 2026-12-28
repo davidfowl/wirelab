@@ -1,0 +1,69 @@
+-- Linux .NET 11. Relative monotonic nanoseconds. See after_fields/vigil/run.py.
+-- early Http11.dll sha256 f720b6beaad8c719fbb1d1a6c10406c8addd82398dec3288e868e4e030688e4a
+
+trace "early, complete"
+  from scenario 1 seed 0
+  expect violates held_for_write
+  reading(1) 34205400
+  writing(4) 64624200
+  during(200) 68892300
+  terminal(1) 70337700
+  returned(4) 70369300
+  after(200) 70418100
+
+trace "early, cancel"
+  from scenario 2 seed 0
+  expect violates held_for_write, cancel_holds
+  reading(1) 15200
+  writing(4) 135200
+  cancelled(4) 301700
+  during(200) 397600
+  terminal(0) 3183300
+  returned(4) 3210200
+  after(200) 3262200
+
+-- stock Http11.dll sha256 b8a81e5a7f96d6d679bd66a78387fee5fa238745db52174c4f1587956c711bd3
+
+trace "stock, complete"
+  from scenario 1 seed 0
+  expect holds
+  reading(1) 33216700
+  writing(1) 49816300
+  during(503) 51843000
+  terminal(1) 55228100
+  returned(4) 55256000
+  after(200) 55439800
+
+trace "stock, cancel"
+  from scenario 2 seed 0
+  expect holds
+  reading(1) 22800
+  writing(1) 147000
+  cancelled(1) 383800
+  during(503) 476300
+  terminal(0) 3617500
+  returned(4) 3651100
+  after(200) 3688000
+
+-- step Http11.dll sha256 3727e775b41298af5689dbb2b7a03557f93eadf095b9ad0d8c2788e0fcf4756e
+
+trace "step, complete"
+  from scenario 1 seed 0
+  expect holds
+  reading(1) 31020500
+  writing(1) 49331000
+  during(503) 51772000
+  terminal(1) 53587000
+  returned(4) 53602400
+  after(200) 53842900
+
+trace "step, cancel"
+  from scenario 2 seed 0
+  expect holds
+  reading(1) 23100
+  writing(1) 506700
+  cancelled(1) 735200
+  during(503) 803900
+  terminal(0) 3531700
+  returned(4) 3540700
+  after(200) 3570000
