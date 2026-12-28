@@ -4,6 +4,7 @@
 
 These were tests inside Vigil's own test file. They are evidence about
 WireLab's servers, so they live here and use the tool as anyone would."""
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -23,11 +24,11 @@ def judge(model, trace, unit="ns"):
     return vigil("judge", model, trace, "--unit", unit)
 
 
-def judge_text(model, text):
+def judge_text(model, text, unit="ns"):
     with tempfile.NamedTemporaryFile("w", suffix=".trace") as file:
         file.write(text)
         file.flush()
-        return judge(model, file.name)
+        return judge(model, file.name, unit)
 
 
 def count(text, part):
@@ -328,6 +329,38 @@ def continue_order():
         assert result in text, result
 
 
+WRITER_EVENTS = {"queued", "independent", "pending", "resume", "whole", "successor",
+                 "expire", "prefix", "eof", "recovered", "stopped"}
+
+
+def judge_writer(rows):
+    lines = []
+    for scenario, (mode, row) in enumerate(zip(("resume", "expire"), rows, strict=True), 1):
+        if row["mode"] != mode or set(row["events"]) - WRITER_EVENTS:
+            raise ValueError("unknown mode or event")
+        lines.extend([f'trace "{mode}"', f"  from scenario {scenario} seed 0", "  expect holds"])
+        lines.extend(f"  {event} {i}" for i, event in enumerate(row["events"]))
+    ok, text = judge_text(HERE / "writer_pressure.vigil", "\n".join(lines) + "\n", "ms")
+    if not ok or text.count("every property holds") != 2 or "not judged" in text:
+        raise ValueError(text)
+
+
+def writer_pressure():
+    """Three listeners recover after a completed and an expired response."""
+    records = (HERE / "traces/writer_pressure.jsonl").read_text().splitlines()
+    for server, line in zip(("Blood", "Rattle", "C#"), records, strict=True):
+        row = json.loads(line)
+        assert row["server"] == server
+        complete, expired = row["observations"]
+        assert complete["bytes"] == 16 << 20 and 0 < expired["bytes"] < complete["bytes"]
+        assert expired["open_from_send_ms"] >= 1950 and expired["fin_from_head_ms"] <= 2700
+        for observation in (complete, expired):
+            assert min(observation["before"], observation["after"]) > 0
+            for key in ("independent_ms", "recovery_ms"):
+                assert 0 <= observation[key] <= 1000
+        judge_writer(row["observations"])
+
+
 def pacing():
     """A half-period target used to pass the pacing upper bound."""
     ok, text = judge_text(HERE / "pacing.vigil", 'trace "early"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n')
@@ -336,6 +369,6 @@ def pacing():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, upload_idle,
-                  dial_release, continue_order, pacing]:
+                  dial_release, continue_order, writer_pressure, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

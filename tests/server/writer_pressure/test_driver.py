@@ -1,0 +1,60 @@
+"""Controls for the slow-reader checks. No socket or server needed."""
+from copy import deepcopy
+import io
+import json
+from unittest import TestCase
+from unittest.mock import patch
+
+from conformance import writer_pressure as driver
+from spec.vigil.check import HERE, judge_writer
+
+
+class Wire(TestCase):
+    def test_every_pattern_phase(self):
+        # At offset 655360 the first observer ran out of expected bytes.
+        # Compare all 251 block rotations to one continuously repeated pattern.
+        length = driver.PERIOD * driver.BLOCK + 1
+        data = bytes(range(251)) * (length // 251) + b"\x00"
+        with patch.object(driver, "LENGTH", length):
+            self.assertEqual(driver.body(io.BytesIO(data), False), length)
+
+    def test_short_or_overcomplete(self):
+        with patch.object(driver, "LENGTH", 5):
+            for expires, data in ((False, b"\0\1"), (True, b""), (True, bytes(range(5))),
+                                  (True, b"\0\1HTTP/1.1 200 OK\r\n"), (False, b"\0\1\1\3\4")):
+                with self.subTest(data=data), self.assertRaises(ValueError):
+                    driver.body(io.BytesIO(data), expires)
+            self.assertEqual(driver.body(io.BytesIO(bytes(range(4))), True), 4)
+
+    def test_match_both_endpoints(self):
+        table = ("header\n0: 0100007F:0050 0100007F:1234 04 00000010:00000000\n"
+                 "1: 0100007F:0050 0100007F:1235 01 00000020:00000000\n"
+                 "2: 0100007F:1235 0100007F:0050 01 00000000:00000020\n")
+        self.assertEqual(driver.tcp(table, (80, 0x1235)), ("01", 32))
+        with self.assertRaises(ValueError):
+            driver.tcp(table, (80, 0x1236))
+
+    def test_deadline_needs_two_observations(self):
+        def witness(last_open, fin):
+            with (patch.object(driver.time, "monotonic", side_effect=[1, last_open, last_open, 2, 2, fin]),
+                  patch.object(driver.time, "sleep"),
+                  patch.object(driver, "sample", side_effect=[("01", 10), ("04", 10)])):
+                return driver.expire(None, 0, 0)
+
+        self.assertEqual(witness(1.95, 2.7), (1.95, 2.7))
+        for low, high in ((1.949, 2.1), (1.96, 2.701)):
+            with self.assertRaises(ValueError):
+                witness(low, high)
+
+
+class Ordering(TestCase):
+    def test_recordings_and_mutations(self):
+        rows = [json.loads(line) for line in (HERE / "traces/writer_pressure.jsonl").read_text().splitlines()]
+        self.assertEqual([row["server"] for row in rows], ["Blood", "Rattle", "C#"])
+        for row in rows:
+            judge_writer(row["observations"])
+        for i, event in ((0, "whole"), (1, "eof"), (1, "independent")):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                cases = deepcopy(rows[0]["observations"])
+                cases[i]["events"].remove(event)
+                judge_writer(cases)

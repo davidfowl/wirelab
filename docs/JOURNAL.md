@@ -10922,3 +10922,18 @@ and the ones that are only about Rattle stay out, by name.
 The first run on GitHub also failed where our machine does not. A test
 attaches `strace` to a server, and the hosted machine forbids that until told
 otherwise. #371.
+
+## 809 · What did the slow reader get before it disconnected?
+
+[Six live writer checks](../tests/server/writer_pressure/) now run in
+native verification. The soak driver used to drop the socket without
+reading the reply. Keeping the same listener alive let us check an
+independent GET, the exact resumed response or truncated prefix, the
+queued successor and a new connection after each case. The server
+libraries passed without changes.
+
+Two host adapters could still report a clean stop after grace expired.
+Blood and .NET now check the result. With only 20 ms of grace and a
+blocked write both exited unsuccessfully, with no success line. The
+recorded queue samples show when output was pending. They cannot tell
+us whether a worker was occupied continuously.

@@ -33,6 +33,7 @@ python conformance/test_runner.py
 python conformance/run.py server -- ./my-echo-server
 python conformance/run.py storage -- ./my-echo-server
 python conformance/run.py stream -- ./my-streaming-server
+python conformance/writer_pressure.py -- ./my-soak-server
 python conformance/run.py admission -- ./my-buffered-server
 python conformance/run.py pressure -- ./my-store
 python conformance/run.py shutdown -- ./my-lifecycle-adapter
@@ -356,6 +357,36 @@ The two producer schedules add an application gate. Implement these three paths 
 The observer reads the head and `prefix`. It then asks for two bytes of capacity and expects refusal. A one-byte request must still receive 100. Keep it outstanding. Check silence on the writer for `quietMs`, then send the bodyless release even though free capacity is zero. The observer requires `finish` to supply exactly the missing bytes, or `abort` to leave the response incomplete. A three-byte charge must now fit and an extra byte must fail. Finally finish both outstanding uploads.
 
 If your application can suspend, use an asynchronous wait. A synchronous wait on a shared socket thread can strand the very request that must release it. This profile exercises a local policy. The quiet window samples the wait. It cannot tell whether the entire response had been buffered privately or prove the duration of a real scheduler delay.
+
+### Pause a streaming response while another connection runs
+
+Run `python conformance/writer_pressure.py -- ./my-server` on Linux.
+The observer appends three arguments, a loopback port, a worker count
+of two and a request body budget in bytes. Serve IPv4 on 127.0.0.1.
+Use a two-second response write budget. On stdin EOF, stop accepting,
+drain and print only `stopped` with a newline on success.
+
+| GET | Required response |
+| --- | --- |
+| `/bytes/16777216` | 200 with Content-Length 16777216. Generate 16 KiB pieces, byte i equal to i modulo 251, starting at zero. |
+| `/mark?name` | 200 with Content-Length and the literal query including the question mark. Honor Connection close. |
+
+The [observer](writer_pressure.py) pipelines a marker behind a slow
+download. It checks the server side of the connection in `/proc/net/tcp`
+on both sides of a separate GET. The GET must finish within one second
+while both samples show queued output. When reads resume the observer
+requires the entire body, the marker and EOF in that order. On a second
+connection it holds reads through expiry. Only a nonempty proper prefix
+and EOF may arrive. Both cases require another GET within one second
+on a fresh socket, on the same listener.
+
+The expiration check requires a queued ESTABLISHED sample starting at
+least 1.95 s after sending the request and a queued FIN_WAIT1 sample
+finishing within 2.70 s of reading the head. These are two observer
+clocks around the same write budget. Missing either sample fails the
+check, including when the observer itself runs late. Time tolerances
+are local policy. RFC 9112 §§6.3, 8 and 9.3 define the length boundary,
+incomplete message handling and conditions for reuse.
 
 ### Output pressure adapter
 

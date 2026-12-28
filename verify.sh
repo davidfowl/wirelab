@@ -171,13 +171,14 @@ echo "48 C# policy outputs agree with Lean"
 (cd comparison/blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example :activation :duplex_progress :framing_marks :shutdown_marks)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example :activation :duplex_progress :soak :framing_marks :shutdown_marks)
   cmp src/rattle/bazel-bin/activation.verdict src/rattle/bazel-bin/activation
   cmp src/rattle/bazel-bin/framing_marks.verdict src/rattle/bazel-bin/framing_marks
   cmp src/rattle/bazel-bin/shutdown_marks.verdict src/rattle/bazel-bin/shutdown_marks
   cmp src/rattle/bazel-bin/client_example.verdict src/rattle/bazel-bin/client_example
   cmp src/rattle/bazel-bin/handler_checks.verdict src/rattle/bazel-bin/handler_checks
   cmp src/rattle/bazel-bin/duplex_progress.verdict src/rattle/bazel-bin/duplex_progress
+  cmp src/rattle/bazel-bin/soak.verdict src/rattle/bazel-bin/soak
   cmp src/rattle/bazel-bin/store.verdict src/rattle/bazel-bin/store
   cmp src/rattle/bazel-bin/hello.verdict src/rattle/bazel-bin/hello
   export RATTLE_EXAMPLE=src/rattle/bazel-bin/hello
@@ -351,6 +352,10 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-blood-threads.py
   python -u evidence/check-slot-loss.py
   python -u evidence/check-accept-retry.py
+  dotnet build bench/soak/csharp -c Release
+  (cd bench/soak/blood && blood build -o soak)
+  python -B -m unittest tests.server.writer_pressure.test_driver
+  python -B -u -m tests.server.writer_pressure.check
   python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
   python -u -m tests.server.shutdown.handover.rattle.run src/rattle/bazel-bin/activation
