@@ -1,0 +1,241 @@
+-- Nanoseconds from the scheduled start. Each pair varies only the clock offset.
+
+trace "1 stock wave 0 group 0 low"
+  from scenario 1 seed 0
+  expect holds
+  due(1) 0
+  start(1) 10766228
+  send(1) 10895999
+  returned(1) 10898873
+  status(1) 15642404
+  checked(1) 15642534
+
+trace "1 stock wave 0 group 0 high"
+  from scenario 1 seed 0
+  expect holds
+  due(1) 0
+  start(1) 10766228
+  send(1) 10886946
+  returned(1) 10889820
+  status(1) 15642404
+  checked(1) 15642534
+
+trace "1 stock wave 25 group 25 low"
+  from scenario 1 seed 0
+  expect violates dispatch, write, returned_in_time, read, complete
+  due(1) 0
+  start(1) 122599792
+  send(1) 122940495
+  returned(1) 122944672
+  status(1) 137097382
+  checked(1) 137097793
+
+trace "1 stock wave 25 group 25 high"
+  from scenario 1 seed 0
+  expect violates dispatch, write, returned_in_time, read, complete
+  due(1) 0
+  start(1) 122599792
+  send(1) 122931442
+  returned(1) 122935619
+  status(1) 137097382
+  checked(1) 137097793
+
+trace "1 stock wave 25 group 26 low"
+  from scenario 1 seed 0
+  expect violates read, complete
+  due(1) 0
+  start(1) 33986398
+  send(1) 35139043
+  returned(1) 35150340
+  status(1) 124464451
+  checked(1) 124464842
+
+trace "1 stock wave 25 group 26 high"
+  from scenario 1 seed 0
+  expect violates read, complete
+  due(1) 0
+  start(1) 33986398
+  send(1) 35129990
+  returned(1) 35141287
+  status(1) 124464451
+  checked(1) 124464842
+
+trace "1 limit wave 76 group 82 low"
+  from scenario 1 seed 0
+  expect violates write, returned_in_time, read, complete
+  due(1) 0
+  start(1) 49342648
+  send(1) 53411672
+  returned(1) 53415157
+  status(1) 54464514
+  checked(1) 54464664
+
+trace "1 limit wave 76 group 82 high"
+  from scenario 1 seed 0
+  expect violates write, returned_in_time, read, complete
+  due(1) 0
+  start(1) 49342648
+  send(1) 53402783
+  returned(1) 53406268
+  status(1) 54464514
+  checked(1) 54464664
+
+trace "1 limit wave 8 reversal 0 low"
+  from scenario 1 seed 0
+  expect holds
+  due(1) 0
+  start(1) 8965556
+  send(1) 15460673
+  status(1) 15462636
+  checked(1) 15462806
+  returned(1) 15485109
+
+trace "1 limit wave 8 reversal 0 high"
+  from scenario 1 seed 0
+  expect holds
+  due(1) 0
+  start(1) 8965556
+  send(1) 15451784
+  status(1) 15462636
+  checked(1) 15462806
+  returned(1) 15476220
+
+trace "3 stock wave 59 reversal 0 low"
+  from scenario 1 seed 0
+  expect violates dispatch, write, returned_in_time, read, complete
+  due(1) 0
+  start(1) 57712082
+  send(1) 62492567
+  status(1) 62524894
+  checked(1) 62525104
+  returned(1) 63611101
+
+trace "3 stock wave 59 reversal 0 high"
+  from scenario 1 seed 0
+  expect violates dispatch, write, returned_in_time, read, complete
+  due(1) 0
+  start(1) 57712082
+  send(1) 62483048
+  status(1) 62524894
+  checked(1) 62525104
+  returned(1) 63601582
+
+trace "4 limit wave 20 group 26 low"
+  from scenario 1 seed 0
+  expect violates returned_in_time, read, complete
+  due(1) 0
+  start(1) 43421755
+  send(1) 49829000
+  returned(1) 54854595
+  status(1) 56167852
+  checked(1) 56168072
+
+trace "4 limit wave 20 group 26 high"
+  from scenario 1 seed 0
+  expect violates returned_in_time, read, complete
+  due(1) 0
+  start(1) 43421755
+  send(1) 49817788
+  returned(1) 54843383
+  status(1) 56167852
+  checked(1) 56168072
+
+trace "4 limit wave 51 group 68 low"
+  from scenario 1 seed 0
+  expect violates write, returned_in_time, read, complete
+  due(1) 0
+  start(1) 49891519
+  send(1) 50008462
+  returned(1) 50083073
+  status(1) 86480409
+  checked(1) 86480570
+
+trace "4 limit wave 51 group 68 high"
+  from scenario 1 seed 0
+  expect violates returned_in_time, read, complete
+  due(1) 0
+  start(1) 49891519
+  send(1) 49997250
+  returned(1) 50071861
+  status(1) 86480409
+  checked(1) 86480570
+
+trace "4 limit wave 20 reversal 4 low"
+  from scenario 1 seed 0
+  expect violates write, returned_in_time, read, complete
+  due(1) 0
+  start(1) 49127646
+  send(1) 65891643
+  status(1) 66311809
+  checked(1) 66312450
+  returned(1) 72173827
+
+trace "4 limit wave 20 reversal 4 high"
+  from scenario 1 seed 0
+  expect violates write, returned_in_time, read, complete
+  due(1) 0
+  start(1) 49127646
+  send(1) 65880431
+  status(1) 66311809
+  checked(1) 66312450
+  returned(1) 72162615
+
+trace "4 limit wave 20 reversal 8 low"
+  from scenario 1 seed 0
+  expect violates returned_in_time, read, complete
+  due(1) 0
+  start(1) 42512841
+  send(1) 46849432
+  status(1) 54824144
+  checked(1) 54824885
+  returned(1) 55674498
+
+trace "4 limit wave 20 reversal 8 high"
+  from scenario 1 seed 0
+  expect violates returned_in_time, read, complete
+  due(1) 0
+  start(1) 42512841
+  send(1) 46838220
+  status(1) 54824144
+  checked(1) 54824885
+  returned(1) 55663286
+
+trace "5 stock wave 11 group 15 low"
+  from scenario 1 seed 0
+  expect violates returned_in_time, read, complete
+  due(1) 0
+  start(1) 49705876
+  send(1) 49998103
+  returned(1) 50002569
+  status(1) 69995101
+  checked(1) 69995271
+
+trace "5 stock wave 11 group 15 high"
+  from scenario 1 seed 0
+  expect violates read, complete
+  due(1) 0
+  start(1) 49705876
+  send(1) 49989621
+  returned(1) 49994087
+  status(1) 69995101
+  checked(1) 69995271
+
+trace "5 stock wave 54 group 64 low"
+  from scenario 1 seed 0
+  expect violates write, returned_in_time, read, complete
+  due(1) 0
+  start(1) 47099052
+  send(1) 50000968
+  returned(1) 50004313
+  status(1) 55060717
+  checked(1) 55060947
+
+trace "5 stock wave 54 group 64 high"
+  from scenario 1 seed 0
+  expect violates read, complete
+  due(1) 0
+  start(1) 47099052
+  send(1) 49992486
+  returned(1) 49995831
+  status(1) 55060717
+  checked(1) 55060947
