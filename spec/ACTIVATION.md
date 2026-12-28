@@ -209,13 +209,29 @@ A second control changes only how Rattle acquires its shutdown descriptor. The a
 
 In [TLA+](../tla/README.md#who-serves-the-queued-request-during-a-restart) a reset is terminal. Removing just `PreserveQueue` lets that same fault satisfy the other safety and progress checks. The bounded model also checks double admission, which a wire trace alone cannot exclude. Neither Lean nor Rattle currently proves the host descriptor lifecycle.
 
-A finite backlog can fill. Client deadlines can expire. Overlapping processes need capacity for both generations. These checks use loopback, cooperative workers and a surviving supervisor. A and B identify processes running development builds. The [separate cross-version trials](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) use 24 clients and a listener backport on the older build. Overload and failure during an active request remain open.
+A finite backlog can fill. Client deadlines can expire. Overlapping processes need capacity for both generations. These checks use loopback, cooperative workers and a surviving supervisor. A and B identify processes running development builds. The [separate cross-version trials](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) use 24 clients and a listener backport on the older build. The queue and failure tests below use a separate development pair.
 
 ## What if the supervisor exits between workers?
 
 A system that promises to preserve queued connections must keep a reference to the original listening socket across the gap and pass it to the replacement. Test that promise by reading replies on the original connections without retrying. A successful connection to the same address only establishes that the new worker can accept fresh work.
 
 In the [Linux experiment](../tests/library/activation/failover), a standby kept the socket through 32 supervisor exits. Both waiting clients got replies in each run. Closing the last copy reset both clients in all 32 controls. A fresh GET succeeded in every run. The [bounded model](../tla/activation_loss) shows why holding a copy also needs a progress condition. A standby that never hands it on leaves the clients waiting.
+
+## What if the queue fills before the supervisor exits?
+
+Once a client has received 100 Continue, the accepting worker still
+owes that exchange a decision. Losing the supervisor need not interrupt
+the upload. A queued connection depends on the original listening
+socket. A client still connecting has no such place in the queue.
+
+In [32 Linux upgrades and rollbacks](../tests/library/activation/failover/#what-survives-a-full-queue-and-a-supervisor-exit-during-a-post)
+the primary exited during drain. All admitted uploads finished and
+every fresh GET succeeded. A standby preserved all 32 queued GETs in
+its trials. Closing the last copy reset all 32 in the controls.
+[The bounded model](../tla/activation_loss/pressure/) checks both orders
+in which the primary and worker can drop the listener. The observation
+window for the additional connection ended before stop. These tests
+cannot tell us when that client would have connected.
 
 ## What did the native run cover?
 

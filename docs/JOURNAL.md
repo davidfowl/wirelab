@@ -11129,3 +11129,19 @@ finishes the GET during preparation and checks the full response and EOF.
 The model checks the two changes of phase independently. A rule about
 cancelling active handlers alone cannot catch the loss of a request
 that never reached a handler.
+
+## 823 · What would a rollout health check miss?
+
+We filled the [accept queue](../tests/library/activation/failover/#what-survives-a-full-queue-and-a-supervisor-exit-during-a-post)
+while the old worker waited for an upload it had already granted.
+The primary supervisor exited before the client sent the body.
+Every upload finished and every fresh check turned green. The
+difference appeared only on connections already waiting for service.
+Keeping a listener descriptor preserved both. Rebinding the same
+address lost both.
+
+That gives the release test three separate questions. Did the old
+worker finish the admitted request? Did the new worker answer each
+waiting socket? Could a new client connect? A fourth client was still
+connecting when we abandoned its attempt. We cannot count it as a
+successful request or infer its eventual outcome.
