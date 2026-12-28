@@ -50,7 +50,7 @@ CHANGES = {
         ("lose the place of a failed connection", PLACE, "src/blood/client_pool.blood", "ClientConnection.close(move client) ?? (); .None }", "ClientConnection.close(move client) ?? (); return }"),
         known("blood", "send again after a failure", TWICE),
         ("notice too late that it sent something", SAID, "src/blood/client_pool.blood", "let offered = client.used\n", "let offered = client.ready\n"),
-        ("call an end a bad reply", SAID, "src/blood/connection.blood", "if msg.cut { state.fault = .Some(.Ended) }", "if msg.cut { state.fault = .Some(.BadReply) }"),
+        ("call an end a bad reply", SAID, "src/blood/connection.blood", "if msg.ready { state.fault = .Some(.Ended) }", "if msg.ready { state.fault = .Some(.BadReply) }"),
     ],
     "rust": [
         ("accept a body that was cut", CUT, "src/rattle/src/message.rs", "Mode::Fixed => forward(r, out, h.size)?,", "Mode::Fixed => { let _ = forward(r, out, h.size); }"),
@@ -70,8 +70,8 @@ CHANGES = {
         ("lose the place of a failed connection", PLACE, "src/rattle/src/async_pool.rs", "        self.vacant.push(index);\n        self.open -= 1;", "        self.vacant.push(index);"),
         known("rust-async", "keep the connection of a dropped request", OPEN),
         known("rust-async", "send again after a failure", TWICE),
-        ("say that a request on its way was not sent", SAID, "src/rattle/src/async_pool.rs", "Err(failed(local, error))",
-         "Err(if work.sent < work.job.bytes.len() { ClientPoolError::Unopened(error) } else { failed(local, error) })"),
+        ("say that a request on its way was not sent", SAID, "src/rattle/src/async_pool.rs", "self.answer(work.job, Err(failed(local, error)))",
+         "let early = work.sent < work.job.bytes.len() || work.reply.head.is_none(); self.answer(work.job, Err(if early { ClientPoolError::Unopened(error) } else { failed(local, error) }))"),
     ],
     "blood-async": [
         ("accept a reply that was cut", CUT, "src/blood/async_pool.blood", "if reply.stage != .Eof { return false }", "if reply.stage == .Head { return false }"),

@@ -367,7 +367,7 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         let msg = Incoming { capture: if state.observe { .Interim } else { .Message }, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
         let status = response_head(peer, mut state.rx, mut msg, head, until)?
         if status == 0 {
-            if msg.cut { state.fault = .Some(.Ended) }
+            if msg.ready { state.fault = .Some(.Ended) }
             return .None
         }
         if waiting {
