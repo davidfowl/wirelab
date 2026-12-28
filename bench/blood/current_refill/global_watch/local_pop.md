@@ -56,7 +56,8 @@ local pop has put it back with a fresh stamp. In the pinned
 `take_up` obtains the watch unconditionally under the lock. The
 helper can then miss a ready guest. This is a [TLC witness](LocalPop.tla)
 and a reason to preserve the watchdog case when assessing changes.
-It cannot establish what happened in the marked run.
+It cannot establish what happened in the marked run. The
+[conditional take](guard_stamp.md) checks this schedule separately.
 
 [TLC checks](test_local_pop_model.py) cover 654 distinct states,
 0–2 guests and one turn per actor. They show that a helper and

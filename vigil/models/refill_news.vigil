@@ -819,3 +819,51 @@ scenario "two workers cannot take the same guest" with copy_pop
   spawn LocalPop(50000)
   spawn OtherPop()
   expect violates unique_pop
+
+-- One elapsed watchdog interval. The guard can observe the old
+-- stamp just before the worker updates it. No free worker to offer to.
+policy watch_interval_ms = 1
+var published_at = 1
+var observed_at = 0
+mutant unconditional_watch "take the watch after its observed stamp changed"
+mutant erase_watch "clear the worker's fresh stamp on a refused transfer"
+
+proc RefreshWatch()
+  if published_at != 0
+    published_at = 2
+
+proc GuardWatch()
+  observed_at = published_at
+  yield
+  if observed_at != 0 and observed_at + watch_interval_ms <= 2
+    if published_at == observed_at or broken unconditional_watch
+      mark guard_claim(published_at)
+      published_at = 0
+    else
+      mark refused_watch(published_at)
+      if broken erase_watch
+        published_at = 0
+
+always due_watch: not seen(guard_claim, 2)
+always fresh_after_refusal: count(refused_watch) == 0 or published_at == 2
+
+scenario "the watchdog rechecks the publication before taking it"
+  spawn Worker()
+  spawn Report()
+  spawn GuardWatch()
+  spawn RefreshWatch()
+  expect holds
+
+scenario "an old sample cannot justify taking a refreshed watch" with unconditional_watch
+  spawn Worker()
+  spawn Report()
+  spawn GuardWatch()
+  spawn RefreshWatch()
+  expect violates due_watch
+
+scenario "a refused claim cannot hide a publication" with erase_watch
+  spawn Worker()
+  spawn Report()
+  spawn GuardWatch()
+  spawn RefreshWatch()
+  expect violates fresh_after_refusal
