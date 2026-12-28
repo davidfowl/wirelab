@@ -10092,3 +10092,30 @@ one-room delay control disables help. The independent reviewer rebuilt
 the first helper and used the supplied revised binary for the reverse.
 Keep the experiment off the shipping path. [#374](https://github.com/davidfowl/wirelab/issues/374)
 leaves the scaling work in #292 open.
+
+## 762 · Did we predict which sockets survived?
+
+[The JIT heap walk](../bench/deployment/footprint/after_drain/) showed
+that a free accept slot could still hold its previous socket. On Native
+AOT we could count weak targets, but eight surviving sockets after
+1,001 accepts could be any eight. We recorded the order of assignments
+and asked [Lean](../bench/deployment/footprint/after_drain/native/Slots.lean)
+for the last peer on each visited slot. A test swaps two peers without
+changing the count. The comparison catches both the missing peer and
+its replacement.
+
+At 8, 128 and 1,024 slots the prediction matched every surviving peer
+after drain on both stock builds. Clearing the local left zero on
+Native AOT and one on JIT in these runs. That JIT object survived
+graceful shutdown too. The weak targets tell us which objects survived.
+Only the earlier JIT frame walk supplies direct ownership marks for Vigil.
+
+[54 ordinary Native AOT launches](../bench/deployment/footprint/after_drain/native/)
+showed 17.47% lower median paired PSS after draining fresh connections,
+but CPU per GET rose 5.48%. The two persistent workloads also missed
+the CPU target. Stock repeats varied enough that the cost remains
+uncertain. An independent reviewer (`admission_gap_reviewer`) reproduced
+the calculations from the saved samples. Keep the shipping server
+unchanged and [#296](https://github.com/davidfowl/wirelab/issues/296)
+open. Next, measure how often ordinary collections actually reclaim
+these objects between bursts.

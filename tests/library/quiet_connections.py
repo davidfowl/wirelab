@@ -6,8 +6,11 @@ handler that reads the body itself for this. See
 spec/CONNECTIONS.md, "Who waits for a quiet connection?"."""
 from pathlib import Path
 import resource
+import signal
 import socket
+import subprocess
 import sys
+import tempfile
 import time
 
 from tests.interop import server
@@ -191,6 +194,31 @@ def no_worker_needed(process, port):
     return f"closed after {waited:.2f} s with every worker busy"
 
 
+def timeout_calls(process, port):
+    """A socket that has its timeouts is not given the same ones again (#367)."""
+    with tempfile.TemporaryDirectory() as folder:
+        log = Path(folder) / "calls"
+        tracer = subprocess.Popen(["strace", "-f", "-e", "trace=setsockopt", "-o", log, "-p", str(process.pid)],
+                                  stderr=subprocess.PIPE, text=True)
+        try:
+            line = tracer.stderr.readline()
+            assert f"attached with {tasks(process)} threads" in line, line
+            peer, counts = connect(port), []
+            for _ in range(6):
+                get(peer)
+                # Long enough for the worker to leave.
+                time.sleep(.3)
+                counts.append(sum(log.read_text().count(name) for name in ("SO_RCVTIMEO", "SO_SNDTIMEO")))
+            peer.close()
+        finally:
+            tracer.send_signal(signal.SIGINT)
+            tracer.communicate(timeout=10)
+    # Rattle needs both for the first request. Blood polls instead.
+    assert counts[0] == {EXAMPLES["blood"][1]: 0, EXAMPLES["rattle"][1]: 2}[port], f"first request: {counts[0]} calls"
+    assert counts[-1] == counts[0], f"{counts[-1] - counts[0]} more timeout calls for 5 more requests"
+    return f"{counts[-1]} timeout calls for {len(counts)} requests"
+
+
 def full_and_waiting(process, port):
     """A full listener does not close a client whose request waits."""
     busy = occupy(port, WORKERS - 1)
@@ -218,7 +246,7 @@ def check(name, only=None):
     port = EXAMPLES[name][1]
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     resource.setrlimit(resource.RLIMIT_NOFILE, (min(hard, max(soft, 4096)), hard))
-    for limits, checks in (([], (many, last_worker, next_request, quota, no_worker_needed, late_worker)), ([str(WORKERS + 1)], (full_and_waiting,))):
+    for limits, checks in (([], (many, last_worker, next_request, quota, timeout_calls, no_worker_needed, late_worker)), ([str(WORKERS + 1)], (full_and_waiting,))):
         checks = [one for one in checks if only in (None, one)]
         if not checks:
             continue
