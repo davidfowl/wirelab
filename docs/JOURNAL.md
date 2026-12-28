@@ -9617,7 +9617,91 @@ both experiments were empty. All 56,000 replies passed. The [idle
 gate](../bench/deployment/footprint/first_fill/writer/reconnect/frames/report.py)
 still fails. Keep the shipping reader and #296 open.
 
-## 738 · Why does Rattle spend more CPU than Blood on a small reply?
+## 738 · Why did byte 257 cost more than the whole saving?
+
+With 1,000 peers paused on the same X field, the [Native AOT
+experiment](../bench/deployment/footprint/first_fill/writer/reconnect/frames/scratch/native/)
+used 19.76% less process memory at 256 bytes and 22.26% more at 257.
+The direction reversed in all six rounds. The earlier heap walk counted
+equal direct array sizes at 257. It used a fresh process for each width.
+Here each connection had already held the shorter prefix. The counters
+cannot identify every resident page left by that history. Sending
+the same prefix in one write cut the paired difference to +1.02%.
+The final field size alone did not predict the cost.
+
+The [compiled comparison](../bench/deployment/footprint/first_fill/writer/reconnect/frames/scratch/)
+checked the growth helper and both append sites. Lean connected the
+saved prefix to the split reader's reversed list. Passing those checks
+still left a performance decision. On prompt GETs the candidate beat
+both stock launches on end memory in zero rounds. Keep the current
+reader and #296 open.
+
+## 739 · Can a partial line stay in the input buffer?
+
+[Keeping the prefix in the receive window](../bench/deployment/footprint/first_fill/writer/reconnect/frames/window/)
+avoided the jump at byte 257. Across six paired rounds with 1,000 peers
+paused there after shorter writes, median process memory fell 23.55%.
+In a separate lease check, only the full 8,192-byte prefix needed a
+second array to make room for CRLF. Lean checked the prefix and unread
+suffix across a refill. The compiled comparison checked the new paths
+in the managed input to Native AOT.
+
+That space comes out of the next read. With 32 prefix bytes and six
+more bytes of field and delimiters, the [echo](../bench/deployment/footprint/first_fill/writer/reconnect/frames/window/borrowed/)
+could still borrow 8,154 body bytes. One more byte forced a copy.
+On ordinary paced GETs paired median server CPU fell 1.74% but end
+memory rose 1.58%. Only one of six rounds beat both controls on memory.
+Keep the shipping reader and #296 open.
+
+## 740 · Were the idle buffers just passing through?
+
+Two of 30,000 stock [idle pauses](../bench/deployment/footprint/idle/duration/)
+showed the same pending operation and the same 8 KiB destination at
+three observations spanning at least three seconds. Both sockets then
+served two more GETs. The test checks the operation version as well
+as the array. A pool can lend a new operation the same array.
+
+With the zero-byte wait removed in a control, all 6,000 pauses had a
+nonempty destination. Keep the wait. The stock misses were one array
+each in two different processes. This bounds the observed cost at
+those samples, without explaining the rest of the footprint. The
+zero-retention check still fails and #296 stays open.
+
+## 741 · Can a decoded prefix predict the last chunk?
+
+[Two reservation thresholds](../bench/soak/rattle/worker_recovery/chunk_stage/)
+reduced peak resident memory on both eight-upload rotations. At the
+first threshold a 24 KiB body could finish with 384 KiB reserved.
+Across 126 paired completions the guard met every capacity bound and
+the candidate missed 17. Lean located both ranges where the explicit
+request alone is too large.
+
+All 72 waves restored credit. In the first order quiet memory still
+rose from 2,264 to 2,564 KiB before falling back. The independent
+reverse passed, and the CPU direction reversed. Both short mixed
+peaks broke their plans. Leave the native reader unchanged and keep
+#257 open.
+
+## 742 · Can a smaller idle frame cost more on every GET?
+
+[Splitting Session](../bench/deployment/footprint/idle/session/) saved
+304 bytes per idle connection on the .NET 11 JIT. The split also passed
+both ordinary Native AOT gates. End process memory fell 17.08% and
+paired median server CPU fell 2.88%. Then we made a field read suspend.
+Both methods now needed continuations. Allocation rose by 419.375 bytes
+per GET in all six rounds. Keep the shipping loop. The next experiment
+should keep a partial head in one frame through the end of the fields.
+
+The split introduced a return value. Zero meant stop and the updated
+request count meant continue. [Lean](../bench/deployment/footprint/idle/session/Step.lean)
+checked that the compiled quota increment avoids a collision on every
+admitted counter. We compiled the mistake of returning the old count.
+The first response looked fine. The second never came, on either
+pipelined GETs or consecutive POSTs. The existing request-line check
+also had to follow the parser call into the helper. The broader caller
+proofs remain tied to the shipping method.
+
+## 743 · Why does Rattle spend more CPU than Blood on a small reply?
 
 We have [half an answer](../bench/scale/README.md#rattle-keeps-its-socket-timeouts).
 With many connections open, Rattle set two timeouts per request that the
