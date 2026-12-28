@@ -1339,3 +1339,46 @@ test "what the recorder saw of the state rules runs in or out, and can settle wh
     assert (try judge(m, "trace \"no replay\"\n  finished 0\n  saw kept == 0 1\n", mut dirty)) is .Err(_)
 }
 
+// ── a simpler run that fails the same way, and a scenario a driver can read ──
+
+const TEN: str = "mutant keeps \"x\"\npool worker = 2\nproc W(id)\n  choose pause in 0..3\n  sleep pause\n  wait turn\n    owner w\n    holds nothing\n    on take worker\n    within 50ms\n      done\n  mark working(id)\n  if not (broken keeps and id == 7)\n    give worker\nfinally workers_back: free(worker) == cap(worker)\nscenario \"ten\"\n  sample 5\n  for i in 1..10\n    spawn W(i)\n"
+
+test "a failing sampled run is reduced to the processes and choices that matter, and it replays" {
+    let m = Model.new(parse("test", TEN)?, 0, ["keeps"], [])?
+    let first = sampled(m, 4, true, true)?
+    assert first.bad.len() > 0
+    let name = first.bad[0].name.clone()
+    let s = shrink(m, first, name, 4, 600)?
+    // Ten workers were started. Only the seventh keeps what it took.
+    assert s.of == 10
+    assert s.kept == [7]
+    assert s.run.events.len() < first.events.len()
+    let same = false
+    for v in s.run.bad { if v.name == name { same = true } }
+    assert same
+    // Every choice that could be the first alternative is.
+    for p in s.run.picks { assert p == 0 }
+    // The choices it prints give the same run again.
+    let again = sampled_with(s.model, Rng.replaying(s.run.picks), true, true)?
+    assert again.events.len() == s.run.events.len()
+    assert [v.name.clone() for v in again.bad] == [v.name.clone() for v in s.run.bad]
+    // A seed's own choices, replayed, are that seed's run.
+    let seeded = sampled(m, 9, true, true)?
+    let replayed = sampled_with(m, Rng.replaying(seeded.picks), true, true)?
+    assert replayed.events.len() == seeded.events.len()
+    assert replayed.picks == seeded.picks
+    // And a different choice is a different run.
+    let other = seeded.picks.clone()
+    other[0] = (other[0] + 1) % 4
+    assert sampled_with(m, Rng.replaying(other), true, true)?.picks != seeded.picks
+}
+
+test "a scenario is written out for a driver: its policies, what it starts and what it expects" {
+    let src = "mutant slow \"x\"\npolicy budget = 50ms\nproc C(id, target, both)\n  mark asked(id)\nalways fine: true\nscenario \"plain\"\n  spawn C(1, \"/a\", false)\nscenario \"changed\" with slow\n  let budget = 2s\n  spawn C(1, \"/b\", true)\n  spawn C(2, \"/c\", false)\n  expect violates fine\n"
+    let out = std.bytes.Bytes.new()
+    scenarios(parse("test", src)?, opts("scenarios", []), mut out)?
+    let lines = out.to_str()?.split("\n")
+    assert lines[0] == "{\"scenario\":1,\"name\":\"plain\",\"tick_us\":1000,\"policies\":{\"budget\":50},\"spawns\":[{\"proc\":\"C\",\"args\":[1,\"/a\",false]}],\"with\":[],\"expect\":[]}"
+    assert lines[1] == "{\"scenario\":2,\"name\":\"changed\",\"tick_us\":1000,\"policies\":{\"budget\":2000},\"spawns\":[{\"proc\":\"C\",\"args\":[1,\"/b\",true]},{\"proc\":\"C\",\"args\":[2,\"/c\",false]}],\"with\":[\"slow\"],\"expect\":[\"fine\"]}"
+}
+
