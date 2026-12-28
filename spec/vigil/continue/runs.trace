@@ -1,0 +1,1866 @@
+trace "csharp fixture fixed single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture fixed expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture fixed expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture fixed expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture fixed expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture fixed expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture fixed expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture fixed expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture fixed expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=4"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=5"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=6"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=7"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=8"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=9"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=10"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=11"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=12"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=13"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=14"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=15"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=16"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=17"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=False cut=18"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp fixture chunked expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=4"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=5"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=6"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=7"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=8"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=9"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=10"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=11"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=12"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=13"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=14"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=15"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=16"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=17"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp fixture chunked expect=True cut=18"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello fixed single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello fixed expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello fixed expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello fixed expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello fixed expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello fixed expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello fixed expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello fixed expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello fixed expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=4"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=5"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=6"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=7"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=8"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=9"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=10"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=11"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=12"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=13"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=14"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=15"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=16"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=17"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=False cut=18"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "csharp hello chunked expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=4"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=5"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=6"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=7"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=8"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=9"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=10"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=11"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=12"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=13"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=14"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=15"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=16"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=17"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "csharp hello chunked expect=True cut=18"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture fixed single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture fixed expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture fixed expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture fixed expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture fixed expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture fixed expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture fixed expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture fixed expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture fixed expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=4"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=5"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=6"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=7"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=8"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=9"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=10"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=11"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=12"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=13"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=14"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=15"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=16"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=17"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=False cut=18"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood fixture chunked expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=4"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=5"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=6"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=7"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=8"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=9"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=10"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=11"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=12"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=13"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=14"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=15"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=16"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=17"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood fixture chunked expect=True cut=18"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello fixed single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello fixed expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello fixed expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello fixed expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello fixed expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello fixed expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello fixed expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello fixed expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello fixed expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=4"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=5"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=6"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=7"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=8"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=9"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=10"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=11"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=12"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=13"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=14"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=15"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=16"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=17"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=False cut=18"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "blood hello chunked expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=4"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=5"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=6"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=7"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=8"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=9"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=10"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=11"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=12"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=13"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=14"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=15"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=16"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=17"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "blood hello chunked expect=True cut=18"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture fixed single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture fixed expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture fixed expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture fixed expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture fixed expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture fixed expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture fixed expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture fixed expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture fixed expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=4"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=5"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=6"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=7"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=8"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=9"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=10"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=11"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=12"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=13"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=14"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=15"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=16"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=17"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=False cut=18"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle fixture chunked expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=4"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=5"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=6"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=7"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=8"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=9"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=10"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=11"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=12"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=13"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=14"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=15"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=16"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=17"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle fixture chunked expect=True cut=18"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello fixed single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello fixed expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello fixed expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello fixed expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello fixed expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello fixed expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello fixed expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello fixed expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello fixed expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked single write"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=0"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=1"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=2"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=3"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=4"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=5"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=6"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=7"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=8"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=9"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=10"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=11"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=12"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=13"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=14"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=15"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=16"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=17"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=False cut=18"
+  from scenario 2 seed 0
+  expect holds
+  head(1) 0
+  body(1) 1
+  echo(1) 2
+trace "rattle hello chunked expect=True cut=0"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=1"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=2"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=3"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=4"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=5"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=6"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=7"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=8"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=9"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=10"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=11"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=12"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=13"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=14"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=15"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=16"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=17"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3
+trace "rattle hello chunked expect=True cut=18"
+  from scenario 1 seed 0
+  expect holds
+  head(1) 0
+  grant(1) 1
+  body(1) 2
+  echo(1) 3

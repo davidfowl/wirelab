@@ -215,6 +215,53 @@ def dial_release():
         assert not ok and f"violates {rule}" in text, text
 
 
+def continue_order():
+    """Six programs answer 138 waiting uploads and 150 controls in order."""
+    from itertools import permutations
+
+    model = HERE / "continue_order.vigil"
+    archive = HERE / "continue" / "runs.trace"
+    # Independently enumerate the wire sizes and cuts. The scenario belongs
+    # to the request. A missing grant must never turn into a no-Expect run.
+    expected = []
+    for language in ("csharp", "blood", "rattle"):
+        for app in ("fixture", "hello"):
+            for encoding, size in (("fixed", 3), ("chunked", 18)):
+                name = f"{language} {app} {encoding}"
+                expected.append((f"{name} single write", 2))
+                for wait in (False, True):
+                    expected.extend((f"{name} expect={wait} cut={i}", 1 if wait else 2)
+                                    for i in range(size + 1))
+
+    blocks = archive.read_text().removeprefix('trace "').split('\ntrace "')
+    for block, (name, scenario) in zip(blocks, expected, strict=True):
+        label, source, outcome, *events = block.splitlines()
+        assert (label, source, outcome) == (name + '"', f"  from scenario {scenario} seed 0", "  expect holds")
+        # Vigil groups equal timestamps. Keep a separate tick for each action.
+        assert len(events) == (4 if scenario == 1 else 3)
+        assert all(event.endswith(f" {i}") for i, event in enumerate(events)), name
+    ok, text = judge(model, archive, "ms")
+    assert ok and count(text, "every property holds") == 288, text
+
+    # Challenge the order independently of the recorder. Each scenario
+    # admits only one permutation across zero, one or two grants.
+    trials = []
+    valid = []
+    for scenario, allowed in ((1, "head grant body echo"), (2, "head body echo")):
+        for grants in range(3):
+            marks = ["head", "body", "echo"] + ["grant"] * grants
+            for events in sorted(set(permutations(marks))):
+                name = f"order {len(valid)}"
+                valid.append(" ".join(events) == allowed)
+                trials.extend([f'trace "{name}"', f"  from scenario {scenario} seed 0"])
+                trials.extend(f"  {event}(1) {i}" for i, event in enumerate(events))
+    ok, text = judge_text(model, "\n".join(trials) + "\n")
+    assert not ok and len(valid) == 180 and sum(valid) == 2
+    for i, accepted in enumerate(valid):
+        result = f"ok   order {i}: every property holds" if accepted else f"FAIL order {i}: violates"
+        assert result in text, result
+
+
 def pacing():
     """A half-period target used to pass the pacing upper bound."""
     ok, text = judge_text(HERE / "pacing.vigil", 'trace "early"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n')
@@ -222,6 +269,6 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, dial_release, pacing]:
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, dial_release, continue_order, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

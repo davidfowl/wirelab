@@ -10728,3 +10728,20 @@ We still saw 20 late HTTP waves on one control and none on its
 identical repeat. Neither a common earliest start nor a faster
 connection wave settles how much time the server needs per GET.
 Keep the default and #296 open.
+
+## 797 · How can a correct echo hide a premature upload?
+
+The [100 Continue probe](../spec/vigil/continue/) can send a body
+after reading only the status line in a controlled replay. It still
+gets the right echo. The new Vigil scenario puts the grant at the
+empty line ending the interim response. The partial read now places
+the first body write before the grant, which violates the waiting
+client's rule. TLC allowed the same mistake when we removed just
+the Granted invariant from ContinuePipeline.
+
+All 138 waiting exchanges and 150 no-Expect controls passed on the
+fixture and example for C#, Blood and native Rattle. We select the
+scenario from the request. Selecting it from the reply could let a
+missing grant pass as a no-Expect control. The marks establish order
+at the client. Checking the worker's deadline still needs a server
+observation.

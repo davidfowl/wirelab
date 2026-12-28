@@ -1,0 +1,59 @@
+-- #389. One willing echo endpoint, viewed only by its client. For this
+-- split request the client chooses to wait for the complete 100 Continue
+-- before sending content (RFC 9110 §10.1.1). The control has no Expect.
+-- Select the scenario from the request, never from the observed response.
+-- Give each observation its own ordinal tick. In a single write the head
+-- precedes the body in byte order. No clock or server state is inferred.
+tick 1ms
+policy split = true
+
+mutant missing "write without consuming a grant"
+mutant duplicate "consume a second grant"
+mutant early "write before consuming the eventual grant"
+
+proc Client()
+  mark head(1)
+  sleep 1ms
+  if split
+    if broken early
+      mark body(1)
+      sleep 1ms
+    if not broken missing
+      mark grant(1)
+      sleep 1ms
+    if broken duplicate
+      mark grant(1)
+      sleep 1ms
+  if not split or not broken early
+    mark body(1)
+    sleep 1ms
+  mark echo(1)
+
+-- head: sent head. grant: consumed a complete interim response.
+-- body: first nonempty body write. echo: verified the exact final echo.
+always flow: count(head) >= count(body) and count(body) >= count(echo)
+always permission: not split or ((count(grant) == 0 or count(head) > 0) and count(grant) >= count(body))
+finally grants: count(grant) == (if split then 1 else 0)
+finally once: count(head) == 1 and count(body) == 1 and count(echo) == 1
+finally identity: (count(head) == 0 or seen(head, 1)) and (count(grant) == 0 or seen(grant, 1)) and (count(body) == 0 or seen(body, 1)) and (count(echo) == 0 or seen(echo, 1))
+
+scenario "wait for 100 Continue before sending any content"
+  spawn Client()
+  expect holds
+
+scenario "without Expect, including a single write"
+  let split = false
+  spawn Client()
+  expect holds
+
+scenario "no grant before the split upload" with missing
+  spawn Client()
+  expect violates grants, permission
+
+scenario "two grants for one request" with duplicate
+  spawn Client()
+  expect violates grants
+
+scenario "the grant arrives after the body starts" with early
+  spawn Client()
+  expect violates permission
