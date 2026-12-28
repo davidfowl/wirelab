@@ -419,6 +419,15 @@ priv fn prepare_listener(move inherited: Option<std.os.Fd>, options: ServerOptio
 
 /// Like listen_with_addresses, with the same drain and cancellation policy as listen_gracefully.
 pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
+    // #10, spec/SHUTDOWN.md. All graceful entry points pass here once.
+    // Join the workers and release our descriptor before reporting the result.
+    errdefer { Handler.listener_ended(app, .Failed) }
+    let result = budget.run_gracefully(move inherited, options, app, control, grace_ms)?
+    Handler.listener_ended(app, if result is .Drained { .Drained } else { .TimedOut })
+    result
+}
+
+priv fn RequestBodyBudget.run_gracefully<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
     if !control.once.try_acquire(1) {
         if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
         fail std.sys.io_of(std.os.EINVAL, "")

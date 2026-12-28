@@ -72,8 +72,10 @@ pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: v
 
 /// Bind or adopt a listener with a host-supplied peer lookup.
 pub fn RequestBodyBudget.listen_with_addresses<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
+    errdefer { Handler.listener_ended(app, .Failed) }
     let listener = prepare_listener(move inherited, options, budget.capacity, 1)?
     serve_forever(move listener, options, app, budget)
+    Handler.listener_ended(app, .Stopped)
 }
 
 priv fn bind_listener(options: ServerOptions, capacity: u64) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {

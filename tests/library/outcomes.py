@@ -39,17 +39,19 @@ def free_port():
 
 
 class Server:
-    def __init__(self, command, workers=1, grace=5000, *, header_ms=None, write_ms=None, diagnostics=None, memory=4, **short):
+    def __init__(self, command, workers=1, grace=5000, *, header_ms=None, write_ms=None, diagnostics=None, memory=4, listener=False, **short):
         limits = [SHORT if name in short else LONG for name in ("header", "body", "write", "handoff")]
         if header_ms is not None:
             limits[0] = header_ms
         if write_ms is not None:
             limits[2] = write_ms
         self.header_ms = limits[0]
+        self.listener = listener
         for _ in range(5):
             self.port = free_port()
             self.child = subprocess.Popen(
-                [*command, *map(str, (self.port, workers, grace, 3 * SHORT, *limits, memory))],
+                [*command, *map(str, (self.port, workers, grace, 3 * SHORT, *limits, memory)),
+                 *(["listener"] if listener else [])],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=diagnostics, text=True, bufsize=1)
             self.lines, self.seen = queue.Queue(), Counter()
             threading.Thread(target=self.collect, args=(self.child.stdout, self.lines), daemon=True).start()
@@ -130,6 +132,8 @@ class Server:
         totals = Counter(self.next() for _ in OUTCOMES)
         if totals != expected:
             raise AssertionError(f"missing {expected - totals}, unexpected {totals - expected}")
+        if self.listener:
+            self.counts = listener_counts(self.next(), result)
         if (extra := self.lines.get(timeout=15)) is not None:
             raise AssertionError(f"unexpected report after totals: {extra!r}")
         if self.child.wait(15):
@@ -485,6 +489,48 @@ def check_mode(command, *, rattle=False, buffered=False):
             raise AssertionError(f"{command}: {e}") from e
 
 
+def listener_counts(line, result):
+    words = line.split()
+    if len(words) != 4 or words[0] != "listener":
+        raise AssertionError(f"invalid listener report {line!r}")
+    counts = tuple(map(int, words[1:]))
+    expected = tuple(int(name == result) for name in ("Drained", "TimedOut", "Failed"))
+    if counts != expected:
+        raise AssertionError(f"{result} gave {counts}, expected {expected}")
+    return counts
+
+
+def listener_trace(command, language):
+    """Measure a startup failure, a failed handler and an expired grace period."""
+    def mark(name, counts, exchanges, tick):
+        print(f"  {name}({', '.join(map(str, (*counts, exchanges)))}) {tick}")
+
+    print(f'trace "{language} listener results"')
+    print("  from scenario 1 seed 0")
+    print("  expect holds")
+    # Hold the port through process exit. A successful bind is a test failure.
+    with socket.create_server(("127.0.0.1", 0)) as owner:
+        args = (owner.getsockname()[1], 1, LONG, 3 * SHORT, LONG, LONG, LONG, LONG, MEMORY)
+        done = subprocess.run([*command, *map(str, args), "listener"], input="stop\n",
+                              capture_output=True, text=True, timeout=15, check=True)
+        lines = done.stdout.splitlines()
+        if len(lines) != 2 or lines[0] != "unbound":
+            raise AssertionError(f"expected bind failure, got {lines!r}")
+        mark("bind_error", listener_counts(lines[1], "Failed"), 0, 1)
+
+    with Server(command, listener=True) as server:
+        run(server, "invalid response", GET % b"/invalid", "eof", ["ApplicationFailed"])
+        server.stop("Drained")
+        mark("drain", server.counts, server.seen["ApplicationFailed"], 2)
+
+    with Server(command, listener=True, grace=SHORT) as server, server.connect(GET % b"/hold") as peer:
+        server.expect("entered")
+        server.stop("TimedOut", "Cancelled")
+        if peer.recv(1):
+            raise AssertionError("held handler sent a reply after expiry")
+        mark("expired", server.counts, server.seen["Cancelled"], 3)
+
+
 def check(command, *, rattle=False):
     prompt_report(command)
     count = check_mode(command, rattle=rattle)
@@ -497,7 +543,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("languages", nargs="*", help="Blood or 'Native Rattle' (default Blood)")
     parser.add_argument("--rattle", metavar="PATH", help="run both modes of this Rattle adapter")
+    parser.add_argument("--listener-trace", action="store_true", help="emit listener results for Vigil")
+    parser.add_argument("--adapter", nargs=argparse.REMAINDER,
+                        help="external listener adapter and fixed arguments, given last")
     args = parser.parse_args()
+    if args.adapter is not None:
+        if not args.adapter or args.languages or args.rattle:
+            parser.error("use --adapter with one command instead of a language or --rattle")
+        listener_trace(args.adapter, "External")
+        raise SystemExit(0)
     languages = args.languages or ["Native Rattle" if args.rattle else "Blood"]
     if args.rattle and "Native Rattle" not in languages:
         parser.error("--rattle requires selecting Native Rattle")
@@ -507,5 +561,8 @@ if __name__ == "__main__":
         command = ADAPTERS[language]
         if language == "Native Rattle" and args.rattle:
             command = [args.rattle, "--outcomes"]
+        if args.listener_trace:
+            listener_trace(command, language)
+            continue
         count = check(command, rattle=language == "Native Rattle")
         print(language, count, "outcome schedules passed", flush=True)

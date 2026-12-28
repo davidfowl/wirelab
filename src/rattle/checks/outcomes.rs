@@ -1,7 +1,7 @@
 // Test-only adapter for tests/library/outcomes.py. Report the actual library
 // events as they arrive, then its counter totals after all workers have joined.
 use http11::{ExchangeObserver, ExchangeOutcome, Request, RequestBody, Response, Server,
-    ServerMetrics, ServerOptions, ShutdownHandle};
+    ListenerOutcome, ServerMetrics, ServerOptions, ShutdownHandle, ShutdownResult};
 use std::io::{self, Read};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -14,6 +14,21 @@ impl ExchangeObserver for Reports {
         self.0.record(outcome);
         println!("{outcome:?}");
     }
+
+    fn listener_ended(&self, outcome: ListenerOutcome) { self.0.record_listener(outcome); }
+}
+
+fn check_listener(metrics: &ServerMetrics, shutdown: Option<&ShutdownResult>, print: bool) {
+    let drained = metrics.listener_count(ListenerOutcome::Drained);
+    let expired = metrics.listener_count(ListenerOutcome::TimedOut);
+    let failed = metrics.listener_count(ListenerOutcome::Failed);
+    let expected = match shutdown {
+        Some(ShutdownResult::Drained) => (1, 0, 0),
+        Some(ShutdownResult::TimedOut) => (0, 1, 0),
+        None => (0, 0, 1),
+    };
+    assert_eq!((drained, expired, failed), expected);
+    if print { println!("listener {drained} {expired} {failed}"); }
 }
 
 struct Probe {
@@ -174,7 +189,8 @@ fn command() -> String {
 // Rattle selects the handler kind once per listener. The overload schedule
 // must hold a real buffered reservation, while pull schedules use the reader.
 pub fn run(args: Vec<String>, buffered: bool) -> io::Result<()> {
-    assert_eq!(args.len(), 9);
+    let listener = args.len() == 10 && args[9] == "listener";
+    assert!(args.len() == 9 || listener);
     let millis = |index: usize| Duration::from_millis(args[index].parse().unwrap());
     let reports = Arc::new(Reports(ServerMetrics::new()));
     let observer: Arc<dyn ExchangeObserver> = reports.clone();
@@ -199,6 +215,7 @@ pub fn run(args: Vec<String>, buffered: bool) -> io::Result<()> {
         Ok(server) => server.graceful(millis(2))?,
         Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
             println!("unbound");
+            check_listener(&reports.0, None, listener);
             return Ok(());
         }
         Err(e) => return Err(e),
@@ -230,6 +247,7 @@ pub fn run(args: Vec<String>, buffered: bool) -> io::Result<()> {
     for name in ExchangeOutcome::ALL {
         println!("total {name:?} {}", reports.0.count(name));
     }
+    check_listener(&reports.0, Some(&outcome), listener);
     Ok(())
 }
 
@@ -264,6 +282,7 @@ pub fn mixed_stop(args: Vec<String>) -> io::Result<()> {
             probe.control.stop().unwrap();
             listener.join().unwrap()
         })?;
+        check_listener(&metrics, Some(&result), false);
         let mut total = 0;
         for outcome in ExchangeOutcome::ALL { total += metrics.count(outcome); }
         println!("stopped {result:?} {} {} {} {} {}", budget.available(),

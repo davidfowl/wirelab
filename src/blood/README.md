@@ -399,6 +399,9 @@ struct App { metrics: wire.ServerMetrics }
 
 impl wire.Handler for App {
     fn ended(app: App, outcome: wire.ExchangeOutcome) { app.metrics.record(outcome) }
+    fn listener_ended(app: App, outcome: wire.ListenerOutcome) {
+        app.metrics.record_listener(outcome)
+    }
     // ...
 }
 ```
@@ -406,6 +409,22 @@ impl wire.Handler for App {
 Read a total with `app.metrics.count(.Overloaded)`. The callback runs on the worker that served the exchange, so return promptly.
 
 The outcomes match [the C# list](../csharp/Http11/README.md#counting-how-exchanges-end) except `HandlerTimeout`, because Blood handlers have no deadline. Each exchange counts once, for its first cause, and idle connections never count. A transport error comes before a callback's own failure, even if the callback claims success. A timeout reported by the host before our deadline is a `TransportFailed`. [Checks and altered builds](../../tests/library#how-did-each-exchange-end)
+
+### Did the listener finish?
+
+Read `app.metrics.listener_count(.TimedOut)` for the number of listeners
+that exhausted grace. One expired listener can cancel many requests.
+[The listener callback](shutdown.blood) runs on the calling task after
+cleanup. It defaults to doing nothing. A failed bind or another returned
+I/O error reports `Failed`. A graceful call reports `Drained` or `TimedOut`
+on success. An [ordinary listener](listener.blood) returning normally
+reports `Stopped`, with no claim about a grace period.
+
+A listener using a shared body budget or a host-supplied descriptor still
+reports once. Serving a single connection emits exchange reports only.
+The callback belongs to `Handler`. The built-in projected and endpoint
+adapters use its default implementation. Their callers can observe the
+listener result directly. See [the shared check](../../spec/SHUTDOWN.md#which-results-agree-across-the-native-listeners).
 
 ## Protocol fixture
 

@@ -246,6 +246,24 @@ def body_credit():
         assert not ok and "violates order" in text, text
 
 
+def native_listeners():
+    """Blood and native Rattle separate listener totals from request failures."""
+    model = HERE / "native_listeners.vigil"
+    trace = (HERE / "traces/native_listeners.trace").read_text()
+    for language in ("Blood", "Native Rattle"):
+        assert trace.count(f'trace "{language} listener results"') == 1
+    ok, text = judge_text(model, trace, "ms")
+    assert ok and count(text, "every property holds") == 2, text
+    for old, new, rule in [
+        ("bind_error(0, 0, 1, 0)", "bind_error(0, 0, 0, 0)", "startup"),
+        ("drain(1, 0, 0, 1)", "drain(1, 0, 1, 1)", "separate"),
+        ("expired(0, 1, 0, 1)", "expired(0, 2, 0, 1)", "joined"),
+    ]:
+        assert trace.count(old) == 2, old
+        ok, text = judge_text(model, trace.replace(old, new), "ms")
+        assert not ok and count(text, f"violates {rule}") == 2, text
+
+
 def listener_outcomes():
     """A failed handler can drain and a completed drain can still fail cleanup."""
     model = HERE / "listener_outcomes.vigil"
@@ -585,7 +603,8 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes, generation_credit, upload_idle,
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
+                  native_listeners, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, writer_reuse, occupancy_memory, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

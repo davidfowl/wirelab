@@ -397,10 +397,10 @@ Add optional response metadata to `Response.trailers` in order. The writer valid
 ## Counting how exchanges end
 
 Share one `ServerMetrics` across listeners, or implement `ExchangeObserver`
-to send the same ten outcomes to an existing metrics system.
+to send exchange and listener outcomes to an existing metrics system.
 
 ```rust
-use http11::{ExchangeObserver, ExchangeOutcome, Server, ServerMetrics, ServerOptions};
+use http11::{ExchangeObserver, ExchangeOutcome, ListenerOutcome, Server, ServerMetrics, ServerOptions};
 use std::sync::Arc;
 
 let metrics = Arc::new(ServerMetrics::new());
@@ -410,6 +410,8 @@ let server = Server::bind("127.0.0.1:8080", options)?;
 // Serve with the handler of your choice. After workers join:
 let completed = metrics.count(ExchangeOutcome::Completed);
 let overloaded = metrics.count(ExchangeOutcome::Overloaded);
+let expired = metrics.listener_count(ListenerOutcome::TimedOut);
+let failed = metrics.listener_count(ListenerOutcome::Failed);
 ```
 
 The listener and custom transport paths use the same [exchange loop](src/lib.rs).
@@ -435,11 +437,31 @@ and an invalid one counts as `ApplicationFailed`. Both receive a 500 and
 neither invokes the new owner. See the [paired tests](../../tests/library/README.md#how-did-each-exchange-end).
 
 Completion describes local work. It cannot establish that the peer read the
-response. [The observer](src/outcomes.rs) receives only the outcome and runs
-on the worker. Return promptly and do not panic. Counts are independent
+response. The [exchange callback](src/outcomes.rs) runs on the worker.
+Return promptly and do not panic. Counts are independent
 relaxed atomics, so a snapshot across all buckets is consistent only after
 the workers finish. With the default `observer: None` there is no event
 callback or shared counter update.
+
+### Did the listener finish?
+
+A failed handler can still be followed by a clean drain. The separate
+`listener_ended` callback runs on the calling thread. It defaults to
+doing nothing. A custom observer can call `ServerMetrics::record_listener`
+to retain the counts.
+
+- `Drained` and `TimedOut` match the [graceful result](src/shutdown.rs).
+  The server joins its workers and drops its listener before reporting.
+- `Failed` means a bind, graceful setup, listener adoption or serving call
+  returned an error. A successful setup has no outcome yet. The ordinary
+  serving loop has no stop signal and reports only a failure to start.
+  It borrows the bound server, so its caller still owns that socket.
+- Serving one socket or custom transport produces exchange reports only.
+  Dropping an unused server and process termination produce no report.
+
+The [outcome adapter](checks/outcomes.rs) checks one listener result
+after each stop or bind conflict independently of all request counts.
+See [the shutdown rules](../../spec/SHUTDOWN.md).
 
 ## Stopping the listener on Linux
 

@@ -53,7 +53,40 @@ the failure category, counting a nested stop or publishing a drain before
 cleanup breaks the check. Separately the [restart test](../tests/library/csharp/GenerationCreditChecks.cs)
 checks one listener timeout per wave of eight cancelled handlers across
 16 waves, then a clean drain. These checks leave simultaneous counter
-reads, arbitrary cancellation races and other runtimes open.
+reads and arbitrary cancellation races open.
+
+### Which results agree across the native listeners?
+
+[Blood](../src/blood/README.md#did-the-listener-finish) and
+[native Rattle](../src/rattle/README.md#did-the-listener-finish)
+let the host observe a listener result independently of request outcomes.
+One terminal callback follows a failed startup or a completed graceful
+serve. A successful bind alone has no result. Reader and writer failures
+remain exchange outcomes. A process killed before it returns cannot
+deliver the callback.
+
+| [Driver action](../tests/library/outcomes.py) | Request observation | Listener result |
+| --- | --- | --- |
+| Keep the port occupied through startup | No request | One failure |
+| Return an invalid response, serve a second GET, stop | One application failure and one completion | One drain |
+| Hold a handler across a 300 ms grace period | One cancellation and EOF | One timeout |
+
+Each row starts a fresh process. The adapters compare the counters with
+the public result. The driver checks the request reports and their totals
+and records the three listener counts followed by the relevant request
+count (none, application failures or cancellations). The [Vigil scenario](vigil/native_listeners.vigil)
+checks the three observations in order. Its ticks order the driver.
+It cannot establish clock accuracy or the order of callbacks inside
+a worker. The ordinary listener APIs differ. Blood has a `Stopped`
+result and Rattle's ordinary serving loop has no stop signal.
+
+After building both [library adapters](../tests/library/README.md) and Vigil, run
+
+```sh
+python -u -m tests.library.outcomes --listener-trace Blood "Native Rattle" > native.trace
+vigil/bin/vigil check spec/vigil/native_listeners.vigil
+vigil/bin/vigil judge spec/vigil/native_listeners.vigil native.trace --unit ms
+```
 
 ## When is a listener ready?
 

@@ -550,6 +550,10 @@ pub trait Handler {
     /// Called once when an exchange ends, on the worker that served it.
     /// Return promptly. See ServerMetrics.
     fn ended(_app: Self, _outcome: ExchangeOutcome) {}
+
+    /// Once per listener call after cleanup, including a failed bind.
+    /// Serving an individual connection never calls this. Return promptly.
+    fn listener_ended(_app: Self, _outcome: ListenerOutcome) {}
 }
 
 // A transport or host flush can finish late even when it started on time.

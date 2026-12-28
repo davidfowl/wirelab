@@ -135,6 +135,43 @@ and 3,486 handoffs. The client entries remain untested by design. Report
 them separately from server failures. The portable results do not cover
 the [public regression and socket checks](../src/c/tests/listener_checks.py).
 
+### Check listener reporting in a new implementation
+
+After [graceful shutdown](#graceful-shutdown-adapter), check whether your
+host can tell a failed request from a failed listener. This optional test
+works from the extracted kit with Python 3.10+. Use a trusted program.
+The [driver](../tests/library/outcomes.py) launches it on loopback once
+per row and returns nonzero on a mismatch. The second command needs
+a separate [Vigil](https://github.com/davidfowl/wirelab/tree/main/vigil) build.
+
+```sh
+python tests/library/outcomes.py --adapter ./my-server --outcomes > listener.trace
+vigil judge spec/vigil/native_listeners.vigil listener.trace --unit ms
+```
+
+The runner appends ten arguments after the fixed command. They are port,
+workers, grace, delayed-handler interval, head, body, write and handoff
+timeouts, buffered body bytes and the literal `listener`. All times are in
+milliseconds. Use one worker and bind to `127.0.0.1`. Write one flushed
+line per event on stdout. Send diagnostics to stderr. Exit zero after the
+last report, including the expected bind failure.
+
+| Driver action | What the adapter must do |
+| --- | --- |
+| Port already occupied | Print `unbound`, then `listener 0 0 1`. No exchange started. |
+| GET /invalid, then GET /ok | Have the handler return an invalid response. Report `ApplicationFailed`. Serve `200` with body `ok` on the second connection and report `Completed`. |
+| GET /hold | Print `entered` at handler entry and wait for cancellation. Grace expires at 300 ms. Report `Cancelled` and close without a reply. |
+
+On successful startup print `ready`. Print exchange outcomes as they
+happen. On `stop` from stdin, request graceful shutdown. After all exchanges
+end, print `stopped Drained` or `stopped TimedOut`. Print one
+`total NAME COUNT` line per entry in the driver's `OUTCOMES` tuple, including
+zero counts. Finish with `listener D T F`, the actual counts of drains,
+timeouts and failures. Read those from the host's instrumentation, independently
+of the shutdown return value. The [scenario](../spec/vigil/native_listeners.vigil)
+checks the recorded results. Its ticks represent observation order only.
+Passing these three cases leaves races between concurrent stops untested.
+
 ### Graceful shutdown adapter
 
 Run the shutdown profile from the repository root or extracted kit. Use a POSIX host with selectable pipes. The runner starts a fresh process per schedule, appending a loopback port and a grace period in milliseconds. Use exactly three connection slots and phase budgets longer than the grace period unless a third argument specifies a request body budget in milliseconds. That argument selects the streaming request handler for the first generation. Keep stdout for LF-terminated control lines and flush each line. Send diagnostics to stderr.
@@ -935,7 +972,7 @@ For output pressure, replace the grant condition in [PressureAdapter.lean](Press
 3. State the invariant over inputs beyond those examples. Write down what is assumed about the caller, transport, time, intermediaries and ownership. Weaken one requirement, then break one implementation decision separately. Record what escapes each check.
 4. Save the revision, artifact hashes, profile, command, JSON results, proof assumptions and uncovered paths. A skipped profile is an open obligation. Repeat the same observations against a second independent implementation.
 
-Use `python conformance/check.py --export kit.zip` to create a deterministic source archive including the runner, vectors, observer controls, Lean sources and TLA+ models. It excludes compilers, the TLC jar and server binaries.
+Use `python conformance/check.py --export kit.zip` to create a deterministic source archive including the runner, vectors, observer controls, Lean sources, TLA+ models and the listener reporting scenario. It excludes compilers, the TLC jar and server binaries.
 
 ## 5. Check the kit away from the checkout
 

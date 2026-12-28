@@ -385,14 +385,14 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             return 0
         }
         // --outcomes PORT WORKERS GRACE LATE HEADER BODY WRITE HANDOFF, in milliseconds, then MEMORY
-        if args.len() == 10 && args[0] == "--outcomes" {
+        if (args.len() == 10 || (args.len() == 11 && args[10] == "listener")) && args[0] == "--outcomes" {
             let n = args.map { a => std.num.parse_u64(a) ?? 0 }
             let options = wire.ServerOptions {
                 port: n[1].to_u16(), workers: n[2].to_u16(), max_body_bytes: 4, max_buffered_body_bytes: n[9],
                 upgrade_protocol: .Some("fixture/1"), tunnel_authority: .Some("a:1"),
                 header_timeout_ms: n[5], body_timeout_ms: n[6], write_timeout_ms: n[7], handoff_timeout_ms: n[8],
             }
-            return outcome_probe(options, n[3], n[4])
+            return outcome_probe(options, n[3], n[4], args.len() == 11)
         }
         if (args.len() == 3 || args.len() == 4) && args[0] == "--shutdown" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }

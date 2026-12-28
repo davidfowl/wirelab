@@ -36,6 +36,10 @@ priv struct Endings {
 priv fn on(req: wire.Request, path: str) -> bool { std.bytes.eq(req.path.view_of(), std.bytes.of_str(path).view_of()) }
 
 impl wire.Handler for Endings {
+    fn listener_ended(app: Endings, outcome: wire.ListenerOutcome) {
+        app.metrics.record_listener(outcome)
+    }
+
     fn ended(app: Endings, outcome: wire.ExchangeOutcome) {
         app.metrics.record(outcome)
         let _ = app.reports.try_send(.Ended(outcome))
@@ -130,7 +134,15 @@ impl wire.Handler for Endings {
     }
 }
 
-priv fn outcome_probe(options: wire.ServerOptions, grace: u64, late_ms: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+priv fn check_listener(metrics: wire.ServerMetrics, result: wire.ListenerOutcome, show: bool) needs { std.sys.Stdio } {
+    let d = metrics.listener_count(.Drained)
+    let t = metrics.listener_count(.TimedOut)
+    let f = metrics.listener_count(.Failed)
+    assert d + t + f == 1 && metrics.listener_count(result) == 1 && metrics.listener_count(.Stopped) == 0
+    if show { std.sys.Stdio.write_out("listener $d $t $f\n") ?? () }
+}
+
+priv fn outcome_probe(options: wire.ServerOptions, grace: u64, late_ms: u64, show: bool) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
     let app = Endings { reports: std.sync.Channel.new<Report>(0), late_ns: late_ms * 1000000 }
     defer { app.reports.release() }
     let control = wire.Shutdown.new()
@@ -157,7 +169,10 @@ priv fn outcome_probe(options: wire.ServerOptions, grace: u64, late_ms: u64) -> 
         let result = std.tasks.Task.join_ok(move server)
         app.reports.close()
         std.tasks.Task.join_ok(move announce)
-        let .Ok(status) = result else { return 1 }
+        let .Ok(status) = result else {
+            check_listener(app.metrics, .Failed, show)
+            return if show && !ok { 0 } else { 1 }
+        }
         let name = if status is .Drained { "Drained" } else { "TimedOut" }
         std.sys.Stdio.write_out("stopped $name\n") ?? ()
         for outcome in outcomes() {
@@ -165,6 +180,7 @@ priv fn outcome_probe(options: wire.ServerOptions, grace: u64, late_ms: u64) -> 
             let count = app.metrics.count(outcome)
             std.sys.Stdio.write_out("total $label $count\n") ?? ()
         }
+        check_listener(app.metrics, if status is .Drained { .Drained } else { .TimedOut }, show)
         if ok && action == "stop\n" { 0 } else { 1 }
     }
 }

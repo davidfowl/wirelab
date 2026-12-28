@@ -29,7 +29,7 @@ pub(crate) mod literal_table;
 pub(crate) mod message;
 pub use message::HeaderSelection;
 pub(crate) mod outcomes;
-pub use outcomes::{ExchangeObserver, ExchangeOutcome, ServerMetrics};
+pub use outcomes::{ExchangeObserver, ExchangeOutcome, ListenerOutcome, ServerMetrics};
 pub(crate) mod phase;
 pub(crate) mod room;
 pub(crate) mod shutdown;
@@ -933,7 +933,7 @@ impl RequestBodyBudget {
 }
 
 pub struct ServerOptions {
-    /// Optional concurrent reports, one per request that started. No idle events.
+    /// Optional reports for finished exchanges and listeners. No idle events.
     pub observer: Option<Arc<dyn ExchangeObserver>>,
     /// Requests served at once, each on its own thread. A connection keeps
     /// its worker for 100 ms after a reply, and only while another is free.
@@ -1086,6 +1086,10 @@ pub struct Server {
 
 impl Server {
     pub fn bind(address: &str, options: ServerOptions) -> io::Result<Self> {
+        outcomes::startup(options.observer.clone(), Self::bind_listener(address, options))
+    }
+
+    fn bind_listener(address: &str, options: ServerOptions) -> io::Result<Self> {
         let protocol = ServerProtocol::new(options)?;
         let listener = TcpListener::bind(address)?;
         shutdown::lengthen_queue(&listener);
@@ -1130,6 +1134,11 @@ impl Server {
 
     // The calling thread is the keeper of the room (room.rs).
     fn listen(&self, serve: &(impl Fn(Visit<'_>) -> (Option<()>, Option<room::Link>) + Sync)) -> io::Result<()> {
+        // The ordinary listener has no stop signal. Only a failed setup returns.
+        outcomes::startup(self.protocol.options.observer.clone(), self.run_listener(serve))
+    }
+
+    fn run_listener(&self, serve: &(impl Fn(Visit<'_>) -> (Option<()>, Option<room::Link>) + Sync)) -> io::Result<()> {
         self.listener.set_nonblocking(true)?;
         let room = Room::new(self.rules(), false)?;
         let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,

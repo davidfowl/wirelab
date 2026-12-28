@@ -1,7 +1,9 @@
 //! One terminal report per exchange, beginning with the first request byte.
 //! Waiting on an idle connection never starts an exchange.
 
+use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 /// Why an exchange ended. A status code alone cannot distinguish a handler's
 /// 503 from a refusal by the server's request body budget.
@@ -34,10 +36,32 @@ impl ExchangeOutcome {
     ];
 }
 
+/// How a listener ended, independent of the requests it served.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ListenerOutcome {
+    Drained,
+    TimedOut,
+    /// An error was returned from listener setup or serving.
+    Failed,
+}
+
 /// Called concurrently on server workers. Return promptly and do not panic.
 /// Only the outcome crosses this boundary, never request or response data.
 pub trait ExchangeObserver: Send + Sync {
     fn ended(&self, outcome: ExchangeOutcome);
+
+    /// Called on the listener thread after cleanup. Successful setup alone
+    /// has no outcome. Existing exchange-only observers need no changes.
+    fn listener_ended(&self, _outcome: ListenerOutcome) {}
+}
+
+// #10. A failed startup never reaches graceful shutdown. Report at the
+// public boundary after the failed operation has released its resources.
+pub(super) fn startup<T>(observer: Option<Arc<dyn ExchangeObserver>>, result: io::Result<T>) -> io::Result<T> {
+    if result.is_err() {
+        if let Some(observer) = observer { observer.listener_ended(ListenerOutcome::Failed); }
+    }
+    result
 }
 
 /// Counts that can be shared across listeners. Each bucket is independently
@@ -45,6 +69,7 @@ pub trait ExchangeObserver: Send + Sync {
 #[derive(Default)]
 pub struct ServerMetrics {
     counts: [AtomicU64; ExchangeOutcome::COUNT],
+    listeners: [AtomicU64; ListenerOutcome::Failed as usize + 1],
 }
 
 impl ServerMetrics {
@@ -56,6 +81,14 @@ impl ServerMetrics {
         self.counts[outcome as usize].fetch_add(1, Ordering::Relaxed);
     }
 
+    pub fn record_listener(&self, outcome: ListenerOutcome) {
+        self.listeners[outcome as usize].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn listener_count(&self, outcome: ListenerOutcome) -> u64 {
+        self.listeners[outcome as usize].load(Ordering::Relaxed)
+    }
+
     pub fn count(&self, outcome: ExchangeOutcome) -> u64 {
         self.counts[outcome as usize].load(Ordering::Relaxed)
     }
@@ -63,6 +96,7 @@ impl ServerMetrics {
 
 impl ExchangeObserver for ServerMetrics {
     fn ended(&self, outcome: ExchangeOutcome) { self.record(outcome); }
+    fn listener_ended(&self, outcome: ListenerOutcome) { self.record_listener(outcome); }
 }
 
 

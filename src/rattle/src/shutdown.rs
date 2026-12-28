@@ -1,6 +1,7 @@
 //! Graceful stop on Linux. See spec/SHUTDOWN.md for admission and expiry.
 #[cfg(not(feature = "contracts"))]
 use super::outbound;
+use super::{outcomes, ListenerOutcome};
 use super::{phase::{self, Budget}, room::{Guest, Link, Room}, Endpoints, Visit, Request, RequestBody, Response, Server, ServerOptions, ServerProtocol};
 use std::io;
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -73,7 +74,7 @@ impl Server {
     /// Consume the listener. Each connection needs one extra socket
     /// descriptor so the coordinator can interrupt a blocked read or write.
     pub fn graceful(self, grace: Duration) -> io::Result<GracefulServer> {
-        GracefulServer::new(self, grace, false, None)
+        outcomes::startup(self.protocol.options.observer.clone(), GracefulServer::new(self, grace, false, None))
     }
 }
 
@@ -134,14 +135,19 @@ impl GracefulServer {
     /// the host can hand back the accept queue before closing head admission.
     pub fn with_preparation(listener: TcpListener, options: ServerOptions, grace: Duration,
                             interval: Duration) -> io::Result<Self> {
-        if interval.is_zero() || interval.as_nanos() > u64::MAX as u128 {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
         Self::inherited(listener, options, grace, Some(interval))
     }
 
     fn inherited(listener: TcpListener, options: ServerOptions, grace: Duration,
                  preparation: Option<Duration>) -> io::Result<Self> {
+        outcomes::startup(options.observer.clone(), Self::adopt(listener, options, grace, preparation))
+    }
+
+    fn adopt(listener: TcpListener, options: ServerOptions, grace: Duration,
+             preparation: Option<Duration>) -> io::Result<Self> {
+        if preparation.is_some_and(|interval| interval.is_zero() || interval.as_nanos() > u64::MAX as u128) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let flags = linux::fcntl_getfl(listener.as_raw_fd() as u32, F_GETFL);
         if flags < 0 || flags & O_NONBLOCK == 0 {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a nonblocking listener"));
@@ -349,6 +355,17 @@ impl GracefulServer {
             // All children have exited. Preserve the original launch error.
             // Drop clears the unused slots and wakes retained control handles.
             let _ = self.control.stop();
+        }
+        // A retained control handle must not keep the socket bound when
+        // the observer learns that this generation finished (#10).
+        let observer = self.server.protocol.options.observer.clone();
+        drop(self);
+        if let Some(observer) = observer {
+            observer.listener_ended(match &result {
+                Ok(ShutdownResult::Drained) => ListenerOutcome::Drained,
+                Ok(ShutdownResult::TimedOut) => ListenerOutcome::TimedOut,
+                Err(_) => ListenerOutcome::Failed,
+            });
         }
         result
     }
