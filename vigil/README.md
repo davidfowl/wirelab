@@ -94,4 +94,4 @@ docs/       the pages above
 check.sh    every check; needs nothing outside this folder
 ```
 
-Vigil began in [WireLab](https://github.com/davidfowl/wirelab), where it specifies HTTP/1.1 servers written in four languages. It is kept here as a repository of its own would be.
+Vigil is a general tool. Its first use is [WireLab](https://github.com/davidfowl/wirelab), where four HTTP/1.1 servers in four languages are held to the same files, and HTTP is the first library in `std`. It is kept here as a repository of its own would be.
