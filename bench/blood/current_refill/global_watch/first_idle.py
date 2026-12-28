@@ -71,6 +71,7 @@ if __name__ == "__main__":
     variant.add_argument("--without-ring", dest="pin", action="store_const", const=WITHOUT_RING)
     variant.add_argument("--prefix-mirror", dest="pin", action="store_const", const=vacancy_gate.MIRROR)
     variant.add_argument("--drain-scratch", dest="pin", action="store_const", const=vacancy_gate.DRAIN)
+    variant.add_argument("--guard-park", dest="pin", action="store_const", const=vacancy_gate.PARK)
     args = p.parse_args()
     digest = args.pin or public.QUIET
     if args.capture:

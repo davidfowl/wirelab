@@ -1149,3 +1149,53 @@ scenario "positive reads through the limit require another turn" with skip_sweep
   spawn Report()
   spawn DrainTable()
   expect violates continue_at_limit
+
+-- A guard observed zero. A worker can set a positive stamp between
+-- either load and sleep. Model a sticky wake until the first poll.
+var guard_armed = 0
+var guard_posted = 0
+var guard_bell = 0
+mutant arm_after "announce sleep only after checking the stamp"
+mutant trust_zero "reuse the stamp that selected the sleep path"
+
+proc GuardPark()
+  if not broken arm_after
+    guard_armed = 1
+  yield
+  if guard_posted == 1 and not broken trust_zero
+    mark skipped_sleep(1)
+    done
+  yield
+  if broken arm_after
+    guard_armed = 1
+  mark asleep_guard(1)
+
+proc SetAside()
+  guard_posted = 1
+  yield
+  if guard_armed == 1
+    guard_armed = 0
+    guard_bell = 1
+
+finally guard_not_stranded: count(asleep_guard) == 0 or guard_posted == 0 or guard_bell == 1
+
+scenario "first zero can park with a wake or a second check"
+  spawn Worker()
+  spawn Report()
+  spawn GuardPark()
+  spawn SetAside()
+  expect holds
+
+scenario "a worker can miss a late sleep announcement" with arm_after
+  spawn Worker()
+  spawn Report()
+  spawn GuardPark()
+  spawn SetAside()
+  expect violates guard_not_stranded
+
+scenario "the first zero can predate a new publication" with trust_zero
+  spawn Worker()
+  spawn Report()
+  spawn GuardPark()
+  spawn SetAside()
+  expect violates guard_not_stranded
