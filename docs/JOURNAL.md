@@ -10621,7 +10621,26 @@ expects that miss. Vigil now reports a missing expected violation too.
 diagnostic build leaves the shipping library and the earlier failed
 latency checks unchanged.
 
-## 791 · What is Vigil, and what is our use of it?
+## 791 · Which GETs are in the denominator?
+
+We [compared task board reads with nginx](../bench/deployment/footprint/board/nginx/).
+Both served the same 1 KiB revision. Across six paired rounds, the
+cached board used 12.36% less server CPU per GET in the last group of
+timed reads and 7.50% more when we included all three groups, opening
+the connections, warming them, checking reuse and closing them.
+
+We split each server's CPU time into timed reads, close and everything
+else. The first saving disappeared in the other two columns. Those
+columns also show why counting only the nginx master would be wrong.
+Its workers held all 1,000 connections and did the measured work.
+
+After two replacements nginx held 5.20 MiB, the original board 33.55
+and the cached board 23.81. The gap remained after drain. A file served
+with sendfile and a mutable task board differ in application work. The
+[comparison](https://github.com/davidfowl/wirelab/issues/296) supports
+a choice of where to measure next. It leaves the release gates open.
+
+## 792 · What is Vigil, and what is our use of it?
 
 [vigil](../vigil) held two things: the tool with its library and general
 examples, and the scenarios, traces and tests that are about our
@@ -10636,4 +10655,3 @@ tool, with the same counts and the same wrong recordings that must not
 pass. `vigil/check.sh` passes with `spec/vigil` moved away. Every
 scenario, proof and recorded run that was checked before is still
 checked. #388.
-
