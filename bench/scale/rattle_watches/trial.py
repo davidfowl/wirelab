@@ -12,6 +12,7 @@ from bench.scale.active import report, run
 from bench.scale.run import pool
 
 PINS = {
+    "refill": "b43615074d1f19f68d1496ec0bcb755fdaaffc12657a38d7ec26298fb72e9a91",
     "retain": "2f31b7aedb3bbed3ad6bee164acaa12e99b8f3775fc67ed0940a4f77b5a8d4b7",
     "balance": "6a9ecc3a5b4ef679fe8d82499c9ff647c7f3091bd129370ea3a7c04586d9b77d",
     "commit": "499978b295de10dfab3f65a99153d4e97a62b5759018ad508463ea04462a149e",

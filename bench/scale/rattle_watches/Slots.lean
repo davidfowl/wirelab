@@ -50,3 +50,10 @@ theorem bounded (turns : List Bool) (skip : Bool) :
 theorem readerBytes (served cap : Nat) (openLimit : served ≤ cap)
     (configured : cap = 512 ∨ cap = 1024) :
     512 * served ≤ 524288 := by omega
+
+-- All rooms at the limit. Occupied slots include peers still draining.
+-- Excludes accepted sockets in flight before locking the room.
+theorem staged (rooms pending promised slots : Nat)
+    (heldCap : pending ≤ 16 * rooms) (drainCap : promised ≤ 16 * rooms)
+    (charged : slots ≤ 512) :
+    slots + pending + promised ≤ 512 + 32 * rooms := by omega

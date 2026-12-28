@@ -43,3 +43,7 @@ if __name__ == "__main__":
     check("shared", "Reserve")
     for mode in ("omit", "atomic"):
         check(mode, "Reserve", ('route = "held"', 'accept = "allowed"'))
+    check("shared", "Refill")
+    check("early", "Refill", ("starts = 1", "mature = {}"))
+    check("copy", "Refill", ("starts = 1", "waiting = {1}", "draining = {1}"))
+    check("overflow", "Refill", ("starts = 3", "draining = {1, 2, 3}"))

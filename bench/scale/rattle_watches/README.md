@@ -370,3 +370,66 @@ balance in separate runs. Eight reached 132,847 there with
 2,850 KiB PSS. It won four pairs against Hyper at 1,000 but
 only one at 100. The extra resident memory and missing CPU
 improvement in four rooms argue against adopting this patch.
+
+### Can we overlap grace and drain for different waiters?
+
+Start from balance.patch with its original reader. Preserve each
+waiting peer's own 50 ms confirmation, the final readability test,
+the shared oldest selection, the original shutdown and drain, the
+512 occupied-slot ceiling and the strict one-second policy. Try
+a separate bounded staging queue under pressure. Require the exact
+oldest set at 0/1/8 and 65, and verify all 512 remaining or new
+connections. This changes the number of accepted, unserved sockets.
+Keep that cost visible and compare against the retained 65 miss.
+
+[refill.patch](refill.patch) follows balance.patch directly. Each
+room stages real accepted clients in a line led by the existing
+held socket. When a closure starts, take that waiter from the
+line and put it in the separate drain queue. The assigned incumbent
+remains charged until it leaves. Another turn may choose another
+waiter, never a second closure for the same waiter. A slot that
+becomes free goes to a drain waiter first. All slots still check
+the final unread-byte test before initiating a retirement.
+
+| Four rooms, 65 waiters | Last send ms | Worst ms | Late | Server CPU ms | End PSS KiB |
+|---|---:|---:|---:|---:|---:|
+| [Balance](balance-burst.jsonl) | 4.18 | 3,784.13 | 48 | 102.17 | 1,984 |
+| [Refill](refill-burst.jsonl) | 20.96 | 359.06 | 0 | 90.12 | 2,156 |
+| [Independent refill](refill-burst-repeat.jsonl) | 16.70 | 270.69 | 0 | 14.26 | 2,164 |
+
+All three closed exactly 0–64 and checked 512 replies after pressure.
+The last send is measured from launch, worst from each connect start
+through reply validation. [First](refill-full.jsonl) and [repeat](refill-full-repeat.jsonl)
+passed every patched 0/1/8 case. Only stock missed the deadline at
+eight. Four rooms took 177 and 238 ms there. Independent captures
+by admission_model used the same native b4361507 binary and timing
+lock. CPU contention from builds remains possible. No throughput
+conclusion follows from these admission cases.
+
+[Refill.tla](Refill.tla) checks 116 states with three arrivals,
+two places per queue and serialized admission. The timer event
+abstracts the 50 ms wait. Early retirement, duplicate ownership
+and queue overflow all fail in controlled mutations. The model
+omits simultaneous departures, voluntary releases and other rooms.
+Lean checks the arithmetic conditional on the per-room bounds.
+Sixteen unassigned and sixteen reserved sockets per room would mean
+up to 128 extra accepted sockets at four rooms, excluding accepts
+in flight, outside the 512 occupied slots.
+
+Review identified limits to this first change. A listener rearmed
+during an earlier accept could let two workers spend the last queue
+place. A new accept may win a vacancy ahead of a waiting client.
+The active reply handover path can also race a new retirement.
+Do not infer the queue bound or exact replacement under mixed
+traffic from these quiet-peer checks.
+
+Use refill and refill.verdict. The balance burst and both full
+commands return 1.
+
+```bash
+python -B -m "$m.full" "$b/balance-burst.jsonl" --balance --burst
+for suffix in "" "-repeat"; do
+  python -B -m "$m.full" "$b/refill-burst$suffix.jsonl" --refill --burst
+  python -B -m "$m.full" "$b/refill-full$suffix.jsonl" --refill
+done
+```
