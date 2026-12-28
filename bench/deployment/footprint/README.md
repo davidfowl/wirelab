@@ -18,6 +18,7 @@ The difference matters when choosing what to optimize next.
 | --- | --- | --- |
 | Is an idle connection still holding its byte arrays? | [Zero-byte read and lease audit](../heap/sustained/) | Direct rentals and returns at a suspended wait |
 | How long can a pending idle read hold an array? | [Three seconds on the same socket](idle/duration/) | Repeated checks of the operation and array, followed by connection reuse |
+| Can a readiness report leave a full buffer pending? | [Retrying an idle read](idle/retry/) | A controlled notification, Vigil traces, and a GET that arrives before the next wait |
 | Does a smaller suspended session save memory? | [Splitting the request loop](idle/session/) | Shallow frame sizes, allocation on split fields and the quota proof |
 | What if we split after reading the fields? | [Splitting after fields](idle/session/after_fields/) | Suspended POST costs and [Vigil checks on cancellation](idle/session/after_fields/vigil/) |
 | What changes when just the first byte arrives? | [Suspended readers and partial lines](first_fill/writer/reconnect/frames/) | Continuations, direct rentals, and idle reads that retained an input array |

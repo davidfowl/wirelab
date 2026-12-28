@@ -926,3 +926,32 @@ test "a pending reply owns its upload credit even after cancellation" {
         assert missed.to_str()?.contains("violates held_for_write")
     }
 }
+
+test "a successful retry can still hold a full receive window" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/idle_retry.vigil")?, 0, [], [])?
+        m.unit_ns = 1
+        m.scale = 1000000
+        for path in ["traces/idle_retry.trace", "../bench/deployment/footprint/idle/retry/reload/observed.trace"] {
+            let out = std.bytes.Bytes.new()
+            let trace = std.sys.Fs.read_text(path)?
+            assert trace.split("pending(8192)").len() == 4
+            assert trace.split("pending(0)").len() == 4
+            assert judge(m, trace, mut out)?
+            let text = out.to_str()?
+            assert !text.contains("not judged")
+            assert text.split("every property holds").len() == 4
+            assert text.split("(as recorded)").len() == 4
+            for schedule in ["reuse", "eof", "stop"] {
+                assert text.contains("stock, $schedule: violates empty_wait (as recorded)")
+                assert text.contains("retry, $schedule: every property holds")
+            }
+        }
+
+        // The destination is empty, but the next request went unanswered.
+        let wrong = "trace \"lost GET\"\n  from scenario 1 seed 0\n  parked(0) 1\n  report(1) 2\n  pending(0) 3\n  outcome(0) 4\n"
+        let negative = std.bytes.Bytes.new()
+        assert !judge(m, wrong, mut negative)?
+        assert negative.to_str()?.contains("violates peer_result")
+    }
+}
