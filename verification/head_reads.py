@@ -27,7 +27,7 @@ HANDLERS = re.compile(r"Application::.* (?:Prepare|Respond\w*)\(")
 # What Session may call on the connection itself. Only the first two take
 # input before a handler runs. A new name stops the extraction.
 OWN = {"Fill", "RequestLine", "Settle", "WriteVersionError", "Misdirected", "WriteError", "Write",
-       "CheckBodyClock", "get_BodyLimit", "BeginPayload", "AdvancePayload", "Pump", "LastReply"}
+       "CheckBodyClock", "get_BodyLimit", "BeginPayload", "AdvancePayload", "Pump", "LastReply", "CloseReplyFile"}
 # Static helpers of Wire. They take values, never the connection.
 STATIC = {"ParseRequestLine", "Target", "Field", "Host", "OneCredential", "Count", "RequireCodingElements",
           "HandoffAllowed", "SelectAuthority"}
