@@ -11490,3 +11490,21 @@ needs its hour.
 
 The summary failed on its own file name, `cold.csv`. The test had used made-up
 names. It now takes them from the workflow.
+
+## 846 · What if the caller is the slow one?
+
+Our pools took whole requests and whole replies. A large download needed a
+connection of its own, outside the maximum. Now [all five pools stream](../spec/CLIENT-POOL.md#how-does-it-stream)
+an upload, a reply or both ([#401](https://github.com/davidfowl/wirelab/issues/401)).
+A 16 MiB stream adds less than one MiB of memory.
+
+The two pools with one loop were the hard part, because a slow caller there
+would hold up every other request. Such a caller can now say "later" and resume.
+The client then stops reading, and the peer waits too.
+[A scenario](../spec/vigil/client_resume.vigil) covers the resume that comes at
+the same moment.
+
+The shared test found one mistake in the new Rattle code. It passed content on
+only when more arrived. The first version of the test let six altered pools
+through, among them a late cancel, a lost length and a whole reply in memory. It
+fails all of them now.

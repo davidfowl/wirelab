@@ -23,15 +23,39 @@ pub enum ClientStart {
     Invalid,
 }
 
+/// What a source or a destination answers in run_streaming.
+@derive(Copy, Eq)
+pub enum ClientFlow {
+    /// Go on.
+    More,
+    /// Not now. Ask again after AsyncClientPool.resume. Bytes that a source
+    /// added in this call are sent, and a destination has taken what it was given.
+    Later,
+    /// End the exchange. It fails.
+    Stop,
+}
+
 priv struct AsyncJob {
     tag: u64,
+    // The head and a body in memory, or the next part of a streamed one.
     bytes: std.bytes.Bytes,
+    source: AsyncSource = AsyncSource {},
+    // The caller takes the content of the reply in parts.
+    download: bool = false,
     head_only: bool,
     close: bool,
     since: u64,
 }
 
-priv enum AsyncOrder { Start(AsyncJob), Cancel(u64) }
+// What is left of a streamed upload.
+priv struct AsyncSource {
+    ended: bool = true,
+    chunked: bool = false,
+    left: u64 = 0,
+    overhead: u64 = MAX_CHUNK_OVERHEAD,
+}
+
+priv enum AsyncOrder { Start(AsyncJob), Cancel(u64), Resume(u64) }
 
 priv struct AsyncInbox {
     orders: Vec<AsyncOrder> = [],
@@ -64,6 +88,29 @@ pub fn AsyncClientPool.start(pool: view AsyncClientPool, tag: u64, req: ClientRe
     bytes.push_bytes(req.body.view_of())
     let job = AsyncJob { tag, bytes: move bytes, head_only: req.method == "HEAD", close: req.close, since: std.sys.Clock.now() }
     if tell(pool, .Start(move job)) { .Started } else { .Closed }
+}
+
+/// The same for a request that streams its upload, its reply or both. The pool
+/// then needs run_streaming. An upload without a length ends when its source
+/// adds nothing and answers .More. Trailers and expect_continue are not
+/// supported here.
+pub fn AsyncClientPool.start_streaming(pool: view AsyncClientPool, tag: u64, req: ClientRequest, upload: Option<Stream>, download: bool) -> ClientStart needs { std.sys.Clock } {
+    let bytes = std.bytes.Bytes.new()
+    let limit = pool.options.client.max_request_body_bytes
+    if req.expect_continue || !client_head(mut bytes, pool.authority.view_of(), req, upload, [], limit) { return .Invalid }
+    bytes.push_bytes(req.body.view_of())
+    let source = match upload {
+        .Some(body) => AsyncSource { ended: body.length == .Some(0), chunked: body.length is .None, left: body.length ?? limit },
+        .None => AsyncSource {},
+    }
+    let job = AsyncJob { tag, bytes: move bytes, source: move source, download, head_only: req.method == "HEAD", close: req.close, since: std.sys.Clock.now() }
+    if tell(pool, .Start(move job)) { .Started } else { .Closed }
+}
+
+/// Ask the source and the destination of a request again after .Later. Call it
+/// from any task, once they can go on. One call too many does no harm.
+pub fn AsyncClientPool.resume(pool: view AsyncClientPool, tag: u64) {
+    let _ = tell(pool, .Resume(tag))
 }
 
 /// Give up a request. It ends with .Cancelled unless its result came first. A
@@ -127,6 +174,11 @@ priv struct AsyncSeat {
     // The peer stopped reading, or its refusal made us stop.
     broken: Option<std.sys.IoError> = .None,
     stopped: bool = false,
+    // The caller answered .Later.
+    source_waits: bool = false,
+    sink_waits: bool = false,
+    // Already in the list of those to serve.
+    listed: bool = false,
     reply: AsyncReply,
 }
 
@@ -147,6 +199,8 @@ priv struct AsyncEngine {
     idle: Vec<(u64, u64)> = [],
     // Connections that had more to read when their turn ended.
     again: Vec<u64> = [],
+    // Connections whose caller has something to give or to take.
+    serve: Vec<u64> = [],
     open: u64 = 0,
     // First come, first served.
     waiting: std.VecDeque<AsyncJob> = std.VecDeque.new<AsyncJob>(),
@@ -164,6 +218,15 @@ priv enum AsyncStep { Wait, Again, Finished, Failed(Option<std.sys.IoError>) }
 /// close, and must not block, because nothing else moves meanwhile.
 /// Call run once. Without it no request makes progress.
 pub fn AsyncClientPool.run(pool: view AsyncClientPool, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    pool.run_streaming(|_tag: u64, mut _data: std.bytes.Bytes, _n: u64| -> ClientFlow { .Stop }, |_tag: u64, _data: [u8]| -> ClientFlow { .Stop }, done)?
+}
+
+/// run for a pool with streamed requests. read adds at most the given number of
+/// bytes to an empty buffer. write borrows decoded bytes for the call. Both get
+/// the tag, and the rules of done hold for them: never block, answer .Later
+/// instead. That time counts against the exchange timeout. A failed download can
+/// leave a prefix, so publish it only once done reports the reply.
+pub fn AsyncClientPool.run_streaming(pool: view AsyncClientPool, read: |u64, mut std.bytes.Bytes, u64| -> ClientFlow, write: |u64, [u8]| -> ClientFlow, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let first = pool.inbox.with { mut inbox => !std.mem.replace(mut inbox.running, true) }
     if !first { fail std.sys.io_of(std.os.EBUSY, "") }
     // Whatever happens, nothing may be started that nobody will serve.
@@ -173,7 +236,7 @@ pub fn AsyncClientPool.run(pool: view AsyncClientPool, done: |u64, move ClientPo
     }
     let poll = std.sys.Poll.open()?
     let engine = AsyncEngine { poll: move poll, seats: Vec.new_linear<AsyncSeat>() }
-    let result = try async_loop(pool, mut engine, done)
+    let result = try async_loop(pool, mut engine, read, write, done)
     let stop = std.tasks.scope_cancelled()
     pool.inbox.with { mut inbox => inbox.closing = true }
     let _ = async_collect(pool, mut engine, done)
@@ -184,7 +247,7 @@ pub fn AsyncClientPool.run(pool: view AsyncClientPool, done: |u64, move ClientPo
     if result is .Err(error) { fail error }
 }
 
-priv fn async_loop(pool: view AsyncClientPool, mut engine: AsyncEngine, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn async_loop(pool: view AsyncClientPool, mut engine: AsyncEngine, read: |u64, mut std.bytes.Bytes, u64| -> ClientFlow, write: |u64, [u8]| -> ClientFlow, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     arm_poller(pool.bell, mut engine.poll)?
     let events: Vec<std.sys.PollEvent> = []
     while !std.tasks.scope_cancelled() {
@@ -198,7 +261,7 @@ priv fn async_loop(pool: view AsyncClientPool, mut engine: AsyncEngine, done: |u
             if engine.waiting.pop_front() is .Some(job) { done(job.tag, .Full) }
         }
         if engine.closing && engine.open == 0 { return }
-        let until = if news || engine.again.len() != 0 { now } else { async_sleep(engine, pool.options) }
+        let until = if news || engine.again.len() != 0 || engine.serve.len() != 0 { now } else { async_sleep(engine, pool.options) }
         let wait: Option<u64> = if until == NEVER { .None } else { .Some(if until > now { until - now } else { 0 }) }
         let _ = std.sys.Poll.wait(mut engine.poll, mut events, wait)?
         let later = std.sys.Clock.now()
@@ -209,6 +272,8 @@ priv fn async_loop(pool: view AsyncClientPool, mut engine: AsyncEngine, done: |u
             let ended = event.hangup || event.error
             async_ready(pool, mut engine, event.token.raw, event.readable || ended, event.writable || event.error, ended, later, done)
         }
+        let serve = std.mem.replace<Vec<u64>>(mut engine.serve, [])
+        for token in serve { async_serve(mut engine, token, read, write, done) }
     }
 }
 
@@ -241,6 +306,7 @@ priv fn async_collect(pool: view AsyncClientPool, mut engine: AsyncEngine, done:
         match move order {
             .Start(job) => engine.waiting.push_back(move job),
             .Cancel(tag) => async_cancel(mut engine, tag, done),
+            .Resume(tag) => async_resume(mut engine, tag),
         }
     }
     if closing && !engine.closing {
@@ -344,6 +410,8 @@ priv fn async_assign(mut seat: AsyncSeat, move job: AsyncJob, options: ClientOpt
     seat.sent = 0
     seat.broken = .None
     seat.stopped = false
+    seat.source_waits = false
+    seat.sink_waits = false
     seat.reply = new_reply(options.max_interim)
 }
 
@@ -428,11 +496,105 @@ priv fn async_write(mut engine: AsyncEngine, index: u64, now: u64, done: |u64, m
 }
 
 priv fn still_writing(seat: AsyncSeat) -> bool {
-    !seat.stopped && seat.broken is .None && seat.sent < seat.job.bytes.len()
+    !seat.stopped && seat.broken is .None && (seat.sent < seat.job.bytes.len() || !seat.job.source.ended)
+}
+
+// Everything so far is on its way, and the source has more.
+priv fn wants_source(seat: AsyncSeat) -> bool {
+    still_writing(seat) && seat.sent == seat.job.bytes.len() && !seat.source_waits
+}
+
+// Content for the caller. More is read only once it took this.
+priv fn has_content(seat: AsyncSeat) -> bool { seat.job.download && seat.reply.body.len() != 0 }
+
+priv fn complete(seat: AsyncSeat) -> bool { seat.reply.stage == .Done && !still_writing(seat) && !has_content(seat) }
+
+// Replace the part that was sent by the next one, as source_pump does.
+priv fn next_upload(mut job: AsyncJob, read: |u64, mut std.bytes.Bytes, u64| -> ClientFlow) -> ClientFlow {
+    let window = source_window(job.source.chunked, job.source.left, IO_BLOCK_BYTES)
+    let data = std.bytes.Bytes.new()
+    let flow = read(job.tag, mut data, window)
+    let n = data.len()
+    if flow == .Stop || n > window || n > job.source.left { return .Stop }
+    job.bytes.clear()
+    if n == 0 {
+        if flow == .Later { return .Later }
+        // RFC 9112 §§6.3, 7.1 and 8. Short fixed data fails.
+        if !job.source.chunked { return .Stop }
+        job.bytes.push_str("0\r\n\r\n")
+        job.source.ended = true
+        return .More
+    }
+    job.source.left -= n
+    if job.source.chunked {
+        let size = std.bytes.Bytes.new()
+        size.push_hex(n, 0, .Lower)
+        // Count the size line, both delimiters and the last chunk to come.
+        let cost = size.len() + 4
+        if cost + 5 > job.source.overhead { return .Stop }
+        job.source.overhead -= cost
+        job.bytes.push_bytes(size.view_of())
+        job.bytes.push_str("\r\n")
+        job.bytes.push_bytes(data.view_of())
+        job.bytes.push_str("\r\n")
+    } else {
+        std.mem.swap(mut job.bytes, mut data)
+        job.source.ended = job.source.left == 0
+    }
+    flow
+}
+
+// Move content between one connection and its caller. This is the only place
+// that calls a source or a destination.
+priv fn async_serve(mut engine: AsyncEngine, token: u64, read: |u64, mut std.bytes.Bytes, u64| -> ClientFlow, write: |u64, [u8]| -> ClientFlow, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let index = token % 4294967296
+    if engine.seats.view_linear()[index].turn != token / 4294967296 { return }
+    engine.seats[index].listed = false
+    if async_tag(engine, index) is .None { return }
+    for _ in 0..ASYNC_READS {
+        if std.sys.Clock.now() >= engine.seats.view_linear()[index].deadline { return async_fail(mut engine, index, .Some(std.sys.io_of(std.os.ETIMEDOUT, "")), done) }
+        let sending = wants_source(engine.seats.view_linear()[index])
+        if sending {
+            let flow = next_upload(mut engine.seats[index].job, read)
+            if flow == .Stop { return async_fail(mut engine, index, .None, done) }
+            engine.seats[index].source_waits = flow == .Later
+            engine.seats[index].sent = 0
+            let _ = send_more(mut engine.seats[index])
+        }
+        let content = has_content(engine.seats.view_linear()[index])
+        if content {
+            let flow = write(engine.seats.view_linear()[index].job.tag, engine.seats.view_linear()[index].reply.body.view_of())
+            if flow == .Stop { return async_fail(mut engine, index, .None, done) }
+            engine.seats[index].sink_waits = flow == .Later
+            engine.seats[index].reply.body.clear()
+        }
+        if complete(engine.seats.view_linear()[index]) { return async_settle(mut engine, index, .Finished, std.sys.Clock.now(), done) }
+        // The event for these bytes may be long gone, so read until none are left.
+        let step = async_read(mut engine.seats[index], true)
+        if step is .Failed(_) || step is .Finished { return async_settle(mut engine, index, move step, std.sys.Clock.now(), done) }
+        if !sending && !content { break }
+    }
+    async_settle(mut engine, index, .Wait, 0, done)
+}
+
+priv fn async_resume(mut engine: AsyncEngine, tag: u64) {
+    for index in 0..engine.seats.len_linear() {
+        if !(async_tag(engine, index) == Option<u64>.Some(tag)) { continue }
+        engine.seats[index].source_waits = false
+        engine.seats[index].sink_waits = false
+        list_seat(mut engine, index)
+        return
+    }
+}
+
+priv fn list_seat(mut engine: AsyncEngine, index: u64) {
+    if engine.seats.view_linear()[index].listed || engine.seats.view_linear()[index].opening { return }
+    engine.seats[index].listed = true
+    engine.serve.push(engine.seats.view_linear()[index].turn * 4294967296 + index)
 }
 
 priv fn send_more(mut seat: AsyncSeat) -> AsyncStep needs { std.sys.Net } {
-    while still_writing(seat) {
+    while still_writing(seat) && seat.sent < seat.job.bytes.len() {
         match (try std.sys.Net.send_from(seat.peer, seat.job.bytes, seat.sent)) {
             .Ok(n) => {
                 if n == 0 { seat.broken = .Some(std.sys.io_of(std.os.EIO, "")) }
@@ -445,12 +607,12 @@ priv fn send_more(mut seat: AsyncSeat) -> AsyncStep needs { std.sys.Net } {
             },
         }
     }
-    if seat.reply.stage == .Done && !still_writing(seat) { .Finished } else { .Wait }
+    if complete(seat) { .Finished } else { .Wait }
 }
 
 priv fn async_read(mut seat: AsyncSeat, ended: bool) -> AsyncStep needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     // Complete already, and only the request is still on its way out.
-    if seat.reply.stage == .Done { return .Wait }
+    if seat.reply.stage == .Done || has_content(seat) || seat.sink_waits { return .Wait }
     for _ in 0..ASYNC_READS {
         let n: u64 = 0
         match (try std.sys.Net.recv_upto(seat.peer, mut seat.reply.kept, IO_BLOCK_BYTES)) {
@@ -466,7 +628,8 @@ priv fn async_read(mut seat: AsyncSeat, ended: bool) -> AsyncStep needs { std.sy
             seat.stopped = true
             std.sys.Net.shutdown_write(seat.peer) ?? ()
         }
-        if seat.reply.stage == .Done { return if still_writing(seat) { .Wait } else { .Finished } }
+        if seat.reply.stage == .Done { return if complete(seat) { .Finished } else { .Wait } }
+        if has_content(seat) { return .Wait }
         // A short read emptied the socket. What comes later is a new event,
         // but an end reported with these bytes is not.
         if n < IO_BLOCK_BYTES && !ended { return .Wait }
@@ -476,7 +639,10 @@ priv fn async_read(mut seat: AsyncSeat, ended: bool) -> AsyncStep needs { std.sy
 
 priv fn async_settle(mut engine: AsyncEngine, index: u64, move step: AsyncStep, now: u64, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net } {
     match move step {
-        .Wait => return,
+        .Wait => {
+            if wants_source(engine.seats.view_linear()[index]) || has_content(engine.seats.view_linear()[index]) { list_seat(mut engine, index) }
+            return
+        },
         .Again => {
             engine.again.push(engine.seats.view_linear()[index].turn * 4294967296 + index)
             return
@@ -551,6 +717,8 @@ priv struct AsyncReply {
     msg: Incoming,
     left: u64 = 0,
     remaining: u64 = 0,
+    // All content so far, including what the caller already took.
+    size: u64 = 0,
     overhead: u64 = MAX_CHUNK_OVERHEAD,
     body: std.bytes.Bytes,
 }
@@ -592,19 +760,20 @@ priv fn find_section(mut reply: AsyncReply) -> Section {
 priv fn reply_ended(mut reply: AsyncReply) -> bool {
     if reply.stage != .Eof { return false }
     reply.stage = .Done
-    may_publish(reply.status, reply.body.len())
+    may_publish(reply.status, reply.size)
 }
 
 // Use what has arrived. False means that the reply is not valid.
 priv fn reply_feed(mut reply: AsyncReply, peer: std.os.Fd, head_only: bool, writing: bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     loop {
         match reply.stage {
-            .Done => return may_publish(reply.status, reply.body.len()),
+            .Done => return may_publish(reply.status, reply.size),
             .Data => {
                 let take = if reply.kept.len() < reply.left { reply.kept.len() } else { reply.left }
                 if take == 0 && reply.left != 0 { return true }
                 stage(mut reply.body, reply.kept.view_range(0, take))
                 reply.kept.consume(take)
+                reply.size += take
                 reply.left -= take
                 if reply.left != 0 { return true }
                 reply.framed = reply.msg.chunked
@@ -616,6 +785,7 @@ priv fn reply_feed(mut reply: AsyncReply, peer: std.os.Fd, head_only: bool, writ
                 if take > reply.remaining { return false }
                 reply.remaining -= take
                 stage(mut reply.body, reply.kept.view_of())
+                reply.size += take
                 reply.kept.clear()
                 return true
             },

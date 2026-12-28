@@ -44,6 +44,27 @@ priv layer HeldNet(release: std.sync.Shared<std.sync.WaitFlag>): std.sys.Net nee
 
 priv struct PoolCommand { post: bool, path: str }
 
+priv fn pool_size(path: str) -> u64 {
+    let text = std.bytes.Bytes.new()
+    text.push_str(path)
+    let n: u64 = 0
+    let digits = false
+    for b in text.view_of() {
+        if digits { n = n * 10 + b.to_u64() - 48 }
+        if b == 45 { digits = true }
+    }
+    if digits { n } else { 100000 }
+}
+
+priv fn pool_fill(taken: std.sync.Atomic<u64>, size: u64, bad: bool, mut data: std.bytes.Bytes, room: u64) -> bool {
+    let from = taken.load(.Acquire)
+    if bad && from >= 1000 { return false }
+    let count = if room < size - from { room } else { size - from }
+    for i in from..from + count { data.push_byte((i % 251).to_u8()) }
+    taken.store(from + count, .Release)
+    true
+}
+
 priv fn pool_send(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<PoolCommand>)
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let next = commands.recv() catch { std.sync.ChannelClosed {} => return }
@@ -54,8 +75,40 @@ priv fn pool_send(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<
     let req = wire.ClientRequest { method: if next.post || big || wait { "POST" } else { "GET" }, target: path.clone(), expect_continue: wait }
     if next.post || wait { req.body.push_str("ok") }
     if big { req.body.resize(4194304, 0) }
-    let line = match move pool.send(req) {
-        .Reply { response } => { let status = response.status; "$path $status\n" },
+    // Counting bytes: a source of as many as the path says after a dash, or a
+    // destination that checks them. The bad ones fail after 1,000.
+    let down = path.starts_with("/down") || path.starts_with("/badsink")
+    let up = path.starts_with("/up") || path.starts_with("/badsource")
+    let bad = path.starts_with("/bad")
+    let size = pool_size(path)
+    let at: u64 = 0
+    let same = true
+    if up { req.method = "POST" }
+    let result = if down {
+        pool.download(req, |data: [u8]| -> bool {
+            for b in data { same = same && b.to_u64() == at % 251; at += 1 }
+            !bad || at < 1000
+        })
+    } else if up {
+        // The source runs on a task of its own.
+        let taken = std.sync.Atomic.new(0u64)
+        if path.starts_with("/uptrail") {
+            pool.transfer(req, .Some(wire.Stream {}), |mut data: std.bytes.Bytes, room: u64| -> bool { pool_fill(taken, size, bad, mut data, room) }, ["X-Count"], |mut fields: Vec<wire.Field>| -> bool {
+                let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+                field.name.push_str("X-Count")
+                field.value.push_str("$size")
+                fields.push(move field)
+                true
+            }, |_status: u16, _fields: Vec<wire.Field>| -> bool { true }, |_data: [u8]| -> bool { true })
+        } else {
+            pool.upload(req, if path.starts_with("/upfixed") { .Some(size) } else { .None }, |mut data: std.bytes.Bytes, room: u64| -> bool { pool_fill(taken, size, bad, mut data, room) }, |_data: [u8]| -> bool { true })
+        }
+    } else { pool.send(req) }
+    let line = match move result {
+        .Reply { response } => {
+            let status = response.status
+            if down && !same { "$path $status changed\n" } else if down { "$path $status $at\n" } else { "$path $status\n" }
+        },
         .Full => "$path full\n",
         .Closed => "$path refused\n",
         _ if std.tasks.scope_cancelled() => "$path cancelled\n",

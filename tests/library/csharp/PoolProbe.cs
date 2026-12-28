@@ -46,13 +46,20 @@ static class PoolProbe
     // The path names the request, for tests/library/client_interrupt.py.
     static ClientRequest Request(string path) =>
         path.StartsWith("/big") ? new("POST", path, new byte[4 << 20]) :
+        path.StartsWith("/up") || path.StartsWith("/badsource") ? new("POST", path) { Upload = Source(path) } :
         path.StartsWith("/expect") ? new("POST", path, "ok"u8.ToArray()) { ExpectContinue = true } :
         new("GET", path);
 
     static async Task Send(ClientPool pool, ClientRequest request, CancellationToken cancellation = default)
     {
         string outcome;
-        try { outcome = (await pool.SendAsync(request, cancellation)).StatusCode.ToString(); }
+        var content = new Content(request.Target);
+        try
+        {
+            if (request.Target.StartsWith("/down") || request.Target.StartsWith("/badsink"))
+                outcome = $"{(await pool.DownloadAsync(request, content, cancellation)).StatusCode} {content.Seen}";
+            else outcome = (await pool.SendAsync(request, cancellation)).StatusCode.ToString();
+        }
         catch (ClientPoolFullException) { outcome = "full"; }
         catch (ObjectDisposedException error) when (error.ObjectName == nameof(ClientPool)) { outcome = "refused"; }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { outcome = "cancelled"; }
@@ -68,6 +75,46 @@ static class PoolProbe
     {
         using var source = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
         await Send(pool, request, source.Token);
+    }
+
+    static ClientUpload Source(string path)
+    {
+        var content = new Content(path);
+        return new(content, path.StartsWith("/upfixed") ? content.Size : null)
+        {
+            Trailers = path.StartsWith("/uptrail") ? new(["X-Count"], _ => new([new("X-Count", content.Size.ToString())])) : null,
+        };
+    }
+
+    // Counting bytes: a source of as many as the path says after a dash, or a destination that
+    // checks them. The bad ones fail after 1,000.
+    sealed class Content(string path) : MemoryStream
+    {
+        readonly int size = path.IndexOf('-') is var dash and > 0 ? int.Parse(path[(dash + 1)..]) : 100_000;
+        int at;
+        public int Size => size;
+        bool changed;
+        public string Seen => changed ? "changed" : at.ToString();
+
+        void Check()
+        {
+            if (path.StartsWith("/bad") && at >= 1000) throw new IOException("As the test asked");
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellation = default)
+        {
+            Check();
+            int count = Math.Min(buffer.Length, size - at);
+            foreach (ref byte b in buffer.Span[..count]) b = (byte)(at++ % 251);
+            return new(count);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellation = default)
+        {
+            foreach (byte b in buffer.Span) changed |= b != at++ % 251;
+            Check();
+            return default;
+        }
     }
 
     // Says that it is closing, and stays open until the test lets it.

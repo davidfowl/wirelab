@@ -1,5 +1,5 @@
 //! A bounded set of connections to one origin. See spec/CLIENT-POOL.md.
-use crate::{target, ClientConnection, ClientOptions, ClientRequest, ClientTransport, Response, TimedRead};
+use crate::{target, ClientConnection, ClientDownload, ClientOptions, ClientRequest, ClientTrailers, ClientTransport, ClientUpload, Response, TimedRead};
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -162,13 +162,36 @@ impl<T: ClientTransport> ClientPool<T> {
     /// Send on the connection used last, or open one, or wait for one. A request
     /// moves to another connection only if none of its bytes were offered.
     pub fn send(&self, request: &ClientRequest<'_>) -> Result<Response, ClientPoolError> {
+        self.exchange(|client| client.send(request))
+    }
+
+    /// Stream the content of the reply into `sink`, as `ClientConnection::download` does.
+    /// The connection stays in use until all of it was written, so a slow sink keeps its place.
+    pub fn download(&self, request: &ClientRequest<'_>, sink: &mut dyn Write) -> Result<ClientDownload, ClientPoolError> {
+        self.exchange(|client| client.download(request, sink))
+    }
+
+    /// Stream an upload and the reply, as `ClientConnection::upload` does. The
+    /// source is read once, and only after the request has a connection.
+    pub fn upload(&self, request: &ClientRequest<'_>, mut upload: ClientUpload<'_>, sink: &mut dyn Write) -> Result<ClientDownload, ClientPoolError> {
+        self.exchange(|client| {
+            // A second turn finds the source untouched, because nothing was offered in the first.
+            let trailers = match &mut upload.trailers {
+                Some(it) => Some(ClientTrailers { names: it.names, read: &mut *it.read }),
+                None => None,
+            };
+            client.upload(request, ClientUpload { source: &mut *upload.source, length: upload.length, trailers }, sink)
+        })
+    }
+
+    fn exchange<R>(&self, mut run: impl FnMut(&mut ClientConnection<Watched<T>>) -> io::Result<R>) -> Result<R, ClientPoolError> {
         let mut lease = self.admit()?;
         loop {
             let fresh = lease.held.is_none();
             if fresh { lease.held = Some(self.open().map_err(ClientPoolError::Failed)?); }
             let held = lease.held.as_mut().unwrap();
             held.offered.store(false, Ordering::Release);
-            let result = held.client.send(request);
+            let result = run(&mut held.client);
             held.answered |= result.is_ok();
             // A request the client refuses leaves the connection usable, and
             // would be refused on any other. Only an idle connection is replaced,

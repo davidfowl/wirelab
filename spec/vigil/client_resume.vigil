@@ -1,0 +1,73 @@
+-- An async client pool asks its caller for the next part of an upload. The
+-- caller has none yet and answers "later". It calls resume once it has one.
+-- Can that call get lost, so that the upload waits for its deadline?
+--
+-- Resume is a note that stays until the loop reads it, and the loop reads its
+-- notes after it asked. So a resume that comes while the loop asks still counts.
+
+tick 100ms
+
+policy exchange = 2s            -- what the tests allow. The default is 30 s
+policy parts    = 2             -- what the caller has to send
+policy pace     = 300ms         -- between two of them
+
+var ready = 0                   -- parts that the caller has and the loop lacks
+var noted = false               -- resume was called
+
+mutant clears_after "the loop forgets the notes that came while it asked"
+mutant never_calls  "the caller does not say that it can go on"
+
+proc Loop()
+  mark began()
+  started = now
+  sent = 0
+  result = "sent"
+  while sent < parts and result == "sent"
+    have = ready
+    yield                       -- the caller can run between its answer and our sleep
+    if broken clears_after
+      noted = false
+    if have > 0
+      ready = ready - have
+      sent = sent + have
+    else
+      wait a_note
+        owner caller
+        holds nothing
+        on when noted
+          noted = false
+        within exchange since started
+          result = "late"
+  mark ended(result)
+
+proc Caller()
+  for i in 1..parts
+    sleep pace "before the caller has the next part"
+    ready = ready + 1
+    if not broken never_calls
+      noted = true
+
+deadline in_time: from began() to ended within exchange
+finally  all_out: seen(ended, "sent")
+
+scenario "a caller that is slower than the peer"
+  spawn Loop()
+  spawn Caller()
+  expect holds
+
+scenario "a caller that is ready at the same time"
+  let pace = 0ms
+  spawn Loop()
+  spawn Caller()
+  expect holds
+
+scenario "a resume that is lost" with clears_after
+  let pace = 0ms
+  spawn Loop()
+  spawn Caller()
+  expect violates all_out
+
+scenario "a caller that forgets to resume" with never_calls
+  spawn Loop()
+  spawn Caller()
+  expect violates all_out

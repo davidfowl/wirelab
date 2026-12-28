@@ -52,6 +52,46 @@ class Connection:
         self.seen[path] += 1
         return path
 
+    def upload(self, path):
+        """Read a streamed request and return its content and trailers. The content is None if it was cut."""
+        while b"\r\n\r\n" not in self.data:
+            self.data += self.more()
+        head, self.data = self.data.split(b"\r\n\r\n", 1)
+        assert head.startswith(f"POST {path} ".encode()), f"sent {head!r}"
+        self.seen[path] += 1
+        length = re.search(rb"\r\nContent-Length: (\d+)", head)
+        assert bool(length) == path.startswith("/upfixed"), f"wrong framing: {head!r}"
+        body = bytearray()
+
+        def take(size):
+            while len(self.data) < size:
+                part = self.peer.recv(1 << 18)
+                if not part:
+                    raise EOFError
+                self.data += part
+            part, self.data = self.data[:size], self.data[size:]
+            return part
+
+        def line():
+            text = b""
+            while not text.endswith(b"\r\n"):
+                text += take(1)
+            return text[:-2]
+
+        try:
+            if length:
+                return take(int(length[1])), []
+            assert b"\r\nTransfer-Encoding: chunked" in head, head
+            while size := int(line(), 16):
+                body += take(size)
+                assert take(2) == b"\r\n"
+            trailers = []
+            while field := line():
+                trailers.append(field)
+            return bytes(body), trailers
+        except (EOFError, ConnectionResetError):
+            return None, []
+
     def answer(self, reply=OK):
         self.peer.sendall(reply)
 
@@ -69,6 +109,12 @@ class Connection:
         except TimeoutError:
             raise AssertionError("the client left the connection open") from None
         assert not self.data + rest, f"sent {self.data + rest!r}"
+
+    def silent_after(self, end):
+        """The request goes on, but this end does not come."""
+        while select.select([self.peer], [], [], QUIET)[0]:
+            self.data += self.more()
+        assert end not in self.data, "looks complete"
 
     def silent(self):
         assert not self.data and not select.select([self.peer], [], [], QUIET)[0], "sent or closed too soon"
@@ -637,6 +683,230 @@ def storm(command, most=4, count=300):
         assert not errors, errors[0]
 
 
+def counted(size):
+    return (bytes(range(251)) * (size // 251 + 1))[:size]
+
+
+def head(size):
+    return f"HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\r\n".encode()
+
+
+def streams(command):
+    """Content of every framing, both ways, on one connection."""
+    names = ("/up", "/upfixed") if "--async" in command else ("/up", "/upfixed", "/uptrail")
+    with Bench(command) as bench:
+        only = bench.one("/1")
+        for number, size in enumerate((0, 1, 300_000)):
+            for path in (f"{name}{number}-{size}" for name in names):
+                bench.tell("send " + path)
+                body, trailers = only.upload(path)
+                assert body == counted(size), f"{path}: other content"
+                assert trailers == ([f"X-Count: {size}".encode()] if "trail" in path else []), trailers
+                only.answer()
+                bench.says(path + " 200")
+            data = counted(size)
+            chunks = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+            for at in range(0, size, 70_000):
+                part = data[at:at + 70_000]
+                chunks += b"%x\r\n%s\r\n" % (len(part), part)
+            for form, reply in (("fixed", head(size) + data), ("chunks", chunks + b"0\r\n\r\n")):
+                path = f"/down{form}-{size}"
+                bench.tell("send " + path)
+                only.expect(path, reply)
+                bench.says(f"{path} 200 {size}")
+        bench.nobody()
+
+
+def held(command):
+    """A download keeps its place until its last byte was read, and then the connection serves the next."""
+    with Bench(command) as bench:
+        bench.tell("send /down")
+        only = bench.accept()
+        only.expect("/down", head(100_000) + counted(100_000)[:99_999])
+        bench.tell("send /2")
+        only.silent()
+        bench.nobody()
+        only.answer(counted(100_000)[99_999:])
+        bench.says("/down 200 100000")
+        only.expect("/2")
+        bench.says("/2 200")
+
+
+def sink(command):
+    """A destination that fails ends the exchange, and the next request opens a connection."""
+    with Bench(command) as bench:
+        bench.tell("send /badsink")
+        only = bench.accept()
+        only.expect("/badsink", head(100_000) + counted(1000))
+        start = time.monotonic()
+        bench.says("/badsink failed")
+        assert time.monotonic() - start < 1, "waited for the exchange timeout of two seconds"
+        only.ended()
+        bench.one("/2")
+
+
+def source(command):
+    """After a failed source the peer never sees a complete request."""
+    with Bench(command) as bench:
+        bench.tell("send /badsource")
+        only = bench.accept()
+        assert only.upload("/badsource") == (None, []), "the upload looks complete"
+        bench.says("/badsource failed")
+        bench.one("/2")
+
+
+def untouched(command):
+    """The source is read only once a connection can carry it."""
+    with Bench(command) as bench:
+        only = bench.one("/1")
+        only.peer.close()
+        time.sleep(QUIET)
+        bench.tell("send /up-5000")
+        again = bench.accept()
+        assert again.upload("/up-5000")[0] == counted(5000), "other content"
+        again.answer()
+        bench.says("/up-5000 200")
+
+
+def stopped(command):
+    """A download given up in the middle closes its connection and gives its place back."""
+    with Bench(command) as bench:
+        bench.tell("cancel /down")
+        only = bench.accept()
+        only.expect("/down", head(100_000) + counted(1000))
+        bench.tell("send /2")
+        start = time.monotonic()
+        bench.says("/down cancelled")
+        assert time.monotonic() - start < 1.2, "went on after half a second"
+        only.ended()
+        bench.accept().expect("/2")
+        bench.says("/2 200")
+
+
+def later(command):
+    """The caller of a stream can answer "later". The others go on meanwhile, and the peer is held back."""
+    with Bench(command, most=3) as bench:
+        bench.tell(f"send /latedown-{BIG}")
+        down = bench.accept()
+        assert down.request() == f"/latedown-{BIG}"
+        whole, sent = head(BIG) + counted(BIG), 0
+        down.peer.setblocking(False)
+        until = time.monotonic() + QUIET
+        while time.monotonic() < until and sent < len(whole):
+            try:
+                sent += down.peer.send(whole[sent:sent + 65536])
+                until = time.monotonic() + QUIET
+            except BlockingIOError:
+                time.sleep(0.01)
+        assert sent < len(whole), "took all of it for a caller that takes nothing"
+        bench.tell("send /lateup-5000")
+        up = bench.accept()
+        while b"\r\n\r\n" not in up.data:
+            up.data += up.more()
+        for _ in range(2):
+            up.silent_after(b"0\r\n\r\n")
+            assert counted(1000) in up.data, "the first part did not leave"
+            bench.tell("nudge /lateup-5000")
+        bench.one("/3")
+        bench.tell("go /lateup-5000")
+        assert up.upload("/lateup-5000")[0] == counted(5000), "other content"
+        up.answer()
+        bench.says("/lateup-5000 200")
+        bench.tell(f"go /latedown-{BIG}")
+        down.peer.settimeout(TIMEOUT)
+        down.answer(whole[sent:])
+        bench.says(f"/latedown-{BIG} 200 {BIG}")
+        # The whole reply is there, but its caller is not.
+        bench.tell("send /latedown-5000")
+        down.expect("/latedown-5000", head(5000) + counted(5000))
+        down.silent()
+        bench.tell("nudge /latedown-5000", "go /latedown-5000")
+        bench.says("/latedown-5000 200 5000")
+
+
+def late(command):
+    """Waiting for the caller counts against the time of an exchange, which is two seconds here."""
+    with Bench(command) as bench:
+        bench.tell("send /latedown-5000")
+        only = bench.accept()
+        only.expect("/latedown-5000", head(5000) + counted(5000)[:4999])
+        start = time.monotonic()
+        bench.says("/latedown-5000 failed")
+        assert 1 < time.monotonic() - start < 3, "at another time"
+        only.ended()
+        bench.tell("send /lateup-5000")
+        assert bench.accept().upload("/lateup-5000") == (None, []), "the upload looks complete"
+        bench.says("/lateup-5000 failed")
+        bench.one("/3")
+
+
+def left(command):
+    """A download dropped in the middle, while its caller waits, closes the connection."""
+    with Bench(command) as bench:
+        bench.tell("drop /latedown")
+        only = bench.accept()
+        only.expect("/latedown", head(100_000) + counted(1000))
+        bench.tell("now")
+        only.ended()
+        bench.tell("send /2")
+        bench.accept().expect("/2")
+        bench.says("/latedown cancelled", "/2 200")
+
+
+BIG = 16 * 1024 * 1024
+
+
+def growth(bench, work):
+    """How far the adapter's memory rises above where it was, in bytes."""
+    folder = f"/proc/{bench.proc.pid}/"
+
+    def memory(field):
+        with open(folder + "status") as status:
+            return int(re.search(field + r":\s+(\d+)", status.read())[1]) * 1024
+
+    with open(folder + "clear_refs", "w") as file:
+        file.write("5")  # The peak starts again from here.
+    before = memory("VmRSS")
+    work()
+    return memory("VmHWM") - before
+
+
+def bounded(command):
+    """The largest content passes through a small part of its size."""
+    with Bench(command) as bench:
+        only = bench.one("/1")
+
+        def down(path):
+            bench.tell("send " + path)
+            only.expect(path, head(BIG) + counted(BIG))
+            bench.says(f"{path} 200 {BIG}")
+
+        def up(path):
+            bench.tell("send " + path)
+            assert only.upload(path)[0] == counted(BIG), "other content"
+            only.answer()
+            bench.says(path + " 200")
+
+        # No large one comes before, because a runtime may keep the memory of the first for the second.
+        rose = [growth(bench, lambda: down(f"/down-{BIG}")), growth(bench, lambda: up(f"/up-{BIG}"))]
+        if os.environ.get("SHOW_MEMORY"):
+            print("  memory rose by", *(f"{it / 1024:.0f} KiB" for it in rose))
+        assert max(rose) < BIG / 4, f"{rose} more bytes of memory"
+
+
+def promptly(command):
+    """Content reaches the caller as it arrives, not with the next bytes."""
+    with Bench(command) as bench:
+        bench.tell("send /badsink")
+        only = bench.accept()
+        only.expect("/badsink", head(100_000) + counted(999))
+        only.silent()
+        only.answer(b"x")
+        start = time.monotonic()
+        bench.says("/badsink failed")
+        assert time.monotonic() - start < 1, "waited for more bytes"
+
+
 CASES = [("a connection is used again", reuse), ("the last used connection goes first", newest),
          ("the maximum holds and nobody is forgotten", maximum), ("a full pool gives up in time", full),
          ("a connection idle too long is not used", idle), ("a connection that ended while idle", stale),
@@ -647,6 +917,11 @@ CASES = [("a connection is used again", reuse), ("the last used connection goes 
          ("a request the client refuses", refused), ("stale connections keep their places", both),
          ("close", close), ("close while a request waits", waiter), ("a storm of requests", storm)]
 
+STREAMS = [("content of every framing in a stream", streams), ("a download keeps its place to the end", held),
+           ("a destination that fails", sink), ("content arrives promptly", promptly), ("a source that fails", source),
+           ("a source is read only on a good connection", untouched), ("large streams in little memory", bounded)]
+STOPPED = ("a download given up in the middle", stopped)
+
 # What only some of the three do. See the table in the specification.
 CANCEL = ("a cancelled request gives its place back", cancelled)
 UNANSWERED = ("an unanswered connection keeps its place while it closes", unanswered)
@@ -655,15 +930,16 @@ THREADS = ("a thousand waiting requests without a thread each", threads)
 HELD = (closing, spare)
 OWN = {"async": [THREADS, ("a request the client refuses at once", refused_early), ("a dropped request gives its place back", dropped),
                  ("a timer closes an idle connection", timer), ("a reply in small pieces", pieces),
-                 ("large content both ways", large), ("bytes after a reply", extra), ("the end of an idle connection", prompt)],
-       "csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL, UNANSWERED, THREADS],
-       "blood": [CANCEL], "rattle": [UNANSWERED], "rust": [UNANSWERED]}
+                 ("large content both ways", large), ("bytes after a reply", extra), ("the end of an idle connection", prompt), ("a caller that answers later", later),
+                 ("a caller that waits too long", late), ("a download dropped while its caller waits", left)],
+       "csharp": [("a timer closes an idle connection", timer), ("a stream that hides its socket", wrapped), CANCEL, STOPPED, UNANSWERED, THREADS],
+       "blood": [CANCEL, STOPPED], "rattle": [UNANSWERED], "rust": [UNANSWERED]}
 
 
 def own_cases(name):
     if not name.endswith("-async"):
-        return CASES + OWN.get(name, [])
-    return [case for case in CASES if case[1] not in (*HELD, refused)] + OWN["async"]
+        return CASES + STREAMS + OWN.get(name, [])
+    return [case for case in CASES if case[1] not in (*HELD, refused)] + STREAMS + OWN["async"]
 
 
 def failures(command, cases):

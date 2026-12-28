@@ -93,6 +93,28 @@ pub fn ClientPool.new<T: ClientOrigin + std.Shareable>(move origin: T, authority
 
 /// One exchange on a connection of its own, with the whole reply in memory.
 pub fn ClientPool.send<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    pool_exchange(pool, req, .None, |mut _data: std.bytes.Bytes, _n: u64| -> bool { false }, [], |mut _fields: Vec<Field>| -> bool { false }, false, false, |_status: u16, _fields: Vec<Field>| -> bool { true }, |_bytes: [u8]| -> bool { false })
+}
+
+/// Stream the content of the reply into write, as ClientConnection.download
+/// does. The response in the result then has no body. The connection stays in
+/// use until all of it was written, so a slow destination keeps its place.
+pub fn ClientPool.download<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    pool_exchange(pool, req, .None, |mut _data: std.bytes.Bytes, _n: u64| -> bool { false }, [], |mut _fields: Vec<Field>| -> bool { false }, true, false, |_status: u16, _fields: Vec<Field>| -> bool { true }, write)
+}
+
+/// Stream an upload and the reply, as ClientConnection.upload does. The source
+/// is read once, and only after the request has a connection.
+pub fn ClientPool.upload<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, length: Option<u64>, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    pool_exchange(pool, req, .Some(Stream { length }), read, [], |mut _fields: Vec<Field>| -> bool { false }, true, false, |_status: u16, _fields: Vec<Field>| -> bool { true }, write)
+}
+
+/// The same with trailers and interim replies. See ClientConnection.transfer_observed.
+pub fn ClientPool.transfer<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    pool_exchange(pool, req, source, read, names, finish, true, true, interim, write)
+}
+
+priv fn pool_exchange<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, streaming: bool, observe: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let slot = match move acquire_slot(pool.gate) {
         .Ok(taken) => move taken,
         .Err(refusal) => return move refusal,
@@ -123,7 +145,7 @@ pub fn ClientPool.send<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>
     // used only skips a second look. If used is still false afterwards, no
     // byte was offered. The reply alone cannot tell: it is None either way.
     client.used = false
-    let result = try ClientConnection.send(mut client, req)
+    let result = try client_send(mut client, req, source, read, names, finish, streaming, observe, interim, write)
     let offered = client.used
     client.used = true
     return_slot(pool.gate, .Held { client: move client })
