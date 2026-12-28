@@ -106,6 +106,7 @@ is started by hand on `main` and asks for one of three runs.
   gives [the medians and the leads](../bench/scale/summary.py).
 - **sendfile** measures only 64 KiB and 1 MiB on six machines, with nginx once more
   with `sendfile` off, to see what avoiding that copy is worth on each processor.
+  It also measures C# [replying from a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file).
 - **soak** runs [mixed traffic](../bench/soak/hour.py) against one process for one,
   four or five hours, for C#, Blood and Rattle, and prints the highest quiet memory in each quarter.
 

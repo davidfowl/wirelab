@@ -35,6 +35,8 @@ C_POOLS = {"C17": None, "C17 x1": 1, "C17 x4": 4}
 NGINX = {"nginx": 1, "nginx x4": 4, "nginx copy": 1}
 # One nginx that copies files through user space. Measured only when asked for by name.
 COPY = "nginx copy"
+# The C# store replying from a file (#417), compiled ahead of time. Also only by name.
+FILE = "C# file"
 # The .NET stores once more, compiled ahead of time.
 AOT = {"C# AOT": "comparison/boundary/csharp", "Kestrel AOT": "comparison/boundary/kestrel"}
 
@@ -80,8 +82,8 @@ def command(engine, cmd, work, connections):
         # Quiet connections need no worker (#270), so it keeps its default of 8.
         limits = pool(connections)
         return [*cmd, str(limits["workers"]), str(limits["connections"])]
-    if engine in ("C#", "C# AOT"):
-        return [*cmd, str(connections + SPARE)]
+    if engine in ("C#", "C# AOT", FILE):
+        return [*cmd, str(connections + SPARE), *([str(work)] if engine == FILE else [])]
     if engine in NGINX:
         # Its defaults stop at 512 connections and copy files through user space.
         config = work / "nginx.conf"
@@ -125,7 +127,7 @@ def processes(pid):
 
 
 def measure(engine, cmd, load, size, connections, warmup, requests):
-    port = PORTS["nginx" if engine in NGINX else engine.removesuffix(" AOT")]
+    port = PORTS["nginx" if engine in NGINX else engine.removesuffix(" AOT").removesuffix(" file")]
     with server(cmd, port) as proc:
         store(port, (bytes(range(256)) * (size // 256 + 1))[:size])
         pids = processes(proc.pid)
@@ -176,6 +178,8 @@ def main():
         load = str(Path(build) / "load")
         subprocess.run(["go", "build", "-o", load, "bench/scale/main.go"], check=True)
         native = {name: publish(name, Path(build)) for name in AOT if args.aot and name in (args.server or AOT)}
+        if FILE in (args.server or ()):
+            native[FILE] = native.get("C# AOT") or publish("C# AOT", Path(build))
         for trial in range(1, args.trials + 1):
             for case in args.case or CASES:
                 size, connections, warmup, requests = CASES[case]
@@ -192,7 +196,7 @@ def main():
                         if engine in C_POOLS:
                             base = [str(args.c17.resolve()), "--scale", str(PORTS[engine])]
                         elif engine in native:
-                            base = [native[engine], str(PORTS[engine.removesuffix(" AOT")])]
+                            base = [native[engine], str(PORTS[engine.removesuffix(" AOT").removesuffix(" file")])]
                         else:
                             base = programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else engine]
                         cmd = command(engine, base, work, connections)
