@@ -11529,8 +11529,9 @@ the name and then connecting to it are two lookups, and the second can lead into
 our own network. So the rule sees the address that is dialed, after the lookup.
 A rule that allows only public addresses comes with the library.
 
-The altered clients improved the test. Four of them passed at first:
+The altered clients improved the test. Five of them passed at first:
 a head start that was missing on loopback, a delay that stayed after a refusal, a
-limit that grew with each address and an order that only looked wrong. And one
+limit that grew with each address, an order that only looked wrong and a place
+in the pool that a failed connection never gave back. And one
 was caught for the wrong reason. The C# compiler had made a program from it that
 the runtime refused to run, so nothing had been tested.

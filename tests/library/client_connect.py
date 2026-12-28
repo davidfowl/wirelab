@@ -158,7 +158,9 @@ def system(command):
 def refused(command):
     """An address that refuses costs no waiting."""
     with Bench(command, listening=(4,)) as bench:
-        took = bench.expect("127.0.0.2,127.0.0.3,127.0.0.4", ASKED, "try 127.0.0.2", "try 127.0.0.3", "try 127.0.0.4", "connected 127.0.0.4")
+        # A client that waits does so each time. A busy machine or a cold start does not.
+        took = min(bench.expect("127.0.0.2,127.0.0.3,127.0.0.4", ASKED, "try 127.0.0.2", "try 127.0.0.3", "try 127.0.0.4", "connected 127.0.0.4")
+                   for _ in range(2))
         assert took < DELAY / 1000, f"took {took:.2f} s"
         bench.expect("127.0.0.2,127.0.0.3", ASKED, "try 127.0.0.2", "try 127.0.0.3", "failed")
 

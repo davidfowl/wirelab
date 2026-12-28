@@ -14,7 +14,6 @@ pools = importlib.import_module("evidence.check-client-pool")
 
 SPARE = "the first address that answers"
 LITERAL = "an IP address instead of a name"
-REFUSE = "addresses that refuse"
 SILENT = "an address that never answers"
 HURRY = "a refusal beside a silent address"
 LIMIT = "one limit for all addresses"
