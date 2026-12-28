@@ -44,7 +44,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 88
+        assert text.split("\nok  ").len() == 90
     }
 }
 
@@ -1178,5 +1178,49 @@ test "two marks at one instant are tried in both orders, and a search that does 
     assert divergence(c, rec, 1).starts_with("not decided: the search passed 1 states")
     let whole = conform(m, rec, ["a", "b"], [], 1000)?
     assert whole.ok && whole.closed && whole.runs == 1
+}
+
+// ── what must happen at least once ──
+
+fn checked(src: str, o: Options) -> str fails { Bad } {
+    let out = std.bytes.Bytes.new()
+    let ok = check_program(parse("test", src)?, "test", o, mut out)?
+    "${if ok { "passes" } else { "fails" }}\n${out.to_str() ?? ""}"
+}
+
+test "a sometimes property wants one state in some run where it is true, and fails when there is none" {
+    // busy is 1 only in passing. No run ends with it, and no property over the end would notice.
+    let src = "var busy = 0\nproc A(pause)\n  if pause > 0\n    busy = 1\n    sleep pause\n    busy = 0\n  mark finished\nalways sane: busy <= 1\nsometimes it_is_busy: busy == 1\nsometimes it_is_overloaded: busy == 2\nscenario \"idle\"\n  spawn A(0ms)\nscenario \"working\"\n  spawn A(5ms)\n"
+    let text = checked(src, opts("check", []))?
+    assert text.starts_with("fails\n")
+    assert text.contains("ok   it_is_busy\n     sometimes: reached in 1 of 2 scenarios\n")
+    assert text.contains("FAIL it_is_overloaded\n     sometimes: never reached, in any run of 2 scenarios.")
+    // Without the one that cannot happen, the file passes.
+    assert checked(src.replace("sometimes it_is_overloaded: busy == 2\n", ""), opts("check", []))?.starts_with("passes\n")
+    // One scenario alone, or a broken build, is not asked.
+    let one = opts("check", [])
+    one.scenario = 1
+    assert !checked(src, one)?.contains("sometimes")
+}
+
+test "a run of a broken build is no witness, and sampled runs count" {
+    let src = "mutant leaks \"x\"\nvar held = 0\nproc A\n  if broken leaks\n    held = 1\n  mark finished\nsometimes something_is_held: held == 1\nscenario \"clean\"\n  spawn A\nscenario \"leaky\" with leaks\n  spawn A\n"
+    let text = checked(src, opts("check", []))?
+    assert text.contains("FAIL something_is_held\n     sometimes: never reached, in any run of 1 scenario.")
+    // A scenario too large to explore gives its witnesses from the seeds it runs.
+    let big = "proc A\n  choose x in 1..4\n  mark picked(x)\nsometimes four_is_picked: seen(picked, 4)\nsometimes five_is_picked: seen(picked, 5)\nscenario \"sampled\"\n  sample 40\n  spawn A\n"
+    let sampled_text = checked(big, opts("check", []))?
+    assert sampled_text.contains("ok   four_is_picked\n     sometimes: reached in 1 of 1 scenario\n")
+    assert sampled_text.contains("FAIL five_is_picked")
+    // Ids that are searched as interchangeable still witness a state that names one of them.
+    let alike = "proc W(id)\n  mark finished(id)\nsometimes the_second_is_first: seen(finished, 2) and not seen(finished, 1)\nscenario \"two\"\n  spawn W(1)\n  spawn W(2)\n"
+    assert checked(alike, opts("check", []))?.contains("ok   the_second_is_first")
+    // A recording is not asked what only many runs can show.
+    let m = Model.new(parse("test", big.replace("  sample 40\n", ""))?, 0, [], [])?
+    m.unit_ns = 1000000
+    m.scale = 1
+    let out = std.bytes.Bytes.new()
+    assert judge(m, "trace \"one\"\n  picked(2) 0\n", mut out)?
+    assert !out.to_str()?.contains("is_picked")
 }
 

@@ -11650,3 +11650,17 @@ insides, and time is not compared. Four of five deliberate breaks of
 the search failed a test. The fifth, letting the explorer skip orders,
 changed nothing a test sees. #418.
 
+## 857 · Can a scenario pass because nothing happened?
+
+Yes. If no run reaches a wait's deadline, every property about that
+deadline holds. Vigil had no way to say that something must happen.
+[`sometimes`](../vigil/docs/language.md#what-can-a-property-say) fails
+unless some state of some run, in some scenario of the file, makes it
+true. A scenario run with a mutant is no witness. The idea is
+[Antithesis's](https://antithesis.com/docs/best_practices/sometimes_assertions/).
+
+It came from [comparing Vigil with its neighbours](../vigil/docs/comparisons.md#what-have-other-tools-taught-it),
+which also showed four rows of our own comparison table to be out of
+date. Four deliberate breaks of the search for a witness each failed a
+test. The other four lessons are open as #421 to #424. #420.
+

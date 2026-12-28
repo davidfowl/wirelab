@@ -139,20 +139,49 @@ fn cmd_check(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } 
     for path in o.files {
         let prog = load(path)?
         out.push_str("$path\n")
+        if !check_program(prog, path, o, mut out)? { ok = false }
+    }
+    ok
+}
+
+// Every scenario and proof of one file, and what its runs reach between them.
+fn check_program(prog: Program, path: str, o: Options, mut out: std.bytes.Bytes) -> bool fails { Bad } {
+    let ok = true
+    for once in 0..1 {
         if o.scenario > 0 { let _ = chosen(prog, o)? }
+        // Which scenarios reached a state that makes each `sometimes` true.
+        // A run of a broken build is no witness for the one that is not.
+        let reached: Vec<u64> = [0 for pr in prog.props]
+        let asked: u64 = 0
         for i in 0..prog.scenarios.len() {
             if o.scenario > 0 && i + 1 != o.scenario { continue }
             let m = Model.new(prog, i, o.broken, o.defines)?
             m.reduce = o.reduce
+            let seen: Vec<str> = []
             if m.sample > 0 {
                 // Too large to explore: the scenario says how many seeds stand in for it.
-                if !simulate_one(m, path, i, o.seed, m.sample, mut out)? { ok = false }
-                continue
+                if !simulate_one(m, path, i, o.seed, m.sample, mut out, mut seen)? { ok = false }
+            } else {
+                let r = explore(m, o.max_states)?
+                seen = r.seen.clone()
+                if !report(m, r, o.full, mut out)? { ok = false }
             }
-            let r = explore(m, o.max_states)?
-            if !report(m, r, o.full, mut out)? { ok = false }
+            if m.broken.len() > 0 { continue }
+            asked = asked + 1
+            for pi in 0..prog.props.len() { if seen.contains(prog.props[pi].name) { reached[pi] = reached[pi] + 1 } }
         }
         if o.scenario > 0 { continue }
+        for pi in 0..prog.props.len() {
+            let pr = prog.props[pi]
+            if pr.kind != "sometimes" || o.broken.len() > 0 { continue }
+            let of = "$asked scenario${if asked == 1 { "" } else { "s" }}"
+            if reached[pi] > 0 {
+                out.push_str("ok   ${pr.name}\n     sometimes: reached in ${reached[pi]} of $of\n")
+            } else {
+                ok = false
+                out.push_str("FAIL ${pr.name}\n     sometimes: never reached, in any run of $of. Nothing here shows what happens when it is\n")
+            }
+        }
         for pf in prog.proofs {
             let r = prove(bare(prog, o.broken)?, pf, o.max_states)?
             if !r.ok { ok = false }
@@ -178,7 +207,7 @@ struct Tally { name: str, seeds: u64, first: u64, text: str }
 fn percentile(sorted: Vec<i64>, p: u64) -> i64 { sorted[(sorted.len() - 1) * p / 100] }
 
 // Many sampled schedules of one scenario: a workload, run under many seeds.
-fn simulate_one(m: Model, path: str, index: u64, first: u64, seeds: u64, mut out: std.bytes.Bytes) -> bool fails { Bad } {
+fn simulate_one(m: Model, path: str, index: u64, first: u64, seeds: u64, mut out: std.bytes.Bytes, mut seen: Vec<str>) -> bool fails { Bad } {
     let prog = m.prog
     let tallies: Vec<Tally> = []
     let waits: Vec<Vec<i64>> = [[] for p in prog.props]
@@ -193,6 +222,7 @@ fn simulate_one(m: Model, path: str, index: u64, first: u64, seeds: u64, mut out
     for k in 0..seeds {
         let seed = first + k
         let r = sampled(m, seed, false, false)?
+        for name in r.seen { if !seen.contains(name) { seen.push(name.clone()) } }
         if r.bad.len() == 0 { clean = clean + 1 }
         if r.last == 1 { quiet = quiet + 1 }
         if r.last == 0 { cut = cut + 1 }
@@ -255,7 +285,8 @@ fn cmd_simulate(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs
         for i in 0..prog.scenarios.len() {
             if o.scenario > 0 && i + 1 != o.scenario { continue }
             let m = Model.new(prog, i, o.broken, o.defines)?
-            if !simulate_one(m, path, i, o.seed, o.seeds, mut out)? { ok = false }
+            let unused: Vec<str> = []
+            if !simulate_one(m, path, i, o.seed, o.seeds, mut out, mut unused)? { ok = false }
         }
     }
     ok
@@ -531,8 +562,11 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         if !good { ok = false }
         // A trace can match its expectation while leaving model state unobserved.
         // Keep that scope on the verdict line, even for an expected failure.
-        let checked = prog.props.len() - unjudged.len()
-        let scope = if checked > 0 && unjudged.len() > 0 { " ($checked of ${prog.props.len()} properties judged)" } else { "" }
+        // A `sometimes` is about the runs taken together, not about one recording.
+        let total: u64 = 0
+        for pr in prog.props { if pr.kind != "sometimes" { total = total + 1 } }
+        let checked = total - unjudged.len()
+        let scope = if checked > 0 && unjudged.len() > 0 { " ($checked of $total properties judged)" } else { "" }
         let verdict = if names.len() > 0 { "violates ${std.text.join(names, ", ")}" }
             else if checked == 0 { "no properties judged" }
             else if unjudged.len() > 0 { "no violations observed" }

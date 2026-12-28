@@ -46,7 +46,7 @@ ok   three requests 60 ms apart: the connection has gone by the second
     caught by   three requests 30 ms apart: each is inside the budget: answered_promptly, nobody_unanswered
 ```
 
-[idle.vigil](models/idle.vigil) is 56 lines. [Write your first scenario](docs/tutorial.md) builds it in five steps.
+[idle.vigil](models/idle.vigil) is 61 lines. [Write your first scenario](docs/tutorial.md) builds it in five steps.
 
 ## What is in the language, and what is not
 

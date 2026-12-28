@@ -573,13 +573,13 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
             let h = proc_head(n)?
             fresh(names.procs, h.name, "proc", p)?
             names.procs.push(h.name.clone())
-        } else if head == "deadline" || head == "fair" || head == "leads" || head == "always" || head == "finally" || head == "order" {
+        } else if head == "deadline" || head == "fair" || head == "leads" || head == "always" || head == "finally" || head == "sometimes" || head == "order" {
             let name = p.ident()?
             fresh(prop_names, name, "the property", p)?
             prop_names.push(name.clone())
             p.need(":")?
             let prop = Prop { kind: head.clone(), name, line: n.line, a: "", a_args: .None, b: "", limit: Expr.Lit(Val.Int(0)), e: Expr.Lit(Val.Bool(true)) }
-            if head == "always" || head == "finally" {
+            if head == "always" || head == "finally" || head == "sometimes" {
                 prop.e = p.expr()?
             } else {
                 p.need("from")?
