@@ -98,6 +98,15 @@ test "refusal" {
             with self.assertRaisesRegex(ValueError, "successor route"):
                 route_marks.replay(dict(row, marks=[" ".join(child)]))
 
+    def test_independent_visit(self):
+        row = json.loads((HERE/"route-marks-review.json").read_text())
+        direct = [line for line in row["marks"] if line.startswith("4 ")]
+        with redirect_stdout(StringIO()) as log:
+            self.assertEqual(route_marks.replay(row), 0)
+            self.assertIn("successor visits by edge [((1, 2), 8)]", log.getvalue())
+            self.assertIn("visits 24 from successor hints 8 peak 1", log.getvalue())
+            self.assertEqual(route_marks.replay(dict(row, marks=direct)), 1)
+
     def test_visit_chain(self):
         # Exercise each directed edge with the generated store's loop.
         # Four sequential turns replace thread scheduling in this fixture.

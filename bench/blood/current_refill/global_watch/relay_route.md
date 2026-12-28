@@ -28,6 +28,15 @@ two. Replay returns 1. An unobserved successor may have been refused,
 found no work, never run or fallen outside the window. These marks
 do not distinguish the explanations.
 
+In an [independent rebuild](route-marks-review.json) at 5070120c,
+admission_model obtained the same binary and checked all 576 replies.
+Of 24 complete visits, eight came from worker one inviting worker two
+to room one. Peak overlapping visits was one. The outer capture shell
+reported exit 1 without an explanation. Separate replays of the saved
+file by the reviewer and author returned 0. This establishes that a
+successor can serve work. Neither capture shows helpers serving in
+parallel, and the original miss remains.
+
 For comparison, [the shared channel](relay-marks.json) recorded 81
 helper visits on one worker, 49 from successors. In a [separate
 checkout](relay-marks-review.json) scale_driver reproduced the same
@@ -97,6 +106,7 @@ for task in heads interleave; do
   taskset -c 0,1 python -B -m "$m.$task" "$out/route" --sha256 "$pin"
 done
 python -B -m "$m.route_marks" "$d/route-marks.json"
+python -B -m "$m.route_marks" "$d/route-marks-review.json"
 python -B -m "$m.relay_marks" "$d/relay-marks-review.json"
 python -B -m unittest "$m.test_relay_route" "$m.test_relay_route_model" "$m.test_relay"
 vigil/bin/vigil check vigil/models/refill_news.vigil
