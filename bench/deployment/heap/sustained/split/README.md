@@ -158,7 +158,7 @@ done
 run_store() {
   taskset -c 0-4 unshare --user --map-root-user --net python tools/netns.py python -B -m "$@"
 }
-run_store bench.deployment.run "$out" "$work/trials.jsonl"
+run_store bench.deployment.run "$out" "$work/trials.jsonl" --profile full
 run_store bench.deployment.check "$out" "$work/trials.jsonl"
 python -B -m "$pkg.sustained.split.profiles" mark "$work"
 run_store "$pkg.check" "$work/arms"

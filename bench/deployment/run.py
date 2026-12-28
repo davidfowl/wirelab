@@ -26,12 +26,21 @@ BUILDS = {
     "rattle": ("Rattle", "rattle"),
     "nginx": ("nginx x4", "nginx"),
 }
+PROFILES = {"aot": ("aot",), "compare": ("aot", "shared"), "full": tuple(BUILDS)}
 
 
-def plan():
+def plan(profile="full"):
+    # Match the original eight starts per build. For a pair, alternate
+    # the leader so each build runs first four times.
+    names = PROFILES[profile]
+    if profile != "full":
+        for i in range(len(BUILDS)):
+            for name in (names if i % 2 == 0 else reversed(names)):
+                yield i + 1, name
+        return
+
     # Balanced Latin square for eight positions. Each ordered pair of
     # different builds is adjacent exactly once within a round.
-    names = list(BUILDS)
     for i in range(len(names)):
         for offset in (0, 1, -1, 2, -2, 3, -3, 4):
             yield i + 1, names[(i + offset) % len(names)]
@@ -41,23 +50,32 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def files():
-    paths = {"active", *(path for _, path in BUILDS.values())}
+def files(names=BUILDS):
+    paths = {"active", *(BUILDS[name][1] for name in names)}
     for kind in ("jit", "self", "trim"):
+        if kind + "/Store" not in paths:
+            continue
         paths.update(kind + "/" + file for file in
                      ("Store.dll", "Http11.dll", "Store.runtimeconfig.json", "Store.deps.json"))
     return sorted(paths)
 
 
-def fingerprints(folder):
-    if digest(folder / "rattle") != digest(folder / "rattle.verdict"):
+def fingerprints(folder, names=BUILDS):
+    if "rattle" in names and digest(folder / "rattle") != digest(folder / "rattle.verdict"):
         raise ValueError("Rattle store differs from its verdict")
-    for kind in ("jit", "self", "trim"):
-        config = kind + "/Store.runtimeconfig.json"
+    # A framework-dependent publish also has an executable named Store.
+    # Refuse to time that apphost as AOT or ignore its managed dependencies.
+    if "aot" in names and any((folder / "native" / file).exists()
+                              for file in ("Store.dll", "Store.runtimeconfig.json")):
+        raise ValueError("expected an isolated Native AOT publish directory")
+    paths = files(names)
+    for config in paths:
+        if not config.endswith(".runtimeconfig.json"):
+            continue
         options = json.loads((folder / config).read_text())["runtimeOptions"]
         if options["configProperties"]["System.GC.Server"] is not True:
             raise ValueError("expected server GC")
-    return {path: digest(folder / path) for path in files()}
+    return {path: digest(folder / path) for path in paths}
 
 
 def snapshot(proc, pids):
@@ -101,21 +119,29 @@ def trial(folder, name):
         return row
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("builds", type=Path)
     parser.add_argument("output", type=Path)
-    args = parser.parse_args()
+    parser.add_argument("--profile", choices=PROFILES, default="aot",
+                        help="Native AOT (default), compare with shared JIT, or run all eight builds")
+    args = parser.parse_args(argv)
     if not __debug__:
         parser.error("the PUT check requires assertions")
-    before = fingerprints(args.builds)
+    names = PROFILES[args.profile]
+    before = fingerprints(args.builds, names)
+    manifest = json.dumps(dict(profile=args.profile, builds=before))
     with args.output.open("x") as stream:
-        print(json.dumps(before), file=stream, flush=True)
-        for number, name in plan():
+        print(manifest, file=stream, flush=True)
+        for number, name in plan(args.profile):
             result = trial(args.builds, name)
             print(number, name, result["status"], flush=True)
             print(json.dumps(dict(round=number, server=name, clients=SIZE, **result),
                              separators=(",", ":")), file=stream, flush=True)
-        if before != fingerprints(args.builds):
+        if before != fingerprints(args.builds, names):
             raise RuntimeError("builds changed during capture")
-        print(json.dumps(before), file=stream)
+        print(manifest, file=stream)
+
+
+if __name__ == "__main__":
+    main()
