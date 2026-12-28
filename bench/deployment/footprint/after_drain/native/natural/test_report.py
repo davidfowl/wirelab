@@ -51,6 +51,22 @@ class Replay(unittest.TestCase):
             if r["arm"] == "stock":
                 self.assertEqual(report.summarize(r, forced, self.predictions)[-1], 0)
 
+    def test_partial_replacement(self):
+        rows = report.load(report.HERE / "middle.jsonl", middle=True)
+        predictions = report.projection(rows)
+        self.assertEqual(len(rows), 8)
+        for row in rows:
+            visits = row["visits"]
+            self.assertEqual(len(set(visits[:741])), 512)
+            self.assertEqual(len(set(visits[741:])), 260)
+            forced = row["samples"][-1]
+            self.assertEqual(report.summarize(row, forced, predictions), (252, 512, 512, 0, 0))
+
+    def test_scan_pairs(self):
+        self.assertEqual((16, 0, 9, 5, 59920, 320984), report.scan_effect(self.rows))
+        # Order reverses in the second batch. Pair by configuration.
+        self.assertEqual(report.scan_effect(self.rows), report.scan_effect(self.rows[::-1]))
+
     def test_same_count_wrong_survivor(self):
         row = self.rows[0]
         forced = row["samples"][-1]

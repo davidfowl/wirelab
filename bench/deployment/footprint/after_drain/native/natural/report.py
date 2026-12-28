@@ -96,7 +96,7 @@ def summarize(row, point, predictions):
     return (mask[:OLD].count("1"), len(alive), len(last), len(model - alive), len(alive - model))
 
 
-def load(path, binaries=None):
+def load(path, binaries=None, middle=False):
     with path.open() as stream:
         pins = json.loads(next(stream))
         rows = list(map(json.loads, stream))
@@ -106,11 +106,29 @@ def load(path, binaries=None):
             and pins == (indexed.pins(binaries) if binaries else reference), "binary identity")
     require(pins["stock/Probe"] != pins["clear/Probe"] and
             pins["stock/weak/Http11.dll"] != pins["clear/weak/Http11.dll"], "identical arms")
-    for row, case in zip(rows, capture.schedule(), strict=True):
+    for row, case in zip(rows, capture.schedule(middle), strict=True):
         require(tuple(row[k] for k in ("batch", "slots", "engine", "arm", "scans")) == case
                 and type(row["batch"]) is type(row["slots"]) is int, "order")
         check(row)
     return rows
+
+
+def scan_effect(rows):
+    # Compare the same batch, budget, engine and arm at natural drain.
+    # The final two observations are always drained and forced.
+    pairs = {}
+    for r in rows:
+        key = r["batch"], r["slots"], r["engine"], r["arm"]
+        pairs.setdefault(key, {})[r["scans"]] = r["samples"][-2]
+    old = totals = counts = 0
+    allocations = []
+    for pair in pairs.values():
+        a, b = pair["full"], pair["last"]
+        old += a["mask"][:OLD] != b["mask"][:OLD]
+        totals += a["mask"].count("1") != b["mask"].count("1")
+        counts += a["left"]["collections"] != b["left"]["collections"]
+        allocations.append(a["left"]["allocated"] - b["left"]["allocated"])
+    return len(pairs), old, totals, counts, min(allocations), max(allocations)
 
 
 def report(rows):
@@ -126,9 +144,11 @@ def report(rows):
                   s["phase"], *left["collections"], left["collections"] != right["collections"],
                   right["allocated"] - left["allocated"], *summarize(row, s, predictions))
     print(len(rows), "launches,", gets, "verified GETs")
+    print("pairs, differences in old masks / total survivors / GC counts, min and max extra allocated bytes")
+    print(*scan_effect(rows))
     print("surviving targets (range across launches)")
     print("slots arm | old after idle, wave 1, wave 16, drain | total after drain, forced | gen2 by drain")
-    for slots in (8, 1024):
+    for slots in sorted({row["slots"] for row in rows}):
         for arm in ("stock", "clear"):
             series = [{s["phase"]: s for s in r["samples"]} for r in rows
                       if (r["slots"], r["arm"]) == (slots, arm)]
@@ -144,7 +164,8 @@ def report(rows):
 if __name__ == "__main__":
     if len(sys.argv) == 1:
         report(load(HERE / "bursts.jsonl"))
-    elif len(sys.argv) == 3:
-        report(load(Path(sys.argv[1]), Path(sys.argv[2])))
+        report(load(HERE / "middle.jsonl", middle=True))
+    elif len(sys.argv) >= 3 and sys.argv[3:] in ([], ["--middle"]):
+        report(load(Path(sys.argv[1]), Path(sys.argv[2]), "--middle" in sys.argv[3:]))
     else:
-        raise SystemExit("expected [rows indexed-build-directory]")
+        raise SystemExit("expected [rows indexed-build-directory [--middle]]")

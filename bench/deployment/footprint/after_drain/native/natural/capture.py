@@ -19,9 +19,11 @@ REUSES = 512  # Below the 1,000-request lifetime. Rotate the load sockets only.
 CHECKPOINTS = (1, 4, 16, GROUPS)
 
 
-def schedule():
-    cases = [(slots, engine, arm, scans) for slots in (8, 1024)
-             for engine in probe.ENGINES for arm in probe.ARMS for scans in ("full", "last")]
+def schedule(middle=False):
+    budgets = (512,) if middle else (8, 1024)
+    arms = ("stock",) if middle else probe.ARMS
+    cases = [(slots, engine, arm, scans) for slots in budgets
+             for engine in probe.ENGINES for arm in arms for scans in ("full", "last")]
     for batch, order in enumerate((cases, reversed(cases)), 1):
         for case in order:
             yield batch, *case
@@ -117,7 +119,7 @@ def capture(root, batch, slots, engine, arm, scans):
                 baseline=baseline, samples=samples, visits=visits)
 
 
-def collect(root, path):
+def collect(root, path, middle=False):
     require(__debug__ and len(os.sched_getaffinity(0)) == 4 and os.getenv("DOTNET_PROCESSOR_COUNT") == "4",
             "require assertions and four processors")
     require(not any(k.upper().startswith(("DOTNET_GC", "COMPLUS_GC")) for k in os.environ),
@@ -125,7 +127,7 @@ def collect(root, path):
     pins = indexed.pins(root)
     with path.open("x") as output:
         print(json.dumps(pins), file=output, flush=True)
-        for case in schedule():
+        for case in schedule(middle):
             print(*case, flush=True)
             row = capture(root, *case)
             print(json.dumps(row, separators=(",", ":")), file=output, flush=True)
@@ -134,4 +136,6 @@ def collect(root, path):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    collect(Path(sys.argv[1]).resolve(), Path(sys.argv[2]))
+    if len(sys.argv) < 3 or sys.argv[3:] not in ([], ["--middle"]):
+        raise SystemExit("expected indexed-build-directory rows [--middle]")
+    collect(Path(sys.argv[1]).resolve(), Path(sys.argv[2]), "--middle" in sys.argv[3:])
