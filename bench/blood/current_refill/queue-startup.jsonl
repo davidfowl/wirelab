@@ -1,0 +1,18 @@
+{"name": "queue", "sha256": "e56f323d770d24499fe68876a0d940fb1ed9378b79f662372951bc144859632e", "slots": 512, "waiting": 0, "count": 1, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "bounded", "sha256": "56dfe12b58f4ee3bb991306f5aa4aefed5ff417480577d07fda3d63511aa6876", "slots": 512, "waiting": 0, "count": 1, "failure": "ConnectionRefusedError(111, 'Connection refused')"}
+{"name": "queue", "sha256": "e56f323d770d24499fe68876a0d940fb1ed9378b79f662372951bc144859632e", "slots": 512, "waiting": 0, "count": 2, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "bounded", "sha256": "56dfe12b58f4ee3bb991306f5aa4aefed5ff417480577d07fda3d63511aa6876", "slots": 512, "waiting": 0, "count": 2, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "queue", "sha256": "e56f323d770d24499fe68876a0d940fb1ed9378b79f662372951bc144859632e", "slots": 512, "waiting": 0, "count": 4, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "bounded", "sha256": "56dfe12b58f4ee3bb991306f5aa4aefed5ff417480577d07fda3d63511aa6876", "slots": 512, "waiting": 0, "count": 4, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "queue", "sha256": "e56f323d770d24499fe68876a0d940fb1ed9378b79f662372951bc144859632e", "slots": 512, "waiting": 1, "count": 1, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "bounded", "sha256": "56dfe12b58f4ee3bb991306f5aa4aefed5ff417480577d07fda3d63511aa6876", "slots": 512, "waiting": 1, "count": 1, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "queue", "sha256": "e56f323d770d24499fe68876a0d940fb1ed9378b79f662372951bc144859632e", "slots": 512, "waiting": 1, "count": 2, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "bounded", "sha256": "56dfe12b58f4ee3bb991306f5aa4aefed5ff417480577d07fda3d63511aa6876", "slots": 512, "waiting": 1, "count": 2, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "queue", "sha256": "e56f323d770d24499fe68876a0d940fb1ed9378b79f662372951bc144859632e", "slots": 512, "waiting": 1, "count": 4, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "bounded", "sha256": "56dfe12b58f4ee3bb991306f5aa4aefed5ff417480577d07fda3d63511aa6876", "slots": 512, "waiting": 1, "count": 4, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "queue", "sha256": "e56f323d770d24499fe68876a0d940fb1ed9378b79f662372951bc144859632e", "slots": 512, "waiting": 8, "count": 1, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "bounded", "sha256": "56dfe12b58f4ee3bb991306f5aa4aefed5ff417480577d07fda3d63511aa6876", "slots": 512, "waiting": 8, "count": 1, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "queue", "sha256": "e56f323d770d24499fe68876a0d940fb1ed9378b79f662372951bc144859632e", "slots": 512, "waiting": 8, "count": 2, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "bounded", "sha256": "56dfe12b58f4ee3bb991306f5aa4aefed5ff417480577d07fda3d63511aa6876", "slots": 512, "waiting": 8, "count": 2, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "queue", "sha256": "e56f323d770d24499fe68876a0d940fb1ed9378b79f662372951bc144859632e", "slots": 512, "waiting": 8, "count": 4, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}
+{"name": "bounded", "sha256": "56dfe12b58f4ee3bb991306f5aa4aefed5ff417480577d07fda3d63511aa6876", "slots": 512, "waiting": 8, "count": 4, "failure": "ConnectionResetError(104, 'Connection reset by peer')"}

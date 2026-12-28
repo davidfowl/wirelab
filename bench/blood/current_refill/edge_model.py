@@ -40,3 +40,5 @@ if __name__ == "__main__":
     check("sameOwner", "owner = 1", "committed = TRUE", model="Notice")
     check("identity", model="Notice")
     check("scanOnly", "owner = 1", "committed = TRUE", model="Notice")
+    check("global", model="Partition")
+    check("local", "chosen = 2", model="Partition")

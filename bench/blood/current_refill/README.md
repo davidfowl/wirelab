@@ -735,3 +735,199 @@ taskset -c 0,1 python tools/netns.py python -B -m "$m.switch_check" "$out/revers
 taskset -c 0,1 python tools/netns.py python -B -m "$m.edge_check" "$out/stable.gz" --stable --capture "$out/blood"
 taskset -c 0,1 python tools/netns.py python -B -m "$m.edge_gates" "$out/blood/stable"
 ```
+
+## Can a busy Blood listener spend a second core on cheap GETs?
+
+Local rule for #303. On an ordinary quick poll, keep at least eight
+ready guests local. Once that list is full, try the existing handoff
+only while more than four free workers are reported. The free count
+is a scheduling hint. Leave the watchdog and slow-handler decisions,
+queue capacity, unfinished requests, response order (RFC 9112 §9.3.2)
+and confirmation checks alone. The eight-place split workload cannot
+exercise this branch and must still meet its original one second bound.
+
+Compare the shipping store, the preceding stable experiment and the
+same experiment with sharing. Repeat the unchanged stable store
+to expose variation. Require twenty waves of verified replies on the
+same 100 and 1,000 connections. Compare server CPU per reply, CPU time
+over wall time, throughput, sampled process memory, and the 99th
+percentiles of dispatch and exchange separately. A useful result must
+beat both stable launches on median throughput at 1,000 without raising
+median CPU per reply or exchange p99 against either. Keep failures and
+check smaller bursts before considering any shipping change.
+
+### Share the accept queue instead of each request
+
+Try one, two and four independent watches on duplicates of one
+nonblocking TCP listener. Keep one process, the same store and one
+128 MiB request budget. Divide eight workers and the original number
+of slots exactly. Compare the same host with one watch, an ordinary
+listener, and the two production comparisons. Require the same checked
+responses and a throughput and exchange improvement against both Blood
+controls without higher CPU per reply. Check warmup and reuse failures
+explicitly. A locally full watch can see pressure even if another
+watch has space. This design adds one watchdog per extra watch.
+
+### Which way of sharing paid for itself?
+
+**Keep a connection on the same watch.** For small GETs the useful
+parallelism was between sets of connections. Sending individual jobs
+through the existing worker channel cost more CPU per reply in all
+24 paired comparisons against the two stable launches. At 1,000 clients
+[that trial](share.jsonl) raised approximate server CPU occupancy from
+0.97 to 1.32 cores and reduced the median rate from 94,365 to 85,367
+GET/s. The repeat control reached 90,825. The medians for CPU per
+reply were 10.48, 15.61 and 10.53 µs respectively. This comparison
+doesn't separate channel, scheduling, contention and locality costs.
+
+The [second adapter](queue_build.py) uses the public
+`RequestBodyBudget.listen_on` on the shipping library at 0fd78bd5.
+It shares the kernel accept queue by passing distinct descriptors
+for the same socket. This leaves each accepted socket with its own
+poll set. The store still shares one lock and one map. The 128 MiB
+upload budget spans all watches. Pending response bytes are accounted
+per room. Two watches have four workers each and four watches have
+two each. Each additional watch adds a watchdog and local accounting.
+No change to the library is required for this experiment.
+
+| 1,000 active | Checked GET/s | CPU µs/GET | Dispatch p99 ms | Exchange p99 ms | End PSS KiB |
+|---|---:|---:|---:|---:|---:|
+| Shipping Blood | 83,083 / 86,440 | 11.81 / 11.24 | 7.79 / 6.20 | 10.63 / 10.63 | 3,003 / 3,002 |
+| One inherited watch | 84,346 / 92,997 | 11.73 / 10.65 | 7.22 / 8.21 | 11.00 / 10.71 | 3,001 / 3,014 |
+| Two watches | 127,090 / 134,437 | 10.05 / 9.50 | 8.59 / 7.17 | 8.31 / 8.04 | 3,917 / 3,907 |
+| Four watches | 129,417 / 146,085 | 10.19 / 8.91 | 6.81 / 6.88 | 8.49 / 6.74 | 4,529 / 4,392 |
+| nginx ×4 | 115,590 / 123,348 | 12.52 / 11.98 | 7.46 / 8.26 | 8.81 / 9.72 | 8,936 / 8,927 |
+| Hyper | 136,501 / 154,100 | 10.28 / 8.76 | 7.58 / 10.08 | 8.47 / 10.20 | 15,187 / 15,247 |
+
+Each cell shows the median of six [forward](queue.jsonl) launches
+and six [reverse](queue-reverse.jsonl) launches separately.
+blood_hot independently ran the reversed schedule with the same
+binaries. active_review independently recounted the first schedule
+and the individual-job comparison. Four watches beat shipping on
+throughput in five of six forward pairs. Keep the 80,343 GET/s round
+with 52.19 ms exchange p99. The result against Hyper is close enough
+that the four-watch arm won only three of six forward throughput pairs.
+In the separate individual-job comparison nginx reached 148,722 GET/s.
+The repeatability of the improvement within Blood is more useful
+than a ranking across these noisy runs.
+
+At **100 clients** four watches used 11.55 / 9.64 µs per GET against
+11.14 / 9.49 shipping. Two watches reached 106,501 / 128,947 GET/s,
+with 10.15 / 8.24 µs against the single inherited watch's 8.20 / 10.28.
+Both orders contain misses. No promotion. Two watches merit the next
+test given the smaller memory increase and uneven small batches.
+
+The [active driver](../../scale/active/) checks status, framing, body,
+and continued use of the original sockets. Each of the three schedules
+checked 792,000 timed replies. The server clock covers all threads and
+the nginx workers. CPU divided by the driver's slightly narrower wall
+interval estimates cores in use. Dispatch is release to send start.
+Exchange is send start to checked reply and includes client work.
+The ranks cannot be added. PSS excludes kernel socket memory. Sampling
+every 25 ms can miss peaks, especially at 100 clients. No allocation
+rate or sustained capacity was measured.
+
+### What broke under pressure?
+
+We counted sockets in nonempty edge-triggered epoll sets just after
+warmup, outside the timed part. With 1,024 slots, a four-way split
+always held 232, 256, 256 and 256 sockets at 1,000 clients. With
+512 slots and 100 clients, one forward observation was 5, 11 and 84.
+[Lean](Queue.lean) checks the occupancy records and proves the slot
+and worker arithmetic. At most 24 slots in total can be free in the
+large case, so each of four partitions holds at least 232 clients.
+A full partition does not imply a full listener.
+
+The [full-listener control](queue-full.jsonl) held all 512 sockets.
+No arrivals cost no connections. One arrival closed 64, 32 or 16
+connections with the shipping policy on one, two or four watches.
+With the [stable admission trial](switch_build.py) the same three
+cases closed exactly one. All new clients met one second, including
+eight arrivals together. The two partitioned implementations still
+failed the oldest-first check. For one arrival each stable partitioned
+run closed client 1, leaving client 0 connected despite its 20 ms
+lead. The active throughput table uses the shipping library. It does
+not measure the combined admission trial. The [first launch attempt](queue-startup.jsonl)
+asked for 536 slots because the active helper added 24 spares to
+512. All 18 startups failed. The full control now passes exactly 512.
+
+[Partition.tla](Partition.tla) and [Vigil](../../../vigil/models/refill_edge.vigil)
+isolate the selection mistake. Even granting one atomic decision for
+one waiter, choosing locally can retire the wrong peer. Both watches
+are full, with stable eligible representatives and no returning bytes.
+A global choice passes the small models. There is no such cross-watch
+decision in this adapter. The existing Watch TLC checks explored
+58,704 and 60,036 distinct states and caught all six deliberate changes.
+They concern a single watch. No proof of runtime fairness, process-wide
+shutdown or backpressure follows.
+
+The [eight-seat split](share-split.jsonl.gz) passed all four ordinary
+runs but missed three traced runs at 1,036, 1,029 and 1,009 ms. In
+those misses the first final suffix left only 5.35, 1.32 and 1.57 ms
+of the observed interval until the waiter reply. The client sleep
+floors alone did not force any miss. The sharing branch needs a ninth
+ready peer, so this control cannot attribute a change to it.
+
+[nginx's worker connection limit](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/event/ngx_event.c#L1330)
+and [pressure handling](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c#L1405-L1442)
+help explain why a local decision is attractive. WireLab's oldest-first
+check is a local policy. Our [Hyper peer](../../scale/hyper/src/main.rs#L53-L72)
+accepts in one loop and spawns a connection task. nginx serves a file
+and the other two serve memory. Only these application-level GETs were
+compared. Upstream test suites were outside this experiment.
+
+### Replay and reproduce the watch comparisons
+
+From the repository root with the same tools as above, the five
+measurement replays below each return 1 for the retained misses.
+The tests and model checks require the expected negative controls.
+
+```bash
+source env.sh
+p=bench/blood/current_refill
+m=bench.blood.current_refill
+python -B -m unittest "$m.test_queue" bench.scale.active.test_active
+python -B -m "$m.share" "$p/share.jsonl"
+python -B -m "$m.share_split" "$p/share-split.jsonl.gz"
+python -B -m "$m.queue_trial" "$p/queue.jsonl"
+python -B -m "$m.queue_trial" "$p/queue-reverse.jsonl" --reverse
+python -B -m "$m.queue_full" "$p/queue-full.jsonl"
+python -B -m "$m.edge_model"
+python -B tla/check-watch.py
+vigil/bin/vigil check vigil/models/refill_edge.vigil
+vigil/bin/vigil mutants vigil/models/refill_edge.vigil
+```
+
+For another capture, use a fresh directory on Linux. The stored runs
+used Blood 0.0.19, Go 1.27.5, nginx 1.31.12 from the [previous manifest](../../scale/hyper/artifacts.sha256),
+and Hyper 1.13.1 with Tokio 1.55.0 built from the same lockfile
+using rustc 1.99.0-nightly (d453bdd8f). The Hyper binary differs
+from the historical build. nginx ignored the user directive on this
+unprivileged host. The adapter build retained an unused failure
+declaration warning and the workspace reported unused services.
+The four-CPU quota was shared. We serialized timed jobs on loopback
+with a host lock. No sustained run or timed CI job was added.
+
+```bash
+out=$(mktemp -d)
+export GOMAXPROCS=4 TOKIO_WORKER_THREADS=4
+python -B -m "$m.share_build" "$out"
+python -B -m "$m.switch_build" "$out/blood" --ordinary
+python -B -m "$m.queue_build" "$out/stores/queue"
+python -B -m "$m.queue_build" "$out/stores/bounded" --stable
+git show 0fd78bd5:bench/scale/active/main.go > "$out/main.go"
+go build -o "$out/active" "$out/main.go"
+cargo build --locked --release --manifest-path bench/scale/hyper/Cargo.toml --target-dir "$out/hyper"
+hyper="$out/hyper/release/hyper-store"
+# Set nginx to the pinned executable. Check every local build hash first.
+taskset -c 0-3 python -B -m "$m.share" "$out/share.jsonl" --capture "$out" "$nginx" "$hyper"
+taskset -c 0-3 python -B -m "$m.queue_trial" "$out/queue.jsonl" --capture "$out" "$nginx" "$hyper"
+taskset -c 0-3 python -B -m "$m.queue_trial" "$out/reverse.jsonl" --reverse --capture "$out" "$nginx" "$hyper"
+taskset -c 0,1 python -B -m "$m.share_split" "$out/split.gz" --capture "$out/blood"
+taskset -c 0,1 python -B -m "$m.queue_full" "$out/full.jsonl" --capture "$out/stores"
+```
+
+The runners require the recorded hashes. The Go driver embeds its
+build path (here /dev/shm/active303.am1Xyo/main.go). For different
+paths or compiler output keep the original pins for historical replay
+and use separate pins in a new capture checkout.

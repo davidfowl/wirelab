@@ -81,3 +81,25 @@ scenario "the new oldest returns before its own confirmation"
   spawn Switch()
   spawn SecondOwner()
   expect holds
+
+-- The two full watches each have one eligible representative. The oldest
+-- overall belongs to watch 1. Grant one atomic choice, even in the mutant.
+var selected = 0
+policy partitioned = 0
+mutant local_only "treat the oldest in one watch as the oldest in both"
+
+proc Confirm(who)
+  sleep grace
+  if selected == 0
+    if who == 1 or broken local_only
+      selected = who
+      mark retired(who)
+
+always oldest: selected != 2
+finally exactly_one: partitioned == 0 or count(retired) == 1
+
+scenario "two full watches see one waiter"
+  let partitioned = 1
+  spawn Confirm(1)
+  spawn Confirm(2)
+  expect holds
