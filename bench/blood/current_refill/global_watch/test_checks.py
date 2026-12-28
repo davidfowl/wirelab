@@ -66,6 +66,7 @@ class Checks(unittest.TestCase):
         for name, pin, directions in (
             ("balanced", "646b95a3329e672c9863caa0d79e9d857ee78cf974eac187c23c4935ea338d3b", (False,)),
             ("delayed", "ed1740eb98a6c2a58303b71b8d39368897952c6f8306eb855f070289b41313e5", (False, True)),
+            ("small", "4b15c6452a0141f76af07b953414a00d64f736a7ce5c1a8c6658984abbcd5dd6", (False, True)),
         ):
             self.assertEqual(score(skew.replay, rows(name+"-skew.jsonl"), pin), 0)
             for reverse in directions:
@@ -73,7 +74,7 @@ class Checks(unittest.TestCase):
                 records = rows(name+"-full"+suffix+".jsonl")
                 self.assertEqual(score(full.replay, records, pin, reverse), 0)
                 samples.extend(records)
-        self.assertEqual(model.ranks(samples), [True]*36)
+        self.assertEqual(model.ranks(samples), [True]*60)
 
     def test_call_summary(self):
         from .calls import summary
@@ -83,3 +84,18 @@ class Checks(unittest.TestCase):
             summary(data[1:2] + data[-1:])
         with self.assertRaisesRegex(ValueError, "unexpected"):
             summary(data + data)
+
+    def test_libc_probe_requires_capability(self):
+        import subprocess
+        import sys
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory:
+            target = Path(directory) / "store"
+            run = subprocess.run([sys.executable, "-B", "-m", __package__ + ".build",
+                                  str(target), "--probe-libc"],
+                                 capture_output=True, text=True, timeout=90)
+            self.assertFalse(target.exists())
+            self.assertNotEqual(run.returncode, 0)
+            log = run.stderr + run.stdout
+            self.assertIn("package does not declare capability `.Ffi`", log)
+            self.assertIn("wire.head_read", log)

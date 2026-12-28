@@ -52,14 +52,14 @@ def candidate(src, first=False):
     return src + "\n" + (directory if first else fix(directory))
 
 
-def build(out, check=False, first=False, balanced=False, delayed=False):
+def build(out, check=False, first=False, balanced=False, delayed=False, small=False, native_read=False):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         files = subprocess.check_output(["git", "archive", spacing.BASE, "*.blood"], cwd=spacing.ROOT)
         subprocess.run(["tar", "-xC", root], input=files, check=True)
         room = root / "src/blood/room.blood"
         text = candidate(room.read_text(), first)
-        if balanced or delayed:
+        if balanced or delayed or small or native_read:
             from .balance import balance
             text = balance(text)
         if delayed:
@@ -71,6 +71,12 @@ def build(out, check=False, first=False, balanced=False, delayed=False):
                       "let (observed, epoch) = listener.room.table.with { table => (table.departures, observed_epoch(table)) }")
         text = change(text, "        let (_, won) = listener.claim.compare_exchange",
                       "        if !may_offer(table, stamp, epoch, index) { return false }\n        let (_, won) = listener.claim.compare_exchange")
+        if small:
+            from .compact import compact
+            text = compact(text)
+        if native_read:
+            from .direct import direct
+            text = direct(text)
         idle.write_text(text)
         app = root / "comparison/boundary/blood"
         main = app / "main.blood"
@@ -93,5 +99,7 @@ if __name__ == "__main__":
     variant.add_argument("--first", action="store_true")
     variant.add_argument("--balanced", action="store_true")
     variant.add_argument("--delayed", action="store_true")
+    variant.add_argument("--small", action="store_true")
+    variant.add_argument("--probe-libc", action="store_true", help="negative control, expect .Ffi rejection")
     args = parser.parse_args()
-    build(args.out.resolve(), args.check, args.first, args.balanced, args.delayed)
+    build(args.out.resolve(), args.check or args.probe_libc, args.first, args.balanced, args.delayed, args.small, args.probe_libc)

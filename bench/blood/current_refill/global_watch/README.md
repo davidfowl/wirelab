@@ -200,3 +200,58 @@ cost or origin of any call.
 taskset -c 0-3 python -B -m "$m.calls" "$out/calls.jsonl" --capture "$out/active" "$candidate" "$hyper"
 python -B -m "$m.calls" "$out/calls.jsonl"
 ```
+
+## Does a smaller first receive help?
+
+Keep the second receive and the edge-triggered drain rule. In the
+balanced build, ask for 512 bytes instead of 8,192 only when awaiting
+a head with an empty buffer. A partial head goes back to the ordinary
+read size. This is a read quantum, never a limit on a request.
+Require the same GETs, full-listener checks and CPU gates. Test
+fragmented and pipelined requests at 511, 512, 513 and 4,096 bytes.
+RFC 9112 §9.3.2 still requires ordered responses. The client must
+receive the body selected for each target on the same socket.
+
+The `--small` variant produced
+`4b15c6452a0141f76af07b953414a00d64f736a7ce5c1a8c6658984abbcd5dd6`.
+A separate rebuild matched the digest. The first read can contain
+body bytes, so even with unchanged body refills a larger request
+may take more reads. The four-watch forward / reverse medians were
+53,801 / 145,246 GET/s at 100 clients and 48,265 / 90,745 at 1,000.
+Hyper delivered 100,579 / 129,133 and 104,400 / 89,120 respectively.
+Even with the higher median at 1,000 in reverse, Blood won only
+one pair out of three and dispatch p99 was 36.64 ms. Drop this
+change from the next trial.
+
+## Does a known nonblocking descriptor need another mode check?
+
+In the diagnostic above, fcntl counts exactly matched failed receives
+plus all accept attempts for both Blood processes. Test this clue in
+the Linux-only balanced adapter. Its accepted stream descriptors come
+from `accept_nonblocking`. Use the ordinary 8,192-byte quantum and
+read directly into the buffer only in `await_head`. Expect fewer fcntl
+calls while retaining the follow-up read. A zero-length result still
+means EOF, EAGAIN still parks, and interrupted reads retry. Preserve
+body and handover reads, compare the same controls and require
+ordered replies and timely EOF on a write half-close.
+
+The pinned compiler rejected [the experiment](direct.py) at service
+wiring. Wire does not declare `.Ffi`. The package and service boundary
+stay unchanged. `--probe-libc` stops at check and the negative test
+requires that specific diagnostic. There is no throughput result for
+this probe. The two counts above suggest a hypothesis only.
+
+### Recheck the read boundary
+
+Run [heads](heads.py) on both the balanced and small builds, each with
+its own digest. Each passed 28 ordered pairs per configuration with
+one, two and four watches. An additional GET followed by a client
+write half-close returned the expected body and EOF. Including two
+setup PUTs this checked 177 replies per binary. A send split is a client
+action and cannot force a particular TCP segmentation. The small build
+also passed 24 full cases and eight skew cases. These tests exercise
+byte order and progress, not sustained rates or allocation counts.
+
+```bash
+taskset -c 0,1 python -B -m "$m.heads" "$candidate" --sha256 "$pin"
+```
