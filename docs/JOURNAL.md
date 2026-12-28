@@ -11474,7 +11474,24 @@ A hosted run of our checks also stopped on a new `await` in the C# server that
 [the await test](../verification/runtime_await/README.md) had never seen. It has
 a probe now.
 
-## 845 · What if the caller is the slow one?
+## 845 · What did other machines say?
+
+The [first benchmark in CI](../bench/scale/README.md#all-servers-on-three-hosted-machines-at-ef9522b3) ran on two AMD machines
+and an Intel one. For small replies Blood and C# beat nginx in every round on
+all three. At 1 MiB the machine decided. Our servers used no more CPU than nginx
+on AMD and at least 58% more on Intel. From one machine we had called that
+a lead.
+
+An [hour of mixed traffic](../bench/soak/README.md#does-quiet-memory-level-off) answered the memory question for C#: it levels
+off. Rattle, built with rustc, held 250 MiB. We feared a leak. It was the C
+library, which keeps a separate pool for many threads. With one pool it held
+12 MiB, and served more. The native build has its own allocator and still
+needs its hour.
+
+The summary failed on its own file name, `cold.csv`. The test had used made-up
+names. It now takes them from the workflow.
+
+## 846 · What if the caller is the slow one?
 
 Our pools took whole requests and whole replies. A large download needed a
 connection of its own, outside the maximum. Now [all five pools stream](../spec/CLIENT-POOL.md#how-does-it-stream)

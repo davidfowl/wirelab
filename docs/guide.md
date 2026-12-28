@@ -104,8 +104,8 @@ is started by hand on `main` and asks for one of two runs.
 - **compare** measures [every server](../bench/scale/) on three hosted machines,
   five warm rounds and three just after launch on each. The run page then
   gives [the medians and the leads](../bench/scale/summary.py).
-- **hour** runs [mixed traffic](../bench/soak/hour.py) against one process for an
-  hour, for C#, Blood and Rattle, and prints the highest quiet memory in each quarter.
+- **soak** runs [mixed traffic](../bench/soak/hour.py) against one process for one,
+  four or five hours, for C#, Blood and Rattle, and prints the highest quiet memory in each quarter.
 
 Hosted machines are shared and differ from each other. Do not compare their
 requests per second with another run. Compare each server with nginx in the

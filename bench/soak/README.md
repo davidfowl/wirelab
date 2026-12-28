@@ -49,7 +49,21 @@ per-connection progress evidence.
 Ten minutes cannot tell a leak from a process that is still settling.
 [`hour.py`](hour.py) runs the same traffic for 120 periods and prints the
 highest quiet memory in each quarter. A leak keeps rising to the last.
-[Start it in CI](../../docs/guide.md#benchmarks-in-ci) with `hour`.
+[Start it in CI](../../docs/guide.md#benchmarks-in-ci) with `soak`.
+
+The first hour, at ef9522b3 on 28 December 2026 ([periods](hours/)). Every reply was right.
+
+| | Checked replies | Slowest small GET | Highest quiet memory per quarter, MiB | Peak, MiB | Planned | Limits missed |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| C# | 48.8 million | 737 ms | 84, 90, 85, 88 | 150 | 176 | none |
+| Blood | 24.4 million | 39 ms | 31, 32, 32, 33 | 63 | 74 | none |
+| Rattle, built with rustc | 77.6 million | 32 ms | 232, 239, 243, 252 | 266 | 67 | peak |
+
+- **C# levels off.** Its lowest quiet reading in ten periods was 77,460 KiB after five minutes and 78,232 at the end. The 39% growth in the short nightly trial was a process still settling.
+- **Blood is not flat yet.** Its lowest quiet reading rose from 29,332 KiB to 32,700 over the last 55 minutes, a little in almost every ten periods. It stays inside its limits. A longer run has to show whether it stops.
+- **Rattle's number comes from the C library, not from our code.** rustc uses the system allocator, and glibc keeps separate pools for many threads. In eight periods of ten seconds on one machine the quiet memory at the end was 160 MiB. With `MALLOC_ARENA_MAX=1` it was 12, and the server answered 10% more requests. With 4 pools it was 29. The native build has its own allocator and ended at 47. That run was too short to say whether it levels off.
+
+**If you build the Rattle server with rustc on glibc, set `MALLOC_ARENA_MAX=1`.** The hour in CI now does. It then looks for a leak in our code and still says nothing about the native allocator.
 
 ## What does a cold C# process do?
 

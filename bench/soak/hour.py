@@ -1,4 +1,4 @@
-"""Run the mixed soak for an hour on one process, to see whether quiet memory levels off.
+"""Run the mixed soak for an hour or more on one process, to see whether quiet memory levels off.
 
 The limits are those of bench.soak.run. A missed one does not stop the run.
 """
