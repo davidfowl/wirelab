@@ -182,7 +182,11 @@ the library through typing and the store through verdict and publish.
 An outer shell returned status 1 after reporting completed actions.
 The cause is unresolved. The native log showed successful Publish,
 and independent byte comparison and SHA-256 checks confirmed the
-publication matched its verdict at 98f2c090. Each capture also
+publication matched its verdict at 98f2c090.
+During integration a second native build in a fresh work directory
+replayed the audited actions through Publish with exit 0. Both files
+matched each other and the original timed executable byte for byte.
+The original shell error remains unexplained. Each capture also
 checks binaries before and after. Keep `ring` and `ring.verdict`
 in `$BIN` beside the pinned stock, guard, reserve and local builds
 and their verdicts. Set `$CLIENT` to the

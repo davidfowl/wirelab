@@ -10245,3 +10245,18 @@ JIT and 0.64% on AOT. Both changes were smaller than the variation
 between identical builds. Keep the CPU target and shipping listener.
 [#296](https://github.com/davidfowl/wirelab/issues/296) remains open for a
 quieter repeat and the separate 1,000-connection comparison.
+
+## 769 · What did one more Rattle helper buy?
+
+A helper watching both neighbors reached the busy room more often.
+On concentrated demand the number of borrowed guest visits rose
+from 731 to 1,063 in [separate diagnostic runs](../bench/rattle/two_neighbors/).
+The completed waits represented 315 more calls per 4,000 replies.
+
+With tracing off and the same eight workers, the median paired
+rate fell 5.7% against the single-neighbor version under concentration
+and 13.9% with demand spread. The additional helper won four of
+16 concentrated pairs and five of 16 spread pairs against pinned
+Hyper. All 256,000 timed replies and 128,000 reuses passed. Leave
+the shipping worker unchanged. [#292](https://github.com/davidfowl/wirelab/issues/292)
+still needs a cheaper way to share the work.
