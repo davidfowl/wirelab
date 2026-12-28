@@ -59,7 +59,13 @@ percentiles of the same workload and cannot be added or subtracted.
 | 7 | 32 MiB | 15.74 | 14.46 | 24.37 | 24.61 | 9/504 |
 | 7 | Repeat | 16.45 | 16.12 | 21.61 | 21.65 | 5/504 |
 
-On the one-group limited run, 17 of the 28 late waves took at most
+Scheduled p99 with persistent clients was worse than both controls in
+**five of six rounds**, up 59.87% paired. The seven-group change was
++5.34%, worse than both in one round. This comparison uses the same
+within-round calculation as CPU. It is separate from the original
+CPU and memory decision.
+
+On the one-group limited runs, 17 of the 28 late waves took at most
 50 ms from actual release to last reply. The driver waits for all
 replies before releasing another wave. Earlier waves still in progress
 accounted for 82.34% of total release lag. This can amplify a delay.

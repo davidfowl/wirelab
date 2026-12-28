@@ -31,6 +31,15 @@ def check(pins, rows, live=None):
                       {**pins, "limit/Store": pins["stock/Store"], "limit/Probe": pins["stock/Probe"]})
 
 
+def scheduled_change(rows, count):
+    values = {(r["batch"], r["server"]): r["cycles"][-1]["scheduled_us"][1]
+              for r in rows if r["groups"] == count}
+    triples = [[values[i, arm] for arm in run.ARMS] for i in range(1, 7)]
+    # These per-launch percentiles have already been rounded to 0.01 µs.
+    changes = [100 * (2 * b / (a + c) - 1) for a, b, c in triples]
+    return round(median(changes), 2), sum(b > max(a, c) for a, b, c in triples)
+
+
 def report(folder):
     pins, rows = turnover.base.read(folder / "trials.jsonl")
     check(pins, rows, folder if folder != HERE else None)
@@ -41,6 +50,9 @@ def report(folder):
     turnover.verify(rows)
     with patch.object(paired, "ARMS", run.ARMS):
         gates.verify([records for count in run.COUNTS for records in paired.compare(rows, count)])
+    for count in run.COUNTS:
+        print(count, "groups, paired scheduled p99 change %, worse than both",
+              *scheduled_change(rows, count))
     print("groups, arm, late waves by batch, total late, longest streak, throttled periods,",
           "late with short span, inherited lag %, final release p99 ms")
     for count in run.COUNTS:

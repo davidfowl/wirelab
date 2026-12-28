@@ -34,6 +34,10 @@ class Trial(unittest.TestCase):
     def test_complete(self):
         self.check()
 
+    def test_scheduled_regression_stays_visible(self):
+        self.assertEqual(report.scheduled_change(self.rows, 1), (59.87, 5))
+        self.assertEqual(report.scheduled_change(self.rows, 7), (5.34, 1))
+
     def test_swapped_limit(self):
         self.rows[1]["config"] = self.rows[0]["config"]
         self.assertRaisesRegex(ValueError, "GC configuration", self.check)
