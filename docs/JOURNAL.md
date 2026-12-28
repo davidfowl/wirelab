@@ -11003,7 +11003,26 @@ six batches. We required all six. The two identical builds differed by
 up to 16.59% in the same batch. Keep the current server. This allocation
 alone cannot account for the several MiB still separating it from nginx.
 
-## 814 · Should a Rattle worker remember the last Date?
+## 814 · Can we give the first GET back if a Blood worker never enters?
+
+An open port told the host that clients could queue. It said nothing
+about how many tasks had entered. [#394](../spec/SHUTDOWN.md#can-a-blood-listener-accept-with-a-missing-worker)
+adds an opt-in wait for every request worker and the guard. A cancelled
+wait can end well before the startup deadline. We caught that distinction
+in review and now report cancellation separately from expiry.
+
+In [18 native cases](../tests/server/shutdown/blood_start/check.py),
+four generations started normally. Two invalid intervals and 12 cases
+with a task held before entry left the original GET for the replacement.
+Allowing just one fewer arrival reported ready without the guard.
+
+[Vigil](../spec/vigil/blood_start.vigil) explored 107 states across six
+scenarios and caught four altered rules. Its last clock check and decision
+are one step. The native task can pause between them. The test holds a
+task before entry. It cannot force an OS thread creation failure or put
+a time limit on joining a stalled task.
+
+## 815 · Should a Rattle worker remember the last Date?
 
 [#384](https://github.com/davidfowl/wirelab/issues/384) proposed keeping
 one rendered second per worker. It saved CPU: 2.2% on single GETs and

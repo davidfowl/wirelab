@@ -3,6 +3,10 @@ namespace wire
 /// One control per listener generation. Stop requests are idempotent.
 pub struct Shutdown {
     priv once: std.sync.Semaphore,
+    priv startup_ms: Option<u64>,
+    priv start_until: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    priv arrived: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+    priv start_result: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
     priv failed: std.sync.WaitFlag,
     priv bound: std.sync.WaitFlag,
     priv preparation_ms: Option<u64>,
@@ -15,18 +19,29 @@ pub struct Shutdown {
 }
 
 pub fn Shutdown.new() -> Shutdown {
-    shutdown_control(.None)
+    shutdown_control(.None, .None)
 }
 
 /// For a borrowed listener. The preparation interval precedes ordinary grace.
 /// Setup rejects zero and values above the server timeout limit.
 pub fn Shutdown.with_preparation(ms: u64) -> Shutdown {
-    shutdown_control(.Some(ms))
+    shutdown_control(.Some(ms), .None)
 }
 
-priv fn shutdown_control(preparation_ms: Option<u64>) -> Shutdown {
+/// Require every request worker and the guard to enter before accepting.
+/// The startup interval starts after listener setup. Preparation, if set,
+/// requires an inherited listener. Both intervals are in milliseconds.
+pub fn Shutdown.with_startup(ms: u64, preparation_ms: Option<u64>) -> Shutdown {
+    shutdown_control(preparation_ms, .Some(ms))
+}
+
+priv const STARTED: u64 = 1
+priv const START_STOPPED: u64 = 2
+priv const START_EXPIRED: u64 = 3
+
+priv fn shutdown_control(preparation_ms: Option<u64>, startup_ms: Option<u64>) -> Shutdown {
     Shutdown {
-        preparation_ms, retire: std.sync.WaitFlag.new(), prepared: std.sync.WaitFlag.new(),
+        preparation_ms, startup_ms, retire: std.sync.WaitFlag.new(), prepared: std.sync.WaitFlag.new(),
         once: std.sync.Semaphore.new(1),
         failed: std.sync.WaitFlag.new(), bound: std.sync.WaitFlag.new(), requested: std.sync.WaitFlag.new(),
         draining: std.sync.WaitFlag.new(), expired: std.sync.WaitFlag.new(),
@@ -34,10 +49,54 @@ priv fn shutdown_control(preparation_ms: Option<u64>) -> Shutdown {
     }
 }
 
+// #394, spec/SHUTDOWN.md. A late task cannot reopen a failed generation.
+// Only the winner publishes. Failed waiters need not wait for task joins.
+priv fn Shutdown.decide(control: Shutdown, result: u64) {
+    if control.startup_ms is .Some(_) {
+        let (_, won) = control.start_result.compare_exchange(0, result, .SeqCst, .SeqCst)
+        if !won { return }
+        if result != STARTED {
+            control.failed.notify_all()
+            control.prepared.notify_all()
+            control.draining.notify_all()
+        }
+        control.bound.notify_all()
+    }
+}
+
+// Waiters share one deadline. A worker can time out even when the runtime
+// executes a fork inline and its parent has not reached this wait yet.
+priv fn Shutdown.await_start(control: Shutdown) -> bool needs { std.sys.Clock } {
+    if control.startup_ms is .Some(_) {
+        let until = control.start_until.load(.SeqCst)
+        let now = std.sys.Clock.now()
+        if now >= until {
+            control.decide(START_EXPIRED)
+        } else if !control.bound.wait_cancel(.Some(until - now)) {
+            control.decide(if std.tasks.scope_cancelled() { START_STOPPED } else { START_EXPIRED })
+        }
+        return control.start_result.load(.SeqCst) == STARTED
+    }
+    true
+}
+
+priv fn Shutdown.enter(control: Shutdown, workers: u16) -> bool needs { std.sys.Clock } {
+    if control.startup_ms is .Some(_) {
+        // One arrival per leaf of room_workers, plus the guard.
+        if std.tasks.scope_cancelled() { control.decide(START_STOPPED) }
+        if control.arrived.fetch_add(1, .SeqCst) == workers.to_u64() {
+            let open = std.sys.Clock.now() < control.start_until.load(.SeqCst)
+            control.decide(if open { STARTED } else { START_EXPIRED })
+        }
+        return control.await_start()
+    }
+    true
+}
+
 /// Stop accepting. With Shutdown.new this is an ordinary stop.
 pub fn Shutdown.prepare(control: view Shutdown) {
     if control.preparation_ms is .None { control.stop() }
-    else { control.retire.notify_all() }
+    else { control.decide(START_STOPPED); control.retire.notify_all() }
 }
 
 /// True confirms descriptor handback on an opted-in listener. An explicit
@@ -47,6 +106,7 @@ pub fn Shutdown.wait_prepared(control: view Shutdown) -> bool {
 }
 
 pub fn Shutdown.stop(control: view Shutdown) {
+    control.decide(START_STOPPED)
     control.requested.notify_all()
     control.retire.notify_all()
 }
@@ -83,7 +143,9 @@ priv struct Acceptor {
 // connection must leave the workers free to serve independent clients.
 priv fn run_room<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } {
     scope {
-        let guard = fork { guard_watch(listener, options, control) }
+        let guard = fork {
+            if control.enter(options.workers) { guard_watch(listener, options, control) }
+        }
         room_workers(listener, options, app, control, budget, 0, options.workers.to_u64())
         std.tasks.Task.join_ok(move guard)
     }
@@ -127,6 +189,7 @@ priv fn room_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, 
         }
         return
     }
+    if !control.enter(options.workers) { return }
     if index == 0 { start_watch(listener, options) }
     while true {
         let found = match (take_up(listener)) {
@@ -370,7 +433,12 @@ pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler 
         if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
         fail std.sys.io_of(std.os.EINVAL, "")
     }
+    if control.startup_ms is .Some(ms) && (ms == 0 || ms > MAX_TIMEOUT_MS) {
+        if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+        fail std.sys.io_of(std.os.EINVAL, "startup")
+    }
     let listener = prepare_listener(move inherited, options, budget.capacity, grace_ms)?
+    if control.startup_ms is .Some(ms) { control.start_until.store(deadline(ms), .SeqCst) }
     defer { listener.release() }
     scope {
         let token = std.tasks.scope_token()
@@ -381,31 +449,40 @@ pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler 
             // finish early even if the supervisor never sends stop.
             control.stop()
         }
-        control.bound.notify_all()
-        let _ = control.retire.wait_cancel(.None)
-        // #275. Preparation owns a single interval, including descriptor
-        // handback. Repeated requests cannot restart either clock.
-        if control.preparation_ms is .Some(ms) && !control.is_stopping() {
-            let end = deadline(ms)
-            listener.retire()
-            control.prepared.notify_all()
+        if control.startup_ms is .None { control.bound.notify_all() }
+        // Before publication no poll set owns the listener. Skip retire()
+        // on failure and release the descriptor after the tasks return.
+        if control.await_start() {
+            let _ = control.retire.wait_cancel(.None)
+            // #275. Preparation owns a single interval, including descriptor
+            // handback. Repeated requests cannot restart either clock.
+            if control.preparation_ms is .Some(ms) && !control.is_stopping() {
+                let end = deadline(ms)
+                listener.retire()
+                control.prepared.notify_all()
+                let now = std.sys.Clock.now()
+                if now < end { let _ = control.requested.wait_cancel(.Some(end - now)) }
+                control.stop()
+            }
+            let until = deadline(grace_ms)
+            if !control.prepared.is_set() {
+                listener.retire()
+                control.prepared.notify_all()
+            }
+            ring(listener.room)
+            control.draining.notify_all()
             let now = std.sys.Clock.now()
-            if now < end { let _ = control.requested.wait_cancel(.Some(end - now)) }
-            control.stop()
-        }
-        let until = deadline(grace_ms)
-        if !control.prepared.is_set() {
-            listener.retire()
-            control.prepared.notify_all()
-        }
-        ring(listener.room)
-        control.draining.notify_all()
-        let now = std.sys.Clock.now()
-        if !control.done.is_set() && (now >= until || !control.done.wait_cancel(.Some(until - now))) {
-            control.expired.notify_all()
-            token.cancel()
+            if !control.done.is_set() && (now >= until || !control.done.wait_cancel(.Some(until - now))) {
+                control.expired.notify_all()
+                token.cancel()
+            }
         }
         std.tasks.Task.join_ok(move serving)
+    }
+    if control.startup_ms is .Some(_) {
+        let result = control.start_result.load(.SeqCst)
+        if result == START_EXPIRED { fail std.sys.io_of(std.os.ETIMEDOUT, "startup") }
+        if result != STARTED { fail std.sys.io_of(std.os.EAGAIN, "startup") }
     }
     if control.is_cancelled() { .TimedOut } else { .Drained }
 }

@@ -1,0 +1,83 @@
+namespace blood_start
+
+priv struct App {
+    calls: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+}
+
+impl wire.Handler for App {
+    fn handle(app: App, req: wire.Request, mut res: wire.Response) {
+        let _ = app.calls.fetch_add(1, std.sync.Ordering.Relaxed)
+        if std.bytes.eq(req.method.view_of(), b"GET") && std.bytes.eq(req.path.view_of(), b"/") {
+            res.text = "ok"
+        } else { res.status = 404 }
+    }
+}
+
+// The parent sends one command per acknowledgement.
+priv fn command() -> str needs { std.sys.Stdio } {
+    let input = std.bytes.Bytes.new()
+    let _ = std.sys.Stdio.read_in(mut input) ?? 0
+    input.to_str_ascii() ?? ""
+}
+
+priv fn supervise(control: wire.Shutdown, token: std.tasks.CancelToken) -> bool needs { std.sys.Stdio, std.tasks.Tasks } {
+    std.sys.Stdio.write_out("waiting\n") ?? ()
+    let cmd = command()
+    if cmd == "stop\n" { control.stop() }
+    else if cmd == "prepare\n" { control.prepare() }
+    else if cmd == "cancel\n" { token.cancel() }
+    else if cmd != "bound\n" { return false }
+    if !control.wait_bound() {
+        // The parent may still be holding a worker before entry. Report
+        // the startup decision independently of joining that worker.
+        std.sys.Stdio.write_out("failed\n") ?? ()
+        return true
+    }
+    std.sys.Stdio.write_out("ready\n") ?? ()
+    let finish = command()
+    if finish == "prepare\n" {
+        control.prepare()
+        if !control.wait_prepared() { return false }
+        std.sys.Stdio.write_out("prepared\n") ?? ()
+        if command() != "stop\n" { return false }
+    } else if finish != "stop\n" { return false }
+    control.stop()
+    true
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 3 { return 2 }
+        let fd = std.num.parse_u32(args[0]) ?? 0
+        if fd < 3 || fd > 2147483647 { return 2 }
+        let count: Option<u16> = try std.num.parse_u16(args[1])
+        let .Some(workers) = count else { return 2 }
+        let interval: Option<u64> = try std.num.parse_u64(args[2])
+        let .Some(ms) = interval else { return 2 }
+        let control = wire.Shutdown.with_startup(ms, .Some(5000))
+        let options = wire.ServerOptions { port: 0, backlog: 0, workers, connections: workers, max_requests: 1 }
+        let app = App {}
+        let ok = false
+        let outcome = ""
+        scope {
+            let server = fork {
+                let listener = std.os.from_raw(fd.to_i32())
+                try wire.listen_on_gracefully(move listener, options, app, control, 5000)
+            }
+            ok = supervise(control, std.tasks.scope_token())
+            if !ok { control.stop() }
+            outcome = match std.tasks.Task.join_ok(move server) {
+                .Ok(.Drained) => "drained",
+                .Ok(.TimedOut) => "timeout",
+                .Err(e) => if e.kind is .TimedOut { "expired" } else if e.kind is .WouldBlock { "stopped" } else { "error" },
+            }
+        }
+        if !ok { return 2 }
+        let prepared = if control.wait_prepared() { "true" } else { "false" }
+        let draining = if control.wait_draining() { "true" } else { "false" }
+        let calls = app.calls.load(std.sync.Ordering.Acquire)
+        std.sys.Stdio.write_out("joined $prepared $draining $calls $outcome\n")?
+        0
+    }
+}

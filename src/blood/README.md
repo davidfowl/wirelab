@@ -316,6 +316,12 @@ scope {
 
 Supply the host's `wait_for_stop_signal` and handle the returned result, including bind failure. `stop()` signals the request. Use `wait_draining()` to observe listener closure. At grace expiry, the listener cancels its worker scope. Application waits must cooperate with cancellation. See the [runnable adapter](../../tests/library/blood/shutdown.blood) and [shutdown rules](../../spec/SHUTDOWN.md).
 
+### Waiting for all workers
+
+By default `wait_bound()` reports listener setup. To [wait for worker entry](../../spec/SHUTDOWN.md#can-a-blood-listener-accept-with-a-missing-worker), use `wire.Shutdown.with_startup(5000, .None)` in the example above. The guard and every request worker must enter before the first accept. For an inherited socket, `wire.Shutdown.with_startup(5000, .Some(3000))` also allows three seconds for preparation after startup. Each interval accepts 1 through 2,147,483,647 milliseconds.
+
+If startup expires, `wait_bound()`, `wait_prepared()` and `wait_draining()` return false. The serving call returns a startup error after joining the tasks (`ETIMEDOUT` for expiry or `EAGAIN` for a stop, preparation or cancellation that wins during startup). The deadline limits admission. Joining may take longer. Once startup succeeds the usual preparation and grace rules apply.
+
 ### Serving a socket opened by the host
 
 A supervisor can keep a listening TCP socket open across restarts. Set it to nonblocking **before** handing out duplicates and leave it that way. On POSIX the duplicates share this setting. Blood assumes the supplied socket is listening and nonblocking. A blocking accept can prevent shutdown.

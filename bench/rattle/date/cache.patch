@@ -5,7 +5,7 @@ index 2b928658..8a2f4339 100644
 @@ -47,6 +47,24 @@ pub fn imf(seconds: u64) -> Option<String> {
      ))
  }
- 
+
 +pub type Cache = std::cell::Cell<Option<(u64, [u8; 29])>>;
 +
 +fn rendered(seconds: u64, entry: &Cache) -> Option<[u8; 29]> {
@@ -33,7 +33,7 @@ index bce830f6..f39322b8 100644
 +++ b/src/rattle/src/lib.rs
 @@ -815,7 +815,7 @@ impl Response {
      }
- 
+
      fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool, legacy: bool,
 -                protocol: Option<&str>) -> Option<Envelope> {
 +                protocol: Option<&str>, cache: Option<&date::Cache>) -> Option<Envelope> {
@@ -102,7 +102,7 @@ index 738b335b..9591748e 100644
 --- a/src/rattle/src/room.rs
 +++ b/src/rattle/src/room.rs
 @@ -215,6 +215,7 @@ impl Upload {
- 
+
  /// The connection a worker is serving, as its session sees it.
  pub struct Slot<'a> {
 +    pub(super) date: Option<&'a crate::date::Cache>,
