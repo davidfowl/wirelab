@@ -10711,3 +10711,20 @@ Faster connection establishment also changed when HTTP traffic began.
 The larger queue missed more HTTP deadlines. Most of those requests
 had yet to start writing. Keep the default and test a common release
 time before attributing that difference to the server. #296 stays open.
+
+## 796 · Which clients had even started dialing?
+
+In the [common warmup run](../bench/deployment/footprint/board/park/backlog/release/)
+we timed each of 54,000 calls. At backlog 128, one second into
+each group, 96 calls were active across the 36 groups and 6,377
+were still waiting to start. Four workers opened the sockets.
+Lean proves that when all four are busy, a later dial with positive
+duration must wait for at least one to finish. The replay checks
+that the recorded intervals obey the four-worker bound.
+
+Vigil checked that the driver waited for both permission and the
+three-second target. It caught three ways of getting that wrong.
+We still saw 20 late HTTP waves on one control and none on its
+identical repeat. Neither a common earliest start nor a faster
+connection wave settles how much time the server needs per GET.
+Keep the default and #296 open.

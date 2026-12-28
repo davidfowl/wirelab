@@ -47,7 +47,8 @@ themselves differed by up to 154.89% of their mean on final scheduled
 p99. We cannot assign those misses to the server or claim a speed
 ranking. A shorter dial also changes how soon the driver starts
 sending. A useful control would hold the time from launch to first
-GET fixed across the two settings.
+GET fixed across the two settings. The [follow-up](release/) sets a
+common earliest warmup and records each dial separately.
 
 [Replay](report.py) checks every observed backlog, both executables,
 four live socket counts including reuse, drain and the server process CPU

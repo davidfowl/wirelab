@@ -178,6 +178,43 @@ def park():
         assert not ok and f"violates {rule}" in text, text
 
 
+def dial_release():
+    """Every warmup waits for both the dial-start target and permission."""
+    import json
+    import runpy
+
+    folder = HERE.parents[1] / "bench/deployment/footprint/board/park/backlog/release"
+    render = runpy.run_path(str(folder / "orders.py"))["render"]
+    model = HERE / "dial_release.vigil"
+    with (folder / "trials.jsonl").open() as source:
+        next(source)  # artifact hashes
+        groups = [g for row in map(json.loads, source) for g in row["cycles"]]
+    assert len(groups) == 54 and all(len(g["dials"]) == 1000 for g in groups)
+    ok, text = judge_text(model, render(groups))
+    assert ok and count(text, "every property holds") == 54, text
+
+    target = 3_000_000_000
+
+    def trial(dial, permit, release):
+        return render([dict(dial_ns=dial, permit_ns=permit, released_ns=release, dials=[None] * 1000)])
+
+    for gap in (-1, 0, 1):
+        permit = target + gap
+        ok, text = judge_text(model, trial(1, permit, max(target, permit)))
+        assert ok and "every property holds" in text, text
+    late = trial(1, target, target + 7)
+    assert "release(1000) 3000000007" in late
+    for trace, rule in (
+        (trial(1, 2, target - 1), "after_target"),
+        (trial(1, target + 1, target), "after_permit"),
+        (trial(2, 1, target), "connected_first"),
+        (late.replace("release(1000)", "release(999)"), "cohort"),
+        (late.replace("target(1000) 3000000000", "target(1000) 2999999999"), "fixed"),
+    ):
+        ok, text = judge_text(model, trace)
+        assert not ok and f"violates {rule}" in text, text
+
+
 def pacing():
     """A half-period target used to pass the pacing upper bound."""
     ok, text = judge_text(HERE / "pacing.vigil", 'trace "early"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n')
@@ -185,6 +222,6 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, pacing]:
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, dial_release, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))
