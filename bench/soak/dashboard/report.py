@@ -3,7 +3,7 @@ import csv
 import json
 from pathlib import Path
 
-from . import chart, fast
+from . import chart, controls, fast
 from .record import LANES, PERIODS, REPO
 
 BASE = f"https://github.com/{REPO}"
@@ -117,6 +117,24 @@ def fast_panel(items):
                     "Lean and TLC check shared models. None of these checks grants release approval.", ""]
 
 
+def controls_panel(items):
+    lines = ["## Controls", ""]
+    if not items:
+        return lines + ["No completed run of the controls recorded.", ""]
+    latest = items[-1]
+    passed = next((i for i in reversed(items) if i["conclusion"] == "success"), None)
+    lines += [f'[Latest attempt]({link(latest)}) · {latest["started"]} · '
+              f'[`{latest["sha"][:8]}`]({BASE}/commit/{latest["sha"]}) · workflow **{latest["conclusion"]}** · '
+              + (f'last pass [`{passed["sha"][:8]}`]({link(passed)}), {passed["started"][:10]}' if passed else "no pass recorded"),
+              "", "| Part | Result | Time |", "|---|---|---:|"]
+    for name, part in latest["parts"].items():
+        shown = f'[{name}]({BASE}/actions/runs/{latest["run"]}/job/{part["job"]})' if part["job"] else name
+        elapsed = f'{part["seconds"] / 60:.0f} min' if part["seconds"] is not None else "—"
+        lines.append(f'| {shown} | **{part["status"].upper()}** | {elapsed} |')
+    return lines + ["", "Each control breaks a server on purpose and expects a test to notice. The run page names what "
+                    "failed and what it left out. Controls of the native Rattle build are among those left out.", ""]
+
+
 def build(folder):
     items = sorted((json.loads(p.read_text()) for p in (folder / "runs").glob("*.json")),
                    key=lambda i: (i["started"], i["run"], i["attempt"]))
@@ -160,6 +178,7 @@ def build(folder):
                "counts toward the job’s growth verdict.", ""]
     header += quiet_table([latest])
     header += fast_panel(fast.history(folder))
+    header += controls_panel(controls.history(folder))
     lines = header + [Path(__file__).with_name("gates.md").read_text().strip(), "",
                       "## Changes over time", "",
                       "Up to 30 attempts with the latest workload profile, oldest first. Each chart uses its own scales. "

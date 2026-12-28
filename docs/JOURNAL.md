@@ -10655,3 +10655,23 @@ tool, with the same counts and the same wrong recordings that must not
 pass. `vigil/check.sh` passes with `spec/vigil` moved away. Every
 scenario, proof and recorded run that was checked before is still
 checked. #388.
+
+## 793 · When do the controls run?
+
+Only when somebody had four hours. [A control breaks a server on
+purpose](../evidence/altered.py) and expects a test to notice, and entry
+770 found several that no longer broke anything. The quick check for moved
+text finds the ones whose text is gone. It cannot tell whether a control
+still catches its mistake.
+
+[Four jobs](guide.md#controls-every-night) now run them every night. The
+list is read from `verify.sh`, so it cannot fall behind it. A trial of all
+126 lines on one machine found no stale control. Of the 32 that failed,
+30 wanted a program or a compiler the trial had not built. The soak
+control failed beside two other jobs and passed alone, so the jobs do not share
+a machine. The slow request control passed 30 minutes, so it now runs
+in two pieces.
+
+Twenty lines need the native Rattle compiler and stay out, and so does
+the Rattle half of two more. Each run lists them. The parts of `verify.sh`
+outside `evidence/*.py` do not run at night yet. #371.

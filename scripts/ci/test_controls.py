@@ -24,7 +24,7 @@ class Controls(unittest.TestCase):
                                                    ["evidence/check-c.py", "compat"]])
 
     def test_builds_leave_out_native_rattle(self):
-        self.assertEqual(controls.builds(PLAN), ["dotnet build tests/library/csharp -c Release",
+        self.assertEqual(controls.builds(PLAN)[len(controls.FIRST):-len(controls.LAST)], ["dotnet build tests/library/csharp -c Release",
                                                  "(cd examples/blood && blood check && blood build -o hello)"])
 
     def test_every_check_has_one_part(self):
@@ -42,7 +42,14 @@ class Controls(unittest.TestCase):
     def test_skipped_and_slow_checks_exist(self):
         listed = controls.commands((controls.ROOT / "verify.sh").read_text())
         names = {words[0] for words in listed} | {" ".join(words) for words in listed}
-        self.assertEqual(set(controls.SKIPPED) | set(controls.SLOW), (set(controls.SKIPPED) | set(controls.SLOW)) & names)
+        run = {" ".join(piece) for words in listed if not controls.reason(words) for piece in controls.pieces(words)}
+        self.assertEqual((set(controls.SKIPPED) | set(controls.PIECES)) - names, set())
+        self.assertEqual(set(controls.SLOW) - run, set())
+
+    def test_pieces_stand_for_the_whole_check(self):
+        with mock.patch.dict(controls.PIECES, {"evidence/check-b.py --lines": (["blood", ""], "Rattle")}):
+            self.assertEqual(controls.pieces(["evidence/check-b.py", "--lines"]), [["evidence/check-b.py", "blood"], ["evidence/check-b.py"]])
+        self.assertEqual(controls.pieces(["evidence/check-a.py"]), [["evidence/check-a.py"]])
 
     def test_status_and_limit(self):
         with tempfile.TemporaryDirectory() as folder:

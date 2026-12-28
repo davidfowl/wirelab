@@ -4,7 +4,8 @@
     python3 -B -m scripts.ci.controls --list
 
 The list comes from verify.sh, so a check added there runs here too. Every check runs even
-after one fails. Rattle builds use rustc here and carry no native verdict."""
+after one fails. Rattle builds use rustc here and carry no native verdict. SKIPPED and
+PIECES say what is left out, and every run prints it."""
 import argparse
 import os
 from pathlib import Path
@@ -17,12 +18,72 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 LINE = re.compile(r"\s*python3?(?: -[uB])* (evidence/[\w-]+\.py.*)")
-BUILD = re.compile(r"\s*(dotnet build .*|\(cd [\w/-]+ && .*blood build.*\))")
-LIMIT = 1800
+BUILD = re.compile(r"\s*(dotnet build .*|rustc .*|\(cd [\w/-]+ && .*blood build.*\))")
+LIMIT = 2700
+RATTLE = "../scratch/controls-rattle"
+# What verify.sh or the setup scripts leave ready, beyond the lines that BUILD finds.
+FIRST = ("dotnet build comparison/kestrel -c Release", "dotnet build src/csharp -c Release",
+         "(cd src/blood && blood build -o wire)", "(cd comparison/blood-http && blood pkg fetch)",
+         "(cd vigil && mkdir -p bin && blood build -o bin/vigil)")
+LAST = (f"mkdir -p {RATTLE}",
+        f"rustc --edition=2024 -A dead_code -O --crate-type rlib --crate-name http11 src/rattle/src/lib.rs -o {RATTLE}/libhttp11.rlib",
+        *(f"rustc --edition=2024 -A dead_code -O --extern http11={RATTLE}/libhttp11.rlib src/rattle/examples/{name}.rs -o {RATTLE}/{name}"
+          for name in ("hello", "client_example")))
+PROGRAMS = {"RATTLE_EXE": "src/rattle/compat", "RATTLE_EXAMPLE": f"{RATTLE}/hello", "RATTLE_CLIENT": f"{RATTLE}/client_example"}
 # Why a check cannot run without the native compiler or another tool the job lacks.
-SKIPPED = {}
-# Seconds on four CPUs, for the checks over a minute. Only the split between jobs uses them.
-SLOW = {}
+NATIVE = "alters Rattle and builds it with the native compiler"
+OUTPUT = "alters the output of the native Rattle build"
+SKIPPED = {
+    **dict.fromkeys(("evidence/check-native-grant.py", "evidence/check-request-weak.py", "evidence/check-rattle-body-rate.py",
+                     "evidence/check-rattle-errors.py", "evidence/check-rattle-read.py", "evidence/check-rattle-upgrade.py",
+                     "evidence/check-refill.py", "evidence/check-rattle-body-budget.py", "evidence/check-rattle-borrow.py"), NATIVE),
+    "evidence/check-rattle-outcomes.py --build-control": OUTPUT,
+    "evidence/check-rattle-plan.py": "reads the plan of the native Rattle build",
+}
+# What to run in place of a check that is too long for one job or partly native, and what that leaves out.
+PIECES = {
+    "evidence/check-address-limit.py": (["csharp", "blood"], "its Rattle control " + NATIVE),
+    "evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control":
+        ([""], "its Rattle control " + NATIVE),
+    "evidence/check-slow-requests.py": (["blood", "rattle"], None),
+}
+# Seconds, for the checks over a minute. Only the split between jobs uses them, so they may be rough.
+SLOW = {
+    "evidence/check-client-pool.py": 976,
+    "evidence/check-client-reuse.py": 944,
+    "evidence/check-slow-requests.py blood": 900,
+    "evidence/check-slow-requests.py rattle": 900,
+    "evidence/check-cve-public.py": 843,
+    "evidence/check-targets.py": 667,
+    "evidence/check-fuzz-clients.py": 600,
+    "evidence/check-upload-trailers.py": 538,
+    "evidence/check-quiet-connections.py": 517,
+    "evidence/check-interim.py": 515,
+    "evidence/check-rattle-duplex.py": 513,
+    "evidence/check-framing-edges.py": 451,
+    "evidence/check-client-rules.py": 364,
+    "evidence/check-csharp-watch.py": 357,
+    "evidence/check-idle-slots.py": 345,
+    "evidence/check-soak.py": 320,
+    "evidence/check-fuzz.py": 290,
+    "evidence/check-simulation.py": 276,
+    "evidence/check-rattle-hints.py": 183,
+    "evidence/check-outbound.py": 132,
+    "evidence/check-long-replies.py": 118,
+    "evidence/check-rollout.py": 108,
+    "evidence/check-response-injection.py": 105,
+    "evidence/check-blood-body-rate.py": 101,
+    "evidence/check-request-deadline.py": 93,
+    "evidence/check-head-paths.py": 85,
+    "evidence/check-body-budget.py": 80,
+    "evidence/check-client-boundary.py": 77,
+    "evidence/check-error-writer.py": 75,
+    "evidence/check-blood-server.py": 74,
+    "evidence/check-blood-handoff.py": 73,
+    "evidence/check-blood-body-budget.py": 68,
+    "evidence/check-native-upgrade.py": 65,
+    "evidence/check-pipeline.py": 60,
+}
 
 
 def commands(plan):
@@ -38,11 +99,18 @@ def commands(plan):
 
 def builds(plan):
     """The C# and Blood builds in verify.sh, which some checks expect to find."""
-    return list(dict.fromkeys(match[1] for line in plan.splitlines() if (match := BUILD.fullmatch(line))))
+    return [*FIRST, *dict.fromkeys(match[1] for line in plan.splitlines() if (match := BUILD.fullmatch(line))), *LAST]
 
 
 def reason(words):
     return SKIPPED.get(" ".join(words)) or SKIPPED.get(words[0])
+
+
+def pieces(words):
+    """The commands that stand for a check here."""
+    if kept := PIECES.get(" ".join(words)):
+        return [[words[0], *piece.split()] for piece in kept[0]]
+    return [words]
 
 
 def split(checks, parts):
@@ -60,7 +128,7 @@ def run(words, log):
     """Its exit status, or None when it outlasts the limit. Its children stop with it."""
     started = time.monotonic()
     with open(log, "wb") as output:
-        child = subprocess.Popen([sys.executable, "-B", "-u", *words], cwd=ROOT, stdin=subprocess.DEVNULL,
+        child = subprocess.Popen([sys.executable, "-B", "-u", *words], cwd=ROOT, env={**PROGRAMS, **os.environ}, stdin=subprocess.DEVNULL,
                                  stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             status = child.wait(LIMIT)
@@ -90,8 +158,9 @@ def main():
         parser.error("choose a part such as 2/4")
     plan = (ROOT / "verify.sh").read_text()
     checks = commands(plan)
-    jobs = split([words for words in checks if not reason(words)], parts)
-    skipped = [f"- `{' '.join(words)}`: {reason(words)}" for words in checks if reason(words)]
+    jobs = split([piece for words in checks if not reason(words) for piece in pieces(words)], parts)
+    skipped = [f"- `{' '.join(words)}`: {why}" for words in checks
+               if (why := reason(words) or PIECES.get(" ".join(words), (None, None))[1])]
     if args.list:
         for number, job in enumerate(jobs, 1):
             print(f"part {number}:", *(" ".join(words) for words in job), sep="\n  ")
@@ -111,6 +180,8 @@ def main():
         print(f"{verdict} {seconds:.0f}s {name}", flush=True)
         if status != 0:
             failed.append(f"- `{name}`: {verdict}")
+            if os.environ.get("GITHUB_ACTIONS"):
+                print(f"::error title=Control {verdict}::{name}", flush=True)
             print("\n".join("    " + line for line in log.read_text(errors="replace").splitlines()[-25:]), flush=True)
     report([f"## Controls, part {part} of {parts}", "",
             f"{len(jobs[part - 1]) - len(failed)} of {len(jobs[part - 1])} passed.", *failed])

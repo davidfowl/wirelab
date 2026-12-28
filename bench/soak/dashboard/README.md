@@ -7,7 +7,8 @@
 ## What changes after a run?
 
 The [recorder workflow](../../../.github/workflows/soak-dashboard.yml) follows a completed
-Nightly HTTP soak or Fast server and admission checks run on WireLab main,
+Nightly HTTP soak, Fast server and admission checks or Checks of the checks run
+on WireLab main,
 including a failure or cancellation. It also
 checks at 05:23 UTC daily. Use **Run workflow** on **Record soak results** on
 main to catch up or regenerate the report. None of these triggers starts a server.
@@ -25,6 +26,9 @@ Only expected metadata and numeric samples enter the ledger.
   has a row for each expected check on each attempt. The files in `checks/`
   preserve the job ID, times and step outcomes from the Actions API.
   No build logs or additional server executions are needed.
+* The files in `controls/` preserve the result and time of each part of the
+  [scheduled controls](../../../docs/guide.md#controls-every-night). A part with
+  no job is missing, which is not a pass.
 * `runs/<run>-<attempt>.json` preserves the tested revision, start time,
   profile, job and artifact IDs, digests, reasons, measurements and verdicts.
   Each attempt gets its own file. Existing records stay untouched on replay.
@@ -117,7 +121,7 @@ Run from the repository root with a clean checkout of the history branch
 beside the source. Rendering writes only the five derived files there.
 
 ```sh
-python3 -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast
+python3 -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast bench.soak.dashboard.test_controls
 git worktree add --detach ../soak-report origin/soak-history
 python3 -B -m bench.soak.dashboard ../soak-report
 git -C ../soak-report diff --exit-code
