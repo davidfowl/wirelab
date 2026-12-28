@@ -65,6 +65,8 @@ pub struct Phase<'a, T = TcpStream> {
     // The framing parser returns Option. Preserve a transport failure
     // separately so a reset cannot become a syntactic rejection.
     pub(super) read_error: Option<io::ErrorKind>,
+    // The last read found the end of the stream.
+    pub(super) ended: bool,
 }
 
 impl<'a, T: TimedRead> Phase<'a, T> {
@@ -72,7 +74,7 @@ impl<'a, T: TimedRead> Phase<'a, T> {
 
     pub fn new(reader: &'a mut BufReader<T>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
-        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, patience: u64::MAX, ready: false, armed: 0, read_error: None }
+        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, patience: u64::MAX, ready: false, armed: 0, read_error: None, ended: false }
     }
 
     /// #101. Move the deadline of a body that has earned time. Call only
@@ -170,7 +172,7 @@ impl<T: TimedRead> Phase<'_, T> {
             }
         }
         let result = read(self.reader);
-        if let Ok(count) = &result { self.saw_byte |= *count != 0; }
+        if let Ok(count) = &result { self.saw_byte |= *count != 0; self.ended = *count == 0; }
         // The OS can round socket timeouts up. A successful late refill
         // must not release bytes to the parser, even at exact equality.
         if self.budget.remaining() == 0 {

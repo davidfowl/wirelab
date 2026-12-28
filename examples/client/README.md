@@ -373,6 +373,8 @@ The new protocol owns completion. If you expect a fixed echo, read while writing
 
 ## When can the caller send again?
 
+This section is about one connection. A [pool](../../spec/CLIENT-POOL.md) tells you with every failure [whether the request may have been sent](../../spec/CLIENT-POOL.md#is-it-safe-to-send-again).
+
 Use `CanSend` in C# and `can_send` in Blood and Rattle. The result describes local state. The peer can still close between requests. Invalid local requests fail before writing. Once writing begins, failure is terminal. A closing response can succeed while disallowing another send. No automatic retry occurs.
 
 | Choice | Current public profile |

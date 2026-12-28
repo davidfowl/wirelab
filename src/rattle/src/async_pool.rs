@@ -3,7 +3,7 @@
 //! One thread owns every socket and every deadline. A request that waits, for
 //! a connection or for its reply, is an entry in a table and holds no thread.
 use crate::connect::{ClientConnect, Opening};
-use crate::client_pool::{ClientPoolError, ClientPoolOptions};
+use crate::client_pool::{failed, ClientPoolError, ClientPoolOptions};
 use crate::connection::{self, ClientRequest};
 use crate::message::{self, Chunks, Head};
 #[cfg(not(feature = "contracts"))]
@@ -143,6 +143,8 @@ struct Job {
     head: usize,
     close: bool,
     since: Instant,
+    // It has a connection, so the peer may have it.
+    begun: bool,
     streams: Option<Box<Streams>>,
 }
 
@@ -216,7 +218,8 @@ impl Drop for Job {
         // One reference is ours. The caller's is gone if it stopped waiting.
         let unanswered = {
             let mut cell = self.ticket.cell.lock().unwrap();
-            if cell.result.is_none() { cell.result = Some(Err(ClientPoolError::Closed)); cell.waker.take() } else { None }
+            let lost = if self.begun { failed(true, io::ErrorKind::Other.into()) } else { ClientPoolError::Closed };
+            if cell.result.is_none() { cell.result = Some(Err(lost)); cell.waker.take() } else { None }
         };
         if let Some(waker) = unanswered { waker.wake(); }
     }
@@ -279,7 +282,7 @@ impl AsyncClientPool {
             request.encode_into(&mut bytes, &self.authority, upload.as_ref(), self.max_body)
         };
         if request.expect_continue || request.interim.is_some() || encoded.is_none() {
-            ticket.finish(Err(ClientPoolError::Failed(io::ErrorKind::InvalidInput.into())));
+            ticket.finish(Err(ClientPoolError::Refused));
             return ClientExchange { ticket, shared: None };
         }
         let head = bytes.len();
@@ -291,7 +294,7 @@ impl AsyncClientPool {
                 overhead: message::CHUNK_OVERHEAD - b"0\r\n\r\n".len(), part: Vec::new(), sent: 0,
             }))
         };
-        let job = Job { ticket: ticket.clone(), bytes, head, close: request.close, since: Instant::now(), streams };
+        let job = Job { ticket: ticket.clone(), bytes, head, close: request.close, since: Instant::now(), begun: false, streams };
         let mut late = None;
         self.shared.tell(|inbox| if inbox.closing { late = Some(job); } else { inbox.jobs.push(job); });
         drop(late);
@@ -565,7 +568,7 @@ impl Engine {
         for index in 0..self.seats.len() {
             let Some(work) = self.seats[index].link.as_ref().and_then(|link| link.work.as_ref()) else { continue; };
             let deadline = work.deadline;
-            if due(deadline, now) { self.fail(index, io::ErrorKind::TimedOut.into()); }
+            if due(deadline, now) { self.fail(index, false, io::ErrorKind::TimedOut.into()); }
             else { soonest = earlier(soonest, deadline); }
         }
         self.soonest = soonest;
@@ -601,7 +604,7 @@ impl Engine {
         });
         match started {
             Ok(opening) => { self.open += 1; self.open_on(id, opening, job, now); }
-            Err(error) => self.answer(job, Err(ClientPoolError::Failed(error))),
+            Err(error) => self.answer(job, Err(ClientPoolError::Unopened(error))),
         }
     }
 
@@ -617,7 +620,7 @@ impl Engine {
             }
             Err(error) => {
                 self.open -= 1;
-                return self.answer(job, Err(ClientPoolError::Failed(error)));
+                return self.answer(job, Err(ClientPoolError::Unopened(error)));
             }
         };
         drop(opening);
@@ -629,7 +632,7 @@ impl Engine {
         if let Err(error) = watch(&self.set, socket.as_raw_fd(), token, EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET) {
             self.vacant.push(index);
             self.open -= 1;
-            return self.answer(job, Err(ClientPoolError::Failed(error)));
+            return self.answer(job, Err(ClientPoolError::Unopened(error)));
         }
         self.seats[index].link = Some(Link { socket, work: None });
         self.begin(index, job, now);
@@ -637,7 +640,8 @@ impl Engine {
 
     // From here on the peer may have acted on the request, so an error goes to
     // its caller and nothing is sent again.
-    fn begin(&mut self, index: usize, job: Job, now: Instant) {
+    fn begin(&mut self, index: usize, mut job: Job, now: Instant) {
+        job.begun = true;
         let deadline = after(now, self.options.client.write_timeout);
         self.soonest = earlier(self.soonest, deadline);
         let reply = Reply::new(self.options.client.max_interim);
@@ -663,7 +667,7 @@ impl Engine {
                         match streams.fill() {
                             Ok(()) => {}
                             Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-                            Err(error) => return self.fail(index, error),
+                            Err(error) => return self.fail(index, true, error),
                         }
                     }
                     &streams.part[streams.sent..]
@@ -682,7 +686,7 @@ impl Engine {
         }
         let head = work.job.head;
         if work.sent < head {
-            if let Some(error) = work.write_error.take() { self.fail(index, error); }
+            if let Some(error) = work.write_error.take() { self.fail(index, false, error); }
             return;
         }
         // One deadline covers the whole reply, and starts once the head is out.
@@ -715,7 +719,7 @@ impl Engine {
             return;
         };
         // A late success is not a success.
-        if due(work.deadline, now) { return self.fail(index, io::ErrorKind::TimedOut.into()); }
+        if due(work.deadline, now) { return self.fail(index, false, io::ErrorKind::TimedOut.into()); }
         if events & EPOLLOUT != 0 && work.writing() {
             self.write(index, now);
             // That may have ended the exchange.
@@ -733,14 +737,14 @@ impl Engine {
             match work.deliver() {
                 Ok(true) => {}
                 Ok(false) => return,
-                Err(error) => return self.fail(index, error),
+                Err(error) => return self.fail(index, true, error),
             }
             if work.job.streams.is_some() && work.reply.complete() { return self.settle(index, now); }
             let count = match link.socket.read(scratch) {
                 Ok(count) => count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
-                Err(error) => return self.fail(index, error),
+                Err(error) => return self.fail(index, false, error),
             };
             let writing = work.writing();
             let step = {
@@ -756,13 +760,13 @@ impl Engine {
                 let _ = link.socket.shutdown(Shutdown::Write);
             }
             match step {
-                None if count == 0 => return self.fail(index, io::ErrorKind::UnexpectedEof.into()),
-                None => return self.fail(index, io::ErrorKind::InvalidData.into()),
+                None if count == 0 => return self.fail(index, false, io::ErrorKind::UnexpectedEof.into()),
+                None => return self.fail(index, false, io::ErrorKind::InvalidData.into()),
                 Some(complete) => match work.deliver() {
                     Ok(_) if complete => return self.settle(index, now),
                     Ok(true) => {}
                     Ok(false) => return,
-                    Err(error) => return self.fail(index, error),
+                    Err(error) => return self.fail(index, true, error),
                 },
             }
             // A short read emptied the socket. What comes later is a new
@@ -778,7 +782,7 @@ impl Engine {
         let Some(work) = link.work.as_mut() else { return; };
         if !work.reply.complete() || work.writing() || work.undelivered() { return; }
         if !work.stopped {
-            if let Some(error) = work.write_error.take() { return self.fail(index, error); }
+            if let Some(error) = work.write_error.take() { return self.fail(index, false, error); }
         }
         let Some(mut work) = link.work.take() else { return; };
         let Some(head) = work.reply.head.take() else { return; };
@@ -793,11 +797,11 @@ impl Engine {
         self.answer(work.job, Ok(reply));
     }
 
-    fn fail(&mut self, index: usize, error: io::Error) {
+    fn fail(&mut self, index: usize, local: bool, error: io::Error) {
         let work = self.seats[index].link.as_mut().and_then(|link| link.work.take());
         // Close first, so that the place is free only afterwards.
         self.hang_up(index);
-        if let Some(work) = work { self.answer(work.job, Err(ClientPoolError::Failed(error))); }
+        if let Some(work) = work { self.answer(work.job, Err(failed(local, error))); }
     }
 
     fn hang_up(&mut self, index: usize) {

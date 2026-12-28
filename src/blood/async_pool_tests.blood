@@ -108,6 +108,8 @@ test "cancelling the task that runs the pool ends every request" {
 
 priv fn count_cancelled(pool: view AsyncClientPool, ended: std.sync.Atomic<u64>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let _ = try pool.run(|tag: u64, move result: ClientPoolResult| {
-        if (tag == 1 || tag == 2) && result is .Cancelled { let _ = ended.fetch_add(1, .SeqCst) }
+        // The first may have reached the peer already. The other has not.
+        let given_up = result is .Cancelled || (tag == 1 && result is .Failed { fault, .. } && fault == .Cancelled)
+        if (tag == 1 || tag == 2) && given_up { let _ = ended.fetch_add(1, .SeqCst) }
     })
 }

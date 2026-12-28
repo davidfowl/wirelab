@@ -53,7 +53,7 @@ pub fn run(pooled: bool, args: Vec<String>) -> io::Result<()> {
                 tasks.spawn(async move {
                     match exchange.await {
                         Ok(reply) => println!("{name}connected {}", String::from_utf8_lossy(&reply.body)),
-                        Err(ClientPoolError::Failed(error)) => println!("{name}{}", word(&error)),
+                        Err(ClientPoolError::Unopened(error)) => println!("{name}{}", word(&error)),
                         Err(_) => println!("{name}failed"),
                     }
                 });

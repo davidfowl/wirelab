@@ -9,7 +9,38 @@ using Http11;
 sealed partial class Wire
 {
     internal Stream? DownloadDestination { get; init; }
+    // The caller's source, destination or callback failed, and not because time ran out.
+    internal bool CallerFailed { get; private set; }
     int? clientBodyLimit;
+
+    // Always false, so the exception goes on as it was.
+    bool NoteCaller()
+    {
+        if (!token.IsCancellationRequested) CallerFailed = true;
+        return false;
+    }
+
+    // Tells a failed destination from a failed transport.
+    sealed class Destination(Stream inner, Wire wire) : Stream
+    {
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellation = default)
+        {
+            try { await inner.WriteAsync(bytes, cancellation); }
+            catch (Exception) when (wire.NoteCaller()) { throw; }
+        }
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     int downloaded;
 
     internal static bool ClientAuthority(string authority) =>
@@ -247,7 +278,8 @@ sealed partial class Wire
     {
         var fields = responseFields!;
         responseFields = [];
-        await observer!(new(status, fields), token);
+        try { await observer!(new(status, fields), token); }
+        catch (Exception) when (NoteCaller()) { throw; }
         token.ThrowIfCancellationRequested();
     }
 
@@ -323,7 +355,8 @@ sealed partial class Wire
         if (DownloadDestination != null && !MayPublish(status, 1)) clientBodyLimit = 0;
         using var stage = DownloadDestination == null ? new BodyBuffer() : null;
         var trailers = stage != null && mode == Mode.Fixed && size > Limits.ReadBufferBytes
-            ? await PumpFixedAsync(size, stage) : await Pump(mode, size, stage, DownloadDestination);
+            ? await PumpFixedAsync(size, stage) : await Pump(mode, size, stage,
+                DownloadDestination == null ? null : new Destination(DownloadDestination, this));
         token.ThrowIfCancellationRequested();
         if (!MayPublish(status, stage?.Length ?? downloaded)) throw new InvalidDataException("Content on 205");
         return new ClientResponse(status, responseFields!, stage?.Retain() ?? default,

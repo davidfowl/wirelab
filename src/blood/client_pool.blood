@@ -33,8 +33,32 @@ pub enum ClientPoolResult {
     Invalid,
     Unopened { error: std.sys.IoError },
     /// The peer may have received some or all of the request. The pool never
-    /// sends it again. No error means that the reply was refused.
-    Failed { error: Option<std.sys.IoError> },
+    /// sends it again.
+    Failed { fault: ClientFault, error: Option<std.sys.IoError> },
+}
+
+/// What ended an exchange whose request may have been sent.
+@derive(Copy, Eq)
+pub enum ClientFault {
+    TimedOut,
+    /// The caller gave up.
+    Cancelled,
+    /// The peer ended or reset the connection before its reply was complete.
+    Ended,
+    /// The reply breaks the protocol or exceeds a limit of this client.
+    BadReply,
+    /// The caller's own source, destination or callback failed.
+    Local,
+}
+
+/// False only if no byte of the request was offered to a connection, so that
+/// another try cannot repeat it. See spec/CLIENT-POOL.md.
+pub fn ClientPoolResult.may_have_been_sent(result: view ClientPoolResult) -> bool {
+    match result {
+        .Reply { .. } => true,
+        .Failed { .. } => true,
+        _ => false,
+    }
 }
 
 // Permission to hold one of the open connections, with a connection if the
@@ -183,11 +207,17 @@ priv fn pool_exchange<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>,
     let result = try client_send(mut client, req, source, read, names, finish, streaming, observe, interim, write)
     let offered = client.used
     client.used = true
+    let blamed = client.fault
+    let given_up = std.tasks.scope_cancelled()
     return_slot(pool.gate, .Held { client: move client })
     match move result {
         .Ok(.Some(response)) => .Reply { response: move response },
-        .Ok(.None) => if offered { .Failed { error: .None } } else { .Invalid },
-        .Err(error) => .Failed { error: .Some(error) },
+        .Ok(.None) => if offered { .Failed { fault: if given_up { .Cancelled } else { blamed ?? .BadReply }, error: .None } } else { .Invalid },
+        .Err(error) => {
+            let late = error.kind is .TimedOut
+            let fault: ClientFault = if given_up { .Cancelled } else { blamed ?? (if late { .TimedOut } else { .Ended }) }
+            .Failed { fault, error: .Some(error) }
+        },
     }
 }
 

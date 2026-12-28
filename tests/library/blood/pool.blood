@@ -125,12 +125,32 @@ priv fn pool_send(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<
             let status = response.status
             if down && !same { "$path $status changed\n" } else if down { "$path $status $at\n" } else { "$path $status\n" }
         },
-        .Full => "$path full\n",
-        .Closed => "$path refused\n",
-        _ if std.tasks.scope_cancelled() => "$path cancelled\n",
-        _ => "$path failed\n",
+        other => {
+            let said = verdict(other)
+            "$path $said\n"
+        },
     }
     std.sys.Stdio.write_out(line) ?? ()
+}
+
+// What a failed request says. The word failed stands for "may have been sent".
+priv fn verdict(result: view wire.ClientPoolResult) -> str {
+    let reason = match result {
+        .Full => "full",
+        .Closed => "refused",
+        .Cancelled => "cancelled",
+        .Invalid => "invalid",
+        .Unopened { .. } => "unopened",
+        .Failed { fault, .. } => match fault {
+            .TimedOut => "timedout",
+            .Cancelled => "cancelled",
+            .Ended => "ended",
+            .BadReply => "badreply",
+            .Local => "local",
+        },
+        .Reply { .. } => "reply",
+    }
+    if result.may_have_been_sent() { "failed $reason" } else { reason }
 }
 
 // Send, and cancel after half a second.

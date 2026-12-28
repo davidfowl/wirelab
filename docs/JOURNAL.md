@@ -11556,3 +11556,17 @@ limit that grew with each address, an order that only looked wrong and a place
 in the pool that a failed connection never gave back. And one
 was caught for the wrong reason. The C# compiler had made a program from it that
 the runtime refused to run, so nothing had been tested.
+
+## 851 · Did it leave?
+
+A failed payment is worse when nobody knows if it was made. Our pools never
+send a request twice, but their errors did not say whether it was sent once. They
+now give [one of two answers](../spec/CLIENT-POOL.md#is-it-safe-to-send-again):
+nothing was sent, or it may have been.
+
+The test asks the peer. It interrupts each client hundreds of times, and in
+none of those cases may a client claim that nothing left. Three answers were
+wrong or vague before. Blood's async pool said the same for a cancelled request
+in the queue and one already with the peer. Rattle's async pool would have called
+a request unsent if its loop had died around it. And Rattle's blocking client
+took a connection that ended for a reply that broke the protocol.

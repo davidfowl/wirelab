@@ -36,6 +36,8 @@ priv struct Incoming {
     te: bool = false,
     willing: bool = false,
     host: std.bytes.Bytes,
+    // For a client: the peer ended the connection inside the reply's head.
+    cut: bool = false,
 }
 
 priv fn whitespace(b: u8) -> bool { b == 32 || b == 9 }

@@ -68,6 +68,7 @@ sealed partial class Wire
         const int prefix = 8 + 2;
         const int capacity = block - prefix - 2;
         int overhead = Limits.ChunkOverhead - "0\r\n\r\n"u8.Length;
+        bool sending = false; // Everything else that can fail here is the caller's.
         var storage = ArrayPool<byte>.Shared.Rent(block);
         try
         {
@@ -92,6 +93,7 @@ sealed partial class Wire
                         throw new InvalidDataException("No trailers") : null;
                     cancellation.ThrowIfCancellationRequested();
                     StageLastChunk(trailers);
+                    sending = true;
                     await transport.WriteAsync(output.Written, cancellation);
                     break;
                 }
@@ -104,10 +106,13 @@ sealed partial class Wire
                     overhead -= frame.Length - count;
                     if (overhead < 0) throw new InvalidDataException("Chunk overhead limit exceeded");
                 }
+                sending = true;
                 await transport.WriteAsync(frame, cancellation);
                 remaining -= count;
                 if (chunked || remaining != 0) await transport.FlushAsync(cancellation);
+                sending = false;
             }
+            sending = true;
             await transport.FlushAsync(cancellation);
         }
         catch
@@ -115,7 +120,11 @@ sealed partial class Wire
             // A peer may wait forever for the missing suffix. Interrupt its
             // pending response read. A refusal already cancelled just this
             // writer and must still be allowed to deliver its response body.
-            if (!cancellation.IsCancellationRequested) exchange.Cancel();
+            if (!cancellation.IsCancellationRequested)
+            {
+                if (!sending) CallerFailed = true;
+                exchange.Cancel();
+            }
             throw;
         }
         finally

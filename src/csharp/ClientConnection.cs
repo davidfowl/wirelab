@@ -117,6 +117,7 @@ public sealed partial class ClientConnection : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(request);
         if (Interlocked.CompareExchange(ref state, Busy, Ready) != Ready)
             throw new InvalidOperationException("Connection is busy or closed");
+        Offered = false;
         bool reusable = true;
         CancellationTokenSource? timeout = null;
         try
@@ -131,8 +132,19 @@ public sealed partial class ClientConnection : IAsyncDisposable
             // failure is terminal. Never replay a request on an uncertain stream.
             reusable = false;
             CheckUnread();
-            var (response, keep) = await wire.ExchangeAsync(request, options, timeout);
-            timeout.Token.ThrowIfCancellationRequested();
+            Offered = true;
+            ClientResponse response;
+            bool keep;
+            try
+            {
+                (response, keep) = await wire.ExchangeAsync(request, options, timeout);
+                timeout.Token.ThrowIfCancellationRequested();
+            }
+            catch (Exception error)
+            {
+                Failure = Blame(error, wire.CallerFailed, timeout.IsCancellationRequested, cancellationToken.IsCancellationRequested);
+                throw;
+            }
             // RFC 9112 §9.6. We said this is the last request, so it is.
             reusable = keep && !request.Close;
             return response;
@@ -164,6 +176,19 @@ public sealed partial class ClientConnection : IAsyncDisposable
         try { await DisposeAsync(); }
         catch (Exception error) { RetirementError = error; }
     }
+
+    // For ClientPool. Whether the last request may have been sent, and what ended it.
+    internal bool Offered { get; private set; }
+    internal ClientFailureReason? Failure { get; private set; }
+
+    static ClientFailureReason Blame(Exception error, bool caller, bool expired, bool canceled) => error switch
+    {
+        _ when canceled => ClientFailureReason.Canceled,
+        _ when caller => ClientFailureReason.Local,
+        OperationCanceledException when expired => ClientFailureReason.TimedOut,
+        InvalidDataException or Wire.Rejection => ClientFailureReason.BadReply,
+        _ => ClientFailureReason.Ended
+    };
 
     // True only after CheckUnread refused a request. ClientPool may then send it elsewhere.
     internal bool Unsent { get; private set; }

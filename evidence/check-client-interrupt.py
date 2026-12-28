@@ -13,6 +13,7 @@ from tests.library import client_interrupt
 pools = importlib.import_module("evidence.check-client-pool")
 CUT, LATE, OPEN = " 200'", ": took ", "the client left the connection open"
 PLACE, TWICE, CANCEL = "no line, expected", ": sent ", "give up: took "
+SAID = ": said '"
 
 
 # Run only the interruption that can show the mistake.
@@ -39,6 +40,8 @@ CHANGES = {
          "        if (held != null) await CloseAsync(held);\n        else Release();"),
         ("ignore the caller", CANCEL, "src/csharp/ClientConnection.cs", "using var caller = cancellationToken.UnsafeRegister(", "using var caller = CancellationToken.None.UnsafeRegister("),
         known("csharp", "send again after a failure", TWICE),
+        ("notice too late that it sent something", SAID, "src/csharp/ClientConnection.cs", "            Offered = true;\n", ""),
+        ("call an end a bad reply", SAID, "src/csharp/ClientConnection.cs", "InvalidDataException or Wire.Rejection =>", "InvalidDataException or EndOfStreamException =>"),
     ],
     "blood": [
         ("accept a body that was cut", CUT, "src/blood/server.blood", "receive(peer, mut rx, until)? == 0 { return 400 }", "receive(peer, mut rx, until)? == 0 { return 0 }"),
@@ -46,6 +49,8 @@ CHANGES = {
         ("keep a connection that failed", OPEN, "src/blood/connection.blood", "    client.ready = false\n    client.used = true\n    let until", "    client.used = true\n    let until"),
         ("lose the place of a failed connection", PLACE, "src/blood/client_pool.blood", "ClientConnection.close(move client) ?? (); .None }", "ClientConnection.close(move client) ?? (); return }"),
         known("blood", "send again after a failure", TWICE),
+        ("notice too late that it sent something", SAID, "src/blood/client_pool.blood", "let offered = client.used\n", "let offered = client.ready\n"),
+        ("call an end a bad reply", SAID, "src/blood/connection.blood", "if msg.cut { state.fault = .Some(.Ended) }", "if msg.cut { state.fault = .Some(.BadReply) }"),
     ],
     "rust": [
         ("accept a body that was cut", CUT, "src/rattle/src/message.rs", "Mode::Fixed => forward(r, out, h.size)?,", "Mode::Fixed => { let _ = forward(r, out, h.size); }"),
@@ -55,6 +60,8 @@ CHANGES = {
          "_ => match exchange(&mut reader, request, offset, &options, out) {\n                Ok(reply) => reply,\n                Err(error) => { std::mem::forget(reader); return Err(error); }\n            },"),
         ("lose the place of a failed connection", PLACE, "src/rattle/src/client_pool.rs", "            drop(held);\n", "            drop(held);\n            return;\n"),
         known("rust", "send again after a failure", TWICE),
+        ("notice too late that it sent something", SAID, "src/rattle/src/client_pool.rs", "|error| match offered {", "|error| match offered && open {"),
+        ("call an end a bad reply", SAID, "src/rattle/src/connection.rs", "if phase.ended {", "if false {"),
     ],
     "rust-async": [
         ("accept a reply that was cut", CUT, "src/rattle/src/async_pool.rs", "if !matches!(self.stage, Stage::Eof) { return None; }", "if matches!(self.stage, Stage::Head(_)) { return None; }"),
@@ -63,6 +70,8 @@ CHANGES = {
         ("lose the place of a failed connection", PLACE, "src/rattle/src/async_pool.rs", "        self.vacant.push(index);\n        self.open -= 1;", "        self.vacant.push(index);"),
         known("rust-async", "keep the connection of a dropped request", OPEN),
         known("rust-async", "send again after a failure", TWICE),
+        ("say that a request on its way was not sent", SAID, "src/rattle/src/async_pool.rs", "Err(failed(local, error))",
+         "Err(if work.sent < work.job.bytes.len() { ClientPoolError::Unopened(error) } else { failed(local, error) })"),
     ],
     "blood-async": [
         ("accept a reply that was cut", CUT, "src/blood/async_pool.blood", "if reply.stage != .Eof { return false }", "if reply.stage == .Head { return false }"),
@@ -71,6 +80,8 @@ CHANGES = {
         ("lose the place of a failed connection", PLACE, "src/blood/async_pool.blood", "    engine.vacant.push(index)\n    engine.open -= 1", "    engine.vacant.push(index)"),
         known("blood-async", "keep the connection of a dropped request", OPEN),
         known("blood-async", "send again after a failure", TWICE),
+        ("say that a dropped request was not sent", SAID, "src/blood/async_pool.blood", "done(tag, .Failed { fault: .Cancelled, error: .None })", "done(tag, .Cancelled)"),
+        ("call an end a bad reply", SAID, "src/blood/async_pool.blood", "if n == 0 { .Ended } else", "if n == 0 { .BadReply } else"),
     ],
 }
 

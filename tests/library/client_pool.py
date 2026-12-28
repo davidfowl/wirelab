@@ -170,7 +170,10 @@ class Bench:
             actual = [self.lines.get(timeout=TIMEOUT) for _ in lines]
         except queue.Empty:
             raise AssertionError(f"no line, expected {lines}") from None
-        assert sorted(map(str, actual)) == sorted(lines), f"said {actual}, expected {lines}"
+        # Who drops a request in Rattle is told nothing, so its adapter cannot say more.
+        dropped = {str(line).split(" ")[0] for line in actual if str(line).endswith(" dropped")}
+        wanted = [line.split(" ")[0] + " dropped" if line.endswith(" cancelled") and line.split(" ")[0] in dropped else line for line in lines]
+        assert sorted(map(str, actual)) == sorted(wanted), f"said {actual}, expected {lines}"
 
     def nobody(self):
         assert not select.select([self.listener], [], [], QUIET)[0], "opened another connection"
@@ -288,16 +291,34 @@ def once(command):
                     connection = bench.accept()
                 assert connection.request() == "/1"
                 connection.peer.close()
-                bench.says("/1 failed")
+                bench.says("/1 failed ended")
                 bench.nobody()
                 bench.one("/2")
+
+
+def reasons(command):
+    """The failure says who is to blame, although the peer has the request each time."""
+    chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+    for reply, ends, reason in ((b"SSH-2.0-OpenSSH_9\r\n\r\n", False, "badreply"), (b"SSH-2.0-OpenSSH_9\r\n\r\n", True, "badreply"),
+                                (b"HTTP/1.1 101 Switching Protocols\r\n\r\n", False, "badreply"),
+                                (OK.replace(b": 2", b": 99999999999"), False, "badreply"), (chunked + b"zz\r\n", False, "badreply"),
+                                (chunked + b"2\r\nokay\r\n", False, "badreply"), (chunked + b"2\r\no", True, "ended"),
+                                (OK[:-1], True, "ended"), (OK[:9], True, "ended")):
+        with Bench(command) as bench:
+            bench.tell("send /1")
+            only = bench.accept()
+            only.expect("/1", reply)
+            if ends:
+                only.peer.shutdown(socket.SHUT_WR)
+            bench.says("/1 failed " + reason)
+            only.ended()
 
 
 def retired(command):
     """A connection that its client will not use again leaves the pool, and a waiting request gets its place."""
     for reply, said in ((OK.replace(b"\r\n\r\n", b"\r\nConnection: close\r\n\r\n"), "/1 200"),
                         (OK.replace(b"/1.1", b"/1.0"), "/1 200"),
-                        (OK.replace(b": 2", b": 2x"), "/1 failed")):
+                        (OK.replace(b": 2", b": 2x"), "/1 failed badreply")):
         with Bench(command, wait=60000) as bench:  # The wait is longer than TIMEOUT, so only a wakeup passes.
             bench.tell("send /1")
             old = bench.accept()
@@ -340,7 +361,7 @@ def closing(command, reasons=("retired", "expired", "stale")):
             paths.append(new.request())
             new.answer()
             assert sorted(paths) == ["/2", "/3"], paths
-            bench.says("/2 200", "/3 200", *[first + (" 200" if why == "retired" else " failed")] * now)
+            bench.says("/2 200", "/3 200", *[first + (" 200" if why == "retired" else " invalid")] * now)
             old.ended()
 
 
@@ -384,7 +405,7 @@ def unreachable(command):
         address = bench.listener.getsockname()
         bench.listener.close()
         bench.tell("send /1")
-        bench.says("/1 failed")
+        bench.says("/1 unopened")
         bench.listener = socket.create_server(address)
         bench.listener.settimeout(TIMEOUT)
         bench.one("/2")
@@ -411,7 +432,7 @@ def mute(command):
             connection = bench.one("/0")
             bench.tell(verb + " /1")
             assert connection.request() == "/1"
-            bench.says("/1 failed")
+            bench.says("/1 failed timedout")
             connection.ended()
             bench.nobody()
             bench.one("/2")
@@ -422,7 +443,7 @@ def refused(command):
     with Bench(command) as bench:
         bench.tell("send /a#b")
         new = bench.accept()
-        bench.says("/a#b failed")
+        bench.says("/a#b invalid")
         new.peer.close()
         time.sleep(0.05)
         bench.tell("send /1")
@@ -430,7 +451,7 @@ def refused(command):
         used.expect("/1")
         bench.says("/1 200")
         bench.tell("send /a#b")
-        bench.says("/a#b failed")
+        bench.says("/a#b invalid")
         bench.tell("send /2")
         used.expect("/2")
         bench.says("/2 200")
@@ -475,7 +496,7 @@ def cancelled(command):
         bench.says("/1 200")
         bench.tell("cancel /3")
         assert only.request() == "/3"
-        bench.says("/3 cancelled")
+        bench.says("/3 failed cancelled")
         only.ended()
         bench.one("/4")
 
@@ -484,11 +505,11 @@ def refused_early(command):
     """The client refuses a bad target at once. It takes no connection and leaves the pool as it was."""
     with Bench(command) as bench:
         bench.tell("send /a#b")
-        bench.says("/a#b failed")
+        bench.says("/a#b invalid")
         bench.nobody()
         used = bench.one("/1")
         bench.tell("send /a#b")
-        bench.says("/a#b failed")
+        bench.says("/a#b invalid")
         bench.tell("send /2")
         used.expect("/2")
         bench.says("/2 200")
@@ -508,7 +529,7 @@ def dropped(command):
         bench.tell("drop /3")
         assert only.request() == "/3"
         bench.tell("now")
-        bench.says("/3 cancelled")
+        bench.says("/3 failed cancelled")
         only.peer.settimeout(1)  # Well before the exchange's own limit of two seconds would close it.
         only.ended()
         bench.one("/4")
@@ -739,7 +760,7 @@ def sink(command):
         only = bench.accept()
         only.expect("/badsink", head(100_000) + counted(1000))
         start = time.monotonic()
-        bench.says("/badsink failed")
+        bench.says("/badsink failed local")
         assert time.monotonic() - start < 1, "waited for the exchange timeout of two seconds"
         only.ended()
         bench.one("/2")
@@ -751,7 +772,7 @@ def source(command):
         bench.tell("send /badsource")
         only = bench.accept()
         assert only.upload("/badsource") == (None, []), "the upload looks complete"
-        bench.says("/badsource failed")
+        bench.says("/badsource failed local")
         bench.one("/2")
 
 
@@ -776,7 +797,7 @@ def stopped(command):
         only.expect("/down", head(100_000) + counted(1000))
         bench.tell("send /2")
         start = time.monotonic()
-        bench.says("/down cancelled")
+        bench.says("/down failed cancelled")
         assert time.monotonic() - start < 1.2, "went on after half a second"
         only.ended()
         bench.accept().expect("/2")
@@ -831,12 +852,12 @@ def late(command):
         only = bench.accept()
         only.expect("/latedown-5000", head(5000) + counted(5000)[:4999])
         start = time.monotonic()
-        bench.says("/latedown-5000 failed")
+        bench.says("/latedown-5000 failed timedout")
         assert 1 < time.monotonic() - start < 3, "at another time"
         only.ended()
         bench.tell("send /lateup-5000")
         assert bench.accept().upload("/lateup-5000") == (None, []), "the upload looks complete"
-        bench.says("/lateup-5000 failed")
+        bench.says("/lateup-5000 failed timedout")
         bench.one("/3")
 
 
@@ -850,7 +871,7 @@ def left(command):
         only.ended()
         bench.tell("send /2")
         bench.accept().expect("/2")
-        bench.says("/latedown cancelled", "/2 200")
+        bench.says("/latedown failed cancelled", "/2 200")
 
 
 BIG = 16 * 1024 * 1024
@@ -903,14 +924,14 @@ def promptly(command):
         only.silent()
         only.answer(b"x")
         start = time.monotonic()
-        bench.says("/badsink failed")
+        bench.says("/badsink failed local")
         assert time.monotonic() - start < 1, "waited for more bytes"
 
 
 CASES = [("a connection is used again", reuse), ("the last used connection goes first", newest),
          ("the maximum holds and nobody is forgotten", maximum), ("a full pool gives up in time", full),
          ("a connection idle too long is not used", idle), ("a connection that ended while idle", stale),
-         ("a peer that speaks while idle", chatter), ("no request is sent twice", once),
+         ("a peer that speaks while idle", chatter), ("no request is sent twice", once), ("a failure names its reason", reasons),
          ("a retired connection makes room", retired), ("a closing connection keeps its place", closing), ("a closing spare keeps its place", spare),
          ("an origin that cannot be reached", unreachable),
          ("the first to wait goes first", fair), ("a peer that never answers", mute),
