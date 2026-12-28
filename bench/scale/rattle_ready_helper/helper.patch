@@ -1,0 +1,186 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1091,5 +1091,5 @@
+
+     pub fn with_rooms(mut self, count: usize) -> Self {
+-        self.group = Some(Arc::new(room::Group::new()));
++        self.group = Some(Arc::new(room::Group::new(count == 4 && self.protocol.options.workers == 2)));
+         let slots = self.protocol.options.max_connections * count;
+         self.vacant = Some(Arc::new(std::sync::atomic::AtomicU64::new(slots as u64)));
+@@ -1131,6 +1131,6 @@
+         let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
+             &|| Some(self.listener.accept()),
+-            &|mut guest| {
+-                let slot = guest.slot(&room, index, &self.listener);
++            &|owner, worker, mut guest| {
++                let slot = guest.slot(owner, worker, &self.listener);
+                 let (socket, record) = guest.split();
+                 let socket = serve(Visit { socket, slot: Some(&slot) }).1?;
+--- a/src/rattle/src/shutdown.rs
++++ b/src/rattle/src/shutdown.rs
+@@ -298,5 +298,5 @@
+     fn run(&self, server: &Server, buffer: bool, handler: &impl Fn(Request, &mut RequestBody<'_>) -> Response) {
+         self.control.shared.room.work(self.index, &server.listener, &server.addresses, true,
+-            &|| self.accept(&server.listener), &|guest| self.serve(guest, server, buffer, handler));
++            &|| self.accept(&server.listener), &|_, _, guest| self.serve(guest, server, buffer, handler));
+     }
+ }
+--- a/src/rattle/src/shutdown/linux.rs
++++ b/src/rattle/src/shutdown/linux.rs
+@@ -7,4 +7,8 @@
+     // SAFETY: F_GETFL takes only these two integers.
+     unsafe { fcntl(fd as i32, op as i32) as isize }
++}
++pub fn pair(entries: &mut [u8; 16]) -> isize {
++    // SAFETY: two initialized Linux pollfd records, live for the call.
++    unsafe { poll(entries.as_mut_ptr(), 2, -1) as isize }
+ }
+ pub fn wait(entry: &mut [u8; 8], millis: u32) -> isize {
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -166,4 +166,5 @@
+
+ pub(super) struct Group {
++    help: bool,
+     origin: Instant,
+     rooms: Mutex<Vec<std::sync::Weak<Room>>>,
+@@ -171,6 +172,6 @@
+
+ impl Group {
+-    pub(super) fn new() -> Self {
+-        Self { origin: Instant::now(), rooms: Mutex::new(Vec::new()) }
++    pub(super) fn new(help: bool) -> Self {
++        Self { help, origin: Instant::now(), rooms: Mutex::new(Vec::new()) }
+     }
+ }
+@@ -765,9 +766,53 @@
+     }
+
++    // In a four-room ring worker zero is always local. Worker one
++    // can visit the next room under an identity no local worker uses.
++    fn neighbor(&self) -> Option<Arc<Room>> {
++        let group = self.group.as_ref()?;
++        let rooms = group.rooms.lock().unwrap();
++        if rooms.len() != 4 { return None; }
++        let here = self.set.as_raw_fd();
++        let i = rooms.iter().position(|weak| weak.upgrade().is_some_and(|r| r.set.as_raw_fd() == here))?;
++        rooms[(i + 1) % 4].upgrade()
++    }
++
++    // No event has been removed yet. Give simultaneous readiness
++    // to home. The owning epoll_wait may subsequently return nothing.
++    fn prefer_neighbor(&self, other: &Room) -> bool {
++        let [a, b, c, d] = self.set.as_raw_fd().to_le_bytes();
++        let [e, f, g, h] = other.set.as_raw_fd().to_le_bytes();
++        let mut pair = [a, b, c, d, 1, 0, 0, 0, e, f, g, h, 1, 0, 0, 0];
++        #[cfg(feature = "contracts")]
++        let n = linux::poll(&mut pair, 2, u32::MAX);
++        #[cfg(not(feature = "contracts"))]
++        let n = linux::pair(&mut pair);
++        n > 0 && pair[6] == 0 && pair[14] == 1
++    }
++
++    // End one visit using the registration's original room. Both
++    // workers use this same path to renew, release or promote.
++    fn visit(&self, index: usize, listener: &TcpListener, guest: Guest,
++             serve: &impl Fn(&Room, usize, Guest) -> Option<Guest>) -> (Option<Guest>, bool) {
++        if guest.closing {
++            let mut guest = guest;
++            let left = guest.budget.as_ref().map_or(0, |it| it.remaining());
++            finish_output(&mut guest.socket, Duration::from_nanos(left));
++            drop(guest);
++        } else if let Some(guest) = serve(self, index, guest) {
++            let Some(refused) = self.sit(guest) else { return (None, true); };
++            drop(refused);
++        }
++        (self.leave(index, listener), false)
++    }
++
+     /// Serve connections until the bell rings. `accept` returns None once
+     /// admission has closed. `serve` returns the connection if it should
+     /// wait here for its next request.
+     pub(super) fn work(&self, index: usize, listener: &TcpListener, addresses: &Arc<AddressLimit>, second: bool,
+-                       accept: &impl Fn() -> Option<Accepted>, serve: &impl Fn(Guest) -> Option<Guest>) {
++                       accept: &impl Fn() -> Option<Accepted>, serve: &impl Fn(&Room, usize, Guest) -> Option<Guest>) {
++        let mut enabled = index == 1 && self.group.as_ref().is_some_and(|g| g.help);
++        let trace = enabled && std::env::var_os("WIRELAB_HELP_TRACE").is_some();
++        let mut neighbor = None;
++        let mut local_turn = false;
+         let mut next: Option<Guest> = None;
+         loop {
+@@ -776,10 +821,47 @@
+                 None => {
+                     let mut entry = event(0, 0);
++                    if enabled && neighbor.is_none() { neighbor = self.neighbor(); }
+                     self.free.fetch_add(1, ORDER);
+-                    let count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, u32::MAX);
++                    let mut owner = self;
++                    let mut borrowed = false;
++                    let mut timeout = u32::MAX;
++                    if enabled {
++                        // Startup or a listener event. Let a local
++                        // worker handle the rearmed accept queue.
++                        timeout = 1;
++                        if !local_turn {
++                            if let Some(other) = &neighbor {
++                                timeout = 0;
++                                if self.prefer_neighbor(other) { owner = other; borrowed = true; }
++                            }
++                        }
++                        local_turn = false;
++                    }
++                    let count = linux::epoll_wait(owner.set.as_raw_fd() as u32, &mut entry, 1, timeout);
+                     self.free.fetch_sub(1, ORDER);
+                     if count != 1 { continue; }
+                     let [_, _, _, _, a, b, c, d, e, f, g, h] = entry;
+                     let data = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
++                    if borrowed {
++                        if data == BELL { enabled = false; continue; }
++                        if data == LISTENER {
++                            owner.expect(listener);
++                            local_turn = true;
++                            continue;
++                        }
++                        let Some(guest) = owner.take(data) else { continue; };
++                        let (promoted, seated) = owner.visit(2, listener, guest, serve);
++                        if trace {
++                            eprintln!("visit {} {} {} {}", self.set.as_raw_fd(), owner.set.as_raw_fd(),
++                                      data, if seated { "sit" } else { "leave" });
++                        }
++                        // Leave a promoted arrival for its own room
++                        // as the keeper does. Never chain a second visit.
++                        if let Some(mut fresh) = promoted {
++                            fresh.budget = Some(Budget::start(owner.rules.header_timeout));
++                            if owner.sit(fresh).is_some() { owner.leave_slot(); }
++                        }
++                        continue;
++                    }
+                     if data == BELL { return; }
+                     let found = if data == LISTENER {
+@@ -798,14 +880,5 @@
+                 }
+             };
+-            if guest.closing {
+-                let mut guest = guest;
+-                let left = guest.budget.as_ref().map_or(0, |it| it.remaining());
+-                finish_output(&mut guest.socket, Duration::from_nanos(left));
+-                drop(guest);
+-            } else if let Some(guest) = serve(guest) {
+-                let Some(refused) = self.sit(guest) else { continue; };
+-                drop(refused);
+-            }
+-            next = self.leave(index, listener);
++            next = self.visit(index, listener, guest, serve).0;
+         }
+     }
+--- a/src/rattle/proofs/Lib.antt
++++ b/src/rattle/proofs/Lib.antt
+@@ -11,2 +11,8 @@
+ shutdown-poll_read-poll-result-requires-clause-buffer_1_form _ =
+     next_entry no_entries
++
++-- The helper supplies exactly two unanswered pollfd records.
++pub room-impl-Room-prefer_neighbor-poll-n-requires-clause-buffer_1_form :
++    needs.room-impl-Room-prefer_neighbor-poll-n-requires-clause-buffer_1_form-goal
++room-impl-Room-prefer_neighbor-poll-n-requires-clause-buffer_1_form _ =
++    next_entry (next_entry no_entries)

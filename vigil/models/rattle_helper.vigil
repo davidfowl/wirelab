@@ -1,0 +1,140 @@
+-- #374. Project one poll of the four-room ring to home 0 and owner 1.
+-- Ready means reported at this poll. Service and rearm have no assumed
+-- execution cost. A listener hint models the full requested backoff.
+tick 1ms
+policy local_workers = 2
+policy helper = 1
+policy backoff = 1ms
+
+mutant abandon "let the dedicated local worker borrow"
+mutant remote_first "ignore home readiness"
+mutant stale "trust an old turn after a new guest sits"
+mutant alias "use a borrowed worker's local index in the owner"
+mutant accept "accept a sibling listener on the helper"
+
+proc Poll(worker, home, neighbor, ending, want)
+  mark requested(want)
+  can_help = worker == helper or broken abandon
+  foreign = can_help and neighbor != "none" and (home == "none" or broken remote_first)
+  if not foreign
+    if home == "none"
+      mark remained(worker)
+    if home == "bell"
+      mark exited(worker)
+    if home == "guest"
+      mark local(worker)
+    done
+  mark borrowed(worker)
+  if home != "none"
+    mark skipped(worker)
+  if neighbor == "empty"
+    mark vanished(worker)
+    done
+  if neighbor == "bell"
+    mark disabled(worker)
+    done
+  if neighbor == "listener"
+    mark listener_hint(worker)
+    if broken accept
+      mark accepted(worker)
+    else
+      mark rearmed(worker)
+    sleep backoff
+    mark local_poll(worker)
+    done
+  -- Inside::leave_seat checks the generation before detaching.
+  turn = 1
+  hint = if neighbor == "old" then 0 else turn
+  if hint != turn
+    mark outdated(worker)
+  if hint != turn and not broken stale
+    mark discarded(worker)
+    done
+  index = if broken alias then worker else local_workers
+  mark served(index)
+  if ending == "sit"
+    mark seated(index)
+  else
+    mark left(index)
+    if ending == "promote"
+      mark new_seat(index)
+
+always dedicated: not seen(borrowed, 0)
+always priority: count(skipped) == 0
+always identity: count(served) == 0 or seen(served, local_workers)
+always owner_accepts: count(accepted) == 0
+finally current: count(discarded) == count(outdated)
+finally terminal: count(served) == count(seated) + count(left) and count(served) <= 1
+-- Check actual dispositions as well as absence of mistakes. In
+-- particular dropping every hint would fail all three guest paths.
+finally check_stay: (seen(requested, "stay") == (count(remained) == 1))
+finally check_home: (seen(requested, "home") == (count(local) == 1))
+finally check_empty: (seen(requested, "empty") == (count(vanished) == 1))
+finally check_old: (seen(requested, "old") == (count(discarded) == 1))
+finally check_listener: (seen(requested, "listener") == (count(rearmed) == 1))
+finally check_quit: (seen(requested, "quit") == (count(exited) == 1))
+finally check_disable: (seen(requested, "disable") == (count(disabled) == 1))
+finally check_sit: (seen(requested, "sit") == (count(seated) == 1))
+finally check_leave: (seen(requested, "leave") == (count(left) == 1 and count(new_seat) == 0))
+finally check_promote: (seen(requested, "promote") == (count(left) == 1 and count(new_seat) == 1))
+deadline yield: from listener_hint to local_poll within backoff
+
+scenario "only a neighbor is ready, dedicated worker stays home"
+  spawn Poll(0, "none", "guest", "sit", "stay")
+  expect holds
+
+scenario "both ready, serve home"
+  spawn Poll(1, "guest", "guest", "sit", "home")
+  expect holds
+
+scenario "borrow and return the same guest to its owner"
+  spawn Poll(1, "none", "guest", "sit", "sit")
+  expect holds
+
+scenario "close and leave"
+  spawn Poll(1, "none", "guest", "leave", "leave")
+  expect holds
+
+scenario "close and seat a promoted waiter without serving twice"
+  spawn Poll(1, "none", "guest", "promote", "promote")
+  expect holds
+
+scenario "stale sibling hint"
+  spawn Poll(1, "none", "old", "sit", "old")
+  expect holds
+
+scenario "rearm sibling listener before polling locally"
+  spawn Poll(1, "none", "listener", "sit", "listener")
+  expect holds
+
+scenario "empty sibling epoll after readiness"
+  spawn Poll(1, "none", "empty", "sit", "empty")
+  expect holds
+
+scenario "local bell exits the worker"
+  spawn Poll(1, "bell", "guest", "sit", "quit")
+  expect holds
+
+scenario "remote bell disables helping"
+  spawn Poll(1, "none", "bell", "sit", "disable")
+  expect holds
+
+scenario "dedicated worker cannot leave" with abandon
+  spawn Poll(0, "none", "guest", "sit", "stay")
+  expect violates dedicated, check_stay, check_sit
+
+scenario "local ready hint takes priority" with remote_first
+  spawn Poll(1, "guest", "guest", "sit", "home")
+  expect violates priority, check_home, check_sit
+
+scenario "stale hint must be discarded" with stale
+  spawn Poll(1, "none", "old", "sit", "old")
+  expect violates current, check_old, check_sit
+
+scenario "a borrowed claim must have its own index" with alias
+  spawn Poll(1, "none", "guest", "leave", "leave")
+  expect violates identity
+
+scenario "remote accepts are forbidden" with accept
+  spawn Poll(1, "none", "listener", "sit", "listener")
+  expect violates owner_accepts, check_listener
