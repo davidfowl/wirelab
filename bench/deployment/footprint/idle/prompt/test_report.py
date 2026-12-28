@@ -31,6 +31,11 @@ class Prompt(TestCase):
             self.assertEqual(report.aggregate(rows), Fraction(expected, 600))
             self.assertEqual(report.gates.decision(rows), (expected > 600, True))
 
+    def test_substituted_client_and_compiler_input(self):
+        for key in ("client", "direct/jit/Http11.dll", "shipping/jit/Http11.dll"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "archived build changed"):
+                report.check(self.pins | {key: "0" * 64}, self.rows)
+
     def test_reference_and_repeat(self):
         for index, key, wrong in ((0, "processes", 1), (1, "senders", 4),
                                   (3, "binary", self.pins["shipping/Store"])):

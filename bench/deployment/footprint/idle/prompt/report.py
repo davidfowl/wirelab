@@ -18,6 +18,19 @@ TIMED = PEERS * harness.waves(1)
 ALL = PEERS * harness.GETS
 require = turnover.require
 
+# Pinned from the measured binaries, separate from the recording header.
+ARCHIVE = {
+    "client": "faa4984e268f42e7359cb030f74878f5a669ed122fbf8bb98a00ede257708bda",
+    "copy/Store": "489c48b243add999a6960600f7a2bdce03a009300872730bdc0345abd9b5e213",
+    "direct/Probe": "0c9ec1cca2c4c6162e6e76206d1e930e079a31a50dc4a6c4bf01aacd1df77f30",
+    "direct/Store": "489c48b243add999a6960600f7a2bdce03a009300872730bdc0345abd9b5e213",
+    "direct/jit/Http11.dll": "a8b32b22adfe6f47e8475abe8c31abe480276c831444f00fdbb9a1760f64829b",
+    "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "shipping/Probe": "e1ee6dce16aa56c340acf2e90c8d74730fa32cac9bfa7648909f01ce5d3d8f81",
+    "shipping/Store": "5b741d5566d38e13a20ccb1e01600d607e75bca5b524f75ac39650374345dd3a",
+    "shipping/jit/Http11.dll": "9ed905f5d8888d3ab823f108304a499e0f38774744234f4ba201d2a658f82f6a"
+}
+
 
 def check(pins, rows, folder=None):
     require(set(pins) == files() and all(re.fullmatch("[a-f0-9]{64}", v) for v in pins.values())
@@ -26,6 +39,7 @@ def check(pins, rows, folder=None):
     if folder:
         require(pins == artifacts(folder), "binary changed")
     else:
+        require(pins == ARCHIVE, "archived build changed")
         archive, _ = turnover.base.read(HERE.parents[1] / "budget26/paced/trials.jsonl")
         require(pins["nginx"] == archive["nginx"], "nginx reference changed")
 

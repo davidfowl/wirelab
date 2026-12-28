@@ -158,6 +158,11 @@ the Go driver under a shared four-CPU quota. The Native AOT applications
 used SDK 11.0.101 and server GC. We reused the exact nginx executable
 from the [paced comparison](../../budget26/paced/). Build paths can
 change binary hashes. The local report hashes the freshly built files.
+Archive replay also compares every recorded digest to the [pinned
+manifest](report.py). The first replay accepted a changed driver digest
+because individual rows identify only server executables. The regression
+test now substitutes the driver and both managed inputs in turn. The
+pins detect accidental drift. They do not authenticate the capture.
 
 ```bash
 export DOTNET_PROCESSOR_COUNT=4
