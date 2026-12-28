@@ -1,0 +1,92 @@
+-- One connection returning from a worker. Sizes in bytes.
+tick 1ms
+policy initial = 8192
+policy short = 2048
+policy client = 3
+
+mutant eager "allocate a short reader on the first use"
+mutant forget "drop all empty readers"
+mutant lose "remove queued bytes on return"
+mutant replace "resize a reader with unread bytes"
+mutant mix "resume on a different socket"
+mutant keep "keep every empty large reader"
+
+proc Visit(used, old_capacity, unread, left, expected, retained)
+  mark want(expected)
+  mark expected_store(retained)
+  if unread
+    mark pending(client)
+  if left
+    mark owes(client)
+  capacity = old_capacity
+  if capacity == 0 or broken replace
+    capacity = if used or broken eager then short else initial
+    if unread
+      mark discarded(client)
+  mark reader(capacity)
+  if left
+    if not broken lose
+      next = if broken mix then client + 1 else client
+      mark suffix(next)
+      mark saved(capacity)
+      done
+  if broken keep or (capacity == short and not broken forget)
+    mark saved(capacity)
+  else
+    mark saved(0)
+
+always preserve: count(discarded) == 0
+finally initial_size: seen(want, initial) == seen(reader, initial)
+finally repeat_size: seen(want, short) == seen(reader, short)
+finally owner: seen(owes, client) == seen(suffix, client)
+finally large: seen(expected_store, initial) == seen(saved, initial)
+finally small: seen(expected_store, short) == seen(saved, short)
+finally bare: seen(expected_store, 0) == seen(saved, 0)
+
+scenario "first visit ends empty"
+  spawn Visit(false, 0, false, false, 8192, 0)
+  expect holds
+
+scenario "fresh read-ahead stays"
+  spawn Visit(false, 0, false, true, 8192, 8192)
+  expect holds
+
+scenario "bare repeat retains the short reader"
+  spawn Visit(true, 0, false, false, 2048, 2048)
+  expect holds
+
+scenario "keep old read-ahead capacity through a worker"
+  spawn Visit(true, 8192, true, true, 8192, 8192)
+  expect holds
+
+scenario "large reader can be released after consuming all bytes"
+  spawn Visit(true, 8192, true, false, 8192, 0)
+  expect holds
+
+scenario "repeat reader keeps the next request on the same socket"
+  spawn Visit(true, 2048, true, true, 2048, 2048)
+  expect holds
+
+scenario "early small allocation" with eager
+  spawn Visit(false, 0, false, false, 8192, 0)
+  expect violates initial_size, repeat_size, small, bare
+
+scenario "missed reuse" with forget
+  spawn Visit(true, 2048, false, false, 2048, 2048)
+  expect violates small, bare
+
+scenario "lost suffix" with lose
+  spawn Visit(true, 2048, false, true, 2048, 2048)
+  expect violates owner
+
+scenario "overwrote a parked reader" with replace
+  spawn Visit(true, 8192, true, false, 8192, 0)
+  expect violates preserve, initial_size, repeat_size, small, bare
+
+scenario "mixed sockets" with mix
+  spawn Visit(true, 2048, false, true, 2048, 2048)
+  expect violates owner
+
+scenario "large idle reader" with keep
+  spawn Visit(false, 0, false, false, 8192, 0)
+  expect violates large, bare
