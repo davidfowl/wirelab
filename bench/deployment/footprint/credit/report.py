@@ -40,7 +40,7 @@ def lifetime(row):
             last["pss"]["Pss"] / 1024, sample["pss"]["Pss"] / 1024)
 
 
-def check(rows, diagnostic=False, *, plan_for=schedule):
+def check(rows, diagnostic=False, *, plan_for=schedule, is_streaming=None):
     groups, seen = [], set()
     for row, plan in zip(rows, plan_for(), strict=True):
         require((row["batch"], row["size"], row["encoding"]) == plan and "failed" not in row, "order")
@@ -50,12 +50,14 @@ def check(rows, diagnostic=False, *, plan_for=schedule):
             lifetime(row)
         size = row["size"]
         capacity = PEERS * size
+        debit = 0 if is_streaming and is_streaming(row) else size
+        held = capacity - PEERS * debit
         previous = [0] * 5
         for index, g in enumerate(row["waves"]):
             require(g["size"] == size, "body size")
             require(g["marks"] == [["initial", capacity],
-                                   *[["admitted", i, capacity - i * size] for i in range(1, PEERS + 1)],
-                                   ["held", 0], ["refused", 503, 0], ["health", 200, 0],
+                                   *[["admitted", i, capacity - i * debit] for i in range(1, PEERS + 1)],
+                                   ["held", held], ["refused", 503, held], ["health", 200, held],
                                    ["completed", PEERS], ["returned", capacity]], "observations")
             require(type(g["refusal_ns"]) is int and 0 < g["refusal_ns"] <
                     g["returned"]["wall_ns"] - g["held"]["wall_ns"], "refusal interval")
@@ -73,7 +75,7 @@ def check(rows, diagnostic=False, *, plan_for=schedule):
                 require(len(counters) == 5 and all(a <= b for a, b in zip(previous, counters))
                         and point["wall_ns"] > wall, "counter order")
                 previous, wall = counters, point["wall_ns"]
-                require(point["free"] == (0 if phase in ("heads", "held") else capacity), "free credit")
+                require(point["free"] == (held if phase in ("heads", "held") else capacity), "free credit")
                 reached = index + (phase in ("held", "returned", "quiet"))
                 require(point["handlers"] == PEERS * reached, "handler count")
             require(g["quiet"]["wall_ns"] - g["returned"]["wall_ns"] >= QUIET_NS, "quiet interval")

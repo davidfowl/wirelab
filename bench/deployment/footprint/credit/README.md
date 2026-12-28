@@ -18,6 +18,8 @@ component owns the difference.
 
 The [idle and restart experiment](idle/) measures the next wave after
 15 seconds without traffic and counts large array rentals separately.
+The [incremental validation comparison](../consume/) tests when a handler
+can skip staging while still checking every byte and limiting concurrency.
 
 ## How much did the four waves cost?
 

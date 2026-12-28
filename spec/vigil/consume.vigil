@@ -1,0 +1,96 @@
+-- #296. The client samples public body credit after each complete 100.
+-- Eight uploads remain in flight together. Both endpoint modes use an
+-- endpoint slot. Only buffered uploads reserve bytes. A separate health GET
+-- uses neither. The ninth probe records its first response, before content.
+-- One tick per observation. No inference about elapsed time or live memory.
+tick 1ms
+policy clients = 8
+policy slots = 8
+policy upload = 1048576
+policy probe = 1
+policy streaming = false
+
+mutant charge_stream "charge streaming uploads against the shared body budget"
+mutant skip_charge "grant buffered uploads without charging"
+mutant ignore_slots "rely only on the byte budget for admission"
+mutant block_health "apply the upload slot limit to the health GET"
+mutant leak "retain the last buffered reservation after completion"
+
+proc Wave()
+  capacity = clients * upload
+  available = capacity
+  active = 0
+  mark initial(available)
+  sleep 1ms
+  for id in 1..clients
+    active = active + 1
+    if (streaming and broken charge_stream) or (not streaming and not broken skip_charge)
+      available = available - upload
+    mark admitted(id, available)
+    sleep 1ms
+  mark held(available)
+  sleep 1ms
+  full = active >= slots
+  -- Either limit suffices on the buffered path. A 503 alone cannot
+  -- distinguish them. Check the observed balances independently.
+  reject = (full and not broken ignore_slots) or (not streaming and available < probe)
+  mark refused(if reject then 503 else 100, available)
+  sleep 1ms
+  mark health(if full and broken block_health then 503 else 200, available)
+  sleep 1ms
+  mark completed(active)
+  sleep 1ms
+  mark returned(if broken leak and not streaming then capacity - upload else capacity)
+
+-- Check each prefix, so balancing the ledger later cannot hide a wrong step.
+always charge: count(admitted) == 0 or seen(admitted, count(admitted), (if streaming then clients else clients - count(admitted)) * upload)
+always admission: count(initial) * clients >= count(admitted) and count(admitted) >= clients * count(held)
+always order: count(held) >= count(refused) and count(refused) >= count(health) and count(health) >= count(completed) and count(completed) >= count(returned)
+finally once: count(initial) == 1 and count(admitted) == clients and count(held) == 1 and count(refused) == 1 and count(health) == 1 and count(completed) == 1 and count(returned) == 1
+finally budget: seen(initial, clients * upload) and seen(returned, clients * upload)
+finally occupied: seen(held, if streaming then clients * upload else 0) and seen(health, 200, if streaming then clients * upload else 0)
+finally refusal: seen(refused, 503, if streaming then clients * upload else 0)
+finally replies: seen(completed, clients)
+
+scenario "buffer eight 1 MiB uploads"
+  spawn Wave()
+  expect holds
+
+scenario "buffer eight 16 MiB uploads"
+  let upload = 16777216
+  spawn Wave()
+  expect holds
+
+scenario "stream eight 1 MiB uploads"
+  let streaming = true
+  spawn Wave()
+  expect holds
+
+scenario "stream eight 16 MiB uploads"
+  let streaming = true
+  let upload = 16777216
+  spawn Wave()
+  expect holds
+
+scenario "streaming reduces the public balance" with charge_stream
+  let streaming = true
+  spawn Wave()
+  expect violates charge, occupied, refusal
+
+scenario "missing buffered charges" with skip_charge
+  spawn Wave()
+  expect violates charge, occupied, refusal
+
+scenario "a ninth grant slips through" with ignore_slots
+  let streaming = true
+  spawn Wave()
+  expect violates refusal
+
+scenario "full endpoint blocks the health check" with block_health
+  let streaming = true
+  spawn Wave()
+  expect violates occupied
+
+scenario "the ledger never recovers" with leak
+  spawn Wave()
+  expect violates budget

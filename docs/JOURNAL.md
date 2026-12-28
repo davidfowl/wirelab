@@ -10829,3 +10829,18 @@ slow readers kept the original bytes through three replacements on
 the uninstrumented candidate. That check cannot identify which worker
 resumed each reply. #390 establishes the ownership rule for the cases
 tested. The effect on throughput remains open.
+
+## 803 · Which limit stopped the ninth upload?
+
+All eight buffered uploads had a slot and a share of the byte budget.
+Allowing a ninth slot in a [separate application build](../bench/deployment/footprint/consume/)
+still produced 503. The byte budget alone could explain the result.
+Streaming left the budget untouched. The same change turned 503 into
+100 Continue, exposing the difference predicted by Vigil.
+
+The validator could forget each slice immediately. With eight 16 MiB
+chunked uploads, streaming used 43 MiB of peak RSS versus 323–325 MiB
+for two buffered controls. Streaming never beat both controls on
+throughput in the three 1 MiB chunked batches. The Lean argument covers
+validation across arbitrary slices. Applications that retain the entire
+body still need their own storage. #296 remains open.
