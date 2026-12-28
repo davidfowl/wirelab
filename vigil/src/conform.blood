@@ -1,0 +1,147 @@
+// Does the model allow this recording?
+//
+// `judge` asks a recording the properties that read only marks. That leaves
+// two things unasked: whether the build did anything the model cannot do, and
+// every property that reads the model's own state. Replaying answers both.
+//
+// The scenario is searched for the runs whose observed marks are exactly the
+// recording's, in the recording's order. Marks the recorder could not see are
+// passed over. Times are not compared: the deadlines judge those, on the
+// recording's own clock.
+//
+//   no such run     the build did something this scenario cannot do. The answer
+//                   says how far the model can follow and what it could give next.
+//   some such runs  the recording is a run of the scenario. A property the marks
+//                   cannot answer is then asked of every matching run: it holds
+//                   on each, fails on each, or the marks do not settle it.
+//
+// A search that does not finish is a failure. It is never reported as a match.
+namespace vigil
+
+pub struct Conformed {
+    ok: bool,          // some whole run of the scenario gives exactly the recording
+    closed: bool,      // the search finished
+    runs: u64,         // how many matching runs ended differently
+    states: u64,
+    reached: u64,      // how many of the recording's marks some run of the model gives
+    next: Vec<str>,    // what the model could do at that point instead
+    every: Vec<str>,   // asked properties violated on every matching run
+    some: Vec<str>,    // violated on some matching runs and not on others
+}
+
+struct Spot { w: World, k: u64, bad: Vec<str> }
+
+fn same_mark(a: Mark, b: Mark) -> bool { a.name == b.name && a.args == b.args }
+
+pub fn mark_text(mk: Mark) -> str { "${mk.name}${shown_key(mk.args)}" }
+
+// The model got as far as `at` marks and would then do this instead.
+fn instead(mut out: Conformed, at: u64, what: str) {
+    if at > out.reached { out.reached = at; out.next.clear() }
+    if at == out.reached && !out.next.contains(what) { out.next.push(what.clone()) }
+}
+
+// One matching run has ended, having violated these.
+fn matched(mut out: Conformed, bad: Vec<str>) {
+    out.runs = out.runs + 1
+    if out.runs == 1 { out.every = bad.clone(); return }
+    let both: Vec<str> = []
+    for name in out.every { if bad.contains(name) { both.push(name.clone()) } }
+    for name in out.every { if !both.contains(name) && !out.some.contains(name) { out.some.push(name.clone()) } }
+    for name in bad { if !both.contains(name) && !out.some.contains(name) { out.some.push(name.clone()) } }
+    out.every = move both
+}
+
+fn add_asked(m: Model, w: World, last: u8, ask: Vec<str>, mut bad: Vec<str>, mut worst: Vec<i64>) fails { Bad } {
+    for v in check_state(m, w, last, mut worst)? {
+        if ask.contains(v.name) && !bad.contains(v.name) { bad.push(v.name.clone()) }
+    }
+    bad.sort()
+}
+
+pub fn conform(model: Model, rec: Vec<Mark>, observed: Vec<str>, ask: Vec<str>, limit: u64) -> Conformed fails { Bad } {
+    let m = model.clone()
+    // Every order of two marks matters here, so no order is skipped. No test
+    // shows the explorer's reduction losing one. This is a precaution.
+    m.reduce = false
+    let out = Conformed { ok: false, closed: true, runs: 0, states: 1, reached: 0, next: [], every: [], some: [] }
+    let worst: Vec<i64> = [-1 for pr in m.prog.props]
+    let w0 = initial(m)?
+    let seen: Map<str, u64> = Map.new()
+    seen.insert("${key(m, w0)}#0#", 0)
+    let level: Vec<Spot> = [Spot { w: move w0, k: 0, bad: [] }]
+    while level.len() > 0 {
+        let next: Vec<Spot> = []
+        for spot in move level {
+            let k = spot.k
+            let bad = spot.bad.clone()
+            let had = spot.w.marks.len()
+            match successors(m, move spot.w)? {
+                .Quiet(w) => {
+                    if k < rec.len() { instead(mut out, k, "stop") } else {
+                        let all = bad.clone()
+                        add_asked(m, w, 1, ask, mut all, mut worst)?
+                        matched(mut out, all)
+                    }
+                },
+                .Horizon(w) => {
+                    if k < rec.len() { instead(mut out, k, "stop") } else {
+                        let all = bad.clone()
+                        add_asked(m, w, 2, ask, mut all, mut worst)?
+                        matched(mut out, all)
+                    }
+                },
+                .Next(worlds) => {
+                    for w2 in move worlds {
+                        // What this step marked, against what was recorded next.
+                        let at = k
+                        let fits = true
+                        for i in had..w2.marks.len() {
+                            let mk = w2.marks[i]
+                            if !observed.contains(mk.name) { continue }
+                            if at < rec.len() && same_mark(mk, rec[at]) { at = at + 1; continue }
+                            instead(mut out, at, mark_text(mk))
+                            fits = false
+                            break
+                        }
+                        if !fits { continue }
+                        if at > out.reached { out.reached = at; out.next.clear() }
+                        let now_bad = bad.clone()
+                        add_asked(m, w2, 0, ask, mut now_bad, mut worst)?
+                        if fatal(w2.viol) {
+                            // A failed assertion ends a run of the model.
+                            if at == rec.len() { matched(mut out, now_bad) } else { instead(mut out, at, "stop on a failed assertion") }
+                            continue
+                        }
+                        let id = "${key(m, w2)}#$at#${std.text.join(now_bad, ",")}"
+                        if seen.contains(id) { continue }
+                        seen.insert(move id, 0)
+                        out.states = out.states + 1
+                        if out.states > limit { out.closed = false; return out }
+                        next.push(Spot { w: move w2, k: at, bad: move now_bad })
+                    }
+                },
+            }
+        }
+        level = move next
+    }
+    out.ok = out.runs > 0
+    out
+}
+
+// Why a recording is not a run of the model, in a sentence.
+pub fn divergence(c: Conformed, rec: Vec<Mark>, limit: u64) -> str {
+    if !c.closed { return "not decided: the search passed $limit states. The model follows at least ${c.reached} of ${rec.len()} marks" }
+    let gives: Vec<str> = []
+    let stops = ""
+    for n in c.next { if n.starts_with("stop") { stops = n.clone() } else { gives.push(n.clone()) } }
+    let could = if gives.len() == 0 && stops == "" { "do nothing" }
+        else if gives.len() == 0 { stops.clone() }
+        else if stops == "" { "give ${std.text.join(gives, " or ")}" }
+        else { "give ${std.text.join(gives, " or ")}, or $stops" }
+    if c.reached < rec.len() {
+        let so_far = if c.reached == 0 { "At the start" } else { "After ${c.reached} of ${rec.len()} marks" }
+        return "$so_far the recording has ${mark_text(rec[c.reached])}. The model can only $could"
+    }
+    "the model gives all ${rec.len()} marks and cannot end there. It goes on to ${std.text.join(gives, " or ")}"
+}

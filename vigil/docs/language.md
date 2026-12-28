@@ -45,10 +45,14 @@ vector NAME(args)                          -- an input for `vigil vectors --fn N
 deadline NAME: from MARK[(args)] to MARK within D
 deadline NAME: from MARK[(args)] to MARK exactly D
 order    NAME: from MARK to MARK           -- per first argument, in the same order
+never    NAME: MARK after MARK             -- where a mark must not appear;
+never    NAME: MARK before MARK            --   a scope mark covers the marks whose
+never    NAME: MARK between MARK and MARK  --   arguments begin with its own
 fair     NAME: from MARK to MARK overtaken at most N
 leads    NAME: from MARK to MARK
 always   NAME: expr
 finally  NAME: expr
+sometimes NAME: expr                       -- true in some state of some run, in some scenario of the file
 
 scenario "title" [with MUTANT, ...]
   let POLICY = expr     lag PROC D | D     delay CHAN D | D     horizon D     sample N
@@ -82,7 +86,11 @@ Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for
 | `deadline NAME: from a to b exactly D` | Does the first matching mark arrive exactly `D` later? | Timeliness |
 | `fair NAME: from a to b overtaken at most N` | How many later arrivals were served first? | Fairness |
 | `finally NAME: expr` | Once everything is quiet, is this true? | Recovery |
+| `sometimes NAME: expr` | Does any run of any scenario in the file ever get here? | Whether the others were tested at all |
 | `order NAME: from a to b` | Do the `b`s come in the order of the `a`s? | Ordering |
+| `never NAME: a after b` | Does an `a` appear once its `b` has? | Scope |
+| `never NAME: a before b` | Does an `a` appear with no `b` before it? | Scope |
+| `never NAME: a between b and c` | Does an `a` appear after a `b` with no `c` since? | Scope |
 | `stuck`, `unfinished`, `leak`, `holds`, `error` | Built in. A `leak` is reported and the run goes on. | Lifecycle, ownership |
 
 `a` and `b` are marks. A deadline pairs each `a` with the first later `b` that has the same arguments. Because a mark belongs to the process that ran it, a deadline between two marks of one process is on one clock, and one between a server mark and a client mark visibly crosses two.
@@ -99,6 +107,10 @@ For an exact 50 ms period, 49,999,999 ns and 50,000,001 ns both fail,
 even though both round to 50.0 ms in the summary. The diagnostic shows
 the full nanoseconds. A command-line `-D` policy override in ticks
 takes precedence over the recorded scenario's policy.
+
+**A scope says where a rule applies.** `never started after stop_began` is the whole of "after stop, no handler starts". The scope mark covers the marks whose arguments begin with its own, so `closed(1)` covers `reply(1, 2)` and not `reply(2, 1)`, and a mark with no arguments covers them all. `before` reads as "only after": every `a` needs a covering `b` earlier. These are over marks alone, so `judge` asks them of a recording. The scopes are those of Dwyer, Avrunin and Corbett's specification patterns. A rule that needs more memory than one open scope still has to be an assertion in a process.
+
+**A property can hold because nothing happened.** If no run reaches a wait's deadline, every property about that deadline holds. `sometimes` is the guard: it fails unless some state of some run, in some scenario of the file, makes it true. A scenario that runs with a mutant is not a witness, and neither is a run with `--broken`. `check` reports each one after the file's scenarios, and does not ask when one scenario is chosen. In a `sample` scenario the witnesses are the states its seeds visit. [idle.vigil](../models/idle.vigil) uses two.
 
 There is no unbounded "eventually". A fair scheduler can run a worker after ten seconds, so a liveness result without a number does not protect a one-second budget. Every run ends in quiet or at the `horizon`.
 

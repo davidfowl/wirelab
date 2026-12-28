@@ -100,6 +100,36 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
     for pi in 0..m.prog.props.len() {
         let pr = m.prog.props[pi]
         if m.alike.len() > 0 && pr.a != "" { one_kind(m, marks, pr)? }
+        if pr.kind == "never" {
+            // A mark is in scope when a scope mark before it has arguments that begin
+            // its own: `closed(1)` covers `reply(1, 2)`, and a mark with none covers all.
+            for i in 0..marks.len() {
+                let x = marks[i]
+                if x.name != pr.a { continue }
+                // The last opening or closing mark before this one that covers it.
+                let opened: i64 = -1
+                let open = false
+                for j in 0..i {
+                    let q = marks[j]
+                    if q.name != pr.b && !(pr.c != "" && q.name == pr.c) { continue }
+                    if q.args.len() > x.args.len() || !same_all(m, prefix(x.args, q.args.len()), q.args)? { continue }
+                    if q.name == pr.b { opened = j.to_i64(); open = true } else { open = false }
+                }
+                let subject = "${pr.a}${shown_key(x.args)} at ${fmt(m, x.t)}"
+                if pr.scope == "before" {
+                    if opened < 0 {
+                        out.push(Viol { name: pr.name.clone(), text: "$subject, and no ${pr.b} before it", since: x.t })
+                        break
+                    }
+                } else if open {
+                    let q = marks[opened.to_u64()]
+                    let closing = if pr.scope == "between" { ", and no ${pr.c} in between" } else { "" }
+                    out.push(Viol { name: pr.name.clone(), text: "$subject, after ${pr.b}${shown_key(q.args)} at ${fmt(m, q.t)}$closing", since: q.t })
+                    break
+                }
+            }
+            continue
+        }
         if pr.kind == "order" {
             // For each first argument (a connection, say): the second marks come in
             // the order of the first ones. The third reply is to the third request.
@@ -325,6 +355,15 @@ pub struct Outcome {
     evs: Vec<Vec<Ev>>,
     finals: Vec<str>,
     alike: u64 = 0,   // processes' ids treated as interchangeable
+    seen: Vec<str> = [],   // `sometimes` properties that some state reached made true
+}
+
+// A `sometimes` property is about the runs taken together: it wants one state,
+// somewhere, in which it is true. Note the ones this state gives.
+pub fn witness(m: Model, w: World, mut seen: Vec<str>) fails { Bad } {
+    for pr in m.prog.props {
+        if pr.kind == "sometimes" && !seen.contains(pr.name) && truth(ev(m, w, -1, [], [], pr.e)?) { seen.push(pr.name.clone()) }
+    }
 }
 
 pub fn Outcome.names(r: Outcome) -> Vec<str> {
@@ -370,6 +409,7 @@ fn search(m: Model, max_states: u64) -> Outcome fails { Bad } {
     let r = Outcome { found: [], states: 0, runs: 0, worst: [], capped: false, parent: [-1], evs: [[]], finals: [] }
     for p in m.prog.props { r.worst.push(-1) }
     let w0 = initial(m)?
+    witness(m, w0, mut r.seen)?
     let seen: Map<str, u64> = Map.new()
     seen.insert(key(m, w0), 0)
     let level: Vec<Item> = [Item { w: move w0, id: 0 }]
@@ -402,6 +442,7 @@ fn search(m: Model, max_states: u64) -> Outcome fails { Bad } {
                         r.evs.push(w2.ev.clone())
                         let bad = check_state(m, w2, 0, mut r.worst)?
                         record(mut r, bad, id2, w2)
+                        witness(m, w2, mut r.seen)?
                         if fatal(w2.viol) { continue }        // a failed assertion or a broken hold ends the run
                         if r.parent.len() >= max_states { r.capped = true; continue }
                         next.push(Item { w: move w2, id: id2 })
@@ -541,7 +582,7 @@ pub fn report(m: Model, r: Outcome, full: bool, mut out: std.bytes.Bytes) -> boo
 
 // ── sampled runs ──
 
-pub struct Sampled { w: World, last: u8, bad: Vec<Viol>, peak: Vec<i64>, steps: u64, events: Vec<Ev> }
+pub struct Sampled { w: World, last: u8, bad: Vec<Viol>, peak: Vec<i64>, steps: u64, events: Vec<Ev>, seen: Vec<str> = [] }
 
 fn check_always(m: Model, w: World) -> Vec<Viol> fails { Bad } {
     let out = w.viol.clone()
@@ -573,6 +614,7 @@ priv fn sampled(m: Model, seed: u64, keep_events: bool, early: bool) -> Sampled 
             if m.cap[i] - w.free[i] > r.peak[i] { r.peak[i] = m.cap[i] - w.free[i] }
         }
         r.bad = if early && w.marks.len() <= 64 { check_state(m, w, 0, mut worst)? } else { check_always(m, w)? }
+        witness(m, w, mut r.seen)?
         for v in w.viol { if v.name == "leak" { leaks.push(v.clone()) } }
         if fatal(r.bad) { break }
         let rest = false

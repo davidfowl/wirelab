@@ -31,12 +31,18 @@ SCHEDULES = [
     ("two requests in one write", [(b"/a", b"x"), (b"/a", b"x"), (b"/a", b"x")], True),
 ]
 # What `judge` must say of each control on each schedule. A mismatched or
-# missing reply also leaves fewer than three replies.
+# missing reply also leaves fewer than three replies, and is not a run of the
+# scenario.
 CAUGHT = {
-    ("stale_target", 1): "no_reply_to_another_request, three_replies",
-    ("stale_host", 2): "no_reply_to_another_request, three_replies",
-    ("drop_readahead", 3): "none_unanswered, three_replies",
+    ("stale_target", 1): "conformance, no_reply_to_another_request, three_replies",
+    ("stale_host", 2): "conformance, no_reply_to_another_request, three_replies",
+    ("drop_readahead", 3): "conformance, none_unanswered, three_replies",
 }
+
+
+# Every mark the scenario makes is one this driver can see, so `judge` also asks
+# whether the recording is a run of the scenario at all.
+OBSERVES = "  observes reply, mismatched, unanswered"
 
 
 def request(target, host):
@@ -88,7 +94,7 @@ def record(name, command, expect=lambda index: "holds"):
     try:
         trial(port, SCHEDULES[0][1], False)  # The first request also pays for startup.
         for index, (title, sent, together) in enumerate(SCHEDULES):
-            text += ["", f'trace "{name}, {title}"', f"  from scenario {index + 1} seed 0", f"  expect {expect(index)}"]
+            text += ["", f'trace "{name}, {title}"', f"  from scenario {index + 1} seed 0", OBSERVES, f"  expect {expect(index)}"]
             text += [f"  {mark}(1, {number}) {at}" for mark, number, at in trial(port, sent, together)]
     finally:
         child.kill()

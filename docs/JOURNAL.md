@@ -11625,7 +11625,64 @@ The native Rattle prover refused the change twice. A trait method that takes a
 file or lends out the socket is more than it can follow yet. Handing over the
 socket's number is not.
 
-## 856 · Why did a small file cost more than sending it from memory?
+## 856 · Is a recording a run of the scenario at all?
+
+`vigil judge` asked a recording the properties that read only marks. A
+build could meet each and still do what the scenario forbids, and a
+property that reads the model's state went unasked. A trace that says
+what its recorder `observes` is now
+[replayed](../vigil/docs/builds.md#is-a-recording-a-run-of-the-model-at-all):
+the scenario is searched for the runs that give exactly those marks in
+that order. A handler that starts after stop meets every judged
+property and is refused, with the mark the model could have given.
+
+All 448 recorded framing cuts and all 25 reuse runs are runs of their
+scenarios, and each of 7 controls is refused. Shutdown is not so tidy.
+The scenario reported `stopped` in the step that ended the work, which
+no recording shows. It was corrected. After that C17 and Blood match
+in 5 of 5 stops, Rattle in 3 and C# in none: those two close the
+connection themselves and the handler notices afterwards, in C# 2.1 to
+2.9 ms after the listener has returned. Every property still holds for
+all four. What the scenario should say is [#419](https://github.com/davidfowl/wirelab/issues/419).
+
+A matching run says the marks fit. It does not show the build's
+insides, and time is not compared. Four of five deliberate breaks of
+the search failed a test. The fifth, letting the explorer skip orders,
+changed nothing a test sees. #418.
+
+## 857 · Can a scenario pass because nothing happened?
+
+Yes. If no run reaches a wait's deadline, every property about that
+deadline holds. Vigil had no way to say that something must happen.
+[`sometimes`](../vigil/docs/language.md#what-can-a-property-say) fails
+unless some state of some run, in some scenario of the file, makes it
+true. A scenario run with a mutant is no witness. The idea is
+[Antithesis's](https://antithesis.com/docs/best_practices/sometimes_assertions/).
+
+It came from [comparing Vigil with its neighbours](../vigil/docs/comparisons.md#what-have-other-tools-taught-it),
+which also showed four rows of our own comparison table to be out of
+date. Four deliberate breaks of the search for a witness each failed a
+test. The other four lessons are open as #421 to #424. #420.
+
+## 858 · Where does a rule apply?
+
+"After stop, no handler starts" could not be said over marks. The
+shutdown scenario kept it as an assertion inside the model, which no
+recording can be asked, and entry 856 built a replay partly to reach
+it. A property now takes a scope:
+[`never started after stop_began`](../vigil/docs/language.md#what-can-a-property-say).
+The three scopes, after, before and between, are those of the
+specification patterns. A scope mark covers the marks whose arguments
+begin with its own.
+
+The shutdown scenario states its rule this way. `judge` refuses a
+recording that breaks it without a replay, and the mutant is caught by
+the property as well as the assertion. All forty recorded runs of the
+four servers meet it. Three deliberate breaks each failed a test.
+Monitors, of which these forms would be instances, are still open in
+#421.
+
+## 859 · Why did a small file cost more than sending it from memory?
 
 `sendfile` cannot send the head, so our servers sent it first and alone. The
 client woke up, found no content and slept again. Linux has a flag that says

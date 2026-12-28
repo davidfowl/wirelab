@@ -24,15 +24,31 @@ Four standard examples from other tools are in [models/classics](../models/class
 | Resources with one holder, checked | by hand | by hand | by hand | no | by proof | yes, on the states reached |
 | Every blocking point must state a deadline or "forever" | no | no | no | no | no | yes |
 | Deliberately broken variants with expected verdicts | no | no | no | no | no | yes |
-| Same property over a recorded trace | no | no | no | no | no | yes |
-| Proof for every input and every size | TLAPS | no | no | no | yes | **no** |
+| Same property over a recorded trace | by trace validation, in practice | no | online testing, by TRON | yes, PObserve over logs | no | yes |
+| Is a recorded trace a run of the model? | yes, trace validation | no | yes, TRON | no | no | yes, in one total order |
+| Fails when a state of interest is never reached | by hand | by hand | by hand | no | no | yes, `sometimes` |
+| Proof for every input and every size | TLAPS | no | no | no | yes | **partly**: every case of a finite domain, and induction over a finite machine. Not for every size. |
 | Refinement between two specifications | yes | no | no | no | yes | **no** |
-| Arbitrary temporal formulas, fairness assumptions | yes | yes | subset | yes | by hand | **no**: five fixed forms and a horizon |
+| Arbitrary temporal formulas, fairness assumptions | yes | yes | subset | yes, as monitors | by hand | **no**: a fixed menu of forms and a horizon |
 | Dense time | no | no | yes | no | by hand | **no**: ticks |
-| State-space reduction (partial order, symmetry) | symmetry | both | zones | no | not applicable | **no** |
-| Sets, functions, quantifiers as data | yes | no | limited | yes | yes | **no**: integers, strings, tuples, tables |
+| State-space reduction (partial order, symmetry) | symmetry | both | zones | no | not applicable | **some**: interchangeable ids, and steps that touch nothing shared |
+| Sets, functions, quantifiers as data | yes | no | limited | yes | yes | **partly**: functions, `forall` and `exists`, text and tuples. No sets or records. |
+
+The table has six columns and the field is wider. What other systems do that Vigil does not, and what we took from each, is [below](#what-have-other-tools-taught-it).
 
 So Vigil is not a superset of these tools, and this page does not claim it is. It covers the kind of question WireLab used TLC for, adds time, resources, blame and broken builds as language features, and cannot prove anything about every input or every size. The [Lean proofs](https://github.com/davidfowl/wirelab/tree/main/lean) and [TLA+ models](https://github.com/davidfowl/wirelab/tree/main/tla) keep their jobs.
+
+## What have other tools taught it?
+
+| Tool | What it does that Vigil did not | What Vigil took |
+| --- | --- | --- |
+| [Antithesis](https://antithesis.com/docs/best_practices/sometimes_assertions/) | An assertion that fails when a state is never reached | `sometimes` |
+| TLA+ [trace validation](https://www.usenix.org/conference/nsdi25/presentation/howard) | Checks that a log of the implementation is a behaviour of the specification, in continuous integration | The replay in `judge`. Theirs also handles logs from several recorders as a partial order and logs values of state. Vigil's does neither yet. |
+| [P](https://p-org.github.io/P/manual/monitors) | A property is a small machine that observes named events, with hot states for liveness, and [the same machines run over production logs](https://p-org.github.io/P/advanced/pobserve/pobserve) | Scopes for a property, from the specification patterns: `never a after b`, `before b`, `between b and c`. Not monitors. The menu is still fixed. |
+| ioco, UPPAAL TRON | Conformance that separates what the environment does from what the system answers, counts silence as an observation and gives time a tolerance | Nothing yet. The replay treats every mark alike and does not compare times. |
+| [Quint](https://github.com/informalsystems/quint), QuickCheck state machines | Runs generated from the specification and replayed through a driver, with a failing run shrunk to a small one. Types. | Nothing yet. `vectors` does this for pure functions only. |
+| [Timed Rebeca](https://rebeca-lang.org/assets/papers/2014/Timed-Rebeca-Shift-Equivalency-published.pdf) | Timed actors with a model checker that merges states differing only by a shift in time | Nothing yet. A Vigil state holds the time on the clock, so a steady loop never repeats and every search ends at a horizon. |
+| UPPAAL SMC, FoundationDB, TigerBeetle | A probability with a confidence. Configuration varied per seed. A liveness mode that stops the faults and requires recovery. | Nothing yet. A sampled run cannot fail on a distribution. |
 
 ## How does it compare with Rattle's proof language?
 

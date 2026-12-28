@@ -33,7 +33,9 @@ const USAGE: str = "usage: vigil COMMAND FILE... [options]
                              --epoch SECONDS to place the run in real time for a viewer)
   explain FILE...            the five answers for every wait
   mutants FILE...            which scenario catches which broken build
-  judge   FILE TRACES        marks recorded from a real run against the same properties
+  judge   FILE TRACES        marks recorded from a real run against the same properties.
+                             A trace with an `observes` line is also replayed: is it a run
+                             of its scenario at all?
                              (--unit ns|us|ms|s|tick)
   vectors FILE --fn NAME     what a function returns for each input the file lists with
                              `vector NAME(...)`, one JSON object a line
@@ -137,20 +139,49 @@ fn cmd_check(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } 
     for path in o.files {
         let prog = load(path)?
         out.push_str("$path\n")
+        if !check_program(prog, path, o, mut out)? { ok = false }
+    }
+    ok
+}
+
+// Every scenario and proof of one file, and what its runs reach between them.
+fn check_program(prog: Program, path: str, o: Options, mut out: std.bytes.Bytes) -> bool fails { Bad } {
+    let ok = true
+    for once in 0..1 {
         if o.scenario > 0 { let _ = chosen(prog, o)? }
+        // Which scenarios reached a state that makes each `sometimes` true.
+        // A run of a broken build is no witness for the one that is not.
+        let reached: Vec<u64> = [0 for pr in prog.props]
+        let asked: u64 = 0
         for i in 0..prog.scenarios.len() {
             if o.scenario > 0 && i + 1 != o.scenario { continue }
             let m = Model.new(prog, i, o.broken, o.defines)?
             m.reduce = o.reduce
+            let seen: Vec<str> = []
             if m.sample > 0 {
                 // Too large to explore: the scenario says how many seeds stand in for it.
-                if !simulate_one(m, path, i, o.seed, m.sample, mut out)? { ok = false }
-                continue
+                if !simulate_one(m, path, i, o.seed, m.sample, mut out, mut seen)? { ok = false }
+            } else {
+                let r = explore(m, o.max_states)?
+                seen = r.seen.clone()
+                if !report(m, r, o.full, mut out)? { ok = false }
             }
-            let r = explore(m, o.max_states)?
-            if !report(m, r, o.full, mut out)? { ok = false }
+            if m.broken.len() > 0 { continue }
+            asked = asked + 1
+            for pi in 0..prog.props.len() { if seen.contains(prog.props[pi].name) { reached[pi] = reached[pi] + 1 } }
         }
         if o.scenario > 0 { continue }
+        for pi in 0..prog.props.len() {
+            let pr = prog.props[pi]
+            if pr.kind != "sometimes" || o.broken.len() > 0 { continue }
+            let of = "$asked scenario${if asked == 1 { "" } else { "s" }}"
+            if reached[pi] > 0 {
+                out.push_str("ok   ${pr.name}\n     sometimes: reached in ${reached[pi]} of $of\n")
+            } else {
+                ok = false
+                out.push_str("FAIL ${pr.name}\n     sometimes: never reached, in any run of $of. Nothing here shows what happens when it is\n")
+            }
+        }
         for pf in prog.proofs {
             let r = prove(bare(prog, o.broken)?, pf, o.max_states)?
             if !r.ok { ok = false }
@@ -176,7 +207,7 @@ struct Tally { name: str, seeds: u64, first: u64, text: str }
 fn percentile(sorted: Vec<i64>, p: u64) -> i64 { sorted[(sorted.len() - 1) * p / 100] }
 
 // Many sampled schedules of one scenario: a workload, run under many seeds.
-fn simulate_one(m: Model, path: str, index: u64, first: u64, seeds: u64, mut out: std.bytes.Bytes) -> bool fails { Bad } {
+fn simulate_one(m: Model, path: str, index: u64, first: u64, seeds: u64, mut out: std.bytes.Bytes, mut seen: Vec<str>) -> bool fails { Bad } {
     let prog = m.prog
     let tallies: Vec<Tally> = []
     let waits: Vec<Vec<i64>> = [[] for p in prog.props]
@@ -191,6 +222,7 @@ fn simulate_one(m: Model, path: str, index: u64, first: u64, seeds: u64, mut out
     for k in 0..seeds {
         let seed = first + k
         let r = sampled(m, seed, false, false)?
+        for name in r.seen { if !seen.contains(name) { seen.push(name.clone()) } }
         if r.bad.len() == 0 { clean = clean + 1 }
         if r.last == 1 { quiet = quiet + 1 }
         if r.last == 0 { cut = cut + 1 }
@@ -253,7 +285,8 @@ fn cmd_simulate(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs
         for i in 0..prog.scenarios.len() {
             if o.scenario > 0 && i + 1 != o.scenario { continue }
             let m = Model.new(prog, i, o.broken, o.defines)?
-            if !simulate_one(m, path, i, o.seed, o.seeds, mut out)? { ok = false }
+            let unused: Vec<str> = []
+            if !simulate_one(m, path, i, o.seed, o.seeds, mut out, mut unused)? { ok = false }
         }
     }
     ok
@@ -404,6 +437,9 @@ fn cmd_judge(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } 
     judge(m, src, mut out)?
 }
 
+// How many states a replay may visit before it gives up and says so.
+const REPLAY_STATES: u64 = 400000
+
 fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
     let prog = m.prog
     let tree = read_tree(src)?
@@ -420,10 +456,20 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         let scenario: u64 = 0
         let seed: u64 = 0
         let planned = false
+        // `observes a, b`: replay the recording through the model. The names are
+        // the marks the recorder could see; with none given, those it recorded.
+        let replay = false
+        let observed: Vec<str> = []
         for n in t.kids {
             let q = P.of(n)
             let head = q.ident()?
-            if head == "from" {
+            if head == "observes" {
+                replay = true
+                while !q.done() {
+                    observed.push(q.ident()?)
+                    let _ = q.eat(",")
+                }
+            } else if head == "from" {
                 q.need("scenario")?
                 scenario = int(cv(m, [], q.expr()?)?)?.to_u64()
                 q.need("seed")?
@@ -481,6 +527,33 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
                 }
             }
         }
+        // Is the recording a run of the scenario at all? If it is, the runs that
+        // match it answer what the marks alone could not.
+        let replayed = ""
+        if replay {
+            for i in 1..marks.len() {
+                if marks[i].t < marks[i - 1].t { fail Bad { msg: "trace \"$name\": with `observes`, marks are listed in the order they happened" } }
+            }
+            if observed.len() == 0 { for mk in marks { if !observed.contains(mk.name) { observed.push(mk.name.clone()) } } }
+            for mk in marks {
+                if !observed.contains(mk.name) { fail Bad { msg: "trace \"$name\" records ${mk.name}, which its `observes` line leaves out" } }
+            }
+            let ask = unjudged.clone()
+            for built in ["assert", "stuck", "unfinished", "leak", "holds", "error"] { ask.push(built.clone()) }
+            let c = conform(model, marks, observed, ask, REPLAY_STATES)?
+            if c.ok {
+                let settled: Vec<str> = []
+                let open: Vec<str> = []
+                for u in unjudged { if c.some.contains(u) { open.push(u.clone()) } else if !c.every.contains(u) { settled.push(u.clone()) } }
+                for v in c.every { bad.push(Viol { name: v.clone(), text: "on every run of the model that gives these marks", since: -1 }) }
+                replayed = "     a run of the scenario: ${c.runs} of its runs ${if c.runs == 1 { "gives" } else { "give" }} exactly these ${marks.len()} marks\n"
+                if settled.len() > 0 { replayed = "$replayed       holds on ${if c.runs == 1 { "it" } else { "each" }}: ${std.text.join(settled, ", ")}\n" }
+                if c.some.len() > 0 { replayed = "$replayed       not settled by these marks: ${std.text.join(c.some, ", ")}\n" }
+                unjudged = move open
+            } else {
+                bad.push(Viol { name: "conformance", text: divergence(c, marks, REPLAY_STATES), since: -1 })
+            }
+        }
         let names: Vec<str> = []
         for v in bad { if !names.contains(v.name) { names.push(v.name.clone()) } }
         names.sort()
@@ -489,8 +562,11 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         if !good { ok = false }
         // A trace can match its expectation while leaving model state unobserved.
         // Keep that scope on the verdict line, even for an expected failure.
-        let checked = prog.props.len() - unjudged.len()
-        let scope = if checked > 0 && unjudged.len() > 0 { " ($checked of ${prog.props.len()} properties judged)" } else { "" }
+        // A `sometimes` is about the runs taken together, not about one recording.
+        let total: u64 = 0
+        for pr in prog.props { if pr.kind != "sometimes" { total = total + 1 } }
+        let checked = total - unjudged.len()
+        let scope = if checked > 0 && unjudged.len() > 0 { " ($checked of $total properties judged)" } else { "" }
         let verdict = if names.len() > 0 { "violates ${std.text.join(names, ", ")}" }
             else if checked == 0 { "no properties judged" }
             else if unjudged.len() > 0 { "no violations observed" }
@@ -522,6 +598,7 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         } else {
             for v in bad { out.push_str("       ${v.name}: ${v.text}\n") }
         }
+        out.push_str(replayed)
         if unjudged.len() > 0 { out.push_str("     not judged, reads the model's own state: ${std.text.join(unjudged, ", ")}\n") }
     }
     ok

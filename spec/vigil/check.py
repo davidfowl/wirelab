@@ -6,6 +6,7 @@ These were tests inside Vigil's own test file. They are evidence about
 WireLab's servers, so they live here and use the tool as anyone would."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,8 +43,8 @@ def shutdown():
     for server in ["c17", "blood", "csharp", "rattle"]:
         ok, text = judge(CORE / "models/shutdown.vigil", HERE / f"traces/shutdown_{server}.trace")
         assert ok, text
-        assert count(text, "no violations observed (3 of 4 properties judged)") == 5, server
-        assert count(text, "violates gone_in_time (as recorded) (3 of 4 properties judged)") == 5, server
+        assert count(text, "no violations observed (4 of 5 properties judged)") == 5, server
+        assert count(text, "violates gone_in_time (as recorded) (4 of 5 properties judged)") == 5, server
         assert "every property holds" not in text
 
 
@@ -58,6 +59,58 @@ def reuse():
     # A reply that repeats another request's target is refused.
     ok, text = judge_text(model, 'trace "wrong"\n  from scenario 2 seed 0\n  reply(1, 1) 0\n  mismatched(1, 2) 10\n  reply(1, 3) 20\n')
     assert not ok and "no_reply_to_another_request" in text
+
+
+def observing(path, names):
+    """The text of a trace file, with each trace saying which marks its recorder could see."""
+    return re.sub(r"(?m)^(  from scenario \d+ seed \d+)$", r"\1\n  observes " + names, path.read_text())
+
+
+def runs_of_the_scenario(model, text):
+    """For each trace: its title, whether it is a run of its scenario, and why not."""
+    _, out = judge_text(model, text)
+    found = []
+    for block in re.split(r"(?m)^(?=ok  |FAIL)", out)[1:]:
+        title = block.split(":", 1)[0][5:]
+        why = re.search(r"conformance: 1 times; first: (.*)", block)
+        found.append((title, "a run of the scenario" in block, why.group(1) if why else ""))
+    return found
+
+
+def replay():
+    """Is each recording a run of its scenario at all"""
+    # Reuse says what it observes in the file itself. Every real run is one of
+    # the scenario's, and each control is refused at the mark that betrays it.
+    ok, text = judge(CORE / "models/reuse.vigil", HERE / "traces/reuse.trace")
+    assert ok and count(text, "a run of the scenario") == 21, text
+    assert "After 1 of 3 marks the recording has mismatched(1, 2). The model can only give reply(1, 2)" in text
+    assert "After 2 of 3 marks the recording has unanswered(1, 3). The model can only give reply(1, 3)" in text
+    found = runs_of_the_scenario(CORE / "models/reuse.vigil", observing(HERE / "traces/reuse_rattle.trace", "reply, mismatched, unanswered"))
+    assert [is_run for _, is_run, _ in found] == [True] * 4
+
+    # Framing: every cut of every server, and none of the swapped controls.
+    sees = "sent, handled, answered, left_over, rejected, unanswered"
+    for name, cuts, controls in [("framing", 336, 3), ("framing_c17", 112, 1)]:
+        found = runs_of_the_scenario(CORE / "models/framing.vigil", observing(HERE / f"traces/{name}.trace", sees))
+        assert sum(is_run for title, is_run, _ in found if "control" not in title) == cuts, name
+        assert sum("control" in title and not is_run for title, is_run, _ in found) == controls, name
+        assert len(found) == cuts + controls
+
+    # Shutdown: the scenario ends the work and then tells its client. C17 and
+    # Blood do. Rattle and C# close the connection themselves, and the handler
+    # notices in its own time: sometimes after the client in Rattle, always
+    # after it in C#. Those recordings are not runs of this scenario (#419).
+    sees = "asked, started, answered, told, cut, stop_began, stopped"
+    stops = {"c17": 5, "blood": 5, "rattle": 3, "csharp": 0}
+    for server, expected in stops.items():
+        found = runs_of_the_scenario(CORE / "models/shutdown.vigil", observing(HERE / f"traces/shutdown_{server}.trace", sees))
+        assert len(found) == 10, server
+        assert sum(is_run for title, is_run, _ in found if title.startswith("stop")) == expected, server
+        # A handler that never notices is never a run of it.
+        assert not any(is_run for title, is_run, _ in found if title.startswith("control")), server
+        for title, is_run, why in found:
+            if title.startswith("stop") and not is_run:
+                assert why == "After 8 of 11 marks the recording has told(2). The model can only give cut(2)", (server, why)
 
 
 def response_credit():
@@ -604,7 +657,7 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
+    for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
                   native_listeners, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, writer_reuse, occupancy_memory, pacing]:
         check()
