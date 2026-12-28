@@ -10421,3 +10421,19 @@ The candidate saved about a third of final open memory, but release
 p50 rose 1.07% with two Go slots. Keep the original limits and leave
 [#296](https://github.com/davidfowl/wirelab/issues/296) open. Compare
 each single driver CPU with the wider setting before generalizing.
+
+## 779 · Does a smaller reader pay for its idle memory?
+
+[Rattle retained a 2 KiB reader](../bench/rattle/lazy_reader/) only
+after reuse. At 1,000 active clients, eight rooms beat the previous
+helper build in 11 of 12 paired rounds and saved 3.3% CPU per GET.
+With the sockets still open it cost about 2 MiB. Against pinned Hyper,
+both four and eight rooms split the throughput pairs evenly and used
+4–5% more CPU. Concentrated traffic still lagged by 23% at four rooms.
+
+All 14 admission checks passed. A second native build matched the
+published verdict. Lean counted requested bytes and TLC checked two
+workers and two peers. Neither measures allocator cost. Keep this
+[experiment](https://github.com/davidfowl/wirelab/issues/383) off the
+shipping path. Both reader builds predate the large-block change in
+#257. A fresh comparison is needed for that revision.
