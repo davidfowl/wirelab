@@ -26,6 +26,13 @@ def adapter():
     return src
 
 
+def example():
+    src = change(adapter(), "app: Store", "app: wire.Projected<App>")
+    src = change(src, "if capacity != 512", "if capacity != 8 && capacity != 24 && capacity != 512")
+    return change(src, "let app = open_store()\n        defer close_store(move app)",
+                  "let .Some(app) = wire.project(App {}, .None) else { return 2 }")
+
+
 def candidate(src, first=False):
     src = switch(src, same=True, trace=False)
     src = change(src, "priv struct Table {", """priv struct Table {
@@ -53,7 +60,9 @@ def candidate(src, first=False):
 
 
 def build(out, *, check=False, first=False, balanced=False, delayed=False,
-          small=False, native_read=False, guarded=False):
+          small=False, native_read=False, guarded=False, public=False, news=False, paced=False):
+    if (public or news or paced) and not guarded:
+        raise ValueError("variant requires guarded listener")
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         files = subprocess.check_output(["git", "archive", spacing.BASE, "*.blood"], cwd=spacing.ROOT)
@@ -69,6 +78,9 @@ def build(out, *, check=False, first=False, balanced=False, delayed=False,
         if guarded:
             from .reservation import guard
             text = guard(text)
+        if paced:
+            from .pace import pace
+            text = pace(text)
         room.write_text(text)
         idle = root / "src/blood/idle.blood"
         text = change(idle.read_text(), "let observed = listener.room.table.with { table => table.departures }",
@@ -78,14 +90,22 @@ def build(out, *, check=False, first=False, balanced=False, delayed=False,
         if small:
             from .compact import compact
             text = compact(text)
+        if news:
+            from .news import retry
+            text = retry(text)
         if native_read:
             from .direct import direct
             text = direct(text)
         idle.write_text(text)
-        app = root / "comparison/boundary/blood"
+        app = root / ("examples/blood" if public else "comparison/boundary/blood")
         main = app / "main.blood"
         prefix, _ = main.read_text().split("pub fn main()")
-        main.write_text(prefix + adapter())
+        if public:
+            # No per-address limit in the shared-listener experiment.
+            prefix, _ = prefix.split("// Blood 0.0.19 exposes")
+            main.write_text(prefix + example())
+        else:
+            main.write_text(prefix + adapter())
         db = root / "db"
         db.mkdir()
         for args in (["check"], ["lint"], ["build", "-o", out]):
@@ -104,9 +124,13 @@ if __name__ == "__main__":
     variant.add_argument("--balanced", action="store_true")
     variant.add_argument("--delayed", action="store_true")
     variant.add_argument("--small", action="store_true")
+    variant.add_argument("--paced", action="store_true", help="guarded example with fewer idle scans")
+    variant.add_argument("--news", action="store_true", help="guarded with one read retry")
+    variant.add_argument("--example", action="store_true", help="guarded listener with public handler")
     variant.add_argument("--guarded", action="store_true")
     variant.add_argument("--probe-libc", action="store_true", help="negative control, expect .Ffi rejection")
     args = parser.parse_args()
     build(args.out.resolve(), check=args.check or args.probe_libc, first=args.first,
           balanced=args.balanced, delayed=args.delayed, small=args.small,
-          native_read=args.probe_libc, guarded=args.guarded)
+          native_read=args.probe_libc, guarded=args.guarded or args.example or args.news or args.paced,
+          public=args.example or args.paced, news=args.news, paced=args.paced)

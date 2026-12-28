@@ -1,0 +1,62 @@
+-- #303. One new edge coincides with the worker's last WouldBlock.
+-- The watch either reports to the worker or dispatches a seated peer.
+tick 1ms
+policy retries = 1
+var reported = 0
+var seated = 0
+mutant erase "clear the report after the last empty receive"
+mutant late "park without checking a report that followed the retry decision"
+
+proc Report()
+  if seated == 1
+    mark job(1)
+  else
+    reported = 1
+
+proc Worker()
+  mark empty(1)
+  yield
+  if broken erase
+    reported = 0
+  if reported == 1 and retries == 1
+    reported = 0
+    mark retry(1)
+    done
+  yield
+  if reported == 1 and not broken late
+    mark job(1)
+  else
+    seated = 1
+
+finally accounted: count(job) + count(retry) == 1
+
+scenario "readiness across a worker's last empty read and return"
+  spawn Worker()
+  spawn Report()
+  expect holds
+
+-- A stable protected peer. Its 925 ms window starts at t=0. After
+-- checking at 900 ms the owner must wake for the actual boundary.
+policy interval = 100ms
+policy protect = 925ms
+policy grace = 50ms
+policy target = 1000ms
+mutant coarse "sleep a full poll interval past the protection boundary"
+
+proc Pressure()
+  mark queued(1)
+  sleep interval * 9
+  if broken coarse
+    sleep interval
+  else
+    sleep protect - interval * 9
+  sleep grace
+  mark confirm(1)
+
+deadline timely: from queued to confirm within target - 1ms
+
+scenario "a protected seat needs an earlier wake than the ordinary cadence"
+  spawn Worker()
+  spawn Report()
+  spawn Pressure()
+  expect holds

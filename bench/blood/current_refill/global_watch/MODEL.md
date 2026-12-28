@@ -98,3 +98,31 @@ active acceptor per partition, all acceptors use this gate, accurate
 publication, no cancellation of queued demand and no clock or counter
 wrap. It does not guarantee wakeup fairness, a bound on repeat polls
 during a stalled reservation, or successful refill.
+
+## Can a worker miss a head-read notification?
+
+[News.tla](News.tla) checks one non-closing socket owned by a worker
+or seated in its usual poll set. An arrival adds an unread unit and
+a pending edge. The watch can combine reports or report after the
+worker has already read. `Report` is the locked choice in
+`room.blood:call`. `Take` is the [retry](news.py) on WouldBlock.
+Once the retry is spent, the short circuit preserves the notification
+for `PutBack`, the locked choice in `room.blood:put_back`. The invariant
+excludes an idle seat with unread data when all reports have arrived.
+
+TLC explored 90 distinct states with up to two arrivals. Both clearing
+a concurrent notification without retry and ignoring it when seating
+left an unread unit behind. [Vigil](../../../../vigil/models/refill_news.vigil)
+checks the one-report case and both mistakes. Its second scenario
+checks a stable protected seat after a scan at 900 ms. The native
+[clock test](test_public.py) exercises the generated election at
+that age. Replacing its remaining 25 ms with 100 ms fails the test.
+
+The readiness model abstracts successful reads as draining available
+units and returning to read. It assumes delivery of the relevant
+edge for eventual progress. It does not model short reads, event loss,
+descriptor reuse, poll set changes, shutdown, sending or a fair
+scheduler. The timer case assumes an on-time wake and a stable owner.
+These are bounded model checks. There is no Vigil trace connection.
+`scale_driver` reviewed the readiness mapping. See the native head and
+split checks for separate socket evidence.

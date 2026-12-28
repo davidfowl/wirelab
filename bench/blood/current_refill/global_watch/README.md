@@ -409,3 +409,120 @@ with cgroup v2 after the other builds finish, using the pinned
 taskset -c 0-3 python -B -m "$m.quiet" "$out" --capture "$out" "$nginx" "$hyper" "$candidate"
 python -B -m "$m.quiet" "$out"
 ```
+
+### What happens to busy clients?
+
+Before considering a port, exercise the guarded listener with the public
+Blood example's projected handler. Hold total workers at eight. Vary only
+watch count across one, two and four for the existing idle, partial,
+busy, early, queued, descriptor, single-waiter and post-handover checks.
+Require the same limits and replies, including the separate split-request
+control. Keep traced and untraced split runs apart. Charge all time to
+the one-second deadline, including sleeps and time awaiting the first
+possible suffix. Preserve failed checks in the record.
+
+[The first run](example-gates.txt) missed the second quiet waiter on
+one watch at **1,012.44 ms**. The two- and four-watch cases took 965.6
+and 964.8 ms. All three passed the crowded, full and paired handover
+tests. The independent [rebuild by scale_driver](example-gates-repeat.txt)
+matched the binary hash and passed all six checks. Its quiet waits
+were 986.3, 978.5 and 966.9 ms. Neither run localized the original
+quiet miss to a particular stage of the server.
+
+| Watches | Split passes, first / reverse | Worst waiter, first / reverse (ms) |
+|---|---:|---:|
+| 1 | 2/4, 3/4 | 1100.29 / 1001.97 |
+| 2 | 1/4, 3/4 | 1138.85 / 1030.41 |
+| 4 | 4/4, 3/4 | 995.83 / 1013.43 |
+
+Both [first](example-split.jsonl.gz) and [reverse](example-split-reverse.jsonl.gz)
+exit 1. In all three traced misses the earliest final suffix was
+attempted after one second. The waiter then took 8.919, 1.903 and
+0.876 ms. The client alone did not exhaust the budget in the lower
+bound from [Dispatch.lean](../Dispatch.lean). In the 1060.912 ms case
+the first finisher spent 46.164 ms in sends and 20.220 ms waiting
+for verified replies before its last suffix. Both include scheduling.
+We cannot attribute these times to server CPU or infer what happened
+in untraced misses. Each traced run checks all 328 incumbent replies.
+Server and driver process CPU and server peak RSS are in the rows.
+
+Build and run below in the [same environment](SCALE.md). The wrapper
+executes the pinned example in place, keeping its PID. Only the
+inherited loopback listener with no per-address cap is covered. The
+handler and clients come from the repository. The adapter uses one
+128 MiB request budget. It does not exercise the public listener
+startup, shutdown or address accounting. Use another destination and
+add `--reverse` to both split commands for the independent order.
+
+```bash
+m=bench.blood.current_refill.global_watch
+python -B -m "$m.build" --example "$out/blood-example"
+taskset -c 0,1 python -B -m "$m.public" --binary "$out/blood-example"
+taskset -c 0,1 python -B -m "$m.public" --binary "$out/blood-example" --split "$out/example.jsonl.gz"
+python -B -m "$m.public" --split "$out/example.jsonl.gz"
+```
+
+### Can a successful head read avoid a lock?
+
+The watch records events arriving while a worker owns the socket.
+Today the worker clears that flag under the table lock before each
+head read, including successful reads. Test a single retry on a pending
+report after WouldBlock. Take and clear the report together. Leave
+later reports to the existing atomic check at worker return. Preserve
+the final empty read, EOF, partial heads, upload handling and ordered
+replies (RFC 9112 §9.3.2). A stale report can cause an extra read.
+Check the same fragmented pairs, full listener, uneven demand and
+active GET gates as the guarded build before drawing a conclusion.
+
+[The retry](news.py) takes the bit under the existing lock at most
+once per call to `await_head`. The [model and mutants](MODEL.md#can-a-worker-miss-a-head-read-notification)
+address a wakeup during return. The native store built twice as
+`5add1ad3409d575b02c0db0a6d6f41cf58a2e45810dad1eb23244e21b56c7116`.
+All 84 fragmented and pipelined pairs, three half-closes and eight
+[uneven cases](news-skew.jsonl) passed. [Forward](news-full.jsonl)
+and [independent reverse](news-full-reverse.jsonl) passed all 24
+full cases. The slowest admission in each took 321.315 and 312.602 ms.
+
+Four watches beat pinned Hyper in all six [forward](news-scale.jsonl)
+pairs but only one of six in [reverse](news-scale-reverse.jsonl).
+At 1,000 clients the medians reversed from 148,119 against 130,033 GET/s
+to 125,070 against 142,018. Server CPU moved from 9.57 against 11.22
+to 10.73 against 9.87 µs per GET. Blood used 4,111 / 3,969 KiB sampled
+peak PSS against 14,803 / 16,212 KiB for Hyper.
+
+In the independent [first](news-repeat.jsonl) and [reverse](news-repeat-reverse.jsonl)
+orders by scale_driver, two watches beat Hyper at 100 in four of six
+pairs. At 1,000 they won one of six. The four-watch first order at
+1,000 had dispatch p99 of 56.69 ms and exchange p99 of 112.90 ms.
+Keep that point. Neither comparison passes. Build with `--news` and
+use [the paired commands](SCALE.md), including the same negative
+controls. The flag changes the guarded store only.
+
+### Is a 2 ms poll useful when every owner is busy?
+
+Keep the guarded example as the control. With a full listener, pending
+demand and no eligible seats, try the existing 100 ms pressure cadence.
+When the oldest is protected, cap the sleep at its actual 925 ms
+boundary. Keep the fast 2 ms poll for changing elections and refills,
+all final checks, the 50 ms grace and the 975 ms age floor. A worker
+can still volunteer independently. Check the same public and split
+workloads and keep every miss. Compare server CPU separately from
+client CPU and time to the first possible suffix.
+
+[The paced example](pace.py) passed the [ordinary and handover checks](paced-gates.txt).
+Its quiet waits were 976.3, 966.4 and 963.7 ms. But it missed six of
+twelve [split waits](paced-split.jsonl.gz). The longest took 1,025.391 ms.
+Across those twelve, median server CPU fell to 42.73 ms from 71.16 /
+51.78 in the controls. Median client CPU rose to 83.71 ms from 60.16 /
+56.99. These separate runs cannot isolate the source of the difference.
+Do not adopt the slower cadence on this result. To reproduce, replace
+`--example` with `--paced` at build time and add `--paced` to every
+`public` command with fresh output paths.
+
+Run the new controls with the pinned TLC jar in `TLC_JAR`.
+
+```bash
+python -B -m unittest "$m.test_public"
+vigil/bin/vigil check vigil/models/refill_news.vigil
+vigil/bin/vigil mutants vigil/models/refill_news.vigil
+```
