@@ -1,0 +1,81 @@
+namespace wire
+
+/// Set in Response.receive by handle_stream to take the rest of the upload
+/// from Handler.receive_piece, one piece at a time (#356).
+pub struct Receive {
+    /// Handed to every call, which may change it.
+    pub state: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+// The most content that a handler gets at once, give or take one read.
+priv const RECEIVE_BYTES: u64 = 65536
+
+priv enum ReceiveEnd {
+    // The handler has replied. Whether the whole request had arrived.
+    Replied(bool),
+    // The rest is slow and should wait without this worker.
+    Slow,
+    Refused(u16),
+}
+
+priv fn is_receiving(upload: Option<Upload>) -> bool {
+    if upload is .Some(it) { it.taking is .Some(_) } else { false }
+}
+
+// The handler has asked for the rest of its upload in pieces.
+priv fn begin_receive(mut res: Response, mut cursor: InputCursor, until: u64) -> Option<Upload> {
+    let asked = std.mem.replace<Option<Receive>>(mut res.receive, .None)
+    let .Some(found) = move asked else { return .None }
+    let receive = move found
+    let ended = cursor.complete
+    let fresh = InputCursor { chunked: false, left: 0, remaining: 0 }
+    let rest = std.mem.replace<InputCursor>(mut cursor, move fresh)
+    rest.rate = BODY_RATE_BYTES
+    .Some(Upload { cursor: move rest, data: std.bytes.Bytes.new(), until, ended,
+        taking: .Some(std.mem.replace<std.bytes.Bytes>(mut receive.state, std.bytes.Bytes.new())) })
+}
+
+// Give the handler what has come. True means that res is its reply.
+priv fn hand_piece<H: ?Discard + Handler>(app: H, req: Request, mut upload: Upload, last: bool, mut res: Response) -> bool {
+    let kept = std.mem.replace<Option<std.bytes.Bytes>>(mut upload.taking, .None)
+    let .Some(before) = move kept else { return false }
+    let state = move before
+    res = Response {}
+    let replied = Handler.receive_piece(app, req, upload.data.view_of(), last, mut state, mut res)
+    upload.taking = .Some(move state)
+    upload.data = std.bytes.Bytes.new()
+    replied
+}
+
+priv fn receive_pieces<H: ?Discard + Handler>(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, app: H,
+    mut upload: Upload, mut res: Response, mut exchange: Exchange, listener: Option<view Acceptor>, place: u64) -> ReceiveEnd
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    loop {
+        let last = upload.ended
+        if !upload.ended {
+            if listener is .Some(full) {
+                let result = try collect_body(peer, mut rx, mut req, mut upload, full, place, RECEIVE_BYTES)
+                exchange.until = upload.until
+                match (result?) {
+                    .Some(PIECE_READY) => {},
+                    .Some(code) => { if code != 0 { return .Refused(code) }; last = true },
+                    .None => return .Slow,
+                }
+            } else {
+                let base = upload.until
+                match (read_part(peer, mut rx, mut upload.cursor, mut upload.data, .Read(RECEIVE_BYTES), base)?) {
+                    .Data(_) => {},
+                    .End(fields) => { req.request.trailers = move fields; last = true },
+                    .Failed => return .Refused(if upload.cursor.error != 0 { upload.cursor.error } else { 400 }),
+                }
+                exchange.until = base + upload.cursor.earned
+            }
+        }
+        // A piece that came in time but too late to use must not look whole.
+        require_time(exchange.until)?
+        if hand_piece(app, req.request, mut upload, last, mut res) { return .Replied(last) }
+        // The whole request is here, and the handler has no reply.
+        if last { return .Refused(500) }
+        if std.tasks.scope_cancelled() { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+    }
+}

@@ -493,6 +493,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.large_replies
   python -u -m tests.library.shared_replies
   python -u -m tests.library.pieces
+  python -u -m tests.library.received
   python -u evidence/check-slow-requests.py
   python -u -m bench.recovery --trials 1
   python -u -m tests.library.boundaries

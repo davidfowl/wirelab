@@ -365,7 +365,18 @@ A handler in Blood or Rattle can write a reply in a callback, but that callback 
 
 A [Vigil model](../vigil/models/pieces.vigil) states the rule. With one worker and two slow clients a newcomer waits 0 ms. If the handler writes the reply itself, the newcomer waits 1.5 s, until the slow client is done. The model must also fail when a handler is asked for every piece at once, or when each piece gets its own deadline. It is not checked against a build. The tests above are.
 
-**What still holds a worker?** A handler that reads its own upload, writes its reply in a callback or waits for events. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit. Uploads are next ([#356](https://github.com/davidfowl/wirelab/issues/356)).
+### What if a handler reads its upload as it arrives?
+
+A streaming handler reads the upload itself and keeps its worker while the client is slow. It can now ask for the rest **in pieces** instead ([#356](https://github.com/davidfowl/wirelab/issues/356)). The server calls it with what has arrived. Between two calls the connection waits without a worker, like an upload that the server collects.
+
+- **The handler gets content as it comes**, 64 KiB or a little more at most. Before the connection waits, the handler has seen every byte of content that came. The server keeps none of it.
+- **Only the last call says that the upload is whole.** It comes after the last byte and any trailers. An upload that is cut, late or malformed never gets it.
+- **The upload keeps its body deadline**, with the same credit for content, and its limit on decoded size.
+- **A handler may answer early.** The connection then closes after the reply, as when a handler stops reading.
+
+[Tests](../tests/library/received.py) run the checks for [slow bodies](#what-if-the-request-itself-is-slow) against such a handler: 160 unfinished uploads on 8 workers, every split of two requests, one byte at a time and faults after a pause. They also check that a part reaches the handler before the next one is sent. [Altered builds](../evidence/check-slow-requests.py) break these rules in both servers. See how to use it in [Blood](../src/blood/README.md#taking-an-upload-in-pieces) and [Rattle](../src/rattle/README.md#taking-an-upload-in-pieces).
+
+**What still holds a worker?** A handler that reads or writes in its own loop, or waits for events. Eight of those still occupy all eight workers until a deadline passes. nginx, Kestrel and Go do not have this limit.
 
 ### Why did one waiter displace 30 peers?
 

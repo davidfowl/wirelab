@@ -1,0 +1,84 @@
+namespace checks
+
+// Host for tests/library/received.py. Every upload is taken in pieces.
+@derive(Copy)
+struct Taker {}
+
+priv fn at(req: wire.Request, path: str) -> bool { std.bytes.eq(req.path.view_of(), std.bytes.of_str(path).view_of()) }
+
+priv fn ask(mut res: wire.Response) { res.receive = .Some(wire.Receive {}) }
+
+impl wire.Handler for Taker {
+    fn stream_request(_app: Taker, _req: wire.Request) -> bool { true }
+
+    fn handle(_app: Taker, _req: wire.Request, mut res: wire.Response) { res.status = 500 }
+
+    fn handle_stream(_app: Taker, req: wire.Request, mut res: wire.Response, _length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        if at(req, "/") { res.body.push_str("Hello World!"); return }
+        let receive = wire.Receive {}
+        // The handler takes some of it before it asks for the rest.
+        if at(req, "/after") {
+            while receive.state.len() < 3 {
+                let step = read(mut receive.state, .Read(3 - receive.state.len()))
+                if !(step is .Data(_)) { res.status = 500; return }
+            }
+        }
+        if at(req, "/drained") {
+            if read(mut receive.state, .Drain) is .End(fields) { receive.state.push_byte(fields.len().to_u8()) }
+        }
+        res.receive = .Some(move receive)
+        if at(req, "/both") { res.body.push_str("abc") }
+    }
+
+    fn receive_piece(_app: Taker, req: wire.Request, piece: [u8], last: bool, mut state: std.bytes.Bytes, mut res: wire.Response) -> bool {
+        if at(req, "/none") { return false }
+        if at(req, "/early") {
+            for c in piece { if c == 33 { res.body.push_str("early"); return true } }
+            return false
+        }
+        state.push_bytes(piece)
+        if !last { return false }
+        if at(req, "/again") { ask(mut res); return true }
+        if at(req, "/drained") {
+            res.body.push_str(if piece.len == 0 && std.bytes.eq(state.view_of(), b"\x02") { "both" } else { "none" })
+            return true
+        }
+        if at(req, "/fields") {
+            for i in 0..req.trailers.len() {
+                if i != 0 { res.body.push_str(" ") }
+                for c in req.trailers[i].name.view_of() { res.body.push_byte(if c >= 65 && c <= 90 { c + 32 } else { c }) }
+            }
+            return true
+        }
+        // The reply is made in pieces too.
+        if at(req, "/down") {
+            let pieces = wire.Pieces { length: .Some(state.len()) }
+            pieces.state.push_bytes(std.bytes.of_str("${state.len()}").view_of())
+            res.pieces = .Some(move pieces)
+            return true
+        }
+        res.body = std.mem.replace<std.bytes.Bytes>(mut state, std.bytes.Bytes.new())
+        true
+    }
+
+    fn next_piece(_app: Taker, _req: wire.Request, made: u64, mut state: std.bytes.Bytes, mut piece: std.bytes.Bytes) -> wire.Piece {
+        let size = std.num.parse_u64(state.to_str_range(0, state.len()) ?? "") ?? 0
+        let next = if size - made > 65536 { 65536u64 } else { size - made }
+        piece.resize(next, 100)
+        if made + next < size { .More } else { .Last }
+    }
+}
+
+// The caller accepts and owns each socket, one after the other. Here a slow
+// client keeps the caller's thread.
+priv fn accept_uploads(port: str) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let server = wire.ServerProtocol.new(wire.ServerOptions {})?
+    let at = std.sys.SocketAddr.localhost(wire.port_number(port) ?? 0)
+    let listener = std.sys.Net.listen(at, std.sys.ListenOptions { backlog: 16 })?
+    defer { std.sys.Net.close(move listener) ?? () }
+    while true {
+        let peer = std.sys.Net.accept(listener)?
+        let _ = try server.serve_connection(move peer, Taker {}) { true }
+    }
+}

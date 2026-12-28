@@ -9410,3 +9410,33 @@ call after the header varied. These traces count work and cannot
 price it or show that memory returned to the OS. Reapplying the
 setting can flush queued output. The listener is unchanged and
 [#257](https://github.com/davidfowl/wirelab/issues/257) remains open.
+
+## 723 · When does a smaller C# response buffer rent more memory?
+
+With a 78-byte head, one extra body byte took the writer from 4,352
+bytes rented at 4,018 to 8,448 at 4,019. At 8,115 the body stayed in
+its own slice and the writer needed just 256 bytes. Lean predicted
+the range under the measured pool sizes. All 112 observations matched
+on the two socket paths. These counts include reused arrays.
+
+In the [1 KiB comparison](../bench/deployment/footprint/first_fill/writer/growth/),
+the combined build used 9.52% less CPU per GET and 7.22% less end PSS
+in the median paired comparison with 1,000 senders. In the first
+round it used 10.56% more end PSS than the mean of the two controls.
+We required lower PSS than both controls every time. Keep the library
+unchanged and [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+
+## 724 · Can a handler read a slow upload without keeping a worker?
+
+Yes, in Blood and Rattle, if it takes the upload
+[one piece at a time](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives).
+The server calls it with what has arrived. With 160 unfinished uploads
+on eight workers, a new client got its reply within 60 ms of the first
+one. A handler that reads in its own loop still holds a worker.
+
+The tests found two mistakes before this landed. Blood told the handler
+that a chunked upload was whole when only the trailers were missing, if
+the client paused there. Rattle kept the end of a chunk back until the
+next chunk began, on a socket that the caller accepts itself. Both are
+now [altered builds](../evidence/check-slow-requests.py) that must fail.
+#356.
