@@ -932,7 +932,7 @@ test "a successful retry can still hold a full receive window" {
         let m = Model.new(load("models/idle_retry.vigil")?, 0, [], [])?
         m.unit_ns = 1
         m.scale = 1000000
-        for path in ["traces/idle_retry.trace", "traces/idle_retry_reload.trace"] {
+        for path in ["traces/idle_retry.trace", "traces/idle_retry_reload.trace", "traces/idle_retry_common.trace"] {
             let out = std.bytes.Bytes.new()
             let trace = std.sys.Fs.read_text(path)?
             assert trace.split("pending(8192)").len() == 4
@@ -953,5 +953,31 @@ test "a successful retry can still hold a full receive window" {
         let negative = std.bytes.Bytes.new()
         assert !judge(m, wrong, mut negative)?
         assert negative.to_str()?.contains("violates peer_result")
+    }
+}
+
+test "a rescued HTTP 200 is not evidence of unaided progress" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/idle_race.vigil")?, 0, [], [])?
+        m.unit_ns = 1
+        m.scale = 1000000
+        let out = std.bytes.Bytes.new()
+        let trace = std.sys.Fs.read_text("traces/idle_race.trace")?
+        assert trace.split("queued(27)").len() == 17
+        assert trace.split("outcome(200)").len() == 17
+        assert trace.split("stranded(27)").len() == 9
+        assert trace.split("rescue(1)").len() == 9
+        assert judge(m, trace, mut out)?
+        let text = out.to_str()?
+        assert !text.contains("not judged")
+        assert text.split("every property holds").len() == 9
+        assert text.split("violates unaided (as recorded)").len() == 9
+
+        // A successful reply without the barrier observation proves nothing
+        // about this schedule, even if the driver recorded no intervention.
+        let partial = "trace \"missing barrier\"\n  from scenario 1 seed 0\n  parked(0) 1\n  report(1) 2\n  outcome(200) 3\n"
+        let missed = std.bytes.Bytes.new()
+        assert !judge(m, partial, mut missed)?
+        assert missed.to_str()?.contains("violates order")
     }
 }

@@ -73,3 +73,45 @@ assume a single reader, coherent atomic transitions, delivery represented
 by the pending bit and zero unread bytes when a receive would block.
 These are safety properties of the model. Eventual delivery and the
 behavior of the OS or generated code require separate evidence.
+
+## Can a successful response hide a missed wakeup?
+
+Run the same connection again, changing **when** the GET arrives. The
+[barrier](Report.cs) now holds the reader just after a receive would
+block. The peer sends the next GET. The barrier observes the watch's
+ready bit and all 27 bytes in the socket before letting the reader retry.
+
+```text
+                                               ┌→ read → 200
+empty wait → stale wake → WouldBlock → queued ─┤
+                                               └→ discard report → asleep → test wake → 200
+```
+
+The responses alone look identical. In the second run the driver first
+observes a **new** pending empty read, one dispatch and the entire GET
+still queued. Only then does it inject another wake. The [Vigil rule](../../../../../vigil/models/idle_race.vigil)
+requires an answer without that intervention. It also requires the
+barrier observation, so an ordinary successful GET cannot stand in for
+this schedule.
+
+**Model checked.** One reader, one peer and one fresh notification.
+The barrier fixes arrival before rearm. The normal case reached five
+states and the deliberate late consume reached six, each with one final
+state. No scheduling or message delay is added. A zero-duration check
+models testing the remembered bit at rearm. It imposes no wall-clock
+response deadline. The 5 s guard belongs to the test harness.
+
+**Connected.** The [sixteen traces](../../../../../vigil/traces/idle_race.trace)
+come from the [shared wait](common/edit.py) and its altered counterpart.
+Each uses a separately instrumented .NET 11 library on Linux loopback.
+All 16 got 200. Vigil rejected the eight rescued executions on
+`unaided`. Its test also rejects an incomplete recording that omits
+`queued`. This is one schedule selected by the [TLC counterexample](IdleRetry.tla).
+It cannot establish how long the reader would wait without help, or
+whether an unobserved execution could stall elsewhere.
+
+```sh
+vigil/bin/vigil check vigil/models/idle_race.vigil --no-reduce
+vigil/bin/vigil mutants vigil/models/idle_race.vigil
+vigil/bin/vigil judge vigil/models/idle_race.vigil vigil/traces/idle_race.trace --unit ns
+```

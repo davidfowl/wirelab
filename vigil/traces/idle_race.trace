@@ -1,0 +1,145 @@
+-- Instrumented common and clearLate on Linux loopback. Monotonic ns per process.
+
+trace "race 1"
+  from scenario 1 seed 0
+  expect holds
+  parked(0) 4799100
+  report(1) 8956800
+  queued(27) 17715700
+  outcome(200) 18309300
+
+trace "race 2"
+  from scenario 1 seed 0
+  expect holds
+  parked(0) 3277200
+  report(1) 6471800
+  queued(27) 12180900
+  outcome(200) 13633100
+
+trace "race 3"
+  from scenario 1 seed 0
+  expect holds
+  parked(0) 4018300
+  report(1) 7052700
+  queued(27) 11436300
+  outcome(200) 11984000
+
+trace "race 4"
+  from scenario 1 seed 0
+  expect holds
+  parked(0) 2773600
+  report(1) 5889900
+  queued(27) 8204700
+  outcome(200) 8626700
+
+trace "race 5"
+  from scenario 1 seed 0
+  expect holds
+  parked(0) 2458800
+  report(1) 5734100
+  queued(27) 7294500
+  outcome(200) 8053600
+
+trace "race 6"
+  from scenario 1 seed 0
+  expect holds
+  parked(0) 2994200
+  report(1) 7899600
+  queued(27) 9856900
+  outcome(200) 10281700
+
+trace "race 7"
+  from scenario 1 seed 0
+  expect holds
+  parked(0) 1874500
+  report(1) 5911500
+  queued(27) 13703800
+  outcome(200) 14540600
+
+trace "race 8"
+  from scenario 1 seed 0
+  expect holds
+  parked(0) 2400900
+  report(1) 7513700
+  queued(27) 11724100
+  outcome(200) 12344100
+
+trace "clearLate 1"
+  from scenario 2 seed 0
+  expect violates unaided
+  parked(0) 2419800
+  report(1) 5127500
+  queued(27) 7351900
+  stranded(27) 7675300
+  rescue(1) 9354500
+  outcome(200) 9765100
+
+trace "clearLate 2"
+  from scenario 2 seed 0
+  expect violates unaided
+  parked(0) 3103800
+  report(1) 6134700
+  queued(27) 8518200
+  stranded(27) 8763600
+  rescue(1) 10280800
+  outcome(200) 10683200
+
+trace "clearLate 3"
+  from scenario 2 seed 0
+  expect violates unaided
+  parked(0) 2436200
+  report(1) 4763800
+  queued(27) 6062500
+  stranded(27) 6318900
+  rescue(1) 7744800
+  outcome(200) 8326800
+
+trace "clearLate 4"
+  from scenario 2 seed 0
+  expect violates unaided
+  parked(0) 2448100
+  report(1) 7101100
+  queued(27) 9766800
+  stranded(27) 10436700
+  rescue(1) 11939800
+  outcome(200) 12479800
+
+trace "clearLate 5"
+  from scenario 2 seed 0
+  expect violates unaided
+  parked(0) 2116600
+  report(1) 4981500
+  queued(27) 7779700
+  stranded(27) 8094500
+  rescue(1) 9441900
+  outcome(200) 9896400
+
+trace "clearLate 6"
+  from scenario 2 seed 0
+  expect violates unaided
+  parked(0) 2506400
+  report(1) 5182500
+  queued(27) 7679000
+  stranded(27) 7938100
+  rescue(1) 9383200
+  outcome(200) 9738100
+
+trace "clearLate 7"
+  from scenario 2 seed 0
+  expect violates unaided
+  parked(0) 2245100
+  report(1) 4457600
+  queued(27) 6531200
+  stranded(27) 6820000
+  rescue(1) 8080900
+  outcome(200) 8385000
+
+trace "clearLate 8"
+  from scenario 2 seed 0
+  expect violates unaided
+  parked(0) 2177700
+  report(1) 4387200
+  queued(27) 6684900
+  stranded(27) 6918100
+  rescue(1) 10658600
+  outcome(200) 11134200

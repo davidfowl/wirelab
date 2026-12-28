@@ -1,0 +1,59 @@
+-- #296. Replay IdleRetry.tla's clearLate schedule. The test barrier
+-- sees one entire GET and one fresh watch report after WouldBlock.
+-- Only the control needs help. Both eventually send a correct 200.
+tick 1ms
+policy request_bytes = 27
+policy guard = 5s                  -- Report.cs harness deadline
+chan edge
+chan observed
+
+mutant clear_late "consume the new notification before rearming"
+
+proc Peer()
+  send edge <- true
+  send observed <- request_bytes
+
+proc Reader()
+  started = now
+  mark parked(0)
+  mark report(1)
+  -- The stale wake led to WouldBlock. Hold the retry at the barrier.
+  spawn Peer()
+  wait barrier
+    owner harness
+    holds nothing
+    on recv observed as n
+      mark queued(n)
+    within guard since started
+      done
+  if broken clear_late
+    wait discard
+      owner transport
+      holds nothing
+      on recv edge as _
+      within 0ms
+        done
+  -- Observe the bit at rearm, without letting the client send again.
+  wait rearm
+    owner transport
+    holds nothing
+    on recv edge as _
+      mark outcome(200)
+    within 0ms
+      mark stranded(request_bytes)
+      mark rescue(1)
+      mark outcome(200)
+
+always order: count(parked) >= count(report) and count(report) >= count(queued) and count(queued) >= count(outcome)
+always intervention: count(queued) >= count(stranded) and count(stranded) >= count(rescue)
+finally schedule: count(parked) == 1 and seen(parked, 0) and count(report) == 1 and seen(report, 1) and count(queued) == 1 and seen(queued, request_bytes)
+finally reply: count(outcome) == 1 and seen(outcome, 200)
+finally unaided: count(stranded) == 0 and count(rescue) == 0
+
+scenario "GET reported between the receive and rearm"
+  spawn Reader()
+  expect holds
+
+scenario "the control needs a second notification" with clear_late
+  spawn Reader()
+  expect violates unaided

@@ -57,6 +57,7 @@ if (race)
             }
             Thread.Sleep(1);
         }
+        Mark("queued", request.Length);
         queued.SetResult();
     }));
 }
@@ -77,9 +78,11 @@ if (race)
         // The altered reader went back to sleep despite the queued GET.
         // Require this precise observation. A timeout is never a pass.
         var lost = await Waiting(first.Version, request.Length);
-        if (lost.Bytes != 0 || side.GetMethod("Report", Fields)!.Invoke(reader, null) is not true)
-            throw new InvalidDataException("expected a sleeping reader");
+        if (lost.Bytes != 0) throw new InvalidDataException("expected an empty wait");
         Mark("stranded", request.Length);
+        if (side.GetMethod("Report", Fields)!.Invoke(reader, null) is not true)
+            throw new InvalidDataException("expected a sleeping reader");
+        Mark("rescue", 1);
         ((IThreadPoolWorkItem)reader).Execute();
     }
     await Reply();
