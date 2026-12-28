@@ -10245,3 +10245,28 @@ JIT and 0.64% on AOT. Both changes were smaller than the variation
 between identical builds. Keep the CPU target and shipping listener.
 [#296](https://github.com/davidfowl/wirelab/issues/296) remains open for a
 quieter repeat and the separate 1,000-connection comparison.
+
+## 769 · Who checks the checks?
+
+The first [clean rebuild](../evidence/CLEAN-REBUILD.md) ran all of
+`verify.sh`, which takes hours, and found checks that had been failing on
+`main` unseen. Repairing those showed more behind them
+([#363](https://github.com/davidfowl/wirelab/issues/363)). None was a fault
+in a server. The tests had fallen behind the code.
+
+Most were controls. A control edits one line of a server by its exact text
+and expects a test to fail. When a change rewrote the line, the control
+stopped, and so did every control after it. Some still ran, but edited a
+reader that the example server no longer used. One was caught only when a
+read happened to leave bytes behind, so it depended on load. It now gives
+the pool turns of 8 KiB, and the pool without the fault has to pass with
+them too. The Blood pipeline check was reading a wrapper, because its loop
+had moved.
+
+[A new step in the fast checks](guide.md#fast-checks-on-main) names the
+controls whose text a push moved. Over 477 earlier merges it reports 13,
+among them two of the breakages repaired here. It cannot see a control on
+compiled code, such as the pipeline check, and it does not show that a
+control still catches its mistake. That needs a scheduled run
+([#371](https://github.com/davidfowl/wirelab/issues/371)). A whole pass of
+`verify.sh` on one commit is still to come.
