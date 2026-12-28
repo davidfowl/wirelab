@@ -18,6 +18,7 @@ if (args is [var fd, "plan", "o" or "n", var interval])
 
 await Timing.CheckAsync();
 await Sockets.Plans();
+await Sockets.Projected();
 await Sockets.SilentPeer();
 await Sockets.FinishPreparedHead();
 await Sockets.SpareSlot();

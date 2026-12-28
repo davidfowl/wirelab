@@ -119,6 +119,24 @@ Keep the socket alive until the task returns. The server owns the accepted conne
 
 For [process replacement](../../../spec/ACTIVATION.md), the supervisor retains its own handle. On Linux set nonblocking mode before passing descriptors to children. Async accepts can change shared kernel flags. The [example child](../../../tests/library/activation/csharp/Program.cs) wraps its inherited descriptor in a `SafeSocketHandle` and disposes it after serving.
 
+For a buffered handler that reads only selected initial fields, pass a
+`HeaderProjection`. Here the handler can read every `X-Trace` on
+`/import` and only `Host` on other paths. The server still validates
+the entire head. Body and trailer handling stay the same.
+
+```csharp
+var fields = HeaderProjection.Select("Host")
+    .ForPath("/import", HeaderProjection.Select("X-Trace"));
+var result = await HttpServer.ListenProjectedGracefullyAsync(
+    listener, options, fields, HandleProjected, prepareToken, timeout, stoppingToken);
+```
+
+Omit `prepareToken` and `timeout` to drain on one signal. For immediate
+cancellation use `ListenProjectedAsync(listener, options, fields, HandleProjected, token)`.
+Both single-signal methods can bind their own socket if you omit `listener`.
+Each call builds its own handler table. Set the same `options.BodyBudget`
+on overlapping calls to share a buffered upload limit across generations.
+
 An `EndpointPlan` can borrow the same kind of socket. Build the plan once
 to share body reservations and endpoint admission across listener calls.
 
@@ -160,7 +178,7 @@ ShutdownResult result = await serving;
 
 The example interval is a host choice. It adds time before
 `ShutdownTimeout`. The host can signal `stop` alone to skip preparation.
-Either handler shape works. Keep the borrowed socket open until both
+Keep the borrowed socket open until both
 generations finish. A racing accept may already belong to the old
 listener. Use a single owner if the generations must never overlap.
 

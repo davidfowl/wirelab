@@ -134,6 +134,30 @@ public static class HttpServer
         ProjectedRequestHandler handler, CancellationToken cancellationToken = default) =>
         Wire.Listen(options, Projected(options, projection, handler), cancellationToken);
 
+    /// <summary>Finish admitted projected requests within the shared shutdown deadline.</summary>
+    public static Task<ShutdownResult> ListenProjectedGracefullyAsync(ServerOptions options,
+        HeaderProjection projection, ProjectedRequestHandler handler, CancellationToken stopping) =>
+        Wire.ListenGracefully(options, Projected(options, projection, handler), stopping);
+
+    /// <summary>Serve projected requests until cancellation. The host keeps the listening socket.</summary>
+    public static Task ListenProjectedAsync(Socket listener, ServerOptions options, HeaderProjection projection,
+        ProjectedRequestHandler handler, CancellationToken cancellationToken = default) =>
+        Wire.Listen(options, Projected(options, projection, handler, bind: false), cancellationToken, RequireListener(listener));
+
+    /// <summary>Drain projected requests on stop. The host keeps the listener and its queue.</summary>
+    public static Task<ShutdownResult> ListenProjectedGracefullyAsync(Socket listener, ServerOptions options,
+        HeaderProjection projection, ProjectedRequestHandler handler, CancellationToken stopping) =>
+        Wire.ListenGracefully(options, Projected(options, projection, handler, bind: false), stopping, RequireListener(listener));
+
+    /// <summary>Give up accepts first. Existing peers may submit requests until
+    /// stopping or handoverTimeout starts graceful shutdown. A racing accept
+    /// can still belong to this invocation. See spec/ACTIVATION.md.</summary>
+    public static Task<ShutdownResult> ListenProjectedGracefullyAsync(Socket listener, ServerOptions options,
+        HeaderProjection projection, ProjectedRequestHandler handler, CancellationToken stopAccepting,
+        TimeSpan handoverTimeout, CancellationToken stopping) =>
+        Wire.ListenWithHandover(options, Projected(options, projection, handler, bind: false), RequireListener(listener),
+            stopAccepting, handoverTimeout, stopping);
+
     /// <summary>Borrow the stream for a sequence of buffered projected requests.</summary>
     public static Task ServeProjectedConnectionAsync(Stream stream, ServerOptions options, HeaderProjection projection,
         ProjectedRequestHandler handler, CancellationToken cancellationToken = default)
@@ -143,12 +167,12 @@ public static class HttpServer
     }
 
     static Func<ServerApplication> Projected(ServerOptions options, HeaderProjection projection,
-        ProjectedRequestHandler handler)
+        ProjectedRequestHandler handler, bool bind = true)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentNullException.ThrowIfNull(handler);
-        options.Validate(bind: true);
+        options.Validate(bind);
 
         // Bind the checked view and the capture plan together once. All paths
         // must draw from the same listener budget, including the fallback.

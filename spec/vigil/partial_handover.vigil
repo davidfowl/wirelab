@@ -1,0 +1,56 @@
+-- #10, spec/ACTIVATION.md. A holds its only slot with a partial GET.
+-- The supervisor starts B after preparation. Ticks order observations.
+tick 1ms
+policy slots = 1
+chan listener
+chan finish
+
+mutant steal "A takes the queued request after giving up accepts"
+mutant abandon "A drops its accepted peer at preparation"
+
+proc Replacement()
+  wait next
+    owner replacement
+    holds nothing
+    on recv listener as peer
+      sleep 1ms
+      mark reply(if broken steal then 1 else 2)
+    forever "the queued GET stays on the host listener"
+  sleep 1ms
+  mark completed
+  send finish <- true
+
+proc Old()
+  mark partial(slots)
+  sleep 1ms
+  send listener <- "GET"
+  mark queued
+  sleep 1ms
+  mark prepared
+  spawn Replacement()
+  if not broken abandon
+    wait head
+      owner original
+      holds nothing
+      on recv finish as _
+        sleep 1ms
+        mark reply(1)
+      forever "the first client sends the final CRLF only after B replies"
+
+always setup: count(partial) >= count(queued) and count(queued) >= count(prepared) and count(prepared) <= 1
+always owner: count(reply) == 0 or (seen(prepared) and seen(reply, 2))
+always overlap: (count(completed) == 0 or seen(reply, 2)) and (not seen(reply, 1) or seen(completed))
+finally occupied: seen(partial, 1) and count(partial) == 1 and count(completed) == 1
+finally both: count(reply) == 2 and seen(reply, 1) and seen(reply, 2)
+
+scenario "reply to the queued GET before the first head completes"
+  spawn Old()
+  expect holds
+
+scenario "wrong queue owner" with steal
+  spawn Old()
+  expect violates owner, overlap, both
+
+scenario "preparation closes the first socket" with abandon
+  spawn Old()
+  expect violates both

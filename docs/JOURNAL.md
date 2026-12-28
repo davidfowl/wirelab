@@ -11327,3 +11327,19 @@ cut 90,624 bytes from the executable. With 1,000 peers open it still
 used 16.53 MiB against 8.74 MiB for nginx. The median gap in anonymous
 pages was 6,477 KiB. Total paced CPU rose 1.34% against the C#
 controls. Keep the defaults.
+
+## 837 · What does a successful drain tell the application?
+
+C# handlers that select initial fields can now [borrow a listener and
+drain](../src/csharp/Http11/README.md#serving-a-listening-socket).
+In the [overlap test](../tests/server/shutdown/handover/Projected.cs)
+the replacement served a queued GET. The old listener then granted an
+upload and started draining. The upload occupied the whole shared
+budget, so the replacement returned 503 on a second upload. Both
+listeners drained. The overload still appeared in the request counters.
+
+Swapping the two signals in a temporary build closed the first socket
+before 100 Continue. The three [two-process overlap checks](../tests/server/shutdown/handover/process.py)
+also connect the order from the [TLC example](../tests/server/shutdown/handover/model/)
+to Vigil. They check one occupied slot and one queued GET. Scheduling
+and racing accepts can change which generation gets the second socket.
