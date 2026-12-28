@@ -131,6 +131,28 @@ def idle_race():
     assert 'caught by   proof parked_destination_is_empty: after input "report", "miss", "rearm"' in text
 
 
+def drain_window():
+    """Each C# drain lease is returned once after its last read settles."""
+    model = HERE / "drain_window.vigil"
+    path = HERE / "traces/drain_window.trace"
+    ok, text = judge(model, path, "ms")
+    assert ok and count(text, "every property holds") == 32, text
+    for build in ("stock", "small"):
+        for transport in ("watched", "portable"):
+            for outcome, sizes in (("EOF", (0, 255, 256, 257, 8193, 16385)), ("abort", (0, 257))):
+                for size in sizes:
+                    assert f"   {build} {transport} {size} {outcome}: every property holds" in text
+    # A balanced final count still allows an overlap or an early release.
+    for scenario, events, rule in (
+        (3, "first positive rent returned eof freed", "separate"),
+        (2, "rent freed cancelled", "ownership"),
+        (1, "rent eof", "released"),
+    ):
+        marks = "".join(f"  {mark}(1) {i}\n" for i, mark in enumerate(events.split()))
+        ok, text = judge_text(model, f'trace "wrong"\n  from scenario {scenario} seed 0\n' + marks)
+        assert not ok and f"violates {rule}" in text, text
+
+
 def pacing():
     """A half-period target used to pass the pacing upper bound."""
     ok, text = judge_text(HERE / "pacing.vigil", 'trace "early"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n')
@@ -138,6 +160,6 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, pacing]:
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

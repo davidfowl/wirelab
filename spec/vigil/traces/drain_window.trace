@@ -1,0 +1,228 @@
+trace "stock watched 0 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock watched 255 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock watched 256 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock watched 257 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock watched 8193 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock watched 16385 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock watched 0 abort"
+  from scenario 2 seed 0
+  expect holds
+  rent(1) 0
+  cancelled(1) 1
+  freed(1) 2
+trace "stock watched 257 abort"
+  from scenario 2 seed 0
+  expect holds
+  rent(1) 0
+  cancelled(1) 1
+  freed(1) 2
+trace "stock portable 0 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock portable 255 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock portable 256 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock portable 257 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock portable 8193 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock portable 16385 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "stock portable 0 abort"
+  from scenario 2 seed 0
+  expect holds
+  rent(1) 0
+  cancelled(1) 1
+  freed(1) 2
+trace "stock portable 257 abort"
+  from scenario 2 seed 0
+  expect holds
+  rent(1) 0
+  cancelled(1) 1
+  freed(1) 2
+trace "small watched 0 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "small watched 255 EOF"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  eof(1) 4
+  freed(1) 5
+trace "small watched 256 EOF"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  eof(1) 4
+  freed(1) 5
+trace "small watched 257 EOF"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  eof(1) 4
+  freed(1) 5
+trace "small watched 8193 EOF"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  eof(1) 4
+  freed(1) 5
+trace "small watched 16385 EOF"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  eof(1) 4
+  freed(1) 5
+trace "small watched 0 abort"
+  from scenario 2 seed 0
+  expect holds
+  rent(1) 0
+  cancelled(1) 1
+  freed(1) 2
+trace "small watched 257 abort"
+  from scenario 4 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  cancelled(1) 4
+  freed(1) 5
+trace "small portable 0 EOF"
+  from scenario 1 seed 0
+  expect holds
+  rent(1) 0
+  eof(1) 1
+  freed(1) 2
+trace "small portable 255 EOF"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  eof(1) 4
+  freed(1) 5
+trace "small portable 256 EOF"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  eof(1) 4
+  freed(1) 5
+trace "small portable 257 EOF"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  eof(1) 4
+  freed(1) 5
+trace "small portable 8193 EOF"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  eof(1) 4
+  freed(1) 5
+trace "small portable 16385 EOF"
+  from scenario 3 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  eof(1) 4
+  freed(1) 5
+trace "small portable 0 abort"
+  from scenario 2 seed 0
+  expect holds
+  rent(1) 0
+  cancelled(1) 1
+  freed(1) 2
+trace "small portable 257 abort"
+  from scenario 4 seed 0
+  expect holds
+  first(1) 0
+  positive(1) 1
+  returned(1) 2
+  rent(1) 3
+  cancelled(1) 4
+  freed(1) 5

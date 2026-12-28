@@ -1,0 +1,20 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -178,6 +178,17 @@
+                     using var aborted = abort.UnsafeRegister(
+                         static state => ((CancellationTokenSource)state!).Cancel(), closing);
+                     closing.CancelAfter(settings.DrainTimeout);
++                    // RFC 9112 section 9.6. Probe with a positive capacity so
++                    // zero means EOF. Late input keeps the original deadline.
++                    const int FirstDiscardBytes = 256;
++                    byte[] first = ArrayPool<byte>.Shared.Rent(FirstDiscardBytes);
++                    try
++                    {
++                        closing.Token.ThrowIfCancellationRequested();
++                        if (await stream.ReadAsync(first.AsMemory(0, FirstDiscardBytes), closing.Token) == 0)
++                            return;
++                    }
++                    finally { ArrayPool<byte>.Shared.Return(first, clearArray: true); }
+                     byte[] discard = ArrayPool<byte>.Shared.Rent(Limits.ReadBufferBytes);
+                     try
+                     {
