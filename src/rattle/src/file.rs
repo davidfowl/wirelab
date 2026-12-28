@@ -1,6 +1,6 @@
 //! A reply made from part of an open file (#417). See "Can a handler reply
 //! with a file?" in spec/CONNECTIONS.md.
-use crate::{Envelope, ExchangeOutcome, Output, ServerTransport, shutdown::os_error};
+use super::{Envelope, ExchangeOutcome, Output, ServerTransport, shutdown::os_error};
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, RawFd};
@@ -8,7 +8,7 @@ use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 
 #[cfg(not(feature = "contracts"))]
-use crate::shutdown::linux;
+use super::shutdown::linux;
 #[cfg(feature = "contracts")]
 use std::os::linux;
 
