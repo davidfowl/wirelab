@@ -1,0 +1,52 @@
+-- #368. Two workers react to a rearmed listener. Fifteen real waiters
+-- are already staged. There is one more place. No drains have started.
+-- Collapse the producer mutex into the check and the increment. Assume
+-- a full room, an eligible idle peer, no returning bytes and no stop.
+tick 1ms
+policy staging = 16
+policy drain_limit = 16
+policy grace = 50ms
+policy drain = 100ms
+policy target = 1000ms
+var waiting = 15
+var closing = 0
+
+mutant split "yield between checking the queue limit and spending it"
+mutant skip "retire the idle peer without waiting for confirmation"
+mutant twice "assign a second drain to the same waiter"
+
+proc Accept(id)
+  if waiting < staging
+    if broken split
+      yield
+    waiting = waiting + 1
+    mark admitted(id)
+
+proc Keeper()
+  mark pending(0)
+  -- Client zero is at the head of the original queue. Only its drain finishes here.
+  sleep 1ms
+  if not broken skip
+    sleep grace
+  if waiting == staging and closing < drain_limit
+    waiting = waiting - 1
+    closing = closing + 1
+    mark retired(0)
+    if broken twice
+      closing = closing + 1
+      mark retired(0)
+    sleep drain
+    closing = closing - 1
+    mark promoted(0)
+
+always bounded: waiting <= staging and closing <= drain_limit
+always confirmed: count(retired) == 0 or now >= grace
+always backed: count(promoted) <= count(retired) and count(retired) <= count(pending)
+finally progress: count(admitted) == 1 and count(promoted) == 1 and closing == 0 and waiting == 15
+deadline prompt: from pending to promoted within target - 1ms
+
+scenario "two notifications compete for the last waiting place"
+  spawn Accept(1)
+  spawn Accept(2)
+  spawn Keeper()
+  expect holds

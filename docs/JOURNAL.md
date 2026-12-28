@@ -9813,3 +9813,26 @@ with 100 open and 6% with 1,000. With four connections nothing changed.
 There each worker sleeps and wakes once per request. Leaving the client
 sooner, as Blood does, doubled the CPU, because every request then woke
 another worker. #367.
+
+## 748 · Why did 65 arrivals wait nearly four seconds?
+
+A Rattle room held one new client while an old connection drained.
+The next client paid that wait all over again. With four rooms and
+512 places full, [48 of 65 arrivals](../bench/scale/rattle_watches/balance-burst.jsonl)
+missed one second. The slowest took 3,784 ms. Let distinct waiters
+serve their own grace periods concurrently and overlap the drains.
+The [final trial](../bench/scale/rattle_watches/release-burst.jsonl)
+took 346 ms at worst. Exactly clients 0–64 left. All 512 remaining
+or new connections carried another checked reply.
+
+That buys time with extra sockets. Each room can stage up to 16
+waiting and 16 assigned to drains outside its occupied places.
+[The model](../bench/scale/rattle_watches/Leave.tla) still permits
+an extra retirement when a worker's claim expires before promotion.
+
+In [the two active orders](../bench/scale/rattle_watches/#reverse-and-combined-results)
+four rooms beat pinned Hyper in 8 of 12 pairs at 1,000 clients and
+5 of 12 at 100. At 100 they spent 36% more CPU per GET. The larger
+workload's paired rate advantage did not hold on standalone medians
+in reverse order. Keep #368 as a measurement of the 441d535b adapter.
+It predates entry 747. The shipping server is unchanged.

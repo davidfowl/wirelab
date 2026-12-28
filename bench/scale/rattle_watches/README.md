@@ -578,3 +578,15 @@ The check rejects substitution of a second forward block.
 python -B -m "$m.trial" "$b/release-reverse.jsonl" --release --reverse
 python -B -m "$m.pairs"
 ```
+
+### What protects the last waiting place?
+
+[The Vigil scenario](../../../vigil/models/rattle_refill.vigil)
+starts with 15 waiting clients. Two workers see the same listener
+ready. One more may enter. A keeper then confirms the first original
+waiter, starts one drain and promotes that waiter after 100 ms. The
+guarded schedule takes 151 ms. Separating the capacity check from
+the increment overfills the queue. Omitting grace and assigning two
+drains to one waiter also fail. This is a model of one keeper turn
+with an eligible idle peer, no returning bytes, a full drain and no
+stop. No native trace was judged against it.
