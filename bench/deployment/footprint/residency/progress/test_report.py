@@ -18,6 +18,16 @@ class Archive(TestCase):
                                  ("pending", True): 1, ("entered", False): 7})
         self.assertEqual(replay.TRACE.read_text(), replay.render(self.rows, True))
 
+    def test_partial_wave_counts(self):
+        # Maxima alone cannot distinguish 999 on-time replies from zero.
+        # Pin the reported totals independently of the wave verdicts.
+        self.assertEqual(report.remaining(self.rows), (22414, 22422, 22591, 22595, 34910))
+        self.assertEqual(self.row["progress"][1][9], 999)
+        marks = replay.render([self.row])
+        self.row["progress"][1][9] = 0
+        self.assertEqual(replay.render([self.row]), marks)
+        self.assertEqual(report.remaining(self.rows)[-1], 35909)
+
     def test_wrong_origin(self):
         self.row["progress"][0][3] = self.row["wall_ns"]
         self.assertRaisesRegex(ValueError, "common origin", report.bounds, self.row)

@@ -83,6 +83,13 @@ def decisions(row):
         yield (lo, hi, end, start, entry, finish), kind, bool(inherited)
 
 
+def remaining(rows):
+    # Starts, write returns, minimum and maximum entries still missing,
+    # and replies still unchecked. Entry count bounds reverse on subtraction.
+    return tuple(sum(N - record[i] for row in rows for record in row["progress"])
+                 for i in (5, 6, 8, 7, 9))
+
+
 def report(rows):
     paced.verify(rows)
     inputs, expected = [], []
@@ -106,7 +113,7 @@ def report(rows):
           sum(r["cgroup"]["nr_throttled"] for r in rows), "throttled periods")
     records = [x for row in rows for x in row["progress"]]
     print("GETs not yet started / written / entered (min, max) / checked by deadline",
-          *(sum(N - x[i] for x in records) for i in (5, 6, 8, 7, 9)))
+          *remaining(rows))
     print("waves without any write start", sum(x[5] == 0 for x in records))
     for arm in ("stock", "limit"):
         for continued in (False, True):

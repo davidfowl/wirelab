@@ -85,6 +85,13 @@ for started writes, returned writes, minimum and maximum entries and
 checked replies. Times use nanoseconds. Raw per-peer events are discarded,
 so replay cannot recompute the sorting or verify instrumentation.
 
+A reviewer changed 999 checked replies to zero in a copy of wave 1.
+Every Vigil judgment still matched. The last check was late either way.
+The [regression test](test_report.py) now pins the five published totals
+and the 999 count. This catches changes to those figures. It cannot
+establish the accuracy of the original counts or detect every pair of
+offsetting count changes.
+
 ## What does this change about the GC comparison?
 
 Six alternating pairs reused the prior Go executable and managed HTTP

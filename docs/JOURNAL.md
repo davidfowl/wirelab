@@ -9931,3 +9931,25 @@ With eight rooms and 1,000 active clients, the median paired rate
 was 65% above stock and 1.7% below pinned Hyper. The same adapter
 won five of twelve pairs against Hyper at both 100 and 1,000 clients.
 The shipping server is unchanged. #370.
+
+## 753 · Where was the request at the deadline?
+
+Of [34,910 late GETs](../bench/deployment/footprint/residency/progress/),
+22,414 had yet to begin the write on the Go driver. In 15 of 38
+missed waves no client had started writing. In seven others every
+handler had entered. Keep the whole deadline. It tells us what a
+client experienced, even when the HTTP library has yet to see a byte.
+
+We added a handler timestamp to the comparison host. The Go driver
+and managed HTTP library hashes stayed the same. [Lean](../bench/deployment/footprint/residency/progress/Bounds.lean)
+shows why the tenth handler needs ten writes to have started, even
+when requests change order. This let us bound the clock offset with
+anonymous ranks. The argument assumes one entry per exchange and a
+constant offset. Neither identifies time spent sending the reply.
+
+On 689a7e75, `admission_gap_reviewer` reproduced 1,152 wave classifications,
+2,304 Vigil endpoint checks and the reset control from a separate export.
+Changing 999 checked replies to zero left the last reply late, so the
+wave verdicts still passed. We now check the published totals separately.
+The original events were discarded. This replay cannot independently
+recount them. Keep the earlier ordinary latency regression open. #296.
