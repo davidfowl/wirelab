@@ -109,7 +109,7 @@ let admin = Server::bind("127.0.0.1:8081", options())?;
 let hosted = ServerProtocol::new(options())?;
 ```
 
-A shared budget replaces `max_buffered_body_bytes`. Its capacity must cover `max_body_bytes`. A server can start while another holds bytes. Use `capacity()` to size the group and `available()` for a snapshot. A snapshot cannot guarantee admission.
+A shared budget replaces `max_buffered_body_bytes` for request admission only. Its capacity must cover `max_body_bytes`. A server can start while another holds bytes. Use `capacity()` to size the group and `available()` for a snapshot. A snapshot cannot guarantee admission.
 
 The [reservation rule](../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) applies before 100 Continue. A fixed upload reserves its declared length, a chunked upload reserves the request limit, and a streaming handler owns its storage. A refusal sends 503. Dropping the exchange returns its bytes even on a read error, write error or interrupted shutdown. Bytes retained by application code, socket buffers and allocator overhead need separate limits.
 
@@ -256,7 +256,7 @@ fn download(mut file: std::fs::File, size: usize) -> http11::Response {
 }
 ```
 
-Use this for a large reply. The server asks for the next piece once the client has taken the last one, and [a slow client does not hold a worker](../../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) between two pieces. The callback of `stream` does.
+Use this for a large reply. The server asks for the next piece once the previous one has been written. If a write stalls, the listener can [set the piece aside](../../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) and serve another client when the piece fits its pending response allowance. A `stream` callback keeps its worker.
 
 - Add content to the empty buffer. Return true if there is more and false for the last piece.
 - Every piece but the last needs content. Pass `None` for an unknown length.
@@ -265,6 +265,23 @@ Use this for a large reply. The server asks for the next piece once the client h
 - Any worker may make the next call, so the callback must be `Send`. Do not wait for events in it.
 
 [Tests](../../tests/library/pieces.py).
+
+### Sizing pending responses
+
+A service accepting small uploads can serve large downloads without raising its upload limit.
+
+```rust
+let options = http11::ServerOptions {
+    max_body_bytes: 4096,
+    max_buffered_body_bytes: 32768,
+    max_pending_response_bytes: Some(1024 * 1024),
+    ..http11::ServerOptions::default()
+};
+```
+
+Allow for the entire framed reply or current piece, including any prefix already written. A [64 KiB chunk needs 65,545 bytes](../../bench/rattle/writer_reuse/#how-much-room-does-a-piece-need) between the first and last chunks. Include the head on the first piece and any closing framing and trailers on the last.
+
+An oversized write keeps its worker. When several waiting replies together exceed the target, the listener can close waiting connections. This setting controls which writes may wait without a worker. Active writes, application allocations and socket memory can exceed it. It applies to ordinary and graceful listeners. A host driving a socket directly owns its scheduling.
 
 ## Sending Early Hints
 
@@ -358,7 +375,7 @@ The library and the protocol fixture share [worker startup and phase readers](sr
 
 | Library option | Default | Scope |
 | --- | ---: | --- |
-| `workers` | 8 | Requests served at the same time. A request keeps its worker from the moment it is complete until the client [stops taking the reply](../../spec/CONNECTIONS.md#what-if-the-client-reads-slowly). A streaming handler keeps it from the end of the head to the end of the reply |
+| `workers` | 8 | Requests served at the same time. A [pending write](#sizing-pending-responses) can release the worker once the handler returns. A streaming callback runs on its worker until it returns |
 | `max_connections` | 512 | Open connections, including quiet ones. At least `workers` |
 | `accept_retry_delay` | 100 ms | Pause after accept failure. Interrupted calls retry immediately |
 | `header_timeout` | 10 s | Start line and all headers, including refills |
@@ -368,9 +385,10 @@ The library and the protocol fixture share [worker startup and phase readers](sr
 | `drain_timeout` | 100 ms | How long to read late input after [output shutdown](../../spec/TEARDOWN.md) |
 | `max_requests` | 1,000 | Request count per connection |
 | `max_body_bytes` | 16 MiB | Decoded request body per exchange |
-| `max_buffered_body_bytes` | 128 MiB | [Shared reservations](../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) for all requests on this Server, including full per-request charges for chunks. Replies that wait for a slow client may hold as much again |
+| `max_buffered_body_bytes` | 128 MiB | [Shared reservations](../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) for all requests on this Server, including full per-request charges for chunks unless a shared request budget replaces this limit |
+| `max_pending_response_bytes` | `None` | [Pending replies per listener](#sizing-pending-responses). Defaults to `max_buffered_body_bytes` even with a shared request budget. `Some(0)` keeps writes on workers |
 
-Use `..ServerOptions::default()` for unspecified fields. The synchronous handler has no deadline. The listener validates Upgrade syntax even when switching is disabled.
+Use `..ServerOptions::default()` for unspecified fields. Existing exhaustive literals need `max_pending_response_bytes: None` to retain the old behavior. The synchronous handler has no deadline. The listener validates Upgrade syntax even when switching is disabled.
 
 Add optional response metadata to `Response.trailers` in order. The writer validates it before sending the head and selects chunked framing only for eligible requests. See the [handler example](../../examples#optional-response-trailers) and [delivery rules](../../spec/RESPONSE-TRAILERS.md#when-does-a-handler-send-trailers).
 

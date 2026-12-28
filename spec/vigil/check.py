@@ -406,7 +406,8 @@ def writer_reuse():
     """Four trials per native Rattle recording missed progress even though all connections recovered."""
     # The live report fails for any missed progress. The historical check
     # must preserve the four counterexamples and reject corrupted traces.
-    subprocess.run([sys.executable, "-B", "-m", "unittest", "bench.rattle.writer_reuse.test_report"],
+    subprocess.run([sys.executable, "-B", "-m", "unittest", "bench.rattle.writer_reuse.test_report",
+                    "bench.rattle.writer_reuse.test_budget"],
                    cwd=HERE.parents[1], check=True, timeout=60)
 
 

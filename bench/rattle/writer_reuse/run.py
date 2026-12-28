@@ -78,11 +78,12 @@ def probes(peer, reader, start, ports, row):
     return samples, end
 
 
-def trial(binary, workers, mode):
+def trial(binary, workers, mode, *, pending_bytes=None):
     slow = mode != "control"
     command = [binary, "--outcomes"]
-    budget = 4 if mode == "tight" else host.MEMORY
-    with host.Server(command, workers=workers, memory=budget,
+    budget = 4 if mode in ("tight", "tight_stream") else host.MEMORY
+    limits = budget if pending_bytes is None else f"{budget}:{pending_bytes}"
+    with host.Server(command, workers=workers, memory=limits,
                      write_ms=WRITE_SECONDS * 1000) as server, ExitStack() as stack:
         peer = stack.enter_context(server.connect(GET))
         reader = stack.enter_context(peer.makefile("rb"))
@@ -90,9 +91,12 @@ def trial(binary, workers, mode):
         server.expect("Completed")
         events = ["warm"]
         row = dict(mode=mode, workers=workers, requests=REQUESTS, rate=RATE, budget=budget, events=events)
+        if pending_bytes is not None:
+            row["pending_bytes"] = pending_bytes
         ports = None
         if slow:
-            stream, sent, head, ports = stalled(stack, server, "pieces" if mode == "tight" else mode)
+            producer = {"tight": "pieces", "tight_stream": "stream"}.get(mode, mode)
+            stream, sent, head, ports = stalled(stack, server, producer)
             row["queued"] = queued(ports)
             events.append("queued")
         cpu = process_clock(server.child.pid)

@@ -17,9 +17,46 @@ deliberately forces this case with a 64 KiB piece.
 
 For an application serving large responses, prefer `pieces` when the
 producer can return promptly between pieces. Allow room for the framed
-piece and headers in `max_buffered_body_bytes`. A spare worker helps
+piece and headers in [`max_pending_response_bytes`](../../../src/rattle/README.md#sizing-pending-responses). A spare worker helps
 with one stalled push callback. Both workers can still be occupied by
 [two such callbacks](../../../tests/server/writer_pressure/).
+
+## How much room does a piece need?
+
+With four bytes of upload credit, the old default also gave the listener
+four bytes for pending output. Raising that limit to free a worker would
+also admit more upload data. A listener can now size these independently.
+
+A subsequent 64 KiB chunk costs **65,545 bytes**. Count seven for
+`10000\r\n`, 65,536 for data and two for `\r\n` (RFC 9112 §7.1).
+The [writer](../../../src/rattle/src/lib.rs#L358-L408) keeps this entire
+piece after a partial write. The first piece also carries the head.
+
+[Two runs in opposite order](budget.jsonl) used one native Rattle build
+and one worker. Each row includes 999 scheduled GETs per run. Each target
+was one second from its due time. The other writer had two seconds.
+
+| Producer | Upload bytes | Pending bytes | Late out of 1,998 | Scheduled p99 in ms |
+| --- | ---: | ---: | ---: | ---: |
+| pieces | 4 | inherited 4 | 1,998 | 1,884 / 2,005 |
+| pieces | 64 MiB | 0 | 1,998 | 2,008 / 2,177 |
+| pieces | 4 | 65,544 | 1,998 | 1,998 / 2,074 |
+| pieces | 4 | 65,545 | 0 | 451 / 71 |
+| pieces | 4 | 65,546 | 0 | 2 / 33 |
+| stream | 4 | 65,545 | 1,998 | 2,017 / 2,031 |
+
+At equality the first probe took 0.47 / 0.49 ms. The driver itself
+was 450 / 70 ms late at p99. Server CPU varied from 65 to 196 µs per
+probe at equality and 49 to 100 µs with the inherited limit. RSS at EOF
+was 5,096 KiB versus 5,088 / 5,084 KiB. These shared-host runs show when
+the worker became available. They cannot rank speed or bound allocations.
+
+For each pending limit a separate buffered test holds four upload bytes,
+requires a concurrent request to get 503 and checks another four-byte POST
+after release. The [decision model](../../../spec/vigil/reply_budget.vigil)
+checks the arithmetic and four deliberate mistakes. The [trace judge](report.py)
+checks observed progress and recovery separately. The live test infers
+worker availability from replies. It cannot see the internal parking call.
 
 ## How can p99 miss a two-second wait?
 
@@ -112,10 +149,12 @@ scripts/ci/vigil.sh
 lean -DwarningAsError=true bench/rattle/writer_reuse/Lateness.lean
 (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
 out=$(mktemp -d)
+python -B -m bench.rattle.writer_reuse.budget src/rattle/bazel-bin/handler_checks > "$out/budget.jsonl"
 python -B -m bench.rattle.writer_reuse.run src/rattle/bazel-bin/handler_checks > "$out/live.jsonl"
 python -B -m bench.rattle.writer_reuse.report "$out/live.jsonl"
 ```
 
-The report exits unsuccessfully for a progress miss. To check the saved
+The budget check requires the exact success and stall pattern above.
+The original report exits unsuccessfully for any progress miss. To check the saved
 evidence and rejection controls separately, run
-`python -B -m unittest bench.rattle.writer_reuse.test_report`.
+`python -B -m unittest bench.rattle.writer_reuse.test_report bench.rattle.writer_reuse.test_budget`.

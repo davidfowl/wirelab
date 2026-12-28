@@ -312,10 +312,11 @@ impl Slot<'_> {
         Some(upload)
     }
 
-    /// Whether a reply may wait here with so many bytes. Slow readers must
-    /// not hold more memory than the listener allows for uploads, so the
-    /// oldest replies make room for a new one. One that is too large on its
-    /// own keeps its worker.
+    /// A parked write retains the whole current buffer, including any sent
+    /// prefix and chunk framing (RFC 9112 §7.1). An oversized write keeps
+    /// its worker. Shed waiting replies on aggregate pressure. This policy
+    /// is independent of upload credit so small uploads need not stall
+    /// unrelated connections behind a slow reader (#4, #9).
     pub(super) fn holds(&self, bytes: usize) -> bool {
         let most = self.room.rules.unsent as u64;
         if bytes as u64 > most { return false; }

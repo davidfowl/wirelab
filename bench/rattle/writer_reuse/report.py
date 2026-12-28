@@ -19,7 +19,7 @@ def require(ok, label):
 
 def check(row):
     slow = row["mode"] != "control"
-    require(row["budget"] == (4 if row["mode"] == "tight" else 64 << 20), "holding budget")
+    require(row["budget"] == (4 if row["mode"] in ("tight", "tight_stream") else 64 << 20), "holding budget")
     require((row["requests"], row["rate"]) == (1000, 1024), "workload")
     require(0 < row["recovery_ns"] <= LIMIT, "recovery over one second")
     require(row["cpu_ns"] > 0 and row["rss_kib"] > 0, "missing resources")
@@ -46,7 +46,8 @@ def check(row):
             "write deadline")
     expiry = row["expiry_from_start_ns"]
     if row["first_ns"] > expiry:
-        require(row["workers"] == 1 and row["mode"] in ("stream", "tight"), "new blocked case")
+        can_block = row["mode"] in ("stream", "tight", "tight_stream") or row.get("pending_bytes") == 0
+        require(row["workers"] == 1 and can_block, "new blocked case")
         require(row["pending_tx"] > 0 and row["missed"] > 0 and "still_queued" not in row
                 and LIMIT <= row["unreadable_ns"] < expiry - row["first_sent_ns"], "unconfirmed stall")
         return 3
@@ -59,6 +60,11 @@ def replay(rows):
     order = [(r["block"], r["workers"], r["mode"]) for r in rows]
     expected = [(1, *case) for case in CASES] + [(2, *case) for case in reversed(CASES)]
     require(order == expected, "missing or reordered case")
+    require(all("pending_bytes" not in row for row in rows), "unexpected reply override")
+    return judge(rows)
+
+
+def judge(rows):
     build = rows[0]["builds"]
     require(re.fullmatch("[0-9a-f]{64}", build["handler_checks"])
             and all(r["builds"] == build for r in rows), "build changed")

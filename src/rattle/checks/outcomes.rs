@@ -178,10 +178,17 @@ pub fn run(args: Vec<String>, buffered: bool) -> io::Result<()> {
     let millis = |index: usize| Duration::from_millis(args[index].parse().unwrap());
     let reports = Arc::new(Reports(ServerMetrics::new()));
     let observer: Arc<dyn ExchangeObserver> = reports.clone();
+    // A single value exercises the listener default. A pair keeps upload
+    // credit fixed while varying how much output may wait off worker.
+    let (requests, pending) = match args[8].split_once(':') {
+        Some((input, output)) => (input.parse().unwrap(), Some(output.parse().unwrap())),
+        None => (args[8].parse().unwrap(), None),
+    };
     let options = ServerOptions {
         observer: Some(observer),
         workers: args[1].parse().unwrap(),
-        max_body_bytes: 4, max_buffered_body_bytes: args[8].parse().unwrap(),
+        max_body_bytes: 4, max_buffered_body_bytes: requests,
+        max_pending_response_bytes: pending,
         header_timeout: millis(4), body_timeout: millis(5),
         write_timeout: millis(6), handoff_timeout: millis(7),
         tunnel_authority: Some("a:1".to_owned()), upgrade_protocol: Some("fixture/1".to_owned()),

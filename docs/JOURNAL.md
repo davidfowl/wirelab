@@ -11059,3 +11059,16 @@ the space for one piece brought the stall back. Both native recordings
 preserve four failed trials each. Vigil distinguishes progress from
 eventual recovery. Lean checks when the first wait alone implies that
 every remaining target has already been missed.
+
+## 818 · Should a small upload limit slow down downloads?
+
+A Rattle listener used the upload limit twice. It also decided whether
+a worker could leave a partially written reply to serve someone else.
+We kept that default for existing callers and added a [separate reply
+allowance](../src/rattle/README.md#sizing-pending-responses).
+
+With upload credit fixed at four bytes, one byte of [chunk framing](../bench/rattle/writer_reuse/#how-much-room-does-a-piece-need)
+changed the result. At 65,544 bytes all 1,998 probes were late. At 65,545
+every probe met its deadline. Another upload still got 503 while the
+four bytes were held and succeeded after release. A synchronous producer
+still held its worker. This experiment covers one stalled writer.
