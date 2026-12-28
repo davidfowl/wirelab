@@ -10011,3 +10011,21 @@ live vector and the credit available for the next request tell us
 different things from the pages the process keeps. We did not measure
 which allocations held those pages. Keep the shipping policy and the
 recovery gate open. #257.
+
+## 757 · What does an eight-byte saving buy on a live server?
+
+[Four C# response factories](../bench/deployment/footprint/response_size/)
+each allocated eight fewer bytes in BenchmarkDotNet. The Native AOT
+store allocated about seven to eight fewer bytes per GET. After collection
+with 1,000 peers, both builds held about 3 MiB of managed data. A smaller
+short-lived response can reduce allocation per request while doing little
+for idle memory.
+
+All 2,156,000 GETs passed. The candidate missed both CPU and both memory
+targets. Its median scheduled p99 looked better in isolation. Comparing
+each launch with the two controls in its own round reversed that result
+to a 24.44% median increase. The independent recount by
+`admission_gap_reviewer` at 12252438 caught this. We now show both views.
+Keep the current library and target objects that survive a quiet period.
+The focused checks caught a deliberate error that confused an
+unknown length with zero. We did not run the full verification suite. #296.
