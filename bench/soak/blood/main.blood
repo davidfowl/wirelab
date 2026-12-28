@@ -63,7 +63,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             while (std.sys.Stdio.read_in(mut input) ?? 0) > 0 {}
             control.stop()
             let result = std.tasks.Task.join_ok(move serving)
-            if result is .Err(_) { return 1 }
+            if !(result is .Ok(.Drained)) { return 1 }
         }
         std.sys.Stdio.write_out("stopped\n")?
         0

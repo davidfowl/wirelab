@@ -1,0 +1,67 @@
+-- #391. Client observations on a slow connection and an independent GET.
+-- queued and pending sample a nonempty ESTABLISHED send queue on either
+-- side of that GET. They do not show continuous blockage or worker state.
+-- expire records FIN_WAIT1 with the receive window held after the driver's
+-- deadline tolerance. Each tick is an ordinal, not a measure of latency.
+tick 1ms
+policy expires = false
+
+mutant early "observe the pipelined successor before the whole reply"
+mutant unchecked "declare recovery without checking EOF"
+
+proc Observer()
+  mark queued
+  sleep 1ms
+  mark independent
+  sleep 1ms
+  mark pending
+  sleep 1ms
+  if expires
+    mark expire
+    sleep 1ms
+    mark prefix
+  else
+    mark resume
+    sleep 1ms
+    if broken early
+      mark successor
+      sleep 1ms
+    mark whole
+    if not broken early
+      sleep 1ms
+      mark successor
+  sleep 1ms
+  if not broken unchecked
+    mark eof
+    sleep 1ms
+  mark recovered
+  sleep 1ms
+  mark stopped
+
+always pressure: count(queued) >= count(independent) and count(independent) >= count(pending)
+always decision: count(pending) >= count(resume) + count(expire)
+always response: count(resume) >= count(whole) and count(whole) >= count(successor) and count(expire) >= count(prefix)
+always closed: count(successor) + count(prefix) >= count(eof)
+always recovery: count(eof) >= count(recovered) and count(recovered) >= count(stopped)
+finally disposition: count(resume) == (if expires then 0 else 1) and count(expire) == (if expires then 1 else 0)
+-- A single entry and exit, together with the prefix inequalities, force
+-- exactly one occurrence of every observation on the selected path.
+finally complete: count(queued) == 1 and count(stopped) == 1
+
+scenario "resume and verify both replies before EOF"
+  spawn Observer()
+  expect holds
+
+scenario "expiry leaves only a strict prefix before EOF"
+  let expires = true
+  spawn Observer()
+  expect holds
+
+scenario "successor arrives before completion" with early
+  spawn Observer()
+  expect violates response
+
+scenario "recovery omits EOF" with unchecked
+  let expires = true
+  spawn Observer()
+  expect violates recovery

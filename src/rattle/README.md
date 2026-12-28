@@ -12,6 +12,35 @@ Two [connection pools](../../spec/CLIENT-POOL.md) sit on top of the client. [`Cl
 
 Start with the [standalone handler](examples). The [http11 library](src/lib.rs) exposes `Server`, `ServerOptions`, `Request` and `Response`. Pass your address to `Server::bind` and your handler to `Server::serve`. If your application already accepts connections, call `serve_connection` on an accepted TCP stream.
 
+## Serving an endpoint table
+
+Build one [`Endpoints` table](src/endpoints.rs) for the listener. Each route
+chooses which headers to keep, how to read the body and how many decoded
+bytes to accept. For example, this echo handler accepts at most three bytes.
+
+```rust
+use http11::{Endpoints, Response, Server, ServerOptions};
+
+let routes = Endpoints::new()
+    .fixed_text("GET", "/health", "ok", 0, None)?
+    .buffered("POST", "/echo", &[], 3, None, |request| {
+        Response::new(200, request.body)
+    })?;
+let server = Server::bind("127.0.0.1:8080", ServerOptions::default())?;
+server.serve_endpoints(&routes)?;
+```
+
+On this listener a four-byte `Content-Length` on `POST /echo` gets 413
+before 100 Continue or handler dispatch. For incremental input use
+`streaming` on the same table. Its callback receives a borrowed
+`EndpointBody` and can read or drain the decoded bytes.
+
+For [graceful shutdown](#stopping-the-listener-on-linux), give the
+signal thread the shutdown handle and call `server.serve_endpoints(&routes)`
+on the graceful server. Workers share the table and its concurrency
+limits. The [handover adapter](checks/activation.rs) uses both body
+modes on a listener passed between processes.
+
 ## Limiting connections from one address
 
 Set `ServerOptions.max_connections_per_address` to a positive number to limit sockets per IPv4 address or IPv6 /64. For example, `hello 8080 2` admits two connections from one address. The default is zero (disabled). Leave it disabled behind a shared proxy unless the proxy itself is the intended unit. Only the TCP peer counts. The listener ignores forwarding headers.
@@ -434,7 +463,7 @@ let outcome = std::thread::scope(|scope| {
 })?;
 ```
 
-Use the signal thread shown above, or follow the [process adapter](checks/activation.rs). Both `serve` and `serve_streaming` use the same startup barrier and stop gate. The constructor validates the options and rejects a blocking handle. The caller must supply a listening TCP socket and keep it nonblocking. The kernel shares status flags across duplicates. The adapter assumes the supervisor passed a valid descriptor with unique ownership in the child.
+Use the signal thread shown above, or follow the [process adapter](checks/activation.rs). The methods `serve`, `serve_streaming` and `serve_endpoints` share the startup barrier and stop gate. The constructor validates the options and rejects a blocking handle. The caller must supply a listening TCP socket and keep it nonblocking. The kernel shares status flags across duplicates. The adapter assumes the supervisor passed a valid descriptor with unique ownership in the child.
 
 To let established peers finish a head while a replacement starts, construct
 the server with a second interval. Use the same serving loop as above.

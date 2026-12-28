@@ -178,16 +178,31 @@ sealed partial class Wire
                     using var aborted = abort.UnsafeRegister(
                         static state => ((CancellationTokenSource)state!).Cancel(), closing);
                     closing.CancelAfter(settings.DrainTimeout);
-                    byte[] discard = ArrayPool<byte>.Shared.Rent(Limits.ReadBufferBytes);
-                    try
+                    // RFC 9112 §9.6, #296. A peer can pause after FIN or between
+                    // writes. Wait without a lease each time, under the same
+                    // deadline. Only a positive-capacity read can establish EOF.
+                    while (true)
                     {
-                        var window = discard.AsMemory(0, Limits.ReadBufferBytes);
-                        // Time is the only bound. Stopping after a byte count resets a
-                        // client that is still sending, which can destroy the reply.
-                        do closing.Token.ThrowIfCancellationRequested();
-                        while (await stream.ReadAsync(window, closing.Token) != 0);
+                        closing.Token.ThrowIfCancellationRequested();
+                        var readiness = stream.ReadAsync(Memory<byte>.Empty, closing.Token);
+                        await readiness;
+                        byte[] discard = ArrayPool<byte>.Shared.Rent(Limits.ReadBufferBytes);
+                        try
+                        {
+                            var window = discard.AsMemory(0, Limits.ReadBufferBytes);
+                            // Reuse this window for an already queued burst. A
+                            // short read or empty queue goes back to readiness.
+                            int count;
+                            do
+                            {
+                                closing.Token.ThrowIfCancellationRequested();
+                                count = await stream.ReadAsync(window, closing.Token);
+                                if (count == 0) return;
+                            }
+                            while (count == window.Length && socket.Available > 0);
+                        }
+                        finally { ArrayPool<byte>.Shared.Return(discard, clearArray: true); }
                     }
-                    finally { ArrayPool<byte>.Shared.Return(discard, clearArray: true); }
                 }
                 catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException) { }
             }

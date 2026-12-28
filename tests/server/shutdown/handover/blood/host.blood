@@ -28,6 +28,39 @@ impl wire.Handler for App {
     }
 }
 
+// Each endpoint shares the generation's dispatch counter. Refusals before
+// Continue and a connection still in the listen queue must not reach it.
+@derive(Copy)
+priv struct Route { app: view App }
+
+priv fn begin(app: App, mut res: wire.Response) {
+    let _ = app.calls.fetch_add(1, std.sync.Ordering.Relaxed)
+    res.body.push_str(app.name)
+    res.body.push_byte(':')
+}
+
+impl wire.ProjectedHandler for Route {
+    fn handle(route: Self, req: wire.ProjectedRequest, mut res: wire.Response) {
+        begin(route.app, mut res)
+        if std.bytes.eq(req.path, b"/3") { res.body.push_str("ok") }
+        else if std.bytes.eq(req.path, b"/2") { res.body.push_bytes(req.body) }
+        else { res.status = 500 }
+    }
+
+    fn handle_stream(route: Self, req: wire.ProjectedRequest, mut res: wire.Response, _length: Option<u64>,
+        read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        begin(route.app, mut res)
+        if !std.bytes.eq(req.path, b"/4") { res.status = 500; return }
+        loop {
+            match read(mut res.body, .Read(2)) {
+                .Data(_) => {},
+                .End(_) => return,
+                .Failed => { res.status = 400; return },
+            }
+        }
+    }
+}
+
 // The parent waits for each acknowledgement before sending another command.
 priv fn command() -> str needs { std.sys.Stdio } {
     let input = std.bytes.Bytes.new()
@@ -73,6 +106,31 @@ priv fn supervise(control: wire.Shutdown, app: App, direct: bool) -> bool needs 
     }
 }
 
+priv fn run<H: ?Discard + wire.Handler + std.Shareable>(fd: u32, options: wire.ServerOptions, handler: H,
+    control: wire.Shutdown, app: App, direct: bool, invalid: bool) -> bool
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.sys.Stdio } {
+    let ok = false
+    scope {
+        let server = fork {
+            let listener = std.os.from_raw(fd.to_i32())
+            try wire.listen_on_gracefully(move listener, options, handler, control, 10000)
+        }
+        if control.wait_bound() {
+            ok = !invalid && supervise(control, app, direct)
+        } else if invalid {
+            control.prepare()
+            ok = !control.wait_prepared() && !control.wait_draining()
+        }
+        if !ok {
+            app.release.notify_all()
+            control.stop()
+        }
+        let result = std.tasks.Task.join_ok(move server)
+        ok = ok && (if invalid { result is .Err(_) } else { result is .Ok(.Drained) })
+    }
+    ok
+}
+
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
@@ -89,28 +147,22 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         let app = App { name: args[1].clone(), hold }
         std.sys.Stdio.write_out("ready\n")?
         let start = command()
-        if start != "go\n" && start != "go 1\n" { return 2 }
+        let plan = start == "go plan\n"
+        if !plan && start != "go\n" && start != "go 1\n" { return 2 }
         // One place for each worker, so that a client stays in the queue.
-        let count: u16 = if start == "go 1\n" { 1 } else { 4 }
+        let count: u16 = if start == "go\n" { 4 } else { 1 }
         let options = wire.ServerOptions { port: 0, backlog: 0, workers: count, connections: count }
-        let ok = false
-        scope {
-            let server = fork {
-                let listener = std.os.from_raw(fd.to_i32())
-                try wire.listen_on_gracefully(move listener, options, app, control, 10000)
-            }
-            if control.wait_bound() {
-                ok = !invalid && supervise(control, app, direct)
-            } else if invalid {
-                control.prepare()
-                ok = !control.wait_prepared() && !control.wait_draining()
-            }
-            if !ok {
-                app.release.notify_all()
-                control.stop()
-            }
-            let result = std.tasks.Task.join_ok(move server)
-            ok = ok && (if invalid { result is .Err(_) } else { result is .Ok(.Drained) })
+        let ok = if plan {
+            options.max_body_bytes = 8
+            let handler = Route { app }
+            let .Some(table) = wire.endpoints<Route>([
+                wire.Endpoint<Route> { method: "GET", path: "/3", handler, max_body_bytes: 0 },
+                wire.Endpoint<Route> { method: "POST", path: "/2", handler, max_body_bytes: 3 },
+                wire.Endpoint<Route> { method: "POST", path: "/4", handler, max_body_bytes: 3, streaming: true },
+            ], 0) else { return 2 }
+            run(fd, options, table, control, app, direct, invalid)
+        } else {
+            run(fd, options, app, control, app, direct, invalid)
         }
         if !ok { return 1 }
         let calls = app.calls.load(std.sync.Ordering.Acquire)

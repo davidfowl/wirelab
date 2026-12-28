@@ -117,6 +117,24 @@ Keep the socket alive until the task returns. The server owns the accepted conne
 
 For [process replacement](../../../spec/ACTIVATION.md), the supervisor retains its own handle. On Linux set nonblocking mode before passing descriptors to children. Async accepts can change shared kernel flags. The [example child](../../../tests/library/activation/csharp/Program.cs) wraps its inherited descriptor in a `SafeSocketHandle` and disposes it after serving.
 
+An `EndpointPlan` can borrow the same kind of socket. Build the plan once
+to share body reservations and endpoint admission across listener calls.
+
+```csharp
+var plan = new EndpointPlan(options, [
+    Endpoint.FixedText("GET", "/health", "ok"),
+    Endpoint.Buffered("POST", "/import", HeaderProjection.None, ImportAsync,
+        maxBodyBytes: 65536, maxConcurrentRequests: 4)
+]);
+var result = await plan.ListenGracefullyAsync(listener, prepareToken, timeout, stoppingToken);
+```
+
+Use `plan.ListenGracefullyAsync(listener, stoppingToken)` for a single stop
+signal or `plan.ListenAsync(listener, cancellationToken)` for immediate
+cancellation. Each invocation has its own connection limit. Four imports
+can run across both listeners on this plan. Constructing a second plan
+creates a separate endpoint limit. See the [overlap test](../../../tests/server/shutdown/handover/Plans.cs).
+
 ### Give existing clients time before shutdown
 
 When a host manages the listen queue, it can ask this generation to

@@ -10,7 +10,14 @@ if (args is [var descriptor, "o" or "n"])
     return;
 }
 
+if (args is [var fd, "plan", "o" or "n", var interval])
+{
+    await Sockets.PlanChild(int.Parse(fd), args[2], int.Parse(interval));
+    return;
+}
+
 await Timing.CheckAsync();
+await Sockets.Plans();
 await Sockets.SilentPeer();
 await Sockets.SpareSlot();
 foreach (bool streaming in new[] { false, true })
@@ -88,9 +95,9 @@ static partial class Sockets
         if (used == 0) return false;
         var wire = Encoding.ASCII.GetString(bytes, 0, used);
         if (used == bytes.Length || !wire.StartsWith("HTTP/1.1 200 OK\r\n", StringComparison.Ordinal)
-            || !wire.Contains("\r\nContent-Length: 1\r\n", StringComparison.OrdinalIgnoreCase)
+            || !wire.Contains($"\r\nContent-Length: {expected.Length}\r\n", StringComparison.OrdinalIgnoreCase)
             || !wire.EndsWith("\r\n\r\n" + expected, StringComparison.Ordinal)
-            || wire.IndexOf("\r\n\r\n", StringComparison.Ordinal) != used - 5)
+            || wire.IndexOf("\r\n\r\n", StringComparison.Ordinal) != used - 4 - expected.Length)
             throw new InvalidDataException("Wrong or incomplete response");
         return true;
     }

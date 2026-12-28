@@ -32,6 +32,37 @@ The upload client in this schedule waits for the other response. A supervisor th
 
 [RFC 9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) governs persistence on one connection. [Section 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) governs teardown. Preserving an accept queue across a process change is an additional host policy. No HTTP rule returns an accepted socket to that queue. A successful accept can race a stop signal. The diagram excludes that race by occupying the only slot before the second client connects.
 
+**One worker can serve several connections.** At `8059012a` the Blood
+[activation host](../tests/library/activation/blood/main.blood) used one
+worker with the default 512 connection slots. The upload could yield the
+worker. With 250 ms before stop, A answered the GET in all three replays.
+The [activation test](../evidence/check-listener-activation.py) now sets
+one connection per host, checks queue readiness before and after stop,
+and runs the delayed schedule alongside immediate stop. The extra delay
+gives the worker a chance to run. It is not a protocol deadline.
+
+## What happens to an endpoint limit during replacement?
+
+Moving a listening socket moves no application counters. Suppose an import
+endpoint has one slot. A accepts the request head, reserves that slot and
+sends `100 Continue`. Can B admit another import?
+
+* **Same C# plan, two listener calls.** No. The [overlap test](../tests/server/shutdown/handover/Plans.cs)
+  expects 503 as B's first reply. After A finishes the upload, B grants a
+  retry. Rebuilding the plan for each call would silently double capacity.
+* **Separate processes.** Each builds its own table. The supervisor must
+  account for the sum of their limits during overlap. A shared kernel
+  queue does not enforce an application-wide limit.
+
+[The three-library test](../tests/server/shutdown/handover/plans.py)
+uses every ordered pair of C#, Blood and native Rattle. B must answer
+the queued socket, apply its own three-byte endpoint limit before inviting
+a body and dispatch a legal streamed upload. A still owes the first client
+its buffered response after the stop signal. [Vigil](vigil/plan_handover.vigil)
+checks the observed order and generation labels. The test deliberately
+occupies A's only slot. It makes no claim about a spare worker racing to
+accept or the time between events.
+
 ## Preparing a borrowed C# listener
 
 [An accepted socket can lose its first GET](../bench/rollout/first_request/)

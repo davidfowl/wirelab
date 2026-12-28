@@ -4,6 +4,7 @@
 
 These were tests inside Vigil's own test file. They are evidence about
 WireLab's servers, so they live here and use the tool as anyone would."""
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -23,11 +24,11 @@ def judge(model, trace, unit="ns"):
     return vigil("judge", model, trace, "--unit", unit)
 
 
-def judge_text(model, text):
+def judge_text(model, text, unit="ns"):
     with tempfile.NamedTemporaryFile("w", suffix=".trace") as file:
         file.write(text)
         file.flush()
-        return judge(model, file.name)
+        return judge(model, file.name, unit)
 
 
 def count(text, part):
@@ -328,6 +329,78 @@ def continue_order():
         assert result in text, result
 
 
+WRITER_EVENTS = {"queued", "independent", "pending", "resume", "whole", "successor",
+                 "expire", "prefix", "eof", "recovered", "stopped"}
+PRODUCER_EVENTS = {"queued", "stop", "failed(1)", "failed(2)", "refused(1)", "refused(2)",
+                   "timeout", "cancelled", "entered", "release", "completed", "drained", "expired"}
+
+
+def judge_events(model, rows, modes, allowed):
+    # Give each observation a distinct ordinal. Timing bounds are checked
+    # separately against the recorded clocks, never against these ticks.
+    lines = []
+    for scenario, (mode, row) in enumerate(zip(modes, rows, strict=True), 1):
+        if (row.get("mode") != mode or not isinstance(row.get("events"), list) or
+                any(not isinstance(event, str) or event not in allowed for event in row["events"])):
+            raise ValueError("unknown mode or event")
+        lines.extend([f'trace "{mode}"', f"  from scenario {scenario} seed 0", "  expect holds"])
+        lines.extend(f"  {event} {i}" for i, event in enumerate(row["events"]))
+    ok, text = judge_text(HERE / model, "\n".join(lines) + "\n", "ms")
+    if not ok or "not judged" in text or any(
+            text.count(f"ok   {mode}: every property holds") != 1 for mode in modes):
+        raise ValueError(text)
+
+
+def judge_writer(rows):
+    judge_events("writer_pressure.vigil", rows, ("resume", "expire"), WRITER_EVENTS)
+
+
+def judge_producer(rows):
+    modes = ("timeout", "cancel")
+    for mode, row in zip(modes, rows, strict=True):
+        for key, minimum in (("queued_bytes", 1), ("prefix_bytes", 8)):
+            pair = row.get(key)
+            if not isinstance(pair, list) or len(pair) != 2 or any(type(n) is not int or n < minimum for n in pair):
+                raise ValueError(f"invalid {key}")
+        first, last = row.get("first_ms"), row.get("last_ms")
+        low, high = (1950, 2700) if mode == "timeout" else (250, 1300)
+        if type(first) not in (int, float) or type(last) not in (int, float) or not low <= first <= last <= high:
+            raise ValueError(f"invalid {mode} window")
+        if mode == "timeout":
+            recovery = row.get("recovery_ms")
+            if type(recovery) not in (int, float) or not 0 <= recovery <= 1000:
+                raise ValueError("invalid recovery time")
+        elif "recovery_ms" in row:
+            raise ValueError("unexpected recovery after cancellation")
+    judge_events("producer_exit.vigil", rows, modes, PRODUCER_EVENTS)
+
+
+def producer_exit():
+    """Two blocked producers exit on timeout or cancellation in three native hosts."""
+    records = (HERE / "traces/producer_exit.jsonl").read_text().splitlines()
+    for server, line in zip(("Blood", "Rattle", "Rattle buffered"), records, strict=True):
+        row = json.loads(line)
+        if row.get("server") != server or not isinstance(row.get("observations"), list):
+            raise ValueError(f"expected {server} observations")
+        judge_producer(row["observations"])
+
+
+def writer_pressure():
+    """Three listeners recover after a completed and an expired response."""
+    records = (HERE / "traces/writer_pressure.jsonl").read_text().splitlines()
+    for server, line in zip(("Blood", "Rattle", "C#"), records, strict=True):
+        row = json.loads(line)
+        assert row["server"] == server
+        complete, expired = row["observations"]
+        assert complete["bytes"] == 16 << 20 and 0 < expired["bytes"] < complete["bytes"]
+        assert expired["open_from_send_ms"] >= 1950 and expired["fin_from_head_ms"] <= 2700
+        for observation in (complete, expired):
+            assert min(observation["before"], observation["after"]) > 0
+            for key in ("independent_ms", "recovery_ms"):
+                assert 0 <= observation[key] <= 1000
+        judge_writer(row["observations"])
+
+
 def pacing():
     """A half-period target used to pass the pacing upper bound."""
     ok, text = judge_text(HERE / "pacing.vigil", 'trace "early"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n')
@@ -336,6 +409,6 @@ def pacing():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, upload_idle,
-                  dial_release, continue_order, pacing]:
+                  dial_release, continue_order, writer_pressure, producer_exit, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

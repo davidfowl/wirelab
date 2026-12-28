@@ -36,5 +36,10 @@ var serving = HttpServer.ListenGracefullyAsync(options, async (request, token) =
     return HttpResponse.Text(request.QueryString);
 }, stop.Token);
 _ = Task.Run(() => { Console.In.ReadToEnd(); stop.Cancel(); });
-await serving;
+if (await serving != ShutdownResult.Drained)
+{
+    Console.Error.WriteLine("The soak server did not drain before grace expired.");
+    return 1;
+}
 Console.WriteLine("stopped");
+return 0;

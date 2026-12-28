@@ -1,7 +1,7 @@
 //! Graceful stop on Linux. See spec/SHUTDOWN.md for admission and expiry.
 #[cfg(not(feature = "contracts"))]
 use super::outbound;
-use super::{phase::{self, Budget}, room::{Guest, Room}, Visit, Request, RequestBody, Response, Server, ServerOptions, ServerProtocol};
+use super::{phase::{self, Budget}, room::{Guest, Link, Room}, Endpoints, Visit, Request, RequestBody, Response, Server, ServerOptions, ServerProtocol};
 use std::io;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -266,8 +266,8 @@ impl Worker<'_> {
     }
 
     // Returns the connection if it waits for its next request.
-    fn serve(&self, mut guest: Guest, server: &Server, buffer: bool,
-             handler: &impl Fn(Request, &mut RequestBody<'_>) -> Response) -> Option<Guest> {
+    fn serve(&self, mut guest: Guest, server: &Server,
+             drive: &impl Fn(Visit<'_>) -> Option<Link>) -> Option<Guest> {
         let shared = &self.control.shared;
         let slot = guest.slot(&shared.room, self.index, &server.listener);
         let (mut socket, mut record) = guest.split();
@@ -284,7 +284,7 @@ impl Worker<'_> {
             phase::finish_output(&mut socket, server.protocol.options.drain_timeout);
             return None;
         }
-        let waiting = server.drive(Visit { socket, slot: Some(&slot) }, buffer, handler, Some(self)).1;
+        let waiting = drive(Visit { socket, slot: Some(&slot) });
         let mut state = shared.state.lock().unwrap();
         let Some(socket) = waiting else {
             state.retire(self.index);
@@ -295,9 +295,9 @@ impl Worker<'_> {
         Some(record.join(socket, &slot))
     }
 
-    fn run(&self, server: &Server, buffer: bool, handler: &impl Fn(Request, &mut RequestBody<'_>) -> Response) {
+    fn run(&self, server: &Server, drive: impl Fn(Visit<'_>) -> Option<Link>) {
         self.control.shared.room.work(self.index, &server.listener, &server.addresses, true,
-            &|| self.accept(&server.listener), &|guest| self.serve(guest, server, buffer, handler));
+            &|| self.accept(&server.listener), &|guest| self.serve(guest, server, &drive));
     }
 }
 
@@ -318,15 +318,21 @@ impl GracefulServer {
     pub fn shutdown_handle(&self) -> ShutdownHandle { self.control.clone() }
 
     pub fn serve(self, handler: impl Fn(Request) -> Response + Sync) -> io::Result<ShutdownResult> {
-        self.run(true, |request, _| handler(request))
+        self.run(|server, guest, worker| server.drive(guest, true, |request, _| handler(request), Some(worker)).1)
+    }
+
+    /// Share the endpoint table across workers. Preparation and stop use the
+    /// same head-admission gate for buffered and streaming endpoints.
+    pub fn serve_endpoints(self, endpoints: &Endpoints) -> io::Result<ShutdownResult> {
+        self.run(|server, guest, worker| server.drive_endpoints(guest, endpoints, Some(worker)).1)
     }
 
     pub fn serve_streaming(self, handler: impl Fn(Request, &mut RequestBody<'_>) -> Response + Sync)
         -> io::Result<ShutdownResult> {
-        self.run(false, handler)
+        self.run(|server, guest, worker| server.drive(guest, false, &handler, Some(worker)).1)
     }
 
-    fn run(self, buffer: bool, handler: impl Fn(Request, &mut RequestBody<'_>) -> Response + Sync)
+    fn run(self, drive: impl Fn(&Server, Visit<'_>, &Worker<'_>) -> Option<Link> + Sync)
         -> io::Result<ShutdownResult> {
         // A partially launched pool must never own sockets or invoke an
         // application. Construct a counted Worker only after publication.
@@ -335,7 +341,7 @@ impl GracefulServer {
             || Ok(std::thread::Builder::new()),
             |index| {
                 let worker = Worker { control: &self.control, index };
-                worker.run(&self.server, buffer, &handler);
+                worker.run(&self.server, |guest| drive(&self.server, guest, &worker));
             },
             || self.monitor(),
         ).and_then(|ended| ended);

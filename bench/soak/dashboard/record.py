@@ -18,8 +18,9 @@ WORKFLOW = "nightly-soak.yml"
 TRAFFIC = "Run 20 mixed periods and check recovery"
 # Recheck the schema, budgets, adapters and toolchain labels before changing this.
 # The ae4a597 driver checks all quiet readings and requires a clean exit.
-# The two jobs still use the same CSV and budgets. Rattle is local only.
-REVIEWED = "380001ca4b64dd4b73b0b835a0567cc58c86fce85ce1681d93139575fac39d39"
+# #391: both adapters now require Drained before reporting stopped.
+# Same 20 x 30 seconds, CSV, budgets and toolchains. Rattle is local only.
+REVIEWED = "6dc66ad93c5fa108c3080769bb461299b1944f68226e42e22e5c58be2433f698"
 PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
                  "scripts/setup-dotnet.sh")

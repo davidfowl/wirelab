@@ -174,7 +174,7 @@ def supervisor_accept(stack, listener):
         raise ValueError("unexpected response after stop")
 
 
-def rollout(commands, *, overlap, drop=False):
+def rollout(commands, *, overlap, drop=False, pause=False):
     # Keep one kernel socket for A -> B -> A. Each connection is opened once.
     with ExitStack() as stack:
         listener = stack.enter_context(socket.create_server(("127.0.0.1", 0), backlog=16))
@@ -184,7 +184,15 @@ def rollout(commands, *, overlap, drop=False):
         for command, label in ((commands[1], "B"), (commands[0], "A")):
             active = admitted(stack, address, old)
             queued = connect(stack, address, GET)
+            # #393. A paused POST can yield its worker while retaining a slot.
+            # Exercise that schedule separately from the immediate stop.
+            if pause and select.select([queued], [], [], .25)[0]:
+                raise ValueError("queued GET received data or EOF before stop")
+            if not select.select([listener], [], [], 0)[0]:
+                raise ValueError("GET missing from the accept queue before stop")
             old.stop()
+            if not select.select([listener], [], [], 0)[0]:
+                raise ValueError("GET missing from the accept queue after stop")
             if drop:
                 # Model control: consume the queued connection, leaving the
                 # port open and all subsequent requests able to succeed.
@@ -399,6 +407,8 @@ if __name__ == "__main__":
                 for overlap in (False, True):
                     rollout((first, second), overlap=overlap)
                     print(f"{left} A -> {right} B -> {left} A, overlap={overlap}, all requests served", flush=True)
+            rollout((first, first), overlap=True, pause=True)
+            print(f"{left}: queued GET remained pending across delayed stop", flush=True)
             rollout((first, first), overlap=True, drop=True)
             print(f"{left}: queued GET lost in control, active POST and subsequent GETs still served", flush=True)
             if args.pairs:

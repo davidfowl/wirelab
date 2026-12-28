@@ -10793,7 +10793,7 @@ A process can keep pages even when the pool gives up the arrays.
 The counts tell us how much volume was reused. They cannot establish
 which objects or pages survived between waves. #296 remains open.
 
-## 808 · What else can run at night?
+## 813 · What else can run at night?
 
 Only when somebody had four hours. [A control breaks a server on
 purpose](../evidence/altered.py) and expects a test to notice, and entry
@@ -10904,7 +10904,7 @@ ahead. Blood had not changed at all, and Rattle does one more test of a
 flag per request. So a lead that one run shows is a guess until the next
 one repeats it. #292.
 
-## 808 · What else can run at night?
+## 813 · What else can run at night?
 
 Almost everything. The nightly jobs began with the scripts in `evidence/`.
 Two more [run the other commands](guide.md#controls-every-night) of
@@ -10922,3 +10922,70 @@ and the ones that are only about Rattle stay out, by name.
 The first run on GitHub also failed where our machine does not. A test
 attaches `strace` to a server, and the hosted machine forbids that until told
 otherwise. #371.
+
+## 809 · What did the slow reader get before it disconnected?
+
+[Six live writer checks](../tests/server/writer_pressure/) now run in
+native verification. The soak driver used to drop the socket without
+reading the reply. Keeping the same listener alive let us check an
+independent GET, the exact resumed response or truncated prefix, the
+queued successor and a new connection after each case. The server
+libraries passed without changes.
+
+Two host adapters could still report a clean stop after grace expired.
+Blood and .NET now check the result. With only 20 ms of grace and a
+blocked write both exited unsuccessfully, with no success line. The
+recorded queue samples show when output was pending. They cannot tell
+us whether a worker was occupied continuously.
+
+## 810 · Would one successful request hide a lost worker?
+
+Yes. The [two-worker check](../tests/server/writer_pressure/#do-both-writers-give-up-their-places)
+keeps both old readers paused and holds each replacement inside the
+handler until the other enters. Blood and both native Rattle listener
+modes regained both places within 110 ms of the last timeout report
+in the recorded run. Stopping during a write instead gave two
+cancellations and an expired grace period. Returning success from
+the producer after the write failed changed neither result.
+
+The [Vigil model](../spec/vigil/producer_exit.vigil) catches a driver
+that releases the first handler too early. The live check ties retry
+failure to each producer, while the outcome counters describe the
+listener as a whole. The server libraries needed no change.
+
+## 811 · Why rent a buffer after the last response?
+
+A client can keep sending after the server sends FIN. The .NET listener
+rented 8 KiB for the whole wait, even if the peer was silent. It now
+waits for readiness first. That signal can be stale. A test supplies one
+such signal and cancels the pending receive to check that the array
+stays with the reader until it settles.
+
+The first change cleared the array on every read. At 64 KiB of late
+input, median paired CPU rose 10.25%. We now keep a full window for
+bytes already queued. [Six paired rounds](../tests/server/drain_window/)
+saved a median 10.57 MiB of process PSS with 1,000 clients paused after
+FIN. CPU varied widely. The longer test deadline exposes the cost of
+simultaneous drains. The ordinary keep-alive comparison remains open.
+
+## 812 · Does one worker keep the next GET in the queue?
+
+[No](../spec/ACTIVATION.md#who-owns-what). The Blood activation fixture
+at `8059012a` used one worker but allowed 512 connections. In a
+Blood-to-C# overlap run A answered the GET we expected B to take.
+Waiting 250 ms before stop reproduced the old reply three times in
+three tries. A had room to admit the GET when the upload yielded.
+Setting one connection in the fixture made the premise explicit.
+The new delayed-stop check failed on the original host. The corrected
+hosts passed all 32 rollout schedules and 640 gap connections.
+
+For [#393](https://github.com/davidfowl/wirelab/issues/393), C# can lend
+a listener to an endpoint plan and native Rattle can stop a server
+serving an endpoint table. Blood already supported both. The
+[nine ordered pairs](../tests/server/shutdown/handover/plans.py)
+passed ten times each. A's upload finished after stop. B answered the
+same queued socket, enforced the endpoint limit before Continue and
+echoed streamed content. [Vigil](../spec/vigil/plan_handover.vigil)
+caught a wrong owner, a second grant and a premature drain. These runs
+check observation order on loopback. They establish no rollout latency
+bound or shared quota between processes.

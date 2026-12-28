@@ -58,6 +58,35 @@ and queue survival. It would also pass an early close. The clock
 tests below check when expiry is allowed. Neither set establishes a
 wall-clock bound on delivery.
 
+### Can a different implementation take over the same queue?
+
+[plans.py](plans.py) runs all nine ordered pairs. Each process serves
+one connection at a time with its public endpoint API.
+
+| What the client does | Required observation |
+|---|---|
+| Start a three-byte buffered POST and withhold the body | A sends 100 and keeps its single slot |
+| Queue a GET, prepare A, then start B | The same GET socket receives `n:ok` from B |
+| Offer four bytes to B with Expect | 413 first, no handler call |
+| Stream three bytes to B | `n:xyz` from the streaming handler |
+| Ask A to stop, then send its missing body | `o:abc` from A, followed by a drained report |
+
+The driver checks framing, EOF and dispatch counts. It submits each run
+to [Vigil](../../../../spec/vigil/plan_handover.vigil) using consecutive
+ticks for observation order. These ticks do not measure elapsed time.
+The model includes wrong-generation, extra-grant and early-drain controls.
+[Plans.cs](Plans.cs) separately checks the [shared-plan limit](../../../../spec/ACTIVATION.md#what-happens-to-an-endpoint-limit-during-replacement)
+within one C# process.
+
+After building the C# project below, run from the repository root on Linux.
+
+```sh
+(cd tests/server/shutdown/handover/blood && mkdir -p bin && blood build -o bin/host)
+(cd src/rattle && bazel build :activation)
+(cd vigil && blood build -o bin/vigil)
+python -B -u -m tests.server.shutdown.handover.plans
+```
+
 ### What if A has another slot?
 
 We also keep one of two slots busy in a handler, signal preparation,

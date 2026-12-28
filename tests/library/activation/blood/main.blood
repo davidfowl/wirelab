@@ -20,7 +20,9 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         if number < 3 || number > 2147483647 { return 2 }
         let app = Instance { label: if args[1] == "A" { 65 } else { 66 } }
         // Binding belongs to the parent. Neither setting is meaningful here.
-        let options = wire.ServerOptions { port: 0, backlog: 0, workers: 1 }
+        // #393. A paused upload can yield its worker. Occupy the only
+        // connection slot so the next GET stays in the host's accept queue.
+        let options = wire.ServerOptions { port: 0, backlog: 0, workers: 1, connections: 1 }
         let control = wire.Shutdown.new()
         let ok = false
         scope {

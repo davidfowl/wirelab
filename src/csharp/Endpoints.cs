@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -130,6 +131,24 @@ public sealed class EndpointPlan
 
     public Task<ShutdownResult> ListenGracefullyAsync(CancellationToken stopping) =>
         Wire.ListenGracefully(options, application, stopping);
+
+    /// <summary>Borrow a listening TCP socket. Cancellation stops active work.
+    /// The host keeps the socket and its unaccepted queue.</summary>
+    public Task ListenAsync(Socket listener, CancellationToken cancellationToken) =>
+        Wire.Listen(options, application, cancellationToken, HttpServer.RequireListener(listener));
+
+    /// <summary>Stop accepting on cancellation and drain admitted exchanges.
+    /// All listeners on this plan share the same admission limits.</summary>
+    public Task<ShutdownResult> ListenGracefullyAsync(Socket listener, CancellationToken stopping) =>
+        Wire.ListenGracefully(options, application, stopping, HttpServer.RequireListener(listener));
+
+    /// <summary>Relinquish the borrowed listener on stopAccepting. Existing peers
+    /// may submit work until stopping or handoverTimeout starts graceful shutdown.
+    /// A racing accept can still belong to this invocation. See spec/ACTIVATION.md.</summary>
+    public Task<ShutdownResult> ListenGracefullyAsync(Socket listener, CancellationToken stopAccepting,
+        TimeSpan handoverTimeout, CancellationToken stopping) =>
+        Wire.ListenWithHandover(options, application, HttpServer.RequireListener(listener),
+            stopAccepting, handoverTimeout, stopping);
 
     /// <summary>The caller retains ownership of the stream and manages connection admission.</summary>
     public Task ServeConnectionAsync(Stream stream, CancellationToken cancellationToken = default)
