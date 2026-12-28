@@ -14,7 +14,7 @@ from ..gates import require
 PINS = dict(normal="26417bc2e8a4310b8308f45df23349f6c1ff2bcacabe3ebbdd89f34a88907874", late="a07c3029e25c7d9f3f3dafc09fb8f38eeffefaa7d6f62f3dd5b5cf85ea85ff6a")
 
 
-def capture(path, binaries):
+def capture(path, binaries, *, before_reuse=None):
     with path.open("x") as out:
         for (mode, pin), binary in zip(PINS.items(), binaries, strict=True):
             row = dict(mode=mode, sha256=pin)
@@ -34,6 +34,8 @@ def capture(path, binaries):
                         row["verified"] = clock()
                         a.reply()
                         row["done"] = clock()
+                        if before_reuse is not None:
+                            before_reuse(log, row)
                         b.get()
                         a.get()
                         row["reuse"] = clock()
@@ -45,7 +47,16 @@ def capture(path, binaries):
 
 
 def check(row, mode):
-    require("failure" not in row and (row["mode"], row["sha256"]) == (mode, PINS[mode]), "case or failure")
+    def held_visit(visits):
+        (first,) = [m for m in visits if m[6] == 1 and m[3] == 4]
+        require(first[2] == 50001 and first[13:] == [1, 0, 1, 1, 0, 0, 0, 1], "omitted hint")
+        return first
+
+    return progress(row, mode, PINS, held_visit, "lone")
+
+
+def progress(row, mode, pins, held_visit, title):
+    require("failure" not in row and (row["mode"], row["sha256"]) == (mode, pins[mode]), "case or failure")
     marks = [m.split() for m in row["marks"]]
     (held,) = [int(m[1]) for m in marks if m[0] == "hold"]
     (resume,) = [int(m[1]) for m in marks if m[0] == "resume"]
@@ -56,9 +67,8 @@ def check(row, mode):
     identities = {m[4] for m in visits}
     require(len(identities) == 2 and sorted((m[4], m[6]) for m in visits) ==
             sorted((a, i) for a in identities for i in range(3)), "six replies")
-    (first,) = [m for m in visits if m[6] == 1 and m[3] == 4]
-    require(first[2] == 50001 and first[13:] == [1, 0, 1, 1, 0, 0, 0, 1] and
-            row["suffix"] <= first[9] <= held and resume <= first[10] <= first[11] <= row["done"], "omitted hint")
+    first = held_visit(visits)
+    require(row["suffix"] <= first[9] <= held and resume <= first[10] <= first[11] <= row["done"], "held visit")
     (second,) = [m for m in visits if m[6] == 1 and m[4] != first[4]]
     require(row["send"] <= second[9] <= second[10] <= second[11] <= row["verified"], "peer service")
     timely = row["verified"] < resume
@@ -66,7 +76,7 @@ def check(row, mode):
     events = [(held, "lone_hold"), (row["send"], "second_ready"), (row["verified"], "second_ok"),
               (resume, "lone_resume")]
     expected = "holds" if timely else "violates independent_reply"
-    trace = f'trace "lone {mode}"\n  expect {expected}\n' + "".join(
+    trace = f'trace "{title} {mode}"\n  expect {expected}\n' + "".join(
         f'  {event}(1) {stamp-held}\n' for stamp, event in sorted(events, key=lambda pair: pair[0]))
     return trace, timely
 

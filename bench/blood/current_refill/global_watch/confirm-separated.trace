@@ -1,0 +1,12 @@
+trace "confirmation normal"
+  expect holds
+  lone_hold(1) 0
+  second_ready(1) 89332
+  second_ok(1) 1609506
+  lone_resume(1) 201731805
+trace "confirmation late"
+  expect violates independent_reply
+  lone_hold(1) 0
+  second_ready(1) 303689
+  lone_resume(1) 200213764
+  second_ok(1) 200655356

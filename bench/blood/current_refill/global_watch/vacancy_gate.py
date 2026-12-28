@@ -23,6 +23,7 @@ MOVE_ALIGNED = "79ad0a76169eaed0de13615ff0f7544243b3fc765135ad19febfba9d52edad0e
 ARMED_MOVE = "93848dced3d88127cf1ca67899ff7b7656de2c2fce981f7da2d83e485dcef7dd"
 WORKER_BUFFERS = "abc99ef418af05acba004d802b3700c49618c06dd85f1e3031082d792022825a"
 LONE_HEAD = "ec8f0a01c5924230921626de5b78d36ac0948e30b0af3fe12beb6e835cedf786"
+CONFIRM_COST = "0f0edb8465975a687ec83518480733085e2e423a23b4283f76408c9c50b25840"
 
 
 if __name__ == "__main__":
@@ -48,6 +49,7 @@ if __name__ == "__main__":
     variant.add_argument("--armed-move", dest="pin", action="store_const", const=ARMED_MOVE)
     variant.add_argument("--worker-buffers", dest="pin", action="store_const", const=WORKER_BUFFERS)
     variant.add_argument("--lone-head", dest="pin", action="store_const", const=LONE_HEAD)
+    variant.add_argument("--confirm-cost", dest="pin", action="store_const", const=CONFIRM_COST)
     args = parser.parse_args()
     pin = args.pin or PIN
     if args.binary:
