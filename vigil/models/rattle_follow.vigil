@@ -1,0 +1,107 @@
+-- One enabled helper. A full poll sees the neighbor ready.
+-- The bounded return to check_home is an observation point only.
+tick 1ms
+policy helper = 1
+policy home_worker = 0
+policy owner_identity = 2
+policy extra_limit = 1
+policy zero_wait = 0ms
+
+mutant chain "earn again from the follow-up"
+mutant steal "skip a simultaneous home event"
+mutant stale "borrow again after losing the initial guest"
+mutant spare "advertise a helper outside its room"
+mutant block "block on a follow-up"
+mutant skip "drop the earned check"
+mutant wrong "use the local worker identity in the owner"
+
+proc Turn(worker, home, took, second)
+  if worker == home_worker
+    mark fixed(worker)
+  else
+    if home
+      mark preferred(worker)
+    else
+      if took
+        mark owed(worker)
+        if second
+          mark found(worker)
+  if worker != helper
+    mark dedicated(home_worker)
+    done
+  if home and not broken steal
+    mark local(helper)
+    done
+  mark first(helper)
+  if not took and not broken stale
+    mark check_home(helper)
+    done
+  if not broken skip
+    if broken spare
+      mark offered(helper)
+    delay = if broken block then 1ms else zero_wait
+    mark follow(delay)
+    if second
+      tag = if broken wrong then helper else owner_identity
+      mark visit(tag)
+      if broken chain
+        mark follow(delay)
+  mark check_home(helper)
+
+always reserve: count(offered) == 0
+always bounded: count(follow) <= extra_limit
+always instant: count(follow) == 0 or seen(follow, zero_wait)
+always owner: count(visit) == 0 or seen(visit, owner_identity)
+finally stays: count(fixed) == count(dedicated)
+finally simultaneous: count(preferred) == count(local)
+finally spend: count(owed) == count(follow)
+finally serve: count(found) == count(visit)
+finally back: count(first) == count(check_home)
+
+scenario "dedicated worker always stays local"
+  spawn Turn(0, false, true, true)
+  expect holds
+
+scenario "home preferred at the full poll"
+  spawn Turn(1, true, true, true)
+  expect holds
+
+scenario "a guest earns one extra check"
+  spawn Turn(1, false, true, true)
+  expect holds
+
+scenario "no extra guest available"
+  spawn Turn(1, false, true, false)
+  expect holds
+
+scenario "initial readiness already taken"
+  spawn Turn(1, false, false, true)
+  expect holds
+
+scenario "no chain" with chain
+  spawn Turn(1, false, true, true)
+  expect violates bounded, spend
+
+scenario "no early steal" with steal
+  spawn Turn(1, true, true, true)
+  expect violates simultaneous, spend, serve
+
+scenario "lost readiness cannot earn" with stale
+  spawn Turn(1, false, false, true)
+  expect violates spend, serve
+
+scenario "false spare" with spare
+  spawn Turn(1, false, true, true)
+  expect violates reserve
+
+scenario "blocking follow-up" with block
+  spawn Turn(1, false, true, true)
+  expect violates instant
+
+scenario "old rule" with skip
+  spawn Turn(1, false, true, true)
+  expect violates spend, serve
+
+scenario "aliased visit" with wrong
+  spawn Turn(1, false, true, true)
+  expect violates owner
