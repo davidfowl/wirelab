@@ -1,0 +1,12 @@
+blood 8 idle after a reply, new client in 52 ms
+blood 8 never sent a byte, new client in 53 ms
+blood 7 partial requests finished, EOF by 250.28 ms, new client in 249 ms
+blood 8 busy clients finished, longest pause 32.11 ms, new client in 12 ms
+blood 8 clients always early, one gave up its slot after 100 requests, new client in 101 ms
+blood 8 queued clients behind 8 idle, slowest 221 ms
+blood 400 waits and 160 connections, 0 more descriptors
+split (0.995479611, 33.645691)
+handover complete
+24 1 [0] 24 151.032079
+512 8 [0, 1, 2, 3, 4, 5, 6, 7] 512 150.144537
+512 65 [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] 512 295.267004

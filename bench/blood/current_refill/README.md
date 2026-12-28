@@ -152,3 +152,102 @@ the extra bound must have no effect. Expect the return to succeed
 and the tenth reply within one second. Test a quiet peer as well.
 The one-second variant should miss the latter deadline. A scheduled
 950 ms attempt and a 350 ms wake held for 600 ms can both miss reuse.
+
+### The waiter can be fast because the wrong client paid
+
+When eight places fill, a ninth client sends half a GET. The first
+owner announces its last reply. A tenth client queues. The second
+owner intends to return at 350 ms. On [four ordinary starts](return-check.jsonl)
+it sent within 0.16 ms of target and got no reply. Stock and refill
+each failed twice. The tenth client took about 250 ms. All seven
+other clients completed their follow-ups, including the split GET.
+[Eight short crowded runs](crowd.jsonl) sharing one CPU with zero
+or four competitors missed this failure.
+
+After 100 ms without another handover, the existing patience check
+allows a 100 ms idle age again. In [four separate traces](diagnostic.jsonl)
+the listener retired that second owner **87–89 ms before its scheduled
+return**. Matching the port, acceptance stamp and slot also places
+the tenth connection in its seat. Checking for another waiter fixes
+excess closures but cannot save the first selected owner.
+
+[The bounded candidate](build.py) keeps an owner already idle at
+handover until its idle age reaches 600 ms. A subsequent handover
+does not reset that age. The ordinary patience check still applies.
+The [two orders](window.py) on ordinary native builds gave these
+waits from the tenth connect through the complete verified reply.
+
+| Listener | Return at 350 ms | Waiter with return, ms | Waiter if quiet, ms |
+| --- | --- | ---: | ---: |
+| Stock | Lost twice | 243 / 251 | 251 / 250 |
+| Refill only | Lost twice | 250 / 251 | 249 / 152 |
+| Refill + 600 ms | Both announced | 300 / 339 | 651 / 652 |
+| Refill + 1 s | Both announced | 339 / 339 | **1,051 / 1,054** |
+
+Both series exit 1. The bounded build also lost both deliberately
+late returns in both orders. Its [separate observation](diagnose.py)
+shows the difference. For a 950 ms target it retired before the target.
+When a client woke at 350 ms but held its write for 600 ms, retirement
+came after the target and before the write. Neither schedule qualifies
+as safe reuse. In the single-waiter control with no prior handover,
+all eight runs reused eight connections. The bounded crowded phases
+had at least 35 replies per client and maximum admission below 346 ms.
+
+On bounded returns, client CPU was 53.37 / 3.13 ms and server CPU
+12.61 / 1.88 ms. Peak RSS was 2,588 / 2,528 KiB. This includes setup
+and survivor checks. Wave clients and server share CPU 0. The
+single-waiter control splits CPUs 0 and 1. The [additional checks](gates.txt)
+and [repeat](gates-repeat.txt) passed on the same bounded binary.
+Split busy admission took 992.07 and 995.48 ms. That leaves less
+than 5 ms on the repeat. Keep #303 open. A separate shipping change
+needs the complete cross-server suite and the previous failures
+remain relevant.
+
+### Independent check and limits
+
+Reviewer `refill_check` reproduced the stock and refill losses on
+f92a73c3 and the reverse series on [992b79ce](https://github.com/davidfowl/wirelab/commit/992b79ce).
+The bounded return succeeded, quiet admission took 669 ms and the
+long control missed at 1,074 ms. All ordinary hashes matched.
+The reviewer supplied the seven instrumented runs. A fresh build
+with the [adapted tracer](diagnose.py) reproduced all three hashes
+and all seven classifications. Instrumentation can move the clocks.
+
+[Wait.lean](../../../tests/server/admission/handover/window/watch/Wait.lean)
+classifies all four early decisions as eligible under stock and
+ineligible under the bounded guard. Both late decisions were
+eligible under that guard. Replay checks the exact helper against
+the native boundary fixture. Its 75 input triples passed 300 assertions
+and changing less-than to less-than-or-equal failed at equality.
+The time theorem requires two timely scans, no recent move at either
+scan and less than 250 ms combined scheduling and reply overhead.
+The earlier TLC models address ownership only.
+
+[Vigil](../../../vigil/models/return_window.vigil) explores a single
+owner at the move, a waiter, aligned 100 ms scans and a 50 ms
+confirmation without service costs or lag. At integer millisecond
+ticks 999 is the last admitted delay. Both mutants are caught.
+The 16 judged ordinary traces connect the return and quiet outcomes.
+The original check uses nanoseconds and requires strictly less than
+one second. The model cannot prove that the OS meets this deadline.
+
+```sh
+# Use the same m, out, native binaries and exclusive ports as above.
+python -B -m "$m.build" "$out/blood" --windows
+python -B -m "$m.diagnose" "$out/blood" build
+taskset -c 0,1 python -B -m "$m.diagnose" "$out/blood" record > "$out/diagnostic.jsonl"
+python -B -m "$m.check_window" "$out/diagnostic.jsonl"
+for order in forward reverse; do
+  taskset -c 0,1 python -B -m "$m.window" "$out/blood" "$order" > "$out/window-$order.jsonl"
+done
+taskset -c 0,1 python -B -m "$m.gates" "$out/blood/bounded"
+p=tests.server.admission.handover
+taskset -c 0,1 python -B -m "$p.clock.capture" "$out/blood/stock" "$out/blood/refill" --blocks 2 --jobs 0 4
+python -B -m "$p.window.watch.boundary"
+python -B -m "$p.window.watch.boundary" --mutate  # expect failure
+# Replay the committed recordings, including the compressed window series.
+python -B -m unittest "$m.test_window"
+python -B -m "$m.check_window" > "$out/window.trace"
+vigil/bin/vigil mutants vigil/models/return_window.vigil
+vigil/bin/vigil judge vigil/models/return_window.vigil "$out/window.trace" --unit ns
+```

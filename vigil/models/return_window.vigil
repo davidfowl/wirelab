@@ -1,0 +1,58 @@
+-- #303. One oldest owner, already idle at a move. A second waiter
+-- appears with the move. Scans are aligned to it. Ignore work and
+-- scheduling costs. Only the watch or a returning owner frees a seat.
+tick 1ms
+policy poll = 100ms
+policy grace = 50ms
+policy protect = 600ms
+policy quiet = 1000ms
+policy target = 1000ms
+mutant early "omit the extra wait for an owner idle during handover"
+mutant long_wait "protect the oldest for a whole second"
+
+var retired = false
+var answered = false
+
+proc Watch()
+  mark queued(1)
+  guard = protect
+  if broken early
+    guard = poll
+  if broken long_wait
+    guard = quiet
+  loop
+    sleep poll
+    if answered
+      done
+    if now >= guard
+      break
+  sleep grace
+  if not answered
+    retired = true
+    mark served(1)
+
+proc Owner(delay)
+  sleep delay
+  mark asked(2)
+  if not retired
+    answered = true
+    mark replied(2)
+    mark served(1)
+
+-- At this integer tick size the largest allowed delay is target - 1.
+deadline prompt: from queued to served within target - 1ms
+finally reuse: count(asked) == count(replied)
+
+scenario "owner returns at 350 ms"
+  spawn Watch()
+  spawn Owner(350ms)
+  expect holds
+
+scenario "owner remains quiet"
+  spawn Watch()
+  expect holds
+
+scenario "owner returns too late at 950 ms"
+  spawn Watch()
+  spawn Owner(950ms)
+  expect violates reuse
