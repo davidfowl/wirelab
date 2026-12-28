@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 out=$(realpath "$1")
 variant=$2
-case "$variant" in stock|projected|combined) ;; *) exit 2 ;; esac
+case "$variant" in stock|projected|library|combined) ;; *) exit 2 ;; esac
 rev=1e3bb3f810a590e56a7f402f197520c4536a6214
 d=bench/deployment/footprint
 app=comparison/boundary/csharp
@@ -19,10 +19,10 @@ for kind in ordinary probe; do
         (cd "$dir/tree" && git apply -) < "$d/counters.patch"
         python -B -m bench.deployment.footprint.budget26.config "$dir/tree"
     fi
-    if [[ $variant != stock ]]; then
+    if [[ $variant == projected || $variant == combined ]]; then
         python -B -m bench.deployment.footprint.projected_store.edit "$dir/tree"
     fi
-    if [[ $variant == combined ]]; then
+    if [[ $variant == library || $variant == combined ]]; then
         python -B -m bench.deployment.footprint.first_fill.writer.edit "$dir/tree"
     fi
     publish=(dotnet publish "$dir/tree/$app" -c Release --disable-build-servers "-p:PathMap=$dir/tree=/src")
