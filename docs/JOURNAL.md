@@ -10579,3 +10579,23 @@ writing. Vigil checked that a delayed wave still kept its original
 target. Moving the target would erase part of the delay we need to
 understand. [#296](https://github.com/davidfowl/wirelab/issues/296)
 still needs a matched comparison with nginx.
+
+## 789 · Can the load driver change which build passes?
+
+On a [two-CPU task board](../bench/deployment/footprint/board/cpus/)
+we kept the server, client and requests the same. With the driver on one
+CPU, caching passed the final comparison. Allowing the driver a second
+CPU with one Go slot turned a 15.52% improvement in scheduled p99 into
+a 39.34% regression. The two identical controls also varied widely.
+
+Using both Go slots reduced late GETs across the three builds from
+15,960 to 12,287 but cost about 12% more CPU per GET on each side.
+One late reply can delay an entire subsequent wave. Recording both the
+number of times that starts and the number of affected requests explains
+how more episodes can affect fewer requests.
+
+Lean checks the client event ordering at the deadline. Vigil checks
+the schedule across waves. Neither tells us when the server received a
+given write. The memory saving repeated in every pair. The latency result
+still depends on the driver, so [#296](https://github.com/davidfowl/wirelab/issues/296)
+stays open and the example stays unchanged.
