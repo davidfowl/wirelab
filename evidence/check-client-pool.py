@@ -43,6 +43,12 @@ RESEND = """    let job = std.mem.replace<AsyncJob>(mut engine.seats[index].job,
     if LATE { engine.waiting.push_front(move job); return }
 """
 TIMER, WRAPPED, CANCEL = "a timer closes an idle connection", "a stream that hides its socket", "a cancelled request gives its place back"
+# A pool that forgets such a connection fails only if its last read leaves bytes behind.
+# With full-size turns that depends on the scheduler. With turns of 8 KiB something is
+# always left, so this change is made to a pool with short turns, which must pass by itself.
+FORGET = "forget a connection whose turn ended"
+SHORT_TURNS = {"rust-async": ("const SCRATCH: usize = 64 * 1024;", "const SCRATCH: usize = 1024;"),
+               "blood-async": ("priv const ASYNC_READS: u64 = 8", "priv const ASYNC_READS: u64 = 1")}
 # Only C# has "keep a connection that cannot send". The other two clients refuse such a
 # connection before a byte, so their pools replace it even with that check gone.
 # What is broken, the case that must fail, the file, its text and the altered text.
@@ -117,7 +123,7 @@ CHANGES = {
         ("keep a connection that must close", RETIRED, "client_reuse(head.close || work.stopped,", "client_reuse(false,"),
         ("keep a connection with bytes left over", EXTRA, "work.reply.kept.len()) == 1", "0) == 1"),
         ("give up on an upload that has to wait", LARGE, "Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,\n                Err(error) => work.write_error", "Err(error) => work.write_error"),
-        ("forget a connection whose turn ended", LARGE, "self.again.push(token);", ""),
+        (FORGET, LARGE, "self.again.push(token);", ""),
     ]),
     "blood-async": ("src/blood/async_pool.blood", [
         ("open one too many", MAXIMUM, "engine.open >= pool.options.max_connections", "engine.open > pool.options.max_connections"),
@@ -135,12 +141,12 @@ CHANGES = {
         ("keep a connection that must close", RETIRED, "client_reuse(stopped || reply.msg.close,", "client_reuse(false,"),
         ("keep a connection with bytes left over", EXTRA, "reply.msg.close, reply.kept.len())", "reply.msg.close, 0)"),
         ("give up on an upload that has to wait", LARGE, "                if error.kind is .WouldBlock { break }\n", ""),
-        ("forget a connection whose turn ended", LARGE, "            engine.again.push(engine.seats.view_linear()[index].turn * 4294967296 + index)\n", ""),
+        (FORGET, LARGE, "            engine.again.push(engine.seats.view_linear()[index].turn * 4294967296 + index)\n", ""),
     ]),
 }
 
 
-def attempt(library, change=None):
+def attempt(library, change=None, short=False):
     """The failing cases of one build. An altered file must hold the original text once."""
     parts, steps, command = BUILDS[library]
     with tempfile.TemporaryDirectory(prefix="client-pool-") as tmp:
@@ -151,12 +157,18 @@ def attempt(library, change=None):
             shutil.copy(part, work)
         (work / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
         cases = client_pool.own_cases(library)
-        if change:
-            path, (_, name, old, new) = work / CHANGES[library][0], change
+        edits = [change[2:]] if change else []
+        if short:
+            edits.append(SHORT_TURNS[library])
+        path = work / CHANGES[library][0]
+        for old, new in edits:
             text = path.read_text()
             assert text.count(old) == 1, f"{library}: {old!r} is there {text.count(old)} times"
             path.write_text(text.replace(old, new))
-            cases = [case for case in cases if case[0] == name]
+        if edits:
+            wanted = change[1] if change else LARGE
+            cases = [case for case in cases if case[0] == wanted]
+            assert cases, f"{library} has no case {wanted!r}"
         for folder, step in steps:
             done = subprocess.run(step, cwd=work / folder, text=True, capture_output=True, timeout=300)
             if done.returncode:
@@ -170,9 +182,13 @@ def main():
     with ThreadPoolExecutor(2) as pool:
         for library in sys.argv[1:] or CHANGES:
             clean = pool.submit(attempt, library)
-            altered = [(change, pool.submit(attempt, library, change)) for change in CHANGES[library][1]]
+            short = pool.submit(attempt, library, short=True) if library in SHORT_TURNS else None
+            altered = [(change, pool.submit(attempt, library, change, change[0] == FORGET)) for change in CHANGES[library][1]]
             assert not clean.result(), f"{library} unaltered: {clean.result()}"
             print(library, "unaltered pool passed", flush=True)
+            if short:
+                assert not short.result(), f"{library} with short turns: {short.result()}"
+                print(library, "pool with short turns passed", flush=True)
             for (what, name, *_), future in altered:
                 assert future.result(), f"{library}: {name!r} accepts a pool made to {what}"
                 print(f"{library} caught, {what}: {future.result()[0][:150]}", flush=True)

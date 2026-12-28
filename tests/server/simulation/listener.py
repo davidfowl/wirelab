@@ -104,9 +104,9 @@ CONTROLS = (
      "repeated selection during release: 15 retired, expected 1"),
     # #264. The rules for a last reply on a full listener.
     ("IdleSlots.cs", "if (now - slot.Admitted < IntervalMs) return false;", "", "announced before an interval of service"),
-    ("IdleSlots.cs", "if (!HasWaiter() || slot.Peer?.Available > 0", "if (slot.Peer?.Available > 0", "announced with nobody waiting"),
-    ("IdleSlots.cs", "slot.Peer?.Available > 0 || !TryClaim(now)", "!TryClaim(now)", "announced over queued input"),
-    ("Server.cs", "pos == end && idleSlot", "idleSlot", "announced over buffered input"),
+    ("IdleSlots.cs", "if (!HasWaiter() || !served && ", "if (!served && ", "announced with nobody waiting"),
+    ("IdleSlots.cs", "!served && slot.Peer?.Available > 0 || !TryClaim(now)", "!TryClaim(now)", "announced over queued input"),
+    ("Server.cs", "(served || pos == end) && idleSlot", "idleSlot", "announced over buffered input"),
     ("IdleSlots.cs", "(held == Free || now - held >= IntervalMs)", "(held == Free || now - held >= 0)", "two announcements for one waiter"),
     ("IdleSlots.cs", "(held == Free || now - held >= IntervalMs)", "(held == Free)", "stuck reply held the claim"),
     ("IdleSlots.cs", "Interlocked.CompareExchange(ref claim, Free, slot.Claim);", "", "claim survived its slot"),
