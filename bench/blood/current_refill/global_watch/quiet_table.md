@@ -75,6 +75,24 @@ with no earlier deadline, shutdown, vacancy or fresh readiness report.
 The exact decision requests a ring and the no-ring variant fails the
 assertion. This isolates the call decision, leaving delivery untested.
 
+In a separate checkout at 05235a7c, scale_driver reproduced the
+after-snapshot result and found that appending `&& false` at the
+post-lock call still passed. The added `test_ring_guard` compiles
+that final condition for all four combinations of decision and
+wait flag. It detects suppression and ringing without a waiting
+watch. It substitutes a Boolean and a counter for the atomic
+load and the ring.
+
+[The native bell test](test_bell.py) goes one step further. It uses
+the actual atomic flag, emitted guard, arm, ring and release functions,
+a host poller and an initially empty event vector. After a zero-count
+decision, publish the first local candidate and ring before a
+zero-time poll. The event contains the wake token. Forcing the guard
+false or removing the handle wake loses the token. The synthetic
+room contains only the bell and flag. This checks delivery in one
+order on this host. It does not force a concurrent worker to run,
+check every interaction with socket events or bound the wake delay.
+
 The [original](quiet-split.jsonl.gz) and [independent reverse](quiet-split-reverse.jsonl.gz)
 split orders still missed 8/12 and 6/12 one-second deadlines.
 Seven of nine traced misses already had a late first final send
@@ -145,7 +163,7 @@ python -B -m "$m.quiet_table" "$out/public" --public
 python -B -m "$m.quiet_table" "$out/sweep" --sweep
 python -B -m "$m.quiet_table" "$out/control" --without-ring
 python -B -m "$m.build" "$out/guard" --example
-python -B -m unittest "$m.test_quiet_table" "$m.test_quiet_model"
+python -B -m unittest "$m.test_quiet_table" "$m.test_quiet_model" "$m.test_bell"
 for task in full skew; do
   taskset -c 0,1 python -B -m "$m.$task" "$out/$task.jsonl" --sha256 "$pin" --capture "$out/store"
 done

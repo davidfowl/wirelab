@@ -140,3 +140,33 @@ class QuietNative(unittest.TestCase):
             result, log = test_storage.native(code.replace(old, new))
             self.assertEqual(result, 1, log)
             self.assertIn(f"assert failed in wire:{where}", log)
+
+    def test_ring_guard(self):
+        # The worker can decide to notify and still suppress the actual
+        # call. Extract the whole post-lock guard including the call site.
+        def compile_guard(src):
+            put = test_turn.boundary.function(src, "put_back")
+            guard = put.split("\n    }\n    if call", 1)[1].split("\n    if move again", 1)[0]
+            guard = quiet_table.change("if call" + guard, "listener.room.waiting.load(.SeqCst)", "waiting")
+            guard = quiet_table.change(guard, "ring(listener.room)", "rings += 1")
+            return test_storage.native("""
+test "delivery guard" {
+    for i in 0..4 {
+        let call = i >= 2
+        let waiting = i % 2 == 1
+        let rings: u64 = 0
+        GUARD
+        assert rings == (if i == 3 { 1 } else { 0 })
+    }
+}
+""".replace("GUARD", guard))
+
+        src = source()
+        status, log = compile_guard(src)
+        self.assertEqual(status, 0, log)
+        for extra in (" && false", " || call"):
+            broken = quiet_table.change(src, "if call && listener.room.waiting.load(.SeqCst) {",
+                                        "if call && listener.room.waiting.load(.SeqCst)" + extra + " {")
+            status, log = compile_guard(broken)
+            self.assertEqual(status, 1, log)
+            self.assertIn("assert failed in wire:delivery guard", log)
