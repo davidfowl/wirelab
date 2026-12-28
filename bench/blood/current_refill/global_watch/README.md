@@ -1,5 +1,9 @@
 # Which idle connection can leave a shared listener?
 
+[Sleeping through partial requests](armed_move.md) reduced server
+CPU in six of six held pauses and preserved all 12 handover
+returns. The original split check still missed 12 of 24 waits.
+
 [Waiting between idle checks](move_aligned.md) lowered server CPU
 in five of six quiet pauses. The whole-wave result reversed on
 independent reproduction. Ten of 24 split deadlines still missed.

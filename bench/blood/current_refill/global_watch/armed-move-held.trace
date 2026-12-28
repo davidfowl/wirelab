@@ -1,0 +1,30 @@
+trace "release watches 1"
+  expect holds
+  partial_wait(1) 0
+  first_suffix(1) 251
+  partial_verified(1) 381
+trace "armed watches 1"
+  expect holds
+  partial_wait(1) 0
+  first_suffix(1) 251
+  partial_verified(1) 353
+trace "armed watches 2"
+  expect holds
+  partial_wait(1) 0
+  first_suffix(1) 250
+  partial_verified(1) 351
+trace "release watches 2"
+  expect holds
+  partial_wait(1) 0
+  first_suffix(1) 250
+  partial_verified(1) 352
+trace "release watches 4"
+  expect holds
+  partial_wait(1) 0
+  first_suffix(1) 250
+  partial_verified(1) 351
+trace "armed watches 4"
+  expect holds
+  partial_wait(1) 0
+  first_suffix(1) 251
+  partial_verified(1) 352

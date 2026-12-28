@@ -310,3 +310,40 @@ scenario "protecting only at offer loses the intermediate peer" with offer_only
 scenario "a superseded donor cannot update the clock" with unrelated_move
   spawn MidDrain(0, 0)
   expect violates matching_owner
+
+-- #303. The local watch can omit a pressure timer when it owns
+-- eight partial requests. The first prefix completion can still
+-- volunteer a closing reply. Keep the seven other owners intact.
+policy held_settle = 50ms
+policy held_pause = 200ms
+mutant timer_only "lose the completed request when the pressure timer is absent"
+mutant partial_release "admit while every owner still owes a suffix"
+
+proc PartialOwner()
+  mark partial_wait(1)
+  sleep held_settle
+  if broken partial_release
+    mark partial_verified(1)
+  sleep held_pause
+  mark first_suffix(1)
+  if broken timer_only
+    done
+  sleep drain_budget
+  if not broken partial_release
+    mark partial_verified(1)
+
+always after_suffix: count(partial_verified) <= count(first_suffix)
+finally served_waiter: count(partial_wait) == count(partial_verified)
+deadline partial_admission: from partial_wait to partial_verified within target - 1ms
+
+scenario "the completed request can volunteer without a pressure timer"
+  spawn PartialOwner()
+  expect holds
+
+scenario "the waiter cannot take an unfinished owner's slot" with partial_release
+  spawn PartialOwner()
+  expect violates after_suffix
+
+scenario "omitting the timer must preserve request dispatch" with timer_only
+  spawn PartialOwner()
+  expect violates served_waiter, partial_admission

@@ -75,6 +75,7 @@ if __name__ == "__main__":
     variant.add_argument("--occupancy", dest="pin", action="store_const", const=vacancy_gate.OCCUPANCY)
     variant.add_argument("--reply-spare", dest="pin", action="store_const", const=vacancy_gate.REPLY)
     variant.add_argument("--armed-idle", dest="pin", action="store_const", const=vacancy_gate.ARMED)
+    variant.add_argument("--armed-move", dest="pin", action="store_const", const=vacancy_gate.ARMED_MOVE)
     variant.add_argument("--head-spare", dest="pin", action="store_const", const=vacancy_gate.HEAD)
     variant.add_argument("--parent-watch", dest="pin", action="store_const", const=vacancy_gate.PARENT)
     args = p.parse_args()

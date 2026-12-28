@@ -12,10 +12,11 @@ from ..gates import require
 from ..split import listener, idle_slots as idle
 
 PINS = {"reply": vacancy_gate.REPLY, "armed": vacancy_gate.ARMED}
+MOVE = {"release": vacancy_gate.RELEASE_MOVE, "armed": vacancy_gate.ARMED_MOVE}
 
 
-def plan(reverse):
-    pairs = [(n, name) for n in ("1", "2", "4") for name in (reversed(PINS) if n == "2" else PINS)]
+def plan(reverse, pins=PINS):
+    pairs = [(n, name) for n in ("1", "2", "4") for name in (reversed(pins) if n == "2" else pins)]
     return pairs[::-1] if reverse else pairs
 
 
@@ -49,12 +50,12 @@ def check(app, row):
         row.update(survivors=7, peak_kib=memory(proc.pid, "status", "VmHWM"))
 
 
-def capture(path, binaries, reverse):
+def capture(path, binaries, reverse, pins=PINS):
     with ExitStack() as stack, path.open("x") as out:
-        apps = {k: stack.enter_context(public.hosts(binary.resolve(), PINS[k]))
-                for k, binary in zip(PINS, binaries, strict=True)}
-        for n, name in plan(reverse):
-            row = dict(watches=n, name=name, sha256=PINS[name])
+        apps = {k: stack.enter_context(public.hosts(binary.resolve(), pins[k]))
+                for k, binary in zip(pins, binaries, strict=True)}
+        for n, name in plan(reverse, pins):
+            row = dict(watches=n, name=name, sha256=pins[name])
             try:
                 check(apps[name][n], row)
             except (AssertionError, ValueError, OSError, RuntimeError) as e:
@@ -62,26 +63,38 @@ def capture(path, binaries, reverse):
             print(json.dumps(row), file=out, flush=True)
 
 
-def validate(row, n, name):
+def validate(row, n, name, pins=PINS):
     require("failure" not in row, row.get("failure"))
-    require((row["watches"], row["name"], row["sha256"]) == (n, name, PINS[name]), "identity")
+    require((row["watches"], row["name"], row["sha256"]) == (n, name, pins[name]), "identity")
     require(0 < row["start"] <= row["sent"] <= row["begin"] - 50_000_000 and
             row["begin"] + 200_000_000 <= row["end"] <= row["suffix"] <= row["verified"], "timeline")
     wait = row["verified"] - row["start"]
     require(row["survivors"] == 7 and type(row["announced"]) is bool, "incomplete")
     require(row["server_ns"] >= 0 and min(row["client_ns"], row["peak_kib"]) > 0, "resources")
     require(idle.LIMIT == 1 and row["passed"] is (wait < 10**9), "deadline")
+    if pins == MOVE:
+        require(row["announced"], "unannounced close")
     return wait
 
 
-def replay(path, reverse):
+def replay(path, reverse, pins=PINS, trace=None):
     failed = False
-    for line, (n, name) in zip(path.read_text().splitlines(), plan(reverse), strict=True):
+    events = []
+    for line, (n, name) in zip(path.read_text().splitlines(), plan(reverse, pins), strict=True):
         row = json.loads(line)
-        wait = validate(row, n, name)
+        wait = validate(row, n, name, pins)
         failed |= not row["passed"]
+        if trace:
+            suffix = (row["suffix"] - row["start"]) // 1_000_000
+            verdict = "holds" if row["passed"] else "violates partial_admission"
+            events.append(f'trace "{name} watches {n}"\n  expect {verdict}\n'
+                          f'  partial_wait(1) 0\n  first_suffix(1) {suffix}\n'
+                          f'  partial_verified(1) {wait // 1_000_000}\n')
         print(n, name, row["server_ns"], row["client_ns"], row["peak_kib"],
               row["end"] - row["begin"], wait, row["announced"])
+    if trace:
+        with trace.open("x") as stream:
+            stream.writelines(events)
     return int(failed)
 
 
@@ -90,7 +103,10 @@ if __name__ == "__main__":
     parser.add_argument("path", type=Path)
     parser.add_argument("--capture", nargs=2, type=Path)
     parser.add_argument("--reverse", action="store_true")
+    parser.add_argument("--armed-move", action="store_true")
+    parser.add_argument("--trace", type=Path)
     args = parser.parse_args()
+    pins = MOVE if args.armed_move else PINS
     if args.capture:
-        capture(args.path, args.capture, args.reverse)
-    raise SystemExit(replay(args.path, args.reverse))
+        capture(args.path, args.capture, args.reverse, pins)
+    raise SystemExit(replay(args.path, args.reverse, pins, args.trace))
