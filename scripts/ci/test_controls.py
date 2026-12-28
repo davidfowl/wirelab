@@ -53,7 +53,7 @@ fi
         rest = controls.others((controls.ROOT / "verify.sh").read_text())
         self.assertTrue(controls.absent("cmp src/rattle/bazel-bin/wire.verdict src/rattle/bazel-bin/wire"))
         self.assertIsNone(controls.absent("python -u -m tests.library.pieces"))
-        self.assertEqual({*controls.LEFT_OUT, *controls.NARROWED, *controls.STARTS} - set(rest), set())
+        self.assertEqual({*controls.LEFT_OUT, *controls.NARROWED, *controls.STARTS, *controls.WRITES} - set(rest), set())
 
     def test_every_check_has_one_part(self):
         checks = [[f"evidence/check-{n}.py"] for n in range(11)]

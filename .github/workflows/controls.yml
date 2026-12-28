@@ -63,16 +63,15 @@ jobs:
           for tool in blood tlc dafny; do scripts/ci/tools.sh "$tool"; done
           scripts/ci/tools.sh lean whole
           rustc --version
-          # Some tests attach strace to a server they did not start as a child of strace.
           type -P strace || sudo apt-get install -y --no-install-recommends strace
-          sudo sysctl kernel.yama.ptrace_scope=0
-          # tools/netns.py gives a test its own loopback without root.
-          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+          sudo git config --system --add safe.directory '*'
 
       - name: Run this part
         run: |
           source env.sh
-          python3 -B -u -m scripts.ci.controls ${{ matrix.rest }} --part ${{ matrix.part }}/${{ matrix.of }} --build --logs "$RUNNER_TEMP/controls"
+          # verify.sh runs as root in a container. Some tests attach strace, take a private
+          # loopback or lower a thread limit that counts everything else this user runs.
+          sudo -E env "PATH=$PATH" "HOME=$HOME" python3 -B -u -m scripts.ci.controls ${{ matrix.rest }} --part ${{ matrix.part }}/${{ matrix.of }} --build --logs "$RUNNER_TEMP/controls"
 
       - name: Keep the logs
         if: "!cancelled()"

@@ -60,11 +60,16 @@ NARROWED = {
     **{f"python -u -m tests.library.{name}": "csharp blood" for name in
        ("clients", "client_reuse", "client_close", "client_framing", "pipelines", "startup", "separation")},
     "python -u -m tests.library.handoff": "'.NET 11' Blood",
+    "python -B -u -m tests.server.writer_pressure.check": "--mode compat",
 }
-# The first command of each later part of --rest. A command that writes a file
-# for later ones is run again, unreported, at the head of the parts after its own.
+# The first command of each later part of --rest.
 STARTS = ("src/rattle/tests",)
-WRITES = re.compile(r".* > \.\./scratch/[\w-]+-modes|\(cd lean && lean -o .*")
+# What writes a file for a later part. It runs again, unreported, before that part.
+WRITES = {
+    "(cd lean && lean -o Chunks.olean Chunks.lean)", "bash evidence/check-chunk-stream.sh",
+    "lean -c lean/Frame.c lean/Frame.lean", "leanc -O2 lean/Frame.c -o lean/frame",
+    "lean --run lean/Policy.lean > ../scratch/lean-modes",
+}
 # What to run in place of a check that is too long for one job or partly native, and what that leaves out.
 PIECES = {
     "evidence/check-address-limit.py": (["csharp", "blood"], "its Rattle control " + NATIVE),
@@ -226,7 +231,7 @@ def main():
         jobs = stretches([command for command in checks if not absent(command)])
         if parts != len(jobs):
             parser.error(f"--rest has {len(jobs)} parts")
-        ahead = [command for job in jobs[:part - 1] for command in job if WRITES.fullmatch(command)]
+        ahead = [command for job in jobs[:part - 1] for command in job if command in WRITES]
         jobs = [[f"{command} {NARROWED[command]}" if command in NARROWED else command for command in job] for job in jobs]
         skipped = [f"- `{shown(command)}`: {why}" for command in checks
                    if (why := absent(command) or command in NARROWED and "its Rattle half " + VERDICT)]

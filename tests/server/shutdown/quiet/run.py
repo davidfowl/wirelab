@@ -27,8 +27,8 @@ def sockets(pid):
     for path in Path(f"/proc/{pid}/fd").glob("*"):
         try:
             target = str(path.readlink())
-        except FileNotFoundError:
-            continue  # A descriptor or the process can disappear during the walk.
+        except (FileNotFoundError, PermissionError):
+            continue  # A descriptor or the process can disappear during the walk. A dying process refuses everyone but root.
         if target.startswith("socket:"):
             result.add(target)
     return result
