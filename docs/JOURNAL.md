@@ -10691,3 +10691,23 @@ A reviewer reproduced the listener checks, then changed the recorded
 return from reader 1 to reader 2. Vigil accepted it because the first
 model counted events and checked their order. The new reader rule
 rejects that trace. The fixture still checks array identity in C#.
+
+## 795 · How can a measurement change who waits?
+
+We stopped the [task board](../bench/deployment/footprint/board/park/)
+at several points before receiving any HTTP bytes. In 47 of 48 groups
+the first interval cost the most CPU. In every group the last interval
+allocated the most. Agent `drain_repro` independently replayed the
+archive at eafd6d40 and checked that Vigil rejects a premature release
+and a count of 999. The timing runs were not independently repeated.
+
+The pauses changed the arrivals. Dialing 1,000 peers took over a second
+in 18 of 48 groups without intermediate pauses and only two with them.
+A [separate run](../bench/deployment/footprint/board/park/backlog/)
+kept the server binary fixed and changed the listen backlog. At 128,
+22 of 36 groups took over a second. At 1,024, none of 18 did.
+
+Faster connection establishment also changed when HTTP traffic began.
+The larger queue missed more HTTP deadlines. Most of those requests
+had yet to start writing. Keep the default and test a common release
+time before attributing that difference to the server. #296 stays open.

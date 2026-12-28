@@ -33,7 +33,8 @@ The pauses changed arrival timing too. Dialing took over a second in
 counts were 5 and 2. The client records the entire dial wave. It cannot
 tell us which socket waited or why. The first pauses occur before the
 listener calls the transport wrapper. Treat this as a reason to measure
-accept scheduling separately from HTTP work.
+accept scheduling separately from HTTP work. A [backlog comparison](backlog/)
+then varied only the queue setting on a single host binary.
 
 ## Which interval should we optimize?
 
