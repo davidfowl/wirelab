@@ -1,0 +1,124 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -767,6 +767,6 @@
+
+     // In a four-room ring worker zero is always local. Worker one
+-    // can visit the next room under an identity no local worker uses.
+-    fn neighbor(&self) -> Option<Arc<Room>> {
++    // can visit either adjacent room. The registration order is fixed.
++    fn neighbor(&self) -> Option<(Arc<Room>, Arc<Room>)> {
+         let group = self.group.as_ref()?;
+         let rooms = group.rooms.lock().unwrap();
+@@ -774,18 +774,24 @@
+         let here = self.set.as_raw_fd();
+         let i = rooms.iter().position(|weak| weak.upgrade().is_some_and(|r| r.set.as_raw_fd() == here))?;
+-        rooms[(i + 1) % 4].upgrade()
++        Some((rooms[(i + 1) % 4].upgrade()?, rooms[(i + 3) % 4].upgrade()?))
+     }
+
+     // No event has been removed yet. Give simultaneous readiness
+     // to home. The owning epoll_wait may subsequently return nothing.
+-    fn prefer_neighbor(&self, other: &Room) -> bool {
++    fn prefer_neighbor(&self, other: &Room, back: &Room) -> usize {
+         let [a, b, c, d] = self.set.as_raw_fd().to_le_bytes();
+         let [e, f, g, h] = other.set.as_raw_fd().to_le_bytes();
+-        let mut pair = [a, b, c, d, 1, 0, 0, 0, e, f, g, h, 1, 0, 0, 0];
++        let [i, j, k, l] = back.set.as_raw_fd().to_le_bytes();
++        let mut sets = [a, b, c, d, 1, 0, 0, 0, e, f, g, h, 1, 0, 0, 0, i, j, k, l, 1, 0, 0, 0];
+         #[cfg(feature = "contracts")]
+-        let n = linux::poll(&mut pair, 2, u32::MAX);
++        let n = linux::poll(&mut sets, 3, u32::MAX);
+         #[cfg(not(feature = "contracts"))]
+-        let n = linux::pair(&mut pair);
+-        n > 0 && pair[6] == 0 && pair[14] == 1
++        let n = linux::three(&mut sets);
++        // Owner identities 0 and 1 belong to its local workers.
++        // Clockwise gets 2, counterclockwise gets 3, never both.
++        if n <= 0 || sets[6] != 0 { return 0; }
++        if sets[14] == 1 { return 2; }
++        if sets[22] == 1 { return 3; }
++        0
+     }
+
+@@ -825,9 +831,9 @@
+                     let mut entry = event(0, 0);
+                     if enabled && neighbor.is_none() { neighbor = self.neighbor(); }
+-                    // A worker polling two sets can leave at once. Never
++                    // A worker polling three sets can leave at once. Never
+                     // promise it as a spare to a local idle read. Use one
+                     // decision for both sides of this registration.
+                     let local_wait = !(enabled && !local_turn && neighbor.is_some());
+-                    // One successful home or neighboring guest take
++                    // One successful home guest take
+                     // earns one nonblocking home check. Never count this
+                     // immediate probe as a spare worker. Consume the
+@@ -836,5 +842,5 @@
+                     if local_wait { self.free.fetch_add(1, ORDER); }
+                     let mut owner = self;
+-                    let mut borrowed = false;
++                    let mut helper = 0;
+                     let mut timeout = u32::MAX;
+                     if enabled {
+@@ -843,11 +849,16 @@
+                         timeout = 1;
+                         if !local_turn {
+-                            if let Some(other) = &neighbor {
++                            if let Some((other, back)) = &neighbor {
+                                 timeout = 0;
+-                                if !quick && self.prefer_neighbor(other) { owner = other; borrowed = true; }
++                                if !quick {
++                                    helper = self.prefer_neighbor(other, back);
++                                    if helper == 2 { owner = other; }
++                                    if helper == 3 { owner = back; }
++                                }
+                             }
+                         }
+                         local_turn = false;
+                     }
++                    let borrowed = helper != 0;
+                     let count = linux::epoll_wait(owner.set.as_raw_fd() as u32, &mut entry, 1, timeout);
+                     if local_wait { self.free.fetch_sub(1, ORDER); }
+@@ -859,5 +870,5 @@
+                     if marks {
+                         let path = if local_wait { "wait" } else if quick { "probe" }
+-                            else if borrowed { "neighbor" } else { "home" };
++                            else if helper == 3 { "back" } else if borrowed { "neighbor" } else { "home" };
+                         let outcome = if count == 0 { "empty" } else if count != 1 { "error" }
+                             else if data == LISTENER { "listen" } else if data == BELL { "bell" }
+@@ -876,8 +887,8 @@
+                         }
+                         let Some(guest) = guest else { continue; };
+-                        let (promoted, seated) = owner.visit(2, listener, guest, serve);
++                        let (promoted, seated) = owner.visit(helper, listener, guest, serve);
+                         if trace {
+-                            eprintln!("visit {} {} {} {}", self.set.as_raw_fd(), owner.set.as_raw_fd(),
+-                                      data, if seated { "sit" } else { "leave" });
++                            eprintln!("visit {} {} {} {} {}", self.set.as_raw_fd(), owner.set.as_raw_fd(),
++                                      helper, data, if seated { "sit" } else { "leave" });
+                         }
+                         // Leave a promoted arrival for its own room
+--- a/src/rattle/src/shutdown/linux.rs
++++ b/src/rattle/src/shutdown/linux.rs
+@@ -8,7 +8,7 @@
+     unsafe { fcntl(fd as i32, op as i32) as isize }
+ }
+-pub fn pair(entries: &mut [u8; 16]) -> isize {
+-    // SAFETY: two initialized Linux pollfd records, live for the call.
+-    unsafe { poll(entries.as_mut_ptr(), 2, -1) as isize }
++pub fn three(entries: &mut [u8; 24]) -> isize {
++    // SAFETY: three initialized Linux pollfd records, live for the call.
++    unsafe { poll(entries.as_mut_ptr(), 3, -1) as isize }
+ }
+ pub fn wait(entry: &mut [u8; 8], millis: u32) -> isize {
+--- a/src/rattle/proofs/Lib.antt
++++ b/src/rattle/proofs/Lib.antt
+@@ -12,7 +12,7 @@
+     next_entry no_entries
+
+--- The helper supplies exactly two unanswered pollfd records.
++-- The helper supplies exactly three unanswered pollfd records.
+ pub room-impl-Room-prefer_neighbor-poll-n-requires-clause-buffer_1_form :
+     needs.room-impl-Room-prefer_neighbor-poll-n-requires-clause-buffer_1_form-goal
+ room-impl-Room-prefer_neighbor-poll-n-requires-clause-buffer_1_form _ =
+-    next_entry (next_entry no_entries)
++    next_entry (next_entry (next_entry no_entries))
