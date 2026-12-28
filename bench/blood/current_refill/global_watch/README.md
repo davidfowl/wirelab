@@ -1,5 +1,12 @@
 # Which idle connection can leave a shared listener?
 
+[The eighth owner](eighth.md) shows how one unfinished request
+and a retiring client's TCP close affect the one-second wait
+across native Blood, native Rattle and C#.
+
+[Waking on the first idle return](armed_idle.md) cut four-watch
+server CPU during a held pause. Ten split waits still missed.
+
 [Reusing reply storage](reply_spare.md) reduced capacity growth to
 one of 40 encoder visits. All 48 slow readers kept their original
 response through three replacements. Seven split waits still missed.

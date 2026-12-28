@@ -1373,3 +1373,100 @@ scenario "an idle notification must be consumed" with repeat_idle
   spawn ReturnIdle()
   spawn ReturnIdle()
   expect violates one_idle_notice
+
+-- Eight protected owners. At the ordinary deadline all eight must
+-- still own their seats. Only the eighth client will finish here.
+policy held_seats = 8
+policy first_suffix = 1050ms
+var held_owners = 8
+var new_guest = 0
+mutant lose_head "treat a protected eighth head as silent at the deadline"
+mutant overfill "serve the queued waiter on a ninth seat"
+
+proc DueWaiter()
+  sleep target
+  if broken lose_head
+    held_owners = held_owners - 1
+  if held_owners < held_seats or broken overfill
+    new_guest = 1
+
+proc FinishEighth()
+  sleep first_suffix
+  mark suffix_ready(1)
+  held_owners = held_owners - 1
+
+always keep_heads: count(suffix_ready) > 0 or held_owners == held_seats
+always seat_limit: held_owners + new_guest <= held_seats
+
+scenario "one second does not free a protected request"
+  spawn Worker()
+  spawn Report()
+  spawn DueWaiter()
+  spawn FinishEighth()
+  expect holds
+
+scenario "a partial head is not silent" with lose_head
+  spawn Worker()
+  spawn Report()
+  spawn DueWaiter()
+  spawn FinishEighth()
+  expect violates keep_heads
+
+scenario "a queued waiter has no seat yet" with overfill
+  spawn Worker()
+  spawn Report()
+  spawn DueWaiter()
+  spawn FinishEighth()
+  expect violates seat_limit
+
+-- Model the local 100 ms drain budget. No errors or input after
+-- shutdown. Ignore scheduler, transport and handler costs here.
+policy near_suffix = 925ms
+policy drain_budget = 100ms
+mutant skip_drain "free a draining socket at output shutdown without peer EOF"
+mutant ignore_fin "charge the full drain interval despite prompt peer EOF"
+
+proc LastReply(prompt)
+  sleep near_suffix
+  if prompt == 1
+    if broken ignore_fin
+      sleep drain_budget
+    mark prompt_free(1)
+  else
+    if not broken skip_drain
+      sleep drain_budget
+    mark open_free(1)
+
+proc SampleLimit()
+  sleep target
+  if count(open_free) == 1
+    mark premature_free(1)
+  if count(prompt_free) == 0
+    mark late_free(1)
+
+finally waiting_for_fin: count(premature_free) == 0
+finally prompt_can_release: count(late_free) == 0
+
+scenario "only the client that closed can free a seat by one second in this schedule"
+  spawn Worker()
+  spawn Report()
+  spawn LastReply(0)
+  spawn LastReply(1)
+  spawn SampleLimit()
+  expect holds
+
+scenario "output shutdown alone does not end drain" with skip_drain
+  spawn Worker()
+  spawn Report()
+  spawn LastReply(0)
+  spawn LastReply(1)
+  spawn SampleLimit()
+  expect violates waiting_for_fin
+
+scenario "peer EOF ends drain" with ignore_fin
+  spawn Worker()
+  spawn Report()
+  spawn LastReply(0)
+  spawn LastReply(1)
+  spawn SampleLimit()
+  expect violates prompt_can_release
