@@ -10359,3 +10359,65 @@ including missed deadlines. Keep the ordinary CPU and latency failures
 on [#296](https://github.com/davidfowl/wirelab/issues/296). Next
 measure when sender and server threads actually run during the first
 stall. A timestamp alone cannot distinguish work from waiting.
+
+## 775 · Why did Rattle stay large after uploads?
+
+Some forty experiments on #257 looked for the cause in workers, buffers
+and connections. Most of them failed one check: resting memory may grow
+by 10%. The process starts at 1.6 MB, so a trial that rested at 5 MB
+failed it and the server that rested at 53 MB stayed.
+
+We asked instead [whether it stops growing](../bench/soak/rattle/worker_recovery/ceiling/).
+It does, at about 60 MB, with 4, 8 or 16 workers. So the workers were not
+the cause. The allocator keeps freed large blocks in one cache for the
+whole process and never returns them on its own.
+
+Rattle has a thread that serves nobody. It now returns that cache half a
+second after the last large message. Eight uploads of 4 MiB at once leave
+3.7 MB instead of 58. The first large upload after a pause takes about
+4.3 ms instead of 2.4. We replaced the 10% check for this issue with an
+absolute one, and say so where the results are.
+
+## 776 · Does the same rule work in Blood?
+
+No. Blood rests at 55 MB after the same uploads, so we let its watchdog
+[trim the heap](../bench/blood/large_blocks/) after half a second of rest.
+That left 45 MB. The library's own buffers already go back. What stays is
+the copy that the handler makes, at the top of each worker's arena, and
+glibc trims that only for the main arena.
+
+A setting of the host works: `MALLOC_MMAP_THRESHOLD_=131072` leaves 5 MB
+and costs about 40% more CPU for each large upload. We documented it and
+kept the server as it is.
+
+## 777 · Which side was waiting when a wave first fell behind?
+
+We sampled the same C# server and Go driver from outside both processes.
+[During 15 of 16 first misses](../bench/deployment/footprint/budget26/factors/cpu/),
+the sender accumulated more runnable wait than the median prompt wave
+on the same sockets. Server process CPU exceeded its own median in 12.
+The sender's wait counter can include a prior delay charged later.
+
+Lean checked the inner and outer bounds on counter movement. We kept
+53 windows without an outer reading in the medians as unknown. Vigil
+matched the pacing decisions, including the misses. With the observer
+running, the candidate missed seven waves against 19 in the earlier run.
+Keep [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+Vary sender capacity with server capacity fixed before attributing the
+difference to either side.
+
+## 778 · Can the load generator change the verdict?
+
+We turned off sampling and fixed the C# server on three CPUs.
+[Letting the driver use either of two CPUs](../bench/deployment/footprint/budget26/factors/capacity/)
+while keeping one Go execution slot reduced first misses from 21 to
+7. Of 18 matched launches, 11 improved, six tied and one got worse.
+Adding a second slot reduced median scheduled p99 but gave 10 first
+misses. One late check can hold the next thousand GETs behind a barrier.
+
+Lean reconstructed the starts of late runs from finish times. Vigil
+matched the adjacent waves. All 2,916,000 replies passed validation.
+The candidate saved about a third of final open memory, but release
+p50 rose 1.07% with two Go slots. Keep the original limits and leave
+[#296](https://github.com/davidfowl/wirelab/issues/296) open. Compare
+each single driver CPU with the wider setting before generalizing.

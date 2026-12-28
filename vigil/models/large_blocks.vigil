@@ -1,0 +1,120 @@
+-- When does the memory of large messages go back to the system?
+--
+-- Rattle's allocator keeps freed large blocks for the next request. After a
+-- burst of uploads the process held twice its upload limit, for as long as it
+-- ran (#257). A worker that lets go of a large message now leaves the time.
+-- The keeper, a thread that serves nobody, returns the blocks once no worker
+-- has done so for a while (src/rattle/src/room.rs, `let_go` and `give_back`).
+
+tick 100ms
+
+policy rest    = 500ms          -- LARGE_REST_NANOS
+policy workers = 2              -- 8 by default
+policy block   = 4              -- MiB of one upload
+
+pool worker = workers
+chan news
+var stamp = 0                   -- when a worker last let go, or 0
+var used = 0                    -- MiB in messages being served
+var let_go = 0                  -- the same, never cleared
+var too_soon = false
+var kept = 0                    -- MiB of freed blocks that the process keeps
+
+mutant marks_first   "a worker leaves the time before it frees the message"
+mutant overwrites    "the keeper clears the time without looking for a newer one"
+mutant tells_nobody  "a worker leaves the time and the keeper sleeps on"
+mutant at_once       "the keeper does not wait for a pause"
+
+proc Upload(id, start, time)
+  sleep start
+  wait a_worker
+    owner listener
+    holds nothing
+    on take worker
+    forever "a request waits its turn for a worker"
+  if broken marks_first
+    spawn Mark()
+  -- The process takes what it kept before it asks for more.
+  kept = max(0, kept - block)
+  used = used + block
+  sleep time
+  used = used - block
+  kept = kept + block
+  if not broken marks_first
+    spawn Mark()
+  give worker
+
+proc Mark()
+  first = stamp == 0
+  stamp = now
+  let_go = now
+  if first and not broken tells_nobody
+    send news <- 1
+
+proc Keeper() daemon
+  loop
+    last = stamp
+    if last != 0 and (now >= last + rest or broken at_once)
+      yield
+      if stamp == last or broken overwrites
+        stamp = 0
+        if kept > 0 and now < let_go + rest
+          too_soon = true
+        kept = 0
+    else
+      if last != 0
+        wait the_rest
+          owner keeper
+          holds nothing
+          on recv news as _
+          within last + rest - now
+      else
+        wait a_large_message
+          owner keeper
+          holds nothing
+          on recv news as _
+          forever "nothing to return"
+
+finally nothing_kept: kept == 0
+always  after_a_rest: not too_soon
+
+scenario "a burst, then nothing"
+  spawn Keeper()
+  spawn Upload(1, 100ms, 200ms)
+  spawn Upload(2, 100ms, 2s)
+  expect holds
+
+scenario "another upload ends while the keeper is about to look"
+  spawn Keeper()
+  spawn Upload(1, 0ms, 200ms)
+  spawn Upload(2, 400ms, 300ms)
+  spawn Upload(3, 900ms, 300ms)
+  expect holds
+
+scenario "one worker for everything"
+  let workers = 1
+  spawn Keeper()
+  spawn Upload(1, 0ms, 200ms)
+  spawn Upload(2, 100ms, 600ms)
+  expect holds
+
+scenario "the time is left before the memory is free" with marks_first
+  spawn Keeper()
+  spawn Upload(1, 100ms, 2s)
+  expect violates nothing_kept
+
+scenario "a newer time is lost" with overwrites
+  spawn Keeper()
+  spawn Upload(1, 0ms, 200ms)
+  spawn Upload(2, 400ms, 300ms)
+  expect violates after_a_rest
+
+scenario "nobody wakes the keeper" with tells_nobody
+  spawn Keeper()
+  spawn Upload(1, 100ms, 200ms)
+  expect violates nothing_kept
+
+scenario "the keeper does not wait" with at_once
+  spawn Keeper()
+  spawn Upload(1, 100ms, 200ms)
+  expect violates after_a_rest

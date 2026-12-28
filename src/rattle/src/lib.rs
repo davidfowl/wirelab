@@ -356,6 +356,7 @@ impl Output<'_> {
     // `armed` is the write timeout the transport has now, or 0.
     fn deliver(&mut self, reply: &mut Reply, slot: &room::Slot<'_>, resumed: bool, armed: &mut u64) -> io::Result<bool> {
         let mut total = reply.size();
+        slot.handles(total);
         let mut patience = if resumed { 0 } else { phase::PROMPT_NANOS };
         loop {
             if reply.sent == total {
@@ -1439,6 +1440,7 @@ impl ServerProtocol {
                 return self.reject(reader.get_mut(), "503 Service Unavailable");
             };
             let bytes = if !buffer { 0 } else if h.mode == policy::Mode::Chunks { limit } else { h.size };
+            if let Some((slot, _)) = idle { slot.handles(bytes); }
             let Some(reservation) = self.reserve(bytes, upload.is_some()) else {
                 exchange.outcome = ExchangeOutcome::Overloaded;
                 return self.reject(reader.get_mut(), "503 Service Unavailable");

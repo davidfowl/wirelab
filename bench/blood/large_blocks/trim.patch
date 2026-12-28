@@ -1,0 +1,119 @@
+diff --git a/src/blood/application.blood b/src/blood/application.blood
+index 9a2f7214..56c92bea 100644
+--- a/src/blood/application.blood
++++ b/src/blood/application.blood
+@@ -724,6 +724,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
+             plan.streaming
+         } else { status == 0 && Handler.stream_request(app, req.request) }
+         let charge = if pull { 0 } else if req.chunked { req.max_body } else { req.length }
++        if charge >= LARGE_BODY_BYTES { visit.heavy = true }
+         let held = status == 0 && charge != 0 && (again || budget.try_acquire(charge))
+         defer { if held && !parted { budget.release(charge) } }
+         if status == 0 && charge != 0 && !held { status = 503 }
+@@ -977,10 +978,12 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
+                                 // It counts in full, because a wait takes a copy.
+                                 size += shared_size(value)
+                                 visit.large = shared_size(value) >= LARGE_REPLY_BYTES
++                                if shared_size(value) >= LARGE_BODY_BYTES { visit.heavy = true }
+                                 deliver_shared(peer, tx.view_of(), value, tail.view_of(), mut sent, until, full, index, size, options.max_buffered_body_bytes)?
+                             } else {
+                                 let content = if prepared is .Some(reply) { reply.body.view_of() } else { res.body.view_of() }
+                                 visit.large = content.len >= LARGE_REPLY_BYTES
++                                if content.len >= LARGE_BODY_BYTES { visit.heavy = true }
+                                 deliver(peer, tx.view_of(), content, tail.view_of(), mut sent, until, full, index, size, options.max_buffered_body_bytes)?
+                             }
+                             if !done {
+diff --git a/src/blood/room.blood b/src/blood/room.blood
+index ffe2527c..fd72bedc 100644
+--- a/src/blood/room.blood
++++ b/src/blood/room.blood
+@@ -25,6 +25,7 @@ priv const WATCH_NS: u64 = 1000000
+ // watch. Waking a thread costs a few microseconds.
+ priv const QUICK_NS: u64 = 50000
+ priv const SLOWEST_NS: u64 = 400000
++priv const LARGE_REST_NS: u64 = 500000000
+ // Reads of late input before the watch turns to others.
+ priv const SWEEP_READS: u64 = 16
+ 
+@@ -64,6 +65,8 @@ priv linear struct Visit {
+     head: std.bytes.Bytes = std.bytes.Bytes.new(),
+     large: bool = false,
+     astray: bool = false,
++    // This visit has handled a message whose memory glibc keeps.
++    heavy: bool = false,
+     // The poll set of a worker that stays, with this connection alone.
+     nest: Option<std.sys.Poller> = .None,
+     // Time spent waiting there, which is no work.
+@@ -125,6 +128,8 @@ priv struct Room {
+     unsent: std.sync.Atomic<u64>,
+     // What requests cost lately.
+     cost: std.sync.Atomic<u64>,
++    // When a worker last let go of a large message, or zero.
++    heavy: std.sync.Atomic<u64>,
+     dog: std.sync.Mutex<Option<std.sys.Waker>>,
+     asleep: std.sync.Atomic<bool>,
+     table: std.sync.Mutex<Table>,
+@@ -149,7 +154,7 @@ priv fn new_room(count: u64) -> Room {
+         free: std.sync.Atomic.new<i64>(0), guarding: std.sync.Atomic.new<bool>(false),
+         waiting: std.sync.Atomic.new<bool>(false), cost: std.sync.Atomic.new<u64>(0),
+         unsent: std.sync.Atomic.new<u64>(0),
+-        dog: std.sync.Mutex.new<Option<std.sys.Waker>>(.None), asleep: std.sync.Atomic.new<bool>(false),
++        heavy: std.sync.Atomic.new<u64>(0), dog: std.sync.Mutex.new<Option<std.sys.Waker>>(.None), asleep: std.sync.Atomic.new<bool>(false),
+         table: std.sync.Mutex.new<Table>(move table),
+         bell: std.sync.Mutex.new<Option<std.sys.Waker>>(.None), handed: std.sync.WaitFlag.new(), over: std.sync.WaitFlag.new(),
+     }
+@@ -392,14 +397,37 @@ priv fn guard_open(listener: Acceptor, options: ServerOptions, control: Shutdown
+         quiet = if since == last { quiet + 1 } else { 0 }
+         last = since
+         if quiet > 4 && since == 0 {
++            // Before the check, so that a worker that lets go wakes us.
+             listener.room.asleep.store(true, .SeqCst)
+-            if listener.room.since.load(.SeqCst) == 0 && !listener.room.over.is_set() { let _ = std.sys.Poll.wait(mut poll, mut events, .None)? }
++            let rest = give_back(listener, now)
++            if listener.room.since.load(.SeqCst) == 0 && !listener.room.over.is_set() { let _ = std.sys.Poll.wait(mut poll, mut events, rest)? }
+             listener.room.asleep.store(false, .SeqCst)
+             quiet = 0
+         } else { let _ = std.sys.Poll.wait(mut poll, mut events, .Some(WATCH_NS))? }
+     }
+ }
+ 
++// A worker let go of a large message. Its memory is free.
++priv fn note_heavy(listener: Acceptor) needs { std.sys.Clock } {
++    let before = listener.room.heavy.swap(std.sys.Clock.now(), .SeqCst)
++    if before == 0 && listener.room.asleep.swap(false, .SeqCst) { listener.room.dog.with { w => if w is .Some(handle) { handle.wake() } } }
++}
++
++// glibc keeps freed blocks with the thread that used them, up to 32 MiB each,
++// because the runtime raises its limit. Once large messages stop, return them
++// to the system (#381). The watchdog serves nobody. Returns how long to wait
++// before looking again.
++priv fn give_back(listener: Acceptor, now: u64) -> Option<u64> {
++    let last = listener.room.heavy.load(.SeqCst)
++    if last == 0 { return .None }
++    if now < last + LARGE_REST_NS { return .Some(last + LARGE_REST_NS - now) }
++    // A worker that lets go from here on sees zero and wakes us.
++    let (_, same) = listener.room.heavy.compare_exchange(last, 0, .SeqCst, .SeqCst)
++    if !same { return .Some(LARGE_REST_NS) }
++    let _ = std.mem.trim_heap()
++    .None
++}
++
+ // Returns false if somebody took the watch up meanwhile.
+ priv fn offer_watch(listener: Acceptor, since: u64, now: u64) -> bool needs { std.sys.Net } {
+     let (_, same) = listener.room.since.compare_exchange(since, now, .SeqCst, .SeqCst)
+diff --git a/src/blood/shutdown.blood b/src/blood/shutdown.blood
+index b1b35ed8..3d55d318 100644
+--- a/src/blood/shutdown.blood
++++ b/src/blood/shutdown.blood
+@@ -249,9 +249,11 @@ priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, o
+     guest.upload = std.mem.replace<Option<Upload>>(mut visit.upload, .None)
+     // RFC 9112 §9.6. The table discards late input until the peer ends.
+     if !visit.parked { begin_close(listener, mut guest, options, std.sys.Clock.now()) }
++    let heavy = visit.heavy
+     let spent = std.sys.Clock.now() - began - visit.stayed
+     note_cost(listener, if visit.used > first + 1 { spent / (visit.used - first) } else { spent })
+     let Visit { .. } = move visit
++    if heavy { note_heavy(listener) }
+     if guest.astray { come_back(listener, move guest) } else { put_back(listener, options, move guest) }
+ }
+ 

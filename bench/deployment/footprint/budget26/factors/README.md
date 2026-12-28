@@ -3,7 +3,8 @@
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) ·
 [Plan before timing](https://github.com/davidfowl/wirelab/issues/296#issuecomment-8142655022) ·
 [Ordinary processes](trials.jsonl) · [Allocation probes](probe.jsonl) ·
-[Handler entry and GC timing](progress/) · [Reproduce](#reproduce)
+[Handler entry and GC timing](progress/) · [Sender and server CPU](cpu/) ·
+[Driver capacity](capacity/) · [Reproduce](#reproduce)
 
 **The first group understated memory use.** With all three changes,
 the C# store occupied 8.82 MiB after the first 1,000 sockets. Two
