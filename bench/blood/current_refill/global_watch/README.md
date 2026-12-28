@@ -1,5 +1,9 @@
 # Which idle connection can leave a shared listener?
 
+[Matching the actual seat](turnover_seat.md) showed Blood released it
+6–187 µs after observing EOF. All eight missed waits in that check
+were already late before anyone attempted the final suffix.
+
 [Reusing receive buffers](receive_spare.md) cut growth from 40 visits
 to one. Both orders still missed the one-second admission deadline.
 

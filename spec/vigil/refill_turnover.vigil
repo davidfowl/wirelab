@@ -1,0 +1,46 @@
+-- #303. Project one observed Blood handover by its occupied seat.
+-- Zero is client connect start. Floor elapsed time in milliseconds.
+-- A waiter must verify strictly before one second, even with correct order.
+tick 1ms
+policy target = 1000ms
+policy seat = 1
+mutant wrong "credit a different seat in the same table"
+mutant premature "accept before releasing the old seat"
+mutant equality "finish exactly at the deadline"
+
+proc Handover()
+  mark waiting(1)
+  sleep target - 3ms
+  mark suffix(1)
+  mark peer_eof(1)
+  if broken premature
+    mark assigned(seat)
+  sleep 1ms
+  mark released(seat)
+  if not broken premature
+    mark assigned(if broken wrong then seat + 1 else seat)
+  sleep 1ms
+  if broken equality
+    sleep 1ms
+  mark verified(1)
+
+always sequence: count(waiting) >= count(suffix) and count(suffix) >= count(peer_eof) and count(peer_eof) >= count(released) and count(released) >= count(assigned) and count(assigned) >= count(verified)
+finally complete: count(waiting) == 1 and count(verified) == 1
+leads same_seat: from released to assigned
+deadline admission: from waiting to verified within target - 1ms
+
+scenario "the owner gives up the seat before a timely verified reply"
+  spawn Handover()
+  expect holds
+
+scenario "accepting into another seat cannot explain the handover" with wrong
+  spawn Handover()
+  expect violates same_seat
+
+scenario "a closing peer still occupies its seat" with premature
+  spawn Handover()
+  expect violates sequence, same_seat
+
+scenario "the deadline has no tolerance for rounding" with equality
+  spawn Handover()
+  expect violates admission

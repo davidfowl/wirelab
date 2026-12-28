@@ -1,0 +1,24 @@
+trace "seat-reverse.jsonl watches 4"
+  expect violates admission
+  waiting(1) 0
+  suffix(1) 1135
+  peer_eof(1) 1138
+  released(2) 1139
+  assigned(2) 1139
+  verified(1) 1144
+trace "seat-reverse.jsonl watches 2"
+  expect holds
+  waiting(1) 0
+  suffix(1) 995
+  peer_eof(1) 997
+  released(8) 997
+  assigned(8) 997
+  verified(1) 998
+trace "seat-reverse.jsonl watches 1"
+  expect violates admission
+  waiting(1) 0
+  suffix(1) 1055
+  peer_eof(1) 1075
+  released(7) 1075
+  assigned(7) 1075
+  verified(1) 1076
