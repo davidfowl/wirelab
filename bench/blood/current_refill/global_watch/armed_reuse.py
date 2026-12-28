@@ -11,7 +11,8 @@ from . import public, vacancy_gate
 from ..gates import require
 
 PIN = vacancy_gate.ARMED_MOVE
-BUILDS = {"armed": PIN, "single": vacancy_gate.ONE_BUFFER, "fixed": vacancy_gate.FIXED_MAIN}
+BUILDS = {"armed": PIN, "single": vacancy_gate.ONE_BUFFER, "fixed": vacancy_gate.FIXED_MAIN,
+          "quiet": vacancy_gate.IDLE_GUARD}
 
 
 def order(reverse, policy="armed"):

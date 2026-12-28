@@ -23,6 +23,7 @@ MOVE_ALIGNED = "79ad0a76169eaed0de13615ff0f7544243b3fc765135ad19febfba9d52edad0e
 ARMED_MOVE = "93848dced3d88127cf1ca67899ff7b7656de2c2fce981f7da2d83e485dcef7dd"
 CURRENT_MAIN = "24e0a8736c0f29768a924f85da9c6723ff0bd3c05e7a44cf935faac8860a8cbb"
 FIXED_MAIN = "451ea2701035f88a17987c629600dd235ce2eecc059d9ca8fa6c8f3b1b94d480"
+IDLE_GUARD = "42e0b4f927d4ac09d93293176d6db00b9773da59ddaa2082118596a7a79ca350"
 ARMED_PRESSURE = "94273d61dc8805e9a8126a112efb239848d8e3e923d0a7dc7d320e7ed8523d33"
 ONE_BUFFER = "51c9a37ec412aa3e32b450d287d2c7e450c087f472e65f578f2815855a27c061"
 WORKER_BUFFERS = "abc99ef418af05acba004d802b3700c49618c06dd85f1e3031082d792022825a"
@@ -53,6 +54,7 @@ if __name__ == "__main__":
     variant.add_argument("--armed-move", dest="pin", action="store_const", const=ARMED_MOVE)
     variant.add_argument("--current-main", dest="pin", action="store_const", const=CURRENT_MAIN)
     variant.add_argument("--fixed-main", dest="pin", action="store_const", const=FIXED_MAIN)
+    variant.add_argument("--idle-guard", dest="pin", action="store_const", const=IDLE_GUARD)
     variant.add_argument("--armed-pressure", dest="pin", action="store_const", const=ARMED_PRESSURE)
     variant.add_argument("--one-buffer", dest="pin", action="store_const", const=ONE_BUFFER)
     variant.add_argument("--worker-buffers", dest="pin", action="store_const", const=WORKER_BUFFERS)

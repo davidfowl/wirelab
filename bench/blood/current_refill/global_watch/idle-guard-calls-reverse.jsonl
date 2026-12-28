@@ -1,0 +1,6 @@
+{"name": "quiet", "watches": "4", "sha256": "42e0b4f927d4ac09d93293176d6db00b9773da59ddaa2082118596a7a79ca350", "checked": 104, "calls": {"epoll_pwait2": [159, 0], "sendto": [104, 0], "write": [53, 0], "epoll_wait": [16, 0]}}
+{"name": "fixed", "watches": "4", "sha256": "451ea2701035f88a17987c629600dd235ce2eecc059d9ca8fa6c8f3b1b94d480", "checked": 104, "calls": {"epoll_pwait2": [397, 0], "sendto": [104, 0], "write": [49, 0], "epoll_wait": [15, 0]}}
+{"name": "fixed", "watches": "2", "sha256": "451ea2701035f88a17987c629600dd235ce2eecc059d9ca8fa6c8f3b1b94d480", "checked": 104, "calls": {"epoll_pwait2": [188, 0], "sendto": [104, 0], "write": [26, 0], "epoll_wait": [9, 0]}}
+{"name": "quiet", "watches": "2", "sha256": "42e0b4f927d4ac09d93293176d6db00b9773da59ddaa2082118596a7a79ca350", "checked": 104, "calls": {"epoll_pwait2": [97, 0], "sendto": [104, 0], "write": [32, 0], "epoll_wait": [7, 0]}}
+{"name": "quiet", "watches": "1", "sha256": "42e0b4f927d4ac09d93293176d6db00b9773da59ddaa2082118596a7a79ca350", "checked": 104, "calls": {"epoll_pwait2": [62, 0], "sendto": [104, 0], "write": [21, 0], "epoll_wait": [5, 0]}}
+{"name": "fixed", "watches": "1", "sha256": "451ea2701035f88a17987c629600dd235ce2eecc059d9ca8fa6c8f3b1b94d480", "checked": 104, "calls": {"epoll_pwait2": [100, 0], "sendto": [104, 0], "write": [13, 0], "epoll_wait": [3, 0]}}

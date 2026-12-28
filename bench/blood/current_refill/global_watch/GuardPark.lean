@@ -21,6 +21,12 @@ theorem both (arm stamp stop publish exchange close ring : Nat)
 def guardStep (stamp now : Nat) : Nat :=
   if stamp = 0 then 0 else if now ≥ stamp + 1000000 then 2 else 1
 
+-- The fixed host can omit the clock sample when the observed stamp is
+-- zero. It must still publish sleep and recheck both conditions.
+theorem skipEmptyClock (stamp now : Nat) :
+    guardStep stamp (if stamp = 0 then 0 else now) = guardStep stamp now := by
+  by_cases h : stamp = 0 <;> simp [guardStep, h]
+
 theorem timer (stamp now : Nat) :
     guardStep stamp now = 1 ↔ stamp ≠ 0 ∧ now < stamp + 1000000 := by
   unfold guardStep
