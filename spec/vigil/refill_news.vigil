@@ -1110,3 +1110,42 @@ scenario "an accepted guest leaves the donor" with retain_sent
   spawn TransferGuest(2)
   spawn TakeGuest()
   expect violates two_owners
+
+-- The table mutex serializes nonblocking close sweeps. First caller
+-- reaches the positive-read limit. Next caller gets WouldBlock.
+policy sweep_reads = 16
+var discard_length = 0
+mutant dirty_discard "leave the final read in the table buffer"
+mutant skip_sweep "park without requesting another turn at the limit"
+
+proc DrainTable()
+  for i in 1..sweep_reads
+    discard_length = block
+    if i < sweep_reads or not broken dirty_discard
+      discard_length = 0
+  mark quota_reached(sweep_reads)
+  if not broken skip_sweep
+    mark sweep_again(1)
+  yield
+  mark next_length(discard_length)
+
+finally empty_on_entry: count(next_length) == 0 or seen(next_length, 0)
+finally continue_at_limit: count(quota_reached) == count(sweep_again)
+
+scenario "a closing guest can reuse a cleared table buffer"
+  spawn Worker()
+  spawn Report()
+  spawn DrainTable()
+  expect holds
+
+scenario "the last read must clear the buffer" with dirty_discard
+  spawn Worker()
+  spawn Report()
+  spawn DrainTable()
+  expect violates empty_on_entry
+
+scenario "positive reads through the limit require another turn" with skip_sweep
+  spawn Worker()
+  spawn Report()
+  spawn DrainTable()
+  expect violates continue_at_limit

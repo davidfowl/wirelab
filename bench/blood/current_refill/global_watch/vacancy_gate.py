@@ -8,6 +8,7 @@ from .. import dispatch
 PIN = "5785927a702ce29dd2d186d66cbe0a30d79daf7e372123be9667aed30777360f"
 RECHECK = "764d545f9ee6bf5731cbb5e61901850356c55062fc05b6c655339af7d97d31a0"
 MIRROR = "4c1cef7f62670e69469965dbc1a05d0474ab86c39b6339e61019d85dae574879"
+DRAIN = "849938429b37069c016a53bfd91249369498f43052ba67773d82f66e17bc5372"
 
 
 if __name__ == "__main__":
@@ -18,6 +19,7 @@ if __name__ == "__main__":
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--recheck", dest="pin", action="store_const", const=RECHECK)
     variant.add_argument("--prefix-mirror", dest="pin", action="store_const", const=MIRROR)
+    variant.add_argument("--drain-scratch", dest="pin", action="store_const", const=DRAIN)
     args = parser.parse_args()
     pin = args.pin or PIN
     if args.binary:
