@@ -250,6 +250,10 @@ Run the native suite in the provisioned workspace.
 This verifies Lean, generates the policy, checks the compiled C# table, builds
 Kestrel and Blood, builds the native Rattle target with Bazel, runs the
 loopback suite and checks the [restricted regression profile](PROFILE.md).
+It takes three to four hours on four CPUs. It needs Lean, CBMC and Frama-C for the
+C proofs (Ubuntu's `cbmc` and `frama-c-base` work), IPv6 on loopback for the C
+address test, and the network, because Bazel asks its registry even when
+everything is built. Do not run the whole suite under `tools/netns.py`.
 The native suite requires the pinned Rattle compiler. For a separate
 rustc compatibility run, use `./verify.sh compat`. This skips native Rattle verification.
 Both modes run the [AnTT checks](../evidence/check-antt.sh) and need the
