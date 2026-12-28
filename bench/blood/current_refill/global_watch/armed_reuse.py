@@ -1,0 +1,66 @@
+"""Run the original two ordinary reuse checks at a fixed aggregate limit."""
+from argparse import ArgumentParser
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+
+from tests.server.admission.handover.window.watch import replay as original, run
+from tests.server.admission.handover.window.watch.batch import controls
+from . import public, vacancy_gate
+from ..gates import require
+
+PIN = vacancy_gate.ARMED_MOVE
+
+
+def order(reverse):
+    for watches in ("4", "2", "1") if reverse else ("1", "2", "4"):
+        for block, case, name in controls.schedule("armed"):
+            if block == int(reverse) and case in ("crowded", "cost"):
+                yield watches, (block, case, name)
+
+
+def capture(path, binary, reverse):
+    affinity = os.sched_getaffinity(0)
+    with public.hosts(binary.resolve(), PIN) as apps, path.open("x") as stream:
+        try:
+            for watches, point in order(reverse):
+                block, case, name = point
+                os.sched_setaffinity(0, {0})
+                try:
+                    row = run.execute(apps[watches], block, case, name)
+                except (AssertionError, OSError, ValueError, RuntimeError) as error:
+                    row = dict(failure=repr(error))
+                row.update(block=block, case=case, policy=name, sha256=sha256(binary.read_bytes()).hexdigest(),
+                           watches=watches, slots=8)
+                print(json.dumps(row), file=stream, flush=True)
+                print(watches, case, row.get("failure", row.get("error")), flush=True)
+        finally:
+            os.sched_setaffinity(0, affinity)
+
+
+def replay(path, reverse=False):
+    failed = False
+    with path.open() as stream:
+        for line, (watches, point) in zip(stream, order(reverse), strict=True):
+            row = json.loads(line)
+            require("failure" not in row and row["slots"] == 8 and row["watches"] == watches,
+                    "capacity, watch order or incomplete case")
+            original.check_run(row, point, {"armed": PIN})
+            case = row["case"]
+            failed |= not run.passed(case, row) or row["cut"] != 0
+            total = sum(row["done"]) if case == "cost" else row["batches"]
+            print(watches, case, total, row["lost"], row["noticed"], row["lost_new"],
+                  row.get("error"), round(row["server_ns"] / 1e6, 3), round(row["client_ns"] / 1e6, 3))
+    return int(failed)
+
+
+if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("path", type=Path)
+    parser.add_argument("--capture", type=Path)
+    parser.add_argument("--reverse", action="store_true")
+    args = parser.parse_args()
+    if args.capture:
+        capture(args.path, args.capture, args.reverse)
+    raise SystemExit(replay(args.path, args.reverse))
