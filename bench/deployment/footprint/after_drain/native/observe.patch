@@ -1,0 +1,13 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -153 +153,2 @@
+                 using var socket = accepted;
++                SocketCensus.Track(socket);
+--- a/comparison/boundary/csharp/Program.cs
++++ b/comparison/boundary/csharp/Program.cs
+@@ -17,0 +18,5 @@
++    if (command == "weak")
++    {
++        Console.WriteLine(SocketCensus.Sample());
++        continue;
++    }
