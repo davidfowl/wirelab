@@ -9341,3 +9341,11 @@ changed Host, or two requests in one write. The controls are a Python
 server and not altered builds. Each schedule ran once on one machine.
 Rattle is not run. #359.
 
+## 718 · Why did the Blood checks fail on main?
+
+Vigil had joined [the Blood workspace](../workspace.blood). There
+`blood test` in `src/blood` also runs the tests of every other member,
+and 38 of Vigil's failed because they look for models in their own
+folder. Lint and the [build order check](../evidence/check-blood-order.py)
+failed for the same reason. Nothing was wrong in a server. Vigil has left
+the workspace and is still checked by [its own script](../scripts/ci/vigil.sh).

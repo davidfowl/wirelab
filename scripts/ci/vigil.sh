@@ -2,6 +2,8 @@
 # From the repository root with blood on PATH. Builds Vigil, runs its tests,
 # checks every scenario against what it expects, and judges the recorded trials.
 set -euo pipefail
+# Not a member of workspace.blood. `blood test` in a server's folder runs the
+# tests of every member, and Vigil's need this folder as the working directory.
 cd vigil
 # Optimised: the two tests that run several hundred clients take 16 s each
 # unoptimised here, and a test is stopped at 30 s.
