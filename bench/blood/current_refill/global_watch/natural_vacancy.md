@@ -89,6 +89,24 @@ times in ms and server peak RSS in KiB are medians.
 | 2 | 2 | 1015.966 | 69.70 | 81.48 | 2832 |
 | 4 | 1 | 1015.408 | 95.76 | 83.20 | 3126 |
 
+## Independent reverse order
+
+A separate archive of ee8cb54f rebuilt the example with the same
+digest. Both native and both model tests passed. The [reverse
+capture](vacancy-split-reverse.jsonl.gz) also missed seven deadlines,
+including three traced misses. The first attempted final suffix came
+at 1023.135 and 1013.957 ms in the one-watch traced misses. With
+four watches it came at 995.636 ms. Another 6.250 ms elapsed until
+the waiter reply was checked. That interval includes transmission,
+server work and client scheduling. It cannot identify a server cost
+for the extra scan. Actual sleep floors alone forced no traced miss.
+
+| Watches | Passes | Worst wait ms | Server CPU ms | Client CPU ms | Peak KiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 1024.119 | 45.19 | 71.62 | 2684 |
+| 2 | 2 | 1008.333 | 66.32 | 71.39 | 2836 |
+| 4 | 2 | 1028.110 | 79.98 | 77.89 | 3106 |
+
 ## Repeat
 
 Use [the native environment](relay.md#repeat) with a fresh output
@@ -113,4 +131,5 @@ done
 taskset -c 0,1 python -B -m "$m.vacancy_gate" --binary "$out/example"
 taskset -c 0,1 python -B -m "$m.vacancy_gate" --binary "$out/example" --split "$out/split.jsonl.gz"
 python -B -m "$m.vacancy_gate" --split "$d/vacancy-split.jsonl.gz"
+python -B -m "$m.vacancy_gate" --split "$d/vacancy-split-reverse.jsonl.gz" --reverse
 ```
