@@ -19,6 +19,7 @@ if (args is [var fd, "plan", "o" or "n", var interval])
 await Timing.CheckAsync();
 await Sockets.Plans();
 await Sockets.SilentPeer();
+await Sockets.FinishPreparedHead();
 await Sockets.SpareSlot();
 foreach (bool streaming in new[] { false, true })
 {
@@ -148,6 +149,28 @@ static partial class Sockets
         peer.Dispose();
         await Drained(serving);
         if (calls != 0) throw new InvalidDataException("Dispatched an empty connection");
+    }
+
+    // Preparation keeps already accepted heads eligible until the deadline.
+    // A timer reported one tick early must still let the final CRLF arrive.
+    public static async Task FinishPreparedHead()
+    {
+        using var listener = Listen();
+        using var peer = await Queue(listener, Partial);
+        using var pause = new CancellationTokenSource();
+        var clock = new Simulation.ManualClock();
+        var interval = TimeSpan.FromMilliseconds(40);
+        var serving = HttpServer.ListenGracefullyAsync(listener.Server, Options with { TimeProvider = clock },
+            (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path == "/a" ? "A" : "?")),
+            pause.Token, interval, CancellationToken.None);
+        await Accepted(listener, serving);
+        pause.Cancel();
+        clock.Advance(interval - TimeSpan.FromTicks(1));
+        clock.FireEarly(interval);
+        await peer.GetStream().WriteAsync(End);
+        if (!await Reply(peer, "A")) throw new InvalidDataException("Lost head before preparation expired");
+        peer.Dispose();
+        await Drained(serving);
     }
 
     // Leave a second slot available to accept. This client connects

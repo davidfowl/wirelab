@@ -91,11 +91,27 @@ accepting. A host can skip or interrupt preparation with `stopping`.
 That signal and preparation expiry start ordinary shutdown at most
 once. Neither a repeated signal nor a late timer can restart grace.
 A pipelined request whose head has yet to pass admission at actual
-stop cannot run. The clock starts at the server callback, so timer
-and cancellation delivery delays still matter. A host clock that throws
-while arming preparation triggers ordinary shutdown and reports the error
-to the caller of cancellation. The ordinary shutdown machinery still
-needs a functioning grace timer. No timer can preempt synchronous handlers.
+stop cannot run.
+
+The listener measures preparation and grace separately on the configured
+monotonic clock. Each interval starts in the corresponding server
+callback. A timer wake is a chance to check elapsed time.
+With a working clock it cannot end either interval early. A positive
+remainder requests another wake, rounded up to the next whole millisecond.
+The original start stays fixed. For example, a callback at 10 ms of a
+40 ms preparation requests 30 ms more. A host stop at 20 ms still starts
+grace immediately and the pending preparation timer cannot restart it.
+
+A late callback can delay the transition. The C# admission gate observes
+the stop signal, so crossing the nominal preparation deadline alone does
+not establish that admission has closed.
+
+A clock can reject a timer by throwing or returning false.
+If the initial preparation timer is rejected, ordinary stop begins and
+the caller of cancellation sees the exception. A later failure to rearm
+preparation starts shutdown. A failure to arm or rearm grace cancels
+active work. In these latter cases the listener task reports the failure
+after cleanup. No timer can preempt synchronous handlers.
 
 [The model](../tests/server/shutdown/handover/model/) checks both
 ownership and admission. The [live schedules](../tests/server/shutdown/handover/)

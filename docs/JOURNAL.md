@@ -11114,3 +11114,18 @@ from glibc. With the cache disabled, a 20,072 KiB rise in resident PSS
 coincided with 20,061 KiB more free space in allocator arenas.
 We left buffer ownership and runtime defaults alone. The separate
 1,000-peer comparison with nginx remains open.
+
+## 822 · Can a timer change which request runs?
+
+We had fixed early cancellation of a running handler. The same reasoning
+also applies one step earlier. During a [listener handover](../tests/server/shutdown/handover/#what-if-the-preparation-timer-wakes-early),
+the old generation gives up new connections but can still admit a GET
+on an existing socket. On the previous C# build, delivering the timer
+one tick early lost that GET. In a separate trial it also started the
+handler's grace period too soon.
+
+Both phases now recheck elapsed time from their own starts. The test
+finishes the GET during preparation and checks the full response and EOF.
+The model checks the two changes of phase independently. A rule about
+cancelling active handlers alone cannot catch the loss of a request
+that never reached a handler.

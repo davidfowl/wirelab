@@ -34,7 +34,10 @@ sealed partial class Wire
         if (stopping.IsCancellationRequested || stopAccepting.IsCancellationRequested)
             return ShutdownResult.Drained;
 
-        using var expiry = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);
+        // Preparation and shutdown each have their own monotonic origin.
+        // An early wake here would close admission on a partial request
+        // and start the handler's grace period too soon (#10).
+        await using var expiry = new GraceDeadline(settings.TimeProvider);
         using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(stopping, expiry.Token);
         using var accepting = CancellationTokenSource.CreateLinkedTokenSource(stopAccepting, shutdown.Token);
         // Arm the timer before the accept cancellations run. Registration
@@ -63,7 +66,9 @@ sealed partial class Wire
         readonly TimeProvider timeProvider;
         readonly ITimer timer;
         long start;
-        TimeSpan grace;
+        TimeSpan interval;
+        Exception? failure;
+        volatile bool disposing;
 
         internal GraceDeadline(TimeProvider timeProvider)
         {
@@ -77,29 +82,58 @@ sealed partial class Wire
 
         internal void CancelAfter(TimeSpan timeout)
         {
-            grace = timeout;
+            interval = timeout;
             start = timeProvider.GetTimestamp();
-            timer.Change(timeout, Timeout.InfiniteTimeSpan);
+            Arm(timeout);
+        }
+
+        void Arm(TimeSpan delay)
+        {
+            // Disposal may win a race with a rearm after the last worker
+            // has exited. A refusal while still serving must be reported.
+            if (!timer.Change(delay, Timeout.InfiniteTimeSpan) && !disposing)
+                throw new InvalidOperationException("Listener timer refused to arm.");
         }
 
         void Wake()
         {
-            var left = grace - timeProvider.GetElapsedTime(start);
-            if (left <= TimeSpan.Zero)
+            try
             {
-                Cancel();
-                return;
+                var left = interval - timeProvider.GetElapsedTime(start);
+                if (left > TimeSpan.Zero)
+                {
+                    // Round up as in MixedStop.rearm. A one-shot timer
+                    // must not disappear after an early notification.
+                    long ms = (left.Ticks + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond;
+                    Arm(TimeSpan.FromMilliseconds(ms));
+                    return;
+                }
             }
-            timer.Change(TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds)), Timeout.InfiniteTimeSpan);
+            catch (ObjectDisposedException) when (disposing) { return; }
+            catch (Exception error) { Cancel(error); return; }
+            Cancel();
         }
 
-        internal void Cancel() => source.Cancel();
+        // A timer failure ends this phase. Cancellation can invoke host
+        // callbacks synchronously. Report faults after the workers join,
+        // never as an unhandled exception on the timer thread.
+        internal void Cancel(Exception? error = null)
+        {
+            failure = error;
+            try { source.Cancel(); }
+            catch (Exception callback)
+            {
+                failure = error == null ? callback : new AggregateException(error, callback);
+            }
+        }
 
         public async ValueTask DisposeAsync()
         {
             // A concurrent wake may still be using the cancellation source.
+            disposing = true;
             await timer.DisposeAsync();
             source.Dispose();
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
         }
     }
 
@@ -118,7 +152,8 @@ sealed partial class Wire
             // Cancel pending accepts in either mode. Only the listener we
             // bound may discard its backlog. A host-owned queue belongs to
             // the next generation (spec/ACTIVATION.md).
-            deadline.CancelAfter(settings.ShutdownTimeout);
+            try { deadline.CancelAfter(settings.ShutdownTimeout); }
+            catch (Exception error) { deadline.Cancel(error); }
             draining.Cancel();
             owner?.Stop();
         });

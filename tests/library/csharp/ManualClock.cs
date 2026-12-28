@@ -25,6 +25,15 @@ sealed class ManualClock : TimeProvider
 
     public TimeSpan Elapsed => TimeSpan.FromTicks(Volatile.Read(ref now));
 
+    /// <summary>Deliver the one callback due at this timestamp without advancing time.</summary>
+    public void FireEarly(TimeSpan dueAt)
+    {
+        if (dueAt <= Elapsed) throw new ArgumentOutOfRangeException(nameof(dueAt));
+        ManualTimer timer;
+        lock (timers) timer = timers.Single(t => t.Due == dueAt.Ticks);
+        timer.Fire(); // Consume the arm before invoking the callback, as Advance does.
+    }
+
     public void Advance(TimeSpan by)
     {
         long target = now + by.Ticks;

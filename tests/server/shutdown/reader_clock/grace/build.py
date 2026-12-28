@@ -45,7 +45,8 @@ def build(work, kind):
              "new CancellationTokenSource(Timeout.InfiniteTimeSpan, new ReaderClock());")
         ])
         instrument(library / "Server.cs", [
-            ("new GraceDeadline(settings.TimeProvider);", "new GraceDeadline(ReaderClock.Grace);")
+            ("await using var deadline = new GraceDeadline(settings.TimeProvider);",
+             "await using var deadline = new GraceDeadline(ReaderClock.Grace);")
         ])
     return reader.compile_adapter(work / APP)
 
