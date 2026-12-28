@@ -1,0 +1,1 @@
+{"solo": {"wall_ns": 400466488, "tasks": [{"run_ns": 399537886, "wait_ns": 106938, "slices": 4}]}, "pair": {"wall_ns": 400571253, "tasks": [{"run_ns": 198912864, "wait_ns": 201101177, "slices": 50}, {"run_ns": 201070521, "wait_ns": 198943520, "slices": 49}]}, "passed": true}

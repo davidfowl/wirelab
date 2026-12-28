@@ -10389,3 +10389,19 @@ glibc trims that only for the main arena.
 A setting of the host works: `MALLOC_MMAP_THRESHOLD_=131072` leaves 5 MB
 and costs about 40% more CPU for each large upload. We documented it and
 kept the server as it is.
+
+## 777 · Which side was waiting when a wave first fell behind?
+
+We sampled the same C# server and Go driver from outside both processes.
+[During 15 of 16 first misses](../bench/deployment/footprint/budget26/factors/cpu/),
+the sender accumulated more runnable wait than the median prompt wave
+on the same sockets. Server process CPU exceeded its own median in 12.
+The sender's wait counter can include a prior delay charged later.
+
+Lean checked the inner and outer bounds on counter movement. We kept
+53 windows without an outer reading in the medians as unknown. Vigil
+matched the pacing decisions, including the misses. With the observer
+running, the candidate missed seven waves against 19 in the earlier run.
+Keep [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+Vary sender capacity with server capacity fixed before attributing the
+difference to either side.
