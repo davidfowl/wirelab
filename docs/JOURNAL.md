@@ -10038,3 +10038,17 @@ open, where it was level before. With 1,000 open it used 15% to 24%
 less. On small replies over four connections it still needs 17% more.
 C# with Native AOT was ahead with 1,000 open in every round last time
 and is level now, so that lead did not hold. #292, #367.
+
+## 759 · Can we catch stale listener controls before compiling them?
+
+The [simulation](../tests/server/simulation/listener.py) passed 1,000
+schedules, then stopped during its controls. Two source references had
+moved when #350 distinguished a peer that had received its share.
+A third substitution would have left the new condition attached to
+the wrong check. All 27 controls now have the expected result, including
+26 detected changes and one equivalent ordering.
+
+Run `python -B tests/server/simulation/listener.py --check-sources` to
+report every missing or ambiguous reference before rebuilding. The gate
+runs it early and still exercises the compiled controls. This checks
+the source text only. Found during [#333](https://github.com/davidfowl/wirelab/issues/333).
