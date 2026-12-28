@@ -9585,3 +9585,13 @@ small replies than nginx in every round. nginx was unsteady then. This
 time it was steady, and all three are level with it on throughput.
 C# still spends less CPU in every round, and Rattle about a quarter more.
 A lead in five rounds out of five can still be a slow neighbour. #292.
+
+## 736 · Why does Rattle spend more CPU than Blood on a small reply?
+
+We have [half an answer](../bench/scale/README.md#rattle-keeps-its-socket-timeouts).
+With many connections open, Rattle set two timeouts per request that the
+socket already had. Now they stay with the connection, and CPU fell 11%
+with 100 open and 6% with 1,000. With four connections nothing changed.
+There each worker sleeps and wakes once per request. Leaving the client
+sooner, as Blood does, doubled the CPU, because every request then woke
+another worker. #367.
