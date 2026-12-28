@@ -29,3 +29,19 @@ theorem oldest (here there : Nat) (locals siblings : List Nat)
     split <;> omega
   · specialize b x hr
     split <;> omega
+
+-- Bound requested deferrals in an uninterrupted sequence of attempts.
+-- A true flag means the next turn skips the hint regardless of skew.
+def pauses : List Bool → Bool → Nat
+  | [], _ => 0
+  | want :: turns, skip =>
+    if want && !skip then 1 + pauses turns true else pauses turns false
+
+theorem bounded (turns : List Bool) (skip : Bool) :
+    2 * pauses turns skip ≤ turns.length + (if skip then 0 else 1) := by
+  induction turns generalizing skip with
+  | nil => simp [pauses]
+  | cons want rest ih =>
+    have yes := ih true
+    have no := ih false
+    cases want <;> cases skip <;> simp [pauses] at * <;> omega

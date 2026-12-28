@@ -36,3 +36,10 @@ if __name__ == "__main__":
     check("shared", "Route")
     check("local", "Route", ("retired = 2",))
     check("copy", "Route", ("held = {1, 2}",))
+    check("shared", "Retire")
+    check("forget", "Retire", ("closes = 2", "finishing = TRUE"))
+    check("stale", "Retire", ('sample = "vacant"', "closes = 1"))
+    check("skip", "Retire", ('sample = "readable"', 'choice = "C"'))
+    check("shared", "Reserve")
+    for mode in ("omit", "atomic"):
+        check(mode, "Reserve", ('route = "held"', 'accept = "allowed"'))

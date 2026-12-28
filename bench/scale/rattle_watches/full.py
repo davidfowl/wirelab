@@ -44,13 +44,13 @@ def plan():
             yield arm, waiting
 
 
-def capture(path, folder, oldest=False):
+def capture(path, folder, variant="sibling"):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "CPUs 0 and 1")
-    bins = {k: folder/k for k in ("stock", program("one", oldest=oldest))}
+    bins = {k: folder/k for k in ("stock", program("one", variant=variant))}
     verify(bins)
     with path.open("x") as stream:
         for arm, waiting in plan():
-            name = program(arm, oldest=oldest)
+            name = program(arm, variant=variant)
             row = dict(arm=arm, sha256=PINS[name], slots=512, waiting=waiting)
             try:
                 row.update(trial(bins[name], arm, waiting))
@@ -60,12 +60,12 @@ def capture(path, folder, oldest=False):
     verify(bins)
 
 
-def replay(lines, oldest=False):
+def replay(lines, variant="sibling"):
     failed = False
     for line, (arm, waiting) in zip(lines, plan(), strict=True):
         row = json.loads(line)
         require((row["arm"], row["slots"], row["waiting"], row["sha256"]) ==
-                (arm, 512, waiting, PINS[program(arm, oldest=oldest)]), "case")
+                (arm, 512, waiting, PINS[program(arm, variant=variant)]), "case")
         if "failure" in row:
             print(arm, waiting, row["failure"])
             failed = True
@@ -86,9 +86,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     parser.add_argument("--capture", type=Path)
-    parser.add_argument("--oldest", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    for name in ("oldest", "commit", "balance"):
+        modes.add_argument("--" + name, dest="variant", action="store_const", const=name)
+    parser.set_defaults(variant="sibling")
     args = parser.parse_args()
     if args.capture:
-        capture(args.path, args.capture.resolve(), args.oldest)
+        capture(args.path, args.capture.resolve(), args.variant)
     with args.path.open() as stream:
-        raise SystemExit(replay(stream, args.oldest))
+        raise SystemExit(replay(stream, args.variant))

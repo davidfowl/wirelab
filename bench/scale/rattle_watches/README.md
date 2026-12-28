@@ -199,3 +199,106 @@ python -B -m "$m.full" "$b/oldest-full-repeat.jsonl" --oldest
 python -B -m "$m.trial" "$b/oldest.jsonl" --oldest
 python -B -m "$m.pairs"
 ```
+
+### One retirement per waiter
+
+The independent review exposed three gaps. A worker can take the
+chosen closing connection off the seat table before the slot has
+been freed. A second scan could move its waiter or retire another
+peer. A vacancy may have appeared in another room during grace.
+Finally, when the first candidate has become readable, the next
+local candidate can be younger than the next global one.
+
+[commit.patch](commit.patch) follows oldest.patch in a fresh archive.
+Mark the held client when initiating retirement. Once marked, only
+a vacancy can complete the handoff. Recheck spare slots on the
+locked snapshot, preferring a vacancy to retirement. Re-elect after
+excluding a readable socket. Require exact ownership and time again.
+[TLC](Retire.tla) checks ten states for one waiter and one change.
+Deleting the mark, ignoring the released slot and skipping the new
+election each produce the expected separate counterexample. This
+model assumes the change is visible at the decision. It cannot
+attribute the observed extra closure to a particular interleaving.
+
+In the [first capture](commit-full.jsonl) two, four and eight rooms
+took 644, 655 and 858 ms to answer eight queued arrivals. The
+[independent repeat](commit-full-repeat.jsonl) by admission_model took
+757, 609 and 455 ms. All 18 multi-room cases across both captures
+closed the exact set and checked 512 connections within time. Stock
+and one room still missed time with eight arrivals. These timings
+include other build activity on the shared host.
+
+### Balance before pressure
+
+With 100 clients, four rooms in oldest.jsonl showed between 61 and
+89 registrations in the busiest room. Eight showed an empty room
+in every sample. Try a bounded pause on the accepting worker when
+a sibling has at least four fewer connections. Test for lower skew
+and better small-load throughput without losing replies or the
+full-listener checks. Keep eight total request workers in every
+Rattle arm.
+
+
+[balance.patch](balance.patch) follows commit.patch. On each turn
+of the accept loop, if there is room and the registry is available,
+check for a sibling four or more behind. On a match return the
+listener to the keeper for rearm after one millisecond. The next
+turn bypasses this hint. No balance delay is requested when full.
+A single delayed accept requests one scheduled wake. There is no
+wall-time guarantee. A burst can trigger several such wakes.
+
+The same build includes a further correctness fix from review.
+A free slot can receive a transferred waiter while a listener
+event is already pending. After announcing an accept, synchronize
+with the room lock before testing for a held waiter. A plain atomic
+read could race a transfer between the recipient check and publication.
+[TLC](Reserve.tla) exercises that interleaving and rejects both
+omitting the check and substituting an unsynchronized read. This
+assumes sequentially consistent counters, one pending transfer and
+one admission attempt. The extra lock and the three earlier fixes
+also changed since oldest.jsonl. This comparison cannot isolate
+the cost of balancing alone.
+
+The pause-count theorem in [Slots.lean](Slots.lean) bounds requested
+deferrals to at most half of all attempts rounded up. It assumes
+serialized turns and makes no scheduler progress claim. The balance
+and commit archives both used native theorem, verdict and publication
+actions as above. Use the adapter names commit and balance in BIN,
+each with its matching .verdict. Replays retain all misses.
+
+```bash
+python -B -m "$m.full" "$b/commit-full.jsonl" --commit
+python -B -m "$m.full" "$b/commit-full-repeat.jsonl" --commit
+python -B -m "$m.full" "$b/balance-full.jsonl" --balance
+python -B -m "$m.trial" "$b/balance.jsonl" --balance
+```
+
+[At capacity](balance-full.jsonl) every case closed the exact set
+and kept 512 usable connections. Zero and one passed everywhere.
+Eight arrivals took 1,201 ms stock, 1,206 ms with one room,
+1,004 ms with two, 553 ms with four and 455 ms with eight.
+Two missed the unchanged deadline. Do not infer a temporal
+guarantee from the pause-count theorem.
+
+All 792,000 timed responses passed [the active trial](balance.jsonl).
+At 100 clients the registration range across six launches tightened
+from 0–89 to 22–27 with four rooms and 0–64 to 10–15 with eight.
+At 1,000 four rooms showed 247–251 registrations per room.
+
+| Clients | Arm | GET/s | CPU µs/GET | Dispatch p99 ms | Exchange p99 ms | End PSS KiB |
+|---:|---|---:|---:|---:|---:|---:|
+| 100 | Stock | 100,634 | 11.64 | 0.70 | 1.25 | 1,650 |
+| 100 | Four | 127,454 | 11.06 | 0.97 | 0.76 | 1,828 |
+| 100 | Eight | 121,608 | 11.00 | 0.77 | 0.82 | 1,988 |
+| 100 | Hyper | 145,535 | 7.90 | 0.70 | 1.25 | 2,641 |
+| 1,000 | Stock | 75,536 | 12.34 | 12.18 | 15.42 | 2,012 |
+| 1,000 | Four | 131,247 | 10.35 | 7.17 | 7.10 | 2,232 |
+| 1,000 | Eight | 122,508 | 11.57 | 10.36 | 9.85 | 2,432 |
+| 1,000 | Hyper | 134,057 | 10.58 | 10.81 | 11.76 | 15,103 |
+
+At 1,000 four rooms beat stock six out of six and Hyper four
+out of six. The median paired rate ratio against Hyper was
+1.0241 even though the overall median rate was lower. At 100
+it was 0.8482 and only one pair won. Reducing skew helped
+distribution. It leaves CPU cost at low concurrency as an open
+question. No multihost, overload, long-run or release claim.

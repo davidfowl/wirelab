@@ -1,0 +1,49 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -128,2 +128,3 @@
+ struct Held {
++    retired: bool,
+     socket: TcpStream,
+@@ -793,2 +794,18 @@
+         }
++        // A worker may free a sibling slot during grace. Prefer the
++        // vacancy over an eviction, reserving the target's held place.
++        if self.spare() {
++            for (target, other) in rooms.iter().zip(locks.iter_mut()) {
++                if target.open.load(ORDER) < target.rules.connections as u64
++                    && !other.stopping && other.held.is_none() && target.accepting.load(ORDER) == 0 {
++                    other.held = inside.held.take();
++                    target.holding.store(1, ORDER);
++                    self.holding.store(0, ORDER);
++                    target.tell(other);
++                    self.expect(listener);
++                    return Some(NEVER);
++                }
++            }
++            return retry;
++        }
+         let oldest = |table: &Inside| table.seats.iter().filter_map(|seat| seat.guest.as_ref())
+@@ -802,3 +819,3 @@
+         let other = &mut locks[index];
+-        if other.held.is_some() || target.accepting.load(ORDER) != 0 { return retry; }
++        if other.stopping || other.held.is_some() || target.accepting.load(ORDER) != 0 { return retry; }
+         other.held = inside.held.take();
+@@ -869,3 +886,3 @@
+                 if self.open.load(ORDER) >= self.rules.connections as u64 {
+-                    inside.held = Some(Held { socket, second, lease, since: now });
++                    inside.held = Some(Held { retired: false, socket, second, lease, since: now });
+                     self.holding.store(1, ORDER);
+@@ -1140,5 +1157,8 @@
+         if now < grace { return grace; }
+-        if let Some(next) = self.route(inside, listener, now) { return next; }
++        // The guest may already have left its seat to finish output on a
++        // worker. A promise of a vacancy travels with this particular wait.
++        if inside.held.as_ref().is_some_and(|held| held.retired) { return soon; }
+         let need = patience(self.moved.load(ORDER), now) * MILLI;
+         loop {
++            if let Some(next) = self.route(inside, listener, now) { return next; }
+             let mut longest: Option<(usize, u64)> = None;
+@@ -1156,2 +1176,3 @@
+             if readable(&guest.socket, 0) { guest.since = NEVER; continue; }
++            if let Some(held) = &mut inside.held { held.retired = true; }
+             self.close(guest, now);

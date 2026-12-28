@@ -62,7 +62,7 @@ class Replay(unittest.TestCase):
 
     def test_distinct_adapters(self):
         with self.assertRaisesRegex(ValueError, "binary"):
-            trial.read(self.lines, oldest=True)
+            trial.read(self.lines, variant="oldest")
 
     def test_partial_group_has_no_paired_win(self):
         from .pairs import ratios
@@ -86,3 +86,19 @@ class Replay(unittest.TestCase):
         self.assertEqual(row["closed"], [0])
         with self.assertRaisesRegex(ValueError, "wrong set"):
             full.sockets(dict(row, closed=[1]), 512, 1)
+
+    def test_extra_closure_within_deadline(self):
+        lines = (HERE / "oldest-full-repeat.jsonl").read_text().splitlines()
+        row = next(x for x in map(json.loads, lines) if x["arm"] == "two" and x["waiting"] == 8)
+        self.assertEqual((row["closed"], row["reused"]), (list(range(9)), 511))
+        full.sockets(row, 512, 8)
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(full.replay(lines, variant="oldest"), 1)
+        self.assertIn("extra closures", output.getvalue())
+
+    def test_two_room_recheck(self):
+        for name in ("commit-full", "commit-full-repeat"):
+            rows = map(json.loads, (HERE / (name + ".jsonl")).read_text().splitlines())
+            row = next(x for x in rows if x["arm"] == "two" and x["waiting"] == 8)
+            full.sockets(row, 512, 8)
+            self.assertEqual((row["closed"], row["reused"]), (list(range(8)), 512))

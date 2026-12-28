@@ -12,6 +12,8 @@ from bench.scale.active import report, run
 from bench.scale.run import pool
 
 PINS = {
+    "balance": "6a9ecc3a5b4ef679fe8d82499c9ff647c7f3091bd129370ea3a7c04586d9b77d",
+    "commit": "499978b295de10dfab3f65a99153d4e97a62b5759018ad508463ea04462a149e",
     "stock": "71ef719c600db68bd826b3a3731c1c6b092cb26f9fb0b0353f656be36b126691",
     "watches": "7a9801320f29885bcf0887b0b0f194721391f525133ddc877c088d0b85bedb9a",
     "oldest": "5e82cf371e22ce6d5a4e8eed0de5d4cc85c9d185c8a258c0a793e91c2b2ebcad",
@@ -28,12 +30,12 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def program(arm, direct=False, oldest=False):
+def program(arm, direct=False, variant="sibling"):
     if arm in ("stock", "Hyper"):
         return arm
     if direct:
         return "watches"
-    return "oldest" if oldest else "sibling"
+    return variant
 
 
 def schedule(reverse=False, direct=False):
@@ -50,7 +52,7 @@ def verify(bins):
     for name, binary in bins.items():
         pin = PINS[name]
         require(hashlib.sha256(binary.read_bytes()).hexdigest() == pin, name)
-        if name in ("stock", "watches", "sibling", "oldest"):
+        if name not in ("active", "Hyper"):
             require(bins[name].read_bytes() == bins[name].with_suffix(".verdict").read_bytes(), "verdict")
 
 
@@ -70,12 +72,12 @@ def occupancy(pid):
     return sorted(counts)
 
 
-def trial(bins, arm, size, direct=False, oldest=False):
+def trial(bins, arm, size, direct=False, variant="sibling"):
     engine = "Hyper" if arm == "Hyper" else "Rattle"
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    cmd = [str(bins[program(arm, direct, oldest)]), str(port)]
+    cmd = [str(bins[program(arm, direct, variant)]), str(port)]
     if arm in WATCHES:
         cmd = run.command(engine, cmd, None, size)
         if arm != "stock":
@@ -96,29 +98,29 @@ def trial(bins, arm, size, direct=False, oldest=False):
     return dict(registrations=slots, result=result)
 
 
-def capture(path, folder, driver, hyper, reverse, direct, oldest=False):
+def capture(path, folder, driver, hyper, reverse, direct, variant="sibling"):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1, 2, 3}, "CPUs 0-3")
     require(os.getenv("GOMAXPROCS") == os.getenv("TOKIO_WORKER_THREADS") == "4", "runtime size")
     bins = dict(stock=folder/"stock", active=driver, Hyper=hyper)
-    adapter = program("one", direct, oldest)
+    adapter = program("one", direct, variant)
     bins[adapter] = folder/adapter
     verify(bins)
     with path.open("x") as stream:
         for number, size, arm in schedule(reverse, direct):
             print(number, size, arm, flush=True)
-            data = trial(bins, arm, size, direct, oldest)
-            row = dict(round=number, clients=size, arm=arm, sha256=PINS[program(arm, direct, oldest)],
+            data = trial(bins, arm, size, direct, variant)
+            row = dict(round=number, clients=size, arm=arm, sha256=PINS[program(arm, direct, variant)],
                        driver=PINS["active"], **data)
             print(json.dumps(row), file=stream, flush=True)
     verify(bins)
 
 
-def read(lines, reverse=False, direct=False, oldest=False):
+def read(lines, reverse=False, direct=False, variant="sibling"):
     groups = {(n, arm): [] for n in (100, 1000) for arm in ORDER}
     for line, (number, size, arm) in zip(lines, schedule(reverse, direct), strict=True):
         data = json.loads(line)
         require((data["round"], data["clients"], data["arm"]) == (number, size, arm), "schedule")
-        require(data["sha256"] == PINS[program(arm, direct, oldest)] and data["driver"] == PINS["active"], "binary")
+        require(data["sha256"] == PINS[program(arm, direct, variant)] and data["driver"] == PINS["active"], "binary")
         engine = "Hyper" if arm == "Hyper" else "Rattle"
         row = dict(round=number, clients=size, server=engine, **data["result"])
         report.check(row)
@@ -158,12 +160,14 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--direct", action="store_true")
     parser.add_argument("--reverse", action="store_true")
-    modes.add_argument("--oldest", action="store_true")
+    for name in ("oldest", "commit", "balance"):
+        modes.add_argument("--" + name, dest="variant", action="store_const", const=name)
+    parser.set_defaults(variant="sibling")
     parser.add_argument("--capture", type=Path, nargs=3, metavar=("BIN", "ACTIVE", "HYPER"))
     args = parser.parse_args()
     if args.reverse and args.direct:
         parser.error("the direct pilot has one forward block")
     if args.capture:
-        capture(args.path, *(p.resolve() for p in args.capture), args.reverse, args.direct, args.oldest)
+        capture(args.path, *(p.resolve() for p in args.capture), args.reverse, args.direct, args.variant)
     with args.path.open() as stream:
-        raise SystemExit(summarize(read(stream, args.reverse, args.direct, args.oldest)))
+        raise SystemExit(summarize(read(stream, args.reverse, args.direct, args.variant)))
