@@ -1,5 +1,9 @@
 # Which idle connection can leave a shared listener?
 
+[Reusing reply storage](reply_spare.md) reduced capacity growth to
+one of 40 encoder visits. All 48 slow readers kept their original
+response through three replacements. Seven split waits still missed.
+
 [Counting vacancies](occupancy.md) lets a reply check four room
 counts instead of up to 1,024 slots. The election still checks
 every timestamp. The split deadline remains open.
