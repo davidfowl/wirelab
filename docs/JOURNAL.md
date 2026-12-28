@@ -10670,3 +10670,24 @@ caused the gap. Lean checks how the CPU charges add up and Vigil
 checks the recorded deadlines. Neither can tell us why two runs of
 the same build differed. The cached board also missed the memory
 target in round four. Keep the original and leave #296 open.
+
+## 794 · Can clearing fewer bytes make the server use more memory?
+
+On an immediate EOF the [small first read](../bench/deployment/footprint/board/drain/)
+cut the requested capacity returned for clearing from 8,192 to 256
+bytes. A single late byte reversed the saving. We then needed two
+rentals totalling 8,448 bytes. Lean checked byte counts on 24 successful
+drains. Vigil checked when the listener returned the arrays, including
+eight cancelled reads. A correct total alone would miss an early return.
+
+Close CPU fell 10.94% in the paired comparison. Final open PSS rose
+1.99% and timed CPU rose 1.25%. The experiment failed the original
+gates. An initial late-input run stopped at a client shutdown error.
+The next 28,800 connections completed, leaving its cause unresolved.
+Keep the original listener. The next measurement should isolate the
+cost of accepting and parking sockets before any HTTP bytes arrive.
+
+A reviewer reproduced the listener checks, then changed the recorded
+return from reader 1 to reader 2. Vigil accepted it because the first
+model counted events and checked their order. The new reader rule
+rejects that trace. The fixture still checks array identity in C#.

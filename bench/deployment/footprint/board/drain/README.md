@@ -109,8 +109,9 @@ The Native AOT timings retain the default 100 ms.
   capacity and an explicit EOF. It checked the 24 successful sequences
   and nominal clear sizes. It makes no cancellation or elapsed-time claim.
 * [Vigil](../../../../../spec/vigil/drain_window.vigil) models one reader
-  with one or two leases ending at EOF or cancellation. Its three
-  deliberate mistakes overlap leases, return early or leak a lease.
+  with one or two leases ending at EOF or cancellation. Its four
+  deliberate mistakes overlap leases, return early, leak a lease or
+  credit a different reader.
   All [32 recorded orders](../../../../../spec/vigil/traces/drain_window.trace)
   matched. Ticks encode order only. Intermediate positive reads on the
   final lease stay in the byte checks. The model does not explore
@@ -119,6 +120,25 @@ The Native AOT timings retain the default 100 ms.
   first and continuing misses, 18 process budgets and six paired CPU and
   memory decisions with Lean. Vigil judged 810 adjacent wave pairs.
   Reproducing a missed deadline counts as a correct replay.
+
+## What did the first model miss?
+
+Agent `drain_repro` reproduced the listener and archive checks in a
+separate checkout at [47dd820e](https://github.com/davidfowl/wirelab/commit/47dd820e594de94e17284ecebb2c52ef83998fe6)
+with the same Vigil executable. The reviewer then changed one argument.
+
+```text
+rent(1) → eof(1) → freed(2)
+```
+
+Vigil said every property held. The counts balanced and the ordering
+was correct. This scenario has one reader, so the new rule checks the
+identifier on every mark. The [negative control](../../../../../spec/vigil/check.py)
+now fails the `reader` property. The trace encoder assigns reader 1
+for a single connection. The fixture checks array identity separately
+in C#. Neither establishes correctness across multiple concurrent
+readers. The independent rerun covered the initial model and listener
+checks. It did not repeat the timing runs.
 
 ## Reproduce
 

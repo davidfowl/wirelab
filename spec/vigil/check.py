@@ -142,6 +142,9 @@ def drain_window():
             for outcome, sizes in (("EOF", (0, 255, 256, 257, 8193, 16385)), ("abort", (0, 257))):
                 for size in sizes:
                     assert f"   {build} {transport} {size} {outcome}: every property holds" in text
+    # Keep the counts and order, change only the reader on the last mark.
+    ok, text = judge_text(model, 'trace "different reader"\n  from scenario 1 seed 0\n  rent(1) 0\n  eof(1) 1\n  freed(2) 2\n')
+    assert not ok and "violates reader" in text, text
     # A balanced final count still allows an overlap or an early release.
     for scenario, events, rule in (
         (3, "first positive rent returned eof freed", "separate"),
