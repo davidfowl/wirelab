@@ -26,7 +26,8 @@ recorded **no visit on a successor hint**. The only eight complete
 helper visits came from worker two using a direct message for room
 two. Replay returns 1. An unobserved successor may have been refused,
 found no work, never run or fallen outside the window. These marks
-do not distinguish the explanations.
+do not distinguish the explanations. [A separate trace](receipts.md)
+records accepted hints that reached a helper while the watch was away.
 
 In an [independent rebuild](route-marks-review.json) at 5070120c,
 admission_model obtained the same binary and checked all 576 replies.
