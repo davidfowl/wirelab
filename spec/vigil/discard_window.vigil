@@ -1,0 +1,109 @@
+-- #296. One half-closed C# socket waiting for late bytes or peer EOF.
+-- Observe the discard buffer only. Ticks separate events, not elapsed time.
+-- queued records a full 8 KiB read followed by Socket.Available > 0 on
+-- this socket. The recorder checks those facts. Only the order is visible
+-- here. Example loop bounds do not constrain the number of recorded reads.
+tick 1ms
+policy chunks = 2
+policy extra = 0
+policy ending = "eof"
+
+mutant eager "rent the discard buffer before waiting for readiness"
+mutant guess "take readiness alone as proof of peer EOF"
+mutant leak "forget the last buffer when a read is cancelled"
+mutant unchecked "read again on the same lease without observing queued bytes"
+
+proc Drain()
+  for i in 1..(chunks + 1)
+    if broken eager
+      mark rent
+      sleep 1ms
+    mark waiting
+    sleep 1ms
+    if i > chunks and ending == "wait"
+      mark cancelled
+      break
+    mark ready
+    sleep 1ms
+    if broken guess and i > chunks
+      mark eof
+      break
+    if not broken eager
+      mark rent
+      sleep 1ms
+    if i <= chunks or ending == "read"
+      for j in 1..extra
+        mark data
+        sleep 1ms
+        if not broken unchecked
+          mark queued
+          sleep 1ms
+    if i <= chunks
+      mark data
+    else
+      if ending == "read"
+        mark cancelled
+        if broken leak
+          break
+      else
+        mark eof
+    sleep 1ms
+    mark freed
+    sleep 1ms
+  sleep 1ms
+  mark done
+
+-- Each data mark permits one continuation, either queued on this lease
+-- or a fresh wait after freeing it. Each queued mark needs one more read
+-- to settle before the buffer can return, including on cancellation.
+always restart: count(waiting) + count(queued) <= count(data) + 1 and count(waiting) <= count(freed) + 1
+always positive: count(queued) <= count(data)
+always readiness: count(waiting) >= count(ready) + (if ending == "wait" then count(cancelled) else 0)
+always deferred: count(ready) >= count(rent)
+always read: count(rent) + count(queued) >= count(data) + count(eof) + (if ending == "read" then count(cancelled) else 0)
+always settled: count(freed) + count(queued) <= count(data) + count(eof) + (if ending == "read" then count(cancelled) else 0)
+always exit: count(done) <= count(eof) + count(cancelled) and (count(done) == 0 or count(freed) == count(rent))
+finally complete: count(done) == 1 and count(eof) + count(cancelled) == 1 and count(eof) == (if ending == "eof" then 1 else 0)
+
+scenario "positive-capacity read observes EOF"
+  spawn Drain()
+  expect holds
+
+scenario "cancel during a readiness wait"
+  let ending = "wait"
+  spawn Drain()
+  expect holds
+
+scenario "cancel a read and return its buffer"
+  let ending = "read"
+  spawn Drain()
+  expect holds
+
+scenario "the buffer spans a readiness wait" with eager
+  spawn Drain()
+  expect violates deferred
+
+scenario "readiness does not establish EOF" with guess
+  spawn Drain()
+  expect violates read
+
+scenario "cancellation leaves a lease outstanding" with leak
+  let ending = "read"
+  spawn Drain()
+  expect violates exit
+
+scenario "reuse the discard buffer twice before the next wait"
+  let extra = 2
+  spawn Drain()
+  expect holds
+
+scenario "cancel a queued read and return the lease"
+  let extra = 2
+  let ending = "read"
+  spawn Drain()
+  expect holds
+
+scenario "positive data alone cannot justify another read" with unchecked
+  let extra = 1
+  spawn Drain()
+  expect violates read

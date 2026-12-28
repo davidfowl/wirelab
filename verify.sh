@@ -309,6 +309,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control
+  python -B -u -m tests.server.drain_window.check
   python -B -u -m tests.server.writer_pressure.producer --mode "${1:-native}"
   python -B -m tests.server.shutdown.quiet.run
   src/rattle/bazel-bin/handler_checks --server-write-budget

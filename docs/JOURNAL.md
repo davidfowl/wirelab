@@ -10952,3 +10952,18 @@ The [Vigil model](../spec/vigil/producer_exit.vigil) catches a driver
 that releases the first handler too early. The live check ties retry
 failure to each producer, while the outcome counters describe the
 listener as a whole. The server libraries needed no change.
+
+## 811 · Why rent a buffer after the last response?
+
+A client can keep sending after the server sends FIN. The .NET listener
+rented 8 KiB for the whole wait, even if the peer was silent. It now
+waits for readiness first. That signal can be stale. A test supplies one
+such signal and cancels the pending receive to check that the array
+stays with the reader until it settles.
+
+The first change cleared the array on every read. At 64 KiB of late
+input, median paired CPU rose 10.25%. We now keep a full window for
+bytes already queued. [Six paired rounds](../tests/server/drain_window/)
+saved a median 10.57 MiB of process PSS with 1,000 clients paused after
+FIN. CPU varied widely. The longer test deadline exposes the cost of
+simultaneous drains. The ordinary keep-alive comparison remains open.

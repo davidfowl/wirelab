@@ -33,6 +33,27 @@ A slot covers a connection from acceptance through teardown, including idle read
 * **At capacity.** A new request can wait while every slot is serving one. The address policy starts at accept, after any time in the listen backlog. If a connection is only waiting for its next request, all three listeners [close it](#what-if-idle-clients-hold-every-slot) and give the slot to the new client. In the older capacity test one occupied slot is released and the queued request must finish while the remaining clients stay connected.
 * **Application state.** One connection owns its parser and buffers. Distinct connections may enter the handler concurrently. In the comparison store, once a PUT succeeds, a later GET on another connection must see the new bytes in the absence of intervening writes. The application owns synchronization. No store lock spans socket I/O.
 
+### What can a half-closed C# connection keep?
+
+After sending FIN, keep the slot until teardown finishes. Late bytes may
+still arrive. Discard them under one deadline measured from send shutdown
+without dispatching another request ([RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6)).
+
+| Observation | Required action |
+| --- | --- |
+| Waiting for input | Wait with an empty destination and no rented discard array. |
+| Readiness, even with a zero result | Rent one window and read with positive capacity. |
+| A full window and more bytes already queued | The same reader may reuse that window. |
+| Any other positive read | Return the window cleared before waiting again. |
+| EOF, cancellation or failure | Settle the read before returning any lease. Dispose the peer. |
+
+An empty receive queue decides when to give back memory. It cannot
+establish EOF. A readiness report can be stale, so a positive-capacity
+read may itself suspend with a lease. The [live check](../tests/server/drain_window/)
+injects that event and cancels the pending read on both socket paths.
+The [model](vigil/discard_window.vigil) checks ownership order. It
+assumes the transport settles after cancellation.
+
 ### Must every slot start before the first handler?
 
 **Every C# slot must register before the first accept.** The listener
