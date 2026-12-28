@@ -263,12 +263,14 @@ def read_result(proc, sock, phase, failed):
         observe(proc, f"complete {count}")
 
 
-class LateReadReport(TimeoutError):
-    """The observer missed its cutoff for checking the failed read report."""
-
+class LateReport(TimeoutError):
     def __init__(self, message, observation):
         super().__init__(message)
         self.observation = observation
+
+
+class LateReadReport(LateReport):
+    """The observer missed its cutoff for checking the failed read report."""
 
 
 def check_read_report(start, draining, waiting, observed, grace):
@@ -560,6 +562,7 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
                 active[0][0].sendall(READS[phase][1])
             check_grace(waiting, proc.stdout, expires - 0.05 - time.monotonic(),
                         "grace deadline", start, expires)
+        stream_expiry = phase == "stream" and expire
         if numbered:
             interruptions(proc, blocked)
         elif not staggered:
@@ -576,7 +579,12 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
                         check_read_report(start, draining, report_wait, observed, grace)
                     if deadline and read_ms >= BODY_MS * 1.35:
                         raise TimeoutError(f"body deadline extended to {read_ms:.1f} ms")
+                # Bracket the observer's EOF check. The host may have closed earlier.
+                if stream_expiry:
+                    before_eof = time.monotonic() - start
                 finish(sock, reader, kind, expire or deadline)
+                if stream_expiry:
+                    after_eof = time.monotonic() - start
                 if tracking and not (kind == "write" and expire):
                     outcomes.peers["active"] = "interrupted" if expire or deadline else "complete"
         expected_stop = "stopped TimedOut 0" if expire else "stopped Drained 0"
@@ -607,9 +615,17 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
                     raise ValueError(outcomes.control_error)
         if expire and elapsed < grace / 1000 - 0.05:
             raise ValueError("shutdown expired prematurely")
+        if stream_expiry:
+            stream_stop = dict(draining_ms=round(draining * 1000, 3),
+                               before_eof_ms=round(before_eof * 1000, 3),
+                               eof_ms=round(after_eof * 1000, 3),
+                               stopped_ms=round(elapsed * 1000, 3))
         if elapsed > grace / 1000 + STOP_SLACK:
-            raise TimeoutError(f"shutdown exceeded grace and scheduling allowance of {grace + 1000} ms "
-                               f"(draining after {draining * 1000:.1f} ms, stopped after {elapsed * 1000:.1f} ms)")
+            message = (f"shutdown exceeded grace and scheduling allowance of {grace + 1000} ms "
+                       f"(draining after {draining * 1000:.1f} ms, stopped after {elapsed * 1000:.1f} ms)")
+            if stream_expiry:
+                raise LateReport(message, {"streamStop": stream_stop})
+            raise TimeoutError(message)
 
         signal(proc, "restart")
         observe(proc, "ready")
@@ -622,6 +638,8 @@ def schedule(command, phase, expire, measure=False, port=0, resume=None, deadlin
         equal(proc.wait(timeout=TIMEOUT), 0, "adapter exit")
         equal(proc.stdout.read(1), b"", "unexpected host events")
         report = {"stop_ms": round(elapsed * 1000, 1), "restart": True}
+        if stream_expiry:
+            report["streamStop"] = stream_stop
         if staggered:
             report["old_failure_ms"] = first_ms
         if phase in READS:
@@ -663,7 +681,7 @@ def observe_cases(cases, command, port, measure=False, *, collect_peers=False):
                 yield dict(id=case["id"], passed=False, error=message, **detail)
                 return
             details = outcomes.result(str(exc)) if outcomes else {}
-            if isinstance(exc, LateReadReport):
+            if isinstance(exc, LateReport):
                 details.update(exc.observation)
             if isinstance(exc, WaitingPeerError):
                 details["waitingPeerError"] = True

@@ -460,6 +460,32 @@ class ObserverTests(unittest.TestCase):
                 self.assertFalse(failure["passed"])
                 schedule.assert_not_called()
 
+    def test_shutdown_stream_stop_cutoff(self):
+        # Run the observer with a scripted host. Both stop times display as
+        # 2000.000 ms, but only the first is within the scheduling allowance.
+        case = self.cases["shutdown.stream.expire"]
+        for stopped, passed in ((12, True), (12.0000001, False)):
+            ticks = [9, 9.5, 10, 10.0041234, 10.1, 10.9512346, 11.1023456, stopped]
+            with (self.subTest(stopped=stopped), patch("shutdown.child") as child,
+                  patch("shutdown.socket") as sockets, patch("shutdown.reply"), patch("shutdown.check_grace"),
+                  patch("shutdown.time.monotonic", side_effect=ticks),
+                  patch("shutdown.control_line", side_effect=lambda proc, expected: expected.encode("ascii"))):
+                host = child.return_value.__enter__.return_value
+                host.wait.return_value = 0
+                host.stdout.read.return_value = b""
+                sockets.create_connection.side_effect = ConnectionRefusedError
+                sock = sockets.socket.return_value.__enter__.return_value
+                sock.makefile.side_effect = lambda *a, **kw: io.BytesIO()
+                [result] = shutdown.observe_cases([case], ["host"], 0)
+            self.assertEqual(result["passed"], passed, result)
+            self.assertEqual(result["streamStop"], dict(draining_ms=4.123, before_eof_ms=951.235,
+                                                        eof_ms=1102.346, stopped_ms=2000))
+            if passed:
+                self.assertTrue(result["restart"])
+            else:
+                self.assertEqual(result["error"], "shutdown exceeded grace and scheduling allowance of 2000 ms "
+                                 "(draining after 4.1 ms, stopped after 2000.0 ms)")
+
     def test_shutdown_read_report_cutoff(self):
         # These both display as 1350.000 ms. Compare before rounding.
         shutdown.check_read_report(0, .004, .951, 1.3499999, 1000)

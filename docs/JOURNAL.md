@@ -11192,3 +11192,16 @@ poll set or wakeup descriptor. Our first Vigil control grouped the
 observations into one step and missed an early process exit. Separating
 the observations made that mistake visible without assuming how fast
 the OS retires a thread.
+
+## 827 · Did the host miss the stop deadline?
+
+We got the same two-second failure twice on one .NET build. With the host
+paused, neither the stream nor the control pipe was readable at 2,102 ms.
+When we delayed the observer instead, the full stop reply was already
+waiting at 1,014 ms. Six [ordinary trials](../tests/server/shutdown/stream)
+and all 24 shutdown schedules passed. The limit stands.
+
+The failure in [entry 122](#122--a-zero-byte-read-and-a-failed-read) has
+no timestamps to distinguish those cases. More passing reruns cannot
+recover them. Future stop overruns retain the [EOF window](../spec/SHUTDOWN.md#did-the-server-take-two-seconds-to-stop)
+so we can see which part of the exchange consumed the time.

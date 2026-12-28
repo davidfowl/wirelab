@@ -246,6 +246,19 @@ Neither establishes the clock at which every live connection retires.
 
 The [Lean sample](../conformance/ShutdownAdapter.lean) uses an absolute clock, fresh exchange IDs and an admitted set. Neither its step laws nor the model's atomic actions have been proved against the implementation. The model omits phase failures and abstracts cancellation as immediate at expiry. A restart on the same binary leaves rollout, rollback and external resource ownership open.
 
+### Did the server take two seconds to stop?
+
+For `shutdown.stream.expire`, the two-second limit covers the observer's whole
+exchange from sending stop through reading the stop report. The server has one
+second of grace. Compare the unrounded elapsed time to the limit.
+
+On success or a stop overrun, `streamStop` records the draining reply, the start
+and end of the EOF check, and the stop reply in milliseconds since stop.
+If EOF was observed in time, the stream was already closed for reading.
+A late EOF observation alone cannot date the close. In the
+[delayed observer control](../tests/server/shutdown/stream), even the complete
+stop reply was waiting in the pipe over a second before the test read it.
+
 ## Can an early timer end grace?
 
 A timer wake asks the listener to recheck elapsed time. Under a working
