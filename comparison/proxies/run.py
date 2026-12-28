@@ -26,6 +26,13 @@ SERVERS = {
     "Rattle": [str(HERE.parents[1] / "src/rattle/bazel-bin/proxied")],
 }
 PROXIES = ("nginx", "haproxy", "apache", "go")
+ROOT = HERE.parents[1]
+# The proxies of this repository. Each prints its port and runs until its input ends.
+OURS = {
+    "our C#": ["dotnet", str(ROOT / "tests/library/csharp/bin/Release/net11.0/Checks.dll")],
+    "our Blood": [str(ROOT / "tests/library/blood/checks")],
+    "our Rattle": [str(ROOT / "src/rattle/bazel-bin/handler_checks")],
+}
 HOST = b"Host: a\r\n"
 HIDDEN = b"GET /hidden HTTP/1.1\r\nHost: a\r\n\r\n"
 
@@ -293,8 +300,14 @@ def running(server, command, proxy, tools, *options):
             children.append(subprocess.Popen([*command, str(backend), *options], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True))
             wait_for(backend, children[-1], server)
             relay = Relay(backend)
-            port, start = start_proxy(proxy, folder, relay.port, tools)
-            children.append(subprocess.Popen(start, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True))
+            if proxy in OURS:
+                # Eight connections, ten seconds for one exchange, ten seconds for a place.
+                children.append(subprocess.Popen([*OURS[proxy], "--proxy", str(relay.port), "8", "10000", "10000"],
+                                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True))
+                port = int(children[-1].stdout.readline())
+            else:
+                port, start = start_proxy(proxy, folder, relay.port, tools)
+                children.append(subprocess.Popen(start, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True))
             wait_for(port, children[-1], proxy)
             yield backend, port, relay
         finally:
@@ -406,7 +419,9 @@ def direct(server, command):
         child.wait()
 
 
-def prepare(nginx, folder):
+def prepare(nginx, folder, proxies=PROXIES):
+    if not set(proxies) - set(OURS):
+        return {}
     tools = {"nginx": nginx, "haproxy": shutil.which("haproxy"), "apache": shutil.which("apache2"), "go": folder / "goproxy"}
     missing = [name for name in ("nginx", "haproxy", "apache") if not tools[name]]
     if missing:
@@ -426,9 +441,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--nginx", default=shutil.which("nginx"))
     parser.add_argument("--csv", default="proxies.csv")
+    parser.add_argument("--ours", action="store_true", help="only the proxies of this repository")
     args = parser.parse_args()
+    proxies = tuple(OURS) if args.ours else PROXIES + tuple(OURS)
     with tempfile.TemporaryDirectory() as tmp:
-        rows = run_all(SERVERS, prepare(args.nginx, Path(tmp)))
+        rows = run_all(SERVERS, prepare(args.nginx, Path(tmp), proxies), proxies)
     with open(args.csv, "w", newline="") as file:
         writer = csv.DictWriter(file, rows[0], lineterminator="\n")
         writer.writeheader()

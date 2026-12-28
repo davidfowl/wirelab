@@ -4,6 +4,7 @@ struct App { log: std.sync.Mutex<std.bytes.Bytes> = std.sync.Mutex.new<std.bytes
 
 // Records each request the handler gets. GET /log returns and clears it.
 // "own" says that the request lacks the field every proxy here adds.
+// Our own proxies add an address that no client has.
 impl wire.Handler for App {
     fn handle(app: App, req: wire.Request, mut res: wire.Response) {
         let path = req.path.view_of()
@@ -31,6 +32,7 @@ impl wire.Handler for App {
         let marks: u64 = 0
         for i in 0..req.headers.len() {
             if std.bytes.eq(req.headers[i].name.view_of(), b"x-proxied") { marks += 1 }
+            if std.bytes.eq(req.headers[i].name.view_of(), b"x-forwarded-for") && std.bytes.eq(req.headers[i].value.view_of(), b"192.0.2.7") { marks += 1 }
         }
         app.log.with { log =>
             log.push_bytes(line.view_of())
