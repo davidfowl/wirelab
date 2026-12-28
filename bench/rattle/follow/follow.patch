@@ -1,0 +1,52 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -816,4 +816,5 @@
+         let direct = enabled && std::env::var_os("WIRELAB_NO_PROBE").is_none();
+         let mut earned = false;
++        let mut again = false;
+         let mut neighbor = None;
+         let mut local_turn = false;
+@@ -829,9 +830,10 @@
+                     // decision for both sides of this registration.
+                     let local_wait = !(enabled && !local_turn && neighbor.is_some());
+-                    // One successful home or neighboring guest take
+-                    // earns one nonblocking home check. Never count this
+-                    // immediate probe as a spare worker. Consume the
+-                    // opportunity even if no event is returned.
++                    // A local take earns a home check. The first borrowed
++                    // take earns one check of the same owner. Consume
++                    // before waiting, even on a miss or a forced local
++                    // wait. Neither kind advertises a spare worker.
+                     let quick = std::mem::take(&mut earned) && !local_wait;
++                    let follow = std::mem::take(&mut again) && !local_wait;
+                     if local_wait { self.free.fetch_add(1, ORDER); }
+                     let mut owner = self;
+@@ -845,5 +847,5 @@
+                             if let Some(other) = &neighbor {
+                                 timeout = 0;
+-                                if !quick && self.prefer_neighbor(other) { owner = other; borrowed = true; }
++                                if follow || (!quick && self.prefer_neighbor(other)) { owner = other; borrowed = true; }
+                             }
+                         }
+@@ -859,5 +861,5 @@
+                     if marks {
+                         let path = if local_wait { "wait" } else if quick { "probe" }
+-                            else if borrowed { "neighbor" } else { "home" };
++                            else if follow { "follow" } else if borrowed { "neighbor" } else { "home" };
+                         let outcome = if count == 0 { "empty" } else if count != 1 { "error" }
+                             else if data == LISTENER { "listen" } else if data == BELL { "bell" }
+@@ -877,4 +879,7 @@
+                         let Some(guest) = guest else { continue; };
+                         let (promoted, seated) = owner.visit(2, listener, guest, serve);
++                        // Return to home-first selection after at most
++                        // two borrowed visits, even if both find work.
++                        again = direct && !follow;
+                         if trace {
+                             eprintln!("visit {} {} {} {}", self.set.as_raw_fd(), owner.set.as_raw_fd(),
+@@ -882,5 +887,5 @@
+                         }
+                         // Leave a promoted arrival for its own room
+-                        // as the keeper does. Never chain a second visit.
++                        // as the keeper does. Never chain the promotion.
+                         if let Some(mut fresh) = promoted {
+                             fresh.budget = Some(Budget::start(owner.rules.header_timeout));

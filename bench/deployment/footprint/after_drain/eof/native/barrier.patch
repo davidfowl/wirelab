@@ -1,0 +1,18 @@
+--- a/main.go
++++ b/main.go
+@@ -311 +311 @@
+-	if err := control(input, ""); err != nil {
++	if err := control(input, "reuse\n"); err != nil {
+@@ -316 +316 @@
+-	return warm(n, limit, func(i int) error {
++	if err := warm(n, limit, func(i int) error {
+@@ -319 +319,8 @@
+-	})
++	}); err != nil {
++		return err
++	}
++	// Do not close any socket until the observer has counted them all.
++	if _, err := fmt.Fprintln(out, "reused"); err != nil {
++		return err
++	}
++	return control(input, "")

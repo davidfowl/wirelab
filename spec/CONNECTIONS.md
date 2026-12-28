@@ -876,9 +876,11 @@ It was not a leak. The Blood runtime raises an allocator setting so that freed b
 | 1 MiB | 225 µs | 438 µs |
 | 16 MiB | 5.0 ms | 7.3 ms |
 
-These are medians of five short loopback runs on a shared machine. The kernel must supply fresh pages for each large body. The library cannot do this for a response body that the handler builds in memory. A worker keeps up to its largest one, so [stream](../src/blood/README.md) large responses. Setting `MALLOC_MMAP_THRESHOLD_=131072` for the process returns those too.
+These are medians of five short loopback runs on a shared machine. The kernel must supply fresh pages for each large body. The library cannot do this for a response body that the handler builds in memory. A worker keeps up to its largest one, so [stream](../src/blood/README.md) large responses. Setting `MALLOC_MMAP_THRESHOLD_=131072` for the process returns those too. In [a trial](../bench/blood/large_blocks/) that took the memory at rest from 55 to 5 MB and added about 40% CPU to each upload of 1 MiB or more. Trimming the heap from the library left 45 MB.
 
 The reservation is address space, so it counts against `ulimit -v` and against a host with strict overcommit (`vm.overcommit_memory=2`), 34 MiB for each large upload in progress. We have not tested either setting.
+
+**In Rattle** the allocator keeps freed blocks from about 256 KiB on in one cache for the whole process. After uploads of 4 MiB, eight at a time, it kept [58 to 68 MB](../bench/soak/rattle/worker_recovery/ceiling/), however many workers there were. Now a worker that has handled a message of 256 KiB or more leaves the time when it lets go, and [the keeper](../src/rattle/src/room.rs) returns the cache 500 ms after the last one. The same uploads leave 3.7 MB. The first large message after such a pause needs new pages, which takes a 4 MiB upload from 2.4 to about 4.3 ms. A handler that reads an upload in pieces, or that builds large values of its own while its reply is small, does not count as large. [large_blocks.vigil](../vigil/models/large_blocks.vigil) states the rule, and [a test](../tests/library/large_messages.py) measures the native server. The build before fails it.
 
 ### What can a connection hold besides its body?
 

@@ -31,6 +31,10 @@ const MILLI: u64 = 1_000_000;
 const NEVER: u64 = u64::MAX;
 // Clients accepted before looking at the connections again.
 const ACCEPT_BATCH: usize = 64;
+// Messages from this size on use blocks that the allocator shares between
+// threads and keeps. They go back to the system after a rest.
+const LARGE_BYTES: usize = 256 * 1024;
+const LARGE_REST_NANOS: u64 = 500 * MILLI;
 
 // Linux x86-64.
 const CLOEXEC: u32 = 0o2_000_000;
@@ -176,6 +180,8 @@ pub(super) struct Room {
     probed: AtomicU64,
     // Bytes of replies that wait here for their client.
     unsent: AtomicU64,
+    // When a worker last let go of a large message, or 0 (#257).
+    large: AtomicU64,
     inside: Mutex<Inside>,
     changed: Condvar,
 }
@@ -221,6 +227,12 @@ pub struct Slot<'a> {
     // The timeouts its socket has between two visits.
     pub(super) timers: Cell<Timers>,
     leaving: Cell<bool>,
+    large: Cell<bool>,
+}
+
+impl Drop for Slot<'_> {
+    // The session has ended, so what it held is free.
+    fn drop(&mut self) { if self.large.get() { self.room.let_go(); } }
 }
 
 // One word holds the claim, so nobody can see a new owner with an old time.
@@ -310,6 +322,9 @@ impl Slot<'_> {
         if held > most { self.room.shed(held - most); }
         true
     }
+
+    /// Note a message whose memory the allocator keeps once it is free.
+    pub(super) fn handles(&self, bytes: usize) { if bytes >= LARGE_BYTES { self.large.set(true); } }
 
     /// The memory of a finished head, for the next one.
     pub(super) fn recycle(&self, mut head: Vec<u8>) {
@@ -596,7 +611,7 @@ impl Room {
         self.free.store(free, ORDER);
         Slot { room: self, index: 0, queue, began: self.now(), since: Cell::new(1), used: Cell::new(0),
                budget: Cell::new(budget), kept: Cell::new(Vec::new()), upload: Cell::new(None),
-               timers: Cell::default(), late: false, leaving: Cell::new(false) }
+               timers: Cell::default(), late: false, leaving: Cell::new(false), large: Cell::new(false) }
     }
 }
 
@@ -618,7 +633,7 @@ impl Guest {
             room, index, queue, began: self.began, since: Cell::new(self.since),
             used: Cell::new(self.used), budget: Cell::new(budget),
             kept: Cell::new(std::mem::take(&mut self.kept)), upload: Cell::new(self.upload.take()),
-            timers: Cell::new(std::mem::take(&mut self.timers)), late, leaving: Cell::new(false),
+            timers: Cell::new(std::mem::take(&mut self.timers)), late, leaving: Cell::new(false), large: Cell::new(false),
         }
     }
 }
@@ -676,6 +691,7 @@ impl Room {
             set, bell, opened: Instant::now(), rules,
             free: AtomicU64::new(0), open: AtomicU64::new(0), holding: AtomicU64::new(0),
             claim: AtomicU64::new(0), moved: AtomicU64::new(0), probed: AtomicU64::new(NEVER), unsent: AtomicU64::new(0),
+            large: AtomicU64::new(0),
             inside: Mutex::new(inside), changed: Condvar::new(),
         })
     }
@@ -958,6 +974,7 @@ impl Room {
     /// ended here, without the lock.
     pub(super) fn keep(&self, listener: &TcpListener, left: Option<Duration>, report: &dyn Fn(ExchangeOutcome)) {
         self.settle(report);
+        let large = self.give_back();
         let mut inside = self.inside.lock().unwrap();
         if !inside.news {
             let now = self.now();
@@ -971,6 +988,7 @@ impl Room {
             if had_guests && inside.seated == 0 && (inside.stopping || self.preparing.load(ORDER)) {
                 return;
             }
+            let wake = wake.min(large);
             inside.wake = wake;
             let pause = Duration::from_nanos(wake.saturating_sub(now));
             let pause = match left { Some(left) => pause.min(left), None => pause };
@@ -979,6 +997,27 @@ impl Room {
             inside = self.changed.wait_timeout(inside, pause.min(Duration::from_secs(3600))).unwrap().0;
         }
         inside.news = false;
+    }
+
+    fn let_go(&self) {
+        // The keeper sleeps until its next deadline, so tell it of the first.
+        if self.large.swap(self.now(), ORDER) == 0 { self.notify(); }
+    }
+
+    // Freed large blocks stay with the process for the next request, up to
+    // about 400 MiB. Once such requests stop, return the memory (#257). Any
+    // thread may do so. This one serves nobody and holds no lock here.
+    // Returns when to look again.
+    fn give_back(&self) -> u64 {
+        let last = self.large.load(ORDER);
+        if last == 0 { return NEVER; }
+        let due = last.saturating_add(LARGE_REST_NANOS);
+        if self.now() < due { return due; }
+        // A worker that lets go from here on sees 0 and tells us again.
+        if self.large.compare_exchange(last, 0, ORDER, ORDER).is_err() { return last; }
+        #[cfg(feature = "contracts")]
+        std::alloc::release_kept();
+        NEVER
     }
 
     pub(super) fn settle(&self, report: &dyn Fn(ExchangeOutcome)) {
@@ -1442,4 +1481,27 @@ fn a_waiting_connection_keeps_the_timeouts_it_has() {
         run.join().unwrap();
     });
     for (request, answered) in found { assert!(answered, "closed before {request:?}"); }
+}
+
+#[cfg(test)]
+#[test]
+fn large_blocks_go_back_after_a_rest() {
+    let options = super::ServerOptions::default();
+    let server = super::Server::bind("127.0.0.1:0", options).unwrap();
+    let room = Room::new(server.rules(), false).unwrap();
+    let news = || std::mem::take(&mut room.inside.lock().unwrap().news);
+    let visit = |bytes| room.script(&server.listener, 1, None).handles(bytes);
+    visit(LARGE_BYTES - 1);
+    assert_eq!((room.give_back(), news()), (NEVER, false));
+    // Only the first tells the keeper. It looks at the latest.
+    visit(LARGE_BYTES);
+    let first = room.give_back();
+    assert!(first != NEVER && news());
+    visit(LARGE_BYTES);
+    let due = room.give_back();
+    assert!(due > first && !news());
+    std::thread::sleep(Duration::from_nanos(due.saturating_sub(room.now())));
+    assert_eq!((room.give_back(), room.large.load(ORDER)), (NEVER, 0));
+    visit(LARGE_BYTES);
+    assert!(room.give_back() != NEVER && news());
 }

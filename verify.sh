@@ -487,6 +487,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.idle_slots
   python -u evidence/check-idle-slots.py
   python -u -m tests.library.quiet_connections
+  python -u -m tests.library.large_messages
   python -u evidence/check-quiet-connections.py
   python -u -m tests.library.slow_heads
   python -u -m tests.library.slow_bodies

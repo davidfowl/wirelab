@@ -10304,3 +10304,199 @@ nginx. It saved 41–44% of end PSS against paired stock processes.
 Server CPU passed the paired rule, but latency missed at both sender
 counts. Keep the shipping settings. [#296](https://github.com/davidfowl/wirelab/issues/296)
 remains open. The result covers one value read repeatedly.
+
+## 772 · What happened to the 9 MiB server when clients reconnected?
+
+We replaced all 1,000 clients twice. The experimental C# store grew
+from 8.82 to 15.05 MiB and held 15.13 MiB a quarter second after
+the last clients left. Changing the application and library roughly
+halved allocation per read. The Gen 0 budget accounted for most of
+the difference in resident memory after turnover.
+
+The [eight settings](../bench/deployment/footprint/budget26/factors/)
+let us change one factor at a time in six orders. Lean checked that
+the three contributions add up to the measured difference. The orders
+share observations and cannot substitute for another measurement.
+
+Only the library edits with a 2 MiB Gen 0 budget passed initially.
+In 36 fresh processes that setting saved about 34% of end memory.
+Scheduled p99 rose 9.12% with four senders and 22.33% with 1,000.
+All 3,456,000 timed replies across the two series passed. Keep the
+shipping configuration. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open.
+
+## 773 · Can Rattle finish a second visit on a busy neighbor?
+
+A helper that just finished a borrowed visit can try that room
+once more before polling both rooms. On [one busy room](../bench/rattle/follow/)
+283 of 287 extra checks found work. With eight workers and 1,024
+slots the median paired rate rose 23% over the earlier local probe.
+CPU per reply fell 13% and exchange p99 fell 31%. Client dispatch
+p99 rose 25%. Spreading work across four rooms erased the rate gain.
+
+The independent native rebuild matched the timed executable and
+verdict after the first attempt ran out of scratch space. Both orders
+checked 256,000 replies and 128,000 reuses in total. Rattle reached
+89% of pinned Hyper's rate in both demand patterns while holding
+about a fifth of its end PSS. One extra visit can delay a new home
+arrival. Its duration has no bound in this model. Keep the shipping
+worker unchanged and [#292](https://github.com/davidfowl/wirelab/issues/292)
+open.
+
+## 774 · Can a pause explain a deadline already missed?
+
+A C# wave that finished late overlapped a GC suspension. Stopping the
+comparison at the 50 ms deadline changed the answer. The suspension
+began at least 35.548 ms too late to explain the miss. Across six
+pairs, none of the 12 initial misses had a recorded suspension during
+its budget. The barrier then carried delays into 27 more waves.
+
+[The diagnostic replay](../bench/deployment/footprint/budget26/factors/progress/)
+separates requests waiting to write, waiting for handler entry and
+waiting for reply checks. Lean explains why the last two ranges must
+use opposite endpoints. Vigil matched both possible entry extremes,
+including missed deadlines. Keep the ordinary CPU and latency failures
+on [#296](https://github.com/davidfowl/wirelab/issues/296). Next
+measure when sender and server threads actually run during the first
+stall. A timestamp alone cannot distinguish work from waiting.
+
+## 775 · Why did Rattle stay large after uploads?
+
+Some forty experiments on #257 looked for the cause in workers, buffers
+and connections. Most of them failed one check: resting memory may grow
+by 10%. The process starts at 1.6 MB, so a trial that rested at 5 MB
+failed it and the server that rested at 53 MB stayed.
+
+We asked instead [whether it stops growing](../bench/soak/rattle/worker_recovery/ceiling/).
+It does, at about 60 MB, with 4, 8 or 16 workers. So the workers were not
+the cause. The allocator keeps freed large blocks in one cache for the
+whole process and never returns them on its own.
+
+Rattle has a thread that serves nobody. It now returns that cache half a
+second after the last large message. Eight uploads of 4 MiB at once leave
+3.7 MB instead of 58. The first large upload after a pause takes about
+4.3 ms instead of 2.4. We replaced the 10% check for this issue with an
+absolute one, and say so where the results are.
+
+## 776 · Does the same rule work in Blood?
+
+No. Blood rests at 55 MB after the same uploads, so we let its watchdog
+[trim the heap](../bench/blood/large_blocks/) after half a second of rest.
+That left 45 MB. The library's own buffers already go back. What stays is
+the copy that the handler makes, at the top of each worker's arena, and
+glibc trims that only for the main arena.
+
+A setting of the host works: `MALLOC_MMAP_THRESHOLD_=131072` leaves 5 MB
+and costs about 40% more CPU for each large upload. We documented it and
+kept the server as it is.
+
+## 777 · Which side was waiting when a wave first fell behind?
+
+We sampled the same C# server and Go driver from outside both processes.
+[During 15 of 16 first misses](../bench/deployment/footprint/budget26/factors/cpu/),
+the sender accumulated more runnable wait than the median prompt wave
+on the same sockets. Server process CPU exceeded its own median in 12.
+The sender's wait counter can include a prior delay charged later.
+
+Lean checked the inner and outer bounds on counter movement. We kept
+53 windows without an outer reading in the medians as unknown. Vigil
+matched the pacing decisions, including the misses. With the observer
+running, the candidate missed seven waves against 19 in the earlier run.
+Keep [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+Vary sender capacity with server capacity fixed before attributing the
+difference to either side.
+
+## 778 · Can the load generator change the verdict?
+
+We turned off sampling and fixed the C# server on three CPUs.
+[Letting the driver use either of two CPUs](../bench/deployment/footprint/budget26/factors/capacity/)
+while keeping one Go execution slot reduced first misses from 21 to
+7. Of 18 matched launches, 11 improved, six tied and one got worse.
+Adding a second slot reduced median scheduled p99 but gave 10 first
+misses. One late check can hold the next thousand GETs behind a barrier.
+
+Lean reconstructed the starts of late runs from finish times. Vigil
+matched the adjacent waves. All 2,916,000 replies passed validation.
+The candidate saved about a third of final open memory, but release
+p50 rose 1.07% with two Go slots. Keep the original limits and leave
+[#296](https://github.com/davidfowl/wirelab/issues/296) open. Compare
+each single driver CPU with the wider setting before generalizing.
+
+## 779 · Did the sender placement improvement repeat?
+
+[No](../bench/deployment/footprint/budget26/factors/capacity/#did-the-improvement-repeat).
+With Go limited to one execution slot, the sender on CPU 3 saw 16 first
+misses, CPU 4 saw 14 and allowing either CPU gave 20. Against CPU 4
+alone the wider setting improved two matched launches, tied ten and
+worsened six. Our original comparison had improved eleven of eighteen.
+
+Allowing either CPU still gave the fewest late GETs. Delayed releases
+amplify a single first miss into many late requests. Keep both counts.
+The C# candidate saved about a third of final open PSS and missed
+release criteria under all three placements. Keep the shipping defaults
+and [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+
+## 780 · Does a smaller reader pay for its idle memory?
+
+[Rattle retained a 2 KiB reader](../bench/rattle/lazy_reader/) only
+after reuse. At 1,000 active clients, eight rooms beat the previous
+helper build in 11 of 12 paired rounds and saved 3.3% CPU per GET.
+With the sockets still open it cost about 2 MiB. Against pinned Hyper,
+both four and eight rooms split the throughput pairs evenly and used
+4–5% more CPU. Concentrated traffic still lagged by 23% at four rooms.
+
+All 14 admission checks passed. A second native build matched the
+published verdict. Lean counted requested bytes and TLC checked two
+workers and two peers. Neither measures allocator cost. Keep this
+[experiment](https://github.com/davidfowl/wirelab/issues/383) off the
+shipping path. Both reader builds predate the large-block change in
+#257. A fresh comparison is needed for that revision.
+
+## 781 · Which zero lets us stop reading?
+
+Both an empty readiness wait and a receive into a nonempty window can
+return zero. Only the latter, with a successful socket status, confirmed
+EOF for the [C# cleanup experiment](../bench/deployment/footprint/after_drain/eof/).
+Stock set up another drain after all 3,000 client disconnects. Setup
+alone allocated a mean 144 bytes per close.
+
+A disposable build kept send shutdown and skipped those 3,000 drains.
+When the server sent FIN first, it still read all ten late bytes.
+Vigil caught a version that treated readiness as EOF. The wrong build
+had returned the same HTTP replies. We still need ordinary process
+measurements before changing the library for
+[#296](https://github.com/davidfowl/wirelab/issues/296).
+
+## 782 · Does doing less work at close shrink the process?
+
+The timed GET clock stops at the last reply, before any socket
+closes. A [second client barrier](../bench/deployment/footprint/after_drain/eof/native/)
+separates the last 1,000 reuse GETs from the cost of releasing the
+connections. In Native AOT the patch used less CPU during release than
+the mean of two stock runs in 11 of 12 pairs. It beat both in five.
+
+The probes recorded 134–150 fewer bytes allocated per socket during
+release. At the fourth Gen 0 collection, the GC reported more committed
+memory in every pair. In ordinary runs the patch increased final open
+PSS by 1.51% with four senders and 2.07% with 1,000. Both workloads
+failed the original gate. Keep the current library and
+[#296](https://github.com/davidfowl/wirelab/issues/296) open.
+
+## 783 · Does the memory result depend on where we stop?
+
+The [EOF sweep](../bench/deployment/footprint/after_drain/eof/native/turnover/)
+allocated less in every matched pair. Yet final open PSS fell at two
+waves, rose at eight and sixteen, and went both ways at thirty-two.
+At two waves the patch had one fewer collection by the empty sample.
+A managed heap estimate over 10 MB higher shrank to a difference under
+76 kB after two forced full collections. Only the diagnostic processes
+ran those collections, after all natural samples.
+
+The [3 MiB Gen 0 trial](../bench/deployment/footprint/budget26/factors/stock3/)
+kept the server binary fixed. It reduced open PSS by about 29% and
+empty PSS by about 28% in a six-round comparison at each sender width.
+The probes reached eleven young collections instead of four. Both
+widths missed whole-run CPU. At 1,000 senders scheduled p99 rose 11.64%.
+The controls varied too widely to estimate a precise penalty. Keep the
+shipping library and runtime defaults unchanged for
+[#296](https://github.com/davidfowl/wirelab/issues/296).

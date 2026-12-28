@@ -1,0 +1,49 @@
+-- #296. One connection reaching send shutdown. Marks describe completed
+-- observations. Each new tick separates two marks for order checking.
+-- Ticks stand for ordinal positions. No elapsed time is inferred.
+tick 1ms
+policy confirmed = true
+
+mutant promote_ready "treat a zero-capacity readiness result as peer EOF"
+mutant drain_anyway "perform another receive after confirmed peer EOF"
+
+proc Close()
+  mark ready(1)
+  known = false
+  if confirmed
+    -- A successful receive with positive capacity returned zero.
+    sleep 1ms
+    mark eof(1)
+    known = true
+  sleep 1ms
+  mark fin(1)
+  sleep 1ms
+  if (known or broken promote_ready) and not broken drain_anyway
+    mark skip(1)
+  else
+    mark drain(1)
+
+always order: count(ready) >= count(eof) and count(ready) >= count(fin) and (not confirmed or count(eof) >= count(fin)) and count(fin) >= count(skip) + count(drain)
+finally observations: count(ready) == 1 and seen(ready, 1) and count(fin) == 1 and seen(fin, 1) and count(eof) == (if confirmed then 1 else 0) and (not confirmed or seen(eof, 1))
+finally one_decision: count(skip) + count(drain) == 1 and (seen(skip, 1) or seen(drain, 1))
+finally required_drain: seen(eof, 1) or seen(drain, 1)
+-- Efficiency only. Stock's extra receive does not violate required_drain.
+finally avoid_redundant: not (seen(eof, 1) and seen(drain, 1))
+
+scenario "confirmed EOF allows skipping the drain"
+  spawn Close()
+  expect holds
+
+scenario "readiness alone requires a drain"
+  let confirmed = false
+  spawn Close()
+  expect holds
+
+scenario "readiness mistaken for peer EOF" with promote_ready
+  let confirmed = false
+  spawn Close()
+  expect violates required_drain
+
+scenario "stock repeats the receive after EOF" with drain_anyway
+  spawn Close()
+  expect violates avoid_redundant

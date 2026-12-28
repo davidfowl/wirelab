@@ -1,0 +1,32 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -173,6 +173,9 @@
+                     await RunAsync(stream, settings, createApplication, abort, draining, slot);
+                     // RFC 9112 section 9.6. Never parse late bytes as another request.
+                     socket.Shutdown(SocketShutdown.Send);
++                    // RFC 9112 §9.6. After the peer's EOF there is no more
++                    // TCP input to discard. Always send our FIN first.
++                    if (watched is WatchedStream { ReceiveEnded: true }) return;
+                     // A linked source would time its delay by the system clock.
+                     using var closing = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);
+                     using var aborted = abort.UnsafeRegister(
+--- a/src/csharp/SocketWatch.cs
++++ b/src/csharp/SocketWatch.cs
+@@ -366,6 +366,9 @@
+     // The peer has shut its side or reset the connection. No later event is
+     // certain, so from now on every read asks the kernel.
+     internal volatile bool PeerEnded;
++    // A readiness wake or hangup can precede the last bytes. Only a
++    // successful receive into a nonempty window establishes EOF.
++    internal volatile bool ReceiveEnded;
+     internal readonly ReadSide Reader;
+     internal readonly WriteSide Writer;
+     bool closed;
+@@ -401,6 +404,7 @@
+                 return false;
+             }
+             if (status != SocketError.Success) error = Failed(status);
++            else if (count == 0 && !destination.IsEmpty) Stream.ReceiveEnded = true;
+             // Like nginx, take a short read to mean that the kernel has no more.
+             more = count == destination.Length;
+             return true;
