@@ -117,7 +117,7 @@ def vigil(rows):
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "pairs.trace"
         path.write_text(trace)
-        output = subprocess.check_output(["vigil/bin/vigil", "judge", "vigil/models/pacing.vigil",
+        output = subprocess.check_output(["vigil/bin/vigil", "judge", "spec/vigil/pacing.vigil",
                                           path, "--unit", "ns"], text=True, timeout=120)
     count = sum(line.startswith("ok   ") for line in output.splitlines())
     require(count == (first.WAVES - 1) * len(rows) and "not judged" not in output, "Vigil coverage")

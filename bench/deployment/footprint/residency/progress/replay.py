@@ -5,8 +5,8 @@ import tempfile
 
 from .report import HERE, N, decisions, paced, read, require
 
-MODEL = Path("vigil/models/wave_progress.vigil")
-TRACE = Path("vigil/traces/wave_progress.trace")
+MODEL = Path("spec/vigil/wave_progress.vigil")
+TRACE = Path("spec/vigil/traces/wave_progress.trace")
 # Zero-based wave index. Use both extremes of the launch's clock interval.
 EXAMPLES = {(1, "stock", 0), (1, "stock", 1), (1, "stock", 55), (5, "limit", 14)}
 

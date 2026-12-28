@@ -9705,7 +9705,7 @@ proofs remain tied to the shipping method.
 
 The producer has finished. Its last chunk is still waiting on the
 transport. With three of four bytes reserved, can another connection
-upload two bytes? [Vigil](../vigil/models/response_credit.vigil)
+upload two bytes? [Vigil](../spec/vigil/response_credit.vigil)
 expects 503 until the write settles, then 200 on retry. Asking the
 transport to cancel changes the expected final chunk. It does not
 return the reservation. Ordinary completion missed two of the five
@@ -9734,7 +9734,7 @@ and a private build waited with zero. The same distinction held on EOF
 and graceful stop. These controlled reports can explain how a positive
 wait arises. They do not establish the cause of the earlier snapshots.
 
-[Vigil](../vigil/models/idle_retry.vigil) checks the window separately
+[Vigil](../spec/vigil/idle_retry.vigil) checks the window separately
 from the outcome. The [TLA+ replay](../bench/deployment/footprint/idle/retry/race.py)
 asks what happens if the next GET arrives just before the reader waits.
 We deliberately consumed a fresh notification without checking again.
@@ -9775,9 +9775,9 @@ live in `vigil/check.sh` and need nothing outside that folder. #369.
 
 ## 746 · Did the reader need help to return 200?
 
-All 16 [loopback runs](../vigil/traces/idle_race.trace) returned 200.
+All 16 [loopback runs](../spec/vigil/traces/idle_race.trace) returned 200.
 Eight altered readers needed another wakeup from the test. We made
-the intervention observable. The [Vigil model](../vigil/models/idle_race.vigil)
+the intervention observable. The [Vigil model](../spec/vigil/idle_race.vigil)
 now checks the response, order, time and need for help separately.
 
 The new induction support in entry 745 found the same missed wakeup
@@ -9869,7 +9869,7 @@ It predates entry 747. The shipping server is unchanged.
 The [diagnostic Native AOT runs](../bench/deployment/footprint/residency/pauses/)
 had 30 late waves. Fourteen would have passed if the driver had counted
 from release. In one case the last check came just 15 ms after release,
-84 ms after the scheduled start. The [Vigil rule](../vigil/models/pacing.vigil)
+84 ms after the scheduled start. The [Vigil rule](../spec/vigil/pacing.vigil)
 catches a clock reset when the previous wave stalls.
 
 Only one of 16 first misses overlapped a recorded server GC suspension,
@@ -9890,7 +9890,7 @@ comparisons from a fresh export. The review reused the archived data.
 ## 751 · Can a target be too early?
 
 Entry 750's standalone trace passed because an upper bound permits
-any earlier time. [Vigil now checks exact durations](../vigil/models/pacing.vigil)
+any earlier time. [Vigil now checks exact durations](../spec/vigil/pacing.vigil)
 with `deadline fixed: from origin to target exactly period`. The scheduled
 target is fixed. A reply may still arrive early. We left the independent
 [grid check](../bench/deployment/footprint/residency/pauses/pacing.py)
@@ -10064,7 +10064,7 @@ local to null before waiting dropped that count to zero and reduced
 the collected heap by 472–481 kB. No live descriptor was needed for a
 managed object to stay referenced.
 
-All 16 loaded [Vigil traces](../vigil/traces/previous_peer.trace)
+All 16 loaded [Vigil traces](../spec/vigil/traces/previous_peer.trace)
 distinguish rearming from releasing the reference. The independent
 reviewer `admission_gap_reviewer` reproduced the recount at 56282883,
 then moved stop before rearm. The original final counts still passed.
@@ -10209,7 +10209,7 @@ while setting up its HTTP session. We simulated the second case
 after admission on a listener with one place. A [deliberate change](../bench/deployment/footprint/after_drain/handoff/check.py)
 let the listener retry it like a failed accept. The replacement client
 still got a complete 204. The host lost its error report and the
-listener requested an unnecessary timer. [Vigil](../vigil/models/accept_retry.vigil)
+listener requested an unnecessary timer. [Vigil](../spec/vigil/accept_retry.vigil)
 caught the wrong decision from those two counters.
 
 The [experiment](../bench/deployment/footprint/after_drain/handoff/)
@@ -10526,7 +10526,7 @@ checked that the server still counted a timeout.
 
 The reviewer asked what would happen if an empty retry made later data
 writes fail. Both empty-first scenarios let that [Vigil
-mutant](../vigil/models/writer_retry.vigil) pass. Both data-first
+mutant](../spec/vigil/writer_retry.vigil) pass. Both data-first
 scenarios caught it. Keep both orders. These are bounded observations
 on a scripted transport for [#385](https://github.com/davidfowl/wirelab/issues/385).
 
@@ -10620,3 +10620,20 @@ expects that miss. Vigil now reports a missing expected violation too.
 [#296](https://github.com/davidfowl/wirelab/issues/296) stays open. This
 diagnostic build leaves the shipping library and the earlier failed
 latency checks unchanged.
+
+## 791 · What is Vigil, and what is our use of it?
+
+[vigil](../vigil) held two things: the tool with its library and general
+examples, and the scenarios, traces and tests that are about our
+servers. It is to become a repository of its own, so they are now apart.
+The tool keeps `std`, HTTP included, and the examples its own tests
+need. [spec/vigil](../spec/vigil/README.md) has the 24 scenarios written
+for our servers, the 20 traces recorded from our builds and the vectors.
+
+Seven tests in the tool's test file were evidence about our servers.
+They now [run from our side](../spec/vigil/check.py) against the built
+tool, with the same counts and the same wrong recordings that must not
+pass. `vigil/check.sh` passes with `spec/vigil` moved away. Every
+scenario, proof and recorded run that was checked before is still
+checked. #388.
+

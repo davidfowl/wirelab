@@ -32,7 +32,7 @@ The server can see the request before that call returns.
 ## Two very different misses
 
 Times in milliseconds from the scheduled start, using zero-based wave
-numbers in the [Vigil examples](../../../../../vigil/traces/wave_progress.trace).
+numbers in the [Vigil examples](../../../../../spec/vigil/traces/wave_progress.trace).
 
 | Round and wave | Released | Last write started | Last handler entered | Last reply checked |
 | --- | ---: | ---: | ---: | ---: |
@@ -73,7 +73,7 @@ within each launch. Initial widths of 3.02–29.30 ms narrowed to
 at the same rate, and one handler entry per checked request. These
 assumptions and the recorded counters are outside the proof.
 
-The [Vigil model](../../../../../vigil/models/wave_progress.vigil)
+The [Vigil model](../../../../../spec/vigil/wave_progress.vigil)
 checks seven scenarios with a 1 ms tick, one wave and a 50 ms period.
 The reset mutant moves the scheduled start past release. [Replay](replay.py)
 checks both extremes of the clock interval for each wave, 2,304 judgments

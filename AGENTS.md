@@ -25,7 +25,7 @@ apply the rule above to the new observation.
 
 A rule about time, order, ownership or failure is written as a [Vigil](vigil) scenario: a deadline, who gives up a place, what a client is owed at shutdown or after a crash. You still write each implementation in its own language. The scenario is where the harder logic and the invariants are held, once, for all of them.
 
-- **Write the scenario with the change.** Put the rule in `vigil/models` and state the outcome it expects. Write the mistake beside it as a `mutant` with a scenario that must fail. Name every local choice as a `policy`, with the server's real limit as its value. Take facts about the machine from `vigil/std`.
+- **Write the scenario with the change.** Put a rule about our servers in [spec/vigil](spec/vigil) and state the outcome it expects. Write the mistake beside it as a `mutant` with a scenario that must fail. Name every local choice as a `policy`, with the server's real limit as its value. Take facts about the machine from `vigil/std`.
 - **Say what it establishes.** Explored under every schedule, it is *Model checked* at the sizes it lists. Marked `sample`, it is *Tested* on its seeds. It is *Connected* only when marks recorded from a build pass `vigil judge`. [How to check a rule about waiting](CONTRIBUTING.md#how-do-i-check-a-rule-about-waiting) has the steps.
 - **Never weaken a scenario to make it pass.** If the server and the scenario disagree, find out which is wrong and record it.
 
@@ -33,9 +33,9 @@ A rule about time, order, ownership or failure is written as a [Vigil](vigil) sc
 
 - A fact that two scenarios need becomes a module in `vigil/std` with its own scenarios. Facts about processors, threads, sockets or any one protocol stay out of the language.
 - The tool stays hermetic and takes no package beyond Blood's standard library.
-- Treat `vigil/` as a repository of its own, which it will become. Nothing in it may need a file outside it to build, test or check: `vigil/check.sh` is the whole of its checks. What is about WireLab's servers, such as a driver or a host, lives outside and puts only its trace or vectors in.
+- Treat `vigil/` as a repository of its own, which it will become. It holds the tool, `std`, its pages and general examples, HTTP among them. Nothing in it may need a file outside it to build, test or check: `vigil/check.sh` is the whole of its checks. What is about WireLab's servers lives outside: scenarios, recorded traces, vectors and the checks on them in `spec/vigil`, drivers and hosts beside the code they run. A test of the tool goes in `vigil/src`. A test of what our servers did goes in `spec/vigil/check.py`.
 - A change to the tool needs a test, and a deliberate break of the new behavior that the test catches. Run `scripts/ci/vigil.sh`.
-- Keep [its README](vigil/README.md) short and [its pages](vigil/docs) true: [what each check shows and what it does not](vigil/docs/trust.md), and [which scenarios are checked against a build](vigil/docs/builds.md). Detail goes in a page, not the README.
+- Keep [its README](vigil/README.md) short and [its pages](vigil/docs) true: [what each check shows and what it does not](vigil/docs/trust.md), and, in [spec/vigil](spec/vigil/README.md), which scenarios are checked against a build. Detail goes in a page, not the README.
 
 The [publication rule](#protect-unpublished-findings) covers scenarios too. A mutant or a counterexample can disclose a finding as surely as a test can.
 

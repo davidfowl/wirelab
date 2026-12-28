@@ -1,0 +1,143 @@
+"""What the recorded runs of our servers must show, asked of the built tool.
+
+    python3 spec/vigil/check.py            # after vigil/bin/vigil is built
+
+These were tests inside Vigil's own test file. They are evidence about
+WireLab's servers, so they live here and use the tool as anyone would."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+CORE = HERE.parent.parent / "vigil"
+VIGIL = CORE / "bin" / "vigil"
+
+
+def vigil(*args):
+    """Whether the tool was satisfied, and what it printed."""
+    done = subprocess.run([VIGIL, *map(str, args)], capture_output=True, text=True, timeout=300)
+    return done.returncode == 0, done.stdout + done.stderr
+
+
+def judge(model, trace, unit="ns"):
+    return vigil("judge", model, trace, "--unit", unit)
+
+
+def judge_text(model, text):
+    with tempfile.NamedTemporaryFile("w", suffix=".trace") as file:
+        file.write(text)
+        file.flush()
+        return judge(model, file.name)
+
+
+def count(text, part):
+    return text.count(part)
+
+
+def shutdown():
+    """Five recorded stops of each of four servers meet the shutdown scenario,
+    and five controls of each miss its budget."""
+    for server in ["c17", "blood", "csharp", "rattle"]:
+        ok, text = judge(CORE / "models/shutdown.vigil", HERE / f"traces/shutdown_{server}.trace")
+        assert ok, text
+        assert count(text, "no violations observed (3 of 4 properties judged)") == 5, server
+        assert count(text, "violates gone_in_time (as recorded) (3 of 4 properties judged)") == 5, server
+        assert "every property holds" not in text
+
+
+def reuse():
+    """Three servers meet the reuse scenario on its four schedules, and each
+    mistake is refused on its own."""
+    model = CORE / "models/reuse.vigil"
+    ok, text = judge(model, HERE / "traces/reuse.trace")
+    assert ok, text
+    assert count(text, "every property holds") == 21
+    assert count(text, "(as recorded)") == 3
+    # A reply that repeats another request's target is refused.
+    ok, text = judge_text(model, 'trace "wrong"\n  from scenario 2 seed 0\n  reply(1, 1) 0\n  mismatched(1, 2) 10\n  reply(1, 3) 20\n')
+    assert not ok and "no_reply_to_another_request" in text
+
+
+def response_credit():
+    """A pending reply owns its upload credit even after cancellation."""
+    model = HERE / "response_credit.vigil"
+    ok, text = judge(model, HERE / "traces/response_credit.trace")
+    assert ok, text
+    assert "not judged" not in text
+    assert count(text, "every property holds") == 4
+    assert count(text, "(as recorded)") == 2
+    for build in ["stock", "step"]:
+        for schedule in ["complete", "cancel"]:
+            assert f"{build}, {schedule}: every property holds" in text
+    assert "early, complete: violates held_for_write (as recorded)" in text
+    assert "early, cancel: violates cancel_holds, held_for_write (as recorded)" in text
+    # The free count looks right again at the end. The observations during
+    # cancellation expose the early return of credit.
+    ok, text = judge_text(model, 'trace "early on cancellation"\n  from scenario 2 seed 0\n  reading(1) 0\n  writing(1) 1\n  cancelled(4) 2\n  during(200) 3\n  settling(4) 4\n  terminal(0) 5\n  returned(4) 6\n  after(200) 7\n')
+    assert not ok and "violates cancel_holds, held_for_write" in text
+    # Every other mark agrees with a valid completion.
+    ok, text = judge_text(model, 'trace "before settlement"\n  from scenario 1 seed 0\n  reading(1) 0\n  writing(1) 1\n  during(503) 2\n  settling(4) 3\n  terminal(1) 4\n  returned(4) 5\n  after(200) 6\n')
+    assert not ok and "violates held_for_write" in text
+
+
+def idle_retry():
+    """A successful retry can still hold a full receive window."""
+    model = HERE / "idle_retry.vigil"
+    for name in ["idle_retry", "idle_retry_reload", "idle_retry_common"]:
+        path = HERE / f"traces/{name}.trace"
+        trace = path.read_text()
+        assert count(trace, "pending(8192)") == 3 and count(trace, "pending(0)") == 3, name
+        ok, text = judge(model, path)
+        assert ok, text
+        assert "not judged" not in text
+        assert count(text, "every property holds") == 3
+        assert count(text, "(as recorded)") == 3
+        for schedule in ["reuse", "eof", "stop"]:
+            assert f"stock, {schedule}: violates empty_wait (as recorded)" in text
+            assert f"retry, {schedule}: every property holds" in text
+    # The destination is empty, but the next request went unanswered.
+    ok, text = judge_text(model, 'trace "lost GET"\n  from scenario 1 seed 0\n  parked(0) 1\n  report(1) 2\n  pending(0) 3\n  outcome(0) 4\n')
+    assert not ok and "violates peer_result" in text
+
+
+def idle_race():
+    """A rescued HTTP 200 is not evidence of unaided progress, and the idle
+    reader must remember queued data and release storage independently."""
+    model = HERE / "idle_race.vigil"
+    path = HERE / "traces/idle_race.trace"
+    trace = path.read_text()
+    assert count(trace, "queued(27)") == 16 and count(trace, "outcome(200)") == 16
+    assert count(trace, "stranded(27)") == 8 and count(trace, "rescue(1)") == 8
+    ok, text = judge(model, path)
+    assert ok, text
+    assert "not judged" not in text
+    assert count(text, "every property holds") == 8
+    assert count(text, "violates unaided (as recorded)") == 8
+    # A successful reply without the barrier observation proves nothing about
+    # this schedule, even if the driver recorded no intervention.
+    ok, text = judge_text(model, 'trace "missing barrier"\n  from scenario 1 seed 0\n  parked(0) 1\n  report(1) 2\n  outcome(200) 3\n  answered(1) 4\n')
+    assert not ok and "violates order" in text
+    ok, text = judge_text(model, 'trace "late"\n  from scenario 1 seed 0\n  parked(0) 1\n  report(1) 2\n  queued(27) 3\n  outcome(200) 10000000000\n  answered(1) 10000000001\n')
+    assert not ok and "violates observed" in text
+    ok, text = judge_text(model, 'trace "reversed"\n  from scenario 2 seed 0\n  expect violates unaided\n  parked(0) 1\n  report(1) 2\n  queued(27) 3\n  outcome(200) 4\n  stranded(27) 5\n  rescue(1) 6\n  answered(1) 7\n')
+    assert not ok and "violates completion" in text
+
+    ok, text = vigil("check", model)
+    assert ok, text
+    assert count(text, "proved by induction, for input of every length: 13 states, each under 5 inputs") == 2
+    ok, text = vigil("mutants", model)
+    assert ok, text
+    assert 'caught by   proof parked_data_has_an_edge: after input "report", "miss", "arrive", "report", "rearm"' in text
+    assert 'caught by   proof parked_destination_is_empty: after input "report", "miss", "rearm"' in text
+
+
+def pacing():
+    """A half-period target used to pass the pacing upper bound."""
+    ok, text = judge_text(HERE / "pacing.vigil", 'trace "early"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n')
+    assert not ok and "violates fixed\n" in text
+
+
+if __name__ == "__main__":
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, pacing]:
+        check()
+        print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

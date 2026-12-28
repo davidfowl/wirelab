@@ -141,7 +141,7 @@ took 327.943 ms against guard's 389.318 ms. At eight it took
 deadline and removed exactly the oldest peers with all 512
 remaining connections reusable.
 
-* [Vigil](../../../vigil/models/rattle_neighbors.vigil) checks
+* [Vigil](../../../spec/vigil/rattle_neighbors.vigil) checks
   four one-step routing examples, assuming ready guests are taken.
   Six changes violate the expected priorities, identities, spare
   count, credit or availability of the second neighbor.

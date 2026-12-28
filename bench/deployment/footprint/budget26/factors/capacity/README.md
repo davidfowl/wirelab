@@ -151,7 +151,7 @@ absolute finish times and a period. It proves that the counts partition
 all missed waves on any finite grid. [Replay](report.py) independently
 classifies misses from carried delay, checks individual wave timing
 against [Lean](../../../first_fill/paced/Waves.lean), and judges adjacent
-pairs against [Vigil](../../../../../../vigil/models/pacing.vigil).
+pairs against [Vigil](../../../../../../spec/vigil/pacing.vigil).
 A matching judgment includes expected violations. The checks assume
 correct clocks and recorded marks. They cannot identify a slow thread
 or prove future response times.

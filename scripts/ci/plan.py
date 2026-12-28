@@ -28,7 +28,7 @@ def select(paths):
             selected.update(SERVERS)
         elif path == "workspace.blood":
             selected.update({"blood", "vigil"})
-        elif path.startswith("vigil/"):
+        elif path.startswith(("vigil/", "spec/vigil/")):
             selected.add("vigil")
         elif path in ("global.json", "scripts/setup-dotnet.sh"):
             selected.add("csharp")

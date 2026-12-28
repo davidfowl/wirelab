@@ -65,7 +65,7 @@ if __name__ == "__main__":
             traces.extend(run(Path(directory) / str(fault), fault, candidates[args.variant]))
         path = Path(directory) / "race.trace"
         path.write_text("\n".join(traces))
-        subprocess.run(["vigil/bin/vigil", "judge", "vigil/models/idle_race.vigil", path,
+        subprocess.run(["vigil/bin/vigil", "judge", "spec/vigil/idle_race.vigil", path,
                         "--unit", "ns"], check=True)
         if args.trace:
             with args.trace.open("x") as output:

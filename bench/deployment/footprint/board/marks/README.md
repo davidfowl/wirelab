@@ -83,7 +83,7 @@ The [Vigil scenario](../../../../../vigil/models/board_progress.vigil)
 allows the server to see input before the client's write returns and
 allows the client to check the response before the server resumes.
 [Replay](replay.py) judges all 4,274 endpoint traces. A separate
-[pacing check](../../../../../vigil/models/pacing.vigil) judged all
+[pacing check](../../../../../spec/vigil/pacing.vigil) judged all
 270 adjacent wave pairs. Lean also replayed 288 deadline decisions
 and 18 counts of first and continued misses.
 

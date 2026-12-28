@@ -61,7 +61,7 @@ def control(root, work):
                       f"  reported({reports}) 0", f"  retried({retries}) 0", f"  completed({completed}) 0"))
     trace = root / "retry.trace"
     trace.write_text("\n".join(lines) + "\n")
-    run("vigil/bin/vigil", "judge", "vigil/models/accept_retry.vigil", trace, "--unit", "ms")
+    run("vigil/bin/vigil", "judge", "spec/vigil/accept_retry.vigil", trace, "--unit", "ms")
 
 
 def public_checks(root, work):

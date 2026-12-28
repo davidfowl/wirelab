@@ -15,8 +15,8 @@ source env.sh
 d=bench/deployment/footprint/idle/retry
 m=bench.deployment.footprint.idle.retry
 bash scripts/ci/vigil.sh
-vigil/bin/vigil check vigil/models/idle_retry.vigil --no-reduce
-vigil/bin/vigil mutants vigil/models/idle_retry.vigil
+vigil/bin/vigil check spec/vigil/idle_retry.vigil --no-reduce
+vigil/bin/vigil mutants spec/vigil/idle_retry.vigil
 python -B -m "$m.quiet.report"
 python -B -m "$m.heap.report"
 python -B -m unittest "$m.quiet.test_report"
@@ -104,8 +104,8 @@ for new evidence.
 python -B -m "$m.common.quiet.report"
 python -B -m "$m.common.heap" report
 python -B -m "$m.report" --common
-vigil/bin/vigil judge vigil/models/idle_retry.vigil vigil/traces/idle_retry_common.trace --unit ns
-vigil/bin/vigil judge vigil/models/idle_race.vigil vigil/traces/idle_race.trace --unit ns
+vigil/bin/vigil judge spec/vigil/idle_retry.vigil spec/vigil/traces/idle_retry_common.trace --unit ns
+vigil/bin/vigil judge spec/vigil/idle_race.vigil spec/vigil/traces/idle_race.trace --unit ns
 
 common=$(mktemp -d)
 bash "$d/build.sh" "$common" common

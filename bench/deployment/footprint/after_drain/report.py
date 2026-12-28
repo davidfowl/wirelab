@@ -11,7 +11,7 @@ from ..report import require
 from ..run import check
 
 HERE = Path(__file__).parent
-TRACE = HERE.parents[3] / "vigil/traces/previous_peer.trace"
+TRACE = HERE.parents[3] / "spec/vigil/traces/previous_peer.trace"
 CASES = ((8, 4, 1), (1024, 0, 0), (1024, 4, 1), (1024, 4, 250), (1024, 1000, 1))
 
 

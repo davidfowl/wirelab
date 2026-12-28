@@ -157,7 +157,7 @@ on the sum of preclaim, keeper lag and response below 900 ms.
 waiter, inert followers up to the staging bound, and no unrelated
 departure or stop. A 100 ms tick abstracts a keeper that acts at
 expiry and service by a second worker by the following tick.
-The [Vigil scenario](../../../vigil/models/rattle_claim_expiry.vigil)
+The [Vigil scenario](../../../spec/vigil/rattle_claim_expiry.vigil)
 uses 50 ms before the claim and 20 ms service. The tie at expiry
 allows either owner. There is no return process for the absent case.
 These scenarios are model checks. The marks above test the same
@@ -191,7 +191,7 @@ m=bench.scale.rattle_claim_expiry
 python -B -m unittest "$m.test_claim" bench.scale.active.test_active
 lean -DwarningAsError=true "$b/Claim.lean"
 python -B -m "$m.model"
-vigil/bin/vigil check vigil/models/rattle_claim_expiry.vigil
+vigil/bin/vigil check spec/vigil/rattle_claim_expiry.vigil
 python -B -m "$m.admission" "$b/admission.jsonl"
 python -B -m "$m.active" "$b/forward.jsonl"
 ```

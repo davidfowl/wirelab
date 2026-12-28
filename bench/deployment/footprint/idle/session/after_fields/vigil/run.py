@@ -13,7 +13,7 @@ from .....first_fill.check import PROGRESS, build
 from ..edit import PIN
 
 HERE = Path(__file__).parent
-MODEL = "vigil/models/response_credit.vigil"
+MODEL = "spec/vigil/response_credit.vigil"
 MARK = re.compile(r"  ([a-z]+)\(([0-9]+)\) ([0-9]+)")
 
 

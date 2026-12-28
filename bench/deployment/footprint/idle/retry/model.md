@@ -1,7 +1,7 @@
 # What does a quiet connection hold after a retry?
 
 A GET can succeed while its connection held 8 KiB for the entire preceding
-wait. The [Vigil model](../../../../../vigil/models/idle_retry.vigil) checks
+wait. The [Vigil model](../../../../../spec/vigil/idle_retry.vigil) checks
 the pending receive separately from the eventual result.
 
 Start after a reply, with no unread input. The Linux watch reports readiness
@@ -26,8 +26,8 @@ correct run, only `empty_wait` fails. The outcome mistakes each fail
 ## Replay from the repository root
 
 ```sh
-vigil/bin/vigil check --no-reduce vigil/models/idle_retry.vigil
-vigil/bin/vigil mutants vigil/models/idle_retry.vigil
+vigil/bin/vigil check --no-reduce spec/vigil/idle_retry.vigil
+vigil/bin/vigil mutants spec/vigil/idle_retry.vigil
 ```
 
 **Model checked** in seven scenarios including four deliberate mistakes,
@@ -35,7 +35,7 @@ each with seven states and one final state. One connection, one empty
 report, one retry and one terminal event are fixed. No scheduling lag or
 channel delay is added. The default 10 s header budget never expires here.
 
-**Connected** to the [six recorded executions](../../../../../vigil/traces/idle_retry.trace)
+**Connected** to the [six recorded executions](../../../../../spec/vigil/traces/idle_retry.trace)
 of the [loopback probe](Report.cs). Each mark uses distinct monotonic
 nanoseconds because the judge groups equal times. A trace is saved
 only if the GET, EOF or drained shutdown and dispatch counts pass.
@@ -43,7 +43,7 @@ The marks cannot establish the cause of the report, events between
 samples, total heap use or cancellation racing with arriving bytes.
 
 ```sh
-vigil/bin/vigil judge vigil/models/idle_retry.vigil vigil/traces/idle_retry.trace --unit ns
+vigil/bin/vigil judge spec/vigil/idle_retry.vigil spec/vigil/traces/idle_retry.trace --unit ns
 ```
 
 ## Can a connection lose an arbitrary number of bytes?
@@ -89,7 +89,7 @@ empty wait → stale wake → WouldBlock → queued ─┤
 
 The responses alone look identical. In the second run the driver first
 observes a **new** pending empty read, one dispatch and the entire GET
-still queued. Only then does it inject another wake. The [Vigil rule](../../../../../vigil/models/idle_race.vigil)
+still queued. Only then does it inject another wake. The [Vigil rule](../../../../../spec/vigil/idle_race.vigil)
 requires an answer without that intervention. It also requires the
 barrier observation, so an ordinary successful GET cannot stand in for
 this schedule.
@@ -107,7 +107,7 @@ them. The slow control delays 5,001 ms. This is a test budget, not a
 service objective. The driver's cancellation token starts earlier,
 before the first GET. Its deadline is a separate check.
 
-**Connected.** The [sixteen traces](../../../../../vigil/traces/idle_race.trace)
+**Connected.** The [sixteen traces](../../../../../spec/vigil/traces/idle_race.trace)
 come from the [shared wait](common/edit.py) and its altered counterpart.
 Each uses a separately instrumented .NET 11 library on Linux loopback.
 All 16 got 200. Vigil rejected the eight rescued executions on
@@ -118,14 +118,14 @@ It cannot establish how long the reader would wait without help, or
 whether an unobserved execution could stall elsewhere.
 
 ```sh
-vigil/bin/vigil check vigil/models/idle_race.vigil --no-reduce
-vigil/bin/vigil mutants vigil/models/idle_race.vigil
-vigil/bin/vigil judge vigil/models/idle_race.vigil vigil/traces/idle_race.trace --unit ns
+vigil/bin/vigil check spec/vigil/idle_race.vigil --no-reduce
+vigil/bin/vigil mutants spec/vigil/idle_race.vigil
+vigil/bin/vigil judge spec/vigil/idle_race.vigil spec/vigil/traces/idle_race.trace --unit ns
 ```
 
 ## What about repeated notifications?
 
-The same [Vigil file](../../../../../vigil/models/idle_race.vigil)
+The same [Vigil file](../../../../../spec/vigil/idle_race.vigil)
 now has two inductive checks. It projects the unread byte count in
 [Lean](IdleRetry.lean) to empty or nonempty. The other state records
 the reader phase, an outstanding kernel edge, a remembered watch report

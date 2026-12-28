@@ -70,7 +70,7 @@ GETs each](store_check.py). We also compiled a [separate native
 consumer](native_check.py) against the same library inputs and checked
 accept failures, retry, timer refusal and recovery.
 
-The [one-slot scenario](../../../../../../vigil/models/accept_retry.vigil)
+The [one-slot scenario](../../../../../../spec/vigil/accept_retry.vigil)
 injects a session setup failure after accept. The reporter itself
 throws. Both builds reported once, requested zero accept retries and
 served the next GET. Removing the phase guard still produced the

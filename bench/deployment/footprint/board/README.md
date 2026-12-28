@@ -75,7 +75,7 @@ latency change. Keep the original misses in that comparison.
 All 1,944,000 ordinary GETs passed response checks, including 1,728,000
 timed GETs. Eight probes added 432,000 GETs. Across both sets, Lean
 replayed 2,112 wave decisions and 132 group miss counts.
-[Vigil](../../../../vigil/models/pacing.vigil) judged 1,980 adjacent
+[Vigil](../../../../spec/vigil/pacing.vigil) judged 1,980 adjacent
 wave pairs against the original schedule and completion barrier. A
 late wave can satisfy this rule. [TaskBoard.lean](../../../../examples/apps/TaskBoard.lean)
 models revision decisions. Neither check proves the safety of sharing a

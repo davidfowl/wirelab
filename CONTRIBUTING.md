@@ -115,6 +115,7 @@ Use [Vigil](vigil) when the rule is about time, order, ownership or failure: a d
 - **State the rule as a scenario.** Name each local choice as a `policy`. Every `wait` says who owns it, what it holds, what lets it go on, by when, and what follows otherwise. Give the scenario the outcome you expect.
 - **Write the mistake beside it.** Add a `mutant` and a scenario that must fail. `vigil mutants` shows which scenarios catch which mistake. One that every scenario passes is a `test-gap`.
 - **Reuse the facts.** Take the listener, processors, threads, crashes and restarts from [vigil/std](vigil/std). Add a fact there when a second spec needs it.
+- **Put it in the right place.** A scenario about our servers, its recorded traces and its vectors go in [spec/vigil](spec/vigil), and what a recording must show goes in `spec/vigil/check.py`. [vigil](vigil) is the tool and is kept as a repository of its own would be: a general fact goes in `vigil/std`, and nothing there may need a file from outside it.
 - **Say what it establishes.** A scenario explored under every schedule is *Model checked*: give the file, the scenario, its sizes and the lags and delays it lists. One marked `sample` is *Tested*, with its seeds. Neither is *Connected*. For that, record the scenario's marks from the build and run `vigil judge`, or compare a measurement and say which of the model's numbers came from it.
 - **Run it.** `scripts/ci/vigil.sh` from the root with Blood on the path. `vigil observe` accounts for one run and can write it as OpenTelemetry spans.
 

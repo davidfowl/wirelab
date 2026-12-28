@@ -1,6 +1,6 @@
 # Can Fill carry one fewer reference across the idle wait?
 
-[Experiment](../) · [Edit](edit.py) · [Controlled traces](../../../../../../vigil/traces/idle_retry_reload.trace) · [Unforced waits](quiet/) · [Heap](frames.jsonl)
+[Experiment](../) · [Edit](edit.py) · [Controlled traces](../../../../../../spec/vigil/traces/idle_retry_reload.trace) · [Unforced waits](quiet/) · [Heap](frames.jsonl)
 
 Wire already owns the transport for the connection's lifetime. The
 [first retry](../edit.py) also keeps the pattern variable `watched`
@@ -22,7 +22,7 @@ the idle snapshots. See the [first census](../heap/) for methodology.
 
 Both libraries passed the managed consumer groups, progress checks,
 535 native EOF cases and 45 native field and reuse GETs each. In these
-[traces](../../../../../../vigil/traces/idle_retry_reload.trace), `retry` is the reload build. All three of its
+[traces](../../../../../../spec/vigil/traces/idle_retry_reload.trace), `retry` is the reload build. All three of its
 waits had no destination storage. The distinct stock build again held
 8 KiB in all three. The [compiled race](../race.py) also passed eight
 times on reload. All eight runs of the altered build went back to
@@ -35,7 +35,7 @@ loopback sockets. They do not measure the cost of a deployment.
 kept the original requirement to beat both controls on memory in all
 six rounds. This variant managed three out of six at both checkpoints.
 Keep the shipping reader. The candidate resolves the specific empty
-wait target in the [controlled](../../../../../../vigil/traces/idle_retry_reload.trace) and [unforced](quiet/)
+wait target in the [controlled](../../../../../../spec/vigil/traces/idle_retry_reload.trace) and [unforced](quiet/)
 tests. It has not shown a reliable whole-process advantage.
 
 The [new pair](trials.jsonl) used the [same workload](../#does-the-retry-have-a-cost)

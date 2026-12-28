@@ -78,7 +78,7 @@ No socket, thread, processor or protocol is built in. Those are facts a model st
 | [Logic, proofs and vectors](docs/proofs.md) | Functions, a fact for every input, and answers for an implementation's tests |
 | [Facts about the machine](docs/facts.md) | Processors, threads, event loops and crashes as modules; comparing two designs |
 | [Seeing a run](docs/observing.md) | Where the time went, spans in a trace viewer, simulating a workload |
-| [Holding a real build to a scenario](docs/builds.md) | Recording marks, `judge`, and which scenarios have been checked against servers |
+| [Holding a real build to a scenario](docs/builds.md) | Recording marks and `judge` |
 | [The examples](docs/examples.md) | What each file in `models` is for |
 | [Compared with other tools](docs/comparisons.md) | TLA+, SPIN, UPPAAL, P, Lean and Rattle's contracts |
 
@@ -88,10 +88,9 @@ No socket, thread, processor or protocol is built in. Those are facts a model st
 src/        the compiler, explorer, prover and tests, in Blood
 std/        reusable facts, in Vigil
 models/     scenarios and proofs
-traces/     events recorded from real builds, for judge
-vectors/    answers the spec gives, for implementations' tests
+traces/     an example of events recorded from a real build, for judge
 docs/       the pages above
 check.sh    every check; needs nothing outside this folder
 ```
 
-Vigil is a general tool. Its first use is [WireLab](https://github.com/davidfowl/wirelab), where four HTTP/1.1 servers in four languages are held to the same files, and HTTP is the first library in `std`. It is kept here as a repository of its own would be.
+Vigil is a general tool. Its first use is [WireLab](https://github.com/davidfowl/wirelab), where four HTTP/1.1 servers in four languages are held to the same files, and HTTP is the first library in `std`. WireLab's own scenarios and recorded runs are [in its repository](https://github.com/davidfowl/wirelab/tree/main/spec/vigil), not here. It is kept here as a repository of its own would be.
