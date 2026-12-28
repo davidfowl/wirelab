@@ -11,6 +11,7 @@ import sys
 import time
 
 from bench.library import memory, process_clock
+from bench.occupancy.retention import Retention
 from bench.pressure import drive, queued
 from bench.recovery import sockets
 from comparison.boundary.run import HERE, PORTS, programs
@@ -54,7 +55,7 @@ def completed(pid, baseline):
         time.sleep(.005)
 
 
-def refill(address, pid, baseline, small):
+def refill(address, pid, baseline, small, observation=None):
     # Keep every replacement open until all eight complete. Otherwise a
     # single surviving worker could answer all eight probes serially.
     with ExitStack() as owners:
@@ -64,11 +65,17 @@ def refill(address, pid, baseline, small):
             reader = owners.enter_context(peer.makefile("rb"))
             quick(peer, reader, small)
             peers.append((peer, reader))
+            if observation:
+                observation.mark(f"first({len(peers)})")
         full = sockets(pid)
         if full != baseline + len(peers):
             raise RuntimeError(f"expected eight additional sockets, got {full-baseline}")
-        for pair in peers:
+        if observation:
+            observation.mark(f"full({full - baseline})")
+        for index, pair in enumerate(peers, 1):
             quick(*pair, small, close=True)
+            if observation:
+                observation.mark(f"second({index})")
     completed(pid, baseline)
     return full
 
@@ -77,7 +84,8 @@ def p99(samples):
     return sorted(samples)[ceil(.99 * len(samples))-1]
 
 
-def run_pair(pid, address, large, small, pairs, held, count, rate, baseline):
+def run_pair(pid, address, large, small, pairs, held, count, rate, baseline, retain=False):
+    observation = Retention(pid, baseline) if retain else None
     cpu = process_clock(pid)
     with ThreadPoolExecutor(max_workers=2) as pool, ExitStack() as readers:
         slow = [readers.enter_context(paused(address, large, small, pairs, drain=False))
@@ -87,6 +95,8 @@ def run_pair(pid, address, large, small, pairs, held, count, rate, baseline):
         before = sockets(pid)
         if before != baseline+held:
             raise RuntimeError(f"unexpected socket count {before} before measurement")
+        if observation:
+            observation.opened(slow)
         ready = Future()
         tasks = [pool.submit(lane, address, small, i, count, rate, ready) for i in range(2)]
         try:
@@ -103,16 +113,21 @@ def run_pair(pid, address, large, small, pairs, held, count, rate, baseline):
         if held and min(queues) <= 0:
             raise RuntimeError("no queued bytes on at least one paused connection")
         rss = memory(pid, "smaps_rollup", "Rss")
+        if observation:
+            observation.blocked(slow)
+            observation.mark("release")
         release = time.monotonic_ns()
     completed(pid, baseline)
     idle = time.monotonic_ns()
-    full = refill(address, pid, baseline, small)
+    full = refill(address, pid, baseline, small, observation)
     recovered = time.monotonic_ns()
     common = dict(held=held, rate=rate, requests=2*count, wall_ns=elapsed, cpu_ns=cost,
                   queue_min=min(queues, default=0), idle_sockets=baseline, held_sockets=before,
                   refill_sockets=full, final_sockets=sockets(pid), rss_kib=rss,
                   end_kib=memory(pid, "smaps_rollup", "Rss"), idle_ns=idle-release,
                   refill_ns=recovered-release)
+    if observation:
+        common.update(observation.recovered())
     for lifetime, batch in zip(LIFETIMES, batches, strict=True):
         lag, duration, total = zip(*batch)
         common.update({f"lag_{lifetime}_ns": p99(lag), f"service_{lifetime}_ns": p99(duration),
@@ -142,7 +157,7 @@ def run(args):
             for trial in range(1, args.trials+1):
                 for held in ((0, HELD) if trial % 2 else (HELD, 0)):
                     row = run_pair(proc.pid, address, large, small, case["pairs"], held,
-                                   args.per_lane, args.rate, baseline)
+                                   args.per_lane, args.rate, baseline, args.retention)
                     yield dict(server=name, trial=trial, **row)
 
 
@@ -152,6 +167,7 @@ def main():
     parser.add_argument("--rate", type=int, default=1024, help="combined scheduled GETs per second")
     parser.add_argument("--per-lane", type=int, default=1024, help="GETs per lane per arm")
     parser.add_argument("--kestrel", action="store_true")
+    parser.add_argument("--retention", action="store_true", help="sample process PSS and track paused socket identities")
     parser.add_argument("--server-cpus", help="Linux taskset list for the server process only")
     args = parser.parse_args()
     if not __debug__ or min(args.rate, args.per_lane, args.trials) <= 0 or args.trials % 2 or args.per_lane % 64:

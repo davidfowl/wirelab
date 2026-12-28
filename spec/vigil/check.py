@@ -7,6 +7,7 @@ WireLab's servers, so they live here and use the tool as anyone would."""
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -401,6 +402,25 @@ def writer_pressure():
         judge_writer(row["observations"])
 
 
+def occupancy_memory():
+    """All 64 refills returned to baseline without a surviving paused socket."""
+    root = HERE.parents[1]
+    model = HERE / "occupancy_memory.vigil"
+    with tempfile.TemporaryDirectory() as tmp:
+        for recording in ("retention.csv", "repeat.csv"):
+            trace = Path(tmp) / f"{recording}.trace"
+            subprocess.run([sys.executable, "-B", "-m", "bench.occupancy.report",
+                            "--trace", trace, root / "bench/occupancy" / recording],
+                           cwd=root, check=True, stdout=subprocess.DEVNULL, timeout=30)
+            ok, text = judge(model, trace, "ms")
+            assert ok and count(text, "every property holds") == 32, text
+            prefix, mark, rest = trace.read_text().partition("held(6,6)")
+            assert mark, recording
+            stale = prefix + mark + rest.replace("recovered(0,0)", "recovered(0,1)", 1)
+            ok, text = judge_text(model, stale, "ms")
+            assert not ok and "violates recovery" in text, text
+
+
 def pacing():
     """A half-period target used to pass the pacing upper bound."""
     ok, text = judge_text(HERE / "pacing.vigil", 'trace "early"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n')
@@ -409,6 +429,6 @@ def pacing():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, pacing]:
+                  dial_release, continue_order, writer_pressure, producer_exit, occupancy_memory, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

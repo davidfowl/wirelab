@@ -1,0 +1,65 @@
+-- #4. One observation sequence. Socket counts are deltas from baseline.
+-- held also counts paused peers with queued server output at both samples.
+-- recovered also counts surviving original sockets, an independent check
+-- that requires socket identities. Ticks separate observations only.
+tick 1ms
+policy paused = 6
+policy replacements = 8
+
+mutant stale "one original socket remains while an unrelated socket disappeared"
+mutant partial "skip the last replacement's second reply"
+mutant omit "release readers without checking their queues"
+mutant quiet "one paused socket has no queued output"
+
+proc Observe()
+  mark before(0)
+  sleep 1ms
+  if not broken omit
+    mark held(paused, if broken quiet and paused > 0 then paused - 1 else paused)
+    sleep 1ms
+  mark release
+  sleep 1ms
+  for id in 1..replacements
+    mark first(id)
+    sleep 1ms
+  mark full(replacements)
+  sleep 1ms
+  for id in 1..replacements
+    if not broken partial or id < replacements
+      mark second(id)
+      sleep 1ms
+  mark recovered(0, if broken stale and paused > 0 then 1 else 0)
+
+always phases: count(before) >= count(held) and count(held) >= count(release)
+always refill: count(release) * replacements >= count(first) and count(first) >= count(full) * replacements
+always reuse: count(full) * replacements >= count(second) and count(second) >= count(recovered) * replacements
+-- The driver visits the same open peers in index order on both passes.
+always identity: (count(first) == 0 or seen(first, count(first))) and (count(second) == 0 or seen(second, count(second)))
+finally once: count(before) == 1 and count(held) == 1 and count(release) == 1 and count(full) == 1 and count(recovered) == 1
+finally pressure: seen(before, 0) and seen(held, paused, paused)
+finally recovery: seen(full, replacements) and seen(recovered, 0, 0)
+
+scenario "six paused readers, then eight replacement connections"
+  spawn Observe()
+  expect holds
+
+scenario "no paused readers, same replacement check"
+  let paused = 0
+  spawn Observe()
+  expect holds
+
+scenario "matching counts hide a surviving original socket" with stale
+  spawn Observe()
+  expect violates recovery
+
+scenario "eight first replies but only seven second replies" with partial
+  spawn Observe()
+  expect violates reuse
+
+scenario "missing held observation" with omit
+  spawn Observe()
+  expect violates phases, once, pressure
+
+scenario "six sockets but only five under pressure" with quiet
+  spawn Observe()
+  expect violates pressure

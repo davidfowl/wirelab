@@ -11021,3 +11021,17 @@ scenarios and caught four altered rules. Its last clock check and decision
 are one step. The native task can pause between them. The test holds a
 task before entry. It cannot force an OS thread creation failure or put
 a time limit on joining a stalled task.
+
+## 815 · Does the end of a blocked write give the process its memory back?
+
+[Two runs for #4](../bench/occupancy/#what-memory-remains-after-refill)
+kept six readers paused while two streams made progress. All 64 refills
+returned to the baseline socket count. Comparing server socket identities
+also ruled out an original descriptor surviving in place of another one.
+
+Roughly 22 MiB of TCP payload sat outside each process. Half a second
+after refill, paired process PSS differences were +12 and +10 KiB for
+native Rattle, +1,050 and +1,800 KiB for Blood. C# changed sign between
+launches. These are changes relative to the control's own growth.
+Use the measurements to size a follow-up load test. They establish
+neither an allocation limit nor what kept individual objects alive.

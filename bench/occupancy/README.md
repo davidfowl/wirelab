@@ -70,3 +70,103 @@ python -m unittest bench.occupancy.test_report
 ```
 
 The [first recording](results.csv) and [repeat](separate.csv) include every trial. Run the [report](report.py) on either file to check the rotation, workload counts, timing relationships, queue observations and socket counts.
+
+## What memory remains after refill?
+
+Six readers stopped after receiving the first response head and one byte.
+**All four servers had about 22 MiB of payload queued in TCP.** That
+quantity would be invisible in a chart of process memory alone. The
+[original run with retention measurements](retention.csv) and an
+[independent repeat](repeat.csv) used fresh server processes on the
+same Linux host. Together they checked 131,072 scheduled GETs and 64
+refills. Each refill held eight replacement connections open together
+and verified two replies per connection.
+
+### How much more did the process hold than during ordinary traffic?
+
+Each cell gives the first run and repeat, in that order. The queue
+column totals the six server send queues just before release. The next
+three columns measure **extra process PSS** relative to the paired run
+without stalled readers. PSS counts private pages in full and apportions
+shared pages among the processes mapping them.
+
+| Server | Queued MiB | Before release KiB | After refill KiB | After 500 ms quiet KiB |
+| --- | ---: | ---: | ---: | ---: |
+| C# .NET 11 | 21.76 / 21.76 | +1,096 / +1,401 | +1,108 / +1,431 | +148 / −346 |
+| Blood | 21.73 / 21.73 | +2,578 / +2,820 | +1,050 / +1,800 | +1,050 / +1,800 |
+| Native Rattle | 21.84 / 21.84 | +12 / +10 | +12 / +10 | +12 / +10 |
+| Kestrel | 21.75 / 21.74 | +1,787 / +2,433 | +1,883 / +2,433 | +373 / +1,820 |
+
+For each phase subtract that arm's own starting PSS, then subtract the
+control's change from the pressure arm's change. Report the median of
+the four paired differences. The process lives across all four pairs.
+The order alternates to expose warmup and reuse effects. For example,
+C# quiet differences in the repeat were −5,234, +324, +6,524 and
+−1,016 KiB. The negative median means the control grew more in that
+comparison. It gives no evidence that stopping readers saves memory.
+
+### How big was each process?
+
+These are absolute median PSS values for the six-reader arms, in MiB.
+The starting samples include earlier work in the same process. The
+difference between two medians generally differs from the paired
+statistic above.
+
+| Server | Starting | Before release | After refill | After 500 ms quiet |
+| --- | ---: | ---: | ---: | ---: |
+| C# .NET 11 | 56.46 / 51.01 | 56.58 / 53.76 | 56.62 / 53.85 | 56.62 / 53.88 |
+| Blood | 4.59 / 4.57 | 7.11 / 7.33 | 7.11 / 7.32 | 7.11 / 7.32 |
+| Native Rattle | 2.37 / 2.37 | 2.38 / 2.38 | 2.38 / 2.38 | 2.38 / 2.38 |
+| Kestrel | 82.15 / 82.14 | 84.31 / 84.41 | 84.39 / 84.41 | 84.41 / 84.42 |
+
+The stores serve the same value by reference in [Blood](../../comparison/boundary/blood/main.blood),
+[C#](../../comparison/boundary/csharp/Program.cs) and [Rattle](../../src/rattle/examples/store.rs).
+That decision alone cannot predict resident memory. For example, Blood
+still grew by 5,260 and 6,752 KiB from the first baseline to the last
+quiet sample across both arms. The snapshots cannot identify live
+objects, allocator capacity or which component kept those pages.
+
+### What establishes recovery?
+
+The [recorder](retention.py) matches each paused IPv4 connection by
+both endpoints to a server-owned socket inode. It requires queued output
+on the same sockets on both sides of the scheduled work. It reads
+`Pss` and `Pss_Anon` together from `smaps_rollup` outside the timed
+GET and refill intervals. The extra sampling delays closing the paused
+peers. Closing them abandons their responses. The [resumption check](../../tests/server/writer_pressure/)
+covers a different behavior.
+
+After refill the original paused inodes must be absent from the process,
+even if its socket count already matches the baseline. A further sample
+follows at least 500 ms without driver requests. [Vigil](../../spec/vigil/occupancy_memory.vigil)
+judges the recorded order of observations, including each replacement's
+two replies. Its ticks are ordinal. Python checks the bytes, time
+intervals and counters. Neither establishes continuous blockage or
+simultaneous handler execution.
+
+Linux exposed outstanding TCP bytes through `/proc/net/tcp` but omitted
+per-socket allocation counters from `ss -m` here. Queue bytes exclude
+kernel bookkeeping. Closed sockets may outlive their descriptors.
+Keep process and queue figures separate. Peak usage, steady-state
+retention and deployment budgets remain open in [#4](https://github.com/davidfowl/wirelab/issues/4).
+
+### Reproduce the retention runs
+
+The store sources were at `5afb56ee`. We used Linux 6.18.64, a four-CPU
+quota, .NET SDK 11.0.101, runtime 11.0.1 and Blood 0.0.19. The native
+Rattle store from `3e615d49` matched its verdict byte for byte. Its
+sources were unchanged. Both launches reused the same binaries.
+Build the stores as above, then run from the repository root.
+
+```sh
+source env.sh
+export DOTNET_PROCESSOR_COUNT=4
+out=$(mktemp -d)
+scripts/ci/vigil.sh
+python -B -m unittest bench.occupancy.test_report
+for name in retention repeat; do
+  taskset -c 0 python -B -m bench.occupancy.run --kestrel --retention --server-cpus 1-4 > "$out/$name.csv"
+  python -B -m bench.occupancy.report --trace "$out/$name.trace" "$out/$name.csv"
+  vigil/bin/vigil judge spec/vigil/occupancy_memory.vigil "$out/$name.trace" --unit ms
+done
+```
