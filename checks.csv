@@ -639,3 +639,8 @@ started_utc,run,attempt,event,sha,workflow,job_id,job_seconds,check,status,step_
 2026-12-28T11:16:20Z,52283547265,1,push,2196a56a86199a72dbe81b0f6b4cc1200d1d71b9,success,161689366100,61,Rattle · rustc compatibility,skipped,
 2026-12-28T11:16:20Z,52283547265,1,push,2196a56a86199a72dbe81b0f6b4cc1200d1d71b9,success,161689366100,61,Lean · body credit,skipped,
 2026-12-28T11:16:20Z,52283547265,1,push,2196a56a86199a72dbe81b0f6b4cc1200d1d71b9,success,161689366100,61,TLC · admission,skipped,
+2026-12-28T11:37:43Z,52286965453,1,push,338b50d3adfa7466e5e55933fec3d77816b69fce,cancelled,161700737272,81,C# · .NET 11,success,14
+2026-12-28T11:37:43Z,52286965453,1,push,338b50d3adfa7466e5e55933fec3d77816b69fce,cancelled,161700737272,81,Blood · native,cancelled,
+2026-12-28T11:37:43Z,52286965453,1,push,338b50d3adfa7466e5e55933fec3d77816b69fce,cancelled,161700737272,81,Rattle · rustc compatibility,skipped,
+2026-12-28T11:37:43Z,52286965453,1,push,338b50d3adfa7466e5e55933fec3d77816b69fce,cancelled,161700737272,81,Lean · body credit,skipped,
+2026-12-28T11:37:43Z,52286965453,1,push,338b50d3adfa7466e5e55933fec3d77816b69fce,cancelled,161700737272,81,TLC · admission,skipped,

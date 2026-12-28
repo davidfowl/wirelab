@@ -25,12 +25,12 @@ Early growth compares the first reading with the higher of periods 2 and 3. The 
 
 ## Fast checks
 
-[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52283547265/attempts/1) · 2026-12-28T11:16:20Z · [`2196a56a`](https://github.com/davidfowl/wirelab/commit/2196a56a86199a72dbe81b0f6b4cc1200d1d71b9) · workflow **success** · job 61 s
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52286965453/attempts/1) · 2026-12-28T11:37:43Z · [`338b50d3`](https://github.com/davidfowl/wirelab/commit/338b50d3adfa7466e5e55933fec3d77816b69fce) · workflow **cancelled** · job 81 s
 
 | Check | Latest attempt | Step time | Last pass or failure · run start | Tested revision |
 |---|---|---:|---|---|
-| C# · .NET 11 | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52278834763/attempts/1) · 2026-12-28 10:46 UTC | [`e64950c1`](https://github.com/davidfowl/wirelab/commit/e64950c1ea88b6b1666e5237c97bf6a262a0184f) |
-| Blood · native | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52278834763/attempts/1) · 2026-12-28 10:46 UTC | [`e64950c1`](https://github.com/davidfowl/wirelab/commit/e64950c1ea88b6b1666e5237c97bf6a262a0184f) |
+| C# · .NET 11 | **SUCCESS** | 14 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52286965453/attempts/1) · 2026-12-28 11:37 UTC | [`338b50d3`](https://github.com/davidfowl/wirelab/commit/338b50d3adfa7466e5e55933fec3d77816b69fce) |
+| Blood · native | **CANCELLED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52278834763/attempts/1) · 2026-12-28 10:46 UTC | [`e64950c1`](https://github.com/davidfowl/wirelab/commit/e64950c1ea88b6b1666e5237c97bf6a262a0184f) |
 | Rattle · rustc compatibility | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52278834763/attempts/1) · 2026-12-28 10:46 UTC | [`e64950c1`](https://github.com/davidfowl/wirelab/commit/e64950c1ea88b6b1666e5237c97bf6a262a0184f) |
 | Lean · body credit | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52278834763/attempts/1) · 2026-12-28 10:46 UTC | [`e64950c1`](https://github.com/davidfowl/wirelab/commit/e64950c1ea88b6b1666e5237c97bf6a262a0184f) |
 | TLC · admission | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52278834763/attempts/1) · 2026-12-28 10:46 UTC | [`e64950c1`](https://github.com/davidfowl/wirelab/commit/e64950c1ea88b6b1666e5237c97bf6a262a0184f) |
@@ -41,7 +41,18 @@ Skipped and missing checks provide no new evidence. The Rattle check uses rustc 
 
 ## Controls
 
-No completed run of the controls recorded.
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52278878793/attempts/1) · 2026-12-28T10:47:00Z · [`e64950c1`](https://github.com/davidfowl/wirelab/commit/e64950c1ea88b6b1666e5237c97bf6a262a0184f) · workflow **failure** · no pass recorded
+
+| Part | Result | Time |
+|---|---|---:|
+| Other commands 1 of 2 | **MISSING** | — |
+| Other commands 2 of 2 | **MISSING** | — |
+| [Part 1 of 4](https://github.com/davidfowl/wirelab/actions/runs/52278878793/job/161673891109) | **FAILURE** | 37 min |
+| [Part 2 of 4](https://github.com/davidfowl/wirelab/actions/runs/52278878793/job/161673890782) | **SUCCESS** | 44 min |
+| [Part 3 of 4](https://github.com/davidfowl/wirelab/actions/runs/52278878793/job/161673891355) | **FAILURE** | 52 min |
+| [Part 4 of 4](https://github.com/davidfowl/wirelab/actions/runs/52278878793/job/161673891172) | **FAILURE** | 50 min |
+
+Each control breaks a server on purpose and expects a test to notice. The run page names what failed and what it left out. Controls of the native Rattle build are among those left out.
 
 ## Production readiness
 
