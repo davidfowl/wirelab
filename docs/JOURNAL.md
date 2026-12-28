@@ -9341,22 +9341,7 @@ changed Host, or two requests in one write. The controls are a Python
 server and not altered builds. Each schedule ran once on one machine.
 Rattle is not run. #359.
 
-## 718 · Can a handler read a slow upload without keeping a worker?
-
-Yes, in Blood and Rattle, if it takes the upload
-[one piece at a time](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives).
-The server calls it with what has arrived. With 160 unfinished uploads
-on eight workers, a new client got its reply within 60 ms of the first
-one. A handler that reads in its own loop still holds a worker.
-
-The tests found two mistakes before this landed. Blood told the handler
-that a chunked upload was whole when only the trailers were missing, if
-the client paused there. Rattle kept the end of a chunk back until the
-next chunk began, on a socket that the caller accepts itself. Both are
-now [altered builds](../evidence/check-slow-requests.py) that must fail.
-#356.
-
-## 719 · Is the next server easier with our material?
+## 718 · Is the next server easier with our material?
 
 We could not measure it. Two builders wrote the same small server in Java,
 one from the RFCs and one that also had our specification, models and kit.
@@ -9378,7 +9363,7 @@ says what to read first. SECTIONS.md and START-LINES.md seemed to disagree
 about a long request line, and no longer do. A next pair needs a harder
 task, with streaming and a stop, and two machines. #332.
 
-## 720 · Why did the Blood checks fail on main?
+## 719 · Why did the Blood checks fail on main?
 
 Vigil had joined [the Blood workspace](../workspace.blood). There
 `blood test` in `src/blood` also runs the tests of every other member,
@@ -9440,3 +9425,18 @@ in the median paired comparison with 1,000 senders. In the first
 round it used 10.56% more end PSS than the mean of the two controls.
 We required lower PSS than both controls every time. Keep the library
 unchanged and [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+
+## 724 · Can a handler read a slow upload without keeping a worker?
+
+Yes, in Blood and Rattle, if it takes the upload
+[one piece at a time](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives).
+The server calls it with what has arrived. With 160 unfinished uploads
+on eight workers, a new client got its reply within 60 ms of the first
+one. A handler that reads in its own loop still holds a worker.
+
+The tests found two mistakes before this landed. Blood told the handler
+that a chunked upload was whole when only the trailers were missing, if
+the client paused there. Rattle kept the end of a chunk back until the
+next chunk began, on a socket that the caller accepts itself. Both are
+now [altered builds](../evidence/check-slow-requests.py) that must fail.
+#356.
