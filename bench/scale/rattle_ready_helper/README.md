@@ -184,3 +184,44 @@ lean -DwarningAsError=true "$b/Helper.lean"
 python -B -m "$m.model"
 scripts/ci/vigil.sh
 ```
+
+## Count only workers waiting on one set
+
+[reserve.patch](reserve.patch) keeps the borrow policy unchanged.
+It snapshots whether the current wait can serve a neighbor. A dual
+poll neither increments nor decrements the home room's spare count.
+An ordinary one-set wait does both. No wait interval or absolute
+deadline changed. In the [Rattle source](../../../src/rattle/src/room.rs)
+Slot::alone affects Phase::first_byte when the buffer is empty,
+a budget has time left and the visit has not resumed an earlier wait.
+A spare can prompt a read for up to 100 ms. The same hint also
+affects input and [reply progress](../../../src/rattle/src/lib.rs),
+so this test cannot attribute every change to first-byte waiting.
+
+This count describes a snapshot. A worker polling only home during
+startup or a one-millisecond listener backoff may later start a dual
+poll before a prompted read finishes. A resumed read can still wait.
+The Lean count and cancellation lemmas assume one add and matching
+subtract per counted wait. The five extra Vigil cases observe a spare
+check between them. Advertising a dual poll fails the conservative
+hint rule. They do not model kernel scheduling or prove latency.
+
+For a fresh build apply the second patch after `helper.patch`, before
+the Bazel build. Copy its artifacts as `reserve` and `reserve.verdict`.
+Use the same live commands with `--reserve` and separate output
+paths. The pin and replay reject using one helper in place of the
+other. The original unmodified guard remains the matched control in
+each order. The two helper variants ran in different time windows.
+
+```bash
+python -B -m "$m.terminal" "$b/reserve-terminal.json" --reserve
+python -B -m "$m.admission" "$b/reserve-admission.jsonl" --reserve
+python -B -m "$m.active" "$b/reserve-forward.jsonl" --reserve --with-reverse "$b/reserve-reverse.jsonl"
+```
+
+The [reserve terminal run](reserve-terminal.json) recorded 29 helper
+returns and 21 departures, 512 checked replies and 128 final EOFs.
+All 14 [reserve admission cases](reserve-admission.jsonl) passed.
+At 65 arrivals the modified helper took 349.310 ms and guard took
+289.121 ms. All 512 peers were reused after exactly clients 0–64
+departed. The one-room delay cases continue to disable assistance.

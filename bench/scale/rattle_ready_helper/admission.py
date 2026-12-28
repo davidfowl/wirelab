@@ -9,11 +9,12 @@ from unittest.mock import patch
 from bench.scale.rattle_claim_expiry import admission, pins
 
 HELPER = "f817441d457d0d1c3a1e3a3184cbf7e5b5368a82b70384d9801bd19386bac393"
+RESERVE = "4b44e6cf3b028ae0a857710c98d12bdd27e5b84da9f00f44ab71b57e9099f5ef"
 
 
 @contextmanager
 def pinned():
-    with patch.dict(pins.PINS, helper=HELPER):
+    with patch.dict(pins.PINS, helper=HELPER, reserve=RESERVE):
         yield
 
 
@@ -39,8 +40,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     parser.add_argument("--capture", type=Path)
+    parser.add_argument("--reserve", action="store_true", help="Do not advertise a dual poll as a spare")
     args = parser.parse_args()
-    with patch.object(admission, "ARMS", ("guard", "helper")), pinned():
+    variant = "reserve" if args.reserve else "helper"
+    with patch.object(admission, "ARMS", ("guard", variant)), pinned():
         if args.capture:
             pins.require("WIRELAB_HELP_TRACE" not in os.environ, "tracing")
             admission.capture(args.path, args.capture.resolve())

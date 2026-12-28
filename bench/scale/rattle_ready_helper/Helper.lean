@@ -56,4 +56,28 @@ theorem immediate_stale (turn : Nat) :
     (turn + 1) % 4294967296 ≠ turn := by
   omega
 
+-- reserve.patch. Each list element represents one registered wait,
+-- not a promise to wake or to run within any particular duration.
+structure Poll where
+  enabled : Bool
+  localTurn : Bool
+  neighbor : Bool
+
+def dual (p : Poll) : Bool := p.enabled && !p.localTurn && p.neighbor
+def increment (p : Poll) : Nat := if dual p then 0 else 1
+def free (polls : List Poll) : Nat :=
+  match polls with
+  | [] => 0
+  | p :: ps => increment p + free ps
+
+theorem count_local (polls : List Poll) :
+    free polls + (polls.filter dual).length = polls.length := by
+  induction polls with
+  | nil => rfl
+  | cons p ps ih =>
+    cases h : dual p <;> simp [free, increment, h] <;> omega
+
+theorem restore (p : Poll) (others : Nat) :
+    others + increment p - increment p = others := by omega
+
 end Helper

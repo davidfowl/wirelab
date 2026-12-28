@@ -138,3 +138,49 @@ scenario "a borrowed claim must have its own index" with alias
 scenario "remote accepts are forbidden" with accept
   spawn Poll(1, "none", "listener", "sit", "listener")
   expect violates owner_accepts, check_listener
+
+-- #374 reserve.patch. In any one room of the four-room ring worker
+-- 0 is on a home request. Its next-byte check reads free between
+-- worker 1 entering and leaving this poll. Only the neighbor is ready.
+-- Test eligibility at observation, not the duration of a read.
+mutant old_hint "include the dual poll in the home free count"
+
+proc Spare(enabled, local_turn, known)
+  dual = enabled and not local_turn and known
+  counted = not dual or broken old_hint
+  free_workers = 0
+  if counted
+    free_workers = free_workers + 1
+  if free_workers > 0
+    mark spare(0)
+  if counted
+    free_workers = free_workers - 1
+  if dual
+    mark away(1)
+  else
+    mark home_only(1)
+  mark balance(free_workers)
+
+always conservative: count(away) == 0 or count(spare) == 0
+finally local_counted: count(home_only) == 0 or count(spare) == 1
+finally balanced: count(balance) == 0 or seen(balance, 0)
+
+scenario "a dual poll can leave after the spare check"
+  spawn Spare(true, false, true)
+  expect holds
+
+scenario "a local poll after a rearmed listener still counts"
+  spawn Spare(true, true, true)
+  expect holds
+
+scenario "the neighbor is not yet registered"
+  spawn Spare(true, false, false)
+  expect holds
+
+scenario "helping disabled after a sibling bell"
+  spawn Spare(false, false, true)
+  expect holds
+
+scenario "the original hint counts a departing helper" with old_hint
+  spawn Spare(true, false, true)
+  expect violates conservative

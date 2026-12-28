@@ -12,6 +12,13 @@ HERE = Path(__file__).parent
 
 
 class Trial(unittest.TestCase):
+    def test_dispatch_and_exchange_are_separate(self):
+        row = dict(wave_ns=[110_000_000, 110_000_000], dispatch_us=[0, 0, 110_000],
+                   write_us=[1, 2, 3], exchange_us=[1, 2, 400])
+        self.assertEqual(active.tails([row]), (2, 1, 0, 0, 110, .003, .4))
+        row["dispatch_us"], row["exchange_us"] = row["exchange_us"], row["dispatch_us"]
+        self.assertEqual(active.tails([row]), (2, 0, 0, 1, .4, .003, 110))
+
     def test_paired(self):
         with active.plan():
             sequence = list(active.trial.schedule())
@@ -32,6 +39,15 @@ class Trial(unittest.TestCase):
             lines[2] = json.dumps(row)
             with self.assertRaisesRegex(ValueError, "launch"):
                 active.trial.read(lines)
+
+    def test_helper_pin_is_not_interchangeable(self):
+        lines = (HERE/"forward.jsonl").read_text().splitlines()
+        with active.plan("reserve"):
+            with self.assertRaisesRegex(ValueError, "launch"):
+                active.trial.read(lines)
+            row = json.loads((HERE/"terminal.json").read_text())
+            with self.assertRaisesRegex(ValueError, "replies"):
+                terminal.check(row, "reserve")
 
     def test_terminal(self):
         with admission.pinned():

@@ -41,12 +41,12 @@ def live(binary, stream):
         return 4 * COUNT
 
 
-def capture(path, folder):
-    binary = folder/"helper"
-    verify({"helper": binary})
+def capture(path, folder, variant):
+    binary = folder/variant
+    verify({variant: binary})
     require(__debug__ and os.sched_getaffinity(0) == set(range(4)), "CPUs 0-3")
     require("WIRELAB_CLAIM_MS" not in os.environ, "delay")
-    row = dict(sha256=PINS["helper"])
+    row = dict(sha256=PINS[variant])
     with path.open("x") as out, tempfile.TemporaryFile() as stream:
         try:
             row["replies"] = live(binary, stream)
@@ -55,18 +55,18 @@ def capture(path, folder):
         stream.seek(0)
         row["events"] = stream.read().decode().splitlines()
         print(json.dumps(row), file=out)
-    verify({"helper": binary})
+    verify({variant: binary})
 
 
-def check(row):
+def check(row, variant="helper"):
     require("failure" not in row, row.get("failure", "failed"))
-    require(row["sha256"] == PINS["helper"] and row["replies"] == 4 * COUNT, "replies")
+    require(row["sha256"] == PINS[variant] and row["replies"] == 4 * COUNT, "replies")
     seen, senders, owners = set(), {}, {}
     totals = dict(sit=0, leave=0)
     for line in row["events"]:
         name, source, target, token, result = line.split()
         source, target, token = map(int, (source, target, token))
-        require(name == "visit" and result in totals and 0 < source != target > 0, "direction")
+        require(name == "visit" and result in totals and source > 0 and target > 0 and source != target, "direction")
         require(owners.setdefault(source, target) == target, "changed target")
         require(senders.setdefault(target, source) == source, "two helpers")
         require((target, token) not in seen, "duplicate token")
@@ -81,8 +81,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     parser.add_argument("--capture", type=Path)
+    parser.add_argument("--reserve", action="store_true", help="Do not advertise a dual poll as a spare")
     args = parser.parse_args()
+    variant = "reserve" if args.reserve else "helper"
     with pinned():
         if args.capture:
-            capture(args.path, args.capture.resolve())
-        print(check(json.loads(args.path.read_text())))
+            capture(args.path, args.capture.resolve(), variant)
+        print(check(json.loads(args.path.read_text()), variant))
