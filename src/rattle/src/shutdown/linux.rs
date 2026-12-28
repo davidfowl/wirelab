@@ -66,3 +66,12 @@ pub fn sendfile(to: u32, from: u32, at: Option<&mut [u8]>, count: usize) -> isiz
     // SAFETY: one initialized 64-bit offset, live for the call.
     unsafe { c_sendfile(to as i32, from as i32, at.as_mut_ptr(), count) }
 }
+unsafe extern "C" {
+    #[link_name = "send"] fn c_send(to: i32, bytes: *const u8, count: usize, flags: i32) -> isize;
+}
+/// Only for a connected socket, so without an address.
+pub fn sendto(to: u32, bytes: &[u8], flags: u32, address: Option<&[u8]>, size: u32) -> isize {
+    assert!(address.is_none() && size == 0);
+    // SAFETY: initialized bytes, live for the call.
+    unsafe { c_send(to as i32, bytes.as_ptr(), bytes.len(), flags as i32) }
+}

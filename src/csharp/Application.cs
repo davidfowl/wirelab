@@ -270,6 +270,7 @@ sealed partial class Wire
             await deadline.WriteAsync(both, output.Written[headStart..], data);
             placement = BodyWrite.Omit;
         }
+        else if (file != null && transport is WatchedStream before) await deadline.WriteBeforeFileAsync(before, output.Written[headStart..]);
         else await deadline.WriteAsync(transport, output.Written[headStart..]);
         if (streaming != null)
         {

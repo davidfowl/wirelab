@@ -444,13 +444,22 @@ sealed class WatchedStream : Stream
     {
         // The second part follows the first.
         ReadOnlyMemory<byte> source, rest;
-        bool watched;
+        bool watched, fileFollows;
         ArraySegment<byte>[]? pair;
         SafeFileHandle? file;
         long at;
         int left;
 
         [DllImport("libc", SetLastError = true)] static extern nint sendfile(int to, nint from, ref long offset, nint count);
+        [DllImport("libc")] static extern nint send(int to, ref byte bytes, nint count, int flags);
+
+        // #417. Without MSG_MORE the head leaves in a packet of its own, and
+        // the client wakes up once for it and again for the file.
+        int SendAhead(ReadOnlySpan<byte> head)
+        {
+            const int DontWait = 0x40, NoSignal = 0x4000, More = 0x8000;
+            return (int)send((int)Stream.Socket.Handle, ref MemoryMarshal.GetReference(head), head.Length, DontWait | NoSignal | More);
+        }
 
         // #417. Completes with the number of bytes that the kernel did not take.
         // The caller copies those, and then sees why.
@@ -527,9 +536,11 @@ sealed class WatchedStream : Stream
                     if (rest.IsEmpty) return true;
                     (source, rest) = (rest, default);
                 }
-                int sent;
-                SocketError status;
-                if (!rest.IsEmpty && MemoryMarshal.TryGetArray(source, out var one) && MemoryMarshal.TryGetArray(rest, out var two))
+                int sent = fileFollows ? SendAhead(source.Span) : 0;
+                SocketError status = SocketError.Success;
+                // If that sends nothing, the ordinary call says why.
+                if (sent > 0) { }
+                else if (!rest.IsEmpty && MemoryMarshal.TryGetArray(source, out var one) && MemoryMarshal.TryGetArray(rest, out var two))
                 {
                     pair ??= new ArraySegment<byte>[2];
                     (pair[0], pair[1]) = (one, two);
@@ -557,10 +568,10 @@ sealed class WatchedStream : Stream
             }
         }
 
-        internal ValueTask Write(ReadOnlyMemory<byte> from, ReadOnlyMemory<byte> then, CancellationToken token)
+        internal ValueTask Write(ReadOnlyMemory<byte> from, ReadOnlyMemory<byte> then, CancellationToken token, bool beforeFile = false)
         {
             if (token.IsCancellationRequested) return ValueTask.FromCanceled(token);
-            (source, rest) = (from, then);
+            (source, rest, fileFollows) = (from, then, beforeFile);
             Consume();
             if (Try(out _, out var error))
             {
@@ -591,6 +602,9 @@ sealed class WatchedStream : Stream
     // A head and its body in one call to the kernel.
     internal ValueTask WriteAsync(ReadOnlyMemory<byte> first, ReadOnlyMemory<byte> second, CancellationToken token) =>
         Writer.Write(first, second, token);
+    // The kernel may keep the head until SendFileAsync adds the file.
+    internal ValueTask WriteBeforeFileAsync(ReadOnlyMemory<byte> head, CancellationToken token) =>
+        Writer.Write(head, default, token, beforeFile: true);
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
         ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>

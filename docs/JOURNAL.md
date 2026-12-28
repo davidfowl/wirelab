@@ -11682,7 +11682,20 @@ four servers meet it. Three deliberate breaks each failed a test.
 Monitors, of which these forms would be instances, are still open in
 #421.
 
-## 859 · Which of two stamps came first?
+## 859 · Why did a small file cost more than sending it from memory?
+
+`sendfile` cannot send the head, so our servers sent it first and alone. The
+client woke up, found no content and slept again. Linux has a flag that says
+more follows, and with it both share a packet. [Files up to 64 KiB now cost 7%
+to 20% less CPU](../bench/scale/README.md#what-does-one-packet-for-head-and-file-save)
+in C# and Rattle. A preloaded library that adds the flag showed that in a few
+minutes, before we touched a server.
+
+The new test read the system calls and found the first Rattle version still
+sending the head the old way. Every byte had been right, so nothing else could
+have told us.
+
+## 860 · Which of two stamps came first?
 
 The replay of entry 856 took a recording as one order. Two Rattle stops
 were refused over marks 196 and 653 µs apart that two processes had
@@ -11699,4 +11712,3 @@ A trace can also carry what its recorder saw of the state, as
 runs in or out, so it settles a property the marks left open without a
 new mark. No host records such a line yet. Four deliberate breaks each
 failed a test. #422.
-

@@ -28,6 +28,7 @@ CSHARP = [
     ("copy always", "sendfile was not used", APP, "transport is WatchedStream direct && !file.Handle.IsClosed", "transport is WatchedStream direct && file.Handle.IsClosed"),
     ("block while the client is slow", "waited|timed out|TimeoutError", WATCH, "                if (error == Again)\n                {", "                if (error == Again) { Thread.Sleep(1); continue; }\n                if (error == Again)\n                {"),
     ("forget the write deadline", "write deadline: ", APP, "await direct.SendFileAsync(file.Handle, at, left, token);", "await direct.SendFileAsync(file.Handle, at, left, CancellationToken.None);"),
+    ("send the head alone", "the head left alone", APP, "transport is WatchedStream before", "transport is WatchedStream before && file.Handle.IsClosed"),
 ]
 
 FILE, SERVE = "src/blood/file.blood", "src/blood/application.blood"
@@ -59,6 +60,7 @@ RATTLE = [
     ("send from the same place", "AssertionError", PART, "        self.at += sent as u64;\n", ""),
     ("copy always", "sendfile was not used", PART, "Some(socket) if !self.copies =>", "Some(socket) if socket < 0 =>"),
     ("hold the worker while the client is slow", "waited|timed out|TimeoutError", LIB, "let unsent = if from_file { reply.file_waits() }", "let unsent = if from_file { false }"),
+    ("send the head alone", "the head left alone", PART, "const MORE_FOLLOWS: u32 = 0x4000 | 0x8000;", "const MORE_FOLLOWS: u32 = 0x4000;"),
 ]
 RUSTC = ["rustc", "--edition=2024", "--cap-lints", "allow", "-O"]
 # The name for the test, what to copy, how to build it and what to break.

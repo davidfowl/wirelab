@@ -189,11 +189,12 @@ def together(*_):
 CASES = whole, framing, refused, shrinks, slow, leaves, late, missing, together
 
 
-def without_copy(program, file):
-    """The kernel does the work. The server reads none of the file itself."""
+def without_copy(program, file, joined):
+    """The kernel does the work. The server reads none of the file itself, and
+    says with the head that the file follows, so that both can share a packet."""
     with tempfile.NamedTemporaryFile() as log:
         with server([*program, str(PORT), str(file)], PORT) as process:
-            trace = subprocess.Popen(["strace", "-f", "-y", "-qq", "-e", "trace=sendfile,pread64", "-o", log.name, "-p", str(process.pid)],
+            trace = subprocess.Popen(["strace", "-f", "-y", "-qq", "-e", "trace=sendfile,pread64,sendto,sendmsg", "-o", log.name, "-p", str(process.pid)],
                                      stderr=subprocess.DEVNULL)
             time.sleep(1)
             with connect() as peer, peer.makefile("rb") as reader:
@@ -202,9 +203,13 @@ def without_copy(program, file):
             trace.terminate()
             trace.wait()
         # .NET reads its own files too.
-        lines = [line for line in Path(log.name).read_text().splitlines() if f"<{file}>" in line]
+        trace = Path(log.name).read_text().splitlines()
+        lines = [line for line in trace if f"<{file}>" in line]
+        heads = [line for line in trace if '"HTTP/1.1 200 ' in line and "Content-Length: 0" not in line]
     assert any("sendfile(" in line for line in lines), "sendfile was not used"
     assert not any("pread64(" in line for line in lines), "the server read the file"
+    if joined:
+        assert heads and all("MSG_MORE" in line for line in heads), f"the head left alone: {heads}"
 
 
 def main():
@@ -223,7 +228,8 @@ def main():
                     given_back(process, file, case.__name__)
                 assert process.poll() is None
             print(f"{'copied' if mode else 'kernel'}: {len(cases)} cases passed", flush=True)
-        without_copy(program, file)
+        # Blood has no such call in the network layer that its tests can replace.
+        without_copy(program, file, joined=name != "Blood")
     print("sendfile used, and the file never read into the process")
 
 
