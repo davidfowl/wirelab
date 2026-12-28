@@ -17,6 +17,7 @@ The difference matters when choosing what to optimize next.
 | Question | Check | What it measures |
 | --- | --- | --- |
 | Is an idle connection still holding its byte arrays? | [Zero-byte read and lease audit](../heap/sustained/) | Direct rentals and returns at a suspended wait |
+| What changes when just the first byte arrives? | [Suspended readers and partial lines](first_fill/writer/reconnect/frames/) | Continuations, direct rentals, and idle reads that retained an input array |
 | What allocates on every wakeup? | [Isolate the first read and the writer](first_fill/writer/split/) | Process allocation deltas per GET on separate probes |
 | Does a smaller writer always rent fewer bytes? | [Reply size boundaries](first_fill/writer/growth/) | Total pooled array lengths across the writes for one reply |
 | How much should I budget after several bursts? | [Three groups, then zero peers](first_fill/writer/repeated/) | Ordinary process PSS before and after closing sockets |

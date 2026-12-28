@@ -1,0 +1,136 @@
+using System.Diagnostics;
+using System.Text;
+using Http11;
+
+sealed class Lines : ProbeStream
+{
+    static string Pattern(int shift) => string.Create(8190, shift, static (value, offset) =>
+    {
+        for (int i = 0; i < value.Length; i++) value[i] = (char)('a' + (i + offset) % 23);
+    });
+
+    readonly string[] patterns = [Pattern(0), Pattern(7)];
+    readonly ServerMetrics metrics = new();
+    readonly ServerOptions options;
+    readonly RequestHandler handler;
+    readonly byte[][] fields = [new byte[8196], new byte[8196]];
+    int width, cut, offset, replies, reads;
+    HttpRequest? first;
+
+    Lines()
+    {
+        options = new ServerOptions { MaxRequests = 2, Metrics = metrics };
+        handler = Handle;
+    }
+
+    void SetWidth(int length)
+    {
+        width = length;
+        for (int i = 0; i < 2; i++)
+        {
+            "X:"u8.CopyTo(fields[i]);
+            Encoding.ASCII.GetBytes(patterns[i].AsSpan(0, length - 2), fields[i].AsSpan(2));
+            "\r\n\r\n"u8.CopyTo(fields[i].AsSpan(length));
+        }
+    }
+
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        reads++;
+        if (offset == -1)
+        {
+            var head = replies == 0 ? "GET /a HTTP/1.1\r\nHost: a\r\n"u8 : "GET /b HTTP/1.1\r\nHost: a\r\n"u8;
+            head.CopyTo(buffer.Span);
+            offset = 0;
+            return new(head.Length);
+        }
+        int n = Math.Min(width + 4 - offset, buffer.Length);
+        if (offset == 0 && cut > 0) n = Math.Min(width, cut);
+        else if (cut == 256 && offset == 256) n = 1;
+        if (n <= 0) throw new InvalidDataException("Unexpected read");
+        fields[replies].AsSpan(offset, n).CopyTo(buffer.Span);
+        offset += n;
+        return new(n);
+    }
+
+    void Check(HttpRequest request, int index)
+    {
+        if (request.Method != "GET" || request.Target != (index == 0 ? "/a" : "/b") ||
+            request.Authority != "a" || request.Headers.Count != 2 ||
+            request.Headers[0] != new HttpField("host", "a") || request.Headers[1].Name != "x" ||
+            !request.Headers[1].Value.AsSpan().SequenceEqual(patterns[index].AsSpan(0, width - 2)))
+            throw new InvalidDataException($"Unexpected field at {width}, cut {cut}");
+    }
+
+    ValueTask<HttpResponse> Handle(HttpRequest request, CancellationToken token)
+    {
+        Check(request, replies);
+        if (replies == 0) first = request;
+        return new(new HttpResponse(200));
+    }
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+    {
+        if (offset != width + 4 || !ResponseFields(buffer.Span, replies == 1)
+            .SequenceEqual("\r\nContent-Length: 0\r\n\r\n"u8))
+            throw new InvalidDataException("Unexpected reply");
+        replies++;
+        offset = -1;
+        return default;
+    }
+
+    void Repeat(int count)
+    {
+        long completed = metrics[ExchangeOutcome.Completed];
+        reads = 0;
+        for (int i = 0; i < count; i++)
+        {
+            offset = -1;
+            replies = 0;
+            var run = HttpServer.ServeConnectionAsync(this, options, handler);
+            if (!run.IsCompleted) throw new InvalidOperationException("Suspended");
+            run.GetAwaiter().GetResult();
+            if (replies != 2 || first == null) throw new InvalidDataException("Incomplete connection");
+            Check(first, 0); // Still exact after reuse, buffer return and clearing.
+            first = null;
+        }
+        if (metrics[ExchangeOutcome.Completed] != completed + count * 2)
+            throw new InvalidDataException("Expected two completions per connection");
+    }
+
+    static void Main(string[] args)
+    {
+        using var peer = new Lines();
+        using var process = Process.GetCurrentProcess();
+        foreach (int split in new[] { 0, 1, 256 })
+        {
+            peer.cut = split;
+            if (args is ["check"])
+            {
+                for (int width = 2; width <= 8192; width++)
+                {
+                    peer.SetWidth(width);
+                    peer.Repeat(1);
+                }
+                continue;
+            }
+            int[] widths = [3, 32, 255, 256, 257, 1024, 8190, 8192];
+            if (args is ["reverse"]) Array.Reverse(widths);
+            foreach (int width in widths)
+            {
+                peer.SetWidth(width);
+                peer.Repeat(256);
+                var cpu = process.TotalProcessorTime;
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                peer.Repeat(4096);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+                long ticks = (process.TotalProcessorTime - cpu).Ticks;
+                Console.WriteLine($"{split},{width},8192,{peer.reads},{bytes},{ticks}");
+            }
+        }
+        foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+            if (outcome != ExchangeOutcome.Completed && peer.metrics[outcome] != 0)
+                throw new InvalidDataException(outcome.ToString());
+    }
+}

@@ -9585,3 +9585,20 @@ small replies than nginx in every round. nginx was unsteady then. This
 time it was steady, and all three are level with it on throughput.
 C# still spends less CPU in every round, and Rattle about a quarter more.
 A lead in five rounds out of five can still be a slow neighbour. #292.
+
+## 736 · What changes when the first byte arrives?
+
+[Two C# reader experiments](../bench/deployment/footprint/first_fill/writer/reconnect/frames/)
+explain why a smaller wait can cost more. Moving the idle EOF decision
+to the caller saved eight bytes on the first suspension but added a
+64-byte wrapper on a required refill. The larger cost was the partial
+line. Saving the G of GET held two 8 KiB arrays per peer. Starting
+the second rental at 256 bytes saved 7.57 MiB across 1,000 peers until
+the line grew. The Lean prefix proof passed. The existing compiled
+reader check stopped, and the CPU result reversed with launch order.
+
+We also saw two idle peers holding input arrays in one snapshot per
+build in the rental comparison. The other eight idle snapshots across
+both experiments were empty. All 56,000 replies passed. The [idle
+gate](../bench/deployment/footprint/first_fill/writer/reconnect/frames/report.py)
+still fails. Keep the shipping reader and #296 open.
