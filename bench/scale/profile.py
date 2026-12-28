@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 
 SIZE = int(os.environ.get("SIZE", 1 << 20))
 CONNECTIONS, REPLIES = 4, 1500 if SIZE > 1 << 16 else 25000
@@ -59,6 +60,20 @@ def place(pid, body):
                 print("  ", *(line for line in lines if line.startswith(("Rss", "AnonHuge", "KernelPage"))))
 
 
+def own_code(data, binary):
+    """Print where the time in the server's own code goes, by function and by instruction."""
+    script = subprocess.run(["perf", "script", "-G", "-F", "ip,sym,symoff,dso", "-i", data],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+    # 55d0c3a41234 crate::function+0x1c (/path/to/binary)
+    samples = [line.split(None, 1)[1].rsplit(" (", 1) for line in script.splitlines() if line.strip()]
+    own = [place for place, file in samples if os.path.basename(file.rstrip(")")) == os.path.basename(binary)]
+    print(f"{len(own)} of {len(samples)} samples in {os.path.basename(binary)}")
+    for title, counted in (("functions", Counter(place.rsplit("+", 1)[0] for place in own)), ("instructions", Counter(own))):
+        print(f"-- {title}, % of all samples")
+        for place, count in counted.most_common(40):
+            print(f"{100 * count / len(samples):6.2f}  {place}")
+
+
 def main():
     sys.stdout.reconfigure(line_buffering=True)  # perf prints to the same place
     name, *command = sys.argv[1:]
@@ -88,6 +103,7 @@ def main():
             record.wait()
             subprocess.run(["perf", "report", "--stdio", "--no-children", "-g", "caller,0.5,callee,function,percent",
                             "--percent-limit", "3", "-i", data], stderr=subprocess.DEVNULL)
+            own_code(data, command[0])
     finally:
         server.kill()
         server.wait()
