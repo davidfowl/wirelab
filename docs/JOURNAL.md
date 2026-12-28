@@ -9387,3 +9387,15 @@ We need both clocks. The small reply also never forced the new writer
 to grow. Keep the change experimental and measure that cost before
 changing the library. [#296](https://github.com/davidfowl/wirelab/issues/296)
 stays open.
+
+## 721 · How many places does one arrival need?
+
+With 24 idle owners, [the Blood listener](../bench/blood/current_refill/)
+closed three connections for one arrival. Refilling one place and
+checking the queue again saved two owners. Omitting that last check
+closed two. At eight places all three builds passed, even when every
+client had begun its next request. We need both sizes.
+
+Both guarded repeats at 512 places passed. They cannot explain the
+earlier ordering and busy reuse failures. The candidate stays out
+of the listener pending [#303](https://github.com/davidfowl/wirelab/issues/303).
