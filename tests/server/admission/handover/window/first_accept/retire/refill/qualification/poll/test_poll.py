@@ -11,6 +11,11 @@ def held():
 
 
 class PollClock(TestCase):
+    def test_live_refresh(self):
+        live = (preimage.ROOT / preimage.ROOM).read_text()
+        watch = live.split("priv fn keep_watch(", 1)[1].split("\npriv fn ", 1)[0]
+        self.assertEqual(watch.count(build.REFRESH), 1)
+
     def test_source(self):
         source = build.watcher(preimage.source(preimage.ROOM))
         self.assertEqual(build.adjust(source, "fresh"), source)

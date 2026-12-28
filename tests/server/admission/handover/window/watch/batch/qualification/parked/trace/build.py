@@ -9,7 +9,7 @@ from tests.server.admission.handover.window.watch.observe import with_output
 
 
 def build(dest):
-    preimage.prepare(dest)
+    preimage.prepare(dest, revision=preimage.PARKED)
     change = probe.change
     # PeerAddress.lookup records the source port, retaining the default zero cap.
     app = dest / probe.HELLO / "main.blood"
@@ -22,14 +22,7 @@ def build(dest):
         }""", """                budget.listen_with_addresses(.None, options, app)?
         }"""))
 
-    for file in ("listener", "shutdown"):
-        path = dest / f"src/blood/{file}.blood"
-        source = path.read_text()
-        for line in source.splitlines():
-            if line.startswith(("pub fn listen", "pub fn RequestBodyBudget.listen", "priv fn run_room<",
-                                "priv fn room_workers<", "priv fn serve_forever<", "priv fn with_watch(")):
-                source = change(source, line, change(line, "needs { ", "needs { std.sys.Stdio, "))
-        path.write_text(source)
+    preimage.trace_output(dest)
     path = dest / "src/blood/room.blood"
     candidate = patch(path.read_text(), wide=True)
     print("candidate", sha256(candidate.encode()).hexdigest(), flush=True)

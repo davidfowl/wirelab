@@ -8,17 +8,8 @@ from ...observe import with_output
 
 
 def build(dest):
-    preimage.prepare(dest)
-    # Carry the extra output capability from main through both call paths.
-    for filename in ("listener", "shutdown"):
-        path = dest / f"src/blood/{filename}.blood"
-        source = path.read_text()
-        for line in source.splitlines():
-            if line.startswith(("pub fn listen", "pub fn RequestBodyBudget.listen", "priv fn run_room<",
-                                "priv fn room_workers<", "priv fn serve_forever<",
-                                "priv fn with_watch(", "priv fn visit_guest<")):
-                source = probe.change(source, line, probe.change(line, "needs { ", "needs { std.sys.Stdio, "))
-        path.write_text(source)
+    preimage.prepare(dest, revision=preimage.PARKED)
+    preimage.trace_output(dest, departures=True)
     path = dest / "src/blood/room.blood"
     source = with_output(patch(path.read_text(), wide=True),
                          ["guard_watch", "guard_open", "keep_for_workers", "keep_watch",

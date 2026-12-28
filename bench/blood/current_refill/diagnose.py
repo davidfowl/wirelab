@@ -15,7 +15,9 @@ CASES = [(arm, "return") for arm in ORDER] + [("bounded", case) for case in ("re
 
 
 def instrument(out, arm):
-    def source(dest):
+    def source(dest, *, revision):
+        if revision != build.preimage.PARKED:
+            raise ValueError("unexpected diagnostic input")
         dest.mkdir()
         prepare(dest, arm)
 

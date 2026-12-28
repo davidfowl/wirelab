@@ -2,10 +2,21 @@ import gzip
 import json
 from unittest import TestCase
 
-from .check_window import HERE, audit, diagnostic, recorded, verify
+from ..return_seat.build import HELPER
+from .check_window import boundary, HERE, audit, diagnostic, recorded, verify
 
 
 class WindowTests(TestCase):
+    def test_listener_predicates(self):
+        idle = (boundary.LIB / "idle.blood").read_text()
+        room = (boundary.LIB / "room.blood").read_text()
+        bounded = boundary.policy(boundary.preimage.source(boundary.preimage.ROOM), "bounded")
+        self.assertEqual(boundary.function(idle, "allow_claim"), HELPER.strip())
+        self.assertEqual(boundary.function(room, "protected_wait"),
+                         boundary.function(bounded, "protected_wait"))
+        for name in ("idle_count", "longest"):
+            self.assertEqual(boundary.function(room, name).count("protected_wait(since, moved, now)"), 1)
+
     def test_recordings(self):
         lines = list(verify())
         self.assertEqual(lines.count("  expect violates reuse"), 4)

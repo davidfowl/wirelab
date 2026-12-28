@@ -18,9 +18,8 @@ CASES = ((16, 3), (512, 1), (512, 8), (512, 33), (512, 65))
 
 
 def build(dest):
-    preimage.prepare(dest)
-    path = dest / "src/blood/shutdown.blood"
-    path.write_text(with_output(path.read_text(), ["with_watch"]))
+    preimage.prepare(dest, revision=preimage.PARKED)
+    preimage.trace_output(dest)
     path = dest / "src/blood/room.blood"
     source = with_output(patch(path.read_text(), wide=True),
                          ["guard_watch", "guard_open", "keep_for_workers", "keep_watch",

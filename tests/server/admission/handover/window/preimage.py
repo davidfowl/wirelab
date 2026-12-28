@@ -8,6 +8,9 @@ from ..clock import probe
 
 ROOT = Path(__file__).resolve().parents[5]
 REVISION = "3d50286b30693fa538d9823d6fce79b0faff237b"
+# These trace builders predate gather_strays. Its registration of a
+# returning socket would otherwise be mistaken for another new accept.
+PARKED = "7dc7722f9434e25f8c0b388cc876d54f4ae244e2"
 ROOM = "src/blood/room.blood"
 IDLE = "src/blood/idle.blood"
 CHECKER = "evidence/check-idle-slots.py"
@@ -18,25 +21,48 @@ PINS = {
 }
 
 
+def git(command, revision, *args):
+    try:
+        return subprocess.check_output(["git", command, revision, *args], cwd=ROOT)
+    except subprocess.CalledProcessError as error:
+        commit = revision.split(":")[0]
+        raise RuntimeError(f"Need the archived input {revision}. For a shallow checkout "
+                           f"run git fetch origin {commit}") from error
+
+
 @cache
 def source(name):
-    data = subprocess.check_output(["git", "show", f"{REVISION}:{name}"], cwd=ROOT)
+    data = git("show", f"{REVISION}:{name}")
     if sha256(data).hexdigest() != PINS[name]:
         raise ValueError(f"changed historical input {name}")
     return data.decode()
 
 
-def archive(dest, *patterns):
+def archive(dest, *patterns, revision=REVISION):
     # Keep definitions and their callers from one revision. In particular
     # #356 changed collect_body together with its caller and the Upload type.
-    data = subprocess.check_output(["git", "archive", REVISION, *patterns], cwd=ROOT)
+    data = git("archive", revision, *patterns)
     dest.mkdir(parents=True, exist_ok=True)
     subprocess.run(["tar", "-xC", dest], input=data, check=True)
     for name in (ROOM, IDLE):
-        if (dest/name).read_text() != source(name):
+        if revision == REVISION and (dest/name).read_text() != source(name):
             raise ValueError(f"wrong archive source {name}")
 
 
-def prepare(dest):
-    archive(dest, "src/blood/*.blood", "examples/blood/*.blood")
+def prepare(dest, *, revision=REVISION):
+    archive(dest, "src/blood/*.blood", "examples/blood/*.blood", revision=revision)
     (dest/"workspace.blood").write_text(f'Workspace {{ members: ["src/blood", "{probe.HELLO}"] }}\n')
+
+
+def trace_output(dest, *, departures=False):
+    """Carry Stdio through the watcher, and through workers recording departures."""
+    change = probe.change
+    extra = ("priv fn visit_guest<", "priv fn end_upload<", "priv fn abandon<") if departures else ()
+    for file in ("listener", "shutdown"):
+        path = dest / f"src/blood/{file}.blood"
+        source = path.read_text()
+        for line in source.splitlines():
+            if line.startswith(("pub fn listen", "pub fn RequestBodyBudget.listen", "priv fn run_room<",
+                                "priv fn room_workers<", "priv fn serve_forever<", "priv fn with_watch(", *extra)):
+                source = change(source, line, change(line, "needs { ", "needs { std.sys.Stdio, "))
+        path.write_text(source)
