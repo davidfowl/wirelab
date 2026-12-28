@@ -38,18 +38,21 @@ def trial(binary, arm, waiting):
         return burst.trial(binary, 512, waiting)
 
 
-def plan():
+def plan(large=False):
+    if large:
+        yield "four", 65
+        return
     for waiting in (0, 1, 8):
         for arm in WATCHES:
             yield arm, waiting
 
 
-def capture(path, folder, variant="sibling"):
+def capture(path, folder, variant="sibling", large=False):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "CPUs 0 and 1")
     bins = {k: folder/k for k in ("stock", program("one", variant=variant))}
     verify(bins)
     with path.open("x") as stream:
-        for arm, waiting in plan():
+        for arm, waiting in plan(large):
             name = program(arm, variant=variant)
             row = dict(arm=arm, sha256=PINS[name], slots=512, waiting=waiting)
             try:
@@ -60,9 +63,9 @@ def capture(path, folder, variant="sibling"):
     verify(bins)
 
 
-def replay(lines, variant="sibling"):
+def replay(lines, variant="sibling", large=False):
     failed = False
-    for line, (arm, waiting) in zip(lines, plan(), strict=True):
+    for line, (arm, waiting) in zip(lines, plan(large), strict=True):
         row = json.loads(line)
         require((row["arm"], row["slots"], row["waiting"], row["sha256"]) ==
                 (arm, 512, waiting, PINS[program(arm, variant=variant)]), "case")
@@ -79,6 +82,10 @@ def replay(lines, variant="sibling"):
             failed = True
         last = max((end-begin for begin, _, end in row["stamps"]), default=0)
         print(arm, waiting, row["closed"], row["reused"], round(last/1e6, 3), reason)
+        if large:
+            exact = row["closed"] == list(range(waiting)) and row["reused"] == 512
+            late = sum(end - begin >= burst.WINDOW for begin, _, end in row["stamps"])
+            print("exact", exact, "late", late, "of", len(row["stamps"]))
     return int(failed)
 
 
@@ -87,11 +94,12 @@ if __name__ == "__main__":
     parser.add_argument("path", type=Path)
     parser.add_argument("--capture", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ("oldest", "commit", "balance"):
+    for name in ("oldest", "commit", "balance", "retain"):
         modes.add_argument("--" + name, dest="variant", action="store_const", const=name)
     parser.set_defaults(variant="sibling")
+    parser.add_argument("--burst", action="store_true")
     args = parser.parse_args()
     if args.capture:
-        capture(args.path, args.capture.resolve(), args.variant)
+        capture(args.path, args.capture.resolve(), args.variant, args.burst)
     with args.path.open() as stream:
-        raise SystemExit(replay(stream, args.variant))
+        raise SystemExit(replay(stream, args.variant, args.burst))

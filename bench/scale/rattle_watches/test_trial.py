@@ -102,3 +102,39 @@ class Replay(unittest.TestCase):
             row = next(x for x in rows if x["arm"] == "two" and x["waiting"] == 8)
             full.sockets(row, 512, 8)
             self.assertEqual((row["closed"], row["reused"]), (list(range(8)), 512))
+
+    def test_wrong_peer_changes_failure_set_even_when_exit_is_red(self):
+        lines = (HERE / "balance-full.jsonl").read_text().splitlines()
+        def failures():
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(full.replay(lines, variant="balance"), 1)
+            return [line.split()[:2] for line in output.getvalue().splitlines() if not line.endswith("pass")]
+        old = [["stock", "8"], ["one", "8"], ["two", "8"]]
+        self.assertEqual(failures(), old)
+        for i, line in enumerate(lines):
+            row = json.loads(line)
+            if row["arm"] == "four" and row["waiting"] == 1:
+                lines[i] = json.dumps(dict(row, closed=[1]))
+        self.assertEqual(failures(), [["four", "1"], *old])
+
+    def test_large_body_size_substitution(self):
+        from . import bodies
+        rows = (HERE / "bodies.jsonl").read_text().splitlines()
+        with redirect_stdout(StringIO()):
+            bodies.replay(rows)
+        row = json.loads(rows[0])
+        row["samples"][2][0] = 512
+        with self.assertRaisesRegex(ValueError, "sample"):
+            bodies.replay([json.dumps(row), *rows[1:]])
+
+    def test_burst_keeps_exact_ownership_and_deadline_failure(self):
+        rows = (HERE / "retain-burst.jsonl").read_text().splitlines()
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(full.replay(rows, variant="retain", large=True), 1)
+        self.assertIn("admission deadline", output.getvalue())
+        self.assertIn("exact True late 52 of 65", output.getvalue())
+        row = json.loads(rows[0])
+        row["closed"][-1] = 65
+        with redirect_stdout(StringIO()) as changed:
+            self.assertEqual(full.replay([json.dumps(row)], variant="retain", large=True), 1)
+        self.assertIn("exact False", changed.getvalue())

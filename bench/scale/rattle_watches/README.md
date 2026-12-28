@@ -302,3 +302,71 @@ out of six. The median paired rate ratio against Hyper was
 it was 0.8482 and only one pair won. Reducing skew helped
 distribution. It leaves CPU cost at low concurrency as an open
 question. No multihost, overload, long-run or release claim.
+
+### Can a smaller reader survive a handoff?
+
+Retain 512 bytes of reader storage per served connection in a
+separate build, preserving buffered input. Repeat the 100 and 1,000
+active captures, fixed-slot 0/1/8 admission checks and a larger
+stored-body round trip on both sides of the new buffer boundary.
+Expect a higher memory floor when idle. Compare actual CPU per
+reply before attributing the remaining cost to allocation.
+
+[retain.patch](retain.patch) follows balance.patch. Only Link changes.
+A bare socket gets a 512-byte BufReader. Link::new always keeps the
+reader, including at an empty boundary. Lean bounds requested reader
+storage for 1,024 charged slots to 512 KiB assuming at most one
+reader per slot. This excludes allocator overhead, copies elsewhere,
+and pending response bytes. PSS samples include the whole process.
+
+admission_model independently replayed the balance results at 92d21668
+in a fresh checkout. Changing four rooms' first closed peer from 0 to 1
+left the command's exit status at 1 because stock already missed time.
+The regression test checks the exact failed cases before and after
+this mutation. It also keeps the earlier nine-for-eight closure visible.
+
+[At 512 slots](retain-full.jsonl) all multi-room cases passed at 0/1/8.
+Two, four and eight rooms took 704, 556 and 356 ms at eight waiters.
+Stock and one still missed one second. [With 65 waiting](retain-burst.jsonl)
+four rooms closed exactly clients 0–64 and rechecked all 512 sockets,
+but 52 arrivals missed one second. The last interval was 4,961 ms.
+[Blood's four-watch balanced build](https://github.com/davidfowl/wirelab/blob/f743bf663eb79abb97019abaab15335560903e4f/bench/blood/current_refill/global_watch/balanced-full.jsonl)
+used the same 512/65 load and finished in about 274 ms. These are
+separate runs. Rattle's 64-accept loop stops at one held client per
+room. A promising next change would confirm sustained demand once
+and fill a bounded batch while that demand persists. Recheck spare
+slots, global age and pending input before each retirement, never
+retire more than one peer per waiter, and stop on drained demand.
+Test both 64 and 65 without changing the one-second requirement.
+
+The [body check](bodies.py) runs four rooms with 512 slots, one
+connection per launch and a distinct key per PUT. A GET with a
+768-byte field follows each body in the same write. Verify 201, 200
+and the returned bytes in that order at 511, 512, 513, 8,193 bytes
+and eight times at 1 MiB. [All 96 replies passed](bodies.jsonl).
+For eight MiB each way, server CPU and elapsed milliseconds were
+62/70 then 11/15 on balance and 49/93 then 51/54 on retain.
+The shorter buffer may require more reads. These four launches
+cannot attribute CPU time to specific syscalls. The unusual
+variance and possible large-body cost warrant further testing.
+
+```bash
+python -B -m "$m.bodies" "$b/bodies.jsonl"
+python -B -m "$m.full" "$b/retain-full.jsonl" --retain
+python -B -m "$m.full" "$b/retain-burst.jsonl" --retain --burst
+python -B -m "$m.trial" "$b/retain.jsonl" --retain
+```
+
+Use retain and retain.verdict for the new binary pair. For bodies
+use CPUs 0–3 and a fresh destination with `--capture "$BIN"`.
+
+All [792,000 active replies](retain.jsonl) passed. Four rooms reached
+101,901 vs Hyper 124,988 GET/s at 100 and 127,531 vs 132,161 at
+1,000. It won only one and two pairs respectively. At 1,000
+four rooms used 10.89 CPU µs/reply with 10.09 ms dispatch p99,
+10.14 ms exchange p99 and 2,654 KiB end PSS, up 422 KiB over
+balance in separate runs. Eight reached 132,847 there with
+10.47 CPU µs/reply, 8.87 ms dispatch, 9.18 ms exchange and
+2,850 KiB PSS. It won four pairs against Hyper at 1,000 but
+only one at 100. The extra resident memory and missing CPU
+improvement in four rooms argue against adopting this patch.

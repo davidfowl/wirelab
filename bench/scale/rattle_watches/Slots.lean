@@ -45,3 +45,8 @@ theorem bounded (turns : List Bool) (skip : Bool) :
     have yes := ih true
     have no := ih false
     cases want <;> cases skip <;> simp [pauses] at * <;> omega
+
+-- Requested storage in 512-byte readers on charged slots only.
+theorem readerBytes (served cap : Nat) (openLimit : served ≤ cap)
+    (configured : cap = 512 ∨ cap = 1024) :
+    512 * served ≤ 524288 := by omega
