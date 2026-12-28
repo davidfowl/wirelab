@@ -236,7 +236,15 @@ flowchart LR
 | Request head | 8 KiB line, 64 KiB section, 100 fields | Same | Same | Same |
 | Handler execution | Depends on handler | Worker | Worker | Worker, eight by default |
 
-The [C listener](../src/c/core/listener.c) assigns the listening socket and
+The [C listener](../src/c/core/listener.c) normally keeps one worker in
+the event loop, like a single [nginx worker](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/event/modules/ngx_epoll_module.c#L800-L843).
+If a callback blocks, the accept thread can wake another worker. For
+fixed replies of 256 KiB or more the whole pool can wait for events
+during a [renewable 20 ms window](../src/c/README.md#who-waits-in-epoll).
+This keeps short requests on one thread more often. A blocking callback
+still needs a free worker for another request to make progress.
+
+The listener assigns the listening socket and
 deadline scans to the calling thread. Workers share one epoll set for
 accepted sockets. A seat and turn identify each event across descriptor
 reuse. A worker saves the cursor before yielding a partial read or write.
@@ -402,7 +410,7 @@ What we can say about speed:
   - **[1,000 clients released together](../bench/scale/workers/)** gave Blood less CPU per GET than single-process nginx, four-worker nginx and Go in all five paired rounds. Both four-worker runs served more GETs per second. With 10,000 quiet sockets Blood held 5.73 MiB of process memory, against 10.98 for single-process nginx and 200.70 for Go. These trials left 24 spare slots. [Admission at capacity](https://github.com/davidfowl/wirelab/issues/303) remains open.
   - **1,000 open connections:** In the [latest run](../bench/scale/README.md#all-servers-at-33f09d0b-with-replies-in-pieces) Rattle and Blood are **ahead of** one nginx process on throughput and CPU in every round, and so is C# with Native AOT. C# without it is **the same as** nginx. C17 is **behind** on CPU, at 28.2 µs against 14.2. All four serve more than four nginx workers. Rattle, Blood and C17 hold 2 to 3 MB, where nginx needs 4 and 9. That holds for clients that rest between whole requests. Slow requests and slow readers need no worker either. Handlers that read an upload or wait for events do, and there Rattle and Blood are **behind** ([#356](https://github.com/davidfowl/wirelab/issues/356)).
   - **Requests per connection:** C#, Blood and Rattle carry 1,000, **the same as** nginx. Go and Kestrel set no limit. It was 100, and the change [saved 4% to 16% of CPU](../bench/scale/README.md#what-did-the-higher-limit-change). C17 still closes after 100.
-  - **C17 on small replies** is **the same as** nginx on throughput and **behind** it on CPU, at 26.6 µs against 14.4, with its [default of eight workers](../bench/scale/README.md#how-many-workers-help-with-four-senders).
+  - **C17 on small replies** was **the same as** nginx on throughput and **behind** on CPU at 33f09d0b, at 26.6 µs against 14.4. With [one worker normally watching](../bench/scale/README.md#can-eight-c-workers-handle-small-replies-like-one), it was **ahead** on throughput and CPU in all five short rounds and the [longer warmup repeat](../bench/scale/README.md#does-the-result-survive-longer-warmups). That comparison used three CPUs for server and client. The 64 KiB results were mixed.
   - **C#, once .NET has compiled it:** with its [socket watch](../bench/scale/README.md#c-after-its-own-socket-watch) a small reply costs 13.0 µs of CPU instead of 37.7, a 64 KiB reply 23.0 instead of 55.1, and one of 1,000 open connections 15.3 instead of 47.5. In the [latest run](../bench/scale/README.md#all-servers-at-33f09d0b-with-replies-in-pieces) it is **ahead of** one nginx process on small replies, at 10.2 µs against 14.4, **the same as** it with 1,000 open, and well **ahead of** Go and Kestrel.
   - **C# in its first second** is **behind** nginx by about two to four times on CPU as `dotnet run` starts it. Published [with Native AOT](../bench/scale/README.md#c-compiled-ahead-of-time) it is **the same as** one nginx process on small replies from the start, and **ahead of** Kestrel with AOT by about 70%. Once warm it is about 6% slower on small replies than without AOT.
   - **C# memory** is **behind** nginx and Go and **ahead of** Kestrel. With 1,000 open it holds [85 MB](../bench/scale/README.md#all-three-after-the-slow-client-and-buffer-changes), Kestrel 96, Go 40 and one nginx process 4. It held 130 before quiet connections gave their buffers back ([#296](https://github.com/davidfowl/wirelab/issues/296)). Built with Native AOT and the same server GC it [holds 34 MiB with 1,000 open and 7 with four](../bench/csharp/continuations) since the session waits for the next request itself, **ahead of** Go, and **ahead of** four-worker nginx with four connections but **behind** it with 1,000. The workstation collector with a small first generation [held 21](../bench/deployment/smallest) before that change.

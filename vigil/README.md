@@ -44,7 +44,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 cd vigil
 blood test src/vigil_tests.blood --release   # 62 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 114 scenarios, about 8 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 122 scenarios
 ```
 
 ## How do we use it in WireLab?
@@ -55,6 +55,7 @@ Alongside the others. [Lean](../lean) and [Rattle's contracts](../evidence/NATIV
 | --- | --- | --- | --- |
 | When must a reader stop, on whose clock? | [SHUTDOWN.md](../spec/SHUTDOWN.md), [reader_clock](../tests/server/shutdown/reader_clock/README.md) | [clocks.vigil](models/clocks.vigil) | Yes: 27 recorded .NET trials |
 | What is each client owed when a server stops? | [SHUTDOWN.md](../spec/SHUTDOWN.md) | [shutdown.vigil](models/shutdown.vigil) | Yes: [five recorded stops each of C17, Blood, C# and Rattle](../tests/server/shutdown/vigil/README.md), and five controls each. |
+| Who takes the next event if a C handler blocks? | [C17 listener](../src/c/core/listener.c) | [c17_watch.vigil](models/c17_watch.vigil) | Model checked with two workers. A [separate socket test](../src/c/tests/watch.py) checks reply order with seven of eight handlers blocked. No timing trace. |
 | Which request survives when the listener fills up? | [CONNECTIONS.md](../spec/CONNECTIONS.md), [first_accept](../tests/server/admission/handover/window/first_accept/README.md) | [ninth.vigil](models/ninth.vigil), [slow.vigil](models/slow.vigil), [workload.vigil](models/workload.vigil) | Compared with two traced Blood runs |
 | Can one arrival close two idle connections? Can an owner return after a handover? | [CONNECTIONS.md](../spec/CONNECTIONS.md) | [refill.vigil](models/refill.vigil), [return_window.vigil](models/return_window.vigil) | Yes, [12 counts and 16 client timelines from native Blood builds](../bench/blood/current_refill/). |
 | How much body may a listener admit, and does the memory come back? | [CONNECTIONS.md](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) | [credit.vigil](models/credit.vigil) | No |
