@@ -1,0 +1,68 @@
+using System.Globalization;
+using System.Runtime;
+using System.Runtime.InteropServices;
+
+// Diagnostic only. One private observer thread, Linux x64 with glibc 2.33+.
+internal static class StartupHook
+{
+    // Ten size_t fields in the order of glibc's <malloc.h>.
+    [StructLayout(LayoutKind.Sequential)]
+    struct MallInfo
+    {
+        public nuint arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost;
+    }
+
+    [DllImport("libc.so.6")]
+    static extern MallInfo mallinfo2();
+
+    [DllImport("libc.so.6")]
+    static extern int malloc_trim(nuint pad);
+
+    public static void Initialize()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            throw new PlatformNotSupportedException("Expected Linux x64 with glibc 2.33+");
+        string path = Environment.GetEnvironmentVariable("WIRELAB_MEMORY_PIPES")
+            ?? throw new InvalidOperationException("Missing private pipe directory");
+        new Thread(() => Observe(path)) { IsBackground = true, Name = "Memory probe" }.Start();
+    }
+
+    static void Observe(string path)
+    {
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        using var commands = new StreamReader(Path.Combine(path, "in"));
+        using var output = new StreamWriter(Path.Combine(path, "out")) { AutoFlush = true };
+        while (commands.ReadLine() is string action)
+        {
+            int trim = -1;
+            switch (action)
+            {
+                case "sample":
+                    break;
+                case "trim":
+                    trim = malloc_trim(0);
+                    break;
+                case "collect":
+                    GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                    break;
+                default:
+                    throw new InvalidDataException("Unknown memory probe command");
+            }
+
+            var native = mallinfo2();
+            long used = GC.GetTotalMemory(false);
+            long allocated = GC.GetTotalAllocatedBytes(true);
+            var info = GC.GetGCMemoryInfo();
+            long pause = GC.GetTotalPauseDuration().Ticks;
+            int processors = Environment.ProcessorCount;
+            int server = GCSettings.IsServerGC ? 1 : 0;
+            int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
+            // One line, avoiding a serializer and its own metadata in the measured process.
+            output.WriteLine($$"""
+                {"action":"{{action}}","trim":{{trim}},"arena":{{native.arena}},"uordblks":{{native.uordblks}},"fordblks":{{native.fordblks}},"hblks":{{native.hblks}},"hblkhd":{{native.hblkhd}},"keepcost":{{native.keepcost}},"used":{{used}},"allocated":{{allocated}},"committed":{{info.TotalCommittedBytes}},"heap":{{info.HeapSizeBytes}},"fragmented":{{info.FragmentedBytes}},"gen0":{{g0}},"gen1":{{g1}},"gen2":{{g2}},"pauseTicks":{{pause}},"serverGC":{{server}},"processors":{{processors}}}
+                """);
+        }
+    }
+}

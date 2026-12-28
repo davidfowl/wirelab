@@ -7,7 +7,7 @@ bb_0:
   store i64 0, ptr %slot_9, align 8
   br label %bb_1
 bb_1:
-  %gep_f_0 = getelementptr inbounds i8, ptr %arg_3, i64 $HINTS
+  %gep_f_0 = getelementptr inbounds i8, ptr %arg_3, i64 $HINT_OFFSET
   %r_1.b8 = load i8, ptr %gep_f_0, align 1, !range !{i8 0, i8 2}, !noundef !{}
   %r_1 = trunc i8 %r_1.b8 to i1
   br i1 %r_1, label %bb_3, label %bb_4

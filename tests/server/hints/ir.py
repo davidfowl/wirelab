@@ -26,21 +26,27 @@ def refusal_pointer(body, block):
     return pointer
 
 
-def hints_offset(modules):
-    # The place of Response.hints moves when Response gains a field. Take it
-    # from the only byte that Response.early_hints sets to true.
-    _, copies = definitions(modules, "Response.early_hints")
-    found = {tuple(re.findall(r"^  (%gep_f_\d+) = getelementptr inbounds i8, ptr %arg_0, i64 (\d+)\n"
-                              r"(?:  %\S+ = zext i1 true to i8\n)?  store i8 (?:1|%\S+), ptr \1, align 1$", body, re.M))
-             for body in (copy[0] for copy in copies)}
-    if len(found) != 1 or len(places := found.pop()) != 1:
-        raise ValueError("Expected one field set by Response.early_hints")
-    return places[0][1]
+# Response.early_hints writes the 103 status and then sets res.hints.
+# Check the pinned layout on both sides, even if a compiler moves them
+# together. Every exported copy must have the same entry block prefix.
+HINT_OFFSET = 226
 
 
-def decode(body, encoder, hints):
+def check_setter(body):
+    entry = f"""  br label %bb_0
+bb_0:
+  %gep_f_0 = getelementptr inbounds i8, ptr %arg_0, i64 224
+  store i16 103, ptr %gep_f_0, align 2
+  %gep_f_1 = getelementptr inbounds i8, ptr %arg_0, i64 {HINT_OFFSET}
+  %bz8_2 = zext i1 true to i8
+  store i8 %bz8_2, ptr %gep_f_1, align 1"""
+    if body.count("\n" + entry + "\n") != 1:
+        raise ValueError("Unexpected Early Hints setter")
+
+
+def decode(body, encoder):
     template = (HERE / "guard.template").read_text().rstrip().replace("$ENCODER", "$" + encoder)
-    template = template.replace("$HINTS", hints)
+    template = template.replace("$HINT_OFFSET", str(HINT_OFFSET))
     template = template.replace("$CAP", refusal_pointer(body, 6))
     template = template.replace("$FIELDS", refusal_pointer(body, 13))
     pattern = re.escape(template).replace("PRED", "(eq|ne)")
@@ -60,33 +66,42 @@ def decode(body, encoder, hints):
 
 
 def extract(modules):
+    _, setters = definitions(modules, "Response.early_hints")
+    for setter in setters:
+        check_setter(setter[0])
     encoder, _ = definitions(modules, "encode_hints")
-    hints = hints_offset(modules)
     names = {name for text in modules.values()
              for name in re.findall(r"^define .*?@blood\$wire_wire\.(send_hints_[a-f0-9]+)\$", text, re.M)}
     [name] = names
     _, copies = definitions(modules, name)
-    [guard] = {decode(m[0], encoder, hints) for m in copies}
+    [guard] = {decode(m[0], encoder) for m in copies}
     # Change one operation at a time, retaining the branch targets.
     body = copies[0][0]
+    # A different byte in either the getter or setter must fail before Lean.
+    for text, argument, check, failure in (
+        (body, 3, lambda altered: decode(altered, encoder), "Unrecognized hint admission blocks"),
+        (setters[0][0], 0, check_setter, "Unexpected Early Hints setter"),
+    ):
+        address = f"getelementptr inbounds i8, ptr %arg_{argument}, i64 "
+        changed = text.replace(address + str(HINT_OFFSET), address + "130", 1)
+        try:
+            check(changed)
+        except ValueError as error:
+            if str(error) != failure:
+                raise
+        else:
+            raise AssertionError("Accepted the stale Early Hints field")
     location = refusal_pointer(body, 6) + " = getelementptr inbounds i8, ptr %__sret, i64 "
     try:
-        decode(body.replace(location + "0", location + "8"), encoder, hints)
+        decode(body.replace(location + "0", location + "8"), encoder)
     except ValueError as error:
         if str(error) != "Unexpected Early Hints result pointer":
             raise
     else:
         raise AssertionError("Accepted an offset result pointer")
-    try:
-        decode(body, encoder, str(int(hints) + 1))
-    except ValueError as error:
-        if str(error) != "Unrecognized hint admission blocks":
-            raise
-    else:
-        raise AssertionError("Accepted a loop over another Response field")
-    wrong_cap = decode(body.replace("icmp eq i64 %r_2, %r_3", "icmp ne i64 %r_2, %r_3"), encoder, hints)
-    wrong_fields = decode(body.replace("xor i1 %r_11, true", "xor i1 %r_11, false"), encoder, hints)
-    wrong_version = decode(body.replace("xor i1 %r_8, true", "xor i1 %r_8, false"), encoder, hints)
+    wrong_cap = decode(body.replace("icmp eq i64 %r_2, %r_3", "icmp ne i64 %r_2, %r_3"), encoder)
+    wrong_fields = decode(body.replace("xor i1 %r_11, true", "xor i1 %r_11, false"), encoder)
+    wrong_version = decode(body.replace("xor i1 %r_8, true", "xor i1 %r_8, false"), encoder)
     return f"""import BloodEarlyHints
 open BloodEarlyHints
 theorem linked : VersionExact {guard} := by rw [versionCharacterize]; decide

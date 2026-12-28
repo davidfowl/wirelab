@@ -9494,3 +9494,76 @@ No full collection happened naturally. The last GET sweep, elapsed
 time and cleanup all contribute to that difference. Keep the earlier
 memory miss and [#296](https://github.com/davidfowl/wirelab/issues/296)
 open. The server does not force collections.
+
+## 729 · Can a reused connection give the right response for the wrong reason?
+
+All three [controls](../tests/framing/reuse/) answer three identical GETs
+correctly. Change the middle target or Host and a handler that remembers
+the first value gives itself away. Send two requests together and the
+control that discards read-ahead misses a reply.
+
+The [native Rattle handler](../src/rattle/README.md#checking-connection-reuse)
+returned the expected target and authority in all 12 replies. That connects
+the fourth server to the same four [Vigil schedules](../vigil/models/reuse.vigil)
+for [#362](https://github.com/davidfowl/wirelab/issues/362). One write
+on the client still tells us nothing certain about how many reads the
+server made.
+
+## 730 · How long did the driver wait to issue a GET?
+
+During [144 native Rattle upload waves](../bench/soak/rattle/worker_recovery/current_bursts/),
+2,875 of 2,880 small GETs waited longer for the driver to start them
+than to finish the exchange. The longest took 170.942 ms, of which
+164.263 ms elapsed before dispatch. Keep both clocks and try a
+separate GET process before attributing the delay to the server.
+
+All 5,184 operations passed and every wave restored 32 MiB of credit.
+Quiet RSS grew after every period in all four starts. All four missed
+the 10% cold growth limit. Both fixed-length runs also exceeded the
+peak and full growth limits. Lean agreed with all eight growth checks.
+Keep [#257](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 731 · Does less spare capacity help a fixed upload?
+
+[Two explicit reservations](../bench/soak/rattle/worker_recovery/buffer_trial/)
+cut native Rattle's final quiet RSS by 52.4% and 51.5% across the two
+orders of a fixed 4 MiB workload. Ten smaller fixed controls and 23
+chunked controls ended at the same vector capacities on both builds.
+Both staged fixed processes met peak and longer growth limits.
+
+The first three quiet readings still grew by 14.84% and 14.86%, above
+the 10% ceiling. In both runs most of the increase came between periods
+one and two. A stalled upload can also reserve the full 4 MiB after
+delivering just 256 KiB. Keep the patch experimental and
+[#257](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 732 · Which flag did the Blood Early Hints proof read?
+
+The [103 host](../tests/server/hints/) passed its socket tests while
+the admission proof stopped before Lean. The compiler put the flag
+at byte 226 of Response. The check still expected 130. We now match
+the setter and the reader against one pinned layout in every exported
+copy. Reviewer `memory_direction` reproduced the Lean check and rejected
+a stale offset in the secondary setter alone. A later write outside
+the checked prefix still escapes this comparison. [#366](https://github.com/davidfowl/wirelab/issues/366)
+changes only the verification of the host.
+
+## 733 · What does an idle disconnect cost?
+
+[Keep GETs fixed](../bench/deployment/footprint/first_fill/writer/reconnect/)
+and replace 1,000 peers once. Stock Native AOT held 32.18–32.59 MiB
+after drain, up from 16.42–16.55 MiB. The collected empty heap on
+separate probes stayed near 1.6 MiB. Turnover, pauses and the mix of
+warmup and paced GETs all changed.
+
+[Returning on idle EOF](../bench/deployment/footprint/first_fill/writer/reconnect/idle/)
+saved 215–230 allocated bytes between groups per replaced peer but
+added 6–10 bytes per paced GET. With seven groups the candidate beat
+both stock processes on end memory in zero of six rounds. Keep the
+shipping code and [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+
+Moving the ordinary exit to the retry after a blank line and removing
+the active guard changed four counters without changing any replies.
+Lean checked that distinction in the model. Two ordinary extraction
+checks still stop on the experimental build. A separate comparison of
+the compiled guard and its caller let us replay the existing head proofs.
