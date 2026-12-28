@@ -11,7 +11,8 @@ from bench.scale.rattle_watches.trial import require
 OPEN = 1000
 HOT = 100
 WAVES = run.WAVES
-DRIVER = "a405c60e7a8de75419c78b8a67f61efcaa5472e539dde371e0747155e25be35b"
+DRIVER = "1c55da504375737214d3c688dc53466a2a9a384b4d2aa7d455027168b20c0fd0"
+PILOT = "a405c60e7a8de75419c78b8a67f61efcaa5472e539dde371e0747155e25be35b"
 
 
 def select_indices(owners, count, shape):

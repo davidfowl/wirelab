@@ -54,7 +54,7 @@ def observe(pid, port, ports, width):
     mapping = peers(root, port, set(ports))
     if not width:
         return "-" * OPEN
-    # A socket may still be with a worker. Only complete parked
+    # A socket may still be with a worker. Only complete registration
     # snapshots qualify. Both samples are outside timed work.
     stop = monotonic() + 2
     while True:

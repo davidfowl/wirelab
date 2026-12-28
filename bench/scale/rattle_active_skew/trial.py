@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import subprocess
 
 from bench.scale.active import report, run
 from bench.scale.rattle_claim_expiry.pins import PINS, verify
@@ -49,6 +50,7 @@ def capture(path, folder, driver, hyper, reverse=False, pilot=False):
     require(__debug__ and os.sched_getaffinity(0) == {0, 1, 2, 3}, "CPUs 0-3")
     require(os.getenv("GOMAXPROCS") == os.getenv("TOKIO_WORKER_THREADS") == "4", "runtime size")
     require("WIRELAB_CLAIM_MS" not in os.environ, "trace must be off")
+    require(not pilot, "pilot captured with f5dc3ebb driver")
     bins = dict(stock=folder/"stock", guard=folder/"guard", Hyper=hyper)
     verify(bins)
     require(sha256(driver.read_bytes()).hexdigest() == load.DRIVER, "driver")
@@ -59,7 +61,7 @@ def capture(path, folder, driver, hyper, reverse=False, pilot=False):
                        workers=[8//count]*count if count else [], slots=[1024//count]*count if count else [])
             try:
                 row.update(launch(bins, driver, arm))
-            except (ValueError, AssertionError, OSError, RuntimeError) as error:
+            except (ValueError, AssertionError, OSError, RuntimeError, subprocess.SubprocessError) as error:
                 row["failure"] = repr(error)
             print(json.dumps(row), file=stream, flush=True)
             print(n, arm, row.get("failure", "ok"), flush=True)
@@ -73,7 +75,7 @@ def read(lines, reverse=False, pilot=False):
         data = json.loads(line)
         name, width, shape = config(arm)
         require((data["round"], data["arm"], data["server_sha"], data["driver"]) ==
-                (n, arm, PINS[name], load.DRIVER), "launch")
+                (n, arm, PINS[name], load.PILOT if pilot else load.DRIVER), "launch")
         require(data["workers"] == ([8//width]*width if width else []) and
                 data["slots"] == ([1024//width]*width if width else []), "fixed limits")
         require("failure" not in data, data.get("failure", "trial"))

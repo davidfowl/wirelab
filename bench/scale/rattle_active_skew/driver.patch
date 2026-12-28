@@ -3,7 +3,7 @@
 @@ -1,2 +1,2 @@
 -// client PORT CONNECTIONS WAVES [WARMERS]. Keep one goroutine per warmed socket.
 -// The parent samples the server at ready and done, then sends EOF to release.
-+// client PORT CONNECTIONS WAVES. Keep one goroutine per warmed socket.
++// client PORT CONNECTIONS WAVES. Keep one goroutine per selected socket.
 +// Verify all original sockets again after the parent samples the server.
 @@ -215,2 +215,2 @@
 -	if len(args) != 3 && len(args) != 4 {
