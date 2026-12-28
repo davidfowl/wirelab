@@ -1,0 +1,83 @@
+--- a/src/rattle/BUILD.bazel
++++ b/src/rattle/BUILD.bazel
+@@ -143,8 +143,9 @@
+
+ rattle_binary(
+     proofs = [],
+-    name = "soak",
+-    proved = True,
++    name = "box_probe",
++    proved = False,
++    o3 = True,
+     root = "checks/soak.rs",
+     srcs = ["checks/soak.rs"],
+     deps = ["@rattle//library/std", ":http11"],
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -23,6 +23,9 @@
+
+ fn handle(request: Request, budget: &RequestBodyBudget) -> Response {
+     let path = request.path();
++    if path == "/boxes" {
++        return Response::text(200, &http11::box_counts());
++    }
+     if path == "/free" {
+         return Response::text(200, &budget.available().to_string());
+     }
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -59,6 +59,18 @@
+ use std::net::{TcpListener, TcpStream};
+ use std::sync::atomic::{AtomicUsize, Ordering};
+ use std::sync::Arc;
++
++// Count completed publications at the box site and classify at the body site.
++static BOXES: AtomicUsize = AtomicUsize::new(0);
++static FIRST: AtomicUsize = AtomicUsize::new(0);
++static REPEAT: AtomicUsize = AtomicUsize::new(0);
++static LAST: AtomicUsize = AtomicUsize::new(0);
++
++pub fn box_counts() -> String {
++    format!("{} {} {} {} {}", std::mem::size_of::<room::Upload>(),
++        BOXES.load(Ordering::SeqCst), FIRST.load(Ordering::SeqCst),
++        REPEAT.load(Ordering::SeqCst), LAST.load(Ordering::SeqCst))
++}
+ use std::time::Duration;
+
+ #[cfg(not(feature = "contracts"))]
+@@ -1416,6 +1428,7 @@
+             if worker.is_some_and(|slot| slot.cancelled()) { return None; }
+             let head_only = h.method == "HEAD";
+             let nominated = h.nominates(b"te");
++            let resumed_body = upload.is_some();
+             let (mut body, cursor, partial) = match upload.map(|it| it.stage) {
+                 Some(room::Stage::Body(body, state)) => (body, state.cursor, Some(state.partial)),
+                 Some(room::Stage::Reply(mut reply)) => {
+@@ -1455,7 +1468,13 @@
+                         // The rest is slow. Everything this request holds goes
+                         // with it, and the exchange ends once, elsewhere.
+                         exchange.observer = None;
++                        let collected = body.len();
+                         leave(slot, index, whole, room::Stage::Body(body, cursor.pause(source.partial())), permits, reservation);
++                        if h.mode == policy::Mode::Fixed {
++                            if resumed_body { REPEAT.fetch_add(1, Ordering::SeqCst); }
++                            else { FIRST.fetch_add(1, Ordering::SeqCst); }
++                            LAST.store(collected, Ordering::SeqCst);
++                        }
+                         return None;
+                     }
+                     if let Some(failure) = source.phase.read_failure(ExchangeOutcome::BodyTimeout) {
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -311,7 +311,10 @@
+         self.kept.set(head);
+     }
+
+-    pub(super) fn keep_upload(&self, upload: Upload) { self.upload.set(Some(Box::new(upload))); }
++    pub(super) fn keep_upload(&self, upload: Upload) {
++        self.upload.set(Some(Box::new(upload)));
++        super::BOXES.fetch_add(1, ORDER);
++    }
+
+     pub(super) fn uploading(&self) -> bool {
+         let upload = self.upload.take();
